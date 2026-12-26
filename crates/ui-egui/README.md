@@ -7,8 +7,8 @@ skills; `+` adds what the selection's notation offers, a name is typed in place,
 other things go with it; `notation_ui::NotationUi` is what a notation brings to the tree (it and
 the data types it hands across are `archforge-shell-api`'s `notation_ui`, re-exported under their
 old paths), the search, the problems and Properties, how a row dropped on another runs, what it says of a
-removal of its own elements, worked out before it runs and said in the toast after
-(`notation_ui::Removal`: the shared removals ask the element's notation), what Delete and a
+removal of its own elements, in the question before it and in the toast after
+(`notation_ui::Removal`: words for what the removal was seen to do), what Delete and a
 chord of its own on the canvas do to its selected elements, what it draws over the canvas
 whatever diagram shows, each layer at its one place in the canvas's order (`notation_ui::Layer`:
 drafts, rows, menus, offers), what a problem badge that offers a way out says and does, and what an
@@ -33,6 +33,8 @@ screens crate, UML's with the class diagram's classifier tool and its menu of ki
 the Diagrams explorer (`diagrams`: the model's folders and diagrams, each diagram of a kind with
 types saying its type, the model behind the open diagram, the New diagram dialog from its `+` and
 the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
+picked from a list (`new_diagram_owner`, AR-992: the names alone, or, where the diagram kind tells its
+owners apart, each one's icon, path and kind, filtered as the list is typed into),
 a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
@@ -312,7 +314,7 @@ or explorer with nothing to show says so in one line, never with a help text.
 | `versions::State` | the Versions explorer's state: what it has read, how its sections are folded, and what the keyboard has just moved to, which its list brings into view |
 | `save_version::Dialog` | the Save version dialog: the description typed, the revision its summary is of, and how its save went |
 | `canvas::{State, Tool, Toast, open, close_tab, retain_valid}` | the centre's state: the tabs, the view (pan, zoom), the tool, the toggles and the editing state (what a notation types, draws and opens there is its own state); the toast with Undo at the canvas's foot; `open` shows a diagram through `view.open-diagram`; `State`, `Tool` and `Toast` are `archforge-shell-api`'s `canvas::State`, `canvas::Tool` and `canvas::Toast`, re-exported under their old paths |
-| `editing::{diagrams_showing, NodeRename, Gesture, ElementMenu}` | canvas editing: how many diagrams show an element, the name typed in place, the gesture and the element menu's state; `NodeRename`, `Gesture` and `ElementMenu` are `archforge-shell-api`'s `editing` types, re-exported under their old paths |
+| `editing::{diagrams_showing, NodeRename, Gesture, ElementMenu}` | canvas editing: how many diagrams show any of some elements, the name typed in place, the gesture and the element menu's state; `NodeRename`, `Gesture` and `ElementMenu` are `archforge-shell-api`'s `editing` types, re-exported under their old paths |
 | `open_repair` | what an opening does to a project's model before its session starts: every notation's own layout put right (`NotationUi::open_repair`, nothing by default), in the order of the notations, without an undo step; the shell opens, restores and compares models with it and hands it to the host for a restore |
 | `problems::{Problem, all, by_element}` | the problems the shell shows, on the element the user would fix them on; `Problem` is `archforge-shell-api`'s `notation_ui::Problem`, re-exported under its old path, and what a selection shows is its `problems::of` |
 | `new_project::{open, name_problem, file_name}` | the New project dialog: open it, a name's problem in words, the file a name gives |

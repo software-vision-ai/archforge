@@ -48,6 +48,7 @@ pub mod markdown;
 mod menu_bar;
 pub mod model_menu;
 pub mod model_words;
+pub mod new_diagram_owner;
 pub mod new_project;
 mod notation_ui;
 mod open_requests;
@@ -2449,7 +2450,7 @@ impl Shell {
         effective_view::retain_valid(self);
         if let Some(session) = &self.session {
             explorer::retain_valid(&mut self.explorer, session.doc());
-            diagrams::retain_valid(&mut self.diagrams, session.doc());
+            diagrams::retain_valid(&mut self.diagrams, session.doc(), self.kinds);
             canvas::retain_valid(&mut self.canvas, session.doc());
             skill_tab::retain_valid(&mut self.canvas);
             panels::retain_valid(&mut self.panels, session.doc());

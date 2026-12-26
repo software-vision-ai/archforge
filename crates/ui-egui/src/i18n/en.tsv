@@ -110,6 +110,9 @@ str		Home	Home
 str		Search projects and actions	Search projects and actions
 str		Projects	Projects
 str		Actions	Actions
+str		{name} ({kind})	{name} ({kind})
+str		Type to filter	Type to filter
+str		Filter: {text}	Filter: {text}
 str		No matches	No matches
 str		Show recent projects as a gallery	Show recent projects as a gallery
 str		Show recent projects as a list	Show recent projects as a list
@@ -131,10 +134,16 @@ str		Delete {name} from the model?	Delete {name} from the model?
 str		Narrow the filter to see more	Narrow the filter to see more
 str		No free name is left	No free name is left
 str		What it holds goes with it.	What it holds goes with it.
+str		What they hold goes with them.	What they hold goes with them.
+str		What the others hold goes with them.	What the others hold goes with them.
 str		What it holds moves to {parent}.	What it holds moves to {parent}.
+plural		What {names} holds moves to {parent}.	What {names} holds moves to {parent}.|What {names} hold moves to {parent}.
+plural		What else {names} holds moves to {parent}.	What else {names} holds moves to {parent}.|What else {names} hold moves to {parent}.
 str		Remove from this diagram only	Remove from this diagram only
 plural		It disappears from {n} diagram.	It disappears from {n} diagram.|It disappears from {n} diagrams.
+plural		They disappear from {n} diagram.	They disappear from {n} diagram.|They disappear from {n} diagrams.
 plural		{n} relationship goes with it.	{n} relationship goes with it.|{n} relationships go with it.
+plural		{n} relationship goes with them.	{n} relationship goes with them.|{n} relationships go with them.
 str		Delete	Delete
 str		Element · model	Element · model
 str		Skill · model	Skill · model
@@ -865,7 +874,6 @@ str		Zoom in	Zoom in
 str		Zoom out	Zoom out
 str		{n} %	{n} %
 str		Empty diagram	Empty diagram
-str		Unnamed diagram	Unnamed diagram
 str		Model behind this diagram	Model behind this diagram
 str		Style	Style
 str		Fill	Fill

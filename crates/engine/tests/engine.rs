@@ -1237,6 +1237,53 @@ fn a_token_from_another_session_is_refused() {
     guarded_call(&mut two, "b", own).unwrap();
 }
 
+/// A command tried says what it does and leaves nothing behind: the document, the view, the id
+/// counter, the revision, what undo and redo offer and the journal are as before, whether it runs, is
+/// refused, panics or what looks at it panics; and what is refused of a command run is refused of one
+/// tried, as a query, a command without an undo step and a gesture under way are.
+#[test]
+fn a_command_tried_shows_what_it_does_and_leaves_nothing_behind() {
+    let mut s = session();
+    for name in ["A", "B", "C"] {
+        s.execute("item.add", &json!({ "name": name })).unwrap();
+    }
+    s.undo().unwrap();
+    let state = |s: &S| {
+        let journal: Vec<String> = s.journal().map(|e| format!("{e:?}")).collect();
+        (s.doc().clone(), s.view().clone(), s.counter(), s.token(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string), journal)
+    };
+    let before = state(&s);
+    let removed = |doc: &Doc, delta: Option<&<Doc as Document>::Delta>| (doc.0.clone(), delta.is_some());
+    assert_eq!(s.trial("item.remove", &json!({ "index": 0 }), removed).unwrap(), (vec!["B".to_string()], true), "what the command leaves");
+    assert!(state(&s) == before, "the steps undone still there to redo");
+    assert_eq!(s.trial("item.tag", &json!({}), removed).unwrap(), (vec!["A".into(), "B".into(), format!("t{}", before.2)], true));
+    assert!(state(&s) == before, "the id taken is free again");
+    // What `execute` refuses is refused the same way, and nothing looks at it.
+    for (id, params) in [
+        ("item.remove", json!({ "index": 9 })),
+        ("item.remove", json!({ "nothing": 1 })),
+        ("item.fail", json!({})),
+        ("item.burn", json!({})),
+        ("item.explode", json!({})),
+        ("item.none", json!({})),
+    ] {
+        let tried = s.trial(id, &params, |_, _| panic!("{id} is refused, so nothing looks at it")).unwrap_err();
+        assert_eq!(tried.to_string(), s.execute(id, &params).unwrap_err().to_string(), "{id}");
+        assert!(state(&s) == before, "{id}");
+    }
+    for id in ["item.count", "view.select", "item.sneak"] {
+        assert!(s.trial(id, &json!({ "index": 0 }), |_, _| ()).is_err(), "{id} makes no undo step");
+        assert!(state(&s) == before, "{id}");
+    }
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| panic!("a look that fails")), Err::<(), _>(EngineError::Internal { .. })));
+    assert!(state(&s) == before, "a look that panics takes the command back too");
+    s.begin_interaction("item.move").unwrap();
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| ()), Err(EngineError::InteractionRunning)));
+    s.cancel().unwrap();
+    s.set_read_only(true).unwrap();
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| ()), Err(EngineError::ReadOnly)));
+}
+
 /// A token read while a gesture shows a preview names that preview, never the state it previews
 /// from: once the gesture is cancelled it is refused, though the preview left the revision as it
 /// was, and so after a commit; a token read before the gesture, or while a refused preview shows the
@@ -1394,20 +1441,41 @@ fn a_commit_check_keeps_a_command_it_accepts_and_takes_back_one_it_refuses() {
     assert_eq!(checks(), 0, "only a change about to be kept is checked");
 }
 
-/// A document that keeps at most two items by its own rule, whatever the registry checks.
+/// A document that keeps at most two items by its own rule, whatever the registry checks, numbers its
+/// states and cannot take back an item that is `stuck`.
 #[derive(Debug, Default)]
-struct Pair(Snapshotted<Items>);
+struct Pair {
+    items: Snapshotted<Items>,
+    at: u64,
+    given: u64,
+}
+
+impl Pair {
+    fn numbered(&mut self) {
+        self.given += 1;
+        self.at = self.given;
+    }
+}
 
 impl Document for Pair {
     type Delta = Replace<Items>;
     fn begin(&mut self) {
-        self.0.begin();
+        self.items.begin();
     }
     fn end(&mut self) -> Option<Self::Delta> {
-        self.0.end()
+        self.items.end().inspect(|_| self.numbered())
     }
     fn apply(&mut self, delta: &Self::Delta) -> Result<(), String> {
-        self.0.apply(delta)
+        if self.items.0.iter().any(|item| item == "stuck") {
+            return Err("nothing takes it back".into());
+        }
+        self.items.apply(delta).inspect(|()| self.numbered())
+    }
+    fn stamp(&self) -> u64 {
+        self.at
+    }
+    fn back_at(&mut self, stamp: u64) {
+        self.at = stamp;
     }
     fn invert(delta: &Self::Delta) -> Self::Delta {
         Doc::invert(delta)
@@ -1422,7 +1490,7 @@ impl Document for Pair {
         Doc::weight(delta)
     }
     fn may_keep(&self, _: &Self::Delta) -> Result<(), CommandError> {
-        if self.0.0.len() > 2 { Err(too_many()) } else { Ok(()) }
+        if self.items.0.len() > 2 { Err(too_many()) } else { Ok(()) }
     }
 }
 
@@ -1430,20 +1498,66 @@ impl View<Pair> for () {
     fn retain_valid(&mut self, _: &Pair) {}
 }
 
+/// A session on an empty [`Pair`], in a registry that checks nothing itself.
+fn pair() -> Session<Pair, ()> {
+    fn add(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.items.0.push("x".into());
+        Ok(json!({}))
+    }
+    fn remove(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.items.0.pop();
+        Ok(json!({}))
+    }
+    #[allow(clippy::panic)]
+    fn explode(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.items.0.push("x".into());
+        panic!("half done")
+    }
+    fn stick(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.items.0[0] = "stuck".into();
+        Ok(json!({}))
+    }
+    let specs = vec![
+        cmd!("pair.stick", "Stick", &["Pair"], None, "", always, stick),
+        cmd!("pair.add", "Add", &["Pair"], None, "", always, add),
+        cmd!("pair.remove", "Remove", &["Pair"], None, "", always, remove),
+        cmd!("pair.explode", "Explode", &["Pair"], None, "", always, explode),
+    ];
+    Session::new(Registry::new(specs).unwrap(), Pair::default(), 1, Options::default())
+}
+
+/// What a reader keeps by the number of the document's state is still good once a command was tried,
+/// however that ended, and never taken for what a state tried was: that one's number goes to no other.
+#[test]
+fn a_command_tried_leaves_the_number_of_the_state_as_it_was() {
+    let mut s = pair();
+    s.execute("pair.add", &json!({})).unwrap();
+    s.execute("pair.add", &json!({})).unwrap();
+    let at = s.doc().stamp();
+    let tried = s.trial("pair.remove", &json!({}), |doc, _| doc.stamp()).unwrap();
+    assert_eq!(s.doc().stamp(), at, "it ran");
+    // Refused by the document's own rule once it ran, by a panic half way, and before it ran.
+    for id in ["pair.add", "pair.explode", "pair.nothing"] {
+        assert!(s.trial(id, &json!({}), |_, _| ()).is_err());
+        assert_eq!(s.doc().stamp(), at, "{id}");
+    }
+    assert!(matches!(s.trial("pair.remove", &json!({}), |_, _| panic!("a look that fails")), Err::<(), _>(EngineError::Internal { .. })));
+    assert_eq!(s.doc().stamp(), at, "what looks at it panics");
+    let mut given = std::collections::BTreeSet::from([at, tried]);
+    s.execute("pair.remove", &json!({})).unwrap();
+    assert!(given.insert(s.doc().stamp()), "a change after it has a number of its own");
+    s.undo().unwrap();
+    assert!(given.insert(s.doc().stamp()), "an undo too");
+    // Past repair, the document is not what it was, and does not say so.
+    assert!(s.trial("pair.stick", &json!({}), |_, _| ()).is_err());
+    assert!(s.poisoned().is_some() && given.insert(s.doc().stamp()), "what could not be taken back");
+}
+
 /// A document's own rule takes back a command and a batch that break it, in a registry that checks
 /// nothing itself; a batch may pass through what the rule refuses (AR-1001).
 #[test]
 fn a_documents_own_rule_takes_back_what_breaks_it() {
-    fn add(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
-        ctx.doc.0.0.push("x".into());
-        Ok(json!({}))
-    }
-    fn remove(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
-        ctx.doc.0.0.pop();
-        Ok(json!({}))
-    }
-    let specs = vec![cmd!("pair.add", "Add", &["Pair"], None, "", always, add), cmd!("pair.remove", "Remove", &["Pair"], None, "", always, remove)];
-    let mut s = Session::new(Registry::new(specs).unwrap(), Pair::default(), 1, Options::default());
+    let mut s = pair();
     s.execute("pair.add", &json!({})).unwrap();
     s.batch("Three, then two", |b| {
         b.execute("pair.add", &json!({}))?;
@@ -1457,7 +1571,7 @@ fn a_documents_own_rule_takes_back_what_breaks_it() {
     for refused in [alone, batch.map(|_| ())] {
         assert!(matches!(&refused, Err(EngineError::Failed { error, .. }) if *error == too_many()), "{refused:?}");
     }
-    assert_eq!((s.doc().0.0.len(), s.revision(), s.undo_label()), (2, revision, Some("Three, then two")));
+    assert_eq!((s.doc().items.0.len(), s.revision(), s.undo_label()), (2, revision, Some("Three, then two")));
 }
 
 /// A batch is checked once, as a whole: it may pass through a state the check refuses when it

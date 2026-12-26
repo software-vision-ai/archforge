@@ -111,6 +111,9 @@ str		Home	ホーム
 str		Search projects and actions	プロジェクトと操作を検索
 str		Projects	プロジェクト
 str		Actions	アクション
+str		{name} ({kind})	{name}（{kind}）
+str		Type to filter	入力して絞り込み
+str		Filter: {text}	絞り込み：{text}
 str		No matches	一致なし
 str		Show recent projects as a gallery	最近のプロジェクトをギャラリーで表示
 str		Show recent projects as a list	最近のプロジェクトをリストで表示
@@ -132,10 +135,16 @@ str		Delete {name} from the model?	{name} をモデルから削除しますか�
 str		Narrow the filter to see more	もっと見るにはフィルターを絞り込んでください
 str		No free name is left	空いている名前がありません
 str		What it holds goes with it.	含まれるものも一緒に削除されます。
+str		What they hold goes with them.	それらに含まれるものも一緒に削除されます。
+str		What the others hold goes with them.	ほかの要素に含まれるものは一緒に削除されます。
 str		What it holds moves to {parent}.	含まれているものは {parent} に移動します。
+plural		What {names} holds moves to {parent}.	{names} に含まれているものは {parent} に移動します。
+plural		What else {names} holds moves to {parent}.	{names} に含まれているほかのものは {parent} に移動します。
 str		Remove from this diagram only	この図からのみ削除
 plural		It disappears from {n} diagram.	{n} 個の図から消えます。
+plural		They disappear from {n} diagram.	{n} 個の図から消えます。
 plural		{n} relationship goes with it.	{n} 件のリレーションシップが一緒に削除されます。
+plural		{n} relationship goes with them.	{n} 件のリレーションシップが一緒に削除されます。
 str		Delete	削除
 str		Element · model	要素 · モデル
 str		Skill · model	スキル · モデル
@@ -866,7 +875,6 @@ str		Zoom in	拡大
 str		Zoom out	縮小
 str		{n} %	{n} %
 str		Empty diagram	空の図
-str		Unnamed diagram	名前のない図
 str		Model behind this diagram	この図の背後にあるモデル
 str		Style	スタイル
 str		Fill	塗り

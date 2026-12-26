@@ -140,7 +140,9 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
             kind: archforge_er::DIAGRAM_KIND,
             ty: None,
             owner: None,
+            home: false,
             menu: None,
+            owners: Default::default(),
             refused: None,
             opened: false,
             in_view: None,
@@ -384,7 +386,7 @@ fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_mode
     let d = h.state().explorer.delete.clone().expect("the dialog asks");
     assert_eq!(d.name, "Customer");
     assert_eq!(d.diagrams, 1);
-    assert!(d.node.is_some());
+    assert!(!d.nodes.is_empty());
     assert!(ids(&h).iter().any(|i| i == "workspace.explorer.delete.unplace"));
     let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
     click(&mut h, at);
@@ -1243,6 +1245,74 @@ fn a_selected_notes_handle_links_it_to_a_table_or_a_relationships_line_and_delet
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert_eq!(links(&h), [archforge_diagram::NODE]);
     assert_eq!(relationships(&h).len(), 1, "the relationship stays");
+}
+
+/// Delete takes every relationship selected on the open diagram, each with the foreign key and the column
+/// that only it brought, in one undo step; one an agent selected with them that only another diagram shows
+/// stays, whether it is selected by itself or by its line.
+#[test]
+fn delete_takes_the_relationships_selected_on_the_open_diagram() {
+    for (by_its_line, other_first) in [(false, true), (true, true), (false, false)] {
+        let (mut h, d, ..) = related_tables((500.0, 100.0));
+        let (first, places, tables, schema) = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let id = |o| st.uuid(o).unwrap().to_string();
+            let tables: Vec<_> = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_er::ENTITY)).collect();
+            (id(d), id(relationships(&h)[0]), [id(tables[0]), id(tables[1])], id(st.container(tables[0]).unwrap().unwrap().0))
+        };
+        let run = |h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value| {
+            let made = h.state_mut().session.as_mut().unwrap().execute(cmd, &p).unwrap().value;
+            made["id"].as_str().unwrap_or_default().to_string()
+        };
+        let add = |h: &mut Harness<'static, Shell>, name: &str| {
+            let p = serde_json::json!({ "from": tables[0], "to": tables[1], "name": name, "create_foreign_key": true });
+            run(h, "er.relationship.add", p)
+        };
+        let pays = add(&mut h, "pays");
+        run(&mut h, "diagram.connect-all", serde_json::json!({ "diagram": first }));
+        let returns = add(&mut h, "returns");
+        let second = serde_json::json!({ "kind": archforge_er::DIAGRAM_KIND, "element": schema, "name": "Second" });
+        let second = run(&mut h, "diagram.add", second);
+        let nodes = [0, 1].map(|i| {
+            let p = serde_json::json!({ "diagram": second, "element": tables[i], "x": 50 + 400 * i, "y": 50 });
+            run(&mut h, "diagram.place", p)
+        });
+        let line = serde_json::json!({ "diagram": second, "element": returns, "source": nodes[0], "target": nodes[1] });
+        let line = run(&mut h, "diagram.connect", line);
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&first).unwrap());
+        let other = if by_its_line { &line } else { &returns };
+        let selected = if other_first { [other, &places, &pays] } else { [&places, &pays, other] };
+        run(&mut h, "view.select", serde_json::json!({ "ids": selected }));
+        h.run();
+        h.state_mut().canvas.focused = true;
+        let there = |h: &Harness<'static, Shell>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let count = |c| st.alive().filter(|o| st.class_of(*o).ok() == Some(c)).count();
+            let names: Vec<String> = relationships(h).into_iter().map(|r| archforge_core::name_of(st, r)).collect();
+            (names, count(archforge_er::FOREIGN_KEY), count(archforge_er::ATTRIBUTE))
+        };
+        let (names, keys, columns) = there(&h);
+        assert_eq!((names.len(), keys), (3, 2), "{names:?}");
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        let at = format!("by its line: {by_its_line}, first: {other_first}");
+        assert_eq!(there(&h), (vec!["returns".to_string()], 1, columns - 1), "{at}");
+        assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("2 elements removed"), "{at}");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        assert_eq!(there(&h), (names, keys, columns), "{at}: one Undo brings both back");
+        // The words agree with their number, not with the one relationship. The tests have no font for Japanese
+        // and Chinese, whose words have no number.
+        let said =
+            [("de", "2 Elemente entfernt"), ("es", "2 elementos eliminados"), ("fr", "2 éléments supprimés"), ("pt-PT", "2 elementos removidos")];
+        for (language, text) in said {
+            h.state_mut().state.language = language.into();
+            h.run();
+            run(&mut h, "view.select", serde_json::json!({ "ids": [&places, &pays] }));
+            h.state_mut().canvas.focused = true;
+            key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+            assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some(text), "{language}");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        }
+    }
 }
 
 /// A relationship's cardinality text dragged aside keeps its new place as a label of the line, and

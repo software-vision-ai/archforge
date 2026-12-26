@@ -11,6 +11,7 @@ str		There is nothing to redo.	没有可重做的操作。
 str		The project has no model root yet.	项目还没有模型根。
 str		There is no skill yet.	还没有技能。
 str		There is no diagram yet.	还没有图。
+str		Unnamed diagram	未命名的图
 str		There is nothing to remove or describe yet.	还没有可移除或描述的内容。
 str		Another change is still under way. Try again once it ends.	另一项更改仍在进行中。请在其结束后重试。
 str		The model could not be put back as it was after a failure. Reopen the project to go on.	失败后无法将模型恢复原状。请重新打开项目以继续。

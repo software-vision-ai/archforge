@@ -32,6 +32,7 @@ pub mod explorer;
 pub mod i18n;
 pub mod kinds;
 pub mod menu_bar;
+pub mod menu_filter;
 pub mod notation_ui;
 pub mod panels;
 pub mod problems;

@@ -317,10 +317,11 @@ fn a_stereotyped_nested_package_asks_and_the_picker_keeps_backspace() {
         let at = rect_of(&h, uml_stereotypes::ADD_ID).center();
         click(&mut h, at);
         h.state_mut().canvas.focused = true;
+        super::use_case_contexts::reads_as_a_text_field(&mut h);
         h.event(egui::Event::Text("en".into()));
         h.run();
         key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
-        assert_eq!(uml_of(h.state()).stereotypes.filter, "e", "{theme:?}: Backspace edits the filter");
+        assert_eq!(uml_of(h.state()).stereotypes.filter.text(), "e", "{theme:?}: Backspace edits the filter");
         assert_eq!(shown(&h), cards, "{theme:?}: the card stays on the diagram");
         assert_eq!(h.state().panels.menu, Some(uml_state::menus::STEREOTYPE_PICK));
     }
@@ -353,7 +354,7 @@ fn the_picker_keeps_its_keys_from_the_models_tree() {
                 "{theme:?}: {k:?} leaves the class selected"
             );
         }
-        assert_eq!(uml_of(h.state()).stereotypes.filter, "e", "{theme:?}: Backspace edited the picker's filter");
+        assert_eq!(uml_of(h.state()).stereotypes.filter.text(), "e", "{theme:?}: Backspace edited the picker's filter");
     }
 }
 

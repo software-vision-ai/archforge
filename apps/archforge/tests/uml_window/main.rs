@@ -9,7 +9,8 @@
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
-//! language in `words`; use case diagrams in `use_case_diagrams`, New diagram itself in `new_diagram`.
+//! language in `words`; use case diagrams in `use_case_diagrams` and what they are of in `use_case_contexts`,
+//! New diagram itself in `new_diagram`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use egui_kittest::Harness;
@@ -45,9 +46,11 @@ mod profiles;
 mod properties;
 mod properties_keys;
 mod read_only;
+mod removals;
 mod spoken;
 mod toolbars;
 mod unkept;
+mod use_case_contexts;
 mod use_case_diagrams;
 mod version_chip;
 mod version_details;
@@ -71,12 +74,21 @@ fn rows_now(h: &Harness<'static, Shell>) -> std::sync::Arc<archforge_mof::rows::
 
 /// The shell with a project open, in the harness at the design's frame size or another.
 fn workspace_harness(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
+    workspace_of(None, theme, size)
+}
+
+/// [`workspace_harness`] with the project opened from the rows `model`, as from disk; none for a new
+/// one.
+fn workspace_of(model: Option<std::sync::Arc<archforge_mof::rows::Rows>>, theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     archforge_ui_egui::i18n::set_language("en");
-    let mut shell = Shell::new(Services { ids: Some(test_ids()), ..Services::default() }, &archforge_notations::NOTATIONS, &SCREENS);
+    // Ids the rows of a project made before do not hold.
+    let ids = if model.is_some() { test_ids_after(1 << 40) } else { test_ids() };
+    let mut shell = Shell::new(Services { ids: Some(ids), ..Services::default() }, &archforge_notations::NOTATIONS, &SCREENS);
     shell.state.theme = theme;
     shell.open_project(archforge_ui_egui::Opened {
         name: "Commerce platform".into(),
         path: "/tmp/Commerce platform.archforge".into(),
+        model,
         ..Default::default()
     });
     // Frames a sixtieth of a second apart, as on screen, so two clicks in a row read as a double click;
@@ -94,7 +106,12 @@ fn workspace_harness(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, She
 
 /// Ids for a test's model: version 7 from a counter, no clock.
 fn test_ids() -> std::sync::Arc<dyn Fn() -> archforge_mof::Uuid + Send + Sync> {
-    let n = std::sync::atomic::AtomicU64::new(0);
+    test_ids_after(0)
+}
+
+/// [`test_ids`] whose counter goes on from `n`.
+fn test_ids_after(n: u64) -> std::sync::Arc<dyn Fn() -> archforge_mof::Uuid + Send + Sync> {
+    let n = std::sync::atomic::AtomicU64::new(n);
     std::sync::Arc::new(move || {
         let i = n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let mut r = [0u8; 10];
@@ -107,6 +124,18 @@ fn test_ids() -> std::sync::Arc<dyn Fn() -> archforge_mof::Uuid + Send + Sync> {
 fn rect_of(h: &Harness<'static, Shell>, id: &str) -> egui::Rect {
     let w = h.state().widgets().iter().find(|w| w.id == id).unwrap_or_else(|| panic!("no control {id}"));
     egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3]))
+}
+
+/// The open list of what a new diagram is of: each row's automation id and what a screen reader says of
+/// it, from the top.
+fn owner_rows(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
+    use egui_kittest::kittest::NodeT as _;
+    let nodes = h.root().children_recursive().filter(|n| n.accesskit_node().role() == egui::accesskit::Role::MenuItem);
+    let said = nodes.map(|n| n.accesskit_node().label().unwrap_or_default());
+    let place = |id: &String| id.strip_prefix("workspace.new-diagram.schema.").and_then(|n| n.parse::<usize>().ok());
+    let mut rows: Vec<(usize, String)> = ids(h).into_iter().filter_map(|id| Some((place(&id)?, id))).collect();
+    rows.sort();
+    rows.into_iter().map(|(_, id)| id).zip(said).collect()
 }
 
 /// A press and release of `key` with `modifiers`, and the frames it starts.

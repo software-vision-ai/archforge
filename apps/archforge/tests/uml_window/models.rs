@@ -180,15 +180,15 @@ fn a_refusal_in_models_reads_whole_and_covers_no_row() {
             h.run();
             key(h, egui::Key::Delete, egui::Modifiers::SHIFT);
             h.run();
-            let at = rect_of(h, "workspace.explorer.delete.confirm").center();
-            click(h, at);
-            h.run();
         };
         delete_card(&mut h, &child.to_string());
+        assert_eq!(h.state().explorer.delete, None, "{theme:?}: nothing to ask of a package that stays");
         assert_eq!(h.state().explorer.notice, None, "{theme:?}: nobody would read it there");
         read_out(&h, said, "workspace.canvas.notice");
         assert!(painted_whole(&h, said).is_some(), "{theme:?}: whole over the canvas");
         delete_card(&mut h, &spare);
+        let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
+        click(&mut h, at);
         assert_eq!(h.state().canvas.notice, None, "{theme:?}: gone with the next delete, which went through");
     });
 }
@@ -374,7 +374,8 @@ fn a_nested_package_deleted_through_the_dialog_says_where_its_contents_went_and_
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         h.run();
         let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: its stereotype application makes Models ask"));
-        assert_eq!(asked.hands_to, Some((outer.clone(), true)), "{theme:?}: what it holds moves to its parent");
+        let moved = asked.hands_to.iter().map(|h| (h.to.clone(), h.held)).collect::<Vec<_>>();
+        assert_eq!(moved, [(outer.clone(), true)], "{theme:?}: what it holds moves to its parent");
         let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
         click(&mut h, at);
         let toast = h.state().canvas.toast.as_ref().map(|t| t.text.clone());
@@ -536,7 +537,7 @@ fn a_nested_package_s_removal_counts_the_diagrams_it_hands_up_and_the_relationsh
             h.run();
             remove(&mut h);
             let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}, {language}: the dependencies make Models ask"));
-            assert_eq!(asked.handed_up, [preview.as_str()], "{theme:?}, {language}");
+            assert_eq!(asked.removal.handed_up, [preview.as_str()], "{theme:?}, {language}");
             assert!(painted_has(&h, &preview), "{theme:?}, {language}: {:?}", painted(&h));
             let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
             click(&mut h, at);
@@ -1048,7 +1049,7 @@ fn shift_delete_on_an_association_class_line_without_its_card_asks_and_deletes_i
         assert_eq!(r.selection(), [ac.as_str()]);
         key(&mut r.h, egui::Key::Delete, egui::Modifiers::SHIFT);
         let asked = r.h.state().explorer.delete.clone().expect("the dialog asks");
-        assert_eq!((asked.ids, asked.name.as_str(), asked.node), (vec![archforge_mof::Uuid::parse(&ac).unwrap()], "Review", None));
+        assert_eq!((asked.ids, asked.name.as_str(), asked.nodes), (vec![archforge_mof::Uuid::parse(&ac).unwrap()], "Review", vec![]));
         assert_eq!(r.association_classes(), ["Review"], "nothing goes before the confirm");
         let at = rect_of(&r.h, "workspace.explorer.delete.confirm").center();
         click(&mut r.h, at);

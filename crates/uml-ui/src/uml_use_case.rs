@@ -5,16 +5,34 @@
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::tr;
-use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow};
+use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace};
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
+use crate::uml_classifier::Classifier;
 use crate::uml_ui::{UmlKind, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
 
-/// The UML use case diagram in the shell. What it is of, its context, is chosen among the packages
-/// a UML structure diagram is of.
+/// The UML use case diagram in the shell. What it is of, its context, is chosen among the model's
+/// packages and classifiers one may be of ([`archforge_uml::contexts`], AR-992).
 pub struct UmlUseCaseKind;
+
+/// The icon and the word of the element `o` a use case diagram may be of, by its metaclass.
+fn context_face(store: &Store, o: Obj) -> OwnerFace {
+    if let Some(kind) = Classifier::of(store, o) {
+        return OwnerFace { icon: kind.icon(), word: kind.word() };
+    }
+    let (icon, word) = match store.class_of(o).ok() {
+        Some(archforge_uml::MODEL) => (&icons::PACKAGE, tr("Model")),
+        Some(archforge_uml::COMPONENT) => (&icons::COMPONENT, tr("Component")),
+        Some(archforge_uml::USE_CASE) => (&icons::USE_CASE_DIAGRAM, tr("Use case")),
+        Some(archforge_uml::ACTIVITY) => (&icons::ACTIVITY, tr("Activity")),
+        Some(archforge_uml::INTERACTION) => (&icons::INTERACTION, tr("Interaction")),
+        Some(archforge_uml::STATE_MACHINE) => (&icons::STATE_MACHINE, tr("State machine")),
+        _ => (&icons::PACKAGE, tr("Package")),
+    };
+    OwnerFace { icon, word }
+}
 
 impl DiagramKind for UmlUseCaseKind {
     fn kind(&self) -> &'static str {
@@ -81,12 +99,21 @@ impl DiagramKind for UmlUseCaseKind {
         UmlKind.new_owner_in(store)
     }
 
-    fn owners(&self, store: &Store) -> Vec<Obj> {
-        UmlKind.owners(store)
+    fn home(&self, store: &Store) -> Option<Home> {
+        UmlKind.home(store)
     }
 
+    fn owners(&self, store: &Store) -> Vec<Obj> {
+        archforge_uml::contexts::all(store)
+    }
+
+    fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
+        Some(context_face)
+    }
+
+    /// The element selected, or the nearest one holding it that a diagram may be of.
     fn owner_of(&self, store: &Store, selected: Obj) -> Option<Obj> {
-        UmlKind.owner_of(store, selected)
+        archforge_uml::contexts::nearest(store, selected)
     }
 
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String> {
@@ -98,7 +125,7 @@ impl DiagramKind for UmlUseCaseKind {
         Some(new_package(store, name))
     }
 
-    /// The diagram is named after its package until the user types a name.
+    /// The diagram is named after its context until the user types a name.
     fn name_follows_owner(&self) -> bool {
         true
     }

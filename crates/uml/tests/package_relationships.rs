@@ -341,11 +341,12 @@ fn counts(answer: &Json) -> (u64, u64, u64, u64) {
     (n("moved_elements"), n("moved_diagrams"), n("bindings"), n("relationships"))
 }
 
-/// The relationships removing `ids` takes along beside those named, as the delete dialog and the
-/// Models toast count them before and after (`relationships_going`).
-fn going(s: &S, ids: &[&str]) -> usize {
-    let objs: Vec<archforge_mof::Obj> = ids.iter().map(|id| obj(s, id)).collect();
-    archforge_uml::commands::relationships_going(s.doc(), &objs).len()
+/// The relationships removing `ids` takes along beside those named, as the delete dialog counts them.
+fn going(s: &mut S, ids: &[&str]) -> usize {
+    let named = ids.iter().filter(|id| archforge_uml::commands::is_a_relationship(s.doc(), obj(s, id))).count();
+    let took = s.execute("element.remove", &json!({ "ids": ids })).unwrap().value["relationships"].as_u64().unwrap();
+    s.undo().unwrap();
+    took as usize - named
 }
 
 /// Whether the element under `id` is in the model.
@@ -395,7 +396,7 @@ fn an_import_removed_alone_leaves_both_packages_and_their_members() {
     let public = add(&mut s, &sales, &shared, "public");
     let private = add(&mut s, &billing, &shared, "private");
     let (was, other) = (stored(&s, obj(&s, &public)), stored(&s, obj(&s, &private)));
-    assert_eq!(going(&s, &[&public]), 0, "named, it takes no other relationship along");
+    assert_eq!(going(&mut s, &[&public]), 0, "named, it takes no other relationship along");
     let answer = removal(&mut s, &[&public]);
     assert_eq!(counts(&answer), (0, 0, 0, 1), "{answer}");
     assert!(!alive(&s, &public), "the import went");
@@ -427,7 +428,7 @@ fn a_package_removed_takes_its_imports_and_the_imports_of_it_along_never_retarge
     let elsewhere = add(&mut s, &billing, &shared, "public");
     let (ends, was) = (stored(&s, obj(&s, &elsewhere)), snapshot(&s));
     // The importing package.
-    assert_eq!(going(&s, &[&sales]), 2);
+    assert_eq!(going(&mut s, &[&sales]), 2);
     let answer = removal(&mut s, &[&sales]);
     assert_eq!(counts(&answer), (1, 0, 0, 2), "{answer}");
     assert!(!alive(&s, &sales) && !alive(&s, &own) && !alive(&s, &of_sales), "Sales went with its import and the import of it");
@@ -437,7 +438,7 @@ fn a_package_removed_takes_its_imports_and_the_imports_of_it_along_never_retarge
     s.undo().unwrap();
     assert_eq!(snapshot(&s), was);
     // The imported package.
-    assert_eq!(going(&s, &[&shared]), 2);
+    assert_eq!(going(&mut s, &[&shared]), 2);
     let answer = removal(&mut s, &[&shared]);
     assert_eq!(counts(&answer), (0, 0, 0, 2), "{answer}");
     assert!(!alive(&s, &shared) && !alive(&s, &own) && !alive(&s, &elsewhere), "Shared went with both imports of it");
@@ -445,7 +446,7 @@ fn a_package_removed_takes_its_imports_and_the_imports_of_it_along_never_retarge
     assert_eq!(snapshot(&reread(&s)), snapshot(&s), "the rows read back are the rows");
     s.undo().unwrap();
     // Named beside its package, an import goes once, counted once.
-    assert_eq!(going(&s, &[&shared, &own]), 1);
+    assert_eq!(going(&mut s, &[&shared, &own]), 1);
     assert_eq!(counts(&removal(&mut s, &[&shared, &own])), (0, 0, 0, 2));
     s.undo().unwrap();
     assert_eq!(snapshot(&s), was);
@@ -476,7 +477,7 @@ fn a_package_with_no_parent_takes_the_imports_at_every_package_within_it_along()
     let [top, inner, other, kept, on_inner, from_inner, on_top, stays] = ids.each_ref().map(String::as_str);
     let mut s = over(st);
     let ends = stored(&s, obj(&s, stays));
-    assert_eq!(going(&s, &[top]), 3, "every import at it and within it");
+    assert_eq!(going(&mut s, &[top]), 3, "every import at it and within it");
     let answer = removal(&mut s, &[top]);
     assert_eq!(counts(&answer), (0, 0, 0, 3), "{answer}");
     for gone in [top, inner, on_inner, from_inner, on_top] {
@@ -507,7 +508,7 @@ fn a_profile_removed_takes_the_imports_and_dependencies_at_it_along() {
     let [of_profile, held, on_profile] = [of_profile, held, on_profile].map(|o| st.uuid(o).unwrap().to_string());
     let mut s = over(st);
     let ends = [&of_profile, &held].map(|i| stored(&s, obj(&s, i)));
-    assert_eq!(going(&s, &[&persistence]), 3, "the two imports and the dependency");
+    assert_eq!(going(&mut s, &[&persistence]), 3, "the two imports and the dependency");
     let answer = removal(&mut s, &[&persistence]);
     assert_eq!(counts(&answer), (0, 0, 0, 3), "{answer}");
     for gone in [&persistence, &of_profile, &held, &on_profile] {
@@ -536,7 +537,7 @@ fn a_nested_package_handed_up_keeps_its_imports_and_the_one_that_goes_drops_its_
     let ledgers = add(&mut s, &ledger, &shared, "public");
     let of_ledger = add(&mut s, &sales, &ledger, "private");
     let ends = [&ledgers, &of_ledger].map(|i| stored(&s, obj(&s, i)));
-    assert_eq!(going(&s, &[&billing]), 2);
+    assert_eq!(going(&mut s, &[&billing]), 2);
     let answer = removal(&mut s, &[&billing]);
     assert_eq!(counts(&answer), (1, 0, 0, 2), "{answer}");
     assert!(!alive(&s, &billing) && !alive(&s, &own) && !alive(&s, &of_billing), "Billing went with its import and the import of it");
@@ -2883,12 +2884,12 @@ fn a_package_removed_takes_its_merges_and_the_merges_of_it_along_never_retargete
     let ends = |s: &S| [&own, &of_sales, &elsewhere, &ledgers].map(|m| merge_stored(s, obj(s, m)));
     let before = ends(&s);
     // Alone.
-    assert_eq!(going(&s, &[&own]), 0, "named, it takes no other relationship along");
+    assert_eq!(going(&mut s, &[&own]), 0, "named, it takes no other relationship along");
     assert_eq!(counts(&removal(&mut s, &[&own])), (0, 0, 0, 1));
     assert!(!alive(&s, &own) && alive(&s, &sales) && alive(&s, &shared), "the merge went, its packages stay");
     s.undo().unwrap();
     // The receiving package of one and the merged package of another, holding Ledger.
-    assert_eq!(going(&s, &[&sales]), 3, "its merge, the merge of it and its import");
+    assert_eq!(going(&mut s, &[&sales]), 3, "its merge, the merge of it and its import");
     let answer = removal(&mut s, &[&sales]);
     assert_eq!(counts(&answer), (1, 0, 0, 3), "{answer}");
     assert!(!alive(&s, &own) && !alive(&s, &of_sales) && !alive(&s, &import), "Sales went with its merge, the merge of it and its import");
@@ -2899,7 +2900,7 @@ fn a_package_removed_takes_its_merges_and_the_merges_of_it_along_never_retargete
     s.undo().unwrap();
     assert_eq!((snapshot(&s), ends(&s)), (was.clone(), before), "undone, every merge is back with its id and ends");
     // The merged package of two.
-    assert_eq!(going(&s, &[&shared]), 2);
+    assert_eq!(going(&mut s, &[&shared]), 2);
     assert_eq!(counts(&removal(&mut s, &[&shared])), (0, 0, 0, 2));
     assert!(!alive(&s, &own) && !alive(&s, &elsewhere) && alive(&s, &of_sales), "both merges of Shared went, the others stay");
     s.undo().unwrap();

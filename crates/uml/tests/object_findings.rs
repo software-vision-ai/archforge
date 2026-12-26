@@ -1375,6 +1375,16 @@ fn findings_are_paged_and_a_cursor_expires_with_the_model() {
         }
     }
     assert_eq!(paged, whole);
+    // A change tried and taken back, or refused as it is tried, is none: the list goes on. No later state
+    // is taken for the one tried.
+    let odd = run(&mut f.s, "uml.class.add", json!({ "package": yard, "name": "Odd" }));
+    let cursor = listed(&mut f.s, json!({ "page_size": 1 }))["next_cursor"].clone();
+    let tried = f.s.trial("element.remove", &json!({ "ids": [odd] }), |st, _| st.changes()).unwrap();
+    assert!(f.s.trial("element.remove", &json!({ "ids": ["nothing"] }), |_, _| ()).is_err());
+    assert_eq!(listed(&mut f.s, json!({ "page_size": 1, "cursor": cursor }))["offset"], 1);
+    f.s.execute("element.remove", &json!({ "ids": [odd] })).unwrap();
+    assert_ne!(f.s.doc().changes(), tried);
+    f.s.undo().unwrap();
     let cursor = listed(&mut f.s, json!({ "page_size": 1 }))["next_cursor"].clone();
     let other = refused(&mut f.s, json!({ "package": yard, "cursor": cursor }));
     assert_eq!((other.key.as_deref(), other.reason), (Some("cursor"), None), "{}", other.message);

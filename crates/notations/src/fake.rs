@@ -220,13 +220,13 @@ impl Notation for Sketch {
     fn types(&self, kind: &str) -> &'static [&'static str] {
         if kind == KIND { &TYPES } else { &[] }
     }
-    /// A sketch and an outline are of a package.
+    /// A sketch and an outline are of an element.
     fn needs_element(&self, kind: &str) -> bool {
         kind == KIND || kind == OUTLINE
     }
-    /// Of a package.
+    /// A sketch is of a package, an outline of a package or a class.
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
-        (kind == KIND || kind == OUTLINE) && class == PACKAGE
+        (kind == KIND || kind == OUTLINE) && class == PACKAGE || kind == OUTLINE && class == CLASS
     }
     /// A sketch shows its classes as cards.
     fn shows(&self, kind: &str, class: ClassId) -> bool {

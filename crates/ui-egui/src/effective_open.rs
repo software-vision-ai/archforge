@@ -153,16 +153,15 @@ pub(crate) fn chooser(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, be
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let (mut ids, mut items, mut details) = (Vec::new(), Vec::new(), Vec::new());
     for (id, d) in choice.diagrams.iter().filter_map(|id| Some((*id, store.by_uuid(*id).filter(|d| store.is_alive(*d))?))) {
-        let name = crate::diagrams::diagram_name(store, d);
         ids.push(id);
-        items.push(if name.is_empty() { tr("Unnamed diagram") } else { name });
-        let path = crate::diagrams::owner_of(store, d).map(|of| crate::diagrams::path_names(store, of)).unwrap_or_default();
+        items.push(crate::notation_ui::diagram_called(&crate::diagrams::diagram_name(store, d)));
+        let path = crate::diagrams::owner_of(store, d).map(|of| crate::notation_ui::path_names(store, of)).unwrap_or_default();
         details.push(RowDetail { path, mark: shell.canvas.tabs.contains(&id).then(|| tr("Already open")) });
     }
     let open = details.iter().any(|d| d.mark.is_some());
     let source = store.by_uuid(choice.source).filter(|o| store.is_alive(*o));
     let holder = source.and_then(|o| store.container(o).ok().flatten()).map(|(holder, _)| holder);
-    let parts = holder.map(|h| crate::diagrams::path_names(store, h)).unwrap_or_default();
+    let parts = holder.map(|h| crate::notation_ui::path_names(store, h)).unwrap_or_default();
     let line = fmt(&tr("{source} · {path}"), &[("source", &source.map(|o| archforge_core::name_of(store, o)).unwrap_or_default())]);
     let note = if choice.dropped {
         Some(tr("A diagram no longer shows this source and is no longer offered."))

@@ -226,8 +226,8 @@ fn a_diagram_is_of_what_was_chosen_and_undone_as_it_was_made() {
                 press(&mut h, "workspace.new-diagram.continue");
             }
             press(&mut h, "workspace.new-diagram.schema");
-            let rows = ids(&h).iter().filter(|i| i.starts_with("workspace.new-diagram.schema.")).count();
-            press(&mut h, &format!("workspace.new-diagram.schema.{}", if new { rows - 1 } else { rows - 2 }));
+            let rows = owner_rows(&h);
+            press(&mut h, &rows[rows.len() - if new { 1 } else { 2 }].0);
             type_name(&mut h, if new { "Support" } else { "Goals" });
             press(&mut h, "workspace.new-diagram.create");
             assert_eq!(step(&h), None, "{at}: {:?}", h.state().diagrams.new);
@@ -261,8 +261,9 @@ fn a_new_package_is_made_with_its_use_case_diagram_in_one_undo_step() {
     });
     to_details(&mut h);
     press(&mut h, "workspace.new-diagram.schema");
-    let rows: Vec<String> = (0..4).map(|n| label_of(&h, &format!("workspace.new-diagram.schema.{n}"))).collect();
-    assert_eq!(rows, [root.as_str(), "Sales", "Billing", "New package"]);
+    let rows: Vec<String> = owner_rows(&h).into_iter().map(|(_, said)| said).collect();
+    let under = |name: &str| format!("{root} › {name} · Package");
+    assert_eq!(rows, [format!("{root} · Package"), under("Sales"), under("Billing"), "New package".into()]);
     press(&mut h, "workspace.new-diagram.schema.3");
     type_name(&mut h, "Sales");
     let before = (held(&h), h.state().session.as_ref().unwrap().revision());
@@ -287,8 +288,7 @@ fn label_of(h: &Harness<'static, Shell>, id: &str) -> String {
 }
 
 /// The name follows the context until one is typed, and a typed name stays; Back keeps both. The
-/// dialog starts with the package selected, or the one a selected class is in. Escape and Cancel
-/// make nothing.
+/// dialog starts with the package selected, or with the class. Escape and Cancel make nothing.
 #[test]
 fn the_suggested_name_follows_the_context_until_one_is_typed() {
     let mut h = with_packages(ThemeKind::Light, &["Sales", "Billing"]);
@@ -314,11 +314,11 @@ fn the_suggested_name_follows_the_context_until_one_is_typed() {
     assert_eq!(edit(&h), ("Billing".into(), Some(billing)));
     press(&mut h, "workspace.new-diagram.cancel");
     assert_eq!((step(&h), held(&h)), (None, before.clone()), "Cancel makes nothing");
-    // From a class of Billing: Billing.
+    // From a class of Billing: the class.
     let invoice = run(&mut h, "uml.class.add", serde_json::json!({ "package": billing.to_string(), "name": "Invoice" }));
     run(&mut h, "view.select", serde_json::json!({ "ids": [invoice] }));
     to_details(&mut h);
-    assert_eq!(edit(&h), ("Billing".into(), Some(billing)));
+    assert_eq!(edit(&h), ("Invoice".into(), Uuid::parse(&invoice)));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!((step(&h), held(&h)), (None, before), "nor does Escape");
 }
@@ -518,7 +518,7 @@ fn a_use_case_diagram_is_made_from_the_keyboard() {
     assert_eq!(step(&h), Some(Step::Details));
     tab_to(&mut h, "workspace.new-diagram.schema");
     key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
-    tab_to(&mut h, "workspace.new-diagram.schema.1");
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(edit(&h), ("Sales".into(), Some(package(&h, "Sales"))));
     tab_to(&mut h, "workspace.new-diagram.name");

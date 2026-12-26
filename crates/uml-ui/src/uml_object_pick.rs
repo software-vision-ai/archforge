@@ -14,6 +14,7 @@ use crate::uml_state::uml_mut;
 use crate::ux::Palette;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, language, tr};
+use archforge_shell_api::menu_filter::MenuFilter;
 use archforge_shell_api::panels::{self, Filtered, PATH_SEP};
 use archforge_shell_api::search::Typed;
 use archforge_shell_api::widgets::egui_id;
@@ -48,7 +49,7 @@ struct Offered {
 /// What the open list keeps between frames.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Picker {
-    filter: String,
+    filter: MenuFilter,
     offered: Option<Offered>,
     /// It was opened and is not drawn yet.
     opened: bool,
@@ -124,7 +125,7 @@ pub(crate) fn open(cx: &mut Ctx) {
 /// space too, which is no press of the select; Tab leaves it.
 pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
     if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.picker.typed = panels::type_filter(ui, &mut uml.picker.filter);
+        uml.picker.typed = uml.picker.filter.take(ui);
     }
     ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
     if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
@@ -150,7 +151,7 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
             Offered { read_for, left: (0..rows.len()).collect(), rows, filter: String::new() }
         }
     };
-    offered.filter_by(&picker.filter);
+    offered.filter_by(picker.filter.text());
     let left: Vec<&Row> = offered.left.iter().filter_map(|i| offered.rows.get(*i)).filter(|r| !pick.taken.contains(&r.object)).collect();
     let (opened, typed) = (std::mem::take(&mut picker.opened), std::mem::take(&mut picker.typed));
     let aimed_went_meanwhile = !typed && picker.aimed.is_some_and(|o| !left.iter().any(|r| r.object == o));
@@ -163,16 +164,15 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let of = [("name", pick.of)];
     let (line, none) = match (left.is_empty(), filtering) {
         (false, false) => (tr("Type to filter"), String::new()),
-        (false, true) => (fmt(&tr("Filter: {text}"), &[("text", &picker.filter)]), String::new()),
-        (true, true) if !offered.rows.is_empty() => (fmt(&tr("Filter: {text}"), &[("text", &picker.filter)]), tr("No object matches.")),
+        (false, true) => (fmt(&tr("Filter: {text}"), &[("text", picker.filter.text())]), String::new()),
+        (true, true) if !offered.rows.is_empty() => (fmt(&tr("Filter: {text}"), &[("text", picker.filter.text())]), tr("No object matches.")),
         (true, _) if offered.rows.is_empty() => (String::new(), fmt(&tr("No object is an instance of {name} yet."), &of)),
         (true, _) => (String::new(), fmt(&tr("Every instance of {name} is a value here already."), &of)),
     };
     let current = pick.current.and_then(|o| left.iter().position(|r| r.object == o)).map(|i| i + first);
     if opened || typed {
         let reached = if opened { current } else { (filtering && !left.is_empty()).then_some(0) };
-        cx.panels.menu_reached = reached.map(|i| (pick.id.to_string(), i));
-        (cx.panels.menu_reached_rows, cx.panels.menu_scroll) = (None, None);
+        panels::menu_reach(cx.panels, pick.id, reached);
         // That row is drawn first: an Enter typed with it was pressed before anyone saw which it is.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
@@ -186,13 +186,23 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let notes: Vec<String> = note_parts.iter().map(|parts| parts.join(PATH_SEP)).collect();
     let keys: Vec<&str> = shown.iter().map(|(.., key)| key.as_str()).collect();
     let widest = panels::widest(ui, p, offered.rows.iter().map(Row::said));
-    let menu =
-        Filtered { line: &line, typed: filtering, items: &items, notes: &notes, note_parts: &note_parts, keys: &keys, current, widest, none: &none };
+    let menu = Filtered {
+        line: &line,
+        typed: filtering,
+        items: &items,
+        notes: &notes,
+        note_parts: &note_parts,
+        keys: &keys,
+        current,
+        widest,
+        none: &none,
+        ..Filtered::default()
+    };
     let picked = panels::menu_filtered_cx(cx, ui, p, pick.at, pick.id, &menu);
     let row = |key: &str| panels::menu_row_id(pick.id, (key, ""), 0);
     let reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).and_then(|(_, i)| keys.get(*i).copied());
-    if let Some(key) = reached {
-        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row(key).accesskit_id()));
+    if let Some(row) = panels::menu_active(cx.panels, pick.id) {
+        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row.accesskit_id()));
     }
     let down = |key: &&str| ui.ctx().read_response(row(key)).is_some_and(|r| r.is_pointer_button_down_on());
     let pressed = ui.input(|i| i.pointer.any_down()).then(|| keys.iter().copied().find(down)).flatten();

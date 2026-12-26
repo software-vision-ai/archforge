@@ -19,7 +19,7 @@ use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
-pub use archforge_shell_api::explorer::{Delete, fresh_name};
+pub use archforge_shell_api::explorer::{Delete, HandsTo, fresh_name};
 pub use archforge_shell_api::notation_ui::Row;
 pub(crate) use archforge_shell_api::notation_ui::Tree;
 
@@ -37,6 +37,15 @@ const ROW_HEIGHT: f32 = 32.0;
 const INDENT: f32 = 13.0;
 /// The most rows the tree draws: a model past this size gets the filter, not a longer list.
 const MAX_ROWS: usize = 2000;
+
+/// The question on the screen, by the frames that drew it.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    question: Delete,
+    /// The first of them, by which its words have a scroll of their own: they start at their top.
+    since: u64,
+    last: u64,
+}
 
 /// What the explorer keeps between frames: nothing the model holds.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -57,6 +66,8 @@ pub struct State {
     pub context: Option<ContextMenu>,
     /// The removal waiting for the dialog's answer.
     pub delete: Option<Delete>,
+    /// The question on the screen.
+    asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
@@ -477,79 +488,94 @@ fn renames(shell: &Shell, obj: Obj) -> bool {
 }
 
 /// Removes the selection: at once when nothing else goes with it and no diagram shows it, else
-/// after the dialog, which counts the diagrams that show it as the canvas's Delete from the model
-/// does ([`crate::editing::diagrams_showing`]). An element that hands what it holds up goes at once
-/// when nothing goes with it, its toast saying where and counting what moved and went
-/// (`handed_up_text`).
+/// after the dialog, which asks what the canvas's Delete from the model asks ([`Delete::of`]). An
+/// element that hands what it holds up goes at once when nothing goes with it, its toast saying where
+/// and counting what moved and went. What the model does not remove is said, not removed.
 pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;
     }
     hush(shell);
     let Some(obj) = selected(shell) else { return };
-    let Some(session) = shell.session.as_ref() else { return };
-    let store = session.doc();
-    if store.class_of(obj).ok() == Some(archforge_core::SKILL) {
+    let uis = shell.notation_uis;
+    let Some(session) = shell.session.as_mut() else { return };
+    if session.doc().class_of(obj).ok() == Some(archforge_core::SKILL) {
         // A skill is removed from the Skills tab (slice W3), not from the tree.
         return;
     }
-    let Some(id) = uuid_of(store, obj) else { return };
-    let ui = crate::notation_ui::of(shell.notation_uis, store, obj);
-    // What its notation keeps (an element that holds what the notation itself needs) is said, not
-    // removed.
-    if let Some(why) = ui.and_then(|u| u.remove_refusal(shell.notation_uis, store, obj)) {
-        refuse(shell, why);
-        return;
+    let asked = match Delete::of(uis, session, &[obj], Vec::new()) {
+        Ok(asked) => asked,
+        Err(why) => return refuse(shell, why),
+    };
+    // What goes with it, as its notation says it: removing it is never silent (AR-135). What it holds
+    // may move up to its parent instead (an element nested in another): then the toast says where.
+    let store = session.doc();
+    let alone = asked.diagrams == 0 && !crate::notation_ui::of(uis, store, obj).is_some_and(|u| u.has_children(store, obj));
+    if asked.consequences.is_empty() && (!asked.takes || alone) {
+        carry_out(shell, &asked);
+    } else {
+        shell.explorer.delete = Some(asked);
     }
-    // What goes with it, as its notation says it: removing it is never silent (AR-135).
-    let consequences = ui.map(|u| u.consequences(shell.notation_uis, store, obj)).unwrap_or_default();
-    // What it holds moves up to its parent (an element nested in another): no dialog, the toast
-    // says where; the dialog when anything would go with it.
-    if let Some(parent) = ui.and_then(|u| u.hands_up(store, obj)).filter(|_| consequences.is_empty()) {
-        let (name, to) = (crate::notation_ui::label(shell.notation_uis, store, obj), name_of(store, parent));
-        let held = ui.is_some_and(|u| u.has_children(store, obj));
-        let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
-        match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
-            Ok(answer) => {
-                handed_up_toast(shell, handed_up_text(&name, &to, held, &answer));
-                crate::notation_ui::say_after(shell, removal.after, &name);
-            }
-            Err(e) => refuse(shell, e),
-        }
-        return;
-    }
-    let has_children = ui.is_some_and(|u| u.has_children(store, obj));
-    // The diagrams that show it, counted as the canvas counts them (AR-187).
-    let diagrams = crate::editing::diagrams_showing(store, obj);
-    if consequences.is_empty() && diagrams == 0 && !has_children {
-        let lead = fmt(&tr("{name} deleted"), &[("name", &crate::notation_ui::label(shell.notation_uis, store, obj))]);
-        let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
-        match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
-            Ok(_) => crate::notation_ui::say_after(shell, removal.after, &lead),
-            Err(e) => refuse(shell, e),
-        }
-        return;
-    }
-    let hands_to = ui.and_then(|u| u.hands_up(store, obj)).map(|p| (name_of(store, p), has_children));
-    shell.explorer.delete = Some(Delete {
-        ids: vec![id],
-        // Named as the canvas names it, an unnamed line's element by its ends (AR-216).
-        name: crate::notation_ui::label(shell.notation_uis, store, obj),
-        consequences,
-        diagrams,
-        node: None,
-        hands_to,
-        handed_up: crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]).handed_up,
-    });
 }
 
-/// The toast once `name` was removed and its notation handed what it held up to `parent`: that it
-/// went, and where what it held went when it `held` anything, then how many diagrams moved there
-/// and how many relationships went, as `element.remove` counted them in its `answer`
-/// (`moved_diagrams`, `relationships`), each said only when there is one.
-fn handed_up_text(name: &str, parent: &str, held: bool, answer: &serde_json::Value) -> String {
+/// Carries out the removal `d` the person said yes to. Where the model has changed since it was asked, by
+/// an agent say, it is worked out anew: where it does something else by now, though it may read the same,
+/// the dialog says that and nothing is removed.
+fn confirm(shell: &mut Shell, d: &Delete) {
+    let uis = shell.notation_uis;
+    let Some(session) = shell.session.as_mut() else { return };
+    if d.at == Delete::state(session) {
+        return carry_out(shell, d);
+    }
+    let store = session.doc();
+    let objs: Vec<Obj> = d.ids.iter().filter_map(|i| store.by_uuid(*i)).collect();
+    let nodes = d.nodes.iter().copied().filter(|n| store.by_uuid(*n).is_some()).collect();
+    match Delete::of(uis, session, &objs, nodes) {
+        Ok(now) if *d == (Delete { at: d.at, ..now.clone() }) => carry_out(shell, d),
+        Ok(now) => shell.explorer.delete = Some(now),
+        Err(why) => refuse(shell, why),
+    }
+}
+
+/// Removes what `d` names from the model, as one undo step. One element is said to be gone where the
+/// removal changed something else, where something it alone made up went with it, or where it hands up
+/// what it held; several always are, counted, with what of the notation's own went with them, as
+/// nothing on screen shows how many they were.
+fn carry_out(shell: &mut Shell, d: &Delete) {
+    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+    let ui = d.ids.first().and_then(|i| store.by_uuid(*i)).and_then(|o| crate::notation_ui::of(shell.notation_uis, store, o));
+    let ids: Vec<String> = d.ids.iter().map(Uuid::to_string).collect();
+    let answer = match run(shell, "element.remove", json!({ "ids": ids })) {
+        Ok(answer) => answer,
+        Err(e) => return refuse(shell, e),
+    };
+    let one = d.ids.len() == 1;
+    let said = if one && !d.takes {
+        Some(handed_up_text(&d.name, d.hands_to.first(), &answer))
+    } else if one && d.removal.went.is_empty() {
+        None
+    } else {
+        let what = fmt(&tr("{what} removed"), &[("what", &d.name)]);
+        Some(ui.map_or(what, |ui| ui.removed_text(&d.name, &d.removal)))
+    };
+    let lead = match said {
+        Some(text) => {
+            removal_toast(shell, text);
+            d.name.clone()
+        }
+        None => fmt(&tr("{name} deleted"), &[("name", &d.name)]),
+    };
+    crate::notation_ui::say_after(shell, d.removal.after.clone(), &lead);
+}
+
+/// The toast once `name` was removed, which hands up what it holds, as `moved` says when it handed up
+/// anything: that it went, and where what it held went, then how many diagrams moved there and how
+/// many relationships went, as `element.remove` counted them in its `answer` (`moved_diagrams`,
+/// `relationships`), each said only when there is one.
+fn handed_up_text(name: &str, moved: Option<&HandsTo>, answer: &serde_json::Value) -> String {
     let count = |key: &str| answer[key].as_u64().unwrap_or_default();
-    let mut said = vec![if held {
+    let parent = moved.map_or("", |m| m.to.as_str());
+    let mut said = vec![if moved.is_some_and(|m| m.held) {
         fmt(&tr("{name} removed; what it held moved to {parent}"), &[("name", name), ("parent", parent)])
     } else {
         fmt(&tr("{name} removed"), &[("name", name)])
@@ -565,8 +591,8 @@ fn handed_up_text(name: &str, parent: &str, held: bool, answer: &serde_json::Val
     said.join(" · ")
 }
 
-/// Shows `text`, what a removal that handed what it held up did, as the toast, with Undo.
-fn handed_up_toast(shell: &mut Shell, text: String) {
+/// Shows `text`, what a removal did, as the toast, with Undo.
+fn removal_toast(shell: &mut Shell, text: String) {
     let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
     shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
 }
@@ -1187,7 +1213,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     }
     let skill = store.class_of(obj).ok() == Some(archforge_core::SKILL);
     let label = name_of(store, obj);
-    let shown = !skill && crate::editing::diagrams_showing(store, ui_of.and_then(|u| u.shown(store, obj)).unwrap_or(obj)) > 0;
+    let shown = !skill && crate::editing::diagrams_showing(store, &[ui_of.and_then(|u| u.shown(store, obj)).unwrap_or(obj)]) > 0;
     rows.push((
         MenuRow {
             id: "workspace.explorer.contextMenu.rename".into(),
@@ -1437,49 +1463,131 @@ fn add_menu_rows(
 /// The dialog before a removal that takes other things with it, as the design's "Delete from the
 /// model": drawn over the whole window on its own layer, with a veil that takes every click.
 pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
+    let asked = shell.explorer.asked.take();
     let Some(d) = shell.explorer.delete.clone() else { return };
+    let now = shell.frames;
+    let same = asked.filter(|a| a.question == d && now <= a.last.saturating_add(1));
+    let since = same.map_or(now, |a| a.since);
     let window = ui.ctx().content_rect();
     let p = *p;
     let title = fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]);
+    let lines = delete_lines(&d);
     let area = egui::Area::new(widgets::egui_id("workspace.explorer.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, widgets::egui_id("workspace.explorer.delete.veil"));
-        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &d));
+        // Said with the question as the dialog opens, so nobody has to go looking for what goes.
+        ui.ctx().accesskit_node_builder(widgets::egui_id("workspace.explorer.delete"), |node| node.set_description(lines.join(" ")));
+        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &lines, &d), since);
     });
+    if shell.explorer.delete.is_some() {
+        shell.explorer.asked = Some(Asked { question: d, since, last: now });
+    }
 }
 
-/// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
-/// goes with it, what happens to what it holds and what it hands up, then its buttons, which carry
-/// the removal out, or take it off the diagram alone, or close the dialog, as Escape does.
-fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, (title, d): (&str, &Delete)) {
+/// What the dialog says of the removal `d`, a sentence each: the diagrams the elements disappear from,
+/// what goes with them and, after what happens to what they hold, the diagrams they hand up, as their
+/// notation counts and words them.
+fn delete_lines(d: &Delete) -> Vec<String> {
+    let (diagrams, one) = (d.diagrams as u64, d.ids.len() < 2);
     let mut lines: Vec<String> = Vec::new();
-    if d.diagrams > 0 {
-        lines.push(trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", d.diagrams as u64));
+    if diagrams > 0 {
+        lines.push(match one {
+            true => trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", diagrams),
+            false => trn("They disappear from {n} diagram.", "They disappear from {n} diagrams.", diagrams),
+        });
     }
-    // What goes with it, as its notation counts and words it.
-    lines.extend(d.consequences.iter().cloned());
-    lines.push(match &d.hands_to {
-        Some((parent, _)) => fmt(&tr("What it holds moves to {parent}."), &[("parent", parent)]),
-        None => tr("What it holds goes with it."),
-    });
-    // What it hands up, as its notation counts and words it.
-    lines.extend(d.handed_up.iter().cloned());
-    let size = vec2(440.0_f32.min(window.width() - 32.0), 110.0 + lines.len() as f32 * 20.0);
-    let dialog = Rect::from_center_size(window.center(), size);
+    lines.extend(d.consequences.iter().chain(&d.removal.along).cloned());
+    // Those that hand up to the same element in one sentence, in the order they were asked about; one
+    // that keeps back what goes on its own says that the rest moves.
+    let mut moved: Vec<(&HandsTo, Vec<&str>)> = Vec::new();
+    for h in d.hands_to.iter().filter(|h| h.held) {
+        match moved.iter_mut().find(|(first, _)| (first.to_id, first.rest) == (h.to_id, h.rest)) {
+            Some((_, names)) => names.push(&h.name),
+            None => moved.push((h, vec![&h.name])),
+        }
+    }
+    let hands_up = !moved.is_empty();
+    for (HandsTo { to, rest, .. }, names) in moved {
+        let n = names.len() as u64;
+        let line = match (one, rest) {
+            (true, _) => tr("What it holds moves to {parent}."),
+            (false, false) => trn("What {names} holds moves to {parent}.", "What {names} hold moves to {parent}.", n),
+            (false, true) => trn("What else {names} holds moves to {parent}.", "What else {names} hold moves to {parent}.", n),
+        };
+        lines.push(fmt(&line, &[("names", &names.join(", ")), ("parent", to)]));
+    }
+    if d.takes {
+        lines.push(match (one, hands_up) {
+            (true, _) => tr("What it holds goes with it."),
+            (false, false) => tr("What they hold goes with them."),
+            (false, true) => tr("What the others hold goes with them."),
+        });
+    }
+    lines.extend(d.removal.handed_up.iter().cloned());
+    lines
+}
+
+/// The dialog's card in `window`: the question and its `lines` ([`delete_lines`]), each wrapped and whole,
+/// and each read by a screen reader as the text it is. They scroll where the window is too short for them
+/// all, by a scroll of the question's own that came up in the frame `since`, so its buttons are always in
+/// sight: these carry the removal out, or take `d`'s elements off the diagram alone, or close the dialog,
+/// as Escape does.
+fn delete_dialog_body(
+    shell: &mut Shell,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    paint: &egui::Painter,
+    window: Rect,
+    (title, lines, d): (&str, &[String], &Delete),
+    since: u64,
+) {
+    /// From the card's top to its first sentence, and from the last one to its bottom.
+    const ABOVE: f32 = 58.0;
+    const BELOW: f32 = 52.0;
+    let width = 440.0_f32.min(window.width() - 32.0);
+    let wrapped = |line: &String| ux::galley_rows(paint, line, types::UI, p.text_secondary, Some(width - 40.0), usize::MAX);
+    let said: Vec<std::sync::Arc<egui::Galley>> = lines.iter().map(wrapped).collect();
+    // Lines of one row stand 20 apart, as the design has them.
+    let tall = |g: &egui::Galley| g.size().y + 1.0;
+    let words = said.iter().map(|g| tall(g)).sum::<f32>();
+    let room = words.min((window.height() - 32.0 - ABOVE - BELOW).max(0.0));
+    let dialog = Rect::from_center_size(window.center(), vec2(width, ABOVE + room + BELOW));
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    let at = |x: f32, y: f32| dialog.min + vec2(x, y);
-    ux::text(paint, at(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(size.x - 40.0));
-    for (i, line) in lines.iter().enumerate() {
-        ux::text(paint, at(20.0, 58.0 + i as f32 * 20.0), line, types::UI, p.text_secondary, Some(size.x - 40.0));
-    }
+    ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(width - 40.0));
+    let place = Rect::from_min_size(dialog.min + vec2(20.0, ABOVE), vec2(width - 40.0, room));
+    let mut body = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(egui::Layout::top_down(egui::Align::Min)));
+    // A letter's side bearing may reach past its row, and a scroll bar stands beside the words.
+    body.set_clip_rect(place.expand2(vec2(16.0, 0.0)).intersect(ui.clip_rect()));
+    body.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+    let scroll = egui::ScrollArea::vertical().id_salt(("workspace.explorer.delete.body", since));
+    let scroll = scroll.min_scrolled_height(0.0).max_height(room).auto_shrink([false, false]);
+    // The keys that walk a page walk these words, as nothing else in the dialog takes them.
+    let page = |i: &mut egui::InputState| {
+        f32::from(crate::actions::take_alone(i, egui::Key::PageUp)) - f32::from(crate::actions::take_alone(i, egui::Key::PageDown))
+    };
+    let by = ui.input_mut(page) * (room - 2.0 * types::UI.line).max(types::UI.line);
+    scroll.show(&mut body, |ui| {
+        let (all, _) = ui.allocate_exact_size(vec2(place.width(), words), Sense::hover());
+        let paint = ui.painter().clone();
+        let mut y = all.top();
+        for (i, (line, g)) in lines.iter().zip(said).enumerate() {
+            let (r, next) = (Rect::from_min_size(pos2(all.left(), y), g.size()), y + tall(&g));
+            widgets::name_text(ui.interact(r, widgets::egui_id(&format!("workspace.explorer.delete.line.{i}")), Sense::hover()), line);
+            paint.galley(r.min, g, p.text_secondary.into());
+            y = next;
+        }
+        if by != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, by));
+        }
+    });
     let mut x = dialog.right() - 20.0;
     let mut buttons = vec![("workspace.explorer.delete.confirm", tr("Delete"), true), ("workspace.explorer.delete.cancel", tr("Cancel"), false)];
-    if d.node.is_some() {
+    if !d.nodes.is_empty() {
         buttons.push(("workspace.explorer.delete.unplace", tr("Remove from this diagram only"), false));
     }
     for (id, label, primary) in buttons {
@@ -1495,27 +1603,9 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
                 hush(shell);
             }
             if primary {
-                let ids: Vec<String> = d.ids.iter().map(|i| i.to_string()).collect();
-                let removal = shell.session.as_ref().map_or_else(crate::notation_ui::Removal::default, |s| {
-                    let store = s.doc();
-                    let objs: Vec<Obj> = d.ids.iter().filter_map(|i| store.by_uuid(*i)).collect();
-                    crate::notation_ui::before_removal(shell.notation_uis, store, &objs)
-                });
-                match run(shell, "element.remove", json!({ "ids": ids })) {
-                    Ok(answer) => match &d.hands_to {
-                        // What an element nested in another held moved up: the toast says where,
-                        // with the counts and Undo.
-                        Some((parent, held)) => {
-                            handed_up_toast(shell, handed_up_text(&d.name, parent, *held, &answer));
-                            crate::notation_ui::say_after(shell, removal.after, &d.name);
-                        }
-                        None => crate::notation_ui::say_after(shell, removal.after, &fmt(&tr("{name} deleted"), &[("name", &d.name)])),
-                    },
-                    Err(e) => refuse(shell, e),
-                }
+                confirm(shell, d);
             } else if id == "workspace.explorer.delete.unplace"
-                && let Some(node) = d.node
-                && let Err(e) = run(shell, "diagram.unplace", json!({ "nodes": [node.to_string()] }))
+                && let Err(e) = run(shell, "diagram.unplace", json!({ "nodes": d.nodes.iter().map(Uuid::to_string).collect::<Vec<_>>() }))
             {
                 shell.canvas.notice = Some(e);
             }

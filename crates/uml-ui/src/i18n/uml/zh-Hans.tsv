@@ -172,6 +172,11 @@ str		Enumeration	枚举
 str		Data type	数据类型
 str		Primitive type	基本类型
 str		Association class	关联类
+str		Component	组件
+str		Use case	用例
+str		Activity	活动
+str		Interaction	交互
+str		State machine	状态机
 str		Classifier kinds	分类器类型
 str		Package	包
 str		UML structure diagram	UML结构图
@@ -204,6 +209,8 @@ plural		+ {n} more member	+ 另 {n} 个成员
 plural		+ {n} more literal	+ 另 {n} 个字面量
 plural		+ {n} more slot	+ 另 {n} 个槽
 plural		{n} constraint changed	{n} 个约束已更改
+plural		{n} constraint goes with it: {names}.	{n} 个约束将一并删除：{names}。
+plural		{n} constraint goes with them: {names}.	{n} 个约束将一并删除：{names}。
 plural		+ {n} more line	+ 另外 {n} 行
 plural		+ {n} more element	+ 另 {n} 个元素
 str		Abstract	抽象
@@ -253,7 +260,15 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · 嵌套于 
 str		Nested classifiers · {n}	嵌套分类器 · {n}
 str		Add nested classifier	添加嵌套分类器
 plural		{n} nested classifier goes with it: {names}.	{n} 个嵌套分类器将一并删除：{names}。
+plural		{n} nested classifier goes with them: {names}.	{n} 个嵌套分类器将一并删除：{names}。
+plural		{n} use case diagram goes with it: {names}.	{n} 个用例图将一并删除：{names}。
+plural		{n} use case diagram goes with them: {names}.	{n} 个用例图将一并删除：{names}。
+plural		{n} UML structure diagram goes with it: {names}.	{n} 个UML结构图将一并删除：{names}。
+plural		{n} UML structure diagram goes with them: {names}.	{n} 个UML结构图将一并删除：{names}。
 plural		{n} value goes with it: {names}.	{n} 个值将一并删除：{names}。
+plural		{n} value goes with them: {names}.	{n} 个值将一并删除：{names}。
+plural		{n} default value goes with it: {names}.	{n} 个默认值将一并删除：{names}。
+plural		{n} default value goes with them: {names}.	{n} 个默认值将一并删除：{names}。
 plural		{n} diagram moves to {parent}.	{n} 个图将移至 {parent}。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加；两者提供相同的种类。
 str		New	新建
@@ -376,6 +391,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	{metaclass} 上的 «{stereotype}» 正在使用：{uses}。请先移除这些使用。
 str		«{stereotype}» on {elements}	{elements} 上的 «{stereotype}»
 plural		{n} stereotype application goes with it: {names}.	{n} 个构造型应用将一并删除：{names}。
+plural		{n} stereotype application goes with them: {names}.	{n} 个构造型应用将一并删除：{names}。
 plural		Show the use	显示 {n} 处使用
 str		A stereotype is shown on its profile's diagram	构造型显示在其配置文件的图中
 str		Place stereotype	放置构造型
@@ -390,7 +406,6 @@ str		No value	无值
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	您设置的值保存在 {name} 上；默认值在您更改之前会显示标签。移除会从 {name} 上取下 «{stereotype}»，并保留其定义。
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	尚未应用。+ 提供应用于 {package} 或其外层包的配置文件中的构造型。
 str		Show stereotype values on this diagram	在此图中显示构造型值
-str		Filter: {text}	筛选：{text}
 str		No stereotype matches.	没有匹配的构造型。
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	尚无构造型。请通过 模型 ▸ 新建 ▸ 构造型 在配置文件中创建。
 str		{kinds} only	仅{kinds}
@@ -835,7 +850,6 @@ str		{name} needs an argument: pick an interface.	{name} 需要一个实参：�
 str		{name} needs an argument: pick a data type.	{name} 需要一个实参：请选择一个数据类型。
 str		{name} needs an argument: pick an enumeration.	{name} 需要一个实参：请选择一个枚举。
 str		{name} needs an argument: pick a primitive type.	{name} 需要一个实参：请选择一个基本类型。
-str		{name} ({kind})	{name}（{kind}）
 str		{names} have no default, so each needs an argument.	{names} 都没有默认值，因此每个都需要一个实参。
 plural		{names} can keep its default.	{names} 可以保留默认值。
 str		New template binding	新建模板绑定
@@ -966,7 +980,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	已将{name}从图中移除；其值保留
 plural		{n} path taken off the diagram; its value stays	已将 {n} 条路径从图中移除；其值保留
 plural		{n} slot goes with it.	{n} 个槽将一并删除。
+plural		{n} slot goes with them.	{n} 个槽将一并删除。
 plural		{n} link goes with it.	{n} 个链接将一并删除。
+plural		{n} link goes with them.	{n} 个链接将一并删除。
 str		A slot goes with its object, or when its attribute is cleared.	槽会随其对象一起删除，或在其属性被清除时删除。
 str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器
@@ -988,7 +1004,6 @@ str		Replace…	替换…
 str		Replace all values of {name}	替换 {name} 的所有值
 str		Replace all values…	替换所有值…
 str		Replace the value of {name}	替换 {name} 的值
-str		Type to filter	输入以筛选
 str		No object matches.	没有匹配的对象。
 str		No object is an instance of {name} yet.	还没有对象是 {name} 的实例。
 str		Every instance of {name} is a value here already.	{name} 的每个实例都已是此处的值。
@@ -1042,6 +1057,8 @@ str		{specific} specialises {general}	{specific} 特化 {general}
 plural		{n} generalization	{n} 个泛化
 plural		{n} generalization · to {general}	{n} 个泛化 · 指向 {general}
 plural		{sets} had no other member and went too	{sets} 没有其他成员，也一并删除
+plural		{n} generalization set goes with it: {names}.	{n} 个泛化集将一并删除：{names}。
+plural		{n} generalization set goes with them: {names}.	{n} 个泛化集将一并删除：{names}。
 plural		{n} class	{n} 个类
 plural		{n} interface	{n} 个接口
 plural		{n} enumeration	{n} 个枚举

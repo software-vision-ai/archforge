@@ -42,10 +42,10 @@ fn at(h: &Harness<'static, Shell>) -> Option<(Step, Option<Field>, Option<archfo
     h.state().diagrams.new.as_ref().map(|n| (n.step, n.menu, n.owner))
 }
 
-/// The dialog at the details of an outline, with its list of packages open and the keyboard on the
-/// field, as Space opens it.
-fn open_list() -> Harness<'static, Shell> {
-    let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales", "Billing"]);
+/// The dialog at the details of an outline of `kinds`, with its list of packages open and the keyboard
+/// on the field, as Space opens it.
+fn open_list(kinds: &'static [&'static dyn crate::kinds::DiagramKind]) -> Harness<'static, Shell> {
+    let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
     to_details(&mut h);
     focus(&mut h, "workspace.new-diagram.schema");
     key(&mut h, Key::Space, Modifiers::NONE);
@@ -55,20 +55,29 @@ fn open_list() -> Harness<'static, Shell> {
 
 /// A key held down does what one press of it does, whatever has the keyboard once it has acted: Enter
 /// or Space on a row of the list picks it and does not open the list again, on the list's field opens
-/// it and does not shut it, and Escape in the open list closes the list and not the dialog with it.
+/// it and does not shut it, and Escape in the open list closes the list and not the dialog with it. In
+/// a list that is typed into, Space is one space typed and picks nothing.
 #[test]
 fn a_held_key_does_what_one_press_does() {
     for frames in [1, 2, 5] {
+        let mut h = open_list(APART_THEN_SKETCH);
+        h.event(Event::Text("bill".into()));
+        h.run();
+        hold(&mut h, Key::Space, frames);
+        assert_eq!(at(&h).map(|a| a.1), Some(Some(Field::Owner)), "{frames} frames");
+        h.event(Event::Text("p".into()));
+        h.run();
+        assert_eq!(painted(&h).iter().filter(|t| *t == "Filter: bill p").count(), 1, "{frames} frames: {:?}", painted(&h));
         for held in [Key::Enter, Key::Space] {
-            let mut h = open_list();
-            focus(&mut h, "workspace.new-diagram.schema.1");
+            let mut h = open_list(OUTLINE_THEN_SKETCH);
+            key(&mut h, Key::ArrowDown, Modifiers::NONE);
             hold(&mut h, held, frames);
             assert_eq!(at(&h), Some((Step::Details, None, owner_named(&h, "Billing"))), "{held:?} on a row, {frames} frames");
             assert_eq!(name(&h), "Billing", "{held:?} on a row, {frames} frames");
             hold(&mut h, held, frames);
             assert_eq!(at(&h).map(|a| a.1), Some(Some(Field::Owner)), "{held:?} on the field, {frames} frames");
         }
-        let mut h = open_list();
+        let mut h = open_list(OUTLINE_THEN_SKETCH);
         type_name(&mut h, "Goals");
         focus(&mut h, "workspace.new-diagram.schema");
         key(&mut h, Key::Space, Modifiers::NONE);
@@ -225,10 +234,12 @@ enum Way {
 const TO_CARDS: [Way; 2] = [Way::Add, Way::AddByKey];
 const TO_DETAILS: [Way; 5] = [Way::Group, Way::GroupByKey, Way::Continue, Way::EnterOnCards, Way::DoubleClick];
 
-/// Where a run of keys starts: the kinds, and the way to it.
+/// Where a run of keys starts: the kinds, the kind with types first or the outline, which may tell what
+/// it is of apart; and the way to it.
 #[derive(Debug, Clone, Copy)]
 struct Start {
     typed_kind_first: bool,
+    told_apart: bool,
     way: Way,
 }
 
@@ -236,8 +247,13 @@ impl Start {
     /// The window right before the last press of the way, what that press sends, and whether the
     /// dialog is there by then: only then are keys that come with the press the dialog's too.
     fn ready(self) -> (Harness<'static, Shell>, Vec<Event>, bool) {
-        let kinds = if self.typed_kind_first { SKETCH_THEN_OUTLINE } else { OUTLINE_THEN_SKETCH };
-        let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
+        let kinds = match (self.typed_kind_first, self.told_apart) {
+            (true, false) => SKETCH_THEN_OUTLINE,
+            (false, false) => OUTLINE_THEN_SKETCH,
+            (true, true) => SKETCH_THEN_APART,
+            (false, true) => APART_THEN_SKETCH,
+        };
+        let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Xenon"]);
         let add = "workspace.tabs.add".to_string();
         let group = crate::diagrams::add_id(archforge_notations::fake::OUTLINE);
         let card = format!("workspace.new-diagram.type.{}", archforge_notations::fake::OUTLINE);
@@ -282,11 +298,13 @@ fn a_click(h: &Harness<'static, Shell>, id: &str) -> Vec<Event> {
     vec![Event::PointerMoved(at), button(true), button(false)]
 }
 
-/// What a run of keys leaves: the dialog, what is made and what has the keyboard.
+/// What a run of keys leaves: the dialog, what is made, what has the keyboard and, of an open list,
+/// what was typed into it and the row reached.
 type Left = (
     Option<(Step, &'static str, Option<&'static str>, String, Option<archforge_mof::Uuid>, Option<Field>, bool)>,
     (Vec<String>, Vec<String>),
     Option<String>,
+    Option<(Option<String>, Option<usize>)>,
 );
 
 /// What each press of `keys` sends, those a key held down repeats among them.
@@ -337,7 +355,9 @@ fn left_by(start: Start, sent: &[Vec<Event>], frames: Option<&[usize]>) -> (Left
         let ids = h.state().widgets().iter().map(|w| w.id.clone()).collect::<Vec<_>>();
         ids.into_iter().find(|id| crate::widgets::egui_id(id) == on).unwrap_or_else(|| format!("{on:?}"))
     });
-    ((dialog, made(&h), on), took)
+    let open = h.state().diagrams.new.as_ref().is_some_and(|n| n.menu.is_some());
+    let list = open.then(|| (crate::testing::said(&h, "workspace.new-diagram.schema.filter").map(|s| s.0), reached(&h)));
+    ((dialog, made(&h), on, list), took)
 }
 
 /// How `keys` from `start` end otherwise with the frames `frames` than one by one, in words; none when
@@ -350,7 +370,7 @@ fn differs(start: Start, keys: &[Pressed], frames: &[usize]) -> Option<String> {
 }
 
 /// Tries `rounds` runs of keys at random, from the seed `first` on, a seed for each: from the cards or
-/// the details, by any way there, the keys of the dialog and a letter, some of them held, all in one
+/// the details, by any way there, the keys of the dialog, a letter and Backspace, some of them held, all in one
 /// frame or spread over frames that never let the window settle. Each must end as the same keys pressed
 /// one by one, with the window settled after each. One that does not is made as short as it still
 /// differs, and said with its seed.
@@ -358,10 +378,10 @@ fn keys_at_random(first: u64, rounds: u64) {
     for seed in first..first + rounds {
         let mut n = Numbers(seed);
         let ways: &[Way] = if n.under(2) == 0 { &TO_DETAILS } else { &TO_CARDS };
-        let start = Start { typed_kind_first: n.under(2) == 0, way: ways[n.under(ways.len() as u64) as usize] };
+        let start = Start { typed_kind_first: n.under(2) == 0, told_apart: n.under(2) == 0, way: ways[n.under(ways.len() as u64) as usize] };
         let mut keys: Vec<Pressed> = (0..2 + n.under(7))
             .map(|_| {
-                let key = match n.under(18) {
+                let key = match n.under(20) {
                     0..=3 => (Key::Tab, Modifiers::NONE),
                     4 | 5 => (Key::Tab, Modifiers::SHIFT),
                     6..=8 => (Key::Enter, Modifiers::NONE),
@@ -371,6 +391,7 @@ fn keys_at_random(first: u64, rounds: u64) {
                     13 => (Key::ArrowRight, Modifiers::NONE),
                     14 => (Key::ArrowLeft, Modifiers::NONE),
                     15 | 16 => (Key::X, Modifiers::NONE),
+                    17 | 18 => (Key::Backspace, Modifiers::NONE),
                     _ => (Key::Escape, Modifiers::NONE),
                 };
                 (key.0, key.1, if n.under(5) == 0 { 3 } else { 1 })
@@ -390,17 +411,22 @@ fn keys_at_random(first: u64, rounds: u64) {
     }
 }
 
-/// Keys that come in one frame, as quick typing does over a slow one, end as the same keys pressed one
-/// by one: runs that once ended otherwise, and some at random.
-#[test]
-fn keys_in_one_frame_end_as_one_by_one() {
-    use Key::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, Space, Tab, X};
-    let runs: [(bool, &[Key]); 11] = [
+/// Tries runs that once ended otherwise, and those of a list that is typed into, from every way to
+/// where they start, with an outline that does or does not tell what it is of apart (`told_apart`).
+fn known_runs(told_apart: bool) {
+    use Key::{ArrowDown, ArrowLeft, ArrowRight, Backspace, Enter, Escape, Space, Tab, X};
+    let runs: [(bool, &[Key]); 15] = [
         // A name typed and the diagram made, without waiting for the details to show.
         (true, &[Space, X, X, Enter]),
         // The list opened, walked and a row picked.
         (true, &[Tab, Space, ArrowDown, ArrowDown, Enter]),
         (true, &[Tab, Enter, Tab, Escape, Enter]),
+        // The list typed into, where it can be, and what is left picked.
+        (true, &[Tab, Space, X, Enter, Tab, Enter]),
+        (true, &[Tab, Enter, X, Space, X, Enter, Escape, X]),
+        // Backspace before a letter, and between two, in the list and in the name.
+        (true, &[Tab, Space, Backspace, X, X, Backspace, Enter]),
+        (true, &[X, Backspace, Backspace, X, Enter]),
         // Back, whose own control the cards do not have, and an arrow there.
         (true, &[ArrowRight, Tab, ArrowRight, Tab, Enter, ArrowDown, Tab]),
         (true, &[Tab, Tab, Space, ArrowRight, Enter]),
@@ -417,14 +443,31 @@ fn keys_in_one_frame_end_as_one_by_one() {
         let keys: Vec<Pressed> = run.iter().map(|key| (*key, Modifiers::NONE, 1)).collect();
         for way in if details { &TO_DETAILS[..] } else { &TO_CARDS } {
             for typed_kind_first in [false, true] {
-                let start = Start { typed_kind_first, way: *way };
+                let start = Start { typed_kind_first, told_apart, way: *way };
                 for frames in [&[usize::MAX][..], &[1], &[2, 1]] {
                     assert_eq!(differs(start, &keys, frames), None, "{run:?} from {start:?}, {frames:?}");
                 }
             }
         }
     }
-    keys_at_random(991, 60);
+}
+
+/// Keys that come in one frame, as quick typing does over a slow one, end as the same keys pressed one
+/// by one, whether the list of what the diagram is of shows names alone, is typed into
+/// ([`keys_in_one_frame_in_a_list_typed_into`]) or either ([`keys_in_one_frame_at_random`]).
+#[test]
+fn keys_in_one_frame_end_as_one_by_one() {
+    known_runs(false);
+}
+
+#[test]
+fn keys_in_one_frame_in_a_list_typed_into() {
+    known_runs(true);
+}
+
+#[test]
+fn keys_in_one_frame_at_random() {
+    keys_at_random(991, 80);
 }
 
 /// A click in one frame with what is typed is a click after or before it all the same: a name typed
@@ -434,7 +477,7 @@ fn keys_in_one_frame_end_as_one_by_one() {
 fn a_click_and_what_is_typed_keep_their_order_in_one_frame() {
     let typed = |text: &str| text.chars().map(|c| Event::Text(c.into())).collect::<Vec<_>>();
     for typed_kind_first in [false, true] {
-        let (mut h, click, _) = Start { typed_kind_first, way: Way::Continue }.ready();
+        let (mut h, click, _) = Start { typed_kind_first, told_apart: false, way: Way::Continue }.ready();
         h.input_mut().events.extend([click, typed(" of")].concat());
         h.step();
         h.input_mut().events.extend(typed(" 2"));
@@ -443,11 +486,11 @@ fn a_click_and_what_is_typed_keep_their_order_in_one_frame() {
         let click = a_click(&h, "workspace.new-diagram.create");
         h.input_mut().events.extend([typed("7"), click].concat());
         h.run();
-        assert_eq!((at(&h), made(&h)), (None, names(&["Sales", "Billing"], &["Sales of 27"])));
+        assert_eq!((at(&h), made(&h)), (None, names(&["Sales", "Xenon"], &["Sales of 27"])));
     }
 }
 
-/// The random runs of `keys_in_one_frame_end_as_one_by_one`, many more of them and others every day.
+/// The runs of [`keys_in_one_frame_at_random`], many more of them and others every day.
 #[test]
 #[ignore = "a long run"]
 fn long_run_new_diagram_keys() {

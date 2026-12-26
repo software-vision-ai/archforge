@@ -362,9 +362,12 @@ pub struct Store {
     /// Whether changes are placed and marked: not while a model is built from its rows, which say
     /// each place and mark themselves.
     placing: bool,
-    /// How many ops have been applied, rollbacks, undo and redo included; ranks and marks are no
-    /// change here.
+    /// The number of the state the store is in ([`Store::changes`]): each op applied gives the next
+    /// one, rollbacks, undo and redo included; ranks and marks are no change here.
     changes: u64,
+    /// The highest number a state was given, which the next op goes on from: a state that is taken
+    /// back, number and all, leaves its own to no other.
+    counted: u64,
     /// Why the state is unknown, once a rollback failed.
     corrupt: Option<String>,
 }
@@ -439,6 +442,7 @@ impl Store {
             marks: HashMap::new(),
             placing: true,
             changes: 0,
+            counted: 0,
             corrupt: None,
         }
     }
@@ -471,6 +475,7 @@ impl Store {
             marks: self.marks.clone(),
             placing: self.placing,
             changes: self.changes,
+            counted: self.counted,
             corrupt: self.corrupt.clone(),
         })
     }
@@ -492,9 +497,11 @@ impl Store {
         self.live
     }
 
-    /// How many changes the store has applied since it was made, each op of a command, a
-    /// rollback, an undo or a redo counted: while it reads the same, nothing in the store changed,
-    /// so a reader may keep what it worked out from the store at that count.
+    /// The number of the state the store is in, which each op of a command, a rollback, an undo or a
+    /// redo raises: while it reads the same, nothing in the store changed, so a reader may keep what it
+    /// worked out from the store at that count. A state that was only looked at and taken back
+    /// ([`Store::as_before`], a session's trial) had a count of its own, which no other state is given,
+    /// and the one it was made from has its count again.
     pub fn changes(&self) -> u64 {
         self.changes
     }
@@ -1525,7 +1532,8 @@ impl Store {
     fn apply_raw(&mut self, op: &Op) -> R<()> {
         self.apply_op(op)?;
         if !matches!(op, Op::Placed(_)) {
-            self.changes = self.changes.wrapping_add(1);
+            self.counted = self.counted.wrapping_add(1);
+            self.changes = self.counted;
         }
         Ok(())
     }
@@ -1730,12 +1738,12 @@ impl Store {
     /// What `read` reads of the store as it was before the ops recorded since `mark`
     /// ([`Store::recorded`]): those ops are taken back unrecorded, `read` sees the state before them,
     /// and they are applied again, so the store, its recording and its count of [`Store::changes`] end
-    /// as they were, and what a reader keeps by that count, as a page's cursor, holds still. `read` is
-    /// handed the store at counts a later change reaches again, so it must keep nothing by the count.
-    /// Its cost is the ops since the mark, never the store's size. With no op since the mark, or
-    /// outside a recording, `read` sees the store as it is. Ops that cannot be taken back leave the
-    /// store as it was, its count too, and read nothing. Applying them again cannot fail on the state
-    /// they were made on; if it does, the store marks itself corrupt.
+    /// as they were, and what a reader keeps by that count, as a page's cursor, holds still. The state
+    /// `read` sees has a count no other state is given. Its cost is the ops since the mark, never the
+    /// store's size. With no op since the mark, or outside a recording, `read` sees the store as it is.
+    /// Ops that cannot be taken back leave the store as it was, its count too, and read nothing.
+    /// Applying them again cannot fail on the state they were made on; if it does, the store marks
+    /// itself corrupt.
     pub fn as_before<T>(&mut self, mark: usize, read: impl FnOnce(&Store) -> T) -> R<T> {
         let ops: Vec<Op> = self.recording.as_deref().and_then(|ops| ops.get(mark..)).map(<[Op]>::to_vec).unwrap_or_default();
         if ops.is_empty() {
@@ -1838,6 +1846,14 @@ impl archforge_engine::Document for Store {
         let r = self.apply_delta(delta).map_err(|e| e.to_string());
         self.recording = was;
         r
+    }
+
+    fn stamp(&self) -> u64 {
+        self.changes
+    }
+
+    fn back_at(&mut self, stamp: u64) {
+        self.changes = stamp;
     }
 
     fn invert(delta: &Delta) -> Delta {

@@ -381,22 +381,14 @@ pub(crate) fn destroy_value(store: &mut Store, v: Obj) -> Result<usize, Invalid>
     }
 }
 
-/// The slots that lose a value as `root` is removed and would stay otherwise, each with how many it
-/// loses (AR-955): those whose values name (`naming`) an object or a link the removal takes, as an
-/// object takes itself, and a package with no parent every object it holds. A slot of something that
-/// goes too, as a link at the object or an application on what goes, is never among them. None for a
-/// nested package, which hands its objects up, nor for a literal, which the values naming it keep
-/// ([`named_refusal`]).
-pub fn slots_losing_values(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
-    let taken = crate::commands::taken_with(store, root);
-    let named = taken.iter().copied().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
+/// The slots of what stays that lose a value as `gone` goes, all a removal takes, each with how many it
+/// loses (AR-955): an object or a link that goes takes the values naming it along. A slot left without
+/// one goes too, and is among them, as what holds it is what stays; a slot of something that goes, as of
+/// a link at the object or of an application on what goes, never is.
+pub fn slots_losing_values(store: &Store, gone: &BTreeSet<Obj>) -> Vec<(Obj, usize)> {
     let mut out = std::collections::BTreeMap::new();
-    for (v, _) in naming(store, named) {
-        let Some(s) = slot_holding(store, v).filter(|s| !taken.contains(s)) else { continue };
-        let on = holder(store, s).and_then(|holder| crate::profiles::element_of(store, holder));
-        if !on.is_some_and(|e| taken.contains(&e)) {
-            *out.entry(s).or_insert(0) += 1;
-        }
+    for s in gone.iter().filter_map(|v| slot_holding(store, *v)).filter(|s| holder(store, *s).is_none_or(|h| !gone.contains(&h))) {
+        *out.entry(s).or_insert(0) += 1;
     }
     out.into_iter().collect()
 }

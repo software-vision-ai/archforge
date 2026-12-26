@@ -111,6 +111,9 @@ str		Home	Start
 str		Search projects and actions	Projekte und Aktionen suchen
 str		Projects	Projekte
 str		Actions	Aktionen
+str		{name} ({kind})	{name} ({kind})
+str		Type to filter	Zum Filtern tippen
+str		Filter: {text}	Filter: {text}
 str		No matches	Keine Treffer
 str		Show recent projects as a gallery	Letzte Projekte als Galerie zeigen
 str		Show recent projects as a list	Letzte Projekte als Liste zeigen
@@ -132,10 +135,16 @@ str		Delete {name} from the model?	{name} aus dem Modell löschen?
 str		Narrow the filter to see more	Filter eingrenzen, um mehr zu sehen
 str		No free name is left	Kein freier Name mehr
 str		What it holds goes with it.	Was es enthält, geht mit.
+str		What they hold goes with them.	Was sie enthalten, geht mit.
+str		What the others hold goes with them.	Was die anderen enthalten, geht mit.
 str		What it holds moves to {parent}.	Was es enthält, wandert nach {parent}.
+plural		What {names} holds moves to {parent}.	Was {names} enthält, wandert nach {parent}.|Was {names} enthalten, wandert nach {parent}.
+plural		What else {names} holds moves to {parent}.	Was {names} sonst enthält, wandert nach {parent}.|Was {names} sonst enthalten, wandert nach {parent}.
 str		Remove from this diagram only	Nur aus diesem Diagramm entfernen
 plural		It disappears from {n} diagram.	Es verschwindet aus {n} Diagramm.|Es verschwindet aus {n} Diagrammen.
+plural		They disappear from {n} diagram.	Sie verschwinden aus {n} Diagramm.|Sie verschwinden aus {n} Diagrammen.
 plural		{n} relationship goes with it.	{n} Beziehung geht mit.|{n} Beziehungen gehen mit.
+plural		{n} relationship goes with them.	{n} Beziehung geht mit.|{n} Beziehungen gehen mit.
 str		Delete	Löschen
 str		Element · model	Element · Modell
 str		Skill · model	Skill · Modell
@@ -866,7 +875,6 @@ str		Zoom in	Vergrößern
 str		Zoom out	Verkleinern
 str		{n} %	{n} %
 str		Empty diagram	Leeres Diagramm
-str		Unnamed diagram	Unbenanntes Diagramm
 str		Model behind this diagram	Modell hinter diesem Diagramm
 str		Style	Stil
 str		Fill	Füllung

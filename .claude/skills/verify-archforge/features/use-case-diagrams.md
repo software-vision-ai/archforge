@@ -1,8 +1,8 @@
 # UML use case diagrams
 
-A person makes a UML use case diagram of a package, or of the project's root in an empty project,
-from New diagram, and opens it again from its own group in the Diagrams explorer. The diagram holds
-notes; it shows no element of the model yet.
+A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
+lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
+group in the Diagrams explorer. The diagram holds notes; it shows no element of the model yet.
 
 ## Sub-features
 
@@ -23,11 +23,63 @@ notes; it shows no element of the model yet.
   are added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on
   the canvas, which names it as Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
-  is renamed.
+  or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
   `uml.use-case`.
 - UC-8: a package with use case diagrams alone "has no UML structure diagram yet": its card,
   Properties and the refusal to delete a package inside it say so.
+- UC-9: Context lists what a use case diagram may be of, in the order of Models with "New package"
+  last: packages, classes, association classes and interfaces, nested ones too, and the UML models,
+  components, use cases, activities, interactions and state machines a project made elsewhere holds.
+  Each row has the element's icon, its path from the project's root and the word for its kind; a path
+  too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
+  types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and
+  the UML library are not listed, and `diagram.add` refuses each, saying what a diagram may be of. An
+  association class without a name reads by its ends, "Desk → Loan", as the question before a deletion
+  calls it; its row in Models shows only the icon. Where two whole
+  paths of one kind read the same, the holders that are of different kinds say theirs: "Rooms (Class)"
+  beside "Rooms (Package)". Association classes without a name between classes of the same names say
+  which classes, "Services::Desk → Shop::Loan", and two between the same classes are numbered in the
+  order of Models, "Desk → Loan (1)" and "Desk → Loan (2)". So is one that would then read like another
+  row: beside a class whose name is "Rooms (Class)", with a class Chair in it, the class Chair in the class
+  Rooms reads "Rooms (Class) › Chair (1)".
+- UC-10: typing in the open list narrows it, each word looked for in the path and the kind as the row
+  shows them, so `library shop` and a pasted "Library › Shop" find that row; the project's name alone
+  finds the project's row alone. Text composed by an input method, as for Japanese and Chinese,
+  filters while it is composed. Backspace widens the list, and "No matches" says when nothing is left.
+  Up, Down, Tab and Shift+Tab go through the rows, Enter picks the one reached, also once the wheel
+  took it out of sight, Escape closes the list alone, and Space types. The wheel scrolls it.
+- UC-11: the closed field reads "Desk · Class", with the path after it only where another element of
+  that name and kind is listed.
+- UC-12: the dialog starts with the element selected in Models or on the canvas, or the nearest one
+  holding it that a diagram may be of: an attribute's class, an object's package. A card or a line that an
+  agent selected by its own id counts as the element it shows.
+- UC-13: the question before elements are deleted, one or several, names each use case diagram that
+  goes with them and with what they take along, such as a nested class, once; one without a name is
+  "Unnamed diagram". It is the same whichever way they are deleted: in Models by the key or the row's
+  menu; on the canvas by a card's menu, by Shift+Delete with one card or several selected, or by the
+  menu of a generalization's line with cards selected beside it. A screen reader reads each of its
+  lines. One undo brings all back. A package inside another hands its diagrams up, and the question
+  names none.
+- UC-14: what the question says is what the removal does, whatever is selected together, as it is read
+  from the removal itself: a generalization set that goes with its last line is named, in the question or,
+  where nothing else is a reason to ask, in the message after; what a package holds is said to move only
+  where it moves, and packages of one name that hand something up or take it are shown with their paths,
+  in the question and in the message after; what is refused for one of them goes when what keeps it goes
+  too, and what stays refused is said at once, not after a question. When the model changes while the
+  question stands, so that the removal does something else by now, Delete says that and removes nothing
+  yet; any other change is no matter. Asking changes nothing: a list an agent reads page by page goes on
+  after it.
+- UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
+  that only another diagram shows stays, and so does a generalization set whose label the diagram no longer
+  draws: the label stands by the lines the diagram draws, and one with none there has no label. Delete in
+  the menu of a generalization's line takes the line also when a note, a note's link or a slot's path is
+  selected with it, and leaves these. Generalizations selected with a note form no set: the key, the menu
+  and Properties refuse it with the same reason. A note's link makes no difference to them.
+- UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
+  title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
+  and so does one that is asked again because the removal does something else by now, though it may read
+  the same: something more in a package moves up with the rest of it.
 
 ## How to get to it (user POV)
 
@@ -89,15 +141,72 @@ package.
   the package's name and leaves the use case diagram's.
 - Agents (UC-7): `$V exec diagram.add '{"kind":"uml.use-case","element":"<package id>","name":"Goals"}'`,
   then `$V exec diagram.list '{}'` has it with `"kind": "uml.use-case"`.
+- The Context list (UC-9 to UC-12), with packages `Services` and `Shop` under the root, a class `Desk`
+  in each, a class `Drawer` nested in the first one (`uml.nested.add`), a class `Loan` in `Services`, an
+  association class without a name from the first `Desk` to `Loan` (`uml.association-class.add`), an
+  interface and an enumeration:
+  - Click the first `Desk` in Models (`workspace.explorer.row.<id>`), then `workspace.tabs.add`, the
+    use case card, Continue: Context reads "Desk · Class · <project> › Services", Name `Desk`. Select
+    an attribute of it, or `Drawer`, and open the dialog again: Context has the class, or `Drawer`.
+  - Click `workspace.new-diagram.schema`: `$V shot context-list` shows icon, path and kind on each row,
+    no enumeration, and New package last. Scroll it with the wheel over the rows.
+  - Type `desk`: four rows, the first `Desk`, `Drawer`, whose path has it, "Desk → Loan" and the other
+    `Desk`. Press Down three times, then Enter: Context has the other `Desk`, and Name follows. Create, then
+    `$V exec diagram.list '{}'`: the diagram's `element` is that `Desk`.
+  - Open the list again and type the project's name and `shop`: the package `Shop` and its `Desk` are
+    left. Take `shop` back with Backspace: the project's row alone is left.
+  - Open the list again and press Escape: the list closes and the dialog stays. Escape again closes the
+    dialog, and `document.inspect` gives the revision it had before.
+- The question before a deletion (UC-13), with use case diagrams of the first `Desk` and of `Drawer`:
+  select `Desk` in Models and press Delete, and again with its card on a class diagram through the
+  card's menu (`workspace.canvas.menu.delete`): both say "2 use case diagrams go with it: …" with both
+  names. Confirm: `diagram.list` has neither; `$V app engine.undo '{}'` once: both are back, and so is
+  the class. Select its card and another with Shift held (`view.select` takes both ids too) and press
+  Shift+Delete: "Delete 2 elements from the model?" says "2 use case diagrams go with them: …". Draw a
+  generalization between two other classes, select it with `Desk` and right-click its line, then
+  Delete from the model: the same question. Empty the name of a diagram in Properties: the question
+  calls it "Unnamed diagram".
+- What the question says (UC-14): put the only generalization of a class in a set
+  (`uml.generalization-set.add` with the name `method`), select its line and press Delete: it goes at once
+  and the message says "method had no other member and went too". Undo, apply a stereotype to the
+  generalization (`uml.stereotype.apply`) and press Delete again: the question names the application and
+  "1 generalization set goes with it: method.", and the message after it names the set too.
+- Two diagrams (UC-15): draw another generalization on a second class diagram alone, open the first one,
+  select both generalizations with `$V exec view.select '{"ids":[<first>,<second>]}'` and press Delete: the
+  first goes, `$V app document.inspect` still has the second. Add a note with a link to a card
+  (`diagram.note`, `diagram.link-note`), select the other generalization on its diagram and the link with
+  Shift, right-click the line and take Delete: the line goes, the link stays. Undo, select the line and
+  the note, and press Ctrl+Alt+G: no set is made, and the canvas says why. The line's menu shows
+  the set actions disabled, with the same reason. Properties shows Create disabled, with that reason too,
+  and leaves "Add to" out.
+- A long question (UC-16): in a small window (on Linux `launch --size 900x420`), with two dozen use case
+  diagrams with long names of one class, select the class in Models and press Delete: Page Down and the
+  wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is. Cancel there
+  and press Delete again: the question starts at its first line. Scroll down, give the class one more
+  diagram with `$V exec diagram.add` and take Delete: the question is there again, from its first line.
+- A list read across a question (UC-14): `$V exec uml.object.findings '{"page_size":1}'` on a model with two
+  findings or more gives a `next_cursor`. Ask before a deletion and cancel: the cursor still gives the next
+  page.
+- Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
+  component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty
+  folder of the run by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model
+  writes_the_prepared_project -- --ignored`. Open it from Home: Context lists each with its word.
+  Create a diagram of Kiosk and of each other one, save, close and reopen: `diagram.list` gives the
+  same. On Linux, where the run has no file dialog, make a project "Library" by clicks and close it, put
+  the written `Library.archforge` in its place under the run's `home/Documents/Archforge`, and open it
+  from Home's recent projects.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
-  it, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
+  it, `--screen workspace-new-diagram-context` for the open list, `--screen workspace-delete-context`
+  for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
   `--size 583x750` for the cards one above the other.
 
 ## Gotchas
 
 - The Context field keeps the dialog's older control id, `workspace.new-diagram.schema`.
-- Context is listed by `uml.package.list`'s packages, the root first, with "New package" last. In an
-  empty project its one row is the root still to be made, named after the project.
+- A row's id is its place among the rows shown, `workspace.new-diagram.schema.<n>`, so it is another
+  element's once a filter is typed. In an empty project the one row is the root still to be made, named
+  after the project.
+- While the list is open, what is typed goes into its filter and not into Name, and Space is a letter.
 - A redo brings the diagram back into the model and its group, not into a tab: open it from its row.
 - Escape while a new note's text is being typed drops the text and keeps the note.
 - In an empty project the root takes the project's name, whatever name the diagram is given.

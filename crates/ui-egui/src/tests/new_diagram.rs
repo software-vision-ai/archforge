@@ -2,28 +2,44 @@
 //! the diagram is of until the user types one, and Create makes what the diagram is of and the
 //! diagram in one undo step (AR-991). The fake notation's outline
 //! ([`archforge_notations::fake::OUTLINE`]) fills them; its sketch does not, so it shows the dialog
-//! unchanged for every other kind.
+//! unchanged for every other kind. An outline that tells what it may be of apart has the list with
+//! paths, icons and a filter (AR-992, [`list`]).
 
 use super::*;
 
 mod keys;
+mod list;
 
-/// An outline of a package in the shell, of the diagram kind given: the fake notation's, or one its
-/// model does not know, whose diagrams are refused.
-struct OutlineKind(&'static str);
+/// An outline in the shell, of the diagram kind given: the fake notation's, or one its model does not
+/// know, whose diagrams are refused. It is of a package, or, where it tells what it may be of apart, of
+/// a package or a class.
+struct OutlineKind {
+    kind: &'static str,
+    told_apart: bool,
+}
+
+/// The fake notation's outline.
+static OUTLINE_KIND: OutlineKind = OutlineKind { kind: archforge_notations::fake::OUTLINE, told_apart: false };
+
+/// The outline that is of a package or a class.
+static OUTLINE_APART: OutlineKind = OutlineKind { kind: archforge_notations::fake::OUTLINE, told_apart: true };
 
 /// The outline, then the sketch, which has types and fills no hook.
-static OUTLINE_THEN_SKETCH: &[&dyn crate::kinds::DiagramKind] = &[&OutlineKind(archforge_notations::fake::OUTLINE), &SketchKind(SKETCH)];
+static OUTLINE_THEN_SKETCH: &[&dyn crate::kinds::DiagramKind] = &[&OUTLINE_KIND, &SketchKind(SKETCH)];
 
 /// The sketch, then the outline, so the dialog opens on a kind that fills no hook.
-static SKETCH_THEN_OUTLINE: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &OutlineKind(archforge_notations::fake::OUTLINE)];
+static SKETCH_THEN_OUTLINE: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &OUTLINE_KIND];
+
+/// The outline of a package or a class, then the sketch, and the other way round.
+static APART_THEN_SKETCH: &[&dyn crate::kinds::DiagramKind] = &[&OUTLINE_APART, &SketchKind(SKETCH)];
+static SKETCH_THEN_APART: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &OUTLINE_APART];
 
 /// An outline of a kind the model does not know, alone.
-static UNKNOWN_OUTLINE: &[&dyn crate::kinds::DiagramKind] = &[&OutlineKind("test.unknown")];
+static UNKNOWN_OUTLINE: &[&dyn crate::kinds::DiagramKind] = &[&OutlineKind { kind: "test.unknown", told_apart: false }];
 
 impl crate::kinds::DiagramKind for OutlineKind {
     fn kind(&self) -> &'static str {
-        self.0
+        self.kind
     }
     fn tools(&self) -> &'static [archforge_shell_api::kinds::KindTool] {
         &[]
@@ -52,11 +68,20 @@ impl crate::kinds::DiagramKind for OutlineKind {
     fn new_owner(&self) -> String {
         "New package".into()
     }
+    /// The packages, or each with its classes after it.
     fn owners(&self, store: &archforge_mof::Store) -> Vec<archforge_mof::Obj> {
-        sketch_packages(store)
+        let packages = sketch_packages(store).into_iter();
+        if self.told_apart { packages.flat_map(|p| std::iter::once(p).chain(sketch_classes(store, p))).collect() } else { packages.collect() }
     }
     fn owner_of(&self, store: &archforge_mof::Store, selected: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
-        sketch_package_of(store, Some(selected))
+        if self.told_apart && self.owners(store).contains(&selected) { Some(selected) } else { sketch_package_of(store, Some(selected)) }
+    }
+    fn owner_face(&self) -> Option<fn(&archforge_mof::Store, archforge_mof::Obj) -> archforge_shell_api::kinds::OwnerFace> {
+        self.told_apart.then_some(|store, o| {
+            let class = store.class_of(o).ok() == Some(archforge_mof::toy::CLASS);
+            let (icon, word) = if class { (&crate::ux::icons::TABLE, "Class") } else { (&crate::ux::icons::FOLDER, "Package") };
+            archforge_shell_api::kinds::OwnerFace { icon, word: word.into() }
+        })
     }
     /// Never asked: Create runs [`new_owner_command`](crate::kinds::DiagramKind::new_owner_command).
     fn add_owner(&self, _: &mut crate::cx::Ctx, _: &str) -> Result<String, String> {
@@ -106,6 +131,11 @@ fn to_details(h: &mut Harness<'static, Shell>) {
 fn pick_owner(h: &mut Harness<'static, Shell>, n: usize) {
     click_id(h, "workspace.new-diagram.schema");
     click_id(h, &format!("workspace.new-diagram.schema.{n}"));
+}
+
+/// The row of the open list the keys have reached.
+fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
+    h.state().diagrams.new.as_ref()?.owners.menu.reached.as_ref().filter(|(of, _)| of == "workspace.new-diagram.schema").map(|(_, i)| *i)
 }
 
 /// Types `text` over the whole name.
@@ -473,7 +503,8 @@ fn the_closed_menu_gives_its_field_the_keyboard_back() {
         to_details(&mut h);
         focus(&mut h, "workspace.new-diagram.schema");
         key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
-        focus(&mut h, "workspace.new-diagram.schema.1");
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        assert_eq!(reached(&h), Some(1), "{press:?}: from the row of the package chosen, the first");
         key(&mut h, press, egui::Modifiers::NONE);
         let edit = h.state().diagrams.new.clone().expect("the dialog stays");
         assert_eq!((edit.menu, edit.owner), (None, owner_named(&h, owner)), "{press:?}");
@@ -804,8 +835,14 @@ fn the_keys_open_walk_and_leave_the_dialog_without_the_window_behind() {
             focus(&mut h, &id("schema"));
             key(&mut h, by, egui::Modifiers::NONE);
             assert_eq!(at(&h), Some((Step::Details, Some(Field::Owner))));
-            let rows = [id("schema.0"), id("schema.1")];
-            round(&mut h, &id("schema"), &[fields[1], &rows[0], &rows[1]]);
+            // Its field has the keyboard all the while, and Tab goes round its rows.
+            let mut went = vec![reached(&h)];
+            for _ in 0..3 {
+                key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+                assert!(has_keyboard(&h, &id("schema")), "{by:?}");
+                went.push(reached(&h));
+            }
+            assert_eq!(went, [Some(0), Some(1), Some(2), Some(0)], "{by:?}: Sales, Billing, a new one and round");
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             assert_eq!(at(&h), Some((Step::Details, None)), "Escape closes the menu alone");
             for (press, held) in

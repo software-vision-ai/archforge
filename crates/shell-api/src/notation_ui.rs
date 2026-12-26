@@ -30,6 +30,7 @@ use egui::Rect;
 
 use crate::canvas::View;
 use crate::cx::{Ctx, CtxRef};
+use crate::explorer::Taken;
 use crate::i18n::tr;
 use crate::search::Typed;
 use crate::ux::{self, Icon, Palette};
@@ -130,13 +131,17 @@ impl Subject {
     }
 }
 
-/// What a notation works out about a removal of its own elements before it runs, while they are
-/// still in the store, for what is said once it went through (`NotationUi::before_removal`).
+/// What a notation says of a removal beside the reasons to ask before it (`NotationUi::consequences`),
+/// in its question when it is asked about and once it went through (`NotationUi::before_removal`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removal {
-    /// What goes with the elements that the toast of a line's removal names after the element's
-    /// own words (`NotationUi::removed_text`): the elements that line alone made up.
+    /// The names of what goes with the elements that the toast of their removal gives after their
+    /// own words (`NotationUi::removed_text`): the elements they alone made up.
     pub went: Vec<String>,
+    /// What goes with the elements that is said once they went (`went`, `after`), as the delete dialog
+    /// says it when it asks for another reason: one finished sentence each in the user's language
+    /// (`1 generalization set goes with it: method.`); never a reason to ask on its own.
+    pub along: Vec<String>,
     /// What it says after the toast of any removal, of what else the removal changes: its elements
     /// that name what goes (`say_after`); none when it changes nothing else.
     pub after: Option<String>,
@@ -365,14 +370,15 @@ pub trait NotationUi: Sync {
         let _ = (store, obj, name);
         None
     }
-    /// What goes with `obj` when it is removed, as the delete dialog says it: one finished
-    /// sentence each, counted and worded by the notation in the user's language (`2 lines go with
-    /// it.`), in the order the dialog lists them, after the diagrams it disappears from;
-    /// an element it names without a name by its kind in the words of the notations the shell was
-    /// given, `uis` ([`crate::panels::a_kind`]). None by default; the removal asks first when there
-    /// is any.
-    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
-        let _ = (uis, store, obj);
+    /// What of its own goes with the elements a removal takes, as the delete dialog says it: one
+    /// finished sentence each, counted and worded by the notation in the user's language (`2 lines go
+    /// with it.`, of several elements `2 lines go with them.`), in the order the dialog lists them,
+    /// after the diagrams they disappear from. It words what the removal took and what it left
+    /// (`taken`), each thing that went once, and works none of that out itself; an element it names
+    /// without a name by its kind in the words of the notations the shell was given, `uis`
+    /// ([`crate::panels::a_kind`]). None by default; the removal asks first when there is any.
+    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<String> {
+        let _ = (uis, store, taken);
         Vec::new()
     }
     /// What the Models context menu's New inside ▸ offers on `obj`; None for no such row.
@@ -385,26 +391,26 @@ pub trait NotationUi: Sync {
         let _ = (cx, key, obj);
         None
     }
-    /// Why `obj` cannot be removed, in the user's words, checked before the removal or its dialog
-    /// (an element that holds what the notation itself needs), an element it names without a name
-    /// by its kind in the words of the notations the shell was given, `uis`
-    /// ([`crate::panels::a_kind`]); none lets the command decide.
+    /// Why `obj` cannot be removed on its own, in the user's words, once the model has refused it (an
+    /// element that holds what the notation itself needs), where the notation says it better than the
+    /// command's refusal is said, which none leaves it to; an element it names without a name by its
+    /// kind in the words of the notations the shell was given, `uis` ([`crate::panels::a_kind`]).
     fn remove_refusal(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
         let _ = (uis, store, obj);
         None
     }
-    /// The element that takes what `obj` holds when `obj` is removed (the parent of an element
-    /// nested in another), when it hands its contents up rather than taking them along.
-    fn hands_up(&self, store: &Store, obj: Obj) -> Option<Obj> {
+    /// Whether `obj` hands what it holds up when it is removed (to the parent of an element nested in
+    /// another), rather than taking it along.
+    fn hands_up(&self, store: &Store, obj: Obj) -> bool {
         let _ = (store, obj);
-        None
+        false
     }
-    /// What it says of the removal of `objs`, elements of its own, worked out before the removal
-    /// runs ([`Removal`]); an empty one when it has nothing to say. Only the words: whether they may
-    /// go and what goes with them are asked above.
-    fn before_removal(&self, store: &Store, objs: &[Obj]) -> Removal;
-    /// The toast once a line's element of its own was removed from the model, `what` being its
-    /// kind's word, with what [`before_removal`] worked out.
+    /// What else it says of a removal, `taken`, of its own elements in the store as it is before the
+    /// removal runs ([`Removal`]); an empty one when it has nothing to say. Only the words: whether they
+    /// may go and what is a reason to ask are answered above.
+    fn before_removal(&self, store: &Store, taken: &Taken) -> Removal;
+    /// The toast once elements of its own were removed from the model, `what` being their name, or the
+    /// kind's word of a line's element, or how many they were, with what [`before_removal`] worked out.
     ///
     /// [`before_removal`]: NotationUi::before_removal
     fn removed_text(&self, what: &str, removal: &Removal) -> String;
@@ -500,6 +506,13 @@ pub trait NotationUi: Sync {
     /// What a sentence calls `obj` when it has no name of its own (AR-216): a line's element by its
     /// ends as its line runs, `CardPayment → Payment`; none leaves its kind's word ([`label`]).
     fn unnamed(&self, store: &Store, obj: Obj) -> Option<String> {
+        let _ = (store, obj);
+        None
+    }
+    /// What a list calls `obj` when it has no name of its own and another there is called the same by
+    /// [`unnamed`](NotationUi::unnamed): a line's element by its ends with what holds them,
+    /// `Services::Desk → Shop::Loan`; none leaves it at that.
+    fn unnamed_in_full(&self, store: &Store, obj: Obj) -> Option<String> {
         let _ = (store, obj);
         None
     }
@@ -914,18 +927,28 @@ impl NotationStates {
     }
 }
 
-/// What the notations say of the removal of `objs`, each asked of its own elements alone
-/// ([`NotationUi::before_removal`]), in the order of the notations; an element of none, such as a
-/// diagram, says nothing.
-pub fn before_removal(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Removal {
+/// The notations a removal concerns, `taken`: each that something goes of, and of two that answer for
+/// one metamodel the first, as [`of`] asks one.
+fn concerned<'a>(uis: &'a [&'static dyn NotationUi], store: &'a Store, taken: &'a Taken) -> impl Iterator<Item = &'static dyn NotationUi> + 'a {
+    let mut asked = BTreeSet::new();
+    let its_own = |ui: &dyn NotationUi| taken.gone.iter().any(|o| store.class_of(*o).is_ok_and(|c| c.metamodel() == ui.metamodel()));
+    uis.iter().copied().filter(move |ui| asked.insert(ui.metamodel()) && its_own(*ui))
+}
+
+/// What goes with the elements a removal takes, `taken`, as the delete dialog says it: every notation
+/// something goes of says it of its own ([`NotationUi::consequences`]), in the order of the notations.
+pub fn consequences(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<String> {
+    concerned(uis, store, taken).flat_map(|ui| ui.consequences(uis, store, taken)).collect()
+}
+
+/// What else the notations say of the removal `taken`, each that something goes of
+/// ([`NotationUi::before_removal`]), in the order of the notations; of an element of none, such as a
+/// diagram, nothing is said.
+pub fn before_removal(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Removal {
     let mut out = Removal::default();
-    for ui in uis {
-        let own: Vec<Obj> = objs.iter().copied().filter(|o| store.class_of(*o).is_ok_and(|c| c.metamodel() == ui.metamodel())).collect();
-        if own.is_empty() {
-            continue;
-        }
-        let said = ui.before_removal(store, &own);
+    for said in concerned(uis, store, taken).map(|ui| ui.before_removal(store, taken)) {
         out.went.extend(said.went);
+        out.along.extend(said.along);
         out.handed_up.extend(said.handed_up);
         out.after = match (out.after, said.after) {
             (Some(first), Some(next)) => Some(format!("{first} · {next}")),
@@ -998,6 +1021,32 @@ pub fn label(uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> String
     }
     let ui = of(uis, store, obj);
     ui.and_then(|u| u.unnamed(store, obj)).or_else(|| ui.and_then(|u| u.words(store, obj)).map(|w| w.word)).unwrap_or_default()
+}
+
+/// What a diagram named `name` is called wherever a person reads of it: in the Diagrams list, its tab
+/// and the search, and in the question before it goes; without a name, "Unnamed diagram".
+pub fn diagram_called(name: &str) -> String {
+    if name.is_empty() { tr("Unnamed diagram") } else { name.to_string() }
+}
+
+/// `of` and the elements holding it, at any depth, from itself up to the one under the model. A loop of
+/// holders, which only a damaged store has, ends the walk.
+pub fn path_up(store: &Store, of: Obj) -> impl Iterator<Item = Obj> {
+    let mut seen = Vec::new();
+    let mut at = Some(of);
+    std::iter::from_fn(move || {
+        let o = at.filter(|o| store.is_alive(*o) && store.class_of(*o).ok() != Some(archforge_core::MODEL) && !seen.contains(o))?;
+        seen.push(o);
+        at = store.container(o).ok().flatten().map(|(c, _)| c);
+        Some(o)
+    })
+}
+
+/// The names of the elements holding `of`, from the one under the model down, then its own.
+pub fn path_names(store: &Store, of: Obj) -> Vec<String> {
+    let mut names: Vec<String> = path_up(store, of).map(|o| archforge_core::name_of(store, o)).collect();
+    names.reverse();
+    names
 }
 
 /// A line's unnamed element by its ends, as its line runs: `CardPayment → Payment`, as every

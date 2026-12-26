@@ -52,6 +52,11 @@ impl Typed {
         self.words.iter().all(|w| texts.iter().any(|t| starts(t, w).next().is_some()))
     }
 
+    /// Each word, folded, for a text that is matched in parts ([`starts`]).
+    pub fn each(&self) -> impl Iterator<Item = &str> {
+        self.words.iter().map(String::as_str)
+    }
+
     /// Whether every word is in one of `texts`; true at once, folding nothing, when nothing was
     /// typed.
     pub fn in_any(&self, texts: &[&str]) -> bool {

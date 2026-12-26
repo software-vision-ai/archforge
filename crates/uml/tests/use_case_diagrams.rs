@@ -1,20 +1,33 @@
-//! UML use case diagrams through the engine (AR-991): what one may be of, that it shows no element
-//! and draws no line, that it is never a package's default diagram, and that it keeps its own name
-//! when its package is renamed.
+//! UML use case diagrams through the engine (AR-991): what one may be of (AR-992), that it shows no
+//! element and draws no line, that it is never a package's default diagram, that it keeps its own name
+//! when what it is of is renamed, and which go when an element is removed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{DIAGRAM, Notation, ProjectView};
 use archforge_engine::{EngineError, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
+use archforge_uml as u;
 use archforge_uml::defaults::{DefaultDiagram, resolve};
-use archforge_uml::{ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, registry};
+use archforge_uml::{ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, contexts, registry};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeSet;
 
 type S = Session<Store, ProjectView>;
 
 /// A session over a store holding only the project's Model, its new ids counted on from 0.
 fn session() -> S {
-    let mut n = 0u64;
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    over(st)
+}
+
+/// A session over `st`.
+fn over(st: Store) -> S {
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// An empty store, its new ids counted on from `n`.
+fn store(mut n: u64) -> Store {
     let ids = Box::new(move || {
         n += 1;
         let mut r = [0u8; 10];
@@ -30,9 +43,18 @@ fn session() -> S {
             .unwrap(),
     )
     .unwrap();
-    let mut st = Store::new(universe, Box::new(slabs), ids);
-    st.create(archforge_core::MODEL).unwrap();
-    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+    Store::new(universe, Box::new(slabs), ids)
+}
+
+/// A new element of `class` named `name` in the list `prop` of `owner`, none for a kind no command
+/// makes yet.
+fn put(st: &mut Store, owner: Obj, prop: PropId, class: ClassId, name: &str) -> Obj {
+    let o = st.create(class).unwrap();
+    if !name.is_empty() {
+        st.set(o, u::named_element::NAME, Value::str(name)).unwrap();
+    }
+    st.push(owner, prop, Value::Ref(o)).unwrap();
+    o
 }
 
 /// The id `cmd` answers with.
@@ -50,20 +72,37 @@ fn at(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
+/// The tables and the junctions of the core, of diagrams and of UML.
+fn schema() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
+    (
+        archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(u::TABLES).copied().collect(),
+        archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(u::JUNCTIONS).copied().collect(),
+    )
+}
+
+/// The model as rows.
+fn saved(st: &Store) -> rows::Rows {
+    let (tables, junctions) = schema();
+    rows::snapshot(st, &tables, &junctions).unwrap()
+}
+
 /// What the model holds that a refusal must leave alone: its rows, its revision and its last undo
 /// step.
-fn state(s: &S) -> (archforge_mof::rows::Rows, u64, Option<String>) {
-    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
-    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
-    (archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap(), s.revision(), s.undo_label().map(str::to_string))
+fn state(s: &S) -> (rows::Rows, u64, Option<String>) {
+    (saved(s.doc()), s.revision(), s.undo_label().map(str::to_string))
 }
 
 /// Why `cmd` is refused, with nothing changed.
 fn refused(s: &mut S, cmd: &str, p: Json) -> Option<Reason> {
+    refused_saying(s, cmd, p).0
+}
+
+/// Why `cmd` is refused, typed and in words, with nothing changed.
+fn refused_saying(s: &mut S, cmd: &str, p: Json) -> (Option<Reason>, String) {
     let before = state(s);
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is not refused") };
     assert!(state(s) == before, "{cmd} {p} left something");
-    error.reason
+    (error.reason, error.message)
 }
 
 /// UML registers the use case diagram after the structure diagram, without types: a type named for
@@ -86,22 +125,251 @@ fn uml_draws_use_case_diagrams_which_have_no_types() {
     assert_eq!((read["kind"].as_str(), read["element"].as_str()), (Some(USE_CASE_DIAGRAM), Some(sales.as_str())), "{read}");
 }
 
-/// A use case diagram is of a package, the root package among them; of a class, of a profile and of
-/// nothing it is refused, and a kind UML does not draw is of nothing.
+/// The kinds of element a use case diagram may be of (AR-992).
+const CONTEXTS: [ClassId; 10] =
+    [u::PACKAGE, u::MODEL, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE, u::COMPONENT, u::USE_CASE, u::ACTIVITY, u::INTERACTION, u::STATE_MACHINE];
+
+/// A project another tool made, with what Archforge cannot create yet: under the root an element of
+/// every kind a use case diagram may be of, named after its metaclass; a class, an interface, a use
+/// case and an activity inside the component; a class nested in the class, an interaction and a state
+/// machine it owns, and a use case the class owns whose subject is the component. An actor besides.
+fn prepared() -> Store {
+    let mut st = store(1 << 32);
+    st.create(archforge_core::MODEL).unwrap();
+    let root = u::commands::ensure_root(&mut st).unwrap();
+    let (held, inside) = (u::package::PACKAGED_ELEMENT, u::component::PACKAGED_ELEMENT);
+    let mut made = std::collections::BTreeMap::new();
+    for class in CONTEXTS {
+        let name = st.universe().class_name(class).to_string();
+        made.insert(class, put(&mut st, root, held, class, &name));
+    }
+    let (class, component) = (made[&u::CLASS], made[&u::COMPONENT]);
+    for (class, name) in [(u::CLASS, "Slot"), (u::INTERFACE, "Reader"), (u::USE_CASE, "Return a book"), (u::ACTIVITY, "Sorting")] {
+        put(&mut st, component, inside, class, name);
+    }
+    put(&mut st, class, u::class::NESTED_CLASSIFIER, u::CLASS, "Drawer");
+    put(&mut st, class, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
+    put(&mut st, class, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
+    let lend = put(&mut st, class, u::classifier::OWNED_USE_CASE, u::USE_CASE, "Lend a book");
+    st.push(lend, u::use_case::SUBJECT, Value::Ref(component)).unwrap();
+    put(&mut st, root, held, u::ACTOR, "Reader at the desk");
+    st
+}
+
+/// The diagram command takes an element of each kind, wherever the model holds it, one undo step that
+/// Undo takes back and Redo brings again; saved and read again, the diagram is of the same element. No
+/// element's owner and no use case's subjects change.
 #[test]
-fn a_use_case_diagram_is_of_a_package() {
-    let mut s = session();
+fn a_use_case_diagram_is_of_a_package_or_a_classifier_wherever_it_is() {
+    let mut s = over(prepared());
+    let st = s.doc();
+    let expected: BTreeSet<Obj> = st.alive().filter(|o| st.class_of(*o).is_ok_and(|c| CONTEXTS.contains(&c))).collect();
+    let ids: Vec<Uuid> = expected.iter().map(|o| st.uuid(*o).unwrap()).collect();
+    assert_eq!(ids.len(), 1 + CONTEXTS.len() + 4 + 4, "the root, one of each kind, and those inside the component and the class");
+    assert_eq!(contexts::all(st).into_iter().collect::<BTreeSet<Obj>>(), expected, "the list holds them all");
+    let held = |st: &Store| {
+        let all = st.alive().filter(|o| ![DIAGRAM, archforge_diagram::STYLE].contains(&st.class_of(*o).unwrap()));
+        let subjects = |o| if st.class_of(o) == Ok(u::USE_CASE) { st.list(o, u::use_case::SUBJECT).unwrap().to_vec() } else { Vec::new() };
+        all.map(|o| (st.uuid(o).unwrap(), st.container(o).unwrap(), subjects(o))).collect::<Vec<_>>()
+    };
+    let before = held(st);
+    assert!(before.iter().any(|(.., subjects)| subjects.len() == 1), "a use case has a subject");
+    let mut made = Vec::new();
+    for id in &ids {
+        let count = |s: &S| s.doc().alive().filter(|o| s.doc().class_of(*o) == Ok(DIAGRAM)).count();
+        let there = count(&s);
+        let d = diagram(&mut s, USE_CASE_DIAGRAM, &id.to_string(), "Goals");
+        s.undo().unwrap();
+        assert_eq!(count(&s), there, "{id}: one undo takes it back");
+        s.redo().unwrap();
+        assert_eq!(count(&s), there + 1, "{id}: one redo brings it back");
+        made.push((Uuid::parse(&d).unwrap(), *id));
+    }
+    assert_eq!(held(s.doc()), before, "every owner and subject is as it was");
+    let (tables, junctions) = schema();
+    let mut back = store(1 << 40);
+    rows::restore(&mut back, &saved(s.doc()), &tables, &junctions).unwrap();
+    for (d, of) in made {
+        let element = back.get(back.by_uuid(d).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+        assert_eq!(element, back.by_uuid(of), "read again it is of the same element");
+    }
+}
+
+/// For every element of a project with a use case diagram of each element that can have one, a removal
+/// takes the element's own and those of what it takes along at any depth. A package inside another hands
+/// its own up, so none goes with it. Undo brings every one back, of the same element.
+#[test]
+fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
+    let mut s = over(prepared());
     let root = run(&mut s, "uml.model.root", json!({}));
-    let order = run(&mut s, "uml.class.add", json!({ "package": root, "name": "Order" }));
+    let outer = run(&mut s, "uml.package.add", json!({ "name": "Library services", "parent": root }));
+    let desk = run(&mut s, "uml.class.add", json!({ "package": outer, "name": "Desk" }));
+    let drawer = run(&mut s, "uml.nested.add", json!({ "owner": desk, "kind": "class", "name": "Drawer" }));
+    let lock = run(&mut s, "uml.nested.add", json!({ "owner": drawer, "kind": "class", "name": "Lock" }));
+    let loan = run(&mut s, "uml.class.add", json!({ "package": outer, "name": "Loan" }));
+    run(&mut s, "uml.association-class.add", json!({ "name": "Booking", "from": desk, "to": loan }));
+    let top = {
+        let st = s.doc();
+        contexts::all(st).into_iter().map(|o| st.uuid(o).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    for of in &top {
+        diagram(&mut s, USE_CASE_DIAGRAM, of, "Goals");
+        if at(&s, of) == at(&s, &desk) {
+            diagram(&mut s, USE_CASE_DIAGRAM, of, "More goals");
+        }
+    }
+    // A structure diagram of a package is no use case diagram, whatever becomes of it.
+    for of in [&outer, &root] {
+        diagram(&mut s, STRUCTURE_DIAGRAM, of, "Structure");
+    }
+    let diagrams = |s: &S| -> BTreeSet<(Uuid, Option<Uuid>)> {
+        let st = s.doc();
+        let of = |d: Obj| st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref().map(|e| st.uuid(e).unwrap());
+        st.alive().filter(|o| st.class_of(*o) == Ok(DIAGRAM)).map(|d| (st.uuid(d).unwrap(), of(d))).collect()
+    };
+    let before = diagrams(&s);
+    let all: Vec<Uuid> = {
+        let st = s.doc();
+        let views = [DIAGRAM, archforge_diagram::STYLE, archforge_core::MODEL];
+        st.alive().filter(|o| !views.contains(&st.class_of(*o).unwrap())).map(|o| st.uuid(o).unwrap()).collect()
+    };
+    let of_use_cases: BTreeSet<Uuid> = {
+        let st = s.doc();
+        st.alive().filter(|o| contexts::is_use_case_diagram(st, *o)).map(|d| st.uuid(d).unwrap()).collect()
+    };
+    assert_eq!(of_use_cases.len(), top.len() + 1, "two of them of Desk, and no structure diagram among them");
+    // What goes with `ids` removed together; none where the model keeps one of them.
+    let mut took = |ids: &[Uuid]| -> Option<BTreeSet<Uuid>> {
+        let ids_said: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+        s.execute("element.remove", &json!({ "ids": ids_said })).ok()?;
+        let left: BTreeSet<Uuid> = diagrams(&s).into_iter().map(|(d, _)| d).collect();
+        let gone: BTreeSet<Uuid> = before.iter().map(|(d, _)| *d).filter(|d| !left.contains(d)).collect();
+        assert!(gone.is_subset(&of_use_cases), "{ids:?}: a structure diagram is of a package, which hands it up");
+        s.undo().unwrap();
+        assert_eq!(diagrams(&s), before, "{ids:?}: undone");
+        Some(gone)
+    };
+    let mut goes: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
+    let mut stays: Vec<Uuid> = Vec::new();
+    for id in all {
+        match took(&[id]) {
+            Some(gone) => goes.push((id, gone)),
+            None => stays.push(id),
+        }
+    }
+    // Two together, in either order: what goes is what goes with each, but a nested package's own goes
+    // up past the other.
+    let mut shared = 0;
+    for (i, (a, with_a)) in goes.iter().enumerate() {
+        for (b, with_b) in &goes[i + 1..] {
+            let Some(gone) = took(&[*a, *b]) else { continue };
+            assert_eq!(took(&[*b, *a]).as_ref(), Some(&gone), "{a}, {b}");
+            assert_eq!(gone, with_a | with_b, "{a}, {b}");
+            shared += usize::from(!(with_a & with_b).is_empty());
+        }
+    }
+    assert!(shared > 0, "some two would each take the same diagram");
+    for id in stays {
+        let class = s.doc().class_of(at(&s, &id.to_string())).unwrap();
+        assert!(id.to_string() == root || ![u::PACKAGE, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE].contains(&class), "{id} can go");
+    }
+    let going = |id: &str| goes.iter().find(|(o, _)| o.to_string() == id).map_or(0, |(_, gone)| gone.len());
+    assert_eq!(
+        (going(&lock), going(&drawer), going(&desk), going(&loan)),
+        (1, 2, 5, 2),
+        "a class's own, its nested classes' and an association class's at it"
+    );
+    assert!(goes.iter().any(|(o, gone)| o.to_string() == outer && gone.is_empty()), "a nested package hands its own up");
+}
+
+/// Everything else is refused, with nothing changed and a reason to read: it says what the element is
+/// and what a diagram may be of. So are the hidden UML library and its metaclasses, a template's
+/// parameter and what stands for it, which are classes too, and nothing at all.
+#[test]
+fn a_use_case_diagram_is_of_nothing_else() {
+    let mut s = over(prepared());
+    let root = run(&mut s, "uml.model.root", json!({}));
+    let add = |s: &mut S, cmd: &str, name: &str| run(s, cmd, json!({ "package": root, "name": name }));
+    let order = add(&mut s, "uml.class.add", "Order");
+    let line = add(&mut s, "uml.class.add", "Line");
     let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
-    for of in [&order, &profile] {
-        let reason = refused(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": "Goals" }));
-        assert!(matches!(reason, Some(Reason::NotA { .. })), "{reason:?}");
+    let stereotype = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    let parameter = run(&mut s, "uml.template-parameter.add", json!({ "classifier": order, "name": "T" }));
+    // An attribute of a built-in type brings that type into the model.
+    let total = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
+    let st = s.doc();
+    let id = |o: Obj| st.uuid(o).unwrap().to_string();
+    let stands = id(u::templates::element_of(st, at(&s, &parameter)).unwrap());
+    let library = u::profiles::library(st).unwrap();
+    let metaclass = id(u::profiles::metaclass(st, "Class").unwrap());
+    let actor = id(st.alive().find(|o| st.class_of(*o) == Ok(u::ACTOR)).unwrap());
+    let built_in = id(st.alive().find(|o| u::members::is_built_in(st, *o)).unwrap());
+    let library = id(library);
+    let others = [
+        (add(&mut s, "uml.enumeration.add", "Colour"), "Colour is an enumeration"),
+        (add(&mut s, "uml.data-type.add", "Money"), "Money is a data type"),
+        (add(&mut s, "uml.primitive-type.add", "Email"), "Email is a primitive type"),
+        (run(&mut s, "uml.association.add", json!({ "from": order, "to": line, "name": "lines" })), "lines is an association"),
+        (run(&mut s, "uml.object.add", json!({ "package": root, "name": "first", "classifiers": [order] })), "first is an object"),
+        (total, "total is an attribute"),
+        (profile, "Persistence is a profile"),
+        (stereotype, "Entity is a stereotype"),
+        (actor, "Reader at the desk is an actor"),
+        (parameter, " is a classifier template parameter"),
+        (stands, "is the template parameter T of Order"),
+        (metaclass, "is the UML metaclass Class"),
+        (library, "it is the UML library"),
+        (built_in, "Integer is a primitive type"),
+    ];
+    for (of, why) in others {
+        let (reason, said) = refused_saying(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": "Goals" }));
+        assert!(matches!(reason, Some(Reason::NotA { .. })), "{of}: {reason:?}");
+        assert!(said.contains(why), "{said:?} says {why:?}");
+        let kinds = "a package, a model, a class, an association class, an interface, a component, a use case, an activity, an interaction or \
+                     a state machine";
+        assert!(said.starts_with(&format!("a UML use case diagram is of {kinds} of the model; ")), "{said}");
+        assert!(!contexts::is_context(s.doc(), at(&s, &of)) && !contexts::all(s.doc()).contains(&at(&s, &of)), "{of} is not listed either");
     }
     let reason = refused(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "name": "Goals" }));
     assert!(matches!(reason, Some(Reason::IdEmpty { .. })), "{reason:?}");
-    diagram(&mut s, USE_CASE_DIAGRAM, &root, "Goals");
     assert!(!UmlNotation.is_of("uml.none", PACKAGE) && !UmlNotation.is_of(USE_CASE_DIAGRAM, PROFILE));
+    let taken: Vec<ClassId> = s.doc().universe().classes().filter(|c| UmlNotation.is_of(USE_CASE_DIAGRAM, *c)).collect();
+    assert_eq!(taken.iter().copied().collect::<BTreeSet<_>>(), CONTEXTS.into_iter().collect(), "{taken:?}");
+}
+
+/// The list goes as Models does, a package's own packages before its other elements and each element
+/// before what it holds, and an element leads to the nearest one a diagram may be of: a member to its
+/// class, a template parameter to its template, a component and the class in it each to itself; what no
+/// element of the model holds leads to none.
+#[test]
+fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
+    let mut s = session();
+    let root = run(&mut s, "uml.model.root", json!({}));
+    let shop = run(&mut s, "uml.class.add", json!({ "package": root, "name": "Shop" }));
+    let till = run(&mut s, "uml.nested.add", json!({ "owner": shop, "kind": "class", "name": "Till" }));
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let billing = run(&mut s, "uml.package.add", json!({ "name": "Billing" }));
+    let north = run(&mut s, "uml.package.add", json!({ "name": "North", "parent": sales }));
+    let desk = run(&mut s, "uml.interface.add", json!({ "package": root, "name": "Desk" }));
+    let colour = run(&mut s, "uml.enumeration.add", json!({ "package": sales, "name": "Colour" }));
+    let total = run(&mut s, "uml.attribute.add", json!({ "class": till, "name": "total" }));
+    let parameter = run(&mut s, "uml.template-parameter.add", json!({ "classifier": order, "name": "T" }));
+    let st = s.doc();
+    let of = |ids: &[&String]| ids.iter().map(|id| at(&s, id)).collect::<Vec<Obj>>();
+    assert_eq!(contexts::all(st), of(&[&root, &sales, &north, &order, &billing, &shop, &till, &desk]));
+    let stands = u::templates::element_of(st, at(&s, &parameter)).unwrap();
+    for (from, to) in [(&total, &till), (&parameter, &order), (&colour, &sales), (&north, &north)] {
+        assert_eq!(contexts::nearest(st, at(&s, from)), Some(at(&s, to)));
+    }
+    assert_eq!(contexts::nearest(st, stands), Some(at(&s, &order)));
+    let model = u::commands::model(st).unwrap();
+    assert_eq!(contexts::nearest(st, model), None);
+    let made_elsewhere = prepared();
+    for name in ["Component", "Slot"] {
+        let own = made_elsewhere.alive().find(|o| archforge_core::name_of(&made_elsewhere, *o) == name);
+        assert!(own.is_some() && contexts::nearest(&made_elsewhere, own.unwrap()) == own, "{name}");
+    }
 }
 
 /// A use case diagram shows no element and draws no line: a class, a package and an object placed

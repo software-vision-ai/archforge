@@ -154,9 +154,10 @@ pub(crate) fn a_what(store: &Store, o: Obj) -> String {
     with_article(what(store, o))
 }
 
-/// A kind of element ([`what`]) with its article: a class, an association.
+/// A kind of element ([`what`]) with its article: a class, an association, a use case.
 pub(crate) fn with_article(what: &str) -> String {
-    let article = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !what.starts_with("us");
+    let article = if vowel { "an" } else { "a" };
     format!("{article} {what}")
 }
 
@@ -838,42 +839,6 @@ pub fn going_along(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     at_packages_going(store, objs).into_iter().chain(going_with(store, &classes)).collect()
 }
 
-/// The relationships of every kind (`is_relationship_kind`) that [`remove_elements`] takes along
-/// when `objs` are removed, beside those among `objs`, each once, worked out on the model as it is:
-/// what it counts among the relationships that went (AR-675), and what the delete dialog says goes
-/// with an element (AR-843). They are those inside what goes, as each element goes with what it
-/// holds, but a nested package goes alone, as it hands what it holds up; those inside what goes
-/// along ([`going_along`]): the dependencies and imports at the packages that go and the
-/// relationships of the classifiers that go; the applications, wherever they are, of the profiles that go, named or
-/// inside a package with no parent that goes; and the extensions of the stereotypes named.
-pub fn relationships_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
-    let alive: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o)).collect();
-    let class = |o: Obj| store.class_of(o).ok();
-    let within = |o: Obj| archforge_diagram::within(store, o).unwrap_or_default();
-    let mut going: Vec<Obj> = Vec::new();
-    for o in alive.iter().copied() {
-        // A nested package goes alone: what it holds, and what that holds, is handed up.
-        let held = if class(o) == Some(PACKAGE) && package_of(store, o).is_some() { held(store, o) } else { Vec::new() };
-        going.extend(within(o).into_iter().filter(|x| !held.iter().any(|h| h == x || store.contains(*h, *x))));
-    }
-    going.extend(going_along(store, objs).into_iter().flat_map(within));
-    // A profile's applications go before it, from every package applying it (AR-134).
-    let profiles = alive.iter().copied().flat_map(|o| match class(o) {
-        Some(c) if c == crate::PROFILE => vec![o],
-        Some(c) if c == PACKAGE && package_of(store, o).is_none() => crate::profiles::profiles_within(store, o),
-        _ => Vec::new(),
-    });
-    for profile in profiles {
-        let applying = crate::profiles::applying(store, profile);
-        going.extend(applying.into_iter().flat_map(|p| crate::profiles::applied(store, p)).filter(|(_, x)| *x == profile).map(|(a, _)| a));
-    }
-    // A stereotype's extensions, kept in its profile, go before it (AR-134).
-    let stereotypes = alive.iter().copied().filter(|o| class(*o) == Some(crate::STEREOTYPE));
-    going.extend(stereotypes.flat_map(|s| crate::profiles::extensions(store, s)).map(|e| e.extension));
-    let mut seen: std::collections::BTreeSet<Obj> = objs.iter().copied().collect();
-    going.into_iter().filter(|r| class(*r).is_some_and(|c| is_relationship_kind(store, c)) && seen.insert(*r)).collect()
-}
-
 /// Every classifier inside a package, at any depth, those nested in its classifiers among them
 /// (AR-132), each package's before those of the packages it holds. A seen-set ends the walk in a loop
 /// of packages, which only a damaged store holds (AR-750).
@@ -1012,24 +977,6 @@ fn receiver(store: &Store, objs: &[Obj], parent: Obj) -> Option<Obj> {
         }
     }
     taker
-}
-
-/// The diagrams the removal of `objs` will hand up, worked out before it runs, as
-/// [`remove_elements`] moves them and counts them in `moved_diagrams` (AR-677): each nested package
-/// among `objs` hands its diagrams to its `receiver`, and none when the topmost package above goes,
-/// taking everything below along. Each package that takes any once, in the order the first package
-/// handing it some is named, with how many it takes.
-pub fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<(Obj, usize)> {
-    let mut out: Vec<(Obj, usize)> = Vec::new();
-    for o in objs.iter().copied().filter(|o| store.is_alive(*o) && store.class_of(*o).ok() == Some(PACKAGE)) {
-        let diagrams = archforge_diagram::views_of(store, o).0.len();
-        let Some(to) = package_of(store, o).and_then(|parent| receiver(store, objs, parent)).filter(|_| diagrams > 0) else { continue };
-        match out.iter_mut().find(|(taker, _)| *taker == to) {
-            Some((_, n)) => *n += diagrams,
-            None => out.push((to, diagrams)),
-        }
-    }
-    out
 }
 
 /// Why `o` is not removed yet, as "{id} cannot be removed yet", typed with its name, or its id
@@ -1556,21 +1503,17 @@ fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole 
     Whole { roots, links, all }
 }
 
-/// What removing `root` takes whole ([`whole`]), and the dependencies and imports at the packages
-/// that go ([`at_packages_going`]); never the stereotype applications on it.
-pub(crate) fn taken_with(store: &Store, root: Obj) -> std::collections::BTreeSet<Obj> {
-    let (classes, _) = going_for_constraints(store, &[root]);
-    let classes: Vec<Obj> = classes.into_iter().collect();
-    let mut all = whole(store, &[root], going_with(store, &classes), &classes).all;
-    all.extend(at_packages_going(store, &[root]).into_iter().flat_map(|r| archforge_diagram::within(store, r).unwrap_or_default()));
-    all
-}
-
 /// Whether an element of `class` is a relationship, as a removal counts them (AR-675): any kind
 /// UML's `Relationship` generalizes, so associations, generalizations, dependencies, realizations,
 /// template bindings, profile applications, imports and merges alike.
 fn is_relationship_kind(store: &Store, class: archforge_mof::ClassId) -> bool {
     store.universe().conforms(class, archforge_mof::TypeRef::Class(crate::RELATIONSHIP))
+}
+
+/// Whether `o` is a relationship of any kind, as `element.remove` counts those that went
+/// (`relationships`): for what is said of a removal before it runs to count the same.
+pub fn is_a_relationship(store: &Store, o: Obj) -> bool {
+    store.class_of(o).is_ok_and(|class| is_relationship_kind(store, class))
 }
 
 /// What removing `objs` takes away that a specialization path may run through, worked out before

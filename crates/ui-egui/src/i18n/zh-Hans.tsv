@@ -111,6 +111,9 @@ str		Home	主页
 str		Search projects and actions	搜索项目和操作
 str		Projects	项目
 str		Actions	操作
+str		{name} ({kind})	{name}（{kind}）
+str		Type to filter	输入以筛选
+str		Filter: {text}	筛选：{text}
 str		No matches	无匹配项
 str		Show recent projects as a gallery	以图库显示最近的项目
 str		Show recent projects as a list	以列表显示最近的项目
@@ -132,10 +135,16 @@ str		Delete {name} from the model?	从模型中删除 {name}？
 str		Narrow the filter to see more	缩小筛选范围以查看更多
 str		No free name is left	没有可用的名称了
 str		What it holds goes with it.	它包含的内容也会一并删除。
+str		What they hold goes with them.	它们包含的内容也会一并删除。
+str		What the others hold goes with them.	其他元素包含的内容也会一并删除。
 str		What it holds moves to {parent}.	其所含内容将移到 {parent}。
+plural		What {names} holds moves to {parent}.	{names} 所含内容将移到 {parent}。
+plural		What else {names} holds moves to {parent}.	{names} 所含的其余内容将移到 {parent}。
 str		Remove from this diagram only	仅从此图中移除
 plural		It disappears from {n} diagram.	将从 {n} 个图中消失。
+plural		They disappear from {n} diagram.	将从 {n} 个图中消失。
 plural		{n} relationship goes with it.	{n} 个关系将一并删除。
+plural		{n} relationship goes with them.	{n} 个关系将一并删除。
 str		Delete	删除
 str		Element · model	元素 · 模型
 str		Skill · model	技能 · 模型
@@ -866,7 +875,6 @@ str		Zoom in	放大
 str		Zoom out	缩小
 str		{n} %	{n} %
 str		Empty diagram	空图
-str		Unnamed diagram	未命名的图
 str		Model behind this diagram	此图背后的模型
 str		Style	样式
 str		Fill	填充

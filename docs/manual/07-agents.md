@@ -630,9 +630,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   other, they are available again. A merge that breaks only a rule about what its packages hold
   never marks the model: its status and findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
-  diagram of a package, `uml.use-case`, a UML use case diagram of a package, or `er`, an ER diagram
-  of a schema. A UML use case diagram takes notes alone for now: `diagram_place` refuses any element
-  on it. It is never its package's default diagram. Any other kind, the `uml.class` of
+  diagram of a package, `uml.use-case`, a UML use case diagram, or `er`, an ER diagram of a schema. A
+  UML use case diagram is of a package, a model, a class, an association class, an interface, a
+  component, a use case, an activity, an interaction or a state machine, wherever the model holds it; a
+  component and those after it come from projects another tool made, as Archforge does not make them
+  yet. `diagram_add` refuses anything else, saying what the element is. The diagram takes notes alone
+  for now: `diagram_place` refuses any element on it. It is never its package's default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
   takes its `type`, `class`, `package` or `object`, and makes a class diagram when it is left out.

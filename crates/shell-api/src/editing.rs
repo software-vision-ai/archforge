@@ -7,12 +7,14 @@
 //! shows, and the actions on a diagram through the narrow context: selecting, placing an element
 //! with its lines, taking nodes off a diagram and asking before an element goes from the model.
 
-use archforge_diagram::{Grid, Hit, ProjectView, diagram, node};
+use archforge_diagram::{DiagramView, Grid, Hit, ProjectView, diagram, edge, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::cx::{Ctx, Request};
+use crate::explorer::Delete;
+use crate::notation_ui::Removal;
 
 /// A name being typed in a node's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +135,33 @@ pub fn element_of(store: &Store, n: Obj) -> Option<Obj> {
     store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
+/// What `o` of a selection stands for: a line or a box selected by itself, as an agent selects one and the
+/// canvas draws it, for the element it shows. A note and its link, which show none, stand for themselves, and
+/// so does anything that is no figure of a diagram (AR-992).
+pub fn stands_for(store: &Store, o: Obj) -> Obj {
+    let shown = match store.class_of(o).ok() {
+        Some(c) if c == archforge_diagram::EDGE => edge::ELEMENT,
+        Some(c) if c == archforge_diagram::NODE => node::ELEMENT,
+        _ => return o,
+    };
+    store.get(o, shown).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e)).unwrap_or(o)
+}
+
+/// Whether diagram `d` draws its line `edge`: one of `d`, not kept without being drawn
+/// ([`ProjectView::line_hidden`]), between two boxes of `d` ([`archforge_diagram::drawable`]). A note's link
+/// may end at a line too, and is then drawn while that line is.
+pub fn draws_line(store: &Store, notations: &ProjectView, d: Obj, edge: Obj) -> bool {
+    let kept = |e: Obj| archforge_diagram::diagram_of(store, e) == Some(d) && !notations.line_hidden(store, e);
+    let between_boxes = |e: Obj| kept(e) && archforge_diagram::drawable(store, e).is_some();
+    let link_to_a_line = || {
+        let target = store.get(edge, edge::TARGET).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
+        let line = target.filter(|t| store.class_of(*t).ok() == Some(archforge_diagram::EDGE));
+        let from_its_note = archforge_diagram::end_node(store, edge, edge::SOURCE).is_some();
+        kept(edge) && stands_for(store, edge) == edge && from_its_note && line.is_some_and(between_boxes)
+    };
+    between_boxes(edge) || link_to_a_line()
+}
+
 /// The boxes of diagram `d` the store has alive, those at its top only.
 pub fn nodes_of(store: &Store, d: Obj) -> Vec<Obj> {
     store.list(d, diagram::NODE).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref).filter(|n| store.is_alive(*n)).collect()
@@ -142,6 +171,60 @@ pub fn nodes_of(store: &Store, d: Obj) -> Vec<Obj> {
 /// `diagram.place` reads it before it refuses a second.
 pub fn on_diagram(store: &Store, d: Obj, e: Obj) -> bool {
     !archforge_diagram::commands::nodes_showing(store, d, e).is_empty()
+}
+
+/// What is selected on a diagram ([`selected_here`]), in the selection's order. The two are kept apart, as
+/// a command on the model refuses what is no element, and with it all it was given.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Here {
+    /// The elements of the model.
+    pub elements: Vec<Obj>,
+    /// What only the diagram has: its notes and note links, which show no element.
+    pub figures: Vec<Obj>,
+}
+
+/// What of `selection` the open diagram `d` shows, each once and in the selection's order: the one rule
+/// of what is selected on a canvas, for every key and menu that acts on it. A selection may hold what is
+/// on no diagram or only on another, as Models and an agent select anything, and nobody sees that here:
+/// a key pressed on the canvas is not for it (AR-992).
+///
+/// A line or a box of `d` counts as what it stands for ([`stands_for`]), a line only while `d` draws it: one
+/// whose end a merge left at a box of another diagram is on `d` and seen by nobody. An element counts when
+/// a box or a line that `d` draws shows it, when a click on such a line selects it, when it is the figure of
+/// several such lines, which `also` gives for their elements
+/// ([`crate::kinds::DiagramKind::also_selects`]), and when what draws selected with it is any of these
+/// ([`ProjectView::drawn_selected_with`]). A node that holds a label ([`ProjectView::node_is_label`]) is
+/// no box: it keeps where the label was moved to, also while no line of `d` draws one.
+pub fn selected_here(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], also: impl Fn(&[Obj]) -> Vec<Obj>) -> Here {
+    let on_d = |figure: Obj| archforge_diagram::diagram_of(store, figure) == Some(d);
+    let line_on_d = |edge: &Obj| draws_line(store, notations, d, *edge);
+    let box_on_d = |node: &Obj| on_d(*node) && !notations.node_is_label(store, *node);
+    // What the lines of `d` stand for beside their own elements, worked out once an element asks.
+    let beside: std::cell::OnceCell<Vec<Obj>> = std::cell::OnceCell::new();
+    let said_by_lines = || {
+        let edges = store.list(d, diagram::EDGE).unwrap_or_default();
+        let lines = edges.iter().filter_map(archforge_mof::Value::as_ref).filter(|e| store.is_alive(*e) && line_on_d(e));
+        let elements: Vec<Obj> = lines.map(|e| stands_for(store, e)).collect();
+        let clicked = elements.iter().map(|e| notations.selects_as(store, *e));
+        clicked.chain(also(&elements)).collect::<Vec<Obj>>()
+    };
+    let drawn = |o: Obj| {
+        let (_, edges, nodes) = archforge_diagram::views_of(store, o);
+        nodes.iter().any(box_on_d) || edges.iter().any(line_on_d) || beside.get_or_init(said_by_lines).contains(&o)
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let here = |o: Obj| match store.class_of(o).ok()? {
+        c if c == archforge_diagram::EDGE => line_on_d(&o).then(|| stands_for(store, o)),
+        c if c == archforge_diagram::NODE => {
+            let e = stands_for(store, o);
+            (box_on_d(&o) || on_d(o) && drawn(e)).then_some(e)
+        }
+        _ => (drawn(o) || notations.drawn_selected_with(store, o).is_some_and(drawn)).then_some(o),
+    };
+    let all = selection.iter().copied().filter(|o| store.is_alive(*o)).filter_map(here).filter(|o| seen.insert(*o));
+    let figure = |o: &Obj| store.class_of(*o).is_ok_and(|c| c == archforge_diagram::EDGE || c == archforge_diagram::NODE);
+    let (figures, elements) = all.partition(figure);
+    Here { elements, figures }
 }
 
 /// A node's rectangle in diagram units where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
@@ -233,58 +316,64 @@ pub fn unplace_cx(cx: &mut Ctx, nodes: Vec<Uuid>) {
     }
 }
 
-/// How many diagrams show `element`, as a node or as a line (an element drawn by its line alone),
-/// each diagram once: the count the Delete from the model dialog gives, from the canvas and from
-/// Models alike. A diagram that belongs to `element` (its own diagram) counts only
-/// when it shows `element` too.
-pub fn diagrams_showing(store: &Store, element: Obj) -> usize {
-    let (_, edges, nodes) = archforge_diagram::views_of(store, element);
-    let diagrams: std::collections::BTreeSet<Obj> = nodes.iter().chain(&edges).filter_map(|v| archforge_diagram::diagram_of(store, *v)).collect();
-    diagrams.len()
+/// How many diagrams show one of `elements`, as a node or as a line (an element drawn by its line
+/// alone), each diagram once: the count the Delete from the model dialog gives, from the canvas and
+/// from Models alike. A diagram that belongs to one of them (its own diagram) counts only when it shows
+/// one too.
+pub fn diagrams_showing(store: &Store, elements: &[Obj]) -> usize {
+    let on = |element: &Obj| {
+        let (_, edges, nodes) = archforge_diagram::views_of(store, *element);
+        nodes.into_iter().chain(edges).filter_map(|v| archforge_diagram::diagram_of(store, v)).collect::<Vec<Obj>>()
+    };
+    elements.iter().flat_map(on).collect::<std::collections::BTreeSet<Obj>>().len()
 }
 
-/// Asks before an element goes from the model, with what goes with it; what its notation keeps
-/// (an element that holds what the notation itself needs) is said at the canvas's top instead.
+/// Asks before an element goes from the model, with what goes with it; a removal the model refuses (of
+/// an element that holds what the notation itself needs, say) is said at the canvas's top instead.
 pub fn ask_delete_cx(cx: &mut Ctx, node: Uuid, element: Uuid) {
-    ask_delete_of(cx, Some(node), element);
+    ask_delete_of(cx, vec![node], &[element]);
 }
 
-/// [`ask_delete_cx`] for an element selected on the diagram by its card `node`, or with none by a
-/// line alone (an element whose card is not on the diagram): the dialog then offers no removal
-/// from the diagram, as the line's own Delete does that. The dialog says what goes with it and
-/// what it hands up as its notation words them ([`NotationUi::consequences`],
-/// [`Removal::handed_up`]). The shell opens the dialog once the call that asked returns
-/// ([`Request::AskDelete`]).
-///
-/// [`NotationUi::consequences`]: crate::notation_ui::NotationUi::consequences
-/// [`Removal::handed_up`]: crate::notation_ui::Removal::handed_up
-pub fn ask_delete_of(cx: &mut Ctx, node: Option<Uuid>, element: Uuid) {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let Some(e) = store.by_uuid(element) else { return };
-    // What its notation keeps (an element that holds what the notation itself needs) is said, not
-    // asked.
-    if let Some(why) = crate::notation_ui::of(cx.notation_uis, store, e).and_then(|ui| ui.remove_refusal(cx.notation_uis, store, e)) {
-        cx.canvas.notice = Some(why);
-        cx.canvas.menu = None;
+/// [`ask_delete_cx`] for the elements selected on the diagram, all in one question and one undo step,
+/// by their cards `nodes`, or by none where one is there by a line alone (an element whose card is
+/// not on the diagram): the dialog then offers no removal from the diagram, as the line's own Delete
+/// does that. The dialog says what the removal does ([`Delete::of`]). The shell opens the dialog once
+/// the call that asked returns ([`Request::AskDelete`]).
+pub fn ask_delete_of(cx: &mut Ctx, nodes: Vec<Uuid>, elements: &[Uuid]) {
+    let Some(session) = cx.session.as_mut() else { return };
+    let objs: Vec<Obj> = elements.iter().filter_map(|e| session.doc().by_uuid(*e)).collect();
+    if objs.is_empty() {
         return;
     }
-    let consequences = crate::notation_ui::of(cx.notation_uis, store, e).map(|ui| ui.consequences(cx.notation_uis, store, e)).unwrap_or_default();
-    let diagrams = diagrams_showing(store, e);
-    // An element nested in another may hand what it holds up: the dialog says where, and so does
-    // the toast.
-    let hands_to = crate::notation_ui::of(cx.notation_uis, store, e)
-        .and_then(|ui| Some((archforge_core::name_of(store, ui.hands_up(store, e)?), ui.has_children(store, e))));
-    cx.requests.push(Request::AskDelete(crate::explorer::Delete {
-        ids: vec![element],
-        // Named as every path that asks names it, an unnamed line's element by its ends (AR-216).
-        name: crate::notation_ui::label(cx.notation_uis, store, e),
-        consequences,
-        diagrams,
-        node,
-        hands_to,
-        handed_up: crate::notation_ui::before_removal(cx.notation_uis, store, &[e]).handed_up,
-    }));
     cx.canvas.menu = None;
+    match Delete::of(cx.notation_uis, session, &objs, nodes) {
+        Ok(asked) => cx.requests.push(Request::AskDelete(Box::new(asked))),
+        Err(why) => cx.canvas.notice = Some(why),
+    }
+}
+
+/// Removes `elements` from the model at once, as one undo step, while nothing else is lost, for the
+/// ways that delete without a question then: Delete on a line, a line's menu and an editor's Remove.
+/// Gives what is said of the removal once it went through, or its refusal in the user's words. When
+/// something goes with them, as their notation says ([`Delete::consequences`], AR-135), or one of them
+/// holds elements or has a card on a diagram, nothing is removed and none is given: the delete dialog
+/// asks first ([`Request::AskDelete`]).
+pub fn remove_or_ask_cx(cx: &mut Ctx, elements: &[Obj]) -> Option<Result<Removal, String>> {
+    let session = cx.session.as_mut()?;
+    let asked = match Delete::of(cx.notation_uis, session, elements, Vec::new()) {
+        Ok(asked) => asked,
+        Err(why) => return Some(Err(why)),
+    };
+    let store = session.doc();
+    let holds = |o: &Obj| crate::notation_ui::of(cx.notation_uis, store, *o).is_some_and(|ui| ui.has_children(store, *o));
+    let has_a_card = |o: &Obj| !archforge_diagram::views_of(store, *o).2.is_empty();
+    if !asked.consequences.is_empty() || elements.iter().any(|o| holds(o) || has_a_card(o)) {
+        cx.canvas.menu = None;
+        cx.requests.push(Request::AskDelete(Box::new(asked)));
+        return None;
+    }
+    let ids: Vec<String> = asked.ids.iter().map(Uuid::to_string).collect();
+    Some(crate::panels::run_cx(cx, "element.remove", json!({ "ids": ids })).map(|_| asked.removal))
 }
 
 /// The keys that open a new row on a selected card (⌘↩), as an element menu's row shows them; `mac`

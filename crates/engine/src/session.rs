@@ -29,6 +29,7 @@ use crate::{CommandError, Document, EngineError, Reason, View};
 pub const QUERY_CHANGED: &str = "a query changed the project";
 pub const NO_UNDO_STEP: &str = "changed the document without an undo step";
 pub const NOT_A_GESTURE: &str = "only an undoable command can be a gesture";
+pub const NOT_A_TRIAL: &str = "only an undoable command can be tried";
 pub const BATCH_TOO_LONG: &str = "a batch holds at most 10000 commands";
 pub const COUNTER_ONLY: &str = "took a new id without changing the document";
 /// The most commands one batch may run, and the longest batch label in bytes.
@@ -1096,6 +1097,50 @@ impl<D: Document, V: View<D>> Session<D, V> {
         let r = self.back_to_base();
         self.interaction = None;
         r
+    }
+
+    /// What the undoable command `id` does with `params`, before anyone is asked whether it may: it runs
+    /// as [`Session::execute`] runs it, refused where that is refused, `read` looks at the document it
+    /// leaves and at the change it made, none when it made none, and everything is taken back. So what
+    /// `read` gives is what the command does, not what something beside it works out. Nothing of it
+    /// stays: no undo step, no journal entry, no new revision, the steps undone still there to redo, and
+    /// what a reader keeps by the document's own number ([`Document::stamp`]) still good.
+    pub fn trial<T>(&mut self, id: &str, params: &Value, read: impl FnOnce(&D, Option<&D::Delta>) -> T) -> Result<T, EngineError> {
+        let at = self.doc.stamp();
+        let read = self.run_and_take_back(id, params, read);
+        // However it ended, the document is as it was, unless the session is past repair.
+        if self.poisoned.is_none() {
+            self.doc.back_at(at);
+        }
+        read
+    }
+
+    /// [`Session::trial`], the document's number left at what the change and its rollback raised it to.
+    fn run_and_take_back<T>(&mut self, id: &str, params: &Value, read: impl FnOnce(&D, Option<&D::Delta>) -> T) -> Result<T, EngineError> {
+        self.no_interaction()?;
+        self.healthy()?;
+        self.writable()?;
+        let (spec, docs) = self.spec(id)?;
+        let run = match spec.handler {
+            Handler::Run(run) if spec.undoable => run,
+            _ => return Err(failed(spec.id, NOT_A_TRIAL)),
+        };
+        self.check_enabled(&spec)?;
+        let params = params::validate(&docs, params, true)?;
+        let (view0, next0) = (self.view.clone(), self.counter);
+        let ran = self.run_recorded(&spec, run, &params)?;
+        if ran.next_changed && ran.delta.is_none() {
+            self.roll_back(spec.id, None, view0, next0)?;
+            return Err(failed(spec.id, COUNTER_ONLY));
+        }
+        let delta = match ran.delta {
+            Some(delta) => Some(self.check_commit(spec.id, delta, &view0, next0)?),
+            None => None,
+        };
+        let doc = &self.doc;
+        let read = guard(spec.id, || Ok(read(doc, delta.as_ref())));
+        self.roll_back(spec.id, delta, view0, next0)?;
+        read
     }
 
     /// Drops the redo history after a new change, and with it every group's step undone, which

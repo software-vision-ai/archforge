@@ -58,7 +58,7 @@ impl Shell {
                     self.explorer.rename = Some(crate::explorer::Rename::fresh(id, name));
                     self.explorer.focused = true;
                 }
-                Request::AskDelete(delete) => self.explorer.delete = Some(delete),
+                Request::AskDelete(delete) => self.explorer.delete = Some(*delete),
             }
         }
     }

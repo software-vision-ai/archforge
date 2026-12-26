@@ -579,13 +579,20 @@ pub fn remove_parameter(cx: &mut Ctx, edit: &TemplateEdit) {
         }
         return;
     }
-    match run_cx(cx, "element.remove", json!({ "ids": [target.to_string()] })) {
-        Ok(_) => {
+    let store = cx.session.as_ref().map(|s| s.doc());
+    let parameter: Vec<Obj> = store.and_then(|store| store.by_uuid(target)).into_iter().collect();
+    let name = store.zip(parameter.first()).map(|(store, q)| templates::parameter_name(store, *q)).unwrap_or_default();
+    // The delete dialog names what would go with it first, as it does for every other element.
+    match archforge_shell_api::editing::remove_or_ask_cx(cx, &parameter) {
+        Some(Err(e)) => refuse(cx, e, None),
+        asked_or_gone => {
             if let Some(uml) = uml_mut(cx.notation_states) {
                 uml.template = None;
             }
+            if let Some(Ok(removal)) = asked_or_gone {
+                archforge_shell_api::notation_ui::say_after_cx(cx, removal.after, &fmt(&tr("{name} deleted"), &[("name", &name)]));
+            }
         }
-        Err(e) => refuse(cx, e, None),
     }
 }
 

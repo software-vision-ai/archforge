@@ -172,6 +172,11 @@ str		Enumeration	Aufzählung
 str		Data type	Datentyp
 str		Primitive type	Primitiver Typ
 str		Association class	Assoziationsklasse
+str		Component	Komponente
+str		Use case	Anwendungsfall
+str		Activity	Aktivität
+str		Interaction	Interaktion
+str		State machine	Zustandsautomat
 str		Classifier kinds	Klassifikatorarten
 str		Package	Paket
 str		UML structure diagram	UML-Strukturdiagramm
@@ -204,6 +209,8 @@ plural		+ {n} more member	+ {n} weiteres Element|+ {n} weitere Elemente
 plural		+ {n} more literal	+ {n} weiteres Literal|+ {n} weitere Literale
 plural		+ {n} more slot	+ {n} weiterer Slot|+ {n} weitere Slots
 plural		{n} constraint changed	{n} Einschränkung geändert|{n} Einschränkungen geändert
+plural		{n} constraint goes with it: {names}.	{n} Einschränkung geht mit: {names}.|{n} Einschränkungen gehen mit: {names}.
+plural		{n} constraint goes with them: {names}.	{n} Einschränkung geht mit: {names}.|{n} Einschränkungen gehen mit: {names}.
 plural		+ {n} more line	+ {n} weitere Zeile|+ {n} weitere Zeilen
 plural		+ {n} more element	+ {n} weiteres Element|+ {n} weitere Elemente
 str		Abstract	Abstrakt
@@ -253,7 +260,15 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · verschacht
 str		Nested classifiers · {n}	Verschachtelte Klassifizierer · {n}
 str		Add nested classifier	Verschachtelten Klassifizierer hinzufügen
 plural		{n} nested classifier goes with it: {names}.	{n} verschachtelter Klassifizierer geht mit: {names}.|{n} verschachtelte Klassifizierer gehen mit: {names}.
+plural		{n} nested classifier goes with them: {names}.	{n} verschachtelter Klassifizierer geht mit: {names}.|{n} verschachtelte Klassifizierer gehen mit: {names}.
+plural		{n} use case diagram goes with it: {names}.	{n} Anwendungsfalldiagramm geht mit: {names}.|{n} Anwendungsfalldiagramme gehen mit: {names}.
+plural		{n} use case diagram goes with them: {names}.	{n} Anwendungsfalldiagramm geht mit: {names}.|{n} Anwendungsfalldiagramme gehen mit: {names}.
+plural		{n} UML structure diagram goes with it: {names}.	{n} UML-Strukturdiagramm geht mit: {names}.|{n} UML-Strukturdiagramme gehen mit: {names}.
+plural		{n} UML structure diagram goes with them: {names}.	{n} UML-Strukturdiagramm geht mit: {names}.|{n} UML-Strukturdiagramme gehen mit: {names}.
 plural		{n} value goes with it: {names}.	{n} Wert geht mit: {names}.|{n} Werte gehen mit: {names}.
+plural		{n} value goes with them: {names}.	{n} Wert geht mit: {names}.|{n} Werte gehen mit: {names}.
+plural		{n} default value goes with it: {names}.	{n} Standardwert geht mit: {names}.|{n} Standardwerte gehen mit: {names}.
+plural		{n} default value goes with them: {names}.	{n} Standardwert geht mit: {names}.|{n} Standardwerte gehen mit: {names}.
 plural		{n} diagram moves to {parent}.	{n} Diagramm wird nach {parent} verschoben.|{n} Diagramme werden nach {parent} verschoben.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Noch keine. Hier oder über Modelle ▸ Neu in {name} hinzufügen; beide bieten dieselben Arten.
 str		New	Neu
@@ -376,6 +391,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	«{stereotype}» auf {metaclass} wird verwendet: {uses}. Diese zuerst entfernen.
 str		«{stereotype}» on {elements}	«{stereotype}» auf {elements}
 plural		{n} stereotype application goes with it: {names}.	{n} Stereotyp-Anwendung geht mit: {names}.|{n} Stereotyp-Anwendungen gehen mit: {names}.
+plural		{n} stereotype application goes with them: {names}.	{n} Stereotyp-Anwendung geht mit: {names}.|{n} Stereotyp-Anwendungen gehen mit: {names}.
 plural		Show the use	Die Verwendung zeigen|Die {n} Verwendungen zeigen
 str		A stereotype is shown on its profile's diagram	Ein Stereotyp erscheint im Diagramm seines Profils
 str		Place stereotype	Stereotyp platzieren
@@ -390,7 +406,6 @@ str		No value	Kein Wert
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	Gesetzte Werte werden an {name} gespeichert; ein Standardwert zeigt die Markierung, bis Sie ihn ändern. Entfernen nimmt «{stereotype}» von {name} und behält seine Definition.
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	Noch keiner angewendet. + bietet die Stereotypen der Profile an, die auf {package} oder ein Paket darum herum angewendet sind.
 str		Show stereotype values on this diagram	Stereotyp-Werte in diesem Diagramm zeigen
-str		Filter: {text}	Filter: {text}
 str		No stereotype matches.	Kein Stereotyp passt.
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	Noch kein Stereotyp. Legen Sie einen in einem Profil an, über Modelle ▸ Neu ▸ Stereotyp.
 str		{kinds} only	nur {kinds}
@@ -835,7 +850,6 @@ str		{name} needs an argument: pick an interface.	{name} braucht ein Argument: W
 str		{name} needs an argument: pick a data type.	{name} braucht ein Argument: Wählen Sie einen Datentyp.
 str		{name} needs an argument: pick an enumeration.	{name} braucht ein Argument: Wählen Sie eine Aufzählung.
 str		{name} needs an argument: pick a primitive type.	{name} braucht ein Argument: Wählen Sie einen primitiven Typ.
-str		{name} ({kind})	{name} ({kind})
 str		{names} have no default, so each needs an argument.	{names} haben keinen Standardwert, daher braucht jeder ein Argument.
 plural		{names} can keep its default.	{names} kann seinen Standardwert behalten.|{names} können ihre Standardwerte behalten.
 str		New template binding	Neue Template-Bindung
@@ -966,7 +980,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} aus dem Diagramm genommen; der Wert bleibt
 plural		{n} path taken off the diagram; its value stays	{n} Pfad aus dem Diagramm genommen; sein Wert bleibt|{n} Pfade aus dem Diagramm genommen; ihre Werte bleiben
 plural		{n} slot goes with it.	{n} Slot geht mit.|{n} Slots gehen mit.
+plural		{n} slot goes with them.	{n} Slot geht mit.|{n} Slots gehen mit.
 plural		{n} link goes with it.	{n} Link geht mit.|{n} Links gehen mit.
+plural		{n} link goes with them.	{n} Link geht mit.|{n} Links gehen mit.
 str		A slot goes with its object, or when its attribute is cleared.	Ein Slot geht mit seinem Objekt oder wenn sein Attribut geleert wird.
 str		Classifiers · {n}	Klassifikatoren · {n}
 str		Add classifier	Klassifikator hinzufügen
@@ -988,7 +1004,6 @@ str		Replace…	Ersetzen…
 str		Replace all values of {name}	Alle Werte von {name} ersetzen
 str		Replace all values…	Alle Werte ersetzen…
 str		Replace the value of {name}	Wert von {name} ersetzen
-str		Type to filter	Zum Filtern tippen
 str		No object matches.	Kein Objekt passt.
 str		No object is an instance of {name} yet.	Noch ist kein Objekt eine Instanz von {name}.
 str		Every instance of {name} is a value here already.	Jede Instanz von {name} ist hier bereits ein Wert.
@@ -1042,6 +1057,8 @@ str		{specific} specialises {general}	{specific} spezialisiert {general}
 plural		{n} generalization	{n} Generalisierung|{n} Generalisierungen
 plural		{n} generalization · to {general}	{n} Generalisierung · zu {general}|{n} Generalisierungen · zu {general}
 plural		{sets} had no other member and went too	{sets} hatte kein weiteres Mitglied und ging mit|{sets} hatten keine weiteren Mitglieder und gingen mit
+plural		{n} generalization set goes with it: {names}.	{n} Generalisierungsmenge geht mit: {names}.|{n} Generalisierungsmengen gehen mit: {names}.
+plural		{n} generalization set goes with them: {names}.	{n} Generalisierungsmenge geht mit: {names}.|{n} Generalisierungsmengen gehen mit: {names}.
 plural		{n} class	{n} Klasse|{n} Klassen
 plural		{n} interface	{n} Schnittstelle|{n} Schnittstellen
 plural		{n} enumeration	{n} Aufzählung|{n} Aufzählungen

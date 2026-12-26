@@ -122,9 +122,11 @@ counts them.
    one selected, else the first there is, else a new one named like the diagram (for a UML
    structure or use case diagram in a project without packages, the project's root package). Its
    title names the type, such as **New class diagram**, or the kind where that has no types, such as
-   **New ER diagram**. A UML use case diagram calls what it is of its **Context**, and takes the name
-   of the package chosen there until you type one. **Create** makes the diagram and opens it in its
-   tab.
+   **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package, a
+   class, an association class or an interface. Enumerations, data types and primitive types have
+   none. Its list shows each with its path and its kind, and it starts with what is selected in
+   **Models**, or with the nearest one that holds that. The diagram takes the name of its context
+   until you type one. **Create** makes the diagram and opens it in its tab.
 
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 
@@ -132,7 +134,9 @@ counts them.
 that kind's schema or package, and its first type; a name you typed stays. Where a name cannot be
 used, the dialog says why, and the words go as soon as you change the name or what the diagram is
 of. Enter, Space and Escape do the same however long you hold them down. In the open list of
-schemas or packages, Tab and the up and down arrows go through the rows and Escape closes it.
+schemas, packages or contexts, Tab and the up and down arrows go through the rows, Enter picks one and
+Escape closes the list. A list of contexts is typed into as well: it then shows only the rows that
+match.
 **Cancel**, or Escape, closes the dialog and makes nothing: nothing is made until **Create**. A
 group's **+** in **Diagrams** has chosen the kind already, so it opens on the type for a UML
 structure diagram and on the name for the other two.
@@ -349,13 +353,19 @@ These are different, and Archforge keeps them apart:
 - **Delete** (or Backspace) with a box selected **removes it from this diagram only**. The element
   stays in the model, in Models, and on any other diagram that shows it.
 - **⇧Delete**, or **Delete from the model…** in a box's right-click menu, **deletes the element from
-  the model**, from every diagram. Archforge asks first and names what goes with it, such as a
-  table's keys or a class's relationships.
+  the model**, from every diagram. With several boxes selected, ⇧Delete deletes them together.
+  Archforge asks first and names what goes with them, such as a table's keys, or a class's
+  relationships and use case diagrams. If something else goes by the time you answer, for example
+  because an agent works on the model, **Delete** says what goes now and asks once more.
 - Deleting a row in **Models** deletes the element from the model; Archforge asks first when the
   element is on a diagram or takes other elements with it.
 
-When a removal takes other things with it, a message at the bottom of the canvas says what
-happened, with **Undo** to take it back.
+After some removals a message at the bottom of the canvas says what happened, with **Undo** to take it
+back: for example when a relationship whose line you selected on the canvas went without a question,
+when you deleted several elements together, when what a package held moved to the package around it, or
+when a constraint lost an element. There is usually no message when you delete a single element after a
+question, which has already named what goes with it, and none when you delete a plain table column or
+attribute in **Models**. ⌘Z (Ctrl Z) undoes a removal either way.
 
 <!-- picture: workspace-toast light | After a removal, Undo is one click away -->
 

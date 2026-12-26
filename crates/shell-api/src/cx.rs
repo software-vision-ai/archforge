@@ -87,7 +87,7 @@ pub enum Request {
     /// the keyboard goes to Models.
     NameInModels(Uuid, String),
     /// The delete dialog asks about this removal, naming what goes with it.
-    AskDelete(Delete),
+    AskDelete(Box<Delete>),
 }
 
 impl Ctx<'_> {

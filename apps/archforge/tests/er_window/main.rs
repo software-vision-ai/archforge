@@ -1239,7 +1239,7 @@ impl archforge_shell_api::notation_ui::NotationUi for WordsUi {
         None
     }
     /// Nothing worked out, as none of its elements is removed.
-    fn before_removal(&self, _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> archforge_shell_api::notation_ui::Removal {
+    fn before_removal(&self, _: &archforge_mof::Store, _: &archforge_shell_api::explorer::Taken) -> archforge_shell_api::notation_ui::Removal {
         archforge_shell_api::notation_ui::Removal::default()
     }
     /// The word alone, as none of its elements is removed.

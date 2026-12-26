@@ -137,6 +137,13 @@ screens! {
     /// New diagram's second and last step for a UML use case diagram: its Context, the package
     /// Services, and its name, suggested from it.
     "workspace-new-diagram-use-case-details" => WorkspaceNewDiagramUseCaseDetails,
+    /// The same with the list of its Context open at the class Desk of Services, chosen (AR-992): each
+    /// element's icon, path and kind, another Desk in Shop, a path folded from its front, and a new
+    /// package last.
+    "workspace-new-diagram-context" => WorkspaceNewDiagramContext,
+    /// Delete pressed on the class Desk of Services, which has a use case diagram of its own and one of
+    /// the class nested in it: the question names both (AR-992).
+    "workspace-delete-context" => WorkspaceDeleteContext,
     /// A UML use case diagram of the package Services open with a note on it, in its own group of
     /// the Diagrams explorer beside a class diagram's.
     "workspace-use-case-diagram" => WorkspaceUseCaseDiagram,
@@ -1312,6 +1319,23 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if screen == Screen::WorkspaceUseCaseDiagram {
         testing::adopt_project(&mut shell);
         sample_use_case_diagram(&mut shell)?;
+    }
+    if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {
+        testing::adopt_project(&mut shell);
+        let services = sample_use_case_diagram(&mut shell)?;
+        let (desk, row) = sample_contexts(&mut shell, services)?;
+        if screen == Screen::WorkspaceDeleteContext {
+            archforge_ui_egui::explorer::remove_selection(&mut shell);
+        } else {
+            archforge_ui_egui::diagrams::open_new(&mut shell);
+            if let Some(edit) = shell.diagrams.new.as_mut() {
+                use archforge_ui_egui::diagrams::{Field, Step};
+                (edit.kind, edit.ty, edit.owner, edit.name) = (archforge_uml::USE_CASE_DIAGRAM, None, Some(desk), "Desk".into());
+                (edit.step, edit.menu) = (Step::Details, Some(Field::Owner));
+                // The dialog's own list, whose marked row the panels do not have.
+                edit.owners.menu.reached = Some(("workspace.new-diagram.schema".into(), row));
+            }
+        }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramType | Screen::WorkspaceNewDiagramDetails) {
         testing::adopt_project(&mut shell);
@@ -3059,6 +3083,39 @@ fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, Str
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
     archforge_ui_egui::canvas::open(shell, diagram);
     Ok(services)
+}
+
+/// What a use case diagram may be of, beside the package `services`: in it the classes Desk, with Drawer
+/// nested in it, and Loan, the association class Booking between the two, the interface Catalogue and
+/// packages one in another; in Shop another class Desk. Desk and Drawer have a use case diagram each.
+/// Gives Desk, selected, and its row in New diagram's Context.
+fn sample_contexts(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(archforge_mof::Uuid, usize), String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let services = services.to_string();
+    let desk = run(session, "uml.class.add", json!({ "package": services, "name": "Desk" }))?;
+    let drawer = run(session, "uml.nested.add", json!({ "owner": desk, "kind": "class", "name": "Drawer" }))?;
+    let loan = run(session, "uml.class.add", json!({ "package": services, "name": "Loan" }))?;
+    run(session, "uml.association-class.add", json!({ "name": "Booking", "from": desk, "to": loan }))?;
+    run(session, "uml.interface.add", json!({ "package": services, "name": "Catalogue" }))?;
+    let lending = run(session, "uml.package.add", json!({ "name": "Lending and returning", "parent": services }))?;
+    let reserve = run(session, "uml.package.add", json!({ "name": "Reservations and waiting lists", "parent": lending }))?;
+    run(session, "uml.class.add", json!({ "package": reserve, "name": "Reservation" }))?;
+    let shop = run(session, "uml.package.add", json!({ "name": "Shop" }))?;
+    run(session, "uml.class.add", json!({ "package": shop, "name": "Desk" }))?;
+    for (of, name) in [(&desk, "Desk"), (&drawer, "What the drawer holds")] {
+        run(session, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": of, "name": name }))?;
+    }
+    run(session, "view.select", json!({ "ids": [desk] }))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let st = session.doc();
+    let desk = archforge_mof::Uuid::parse(&desk).ok_or("the sample's ids")?;
+    let row = archforge_uml::contexts::all(st).into_iter().position(|o| st.uuid(o).ok() == Some(desk)).ok_or("the class is listed")?;
+    Ok((desk, row))
 }
 
 /// The root package's class diagram with Customer and two packages, Sales and Billing, each with
@@ -4898,6 +4955,19 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// The picture of New diagram's Context shows its list open at the class it is of: that row is the one
+    /// marked, as the control over it says.
+    #[test]
+    fn the_context_screen_marks_the_class_it_is_of() {
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        for theme in [ThemeKind::Light, ThemeKind::Dark] {
+            let h = drawn(1440.0, 900.0, 1.0, theme, Screen::WorkspaceNewDiagramContext).unwrap();
+            let field = h.get_by_label_contains("Context: Desk · Class");
+            let marked = field.accesskit_node().active_descendant().and_then(|row| row.label());
+            assert_eq!(marked.as_deref(), Some("Commerce platform › Services › Desk · Class"), "{theme:?}");
         }
     }
 

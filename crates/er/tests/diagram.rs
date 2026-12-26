@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::{MODEL, model};
-use archforge_diagram::{DIAGRAM, DiagramView, EDGE, Grid, Hit, LABEL, NODE, Rect};
+use archforge_diagram::{DIAGRAM, DiagramView, EDGE, Grid, Hit, LABEL, NODE, Notation as _, Rect};
 use archforge_engine::testing::sweep_with;
 use archforge_engine::{EngineError, Options};
 use archforge_er::*;
@@ -117,7 +117,7 @@ fn round_trip(s: &mut Session, cmd: &str, p: &Json) {
 fn the_er_policy_is_what_the_spec_says() {
     let (v, er) = (archforge_diagram::ProjectView::new(ALONE), archforge_er::DIAGRAM_KIND);
     assert_eq!(v.kinds(), [er]);
-    assert!(v.is_of(er, SCHEMA) && !v.is_of(er, ENTITY));
+    assert!(ErNotation.is_of(er, SCHEMA) && !ErNotation.is_of(er, ENTITY));
     assert!(v.shows(er, ENTITY) && !v.shows(er, ATTRIBUTE) && !v.shows(er, SCHEMA));
     assert!(v.connects(er, RELATIONSHIP) && !v.connects(er, ENTITY));
     assert_eq!(v.text_slots(RELATIONSHIP), ["name", "from_end", "to_end", "from_role", "to_role"]);

@@ -279,15 +279,21 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
             uml.qualifier = None;
         }
     } else if remove {
-        let target = edit.target.map(|t| t.to_string()).unwrap_or_default();
-        match run_cx(cx, "element.remove", json!({ "ids": [target] })) {
-            Ok(_) => {
+        let store = cx.session.as_ref().map(|s| s.doc());
+        let qualifier: Vec<Obj> = store.zip(edit.target).and_then(|(store, t)| store.by_uuid(t)).into_iter().collect();
+        let name = store.zip(qualifier.first()).map(|(store, q)| name_of(store, *q)).unwrap_or_default();
+        // The delete dialog names what would go with it first, as it does for an attribute.
+        match archforge_shell_api::editing::remove_or_ask_cx(cx, &qualifier) {
+            Some(Err(e)) => refuse(cx, e, None),
+            asked_or_gone => {
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.qualifier = None;
                 }
-                let _ = run_cx(cx, "view.select", json!({ "ids": [edit.association.to_string()] }));
+                if let Some(Ok(removal)) = asked_or_gone {
+                    let _ = run_cx(cx, "view.select", json!({ "ids": [edit.association.to_string()] }));
+                    archforge_shell_api::notation_ui::say_after_cx(cx, removal.after, &fmt(&tr("{name} deleted"), &[("name", &name)]));
+                }
             }
-            Err(e) => refuse(cx, e, None),
         }
     } else if up || down {
         move_qualifier(cx, &edit, up);

@@ -172,6 +172,11 @@ str		Enumeration	Enumeración
 str		Data type	Tipo de datos
 str		Primitive type	Tipo primitivo
 str		Association class	Clase de asociación
+str		Component	Componente
+str		Use case	Caso de uso
+str		Activity	Actividad
+str		Interaction	Interacción
+str		State machine	Máquina de estados
 str		Classifier kinds	Tipos de clasificador
 str		Package	Paquete
 str		UML structure diagram	Diagrama de estructura UML
@@ -204,6 +209,8 @@ plural		+ {n} more member	+ {n} miembro más|+ {n} miembros más
 plural		+ {n} more literal	+ {n} literal más|+ {n} literales más
 plural		+ {n} more slot	+ {n} ranura más|+ {n} ranuras más
 plural		{n} constraint changed	{n} restricción cambiada|{n} restricciones cambiadas
+plural		{n} constraint goes with it: {names}.	{n} restricción se va con él: {names}.|{n} restricciones se van con él: {names}.
+plural		{n} constraint goes with them: {names}.	{n} restricción se va con ellos: {names}.|{n} restricciones se van con ellos: {names}.
 plural		+ {n} more line	+ {n} línea más|+ {n} líneas más
 plural		+ {n} more element	+ {n} elemento más|+ {n} elementos más
 str		Abstract	Abstracta
@@ -253,7 +260,15 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · anidado en
 str		Nested classifiers · {n}	Clasificadores anidados · {n}
 str		Add nested classifier	Añadir clasificador anidado
 plural		{n} nested classifier goes with it: {names}.	{n} clasificador anidado se va con él: {names}.|{n} clasificadores anidados se van con él: {names}.
+plural		{n} nested classifier goes with them: {names}.	{n} clasificador anidado se va con ellos: {names}.|{n} clasificadores anidados se van con ellos: {names}.
+plural		{n} use case diagram goes with it: {names}.	{n} diagrama de casos de uso se va con él: {names}.|{n} diagramas de casos de uso se van con él: {names}.
+plural		{n} use case diagram goes with them: {names}.	{n} diagrama de casos de uso se va con ellos: {names}.|{n} diagramas de casos de uso se van con ellos: {names}.
+plural		{n} UML structure diagram goes with it: {names}.	{n} diagrama de estructura UML se va con él: {names}.|{n} diagramas de estructura UML se van con él: {names}.
+plural		{n} UML structure diagram goes with them: {names}.	{n} diagrama de estructura UML se va con ellos: {names}.|{n} diagramas de estructura UML se van con ellos: {names}.
 plural		{n} value goes with it: {names}.	{n} valor se va con él: {names}.|{n} valores se van con él: {names}.
+plural		{n} value goes with them: {names}.	{n} valor se va con ellos: {names}.|{n} valores se van con ellos: {names}.
+plural		{n} default value goes with it: {names}.	{n} valor predeterminado se va con él: {names}.|{n} valores predeterminados se van con él: {names}.
+plural		{n} default value goes with them: {names}.	{n} valor predeterminado se va con ellos: {names}.|{n} valores predeterminados se van con ellos: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagrama se mueve a {parent}.|{n} diagramas se mueven a {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Ninguno aún. Añade uno aquí o desde Modelos ▸ Nuevo dentro de {name}; ambos ofrecen los mismos tipos.
 str		New	Nuevo
@@ -376,6 +391,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	«{stereotype}» en {metaclass} está en uso: {uses}. Quítalos primero.
 str		«{stereotype}» on {elements}	«{stereotype}» en {elements}
 plural		{n} stereotype application goes with it: {names}.	{n} aplicación de estereotipo se va con él: {names}.|{n} aplicaciones de estereotipo se van con él: {names}.
+plural		{n} stereotype application goes with them: {names}.	{n} aplicación de estereotipo se va con ellos: {names}.|{n} aplicaciones de estereotipo se van con ellos: {names}.
 plural		Show the use	Mostrar el uso|Mostrar los {n} usos
 str		A stereotype is shown on its profile's diagram	Un estereotipo se muestra en el diagrama de su perfil
 str		Place stereotype	Colocar estereotipo
@@ -390,7 +406,6 @@ str		No value	Sin valor
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	Los valores que estableces se guardan en {name}; un valor predeterminado muestra la etiqueta hasta que lo cambies. Quitar retira «{stereotype}» de {name} y conserva su definición.
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	Ninguno aplicado aún. + ofrece los estereotipos de los perfiles aplicados a {package} o a un paquete que lo rodea.
 str		Show stereotype values on this diagram	Mostrar los valores de estereotipo en este diagrama
-str		Filter: {text}	Filtro: {text}
 str		No stereotype matches.	Ningún estereotipo coincide.
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	Aún no hay estereotipos. Crea uno en un perfil desde Modelos ▸ Nuevo ▸ Estereotipo.
 str		{kinds} only	solo {kinds}
@@ -835,7 +850,6 @@ str		{name} needs an argument: pick an interface.	{name} necesita un argumento: 
 str		{name} needs an argument: pick a data type.	{name} necesita un argumento: elija un tipo de datos.
 str		{name} needs an argument: pick an enumeration.	{name} necesita un argumento: elija una enumeración.
 str		{name} needs an argument: pick a primitive type.	{name} necesita un argumento: elija un tipo primitivo.
-str		{name} ({kind})	{name} ({kind})
 str		{names} have no default, so each needs an argument.	{names} no tienen valor por defecto, así que cada uno necesita un argumento.
 plural		{names} can keep its default.	{names} puede conservar su valor por defecto.|{names} pueden conservar sus valores por defecto.
 str		New template binding	Nueva vinculación de plantilla
@@ -966,7 +980,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} quitado del diagrama; su valor se queda
 plural		{n} path taken off the diagram; its value stays	{n} ruta quitada del diagrama; su valor se queda|{n} rutas quitadas del diagrama; sus valores se quedan
 plural		{n} slot goes with it.	{n} ranura se va con él.|{n} ranuras se van con él.
+plural		{n} slot goes with them.	{n} ranura se va con ellos.|{n} ranuras se van con ellos.
 plural		{n} link goes with it.	{n} enlace se va con él.|{n} enlaces se van con él.
+plural		{n} link goes with them.	{n} enlace se va con ellos.|{n} enlaces se van con ellos.
 str		A slot goes with its object, or when its attribute is cleared.	Una ranura va con su objeto, o se va cuando se borra el valor de su atributo.
 str		Classifiers · {n}	Clasificadores · {n}
 str		Add classifier	Añadir clasificador
@@ -988,7 +1004,6 @@ str		Replace…	Reemplazar…
 str		Replace all values of {name}	Reemplazar todos los valores de {name}
 str		Replace all values…	Reemplazar todos los valores…
 str		Replace the value of {name}	Reemplazar el valor de {name}
-str		Type to filter	Escribe para filtrar
 str		No object matches.	Ningún objeto coincide.
 str		No object is an instance of {name} yet.	Ningún objeto es todavía instancia de {name}.
 str		Every instance of {name} is a value here already.	Todas las instancias de {name} ya son valores aquí.
@@ -1042,6 +1057,8 @@ str		{specific} specialises {general}	{specific} especializa {general}
 plural		{n} generalization	{n} generalización|{n} generalizaciones
 plural		{n} generalization · to {general}	{n} generalización · hacia {general}|{n} generalizaciones · hacia {general}
 plural		{sets} had no other member and went too	{sets} no tenía otro miembro y también se fue|{sets} no tenían otros miembros y también se fueron
+plural		{n} generalization set goes with it: {names}.	{n} conjunto de generalización se va con él: {names}.|{n} conjuntos de generalización se van con él: {names}.
+plural		{n} generalization set goes with them: {names}.	{n} conjunto de generalización se va con ellos: {names}.|{n} conjuntos de generalización se van con ellos: {names}.
 plural		{n} class	{n} clase|{n} clases
 plural		{n} interface	{n} interfaz|{n} interfaces
 plural		{n} enumeration	{n} enumeración|{n} enumeraciones

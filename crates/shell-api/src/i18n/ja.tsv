@@ -11,6 +11,7 @@ str		There is nothing to redo.	やり直す操作はありません。
 str		The project has no model root yet.	プロジェクトにはまだモデルのルートがありません。
 str		There is no skill yet.	スキルはまだありません。
 str		There is no diagram yet.	図はまだありません。
+str		Unnamed diagram	名前のない図
 str		There is nothing to remove or describe yet.	削除や説明の対象はまだありません。
 str		Another change is still under way. Try again once it ends.	別の変更がまだ進行中です。終わってからもう一度お試しください。
 str		The model could not be put back as it was after a failure. Reopen the project to go on.	失敗の後、モデルを元の状態に戻せませんでした。続けるにはプロジェクトを開き直してください。

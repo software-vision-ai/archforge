@@ -243,8 +243,7 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     } else {
         let e = any_of(ctx.doc, p, "element")?;
         let class = ctx.doc.class_of(e).map_err(fail)?;
-        if !ctx.view.is_of(kind, class) {
-            let said = format!("a {kind} diagram is not of a {}", class_name(ctx.doc, class).to_lowercase());
+        if let Some(said) = ctx.view.of_problem(ctx.doc, kind, e) {
             return Err(refuse("element", said).because(Reason::NotA { kind: DIAGRAM_ELEMENT, name: name_or_id(ctx.doc, e) }));
         }
         (Some(e), ctx.view.binds_default(kind, class))

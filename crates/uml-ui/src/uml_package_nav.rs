@@ -471,9 +471,9 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
 /// the tabs call it.
 fn say_returned(cx: &mut Ctx, deleted: &str, reached: Uuid) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let called = |name: String| if name.is_empty() { tr("Unnamed diagram") } else { name };
-    let deleted = called(deleted.to_string());
-    let reached = called(store.by_uuid(reached).map(|d| archforge_core::name_of(store, d)).unwrap_or_default());
+    let called = archforge_shell_api::notation_ui::diagram_called;
+    let deleted = called(deleted);
+    let reached = called(&store.by_uuid(reached).map(|d| archforge_core::name_of(store, d)).unwrap_or_default());
     let said = tr("{deleted} was deleted. Returned to {reached}.");
     cx.canvas.notice = Some(fmt(&said, &[("deleted", deleted.as_str()), ("reached", reached.as_str())]));
 }

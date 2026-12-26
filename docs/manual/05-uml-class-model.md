@@ -769,8 +769,9 @@ hands what it holds up to the package around it, in the end the root package, wh
 When that package would then hold two elements of one kind and name, from what it has or from
 several packages removed together, nothing is removed and the message names the element.
 Removed from **Models**, it goes at once unless something goes with the package itself, such as a
-dependency on it or a stereotype applied to it; then Archforge asks first. It counts only the
-relationships that go with the package itself; the relationships of what it hands up stay.
+dependency on it, a stereotype applied to it or a constraint it keeps; then Archforge asks first.
+It counts only the relationships that go with the package itself; the relationships of what it hands
+up stay.
 Its diagrams go up too, UML structure diagrams and use case diagrams, as more diagrams of the
 package around it, whose default diagram stays. The message after the removal counts the diagrams
 that moved up and the relationships that went, and its **Undo** brings all of it back; when Archforge
@@ -1053,6 +1054,9 @@ Archforge asks first, and says what will happen:
 - *What it holds moves to Sales.* *Payment* goes up into *Sales*.
 - *1 diagram moves to Sales.* *Payments*'s own diagram becomes one more diagram of *Sales*.
   *Sales*'s default stays *Sales*.
+
+Where two packages in these sentences have the same name, each is shown with its path, such as
+*Commerce platform › Sales › Archive*.
 
 **Remove from this diagram only** does what Delete did. **Cancel** changes nothing.
 
@@ -2114,7 +2118,8 @@ An attribute's modifiers are in its editor in **Properties**, under **Type** and
   - a *String* takes any text. A double quote inside it is written `\"`, here, on the card and
     to agents, and `\"` typed reads as `"`: `Don \"the Don\"` is the text Don "the Don";
   - an enumeration offers its literals to choose from. If the literal is renamed later, the
-    default follows it; if the literal is removed, the default goes with it;
+    default follows it; if the literal is removed, the default goes with it, and Archforge asks
+    first and names the attribute;
   - any other type, or no type, takes the text as written.
 - **Static**: the attribute belongs to the class as a whole, not to each instance. The card
   underlines its row.
@@ -3030,7 +3035,7 @@ end back.
 <!-- picture: workspace-link-nary-properties light | A link of three selected, its diamond outlined on the diagram: Properties say Link of Record, its Association Record, and under Ends · 3 the season y2025 : Year, the team bears : Team and the goalie ana : Player -->
 
 **Remove it.** Delete on the line of a link between two objects deletes the link from the model at once,
-as it does an association, and offers **Undo**. On the diamond of a larger link, Delete takes the
+as it does an association without stereotypes, and offers **Undo**. On the diamond of a larger link, Delete takes the
 diamond off this diagram only. ⇧⌫, or **Delete from the model…** on its menu (right click), asks and
 then deletes the link everywhere. Deleting a link never deletes its objects.
 
@@ -3179,10 +3184,14 @@ As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-
 
 A line is different. A relationship that only a line shows, such as a dependency, an import, a
 merge, an association, a generalization or a link between two objects, has no card to keep: Delete on
-its line deletes the relationship from the model at once, without asking, and its lines go from every
-diagram. The message after it names what was removed, such as *Dependency removed*, and offers
-**Undo**, which brings it back with its lines. To take such a line off one diagram and keep the
-relationship, take a card at one of its ends off that diagram instead.
+its line deletes the relationship from the model, and its lines go from every diagram. Archforge does
+not ask first, unless something such as a stereotype on the relationship or on one of its ends goes
+with it: then it names what goes, and **Delete** confirms. Where it did not ask, a message names what
+was removed, such as *Dependency removed*, and offers **Undo**, which brings it back with its lines.
+Where it did, that message comes only when you deleted several elements together, when a
+generalization set went too, or when a constraint lost an element; ⌘Z (Ctrl Z) undoes the deletion
+either way. To take such a line off one diagram and keep the relationship, take a card at one of its
+ends off that diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 

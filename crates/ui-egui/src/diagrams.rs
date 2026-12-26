@@ -28,7 +28,9 @@ pub use archforge_shell_api::editing::owner_of;
 use crate::home::{control, off_words};
 use crate::home_search::Typed;
 use crate::i18n::tr;
-use crate::notation_ui::NotationUi;
+use crate::kinds::Home;
+use crate::new_diagram_owner::{self, Asked as OwnerAsked, Owners};
+use crate::notation_ui::{NotationUi, path_names};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -105,7 +107,12 @@ pub struct NewDiagram {
     /// its default until another is chosen; none for a kind without types.
     pub ty: Option<&'static str>,
     pub owner: Option<Uuid>,
+    /// Whether the new one is the kind's own home, still to be made ([`Home::ToMake`]), and not one more:
+    /// the diagram is of that home once an agent has made it.
+    pub home: bool,
     pub menu: Option<Field>,
+    /// The elements the diagram may be of, and their list while it is open.
+    pub owners: Owners,
     /// What Create was refused last. It is shown only while it stands ([`refusal`](Self::refusal)).
     pub refused: Option<Refused>,
     /// True until the details step has been drawn with the keyboard in it, which its name is given.
@@ -135,6 +142,13 @@ impl NewDiagram {
     /// What Create would make as the dialog stands.
     fn wanted(&self) -> Wanted {
         Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), owner: self.owner }
+    }
+
+    /// Has the diagram be of `owner`, or of a new one for none: of the home of `kind` while `store` has
+    /// that still to be made.
+    fn be_of(&mut self, store: &Store, kind: &dyn crate::kinds::DiagramKind, owner: Option<Uuid>) {
+        self.owner = owner;
+        self.home = owner.is_none() && kind.home(store) == Some(Home::ToMake);
     }
 
     /// Notes that what the dialog wants now is refused, with why.
@@ -224,8 +238,7 @@ pub fn subject_name(store: &Store, o: Obj) -> String {
     if store.class_of(o).ok() != Some(archforge_diagram::DIAGRAM) {
         return archforge_core::name_of(store, o);
     }
-    let name = diagram_name(store, o);
-    if name.is_empty() { tr("Unnamed diagram") } else { name }
+    crate::notation_ui::diagram_called(&diagram_name(store, o))
 }
 
 fn members(store: &Store, owner: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
@@ -431,22 +444,6 @@ pub fn trail(store: &Store, project: &str, of: Obj) -> String {
     head.into_iter().chain(names).collect::<Vec<_>>().join(" / ")
 }
 
-/// The names of the elements holding `of`, from the one under the model down, then its own.
-pub(crate) fn path_names(store: &Store, of: Obj) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut at = Some(of);
-    for _ in 0..MAX_DEPTH {
-        let Some(o) = at.filter(|o| store.is_alive(*o)) else { break };
-        if store.class_of(o).ok() == Some(archforge_core::MODEL) {
-            break;
-        }
-        names.push(archforge_core::name_of(store, o));
-        at = store.container(o).ok().flatten().map(|(c, _)| c);
-    }
-    names.reverse();
-    names
-}
-
 /// Runs a command on the open project's session; a refusal comes back in Properties' plain words
 /// ([`crate::panels::refusal`]).
 fn run(shell: &mut Shell, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -456,6 +453,13 @@ fn run(shell: &mut Shell, id: &str, params: serde_json::Value) -> Result<serde_j
 /// The kind the dialog makes a diagram of.
 fn kind_named(shell: &Shell, kind: &str) -> Option<&'static dyn crate::kinds::DiagramKind> {
     shell.kinds.iter().copied().find(|k| k.kind() == kind)
+}
+
+/// What New diagram starts from: what the first thing selected stands for
+/// ([`archforge_shell_api::editing::stands_for`]).
+fn selected_first(session: &archforge_notations::Session) -> Option<Obj> {
+    let store = session.doc();
+    session.view().selection.first().copied().filter(|o| store.is_alive(*o)).map(|o| archforge_shell_api::editing::stands_for(store, o))
 }
 
 /// Opens the New diagram dialog at its first step, the kind: the kind and what it is of start from
@@ -472,8 +476,7 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
     let from_group = kind.is_some();
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
-    let selected = session.view().selection.first().copied().filter(|o| store.is_alive(*o));
-    let from_selection = selected
+    let from_selection = selected_first(session)
         .and_then(|o| shell.kinds.iter().filter(|k| kind.is_none_or(|w| w.kind() == k.kind())).find_map(|k| k.owner_of(store, o).map(|of| (*k, of))));
     let Some(kind) = from_selection.map(|(k, _)| k).or(kind).or_else(|| shell.kinds.first().copied()) else { return };
     let owner = from_selection.map(|(_, of)| of).or_else(|| kind.owners(store).first().copied());
@@ -488,7 +491,22 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
     };
     let owner = owner.and_then(|s| store.uuid(s).ok());
     let given = Some(name.clone());
-    shell.diagrams.new = Some(NewDiagram { step, name, given, kind: kind.kind(), ty, owner, menu: None, refused: None, opened: true, in_view: None });
+    let mut new = NewDiagram {
+        step,
+        name,
+        given,
+        kind: kind.kind(),
+        ty,
+        owner,
+        home: false,
+        menu: None,
+        owners: Owners::default(),
+        refused: None,
+        opened: true,
+        in_view: None,
+    };
+    new.be_of(store, kind, owner);
+    shell.diagrams.new = Some(new);
     shell.diagrams.notice = None;
 }
 
@@ -501,7 +519,11 @@ fn default_type(kind: &dyn crate::kinds::DiagramKind) -> Option<&'static str> {
 /// The name the dialog gives a diagram of `owner`: the element's own, for a new one (none) the one
 /// its kind says it takes, else a free "Diagram" name.
 fn given_name(store: &Store, kind: &dyn crate::kinds::DiagramKind, owner: Option<Obj>) -> String {
-    owner.map(|o| archforge_core::name_of(store, o)).or_else(|| kind.new_owner_name(store)).unwrap_or_else(|| free_name(store))
+    let name = match owner {
+        Some(o) => Some(archforge_core::name_of(store, o)).filter(|n| !n.trim().is_empty()),
+        None => kind.new_owner_name(store),
+    };
+    name.unwrap_or_else(|| free_name(store))
 }
 
 #[cfg(test)]
@@ -591,13 +613,22 @@ fn create_with_owner(
 }
 
 /// Drops what the store no longer has: the default-deletion dialog of a diagram gone closes, and
-/// says so under the tree (AR-652).
-pub fn retain_valid(state: &mut State, store: &Store) {
+/// says so under the tree (AR-652). New diagram's diagram is of a new one where what it was of is gone,
+/// and of its kind's home, among `kinds`, where it was to make that and an agent has.
+pub fn retain_valid(state: &mut State, store: &Store, kinds: &[&'static dyn crate::kinds::DiagramKind]) {
     state.collapsed.retain(|id| store.by_uuid(*id).is_some());
     if let Some(n) = state.new.as_mut()
-        && n.owner.is_some_and(|s| store.by_uuid(s).is_none())
+        && let Some(kind) = kinds.iter().find(|k| k.kind() == n.kind)
     {
-        n.owner = None;
+        let owner = match n.owner {
+            Some(owner) => store.by_uuid(owner).map(|_| owner),
+            None if n.home => match kind.home(store) {
+                Some(Home::Made(home)) => store.uuid(home).ok(),
+                _ => None,
+            },
+            None => None,
+        };
+        n.be_of(store, *kind, owner);
     }
     if state.delete.as_ref().is_some_and(|d| !store.by_uuid(d.diagram).is_some_and(|o| store.is_alive(o))) {
         already_deleted(state);
@@ -1003,13 +1034,12 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 //   and Escape held down count once ([`dialog_keys`](crate::dialog_keys)). So a step reads its keys as
 //   if there were no other: the control that has the keyboard as the frame begins is the one a press
 //   is for, and what a press leads to is not pressed with it.
-// - The keyboard. Tab and Shift+Tab take it round the step's own controls, or round the open menu and
-//   its field ([`walk`]). On a button, a card, the select or a row of its menu Enter is that control's
-//   own press. In the name it is Create; on a step of cards, with no button reached, it goes on
-//   ([`cards_step`]). An arrow key on such a step moves the choice, and the keyboard with it, so Enter
-//   never goes on with another card than the one marked. The details give it to the name as they
-//   open, whichever way that is, and again after a Create that leaves them, where every refusal can be
-//   answered.
+// - The keyboard. Tab and Shift+Tab take it round the step's own controls ([`walk`]). On a button, a
+//   card or the select Enter is that control's own press. In the name it is Create; on a step of cards,
+//   with no button reached, it goes on ([`cards_step`]). An arrow key on such a step moves the choice,
+//   and the keyboard with it, so Enter never goes on with another card than the one marked. The details
+//   give it to the name as they open, whichever way that is, and again after a Create that leaves them,
+//   where every refusal can be answered.
 // - The name. It is the dialog's to give until the user types one, and again once the field is
 //   emptied ([`NewDiagram::give_name`]): a name typed is never replaced, whatever it says and
 //   whichever kind is chosen, and one given always is, by the kind chosen next and, for a kind whose
@@ -1018,10 +1048,12 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 //   Its undo goes back to what the dialog opened with, and goes with the dialog.
 // - A refusal. It belongs to what was refused and is shown while the dialog wants just that
 //   ([`NewDiagram::refusal`]), until Back leaves the details.
-// - The menu of what the diagram is of. A pick, Escape, a press elsewhere and a second press of its
-//   field close it ([`menu_body`], [`select`]), the first two giving the field the keyboard back;
-//   Create and Back close it too, so it is open over the details alone and over no refusal. While it
-//   is open the arrows walk its rows as Tab does, and no key reaches a control behind it.
+// - The list of what the diagram is of ([`Owners`]). It opens at the element chosen. While it is open
+//   its field keeps the keyboard, so no key reaches a control behind it: the arrows and Tab go round
+//   its rows, Enter picks the one reached, and what is typed narrows it where the kind tells its
+//   elements apart; elsewhere Space picks as Enter does. A pick, Escape, a press elsewhere and a second
+//   press of its field close it, the first two leaving the keyboard with the field; Create and Back
+//   close it too, so it is open over the details alone and over no refusal.
 // - The cards. They stand side by side while each shows its name whole, else one above the other, as
 //   high as the longest of their sentences needs, and scroll where the window is too low for them
 //   ([`lay_cards`]); the title and the buttons always show. The card the keys choose or reach is
@@ -1141,15 +1173,29 @@ fn buttons(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter,
 }
 
 /// Takes the keyboard round `stops`, the controls it can reach now in Tab's order, before any of them
-/// is drawn: a step on for Tab, a step back for Shift+Tab, from the last to the first and back, and so
-/// by the down and up arrows in an open `list`. The toolkit's own walk, which would take Shift+Tab a
-/// frame later and reach what the list covers, goes nowhere then. A keyboard that is behind an open
-/// list comes to its first stop, the list's field.
-fn walk(ui: &egui::Ui, stops: &[egui::Id], list: bool) {
+/// is drawn: a step on for Tab, a step back for Shift+Tab, from the last to the first and back. The
+/// toolkit's own walk, which would take Shift+Tab a frame later, goes nowhere then.
+fn walk(ui: &egui::Ui, stops: &[egui::Id]) {
     // Under a dialog over this one the keyboard is that one's.
     if !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
         return;
     }
+    let Some(by) = take_step(ui, false) else { return };
+    let focused = ui.memory(|m| m.focused());
+    // From nowhere, a step on is the first stop and a step back the last.
+    let from = stops.iter().position(|stop| Some(*stop) == focused).map_or(if by > 0 { -1 } else { 0 }, usize::cast_signed);
+    let to = (from + by).rem_euclid(stops.len().cast_signed().max(1)).cast_unsigned();
+    ui.memory_mut(|m| {
+        m.move_focus(egui::FocusDirection::None);
+        if let Some(stop) = stops.get(to) {
+            m.request_focus(*stop);
+        }
+    });
+}
+
+/// Takes the frame's keys that step round the dialog's controls, or the rows of an open `list`, and
+/// gives the step ([`step`]).
+fn take_step(ui: &egui::Ui, list: bool) -> Option<isize> {
     let mut by = None;
     ui.input_mut(|i| {
         i.events.retain(|e| {
@@ -1158,29 +1204,11 @@ fn walk(ui: &egui::Ui, stops: &[egui::Id], list: bool) {
             step.is_none()
         });
     });
-    let focused = ui.memory(|m| m.focused());
-    let at = stops.iter().position(|stop| Some(*stop) == focused);
-    if by.is_some() || list {
-        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-    }
-    let to = match (by, at) {
-        (Some(by), at) => {
-            // From nowhere, a step on is the first stop and a step back the last; in an open list the
-            // walk starts at its field, whichever way it was opened.
-            let from = at.or(list.then_some(0)).map_or(if by > 0 { -1 } else { 0 }, usize::cast_signed);
-            let round = stops.len().cast_signed().max(1);
-            (from + by).rem_euclid(round).cast_unsigned()
-        }
-        (None, None) if list && focused.is_some() => 0,
-        _ => return,
-    };
-    if let Some(stop) = stops.get(to) {
-        ui.memory_mut(|m| m.request_focus(*stop));
-    }
+    by
 }
 
-/// The step the press `e` takes the keyboard: on for Tab, back for Shift+Tab, and so for the down and
-/// up arrows in an open `list`; none for any other event, or with another modifier.
+/// The step the press `e` takes: on for Tab, back for Shift+Tab, and so for the down and up arrows in an
+/// open `list`; none for any other event, or with another modifier.
 fn step(e: &egui::Event, list: bool) -> Option<isize> {
     use egui::Key;
     let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { return None };
@@ -1295,7 +1323,7 @@ fn cards_step(
     let laid = lay_cards(window.size(), cards.len(), longest, words);
     let mut stops: Vec<egui::Id> = cards.iter().map(|c| widgets::egui_id(&c.id)).collect();
     stops.extend(back.then_some(BACK).into_iter().chain([CONTINUE, CANCEL]).map(widgets::egui_id));
-    walk(ui, &stops, false);
+    walk(ui, &stops);
     let dialog = dialog_frame(ui, paint, p, window, vec2(laid.width, CARDS_TOP + laid.shown + CARDS_FOOT), title, step);
     let mut asked = Asked::default();
     // The card chosen is brought into view as the step opens, as the keys move the choice, and as the
@@ -1457,17 +1485,17 @@ fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
 /// name.
 fn choose_kind(shell: &mut Shell, ctx: &egui::Context, kind: &'static str) {
     let Some(picked) = kind_named(shell, kind) else { return };
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+    let Some(session) = shell.session.as_ref() else { return };
+    let store = session.doc();
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     if edit.kind == kind {
         return;
     }
-    let selected = shell.session.as_ref().and_then(|s| s.view().selection.first().copied());
-    let selected = selected.filter(|o| picked.name_follows_owner() && store.is_alive(*o));
+    let selected = selected_first(session).filter(|_| picked.name_follows_owner());
     let owner = selected.and_then(|o| picked.owner_of(store, o)).or_else(|| picked.owners(store).first().copied());
     edit.kind = kind;
     edit.ty = default_type(picked);
-    edit.owner = owner.and_then(|o| store.uuid(o).ok());
+    edit.be_of(store, picked, owner.and_then(|o| store.uuid(o).ok()));
     edit.give_name(ctx, || given_name(store, picked, owner));
 }
 
@@ -1512,25 +1540,28 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let dialog = dialog_frame(ui, paint, p, window, size, &title, &step);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
-    // The elements the diagram may be of, read once.
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    let owners: Vec<(Uuid, String)> =
-        kind.owners(store).into_iter().filter_map(|o| Some((store.uuid(o).ok()?, archforge_core::name_of(store, o)))).collect();
+    // The elements the diagram may be of, taken out while the step is drawn.
+    let Some(session) = shell.session.as_ref() else { return };
+    let Some(edit) = shell.diagrams.new.as_mut() else { return };
+    let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.owner);
+    owners.read(shell.notation_uis, session.doc(), session.token(), kind);
+    shell.panels.swap_menu(&mut owners.menu);
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
-    // too; then in the open list round its field and its rows, else round the step's controls. Under a
-    // dialog over this one it is that one's.
+    // too; then the open list's, whose field holds it, else round the step's controls. Under a dialog
+    // over this one it is that one's.
     let name_id = widgets::egui_id(NAME);
     let opened = shell.diagrams.new.as_ref().is_some_and(|n| n.opened) && ui.memory(|m| m.allows_interaction(ui.layer_id()));
     if opened {
         ui.memory_mut(|m| m.request_focus(name_id));
     }
     let list = open == Some(Field::Owner);
-    let stops: Vec<egui::Id> = if list {
-        std::iter::once(OWNER.to_string()).chain((0..=owners.len()).map(|i| format!("{OWNER}.{i}"))).map(|id| widgets::egui_id(&id)).collect()
-    } else {
-        [NAME, OWNER, BACK, CREATE, CANCEL].map(widgets::egui_id).to_vec()
-    };
-    walk(ui, &stops, list);
+    if !list {
+        walk(ui, &[NAME, OWNER, BACK, CREATE, CANCEL].map(widgets::egui_id));
+    } else if ui.memory(|m| m.allows_interaction(ui.layer_id())) {
+        new_diagram_owner::hold_keyboard(ui, OWNER);
+        let by = take_step(ui, true);
+        owners.take_keys(shell, ui, OWNER, chosen, by);
+    }
     let in_name = ui.memory(|m| m.has_focus(name_id));
     if in_name {
         // The arrows are the name's, which the toolkit learns of a field only a frame after it took the
@@ -1565,12 +1596,14 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
     // What it is of, the whole width.
-    let new_word = shell.session.as_ref().map(|s| kind.new_owner_in(s.doc())).unwrap_or_else(|| kind.new_owner());
-    let chosen = match shell.diagrams.new.as_ref().and_then(|e| e.owner) {
-        Some(id) => owners.iter().find(|(s, _)| *s == id).map(|(_, n)| n.clone()).unwrap_or_else(|| new_word.clone()),
-        None => new_word.clone(),
-    };
-    let owner_field = select(shell, ui, p, at(20.0, 133.0), inner_w, OWNER, &kind.owner_word(), &chosen, Field::Owner);
+    let owner_field = Rect::from_min_size(at(20.0, 150.0), vec2(inner_w, 28.0));
+    let pressed = new_diagram_owner::select(shell, ui, p, owner_field, OWNER, &kind.owner_word(), (&owners, chosen), list);
+    if pressed && let Some(edit) = shell.diagrams.new.as_mut() {
+        edit.menu = if list { None } else { Some(Field::Owner) };
+        if !list {
+            owners.open(shell, ui, OWNER, chosen);
+        }
+    }
     if let Some((lines, words)) = notice {
         let r = Rect::from_min_size(at(20.0, 190.0), vec2(inner_w, notice_h));
         paint.rect_filled(r, 6.0, p.amber_tint);
@@ -1585,17 +1618,22 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let clicked = buttons(shell, ui, p, paint, dialog, &[(CREATE, tr("Create"), true), (CANCEL, tr("Cancel"), false)]);
     // The open select's menu, over the rest.
     let shown = shell.diagrams.new.as_ref().and_then(|e| e.menu);
-    if shown == Some(Field::Owner) {
-        let mut items: Vec<String> = owners.iter().map(|(_, n)| n.clone()).collect();
-        items.push(new_word.clone());
-        if let Some(i) = menu(shell, ui, p, owner_field, OWNER, &items) {
-            let owner = owners.get(i).map(|(id, _)| *id);
-            if let (Some(session), Some(edit)) = (shell.session.as_ref(), shell.diagrams.new.as_mut()) {
-                edit.owner = owner;
-                if kind.name_follows_owner() {
-                    let store = session.doc();
-                    edit.give_name(ui.ctx(), || given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
-                }
+    let asked = if shown == Some(Field::Owner) { owners.draw(shell, ui, p, owner_field, OWNER) } else { OwnerAsked::Nothing };
+    shell.panels.swap_menu(&mut owners.menu);
+    if let (Some(session), Some(edit)) = (shell.session.as_ref(), shell.diagrams.new.as_mut()) {
+        edit.owners = owners;
+        if !matches!(asked, OwnerAsked::Nothing) {
+            edit.menu = None;
+        }
+        // A press elsewhere takes the keyboard where it goes.
+        if matches!(asked, OwnerAsked::Pick(_) | OwnerAsked::Close { outside: false }) {
+            ui.memory_mut(|m| m.request_focus(widgets::egui_id(OWNER)));
+        }
+        if let OwnerAsked::Pick(owner) = asked {
+            let store = session.doc();
+            edit.be_of(store, kind, owner);
+            if kind.name_follows_owner() {
+                edit.give_name(ui.ctx(), || given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
             }
         }
     }
@@ -1641,67 +1679,4 @@ fn typed_in(events: &[egui::Event], before: &str, after: &str) -> bool {
     let put = events.iter().any(|e| matches!(e, Event::Text(t) | Event::Paste(t) | Event::Ime(ImeEvent::Commit(t)) if !t.is_empty()));
     let composing = events.iter().any(|e| matches!(e, Event::Ime(_)));
     if before == after { put && after.chars().count() < MAX_NAME } else { put || !composing }
-}
-
-/// A filled select showing `value`; a click opens or closes its menu.
-fn select(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, id: &str, label: &str, value: &str, which: Field) -> Rect {
-    let paint = ui.painter();
-    ux::text(paint, at, label, types::CAPTION, p.text_secondary, Some(width.max(0.0)));
-    let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width.max(0.0), 28.0));
-    paint.rect_filled(field, 6.0, p.field);
-    ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
-    ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    let open = shell.diagrams.new.as_ref().is_some_and(|edit| edit.menu == Some(which));
-    let resp = control(shell, ui, id, "select", field, true).accessible_name(format!("{label}: {value}"));
-    // Ringed while it holds the keyboard or its menu is open; open or shut with it to a screen reader,
-    // and a button there, as every select is (AR-1021).
-    if open || resp.has_focus() {
-        paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
-    }
-    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_expanded(open));
-    if resp.clicked()
-        && let Some(edit) = shell.diagrams.new.as_mut()
-    {
-        edit.menu = if edit.menu == Some(which) { None } else { Some(which) };
-    }
-    field
-}
-
-/// A menu under `anchor`, the field `id`; gives the index picked, closing on a pick, Escape or a
-/// press elsewhere. The first two give the field the keyboard back.
-fn menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
-    let height = 8.0 + items.len() as f32 * 30.0;
-    let r = ux::drop_rect(ui, anchor, anchor.left(), vec2(anchor.width(), height));
-    // Over the dialog's fields below it, on a layer of its own.
-    ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), r, |ui| menu_body(shell, ui, p, anchor, r, id, items))
-}
-
-fn menu_body(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, id: &str, items: &[String]) -> Option<usize> {
-    let paint = ui.painter();
-    ux::shadow(paint, r, 8.0, p.shadow);
-    paint.rect_filled(r, 8.0, p.surface);
-    paint.rect_stroke(r, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    let mut picked = None;
-    for (i, item) in items.iter().enumerate() {
-        let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * 30.0), vec2((r.width() - 8.0).max(0.0), 30.0));
-        let resp = control(shell, ui, &format!("{id}.{i}"), "menu-item", row, true).accessible_name(item.as_str());
-        if resp.hovered() || resp.has_focus() {
-            paint.rect_filled(row, 5.0, p.page);
-        }
-        ux::text(paint, row.min + vec2(10.0, 7.5), item, types::SMALL, p.text, Some((row.width() - 20.0).max(0.0)));
-        if resp.clicked() {
-            picked = Some(i);
-        }
-    }
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| r.contains(pos) || anchor.contains(pos)));
-    let back = picked.is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if (back || outside)
-        && let Some(edit) = shell.diagrams.new.as_mut()
-    {
-        edit.menu = None;
-    }
-    if back {
-        ui.memory_mut(|m| m.request_focus(widgets::egui_id(id)));
-    }
-    picked
 }
