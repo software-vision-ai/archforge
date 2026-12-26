@@ -507,6 +507,51 @@ fn the_projects_package_stays_chosen_as_an_agent_makes_it() {
     }
 }
 
+/// The project's own package is the same thing to the person in every version of the project. It is chosen,
+/// made or still to be made, and the project is replaced by one that made its own separately, as a switch to
+/// another branch replaces it: nothing is asked, the field shows the package there, and the diagram is of it.
+/// No other package is made.
+#[test]
+fn the_projects_package_stays_chosen_as_a_project_with_its_own_replaces_it() {
+    let size = egui::vec2(1440.0, 900.0);
+    let project = |h: &Harness<'static, Shell>| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let root = archforge_uml::commands::root_package(st).map(|root| st.uuid(root).unwrap().to_string());
+        (root, archforge_uml::commands::all_packages(st).len())
+    };
+    for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
+        for is_made in [false, true] {
+            let mut h = workspace_harness(ThemeKind::Light, size);
+            // The other version starts from the same project, without a package yet, and gives ids of its own.
+            let mut other = workspace_of(Some(rows_now(&h)), ThemeKind::Light, size);
+            agent(&mut other, "uml.package.add", serde_json::json!({ "name": "Billing" }));
+            let theirs = project(&other).0.expect("the other project made its own");
+            agent(&mut other, "uml.package.rename", serde_json::json!({ "package": theirs, "name": "Trading platform" }));
+            if is_made {
+                agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+                agent(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+            }
+            open_details(&mut h, kind);
+            let ours = project(&h).0;
+            assert_eq!((ours.is_some(), chosen(&h)), (is_made, ours.clone()), "{kind}, made: {is_made}: the project's is chosen");
+            assert_ne!(ours.as_ref(), Some(&theirs), "{kind}, made: {is_made}: made separately");
+            let shown = |h: &Harness<'static, Shell>| archforge_ui_egui::testing::said(h, OF).unwrap().0;
+            assert!(shown(&h).contains("Commerce platform"), "{kind}, made: {is_made}: {}", shown(&h));
+            let session = archforge_ui_egui::testing::build_session(h.state(), &rows_now(&other)).unwrap();
+            archforge_ui_egui::testing::install_session(h.state_mut(), session, false);
+            h.run();
+            assert_eq!((refused(&h), chosen(&h)), (None, Some(theirs.clone())), "{kind}, made: {is_made}: nothing is asked");
+            assert!(shown(&h).contains("Trading platform"), "{kind}, made: {is_made}: {}", shown(&h));
+            press(&mut h, CREATE);
+            assert!(h.state().diagrams.new.is_none(), "{kind}, made: {is_made}: {:?}", refused(&h));
+            let st = h.state().session.as_ref().unwrap().doc();
+            let of = st.get(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+            assert_eq!(of.map(|of| st.uuid(of).unwrap().to_string()), Some(theirs.clone()), "{kind}, made: {is_made}: what the diagram is of");
+            assert_eq!(project(&h), (Some(theirs), 2), "{kind}, made: {is_made}: the two packages there alone");
+        }
+    }
+}
+
 /// A new package or schema is another than any an agent makes: chosen, it stays chosen, and marked, it stays
 /// marked, also where the first schema of a project comes in over it.
 #[test]

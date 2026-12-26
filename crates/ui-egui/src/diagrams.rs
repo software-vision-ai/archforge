@@ -1109,7 +1109,8 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 //   moved, it stays chosen. Removed, it is another only where the kind does not ask: a new one. Where the
 //   kind asks, nothing is chosen from then on, the name stays, the dialog says what was removed, in place of
 //   any refusal, and Create makes nothing, until the person picks another; an undo that brings it back picks
-//   nothing. Another kind picks what it is of anew.
+//   nothing. The project's own package ([`Of::Home`]) is the exception: it stays chosen as such, made or not,
+//   also where a switch of the branch or a restore brings another one. Another kind picks what it is of anew.
 // - A refusal. It is Create's last answer, to just what was wanted, and is shown while the dialog wants that
 //   ([`NewDiagram::refusal`]), until Back leaves the details. It was judged against one model and said in one
 //   language. Once either is another, a refusal on screen stays, as most changes have no bearing on it and
