@@ -35,8 +35,6 @@ const FIRST_ROW: f32 = 119.0;
 const ROW: f32 = 34.0;
 const ROW_HEIGHT: f32 = 32.0;
 const INDENT: f32 = 13.0;
-/// The field of a name typed in place.
-const RENAME: &str = "workspace.explorer.rename";
 /// The most rows the tree draws: a model past this size gets the filter, not a longer list.
 const MAX_ROWS: usize = 2000;
 
@@ -76,8 +74,6 @@ pub struct State {
     pub(crate) pressed: widgets::HeldPress,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
-    /// The last name refused and given up; why is said until its element has another ([`hush_named`]).
-    given_up: Option<GivenUp>,
     /// Whether the last frame drew Models, so a refusal is said where it can be read.
     pub(crate) drawn: bool,
     /// A row being dragged towards the canvas, and where one was let go this frame, for the
@@ -277,8 +273,7 @@ pub struct ContextMenu {
 }
 
 /// A name being typed in place: the element, the text so far, whether the element was just made
-/// (its default name is then selected, so typing replaces it), and a refusal in plain words, if any. It is
-/// open only while its field is in sight: whatever takes that away ends it (`end_rename`).
+/// (its default name is then selected, so typing replaces it), and a refusal in plain words, if any.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rename {
     pub target: Uuid,
@@ -289,27 +284,17 @@ pub struct Rename {
     pub refused: Option<String>,
     /// True until the field has taken the keyboard once.
     pub opened: bool,
-    /// Which of the rows it was typed in last, so that it stays in sight when that changes.
-    at: Option<usize>,
 }
 
 impl Rename {
     fn new(target: Uuid, text: String, fresh: bool) -> Self {
-        Self { target, was: text.clone(), text, fresh, refused: None, opened: true, at: None }
+        Self { target, was: text.clone(), text, fresh, refused: None, opened: true }
     }
 
     /// A name just made, selected whole so typing replaces it.
     pub(crate) fn fresh(target: Uuid, text: String) -> Self {
         Self::new(target, text, true)
     }
-}
-
-/// A name typed in Models that was refused and given up: its element, the name that kept, and why, as it is said.
-#[derive(Debug, Clone, PartialEq)]
-struct GivenUp {
-    target: Uuid,
-    kept: String,
-    why: String,
 }
 
 fn uuid_of(store: &Store, obj: Obj) -> Option<Uuid> {
@@ -389,19 +374,10 @@ fn refuse(shell: &mut Shell, why: String) {
     }
 }
 
-/// Takes back what [`refuse`] said, wherever it said it, as the next add, removal, drop or name starts.
+/// Takes back what [`refuse`] said, wherever it said it, as the next add, removal or drop starts.
 fn hush(shell: &mut Shell) {
     shell.explorer.notice = None;
     shell.canvas.notice = None;
-}
-
-/// Takes back why a name was refused once its element has another, wherever that was given, or is gone.
-pub(crate) fn hush_named(shell: &mut Shell) {
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    let keeps = |g: &GivenUp| store.by_uuid(g.target).is_some_and(|o| store.is_alive(o) && name_of(store, o) == g.kept);
-    let Some(GivenUp { why, .. }) = shell.explorer.given_up.take_if(|g| !keeps(g)) else { return };
-    shell.explorer.notice.take_if(|said| *said == why);
-    shell.canvas.notice.take_if(|said| *said == why);
 }
 
 /// Draws `words`, why something was refused, at the foot of an explorer's `tree` and has a screen
@@ -462,19 +438,11 @@ pub fn add(shell: &mut Shell, key: &str) {
             shell.explorer.expanded.extend(parents);
             shell.explorer.filter.clear();
             let name = shell.session.as_ref().and_then(|s| s.doc().by_uuid(id).map(|o| name_of(s.doc(), o))).unwrap_or_default();
-            open_rename(shell, Rename::new(id, name, true));
+            shell.explorer.rename = Some(Rename::new(id, name, true));
             shell.explorer.focused = true;
         }
         Some(Err(e)) => refuse(shell, e),
     }
-}
-
-/// Opens a name in Models, for every way one opens there: one still open on another row is written first, and
-/// what was refused before is no longer said.
-pub(crate) fn open_rename(shell: &mut Shell, rename: Rename) {
-    commit_rename(shell);
-    hush(shell);
-    shell.explorer.rename = Some(rename);
 }
 
 /// Commits a name typed in place through the element's rename command, if the person changed it
@@ -512,18 +480,6 @@ fn commit_rename(shell: &mut Shell) {
             }
         }
     }
-}
-
-/// Ends the name open in Models as its field goes, however it goes: with Models, with its row, out of sight, or
-/// as another row is shown or another project, and before a close or a quit looks for unsaved work. What the
-/// person typed is written, as Enter writes it. Refused, it is given up, as nobody could correct it there, and
-/// why is said.
-pub(crate) fn end_rename(shell: &mut Shell) {
-    commit_rename(shell);
-    let Some(Rename { target, refused: Some(why), .. }) = shell.explorer.rename.take() else { return };
-    let kept = shell.session.as_ref().and_then(|s| s.doc().by_uuid(target).map(|o| name_of(s.doc(), o)));
-    shell.explorer.given_up = kept.map(|kept| GivenUp { target, kept, why: why.clone() });
-    refuse(shell, why);
 }
 
 /// Whether the notation of `obj` renames it in place, so its row opens its name for typing.
@@ -696,9 +652,11 @@ pub(crate) fn way_to(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> 
 }
 
 /// Shows the element `id` in Models: it opens there with `id` selected and, where Models has a row for it
-/// ([`way_to`]), that row in sight, whatever was filtered, folded or scrolled away.
+/// ([`way_to`]), that row in sight, whatever was filtered, folded or scrolled away. A name open there is
+/// written as Enter writes it, and closes; refused, it is dropped.
 pub(crate) fn show(shell: &mut Shell, id: Uuid) {
-    end_rename(shell);
+    commit_rename(shell);
+    shell.explorer.rename = None;
     shell.state.show_explorer(crate::state::Explorer::Models);
     crate::editing::select(shell, vec![id]);
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
@@ -773,6 +731,14 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         let empty = if Typed::trimmed(&shell.explorer.filter).is_empty() { tr("Nothing in the model yet") } else { tr("Nothing matches the filter") };
         ux::text(&paint, at(36.0, FIRST_ROW), &empty, types::SMALL, p.text_muted, Some((r.width() - 52.0).max(0.0)));
     }
+    // A name open on a row the tree does not list (filtered out, or past the most rows drawn) is
+    // committed, so the keys never go dead.
+    if let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target)
+        && !rows.iter().any(|row| row.id == target)
+    {
+        commit_rename(shell);
+        shell.explorer.rename = None;
+    }
     if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|pos| !r.contains(pos))) {
         shell.explorer.focused = false;
     }
@@ -791,19 +757,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     if let Some(store) = shell.session.as_ref().map(|s| s.doc()) {
         reveal(shell.notation_uis, &mut shell.explorer, store, selected_obj);
     }
-    // The rows scroll under the filter; a row newly selected is brought into view. While a name is typed its row
-    // is instead, as it opens and as rows come or go above it, so that no agent's work takes the field away.
-    let named = shell.explorer.rename.as_ref().and_then(|r| rows.iter().position(|row| row.id == r.target));
-    let has_keys = ui.memory(|m| m.has_focus(widgets::egui_id(RENAME)));
-    let typed = named.filter(|_| shell.explorer.rename.as_ref().is_some_and(|r| r.opened || has_keys));
-    if let (Some(i), Some(r)) = (typed, shell.explorer.rename.as_mut())
-        && r.at != Some(i)
-    {
-        r.at = Some(i);
-        shell.explorer.scroll.followed = None;
-    }
-    let follow = typed.or_else(|| selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o)));
-    let follow = follow.map(|i| (i, rows[i].id));
+    // The rows scroll under the filter; a row newly selected is brought into view.
+    let follow = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o).map(|i| (i, rows[i].id)));
     let tail = if rows.len() >= MAX_ROWS { 40.0 } else { 12.0 };
     let wheel = !shell.explorer.menu_open && shell.explorer.dragging.is_none();
     // A row, its arrow and its drag handle take the keyboard too, and the tree follows it (AR-478).
@@ -811,16 +766,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let ids = |i: usize| ["", ".fold", ".drag"].map(|part| id(&rows[i], part)).to_vec();
     follow_keys(ui, rows.len(), ids, (tree, r.top() + FIRST_ROW, ROW), &mut shell.explorer.scroll);
     let offset = scroll_tree(ui, p, tree, r.top() + FIRST_ROW, rows.len(), ROW, tail, wheel, follow, &mut shell.explorer.scroll);
-    let row_y = |i: usize| r.top() + FIRST_ROW + i as f32 * ROW - offset;
-    // A name whose field is out of sight ends, its row scrolled away, filtered out or past the most rows drawn, so
-    // the keys never go dead.
-    if shell.explorer.rename.is_some() && !named.is_some_and(|i| tree.y_range().intersects(name_field_y(row_y(i)))) {
-        end_rename(shell);
-    }
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(tree));
     clip.set_clip_rect(tree);
     for (i, row) in rows.iter().enumerate() {
-        let y = row_y(i);
+        let y = r.top() + FIRST_ROW + i as f32 * ROW - offset;
         // A row past either edge is laid out too, so that Tab and Shift+Tab reach it; only what
         // shows is listed.
         if y + ROW_HEIGHT + ROW < tree.top() || y - 7.0 - ROW > tree.bottom() {
@@ -1030,7 +979,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     let name_x = column.left() + 53.0 + indent;
     let renaming = shell.explorer.rename.as_ref().is_some_and(|r| r.target == row.id);
     if renaming {
-        rename_field(shell, ui, p, Rect::from_x_y_ranges(name_x - 4.0..=column.right() - 16.0, name_field_y(y)));
+        rename_field(shell, ui, p, Rect::from_min_max(pos2(name_x - 4.0, y - 6.0), pos2(column.right() - 16.0, y + 22.0)));
         return;
     }
     let drawn = ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - 16.0 - name_x).max(0.0)));
@@ -1050,7 +999,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
             // A second click on the selected row opens its name, as the design's inline edit,
             // when its notation renames it.
             if renames(shell, row.obj) {
-                open_rename(shell, rename_of(shell, row));
+                shell.explorer.rename = Some(rename_of(shell, row));
             }
         } else {
             select(shell, Some(row.id));
@@ -1072,11 +1021,6 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     }
 }
 
-/// How far down the window the field of a name goes, on the row whose baseline is at `y`.
-fn name_field_y(y: f32) -> egui::Rangef {
-    egui::Rangef::new(y - 6.0, y + 22.0)
-}
-
 /// The name typed in place: a bordered field with the text selected when the element is new;
 /// Enter commits, Escape closes, a refusal stays under it in the engine's words and the field keeps
 /// the keyboard (AR-426).
@@ -1084,8 +1028,8 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     let paint = ui.painter().clone();
     paint.rect_filled(field, 5.0, p.surface);
     paint.rect_stroke(field, 5.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
-    let id = widgets::egui_id(RENAME);
-    widgets::record_visible(ui, &mut shell.registry, RENAME, "field", field);
+    let id = widgets::egui_id("workspace.explorer.rename");
+    widgets::record_visible(ui, &mut shell.registry, "workspace.explorer.rename", "field", field);
     let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target) else { return };
     let limit = crate::notation_ui::name_limit_of(shell, target);
     let Some(r) = shell.explorer.rename.as_mut() else { return };
@@ -1184,7 +1128,7 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option
         } else if right && row.expandable {
             shell.explorer.expanded.insert(row.id);
         } else if rename && row.kind != "skill" && renames(shell, row.obj) {
-            open_rename(shell, rename_of(shell, row));
+            shell.explorer.rename = Some(rename_of(shell, row));
         } else if delete {
             remove_selection(shell);
         }
@@ -1491,7 +1435,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     match picked {
         Some(ContextAct::Rename) => {
             shell.explorer.context = None;
-            open_rename(shell, Rename::new(menu.target, label, false));
+            shell.explorer.rename = Some(Rename::new(menu.target, label, false));
         }
         Some(ContextAct::Show) => {
             shell.explorer.context = None;

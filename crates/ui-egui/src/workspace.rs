@@ -157,11 +157,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             shell.explorer.focused = false;
         }
         shell.explorer.drawn = cols.explorer.is_some() && shell.state.explorer == Explorer::Models;
-        // So does a name open in it. Why one was refused goes with the element's next name.
-        if !shell.explorer.drawn {
-            crate::explorer::end_rename(shell);
-        }
-        crate::explorer::hush_named(shell);
         // A diagram row's menu goes with the Diagrams explorer, and its hold on the canvas's keys
         // with it (AR-644).
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Diagrams {

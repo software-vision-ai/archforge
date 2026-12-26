@@ -139,6 +139,122 @@ fn show_in_models_gives_the_tree_its_keys() {
     }
 }
 
+/// Show in Models, and Open in Models on a card, end a name open in Models, on whichever element and wherever its
+/// field is: what the person typed is written, once, whatever an agent called the element meanwhile, and a name
+/// left as it was, one refused and one whose element is gone are not. No name stays open and nothing is said, so
+/// the arrows go from row to row.
+#[test]
+fn showing_an_element_in_models_ends_the_name_open_there() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Meanwhile {
+        Nothing,
+        Renamed,
+        Removed,
+    }
+    const OPEN: &str = "workspace.canvas.menu.open";
+    let mut cases = Vec::new();
+    for act in [SHOW, OPEN] {
+        for away in ["", "the rail", "the wheel"] {
+            for typed in [None, Some("Shop"), Some("")] {
+                // An element removed is not there to be shown, so its name was open on another row.
+                for (meanwhile, itself) in [
+                    (Meanwhile::Nothing, true),
+                    (Meanwhile::Nothing, false),
+                    (Meanwhile::Renamed, true),
+                    (Meanwhile::Renamed, false),
+                    (Meanwhile::Removed, false),
+                ] {
+                    cases.push((act, away, typed, meanwhile, itself));
+                }
+            }
+        }
+    }
+    for (act, away, typed, meanwhile, itself) in cases {
+        let at = format!("{act}, away by {away:?}, typed {typed:?}, meanwhile {meanwhile:?}, the one shown {itself}");
+        let (mut h, sales, desk, d) = outline_of_desk();
+        let billing = h.state().session.as_ref().unwrap().doc();
+        let billing = billing.uuid(sketch_packages(billing)[1]).unwrap().to_string();
+        let plan = run_in(&mut h, "diagram.add", serde_json::json!({ "kind": SKETCH, "element": billing, "name": "Plan" }));
+        let card = serde_json::json!({ "diagram": plan, "element": desk, "x": 100, "y": 100, "width": 240, "height": 166 });
+        let card = run_in(&mut h, "diagram.place", card);
+        crate::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&plan).unwrap());
+        for n in 0..40 {
+            run_in(&mut h, "sketch.class.add", serde_json::json!({ "package": billing, "name": format!("Filler {n:02}") }));
+        }
+        let packages = [&sales, &billing].map(|p| archforge_mof::Uuid::parse(p).unwrap());
+        h.state_mut().explorer.expanded.extend(packages);
+        let named = if itself { desk.clone() } else { run_in(&mut h, "sketch.class.add", serde_json::json!({ "package": sales, "name": "Till" })) };
+        select(&mut h, &named);
+        click_id(&mut h, &format!("workspace.explorer.row.{named}"));
+        assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.target.to_string()).as_ref(), Some(&named), "{at}");
+        if let Some(text) = typed {
+            key(&mut h, Key::A, Modifiers::COMMAND);
+            key(&mut h, Key::Backspace, Modifiers::NONE);
+            h.event(egui::Event::Text(text.into()));
+            h.run();
+        }
+        let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
+        let mut before = revision(&h);
+        match away {
+            "the rail" => click_id(&mut h, "workspace.explorers.diagrams"),
+            "the wheel" => {
+                let over = rect_of(&h, "workspace.explorer.filter").center() + egui::vec2(0.0, 300.0);
+                wheel(&mut h, over, -900.0);
+            }
+            _ => {}
+        }
+        assert_eq!(ids(&h).iter().any(|i| i == "workspace.explorer.rename"), away.is_empty(), "{at}");
+        match meanwhile {
+            Meanwhile::Nothing => {}
+            Meanwhile::Renamed => {
+                run_in(&mut h, "sketch.class.rename", serde_json::json!({ "class": named, "name": "Counter" }));
+                before += 1;
+            }
+            Meanwhile::Removed => {
+                run_in(&mut h, "element.remove", serde_json::json!({ "ids": [named] }));
+                before += 1;
+            }
+        }
+        if act == SHOW {
+            select(&mut h, &d);
+        } else {
+            let at = rect_of(&h, &format!("workspace.canvas.node.{card}")).left_top() + egui::vec2(60.0, 100.0);
+            right_click(&mut h, at);
+            // The fake kind has a menu for some cards alone, by their names, which the cases change.
+            let [node, element] = [&card, &desk].map(|id| archforge_mof::Uuid::parse(id).unwrap());
+            h.state_mut().canvas.menu = Some(crate::editing::ElementMenu { node, element, at });
+            h.run();
+        }
+        click_id(&mut h, act);
+        assert!(in_sight(&h, &desk), "{at}");
+        let store = h.state().session.as_ref().unwrap().doc();
+        let name =
+            store.by_uuid(archforge_mof::Uuid::parse(&named).unwrap()).filter(|o| store.is_alive(*o)).map(|o| archforge_core::name_of(store, o));
+        let kept = match meanwhile {
+            Meanwhile::Nothing if itself => Some("Desk"),
+            Meanwhile::Nothing => Some("Till"),
+            Meanwhile::Renamed => Some("Counter"),
+            Meanwhile::Removed => None,
+        };
+        let written = typed == Some("Shop") && kept.is_some();
+        assert_eq!(name.as_deref(), if written { Some("Shop") } else { kept }, "{at}");
+        assert_eq!(revision(&h), before + u64::from(written), "{at}");
+        assert!(h.state().explorer.rename.is_none(), "{at}");
+        assert_eq!((&h.state().explorer.notice, &h.state().canvas.notice), (&None, &None), "{at}");
+        // Show in Models gives the tree the keys. Open in Models leaves them with the canvas it was picked on, so
+        // a click on a row comes first, its package's, which the one shown follows.
+        let on = match act {
+            SHOW => Key::ArrowUp,
+            _ => {
+                click_id(&mut h, &format!("workspace.explorer.row.{billing}"));
+                Key::ArrowDown
+            }
+        };
+        key(&mut h, on, Modifiers::NONE);
+        assert_eq!(in_sight(&h, &desk), act == OPEN, "{at}: the arrow goes on");
+    }
+}
+
 /// The key that pressed Show in Models opens no name while it is held down and repeats, however long and from
 /// whichever explorer; what is typed then goes nowhere, and Enter pressed anew opens the name, as after a click.
 #[test]

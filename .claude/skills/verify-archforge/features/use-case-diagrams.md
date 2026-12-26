@@ -211,10 +211,7 @@ package.
   has no row for it.
 - A name left open in Models (UC-17): press F2 on `Desk`, change nothing, open Diagrams and rename `Desk` to
   `Counter` with `$V exec uml.class.rename`. Show in Models from a diagram of it, and any other way back to
-  Models, leaves it `Counter`, with no new undo step. Emptied in place of unchanged, the name is given up
-  as Diagrams opens, and the canvas says why until `Desk` has another name or the next name opens. The same
-  with the row scrolled out of sight in place of Diagrams: Up and Down move the selection then. With
-  everything saved, a name typed and left open is asked about as the project closes.
+  Models, leaves it `Counter`, with no new undo step.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `--screen workspace-delete-context`
   for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
