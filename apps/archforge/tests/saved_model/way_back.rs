@@ -382,17 +382,24 @@ fn a_kept_branch_that_moved_forward_to_the_bad_merge_loses_nothing() {
 #[test]
 fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
     let seeds = given("BACK_ROUNDS").map_or(vec![1, 3], |rounds| (0..rounds).map(|n| given("BACK_SEED").unwrap_or(0) + n).collect());
-    let [several, inside, lost_without] = everyone_follows(&seeds);
+    every_case(everyone_follows(&seeds));
+}
+
+/// Fails if a case that [`everyone_follows`] is there for was not met.
+fn every_case([several, inside, lost_without]: [usize; 3]) {
     assert!(several > 0 && inside > 0, "{several} {inside}");
     assert!(lost_without > 0, "nothing is lost without the branches the message has made");
 }
 
-/// The same with other merges each time. What a few rounds meet is up to their seeds, so nothing is asked of that.
+/// The same with other merges each time. What a few rounds meet is up to their seeds, so only many are asked for it.
 #[test]
 #[ignore = "a long run"]
 fn long_run_once_everyone_followed() {
     let (first, rounds) = (given("LONG_SEED").unwrap_or(1028), given("LONG_ROUNDS").unwrap_or(30));
-    everyone_follows(&(first..first + rounds).collect::<Vec<_>>());
+    let met = everyone_follows(&(first..first + rounds).collect::<Vec<_>>());
+    if rounds >= 100 {
+        every_case(met);
+    }
 }
 
 /// One round for each of `seeds`. Gives how many branches had several bad merges, how many had one inside another,
