@@ -35,6 +35,8 @@ waits for it.
 - **A fault it finds** becomes a bug of its own. Until it is repaired, its ticket stands in
   `.github/night/known.json`, and the run fails only for faults that are not there. The repair takes
   the entry out again.
+- **The times** of its jobs stand in the run's summary beside those of the nights before. A job that
+  took far longer than usual, or is gone, gets a warning there.
 - **To repeat a fault**, run the test with the `LONG_SEED` that the failed job shows.
 - **Not covered** are the test that needs a real Claude key, the one that needs the system's credential
   store, and anything on macOS and Windows.
