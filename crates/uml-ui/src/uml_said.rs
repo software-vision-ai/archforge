@@ -27,6 +27,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "enumeration" => tr_ctx("refusal", "an enumeration"),
         "data type" => tr_ctx("refusal", "a data type"),
         "primitive type" => tr_ctx("refusal", "a primitive type"),
+        "actor" => tr_ctx("refusal", "an actor"),
         "package" => tr_ctx("refusal", "a package"),
         "profile" => tr_ctx("refusal", "a profile"),
         "stereotype" => tr_ctx("refusal", "a stereotype"),
@@ -441,13 +442,14 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         }
         Reason::TooMany { kind: "stereotype", max } => fmt(&tr("A profile holds at most {max} stereotypes."), &[("max", &max.to_string())]),
         Reason::TooMany { kind: "metaclass", max } => fmt(&tr("A stereotype extends at most {max} metaclasses."), &[("max", &max.to_string())]),
-        Reason::MetaclassNotDrawn { name } => fmt(
-            &tr("{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}."),
+        Reason::MetaclassNotExtendable { name } => fmt(
+            &tr("Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}."),
             &[("name", name), ("metaclasses", &offered())],
         ),
-        Reason::NotAMetaclass { name } => {
-            fmt(&tr("{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}."), &[("name", name), ("metaclasses", &offered())])
-        }
+        Reason::NotAMetaclass { name } => fmt(
+            &tr("{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}."),
+            &[("name", name), ("metaclasses", &offered())],
+        ),
         Reason::NamedTwice { kind: "metaclass", name } => fmt(&tr("{name} is named twice. Name each metaclass once."), &[("name", name)]),
         Reason::NamesExpected { kind: "metaclass" } => tr("Give the metaclasses as a list of names."),
         Reason::InNoProfile => tr("This stereotype is in no profile."),

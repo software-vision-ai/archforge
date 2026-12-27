@@ -27,7 +27,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, name_of, refuse, short, text, uuid_of};
+use crate::commands::{a_what, fail, name_of, refuse, short, text, uuid_of};
 use crate::{CONSTRAINT, OPAQUE_EXPRESSION, PACKAGE, constraint, named_element, namespace, opaque_expression};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -278,7 +278,8 @@ fn object(store: &Store, key: &str, id: &str, kind: &'static str) -> Result<Obj,
 fn context_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key), "element")?;
     if !is_context(store, o) {
-        return Err(refuse(key, format!("{} owns no constraint; {CONTEXTS} does", text(p, key))).because(Reason::NotAContext));
+        let said = format!("{} is {}, which owns no constraint; {CONTEXTS} does", text(p, key), a_what(store, o));
+        return Err(refuse(key, said).because(Reason::NotAContext));
     }
     Ok(o)
 }
@@ -315,9 +316,10 @@ fn constrained_param(store: &Store, p: &Params, key: &str, context: Obj) -> Resu
         let id = item.as_str().ok_or_else(expected)?;
         let o = object(store, key, id, "element")?;
         if !is_constrainable(store, o) {
-            return Err(
-                refuse(key, format!("{} is outside this model; a constraint names {CONSTRAINABLE}", short(id))).because(Reason::NotConstrainable)
-            );
+            // An element of the model that no constraint names, as an actor is none, is called what it is.
+            let of_model = in_model(store, o) && store.class_of(o).is_ok_and(|c| c.metamodel() == crate::INDEX);
+            let said = if of_model { a_what(store, o) } else { "outside this model".to_string() };
+            return Err(refuse(key, format!("{} is {said}; a constraint names {CONSTRAINABLE}", short(id))).because(Reason::NotConstrainable));
         }
         if out.contains(&o) {
             let twice = Reason::NamedTwice { kind: "constrained element", name: short(id) };

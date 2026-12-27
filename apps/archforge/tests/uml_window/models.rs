@@ -777,7 +777,7 @@ fn person_snapshots(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3]
 
 /// The elements the search finds for `query` in the open project, each its label and its detail, in
 /// the list's order.
-fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(String, String)> {
+pub(super) fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(String, String)> {
     let index = archforge_ui_egui::testing::search_index(
         archforge_ui_egui::testing::kinds(h.state()),
         archforge_ui_egui::testing::notation_uis(h.state()),

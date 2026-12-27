@@ -966,15 +966,15 @@ impl NotationUi for UmlUi {
         class(store, member) == Some(archforge_uml::PACKAGE)
     }
 
-    /// A package with the packages it holds, its classifiers but the built-in types, and each
+    /// A package with the packages and actors it holds, its classifiers but the built-in types, and each
     /// one's attributes and operations or literals, every level folded until opened.
     fn tree(&self, store: &Store, package: Obj, t: &Tree<'_>) -> Vec<Row> {
         package_rows(store, package, 0, t)
     }
 
     /// What Models' `+` offers at the selection: a literal first at an enumeration or one of its
-    /// literals, then a class, an interface, an enumeration, a data type, an object and a package in
-    /// its package, else a package.
+    /// literals, then a class, an interface, an enumeration, a data type, an actor, an object and a
+    /// package in its package, else a package.
     fn offers(&self, store: &Store, selection: Option<Obj>) -> Vec<Offer> {
         let offer = |key, word: String| Offer { key, word };
         // A classifier of each kind or a package goes into the selected package, or the package of
@@ -983,6 +983,7 @@ impl NotationUi for UmlUi {
             Some(_) => {
                 let literal = selection.and_then(|o| enumeration_at(store, o)).map(|_| offer("literal", tr("Literal")));
                 let mut out: Vec<Offer> = literal.into_iter().chain(Classifier::ALL.iter().map(|k| offer(k.key(), k.word()))).collect();
+                out.push(offer(crate::uml_profiles::ACTOR_KIND, tr("Actor")));
                 out.push(offer("object", tr("Object")));
                 out.push(offer("package", tr("Package")));
                 out
@@ -1024,6 +1025,14 @@ impl NotationUi for UmlUi {
                 let parent = home.and_then(|h| store.uuid(h).ok()).map(|u| u.to_string()).unwrap_or_default();
                 archforge_shell_api::panels::run_cx(cx, "uml.package.add", json!({ "name": name, "parent": parent }))
             }
+            crate::uml_profiles::ACTOR_KIND => {
+                let package = home?;
+                let taken = archforge_uml::actors::actors(store, package).into_iter().map(|a| name(store, a));
+                let Some(name) = fresh_name("Actor", taken, false) else { return no_name() };
+                let package_id = store.uuid(package).ok()?;
+                parents.push(package_id);
+                archforge_shell_api::panels::run_cx(cx, "uml.actor.add", json!({ "package": package_id.to_string(), "name": name }))
+            }
             // Anonymous and unclassified, its name typed in place (AR-969).
             "object" => {
                 let package_id = store.uuid(home?).ok()?;
@@ -1047,11 +1056,12 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// The command that renames `obj`, and the key that names it: a package, a classifier, a
-    /// literal or an object renames in place.
+    /// The command that renames `obj`, and the key that names it: a package, a classifier, an
+    /// actor, a literal or an object renames in place.
     fn rename(&self, store: &Store, obj: Obj) -> Option<(&'static str, &'static str)> {
         match class(store, obj)? {
             c if c == archforge_uml::PACKAGE => Some(("uml.package.rename", "package")),
+            c if c == archforge_uml::ACTOR => Some(("uml.actor.rename", "actor")),
             c if c == archforge_uml::ENUMERATION_LITERAL => Some(("uml.literal.rename", "literal")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(("uml.generalization-set.set", "set")),
             // A profile and a stereotype rename in place (AR-134).
@@ -1114,7 +1124,7 @@ impl NotationUi for UmlUi {
     }
 
     /// Whether `obj` has rows under it: a package what it holds (the built-in types in Types, which
-    /// Models does not show, aside), its objects and links among it, a classifier its members (an
+    /// Models does not show, aside), its actors, objects and links among it, a classifier its members (an
     /// enumeration its literals), an object its slots.
     fn has_children(&self, store: &Store, obj: Obj) -> bool {
         match class(store, obj) {
@@ -1122,6 +1132,7 @@ impl NotationUi for UmlUi {
                 !shown_classifiers(store, obj).is_empty()
                     || !archforge_uml::commands::subpackages(store, obj).is_empty()
                     || !archforge_uml::profiles::profiles(store, obj).is_empty()
+                    || !archforge_uml::actors::actors(store, obj).is_empty()
                     || !archforge_uml::objects::objects(store, obj).is_empty()
                     || !archforge_uml::links::links(store, obj).is_empty()
             }
@@ -1260,9 +1271,10 @@ impl NotationUi for UmlUi {
         class(store, dragged) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::is_within(store, to, dragged)
     }
 
-    /// A package, a classifier, an object or a link as the search lists it: its icon, its name, an
-    /// object's header and a link's ends as their rows say them (AR-936, AR-934), and its kind with
-    /// its package. A stereotype application is never listed.
+    /// A package, a classifier, an actor, an object or a link as the search lists it: its icon, its
+    /// name, an object's header and a link's ends as their rows say them (AR-936, AR-934), and its
+    /// kind with its package, an actor's with the path that tells it from another package's actor of
+    /// its name (AR-1071). A stereotype application is never listed.
     fn entry(&self, store: &Store, o: Obj) -> Option<Entry> {
         match class(store, o)? {
             c if c == archforge_uml::PACKAGE => {
@@ -1285,6 +1297,12 @@ impl NotationUi for UmlUi {
                 };
                 let detail = if at.is_empty() { kind.word() } else { format!("{} · {at}", kind.word()) };
                 Some(Entry { icon: kind.icon(), order: 2, label: name(store, o), detail })
+            }
+            // Beside the classifiers, whose names an actor may share.
+            c if c == archforge_uml::ACTOR => {
+                let path = package_of(store, o).map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
+                let detail = format!("{} · {}", tr("Actor"), path.join(archforge_shell_api::panels::PATH_SEP));
+                Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail })
             }
             c if c == archforge_uml::PROFILE => {
                 let at = archforge_uml::profiles::package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
@@ -1376,8 +1394,8 @@ impl NotationUi for UmlUi {
         owner_of(store, o).unwrap_or(o)
     }
 
-    /// A literal, a relationship and a built-in type carry no skills: the Skills panel says so in
-    /// their words.
+    /// A literal, a relationship, an actor and a built-in type carry no skills: the Skills panel says
+    /// so in their words.
     fn no_skills(&self, store: &Store, o: Obj) -> Option<String> {
         if archforge_uml::members::is_built_in(store, o) {
             return Some(tr("Built-in types carry no skills"));
@@ -1391,6 +1409,7 @@ impl NotationUi for UmlUi {
             c if c == archforge_uml::ASSOCIATION_CLASS => None,
             c if archforge_uml::is_relationship(c) => Some(tr("Relationships carry no skills")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(tr("Generalization sets carry no skills")),
+            c if c == archforge_uml::ACTOR => Some(tr("Actors carry no skills")),
             _ => None,
         }
     }
@@ -1719,8 +1738,8 @@ impl NotationUi for UmlUi {
 
     /// Every relationship, a package import and a package merge among them, counts as a line, a
     /// primitive type as a data type and a description's comment as a part of its element; a
-    /// class, an interface, an enumeration, a data type, a package, an attribute, an operation and
-    /// a literal as kinds of their own.
+    /// class, an interface, an enumeration, a data type, an actor, a package, an attribute, an
+    /// operation and a literal as kinds of their own.
     fn chat_kind(&self, table: &str) -> Option<ChatKind> {
         Some(match table {
             "uml_association"
@@ -1737,6 +1756,7 @@ impl NotationUi for UmlUi {
             "uml_class" => ChatKind::Own("uml_class"),
             "uml_interface" => ChatKind::Own("uml_interface"),
             "uml_enumeration" => ChatKind::Own("uml_enumeration"),
+            "uml_actor" => ChatKind::Own("uml_actor"),
             "uml_package" => ChatKind::Own("uml_package"),
             "uml_property" => ChatKind::Own("uml_property"),
             "uml_operation" => ChatKind::Own("uml_operation"),
@@ -1753,6 +1773,7 @@ impl NotationUi for UmlUi {
             "uml_interface" => trn("{n} interface", "{n} interfaces", n),
             "uml_enumeration" => trn("{n} enumeration", "{n} enumerations", n),
             "uml_data_type" => trn("{n} data type", "{n} data types", n),
+            "uml_actor" => trn("{n} actor", "{n} actors", n),
             "uml_package" => trn("{n} package", "{n} packages", n),
             "uml_property" => trn("{n} attribute", "{n} attributes", n),
             "uml_operation" => trn("{n} operation", "{n} operations", n),
@@ -1839,6 +1860,7 @@ pub fn texts() -> impl Iterator<Item = &'static str> {
 
 /// The UML classes `archforge_uml`'s commands create, each with a kind word of its own.
 const CREATED: &[archforge_mof::ClassId] = &[
+    archforge_uml::ACTOR,
     archforge_uml::ASSOCIATION,
     archforge_uml::ASSOCIATION_CLASS,
     archforge_uml::CLASS,
@@ -1903,6 +1925,7 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
     }
     Some(match class(store, o)? {
         c if c == archforge_uml::PACKAGE => words(tr("Package · model"), tr("Package"), tr("This package"), tr("On this package · {n}")),
+        c if c == archforge_uml::ACTOR => words(tr("Actor · model"), tr("Actor"), tr("This actor"), tr("On this actor · {n}")),
         c if c == archforge_uml::CLASS => words(tr("Class · model, in every diagram"), tr("Class"), tr("This class"), tr("On this class · {n}")),
         c if c == archforge_uml::INTERFACE => {
             words(tr("Interface · model, in every diagram"), tr("Interface"), tr("This interface"), tr("On this interface · {n}"))
@@ -1999,11 +2022,12 @@ fn is_private(literal: u32) -> bool {
     archforge_uml::VisibilityKind::from_index(literal) == Some(archforge_uml::VisibilityKind::Private)
 }
 
-/// The package an element belongs in: a package itself, a classifier's, an object's, a link's, or a
-/// member's, a literal's or a slot's owner's.
+/// The package an element belongs in: a package itself, a classifier's, an actor's, an object's, a
+/// link's, or a member's, a literal's or a slot's owner's.
 fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     match class(store, o)? {
         c if c == archforge_uml::PACKAGE => Some(o),
+        c if c == archforge_uml::ACTOR => package_of(store, o),
         c if archforge_uml::is_classifier(c) => archforge_uml::nesting::home_package(store, o),
         c if c == archforge_uml::INSTANCE_SPECIFICATION => crate::uml_objects::home_of(store, o).or_else(|| crate::uml_links::home_of(store, o)),
         c if c == archforge_uml::SLOT => crate::uml_objects::home_of(store, o),
@@ -2031,13 +2055,14 @@ fn has_members(store: &Store, c: Obj) -> bool {
         || !archforge_uml::commands::literals(store, c).is_empty()
 }
 
-/// A package's rows at `depth`: the package, then, when open, its skills, the packages it holds,
-/// its classifiers, in its order, and their members, its generalization sets, then its objects, in
-/// its order, each opening onto its slots (AR-969), and last its links, in its order, each by its
-/// ends (AR-968); a primitive type has none, and the built-in types in Types stay out of sight. A
+/// A package's rows at `depth`: the package, then, when open, its skills, the packages it holds, its
+/// actors, in its order (AR-1071), its classifiers, in its order, and their members, its
+/// generalization sets, then its objects, in its order, each opening onto its slots (AR-969), and last
+/// its links, in its order, each by its ends (AR-968); a primitive type has none, and the built-in types in Types stay out of sight. A
 /// row whose name holds the filter shows with the rows above it.
 fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let held_profiles = archforge_uml::profiles::profiles(store, package);
+    let actors = archforge_uml::actors::actors(store, package);
     let shown = shown_classifiers(store, package);
     let sets = sets_in(store, package);
     // The rows under it are built only when they can show, the row open or a filter that may match some, as a
@@ -2051,6 +2076,10 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
         // Its profiles beside its packages (AR-134, F1).
         for profile in &held_profiles {
             under.extend(crate::uml_profiles::profile_rows(store, *profile, depth.saturating_add(1), t));
+        }
+        // Its actors after its packages and before its classes (design page 11, UC1).
+        for actor in &actors {
+            under.extend(actor_row(store, *actor, depth.saturating_add(1), t));
         }
         // A generalization set sits after its general classifier when the package holds that, else
         // after the classifiers (AR-129).
@@ -2071,6 +2100,7 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
     let empty = t.skills(package).is_empty()
         && archforge_uml::commands::subpackages(store, package).is_empty()
         && held_profiles.is_empty()
+        && actors.is_empty()
         && shown.is_empty()
         && sets.is_empty()
         && archforge_uml::objects::objects(store, package).is_empty()
@@ -2096,6 +2126,15 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
         out.extend(under);
     }
     out
+}
+
+/// An actor's row: its name, renamed in place and removed with Delete.
+fn actor_row(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
+    let label = name(store, actor);
+    if !t.matches(&label) {
+        return None;
+    }
+    t.row(actor, depth, "actor", &icons::ACTOR, label)
 }
 
 /// The generalization sets `package` holds, in its order (AR-129).

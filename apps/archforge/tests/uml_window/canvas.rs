@@ -7406,7 +7406,7 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     // Models' + offers each classifier kind, an object and a package in the selected package.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "interface");
     let rename = h.state().explorer.rename.clone().expect("named in place");
     assert_eq!(rename.text, "Interface 1");
@@ -8702,7 +8702,7 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "enumeration");
     let rename = h.state().explorer.rename.clone().expect("named in place");
     assert_eq!(rename.text, "Enumeration 1");
@@ -8754,7 +8754,7 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     // enumeration's end, named in place.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(placed)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["literal", "class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["literal", "class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "literal");
     let rename = h.state().explorer.rename.clone().expect("the new literal's name is open");
     assert_eq!(rename.text, "Literal 1");
@@ -9170,7 +9170,7 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
         let st = h.state().session.as_ref().unwrap().doc();
         let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
         archforge_ui_egui::explorer::add(h.state_mut(), "data-type");
         let rename = h.state().explorer.rename.clone().expect("named in place");
         assert_eq!(rename.text, "DataType 1");
@@ -9434,7 +9434,7 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
         let st = h.state().session.as_ref().unwrap().doc();
         let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
         archforge_ui_egui::explorer::add(h.state_mut(), "primitive-type");
         let rename = h.state().explorer.rename.clone().expect("named in place");
         assert_eq!(rename.text, "PrimitiveType 1");

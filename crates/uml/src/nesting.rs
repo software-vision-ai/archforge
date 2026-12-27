@@ -260,7 +260,7 @@ fn owner_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError
     }
     match store.class_of(obj).ok() {
         Some(c) if c == PACKAGE || crate::is_classifier(c) => Ok(obj),
-        _ => Err(refuse_unseen(key, format!("{id} is neither a package nor a classifier"))),
+        _ => Err(refuse_unseen(key, format!("{id} is {}, which owns no classifiers; a package or a classifier does", a_what(store, obj)))),
     }
 }
 

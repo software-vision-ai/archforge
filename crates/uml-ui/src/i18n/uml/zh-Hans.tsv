@@ -116,6 +116,7 @@ str	refusal	an interface	接口
 str	refusal	an enumeration	枚举
 str	refusal	a data type	数据类型
 str	refusal	a primitive type	基本类型
+str	refusal	an actor	参与者
 str	refusal	a package	包
 str	refusal	a profile	配置文件
 str	refusal	a stereotype	构造型
@@ -133,6 +134,7 @@ str		Literals carry no skills	字面量不带技能
 str		Built-in types carry no skills	内置类型不带技能
 str		Types keeps the built-in types, so it stays while it holds them	Types 存放内置类型，因此在存放它们期间会保留
 str		Generalization sets carry no skills	泛化集不带技能
+str		Actors carry no skills	参与者不带技能
 str		every class	所有类
 str		every interface	所有接口
 str		every enumeration	所有枚举
@@ -169,6 +171,7 @@ str		Classifier	分类器
 str		Class	类
 str		Interface	接口
 str		Enumeration	枚举
+str		Actor	参与者
 str		Data type	数据类型
 str		Primitive type	基本类型
 str		Association class	关联类
@@ -189,6 +192,7 @@ str		{name} was removed. Choose another context.	{name} 已被移除。请选择
 str		Class · model, in every diagram	类 · 模型，在每个图中
 str		Interface · model, in every diagram	接口 · 模型，在每个图中
 str		Enumeration · model, in every diagram	枚举 · 模型，在每个图中
+str		Actor · model	参与者 · 模型
 str		Data type · model, in every diagram	数据类型 · 模型，在每个图中
 str		Primitive type · model, in every diagram	基本类型 · 模型，在每个图中
 str		Association class · model, in every diagram	关联类 · 模型，在每个图中
@@ -196,6 +200,7 @@ str		New package	新包
 str		On this class · {n}	此类上 · {n}
 str		On this interface · {n}	此接口上 · {n}
 str		On this enumeration · {n}	在此枚举上 · {n}
+str		On this actor · {n}	在此参与者上 · {n}
 str		On this data type · {n}	在此数据类型上 · {n}
 str		On this primitive type · {n}	在此基本类型上 · {n}
 str		On this package · {n}	此包上 · {n}
@@ -204,6 +209,7 @@ str		The diagram is of no package	该图不属于任何包
 str		This class	此类
 str		This interface	此接口
 str		This enumeration	此枚举
+str		This actor	此参与者
 str		This data type	此数据类型
 str		This primitive type	此基本类型
 str		This package	此包
@@ -298,8 +304,8 @@ str		{package} applies {profile} already.	{package} 已应用 {profile}。
 str		{package} does not apply {profile}.	{package} 未应用 {profile}。
 str		A profile holds at most {max} stereotypes.	一个配置文件最多包含 {max} 个构造型。
 str		A stereotype extends at most {max} metaclasses.	一个构造型最多扩展 {max} 个元类。
-str		{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}.	{name} 是 Archforge 尚未绘制的 UML 元类。构造型可扩展 {metaclasses}。
-str		{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}.	{name} 不是 Archforge 绘制的元类。构造型可扩展 {metaclasses}。
+str		Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}.	构造型尚不能扩展 UML 元类 {name}。构造型可扩展 {metaclasses}。
+str		{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}.	{name} 不是构造型可以扩展的元类。构造型可扩展 {metaclasses}。
 str		{name} is named twice. Name each metaclass once.	{name} 被指定了两次。每个元类只指定一次。
 str		Give the metaclasses as a list of names.	请以名称列表的形式给出元类。
 str		This stereotype is in no profile.	此构造型不在任何配置文件中。
@@ -372,8 +378,8 @@ str		Add extended metaclass	添加扩展的元类
 str		{name} extends	{name} 扩展
 str		extended	已扩展
 str		Extended already	已扩展
-str		not drawn by Archforge yet	Archforge 尚未绘制
-str		Offered: the metaclasses Archforge draws. Other metaclasses are listed, disabled, as not drawn by Archforge yet.	可选：Archforge 绘制的元类。其他元类会以禁用状态列出，标明 Archforge 尚未绘制。
+str		can't be extended yet	尚不能扩展
+str		Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet.	可选：构造型可以扩展的元类。其他元类会以禁用状态列出，因为尚不能扩展。
 str		Properties · {n}	属性 · {n}
 str		Types: primitive types, enumerations and data types of the model. Renaming {name} keeps every application; removing it is refused while elements use it.	类型：模型的基本类型、枚举和数据类型。重命名 {name} 会保留所有应用；只要仍有元素使用它，就拒绝删除。
 str		Applied profiles · {n}	已应用的配置文件 · {n}
@@ -1064,6 +1070,7 @@ plural		{n} generalization set goes with them: {names}.	{n} 个泛化集将一�
 plural		{n} class	{n} 个类
 plural		{n} interface	{n} 个接口
 plural		{n} enumeration	{n} 个枚举
+plural		{n} actor	{n} 个参与者
 plural		{n} data type	{n} 个数据类型
 plural		{n} package	{n} 个包
 plural		{n} attribute	{n} 个属性

@@ -1,0 +1,341 @@
+//! Actors through the engine (AR-1071): an actor added to a package, renamed, listed and removed,
+//! each change one undo step that keeps its id; its name told apart from the package's other actors
+//! whatever the case, never from its classes, on a rename and when a nested package hands it up; and
+//! refused, as an actor, wherever a type, a classifier, an owner, a constrained element, a skill's
+//! subject or a stereotype's element is asked for, which offers it in no list.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::ProjectView;
+use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_uml::{ACTOR, ALONE, PACKAGE, applications, constraints, contexts, members, registry};
+use serde_json::{Value as Json, json};
+
+type S = Session<Store, ProjectView>;
+
+/// A store over the core, the diagrams and UML, its ids counted up from `start`.
+fn store(start: u64) -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = CompositeSlabs::new()
+        .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+        .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
+        .and_then(archforge_diagram::with_slabs)
+        .unwrap();
+    let mut n = start;
+    let ids = move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    };
+    Store::new(universe, Box::new(slabs), Box::new(ids))
+}
+
+/// A session over a store with the project's Model, named Library, and no package yet.
+fn session() -> S {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    st.set(model, archforge_core::named_element::NAME, Value::str("Library")).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// Runs `cmd`, which must succeed, and gives its answer.
+fn read(s: &mut S, cmd: &str, p: Json) -> Json {
+    s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value
+}
+
+/// Runs `cmd`, which must succeed, and gives the id it made or named.
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    read(s, cmd, p)["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// Every live object with its class and stored values.
+fn picture(st: &Store) -> Vec<String> {
+    let u = st.universe();
+    let stored = |o: Obj| u.info(st.class_of(o).unwrap()).unwrap().stored.clone();
+    st.alive().map(|o| format!("{o:?} {:?}", stored(o).iter().map(|p| (st.list(o, *p).ok(), st.get(o, *p).ok())).collect::<Vec<_>>())).collect()
+}
+
+/// The refusal of `cmd`, which changes neither the model nor its history.
+fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
+    let (before, undo) = (picture(s.doc()), s.undo_revision());
+    let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is refused by its own rules") };
+    assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
+    assert_eq!(s.undo_revision(), undo, "{cmd} {p} left the history as it was");
+    error
+}
+
+/// The element with the id `id`.
+fn obj(st: &Store, id: &str) -> Obj {
+    st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+/// The actors `uml.actor.list` gives for `package`, or for the whole model, each as its path and name.
+fn listed(s: &mut S, package: Option<&str>) -> Vec<String> {
+    let p = package.map_or(json!({}), |package| json!({ "package": package }));
+    let answer = read(s, "uml.actor.list", p);
+    let word = |v: &Json| v.as_str().unwrap().to_string();
+    let named = |a: &Json| a["path"].as_array().unwrap().iter().map(word).chain([word(&a["name"])]).collect::<Vec<_>>().join("/");
+    answer["actors"].as_array().unwrap().iter().map(named).collect()
+}
+
+/// An actor of `name` is taken in the package: what a second one, a rename and a hand-up say.
+fn taken(name: &str) -> Option<Reason> {
+    Some(Reason::NameTaken { kind: "actor", name: name.into() })
+}
+
+/// An actor added is listed for its package with its id, name, package and path, and a package
+/// counts its own; a package's list leaves out the actors of the packages it holds, which the list
+/// without a package gives too.
+#[test]
+fn an_actor_is_added_to_a_package_and_listed_with_its_path() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    assert_eq!(s.undo_label(), Some("Add actor"));
+    let one = json!({ "id": member, "name": "Member", "description": "", "package": services, "path": ["Library", "Services"] });
+    assert_eq!(read(&mut s, "uml.actor.list", json!({ "package": services })), json!({ "actors": [one] }));
+    run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Librarian" }));
+    run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Courier" }));
+    assert_eq!(listed(&mut s, Some(&services)), ["Library/Services/Member", "Library/Services/Courier"]);
+    assert_eq!(listed(&mut s, None), ["Library/Services/Member", "Library/Services/Courier", "Library/Services/Desk/Librarian"]);
+    let packages = read(&mut s, "uml.package.list", json!({}));
+    let counts: Vec<_> = packages["packages"].as_array().unwrap().iter().map(|p| (p["name"].clone(), p["actors"].clone())).collect();
+    assert_eq!(counts, [(json!("Library"), json!(0)), (json!("Services"), json!(2)), (json!("Desk"), json!(1))]);
+}
+
+/// An actor needs a package that is there: without one, in one that is gone and in what is no
+/// package it is refused, and no root package is made for it.
+#[test]
+fn an_actor_needs_a_package() {
+    let mut s = session();
+    assert!(s.execute("uml.actor.add", &json!({ "name": "Member" })).is_err(), "no package yet");
+    assert!(s.doc().alive().all(|o| s.doc().class_of(o).unwrap() != PACKAGE), "and none made");
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let without = |s: &mut S, cmd: &str| s.execute(cmd, &json!({ "name": "Member" })).unwrap_err().to_string().replace(cmd, "");
+    let (actor, class) = (without(&mut s, "uml.actor.add"), without(&mut s, "uml.class.add"));
+    assert!(actor.contains("package"), "{actor}");
+    assert_eq!(actor, class, "said as for a class");
+    let book = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Book" }));
+    let refused = refusal(&mut s, "uml.actor.add", json!({ "package": book, "name": "Member" }));
+    assert_eq!((refused.key.as_deref(), refused.reason), (Some("package"), Some(Reason::NotA { kind: "package", name: "Book".into() })));
+    run(&mut s, "element.remove", json!({ "ids": [services] }));
+    let refused = refusal(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    assert_eq!((refused.key.as_deref(), refused.reason), (Some("package"), Some(Reason::NoElement { id: services })));
+    assert_eq!(listed(&mut s, None), Vec::<String>::new());
+}
+
+/// Two actors of one package never share a name, whatever the case, and none is without one, when
+/// they are added and when they are renamed; actors of two packages may, and so may an actor and a
+/// class, in either order. A rename that changes only the case of the actor's own name is taken.
+#[test]
+fn an_actors_name_is_its_own_among_its_packages_actors() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let loans = run(&mut s, "uml.package.add", json!({ "name": "Loans" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let guest = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Guest" }));
+    for name in ["", "   "] {
+        let blank = (String::from("the name is empty"), Some(Reason::NameEmpty));
+        let added = refusal(&mut s, "uml.actor.add", json!({ "package": services, "name": name }));
+        assert_eq!((added.message, added.reason), blank, "{name:?}");
+        let renamed = refusal(&mut s, "uml.actor.rename", json!({ "actor": guest, "name": name }));
+        assert_eq!((renamed.message, renamed.reason), blank, "{name:?}");
+    }
+    for name in ["Member", "member"] {
+        let added = refusal(&mut s, "uml.actor.add", json!({ "package": services, "name": name }));
+        assert_eq!((added.message.as_str(), added.reason), ("there is an actor named Member already", taken("Member")));
+        assert_eq!(refusal(&mut s, "uml.actor.rename", json!({ "actor": guest, "name": name })).reason, taken("Member"));
+    }
+    run(&mut s, "uml.actor.add", json!({ "package": loans, "name": "Member" }));
+    run(&mut s, "uml.class.add", json!({ "package": services, "name": "Member" }));
+    run(&mut s, "uml.class.add", json!({ "package": loans, "name": "Clerk" }));
+    run(&mut s, "uml.actor.add", json!({ "package": loans, "name": "Clerk" }));
+    run(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "MEMBER" }));
+    assert_eq!(listed(&mut s, None), ["Library/Services/MEMBER", "Library/Services/Guest", "Library/Loans/Member", "Library/Loans/Clerk"]);
+}
+
+/// Adding, renaming and removing an actor are one undo step each; undone and redone it is the same
+/// actor by its id, and so it is in the project saved and opened again.
+#[test]
+fn an_actor_keeps_its_id_through_undo_redo_and_reopening() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    run(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Reader" }));
+    run(&mut s, "element.remove", json!({ "ids": [member] }));
+    let now = |s: &mut S| {
+        let actors = read(s, "uml.actor.list", json!({ "package": services }))["actors"].clone();
+        actors
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| (a["id"].as_str().unwrap().to_string(), a["name"].as_str().unwrap().to_string()))
+            .collect::<Vec<_>>()
+    };
+    let named = |name: &str| vec![(member.clone(), name.to_string())];
+    let steps = [named("Reader"), named("Member"), vec![]];
+    for step in &steps {
+        s.undo().unwrap();
+        assert_eq!(&now(&mut s), step);
+    }
+    for step in steps.iter().rev().skip(1).chain([&vec![]]) {
+        s.redo().unwrap();
+        assert_eq!(&now(&mut s), step);
+    }
+    s.undo().unwrap();
+    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut opened = store(1_000);
+    rows::restore(&mut opened, &saved, &tables, &junctions).unwrap();
+    let actor = obj(&opened, &member);
+    assert_eq!((opened.class_of(actor).unwrap(), archforge_core::name_of(&opened, actor)), (ACTOR, "Reader".to_string()));
+}
+
+/// An actor that is gone is neither renamed nor removed, and an id of something else is no actor's.
+#[test]
+fn an_actor_that_is_gone_is_refused() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let book = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Book" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    run(&mut s, "element.remove", json!({ "ids": [member] }));
+    let gone = Some(Reason::NoElement { id: member.clone() });
+    assert_eq!(refusal(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Reader" })).reason, gone);
+    assert!(refusal(&mut s, "element.remove", json!({ "ids": [member] })).message.contains(&member));
+    let refused = refusal(&mut s, "uml.actor.rename", json!({ "actor": book, "name": "Reader" }));
+    assert_eq!(refused.message, format!("{book} is not an actor"));
+}
+
+/// A nested package removed moves its actors up to the package around it, undone with it. It stays
+/// while that package has an actor of the same name, or another package removed with it hands one
+/// up, and the refusal names the actor; a class of that name is in nobody's way. A package with no
+/// parent takes its actors along.
+#[test]
+fn a_package_removed_hands_its_actors_up() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let branch = run(&mut s, "uml.package.add", json!({ "name": "Branch", "parent": services }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Member" }));
+    run(&mut s, "uml.class.add", json!({ "package": services, "name": "Member" }));
+    let above = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "member" }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [desk] }));
+    assert_eq!(
+        (refused.message.as_str(), refused.reason),
+        ("its contents cannot move up: Services has an actor named member already", taken("member"))
+    );
+    run(&mut s, "element.remove", json!({ "ids": [above] }));
+    run(&mut s, "uml.actor.add", json!({ "package": branch, "name": "MEMBER" }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [desk, branch] }));
+    assert!(refused.message.contains("an actor named Member and an actor named MEMBER"), "{}", refused.message);
+    assert_eq!(refused.reason, taken("Member"));
+    let before = picture(s.doc());
+    run(&mut s, "element.remove", json!({ "ids": [desk] }));
+    assert_eq!(listed(&mut s, Some(&services)), ["Library/Services/Member"]);
+    assert_eq!(s.doc().uuid(archforge_uml::actors::actors(s.doc(), obj(s.doc(), &services))[0]).unwrap().to_string(), member);
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo brings the package and its actor back");
+}
+
+/// An actor is no type: `uml.type.list` leaves it out, and an attribute, a parameter, a return value
+/// and a qualifier refuse it, saying that an actor types nothing; the class beside it that has its
+/// name stays one.
+#[test]
+fn an_actor_types_nothing() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let class = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Member" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let types = read(&mut s, "uml.type.list", json!({}));
+    assert_eq!(types["types"], json!([{ "id": class, "name": "Member" }]));
+    assert!(!members::is_type(s.doc(), obj(s.doc(), &member)));
+    let of = run(&mut s, "uml.attribute.add", json!({ "class": class, "name": "of", "type": class }));
+    let line = run(&mut s, "uml.association.add", json!({ "from": class, "to": class }));
+    let asked = [
+        ("uml.attribute.add", json!({ "class": class, "name": "holder", "type": member }), "type"),
+        ("uml.attribute.set", json!({ "attribute": of, "type": member }), "type"),
+        ("uml.operation.add", json!({ "class": class, "name": "lend", "parameters": [{ "name": "to", "type": member }] }), "parameters"),
+        ("uml.operation.add", json!({ "class": class, "name": "holder", "returns": member }), "returns"),
+        ("uml.qualifier.add", json!({ "association": line, "end": 0, "name": "holder", "type": member }), "type"),
+    ];
+    for (cmd, p, key) in asked {
+        let refused = refusal(&mut s, cmd, p);
+        assert_eq!(refused.key.as_deref(), Some(key), "{cmd}: {}", refused.message);
+        assert!(refused.message.contains("is an actor, which types nothing"), "{cmd}: {}", refused.message);
+    }
+}
+
+/// Every command that asks for a classifier, or for what else an actor is not, refuses one and says
+/// that it is an actor, and changes nothing; what the pickers ask before they offer an element says
+/// no as well.
+#[test]
+fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let [book, loan, copy] = ["Book", "Loan", "Copy"].map(|name| run(&mut s, "uml.class.add", json!({ "package": services, "name": name })));
+    let contract = run(&mut s, "uml.interface.add", json!({ "package": services, "name": "Lendable" }));
+    let actor = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let object = run(&mut s, "uml.object.add", json!({ "package": services, "name": "ada" }));
+    let rule = run(&mut s, "uml.constraint.add", json!({ "context": book, "expression": "due" }));
+    let nary = run(&mut s, "uml.association.add-nary", json!({ "classes": [book, loan, copy] }));
+    let general = run(&mut s, "uml.generalization.add", json!({ "specific": copy, "general": book }));
+    let uses = run(&mut s, "uml.dependency.add", json!({ "client": book, "supplier": loan }));
+    let realizes = run(&mut s, "uml.realization.add", json!({ "class": book, "interface": contract }));
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": loan, "name": "T" }));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Access" }));
+    let entity = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class", "Package"] }));
+    run(&mut s, "uml.profile.apply", json!({ "package": services, "profile": profile }));
+    let at = s.token();
+    let at = json!({ "history": at.history, "revision": at.revision });
+    let asked = [
+        ("uml.object.add", json!({ "package": services, "name": "bo", "classifiers": [actor] })),
+        ("uml.object.set", json!({ "object": object, "classifiers": [actor] })),
+        ("uml.object.instances", json!({ "classifier": actor })),
+        ("uml.template-parameter.add", json!({ "classifier": actor, "name": "T" })),
+        ("uml.template-parameter.add", json!({ "classifier": loan, "name": "U", "constraint": actor })),
+        ("uml.template-parameter.add", json!({ "classifier": loan, "name": "U", "default": actor })),
+        ("uml.template-binding.add", json!({ "bound": actor, "template": loan })),
+        ("uml.template-binding.add", json!({ "bound": copy, "template": loan, "arguments": { "T": actor } })),
+        ("uml.constraint.add", json!({ "context": actor, "expression": "x" })),
+        ("uml.constraint.add", json!({ "context": book, "expression": "x", "constrained": [actor] })),
+        ("uml.constraint.set", json!({ "constraint": rule, "constrained": [book, actor] })),
+        ("uml.nested.add", json!({ "owner": actor, "name": "Card" })),
+        ("uml.classifier.set-owner", json!({ "classifier": actor, "owner": book })),
+        ("uml.classifier.set-owner", json!({ "classifier": book, "owner": actor })),
+        ("uml.classifier.set", json!({ "classifier": actor, "visibility": "private", "expected_revision": at })),
+        ("uml.generalization.add", json!({ "specific": actor, "general": book })),
+        ("uml.generalization.add", json!({ "specific": book, "general": actor })),
+        ("uml.association.add", json!({ "from": actor, "to": book })),
+        ("uml.association.add", json!({ "from": book, "to": actor })),
+        ("uml.association.add-nary", json!({ "classes": [book, loan, actor] })),
+        ("uml.association.add-end", json!({ "association": nary, "class": actor })),
+        ("uml.association.reconnect-end", json!({ "association": nary, "end": 0, "class": actor })),
+        ("uml.association-class.add", json!({ "from": book, "to": actor })),
+        ("uml.dependency.add", json!({ "client": actor, "supplier": book })),
+        ("uml.dependency.add", json!({ "client": book, "supplier": actor })),
+        ("uml.realization.add", json!({ "class": actor, "interface": contract })),
+        ("uml.realization.add", json!({ "class": book, "interface": actor })),
+        ("uml.relationship.reconnect", json!({ "relationship": general, "end": "target", "class": actor, "expected_revision": at })),
+        ("uml.relationship.reconnect", json!({ "relationship": uses, "end": "source", "class": actor, "expected_revision": at })),
+        ("uml.relationship.reconnect", json!({ "relationship": realizes, "end": "source", "class": actor, "expected_revision": at })),
+        ("uml.relationship.list", json!({ "class": actor })),
+        ("uml.class.get", json!({ "class": actor })),
+        ("uml.stereotype.apply", json!({ "element": actor, "stereotype": entity })),
+    ];
+    for (cmd, p) in asked {
+        let refused = refusal(&mut s, cmd, p.clone());
+        assert!(refused.message.contains("is an actor"), "{cmd} {p}: {}", refused.message);
+    }
+    let refused = refusal(&mut s, "skill.add", json!({ "subject": actor, "name": "house-style", "body": "x" }));
+    assert!(refused.message.contains("a skill cannot sit on Actor"), "{}", refused.message);
+    let applicable = read(&mut s, "uml.stereotype.applicable", json!({ "element": actor }));
+    assert_eq!(applicable["takes"], json!(false));
+    let st = s.doc();
+    let actor = obj(st, &actor);
+    assert!(applications::element_problem(st, actor).unwrap().contains("Member is an actor"));
+    assert!(!constraints::is_context(st, actor) && !constraints::is_constrainable(st, actor));
+    assert!(contexts::problem(st, actor).is_some(), "an actor is no context of a use case diagram");
+}

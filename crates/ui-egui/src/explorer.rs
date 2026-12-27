@@ -651,22 +651,32 @@ pub(crate) fn way_to(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> 
     rows(uis, store, &state).iter().any(|row| row.obj == o).then_some(state.expanded)
 }
 
-/// Shows the element `id` in Models: it opens there with `id` selected and, where Models has a row for it
-/// ([`way_to`]), that row in sight, whatever was filtered, folded or scrolled away. A name open there is
-/// written as Enter writes it, and closes; refused, it is dropped.
+/// Shows the element `id` in Models: it opens there with `id` selected and, where Models has a row for it,
+/// that row in sight ([`to_row`]), with no filter. A name open there is written as Enter writes it, and
+/// closes; refused, it is dropped.
 pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     commit_rename(shell);
     shell.explorer.rename = None;
     shell.state.show_explorer(crate::state::Explorer::Models);
     crate::editing::select(shell, vec![id]);
+    shell.explorer.menu_open = false;
+    shell.explorer.filter.clear();
+    to_row(shell, id);
+}
+
+/// Brings the row of the element `id` into sight where Models has one ([`way_to`]), whatever was folded or
+/// scrolled away since it was selected; a filter that hides it goes.
+pub(crate) fn to_row(shell: &mut Shell, id: Uuid) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let Some((o, way)) = store.by_uuid(id).and_then(|o| Some((o, way_to(shell.notation_uis, store, o)?))) else { return };
     let state = &mut shell.explorer;
-    state.menu_open = false;
-    state.filter.clear();
+    let listed = |state: &State| rows(shell.notation_uis, store, state).iter().any(|row| row.obj == o);
     state.expanded.extend(way.iter().copied());
+    if !listed(state) {
+        state.filter.clear();
+    }
     // Past the most rows Models draws with all that is open, it shows with the rest folded.
-    if !rows(shell.notation_uis, store, state).iter().any(|row| row.obj == o) {
+    if !listed(state) {
         state.expanded = way;
     }
     // Brought into view again though it was the last row that was, as the wheel may have taken it away.
@@ -698,6 +708,12 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let live = shell.session.is_some() && !shell.looking_only();
     if control(shell, ui, "workspace.explorer.add", "button", add, live).on_hover_text(tr("Add")).clicked() {
         shell.explorer.menu_open = !menu_open;
+    }
+    // Before the rows are listed, so an element just selected, as one an agent adds is, has its row in
+    // this frame.
+    let selected_obj = selected(shell);
+    if let Some(store) = shell.session.as_ref().map(|s| s.doc()) {
+        reveal(shell.notation_uis, &mut shell.explorer, store, selected_obj);
     }
     // Expand all, or Collapse all once every row is open; a filter opens everything it shows.
     let before = listed(shell);
@@ -754,9 +770,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         select(shell, None);
     }
     let selected_obj = selected(shell);
-    if let Some(store) = shell.session.as_ref().map(|s| s.doc()) {
-        reveal(shell.notation_uis, &mut shell.explorer, store, selected_obj);
-    }
     // The rows scroll under the filter; a row newly selected is brought into view.
     let follow = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o).map(|i| (i, rows[i].id)));
     let tail = if rows.len() >= MAX_ROWS { 40.0 } else { 12.0 };

@@ -15,7 +15,7 @@ use archforge_uml::figures::member_text;
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
-    ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
+    ACTOR, ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
     PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, VisibilityKind, association, class, dependency, feature, literal_integer, literal_unlimited_natural,
     multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element,
 };
@@ -119,14 +119,16 @@ fn identical_authored_and_effective_values_give_identical_rows() {
     }
 }
 
-/// P's instance specification `i`, a kind with no card, and P's own dependency from its class A to
-/// Q's B, an end outside, are each a generic read-only card, their metatype, name and path, with an
+/// P's instance specification `i` and actor Member (AR-1071), kinds with no card, and P's own
+/// dependency from its class A to Q's B, an end outside, are each a generic read-only card, their
+/// metatype, name and path, with an
 /// `unsupportedRendering` diagnostic about their sources, and no line.
 #[test]
 fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let mut st = store();
     let [p, q] = [(1, "P"), (2, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
     element(&mut st, INSTANCE_SPECIFICATION, 10, "i", Some((p, package::PACKAGED_ELEMENT)));
+    element(&mut st, ACTOR, 13, "Member", Some((p, package::PACKAGED_ELEMENT)));
     let a = element(&mut st, CLASS, 11, "A", Some((p, package::PACKAGED_ELEMENT)));
     let b = element(&mut st, CLASS, 20, "B", Some((q, package::PACKAGED_ELEMENT)));
     let uses = element(&mut st, DEPENDENCY, 12, "uses", Some((p, package::PACKAGED_ELEMENT)));
@@ -134,7 +136,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     st.push(uses, dependency::SUPPLIER, Value::Ref(b)).unwrap();
     let result = of(&st, 1);
     let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
-    for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses")] {
+    for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses"), (13, "Actor", "Member")] {
         let (at, generic) = card(&rendered, &[n]);
         assert_eq!((&generic.eyebrow, &*generic.title.text()), (&Text::Plain(metatype.into()), name), "{name}");
         assert_eq!(generic.compartments, vec![vec![row("P".into(), false)]], "{name}: its path");
@@ -143,7 +145,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let found: Vec<_> =
         rendered.findings.iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(ToString::to_string).collect())).collect();
     let about = |n: u8| ("unsupportedRendering", FindingStatus::Diagnostic, vec![id(n)], vec!["P".to_string()]);
-    assert_eq!(found, [about(10), about(12)]);
+    assert_eq!(found, [about(10), about(13), about(12)]);
     assert!(rendered.lines.is_empty() && rendered.map.lines.is_empty(), "a relationship with an end outside is not drawn");
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
 }

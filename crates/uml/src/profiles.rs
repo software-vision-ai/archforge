@@ -14,8 +14,8 @@
 //! known by UML's own address [`UML_URI`] rather than by a name, so no project name clashes with
 //! it. A metaclass is made there the first time a stereotype extends it, and never twice; the
 //! library and its metaclasses are never shown in Models, type menus, the search or
-//! `uml.type.list`, and are never renamed, moved or removed. Only the metaclasses Archforge draws
-//! are offered ([`METACLASSES`]); any other is refused, saying so.
+//! `uml.type.list`, and are never renamed, moved or removed. Only the metaclasses in
+//! [`METACLASSES`] are offered; any other is refused, saying that a stereotype cannot extend it.
 //!
 //! A stereotype owns properties as a class owns attributes (`uml.attribute.*`), typed by a
 //! primitive type, an enumeration or a data type of the model; a name starting `base_` is kept for
@@ -54,7 +54,7 @@ type R = Result<Json, CommandError>;
 pub const UML_URI: &str = "http://www.omg.org/spec/UML/20161101";
 
 /// The metaclasses a stereotype may extend, by UML's names, with the metaclass each stands for in
-/// the store: those Archforge draws (design page 08, F1), in the order the menus offer them.
+/// the store (design page 08, F1), in the order the menus offer them.
 pub const METACLASSES: [(&str, ClassId); 9] = [
     ("Class", CLASS),
     ("Interface", INTERFACE),
@@ -67,9 +67,9 @@ pub const METACLASSES: [(&str, ClassId); 9] = [
     ("Package", PACKAGE),
 ];
 
-/// UML metaclasses Archforge does not draw yet: listed in the menus, disabled, and refused by the
-/// commands with that reason.
-pub const NOT_DRAWN: [&str; 8] = ["Activity", "Actor", "Artifact", "Component", "Interaction", "Node", "StateMachine", "UseCase"];
+/// UML metaclasses a stereotype cannot extend yet, drawn by Archforge or not: listed in the menus,
+/// disabled, and refused by the commands with that reason.
+pub const NOT_EXTENDABLE: [&str; 8] = ["Activity", "Actor", "Artifact", "Component", "Interaction", "Node", "StateMachine", "UseCase"];
 
 /// The start of the names a stereotype keeps for its extensions' ends (`base_Class`).
 pub const BASE: &str = "base_";
@@ -154,7 +154,7 @@ pub fn metaclass(store: &Store, name: &str) -> Option<Obj> {
     refs(store, l, package::PACKAGED_ELEMENT).into_iter().find(|c| is(store, *c, CLASS) && name_of(store, *c) == name)
 }
 
-/// The metaclass of the store a metaclass's name stands for, when Archforge draws it.
+/// The metaclass of the store a metaclass's name stands for, when a stereotype may extend it.
 pub fn metaclass_kind(name: &str) -> Option<ClassId> {
     METACLASSES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
@@ -173,25 +173,26 @@ fn ensure_metaclass(store: &mut Store, name: &str) -> Result<Obj, CommandError> 
     Ok(c)
 }
 
-/// Why a stereotype may not extend the metaclass `name`, when it may not: one Archforge does not
-/// draw yet, or no metaclass at all; the refusal names the ones offered.
+/// Why a stereotype may not extend the metaclass `name`, when it may not: one stereotypes cannot
+/// extend yet ([`NOT_EXTENDABLE`]), or a name that is none they can; the refusal names the ones
+/// offered.
 pub fn metaclass_problem(name: &str) -> Option<String> {
     if metaclass_kind(name).is_some() {
         return None;
     }
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();
-    let what = if NOT_DRAWN.contains(&name) {
-        format!("{name} is a UML metaclass Archforge does not draw yet")
+    let what = if NOT_EXTENDABLE.contains(&name) {
+        format!("{name} is a UML metaclass stereotypes cannot extend yet")
     } else {
-        format!("{:?} is not a metaclass Archforge draws", short(name))
+        format!("{:?} is not a metaclass a stereotype can extend", short(name))
     };
     Some(format!("{what}; a stereotype extends {}", offered.join(", ")))
 }
 
 /// [`metaclass_problem`] as a refusal under `key`, its reason typed for an interface to say.
 fn metaclass_refusal(key: &str, name: &str) -> Option<CommandError> {
-    let reason =
-        if NOT_DRAWN.contains(&name) { Reason::MetaclassNotDrawn { name: name.to_string() } } else { Reason::NotAMetaclass { name: short(name) } };
+    let not_yet = NOT_EXTENDABLE.contains(&name);
+    let reason = if not_yet { Reason::MetaclassNotExtendable { name: name.to_string() } } else { Reason::NotAMetaclass { name: short(name) } };
     metaclass_problem(name).map(|why| refuse(key, why).because(reason))
 }
 
@@ -922,7 +923,7 @@ fn package_param(store: &mut Store, p: &Params, key: &str) -> Result<Obj, Comman
     if text(p, key).is_empty() { crate::commands::ensure_root(store) } else { element(store, p, key, PACKAGE, "a package") }
 }
 
-/// The metaclass names under `key`, each once, each one Archforge draws.
+/// The metaclass names under `key`, each once, each one a stereotype may extend.
 fn metaclass_names(p: &Params, key: &str) -> Result<Option<Vec<String>>, CommandError> {
     let Some(v) = p.get(key) else { return Ok(None) };
     let names = || refuse(key, "a list of metaclass names").because(Reason::NamesExpected { kind: "metaclass" });
@@ -1182,11 +1183,10 @@ fn package_profiles(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "package": uuid_of(store, pkg)?, "applied": applied, "profiles": all }))
 }
 
-/// `uml.metaclass.list`: the metaclasses a stereotype may extend, and those Archforge does not draw
-/// yet, which it may not.
+/// `uml.metaclass.list`: the metaclasses a stereotype may extend, and those it cannot extend yet.
 fn metaclass_list(_: &mut C<'_>, _: &Params) -> R {
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();
-    Ok(json!({ "offered": offered, "not_drawn": NOT_DRAWN }))
+    Ok(json!({ "offered": offered, "not_extendable": NOT_EXTENDABLE }))
 }
 
 /// The room between two cards a profile's diagram places side by side, and between its rows.

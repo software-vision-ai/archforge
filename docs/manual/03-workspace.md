@@ -202,6 +202,17 @@ what matches. **+** adds what fits the selection, with its name ready to type: p
 it, Escape to cancel. If a name is refused, the reason shows under it and the field keeps what you
 typed, still ready for typing: correct it and press Enter, or press Escape to keep the old name.
 
+A package's actors are rows of the package too, after the packages it holds and before its
+classifiers, each with the icon of a person. An *actor* is a role that somebody or something outside
+the system plays towards it, such as *Member* or *Librarian*. **New ▸ Actor** on a package, or **+**
+with something of the package selected, adds *Actor 1*, or the next free number, its name ready to
+type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo step. Two actors of
+one package need different names, whatever the capitals; an actor may be named like a class beside it
+or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
+relationship. See [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
+
+<!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
+
 A package's objects are rows of the package, after its classifiers and generalization sets. Each
 row reads as the object's header: `don : Person` for an object named don of the class Person,
 `: Person` for one without a name, `jim : Person, Employee` for one of two classes, and `:` for one
@@ -322,7 +333,9 @@ use case diagram has no lines, so Appearance offers no routing there.
 The search field in the bar (⌘K, Ctrl K) finds the project's diagrams and elements by name or by
 where they live. A diagram says beside its name what it is, such as *Class diagram* or *ER diagram*.
 It finds an object by its header and a link by its ends, as their rows in Models read:
-*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
+*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
+beside its name what it is and its whole path, *Actor · Commerce platform › Services*, so two actors of
+one name are told apart.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and

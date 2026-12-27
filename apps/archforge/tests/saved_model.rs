@@ -443,6 +443,38 @@ fn objects_are_saved_and_opened_again_with_their_names_and_classifiers() {
     assert_eq!(read(&archive), objects(&[(&bare, "", &[])]), "the moved object back in Archive, unclassified");
 }
 
+/// AR-1071: actors, one renamed and one sharing a class's name, are saved and opened again through a real
+/// dolt with no table changed; each comes back in its package, in order, with its id and its name, and an
+/// agent then reads, renames and removes the same ones.
+#[test]
+fn actors_are_saved_and_opened_again_with_their_ids_and_names() {
+    let env = Env::new("actors");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Actors", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let library = run(&mut s, "uml.package.add", json!({ "name": "Library" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": library }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": library, "name": "Guest" }));
+    run(&mut s, "uml.class.add", json!({ "package": library, "name": "Member" }));
+    let courier = run(&mut s, "uml.actor.add", json!({ "package": library, "name": "Courier" }));
+    let clerk = run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Member" }));
+    run(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Member" }));
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Actors").expect("a project with actors opens");
+    let listed = |s: &mut Session| -> Vec<(String, String, String)> {
+        let answer = s.execute("uml.actor.list", &json!({})).unwrap().value;
+        let word = |a: &Json, key: &str| a[key].as_str().unwrap().to_string();
+        answer["actors"].as_array().unwrap().iter().map(|a| (word(a, "id"), word(a, "name"), word(a, "package"))).collect()
+    };
+    let actor = |id: &str, name: &str, package: &str| (id.to_string(), name.to_string(), package.to_string());
+    assert_eq!(listed(&mut back), [actor(&member, "Member", &library), actor(&courier, "Courier", &library), actor(&clerk, "Member", &desk)]);
+    run(&mut back, "uml.actor.rename", json!({ "actor": clerk, "name": "Clerk" }));
+    run(&mut back, "element.remove", json!({ "ids": [courier] }));
+    assert_eq!(listed(&mut back), [actor(&member, "Member", &library), actor(&clerk, "Clerk", &desk)]);
+}
+
 /// AR-964: links made by the link commands, of a binary association, of a 3-ary one and from an
 /// object to itself, one reconnected, are saved, closed and opened again through a real dolt with
 /// no table changed; each comes back in its package, in order, with its association and the object

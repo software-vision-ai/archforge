@@ -1252,9 +1252,9 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     let offered = "Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization, Package".to_string();
     let extends = |names: serde_json::Value| json!({ "stereotype": entity, "extends": names });
     let named = |name: &str| [("name", name.to_string()), ("metaclasses", offered.clone())];
-    let not_drawn = filled(tr("{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}."), &named("Actor"));
-    assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Actor"]))), not_drawn);
-    let none = filled(tr("{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}."), &named("Table"));
+    let not_yet = filled(tr("Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}."), &named("Actor"));
+    assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Actor"]))), not_yet);
+    let none = filled(tr("{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}."), &named("Table"));
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Table"]))), none);
     let twice = fmt(&tr("{name} is named twice. Name each metaclass once."), &[("name", "Class")]);
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Class", "Class"]))), twice);
@@ -5454,7 +5454,7 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let p42 = st.by_uuid(ids["p42"]).unwrap();
     assert_eq!(UmlUi.parents(st, p42), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
 /// The search lists each object by its header, as its row says it, `don : Person`, `: Person`,
@@ -5902,7 +5902,7 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let link = st.by_uuid(ids["p00-p01"]).unwrap();
     assert_eq!(UmlUi.parents(st, link), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
 /// A link selected is named by its ends, under its kind line, `Link of parenthood · in package

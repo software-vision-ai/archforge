@@ -1,10 +1,10 @@
 //! Profiles and stereotypes in the shell (AR-134, design page 08, frames F1, F2, F5 and F6):
-//! Models' New ▸ on a package (Package, Profile, then the classifiers) and on a profile
+//! Models' New ▸ on a package (Package, Profile, then the classifiers, Actor and Object) and on a profile
 //! (Stereotype), each made as one undo step and named in place; a profile's and a stereotype's rows
 //! with what they are muted after them (`profile`, `extends Class`), and a package's applied
 //! profiles after its name; a profile's Properties with its stereotypes and its diagram; a
-//! stereotype's with its name and profile, Extends (the metaclasses Archforge draws, the others
-//! listed disabled with why) and its properties through the member editor; and a package's Applied
+//! stereotype's with its name and profile, Extends (the metaclasses a stereotype can extend, the
+//! others listed disabled with why) and its properties through the member editor; and a package's Applied
 //! profiles with `+`, Unapply refused while elements use the profile, the uses counted and a button
 //! that selects them. The rules are the model's (`archforge_uml::profiles`): the shell asks them
 //! and says their answers in the user's words.
@@ -50,6 +50,8 @@ const TYPES_HELP: &str = "Types: primitive types, enumerations and data types of
 const PACKAGE_KINDS: [&str; 2] = ["package", "profile"];
 /// The key of New ▸ Object in a package (AR-969).
 const OBJECT_KIND: &str = "object";
+/// The key New ▸ and Models' `+` offer an actor by (AR-1071).
+pub(crate) const ACTOR_KIND: &str = "actor";
 
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
@@ -244,7 +246,7 @@ pub(crate) fn foldable(store: &Store, profile: Obj) -> Vec<Obj> {
 }
 
 /// What Models' New ▸ offers on a package (F2) or a profile: a package, a profile, the
-/// classifiers and an object (AR-969) in a package; a stereotype in a profile.
+/// classifiers, an actor (AR-1071) and an object (AR-969) in a package; a stereotype in a profile.
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
     let owner = name(store, o);
     let heading = fmt(&tr("New in {name}"), &[("name", &owner)]);
@@ -264,6 +266,7 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
     let mut kinds: Vec<(&'static str, String, &'static ux::Icon)> =
         vec![(PACKAGE_KINDS[0], tr("Package"), &icons::PACKAGE), (PACKAGE_KINDS[1], tr_ctx("uml", "Profile"), &icons::PROFILE)];
     kinds.extend(Classifier::ALL.iter().map(|k| (k.key(), k.word(), k.icon())));
+    kinds.push((ACTOR_KIND, tr("Actor"), &icons::ACTOR));
     kinds.push((OBJECT_KIND, tr("Object"), &icons::OBJECT));
     Some(archforge_shell_api::notation_ui::Inside {
         word: tr("New"),
@@ -308,6 +311,10 @@ pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String
             "profile" => {
                 let fresh = fresh_name("Profile", taken(archforge_uml::PROFILE).into_iter(), false);
                 (fresh.unwrap_or_default(), "uml.profile.add", Box::new(move |n| json!({ "package": id, "name": n })))
+            }
+            ACTOR_KIND => {
+                let fresh = fresh_name("Actor", taken(archforge_uml::ACTOR).into_iter(), false);
+                (fresh.unwrap_or_default(), "uml.actor.add", Box::new(move |n| json!({ "package": id, "name": n })))
             }
             key => {
                 let kind = Classifier::ALL.into_iter().find(|k| k.key() == key)?;
@@ -740,10 +747,10 @@ pub(crate) fn profile_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
     );
 }
 
-/// The metaclasses a stereotype may extend as the menu offers them: those Archforge draws, by
-/// UML's names, then those it does not draw yet, refused.
+/// The metaclasses a stereotype may extend as the menu offers them, by UML's names, then those it
+/// cannot extend yet, refused.
 fn extends_rows(extended: &[String], current: Option<&str>) -> Vec<(String, Pick)> {
-    let drawn = profiles::METACLASSES.iter().map(|(n, _)| {
+    let offered = profiles::METACLASSES.iter().map(|(n, _)| {
         let taken = extended.iter().any(|e| e == n) && Some(*n) != current;
         let on = Some(*n) == current || (current.is_none() && extended.iter().any(|e| e == n));
         (
@@ -757,19 +764,11 @@ fn extends_rows(extended: &[String], current: Option<&str>) -> Vec<(String, Pick
             },
         )
     });
-    let not_drawn = profiles::NOT_DRAWN.iter().map(|n| {
-        (
-            n.to_string(),
-            Pick {
-                label: n.to_string(),
-                detail: tr("not drawn by Archforge yet"),
-                live: false,
-                ticked: false,
-                why: Some(tr("not drawn by Archforge yet")),
-            },
-        )
+    let not_yet = profiles::NOT_EXTENDABLE.iter().map(|n| {
+        let why = tr("can't be extended yet");
+        (n.to_string(), Pick { label: n.to_string(), detail: why.clone(), live: false, ticked: false, why: Some(why) })
     });
-    drawn.chain(not_drawn).collect()
+    offered.chain(not_yet).collect()
 }
 
 /// A stereotype's panel (F1): Name and Profile side by side, Extends · n with its `+` and its rows,
@@ -832,7 +831,7 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
         left,
         y + 4.0,
         width,
-        &tr("Offered: the metaclasses Archforge draws. Other metaclasses are listed, disabled, as not drawn by Archforge yet."),
+        &tr("Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet."),
     );
     // Properties, through the member editor.
     let below = crate::uml_panel::members_section(cx, ui, p, r, y, s, s_id, crate::uml_panel::MemberKind::Attribute);

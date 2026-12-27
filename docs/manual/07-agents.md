@@ -1308,6 +1308,15 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a class or of a generalization. Generalizations to different classes are refused. A set is
   removed with `element_remove`, which keeps its generalizations; a set left with no member goes
   with its last one. A generalization in a set cannot be reconnected until it is taken out.
+- **Actors**: `uml_actor_add` makes an actor, a role that somebody or something outside the system plays
+  towards it, in a package, which it always needs. No two actors of one package share a name, whatever
+  the case, while an actor may share a class's or that of an actor in another package.
+  `uml_actor_rename` renames it, and `element_remove` removes it. `uml_actor_list` lists one package's
+  own actors, or without a package those of the whole model, each with its id, name, description,
+  package and `path`: the names of the packages that hold it, from the root package down.
+  `uml_package_list` counts each package's `actors`. An actor is no classifier here: given as a type, an
+  object's classifier, an end of a relationship, an owner, a constrained element or an element for a
+  stereotype, it is refused, saying it is an actor. No diagram shows one yet.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied
@@ -1499,7 +1508,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **Profiles and stereotypes**: `uml_profile_add` makes a profile in a package, the root package
   when none is named; `uml_stereotype_add` makes a stereotype in it, with the metaclasses it
   extends by UML's names (Class, Interface, Enumeration, DataType, Property, Operation,
-  Association, Generalization, Package; any other is refused, saying it is not drawn yet);
+  Association, Generalization, Package; any other is refused, saying a stereotype cannot extend it yet);
   `uml_stereotype_set` renames it, moves it to another profile or replaces what it extends;
   `uml_attribute_add` with the stereotype's id adds a property, typed by a primitive type, an
   enumeration or a data type; `uml_profile_apply` and `uml_profile_unapply` apply a profile to a

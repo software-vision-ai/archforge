@@ -235,9 +235,9 @@ pub enum Reason {
     ProfileApplied { package: Box<str>, profile: Box<str> },
     /// The package does not apply the profile, so there is nothing to unapply.
     ProfileNotApplied { package: Box<str>, profile: Box<str> },
-    /// `name` is a UML metaclass the notation does not draw yet, so no stereotype extends it.
-    MetaclassNotDrawn { name: String },
-    /// `name`, cut to its first characters, is no UML metaclass.
+    /// `name` is a UML metaclass that stereotypes cannot extend yet.
+    MetaclassNotExtendable { name: String },
+    /// `name`, cut to its first characters, is no metaclass a stereotype can extend.
     NotAMetaclass { name: String },
     /// `name` is given twice in a list that takes each of `kind` once.
     NamedTwice { kind: &'static str, name: String },

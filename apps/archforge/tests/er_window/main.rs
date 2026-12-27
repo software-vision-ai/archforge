@@ -1532,7 +1532,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::UmlOwn { metaclass: Some("Class".into()) },
         Reason::ProfileApplied { package: "Sales".into(), profile: "Persistence".into() },
         Reason::ProfileNotApplied { package: "Sales".into(), profile: "Persistence".into() },
-        Reason::MetaclassNotDrawn { name: "Actor".into() },
+        Reason::MetaclassNotExtendable { name: "Actor".into() },
         Reason::NotAMetaclass { name: "Thing".into() },
         Reason::ExtensionEnd { name: "base_Class".into() },
         Reason::ValuesSet { name: "table".into(), elements: 2 },

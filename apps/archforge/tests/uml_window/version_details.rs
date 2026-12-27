@@ -85,6 +85,39 @@ fn a_uml_diagrams_two_sides_draw_its_kinds_own_figures() {
     });
 }
 
+/// A comparison calls an actor an actor, whether it was added, renamed or removed since, in English and in
+/// German: its row in the list and its card (AR-1071).
+#[test]
+fn a_comparison_calls_an_actor_added_renamed_or_removed_an_actor() {
+    use serde_json::json;
+    for (language, word) in [("en", "Actor"), ("de", "Akteur")] {
+        in_both_appearances(|theme| {
+            let (mut h, host) = versions_panel(theme);
+            h.state_mut().state.language = language.into();
+            let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+            let [member, guest] = ["Member", "Guest"].map(|name| edit(&mut h, "uml.actor.add", json!({ "package": library, "name": name })));
+            versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+            h.run_steps(2);
+            let rows = rows_now(&h);
+            answer_read(&mut h, &host, Ok(rows));
+            super::compared(&mut h);
+            let clerk = edit(&mut h, "uml.actor.add", json!({ "package": library, "name": "Clerk" }));
+            edit(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Reader" }));
+            edit(&mut h, "element.remove", json!({ "ids": [guest] }));
+            list_still(&mut h);
+            for (id, side, name) in [(&clerk, "after", "Clerk"), (&member, "after", "Reader"), (&guest, "before", "Guest")] {
+                let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == *id).cloned().expect(name);
+                archforge_ui_egui::testing::open_change(h.state_mut(), row);
+                h.run_steps(2);
+                let shown = format!("workspace.change-view.{side}.name");
+                frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, &shown));
+                assert!(h.query_all_by_label_contains(&format!("{word}, {name}")).count() > 0, "{language} {theme:?}: {name}");
+            }
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
 /// Adds a package import of `importing` to `imported`, `visibility` public or private, at the
 /// revision the session is at; gives its id.
 fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visibility: &str) -> String {
