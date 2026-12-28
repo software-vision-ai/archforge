@@ -475,8 +475,8 @@ fn literals_are_added_renamed_moved_and_removed_each_one_step_their_names_apart_
             "at",
             "4 is past the end of 3 literals; a place from 0 to 3, or -1 for the end",
         ),
-        ("uml.literal.add", json!({ "enumeration": order, "name": "Lost" }), "enumeration", "is not an enumeration"),
-        ("uml.literal.rename", json!({ "literal": order, "name": "Lost" }), "literal", "is not a literal"),
+        ("uml.literal.add", json!({ "enumeration": order, "name": "Lost" }), "enumeration", "is a class, not an enumeration"),
+        ("uml.literal.rename", json!({ "literal": order, "name": "Lost" }), "literal", "is a class, not a literal"),
         ("uml.literal.move", json!({ "literal": placed, "at": 3 }), "at", "3 is past the last literal; a place from 0 to 2"),
         ("uml.literal.move", json!({ "literal": "nope", "at": 0 }), "literal", "\\\"nope\\\" is not an id"),
     ] {

@@ -137,7 +137,7 @@ fn binding_draft() -> Harness<'static, Shell> {
 }
 
 /// Gives the keyboard to the control `id`, or to none.
-fn hold(h: &mut Harness<'static, Shell>, id: Option<&str>) {
+pub(super) fn hold(h: &mut Harness<'static, Shell>, id: Option<&str>) {
     h.ctx.memory_mut(|m| match id {
         Some(id) => m.request_focus(archforge_ui_egui::widgets::egui_id(id)),
         None => {

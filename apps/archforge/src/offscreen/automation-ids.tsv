@@ -1928,7 +1928,6 @@ workspace-actors	button	workspace.tools.note
 workspace-actors	toggle	workspace.tools.grid
 workspace-actors	button	workspace.tools.arrange
 workspace-actors	button	workspace.panel.collapse
-workspace-actors	field	workspace.properties.description
 workspace-actors	field	workspace.properties.name
 workspace-actors	divider	workspace.panel.resize
 workspace-actors	tab	workspace.panels.agent
@@ -6810,7 +6809,6 @@ workspace-objects	toggle	workspace.tools.grid
 workspace-objects	button	workspace.tools.arrange
 workspace-objects	toggle	workspace.canvas.effective.toggle
 workspace-objects	button	workspace.panel.collapse
-workspace-objects	field	workspace.properties.description
 workspace-objects	field	workspace.properties.name
 workspace-objects	select	workspace.properties.object.package
 workspace-objects	button	workspace.properties.object.classifiers.add
@@ -6902,7 +6900,6 @@ workspace-object-classifiers	toggle	workspace.tools.grid
 workspace-object-classifiers	button	workspace.tools.arrange
 workspace-object-classifiers	toggle	workspace.canvas.effective.toggle
 workspace-object-classifiers	button	workspace.panel.collapse
-workspace-object-classifiers	field	workspace.properties.description
 workspace-object-classifiers	field	workspace.properties.name
 workspace-object-classifiers	select	workspace.properties.object.package
 workspace-object-classifiers	button	workspace.properties.object.classifiers.add
@@ -7198,7 +7195,6 @@ workspace-links	toggle	workspace.tools.grid
 workspace-links	button	workspace.tools.arrange
 workspace-links	toggle	workspace.canvas.effective.toggle
 workspace-links	button	workspace.panel.collapse
-workspace-links	field	workspace.properties.description
 workspace-links	row	workspace.properties.link.association
 workspace-links	select	workspace.properties.link.end.0
 workspace-links	select	workspace.properties.link.end.1
@@ -7519,7 +7515,6 @@ workspace-object-cards-selected	toggle	workspace.tools.grid
 workspace-object-cards-selected	button	workspace.tools.arrange
 workspace-object-cards-selected	toggle	workspace.canvas.effective.toggle
 workspace-object-cards-selected	button	workspace.panel.collapse
-workspace-object-cards-selected	field	workspace.properties.description
 workspace-object-cards-selected	field	workspace.properties.name
 workspace-object-cards-selected	select	workspace.properties.object.package
 workspace-object-cards-selected	button	workspace.properties.object.classifiers.add
@@ -7825,7 +7820,6 @@ workspace-object-value-refused	toggle	workspace.tools.grid
 workspace-object-value-refused	button	workspace.tools.arrange
 workspace-object-value-refused	toggle	workspace.canvas.effective.toggle
 workspace-object-value-refused	button	workspace.panel.collapse
-workspace-object-value-refused	field	workspace.properties.description
 workspace-object-value-refused	field	workspace.properties.name
 workspace-object-value-refused	select	workspace.properties.object.package
 workspace-object-value-refused	button	workspace.properties.object.classifiers.add
@@ -7894,7 +7888,6 @@ workspace-slot-editor	toggle	workspace.tools.grid
 workspace-slot-editor	button	workspace.tools.arrange
 workspace-slot-editor	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor	button	workspace.panel.collapse
-workspace-slot-editor	field	workspace.properties.description
 workspace-slot-editor	field	workspace.properties.name
 workspace-slot-editor	select	workspace.properties.object.package
 workspace-slot-editor	button	workspace.properties.object.classifiers.add
@@ -8001,7 +7994,6 @@ workspace-slot-editor-typing	toggle	workspace.tools.grid
 workspace-slot-editor-typing	button	workspace.tools.arrange
 workspace-slot-editor-typing	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor-typing	button	workspace.panel.collapse
-workspace-slot-editor-typing	field	workspace.properties.description
 workspace-slot-editor-typing	field	workspace.properties.name
 workspace-slot-editor-typing	select	workspace.properties.object.package
 workspace-slot-editor-typing	button	workspace.properties.object.classifiers.add
@@ -8109,7 +8101,6 @@ workspace-slot-editor-replace	toggle	workspace.tools.grid
 workspace-slot-editor-replace	button	workspace.tools.arrange
 workspace-slot-editor-replace	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor-replace	button	workspace.panel.collapse
-workspace-slot-editor-replace	field	workspace.properties.description
 workspace-slot-editor-replace	field	workspace.properties.name
 workspace-slot-editor-replace	select	workspace.properties.object.package
 workspace-slot-editor-replace	button	workspace.properties.object.classifiers.add
@@ -8222,7 +8213,6 @@ workspace-slot-editor-narrow	toggle	workspace.tools.grid
 workspace-slot-editor-narrow	button	workspace.tools.arrange
 workspace-slot-editor-narrow	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor-narrow	button	workspace.panel.collapse
-workspace-slot-editor-narrow	field	workspace.properties.description
 workspace-slot-editor-narrow	field	workspace.properties.name
 workspace-slot-editor-narrow	select	workspace.properties.object.package
 workspace-slot-editor-narrow	button	workspace.properties.object.classifiers.add
@@ -8338,7 +8328,6 @@ workspace-slot-editor-nested	toggle	workspace.tools.grid
 workspace-slot-editor-nested	button	workspace.tools.arrange
 workspace-slot-editor-nested	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor-nested	button	workspace.panel.collapse
-workspace-slot-editor-nested	field	workspace.properties.description
 workspace-slot-editor-nested	field	workspace.properties.name
 workspace-slot-editor-nested	select	workspace.properties.object.package
 workspace-slot-editor-nested	button	workspace.properties.object.classifiers.add
@@ -8458,7 +8447,6 @@ workspace-slot-editor-nested-typing	toggle	workspace.tools.grid
 workspace-slot-editor-nested-typing	button	workspace.tools.arrange
 workspace-slot-editor-nested-typing	toggle	workspace.canvas.effective.toggle
 workspace-slot-editor-nested-typing	button	workspace.panel.collapse
-workspace-slot-editor-nested-typing	field	workspace.properties.description
 workspace-slot-editor-nested-typing	field	workspace.properties.name
 workspace-slot-editor-nested-typing	select	workspace.properties.object.package
 workspace-slot-editor-nested-typing	button	workspace.properties.object.classifiers.add
@@ -8580,7 +8568,6 @@ workspace-object-picker	toggle	workspace.tools.grid
 workspace-object-picker	button	workspace.tools.arrange
 workspace-object-picker	toggle	workspace.canvas.effective.toggle
 workspace-object-picker	button	workspace.panel.collapse
-workspace-object-picker	field	workspace.properties.description
 workspace-object-picker	field	workspace.properties.name
 workspace-object-picker	select	workspace.properties.object.package
 workspace-object-picker	button	workspace.properties.object.classifiers.add
@@ -8675,7 +8662,6 @@ workspace-object-picker-filtered	toggle	workspace.tools.grid
 workspace-object-picker-filtered	button	workspace.tools.arrange
 workspace-object-picker-filtered	toggle	workspace.canvas.effective.toggle
 workspace-object-picker-filtered	button	workspace.panel.collapse
-workspace-object-picker-filtered	field	workspace.properties.description
 workspace-object-picker-filtered	field	workspace.properties.name
 workspace-object-picker-filtered	select	workspace.properties.object.package
 workspace-object-picker-filtered	button	workspace.properties.object.classifiers.add
@@ -8766,7 +8752,6 @@ workspace-object-picker-several	toggle	workspace.tools.grid
 workspace-object-picker-several	button	workspace.tools.arrange
 workspace-object-picker-several	toggle	workspace.canvas.effective.toggle
 workspace-object-picker-several	button	workspace.panel.collapse
-workspace-object-picker-several	field	workspace.properties.description
 workspace-object-picker-several	field	workspace.properties.name
 workspace-object-picker-several	select	workspace.properties.object.package
 workspace-object-picker-several	button	workspace.properties.object.classifiers.add
@@ -8858,7 +8843,6 @@ workspace-object-picker-none	toggle	workspace.tools.grid
 workspace-object-picker-none	button	workspace.tools.arrange
 workspace-object-picker-none	toggle	workspace.canvas.effective.toggle
 workspace-object-picker-none	button	workspace.panel.collapse
-workspace-object-picker-none	field	workspace.properties.description
 workspace-object-picker-none	field	workspace.properties.name
 workspace-object-picker-none	select	workspace.properties.object.package
 workspace-object-picker-none	button	workspace.properties.object.classifiers.add
@@ -8949,7 +8933,6 @@ workspace-object-picker-alike	toggle	workspace.tools.grid
 workspace-object-picker-alike	button	workspace.tools.arrange
 workspace-object-picker-alike	toggle	workspace.canvas.effective.toggle
 workspace-object-picker-alike	button	workspace.panel.collapse
-workspace-object-picker-alike	field	workspace.properties.description
 workspace-object-picker-alike	field	workspace.properties.name
 workspace-object-picker-alike	select	workspace.properties.object.package
 workspace-object-picker-alike	button	workspace.properties.object.classifiers.add
@@ -9048,7 +9031,6 @@ workspace-object-picker-narrow	toggle	workspace.tools.grid
 workspace-object-picker-narrow	button	workspace.tools.arrange
 workspace-object-picker-narrow	toggle	workspace.canvas.effective.toggle
 workspace-object-picker-narrow	button	workspace.panel.collapse
-workspace-object-picker-narrow	field	workspace.properties.description
 workspace-object-picker-narrow	field	workspace.properties.name
 workspace-object-picker-narrow	select	workspace.properties.object.package
 workspace-object-picker-narrow	button	workspace.properties.object.classifiers.add
@@ -9974,7 +9956,6 @@ workspace-dependency-convert-applied	toggle	workspace.tools.grid
 workspace-dependency-convert-applied	button	workspace.tools.arrange
 workspace-dependency-convert-applied	toggle	workspace.canvas.effective.toggle
 workspace-dependency-convert-applied	button	workspace.panel.collapse
-workspace-dependency-convert-applied	field	workspace.properties.description
 workspace-dependency-convert-applied	field	workspace.properties.package-import.importing
 workspace-dependency-convert-applied	field	workspace.properties.package-import.imported
 workspace-dependency-convert-applied	button	workspace.properties.package-import.change-kind
@@ -10057,7 +10038,6 @@ workspace-package-import	toggle	workspace.tools.grid
 workspace-package-import	button	workspace.tools.arrange
 workspace-package-import	toggle	workspace.canvas.effective.toggle
 workspace-package-import	button	workspace.panel.collapse
-workspace-package-import	field	workspace.properties.description
 workspace-package-import	field	workspace.properties.package-import.importing
 workspace-package-import	field	workspace.properties.package-import.imported
 workspace-package-import	button	workspace.properties.package-import.change-kind
@@ -10142,7 +10122,6 @@ workspace-package-import-convert	toggle	workspace.tools.grid
 workspace-package-import-convert	button	workspace.tools.arrange
 workspace-package-import-convert	toggle	workspace.canvas.effective.toggle
 workspace-package-import-convert	button	workspace.panel.collapse
-workspace-package-import-convert	field	workspace.properties.description
 workspace-package-import-convert	field	workspace.properties.package-import.importing
 workspace-package-import-convert	field	workspace.properties.package-import.imported
 workspace-package-import-convert	button	workspace.properties.package-import.change-kind
@@ -10236,7 +10215,6 @@ workspace-package-merge	toggle	workspace.tools.grid
 workspace-package-merge	button	workspace.tools.arrange
 workspace-package-merge	toggle	workspace.canvas.effective.toggle
 workspace-package-merge	button	workspace.panel.collapse
-workspace-package-merge	field	workspace.properties.description
 workspace-package-merge	field	workspace.properties.package-merge.receiving
 workspace-package-merge	field	workspace.properties.package-merge.merged
 workspace-package-merge	button	workspace.properties.package-merge.change-kind
@@ -10322,7 +10300,6 @@ workspace-package-merge-convert	toggle	workspace.tools.grid
 workspace-package-merge-convert	button	workspace.tools.arrange
 workspace-package-merge-convert	toggle	workspace.canvas.effective.toggle
 workspace-package-merge-convert	button	workspace.panel.collapse
-workspace-package-merge-convert	field	workspace.properties.description
 workspace-package-merge-convert	field	workspace.properties.package-merge.receiving
 workspace-package-merge-convert	field	workspace.properties.package-merge.merged
 workspace-package-merge-convert	button	workspace.properties.package-merge.change-kind
@@ -10918,7 +10895,9 @@ workspace-profiles	button	workspace.tools.relationship-kinds
 workspace-profiles	toggle	workspace.tools.grid
 workspace-profiles	button	workspace.tools.arrange
 workspace-profiles	button	workspace.panel.collapse
-workspace-profiles	field	workspace.properties.description
+workspace-profiles	button	workspace.properties.stereotype.extends.add
+workspace-profiles	row	workspace.properties.stereotype.extends.Class
+workspace-profiles	button	workspace.properties.stereotype.extends.Class.edit
 workspace-profiles	button	workspace.properties.attributes.add
 workspace-profiles	row	workspace.properties.attribute.019a2bc3-2280-7000-8000-00010000001e
 workspace-profiles	button	workspace.properties.attribute.019a2bc3-2280-7000-8000-00010000001e.edit
@@ -13279,7 +13258,6 @@ workspace-guide-profile	button	workspace.tools.relationship-kinds
 workspace-guide-profile	toggle	workspace.tools.grid
 workspace-guide-profile	button	workspace.tools.arrange
 workspace-guide-profile	button	workspace.panel.collapse
-workspace-guide-profile	field	workspace.properties.description
 workspace-guide-profile	field	workspace.properties.name
 workspace-guide-profile	select	workspace.properties.stereotype.profile
 workspace-guide-profile	button	workspace.properties.stereotype.extends.add
@@ -13962,7 +13940,6 @@ workspace-guide-import-visibility	toggle	workspace.tools.grid
 workspace-guide-import-visibility	button	workspace.tools.arrange
 workspace-guide-import-visibility	toggle	workspace.canvas.effective.toggle
 workspace-guide-import-visibility	button	workspace.panel.collapse
-workspace-guide-import-visibility	field	workspace.properties.description
 workspace-guide-import-visibility	field	workspace.properties.package-import.importing
 workspace-guide-import-visibility	field	workspace.properties.package-import.imported
 workspace-guide-import-visibility	button	workspace.properties.package-import.change-kind
@@ -14046,7 +14023,6 @@ workspace-guide-merge-findings	toggle	workspace.tools.grid
 workspace-guide-merge-findings	button	workspace.tools.arrange
 workspace-guide-merge-findings	toggle	workspace.canvas.effective.toggle
 workspace-guide-merge-findings	button	workspace.panel.collapse
-workspace-guide-merge-findings	field	workspace.properties.description
 workspace-guide-merge-findings	field	workspace.properties.package-merge.receiving
 workspace-guide-merge-findings	field	workspace.properties.package-merge.merged
 workspace-guide-merge-findings	button	workspace.properties.package-merge.change-kind
@@ -16145,7 +16121,6 @@ workspace-link-properties	toggle	workspace.tools.grid
 workspace-link-properties	button	workspace.tools.arrange
 workspace-link-properties	toggle	workspace.canvas.effective.toggle
 workspace-link-properties	button	workspace.panel.collapse
-workspace-link-properties	field	workspace.properties.description
 workspace-link-properties	row	workspace.properties.link.association
 workspace-link-properties	select	workspace.properties.link.end.0
 workspace-link-properties	select	workspace.properties.link.end.1
@@ -16217,7 +16192,6 @@ workspace-link-nary-properties	toggle	workspace.tools.grid
 workspace-link-nary-properties	button	workspace.tools.arrange
 workspace-link-nary-properties	toggle	workspace.canvas.effective.toggle
 workspace-link-nary-properties	button	workspace.panel.collapse
-workspace-link-nary-properties	field	workspace.properties.description
 workspace-link-nary-properties	row	workspace.properties.link.association
 workspace-link-nary-properties	select	workspace.properties.link.end.0
 workspace-link-nary-properties	select	workspace.properties.link.end.1
@@ -16288,7 +16262,6 @@ workspace-link-end	toggle	workspace.tools.grid
 workspace-link-end	button	workspace.tools.arrange
 workspace-link-end	toggle	workspace.canvas.effective.toggle
 workspace-link-end	button	workspace.panel.collapse
-workspace-link-end	field	workspace.properties.description
 workspace-link-end	row	workspace.properties.link.association
 workspace-link-end	select	workspace.properties.link.end.0
 workspace-link-end	select	workspace.properties.link.end.1
@@ -16543,7 +16516,6 @@ workspace-slot-path-properties	toggle	workspace.tools.grid
 workspace-slot-path-properties	button	workspace.tools.arrange
 workspace-slot-path-properties	toggle	workspace.canvas.effective.toggle
 workspace-slot-path-properties	button	workspace.panel.collapse
-workspace-slot-path-properties	field	workspace.properties.description
 workspace-slot-path-properties	row	workspace.properties.path.object
 workspace-slot-path-properties	row	workspace.properties.path.value
 workspace-slot-path-properties	check	workspace.properties.path.shown
@@ -16609,7 +16581,6 @@ workspace-slot-path-check	toggle	workspace.tools.grid
 workspace-slot-path-check	button	workspace.tools.arrange
 workspace-slot-path-check	toggle	workspace.canvas.effective.toggle
 workspace-slot-path-check	button	workspace.panel.collapse
-workspace-slot-path-check	field	workspace.properties.description
 workspace-slot-path-check	field	workspace.properties.name
 workspace-slot-path-check	select	workspace.properties.object.package
 workspace-slot-path-check	button	workspace.properties.object.classifiers.add
@@ -16688,7 +16659,6 @@ workspace-slot-path-mixed	toggle	workspace.tools.grid
 workspace-slot-path-mixed	button	workspace.tools.arrange
 workspace-slot-path-mixed	toggle	workspace.canvas.effective.toggle
 workspace-slot-path-mixed	button	workspace.panel.collapse
-workspace-slot-path-mixed	field	workspace.properties.description
 workspace-slot-path-mixed	field	workspace.properties.name
 workspace-slot-path-mixed	select	workspace.properties.object.package
 workspace-slot-path-mixed	button	workspace.properties.object.classifiers.add

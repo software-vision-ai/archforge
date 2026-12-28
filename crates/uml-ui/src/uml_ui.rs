@@ -26,7 +26,7 @@ use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
-    Added, Agent, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
+    Added, Agent, ChatKind, Detail, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
 
 fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
@@ -1279,7 +1279,7 @@ impl NotationUi for UmlUi {
         match class(store, o)? {
             c if c == archforge_uml::PACKAGE => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr("Package") } else { format!("{} · {at}", tr("Package")) };
+                let detail = Detail::new(tr("Package"), at);
                 Some(Entry { icon: &icons::PACKAGE, order: 1, label: name(store, o), detail })
             }
             // A template parameter's classifier is its template's own, never found on its own
@@ -1291,44 +1291,45 @@ impl NotationUi for UmlUi {
             {
                 let kind = Classifier::of(store, o)?;
                 // A nested classifier is found where it lives: its owners' path (AR-132).
-                let at = match archforge_uml::nesting::classifier_owner(store, o) {
-                    Some(owner) => archforge_uml::nesting::qualified_name(store, owner),
-                    None => package_of(store, o).map(|p| name(store, p)).unwrap_or_default(),
+                let owners = archforge_uml::nesting::owner_chain(store, o);
+                let detail = if owners.is_empty() {
+                    Detail::new(kind.word(), package_of(store, o).map(|p| name(store, p)).unwrap_or_default())
+                } else {
+                    Detail { kind: kind.word(), way: owners.into_iter().map(|owner| name(store, owner)).collect(), sep: "::" }
                 };
-                let detail = if at.is_empty() { kind.word() } else { format!("{} · {at}", kind.word()) };
                 Some(Entry { icon: kind.icon(), order: 2, label: name(store, o), detail })
             }
             // Beside the classifiers, whose names an actor may share.
             c if c == archforge_uml::ACTOR => {
-                let path = package_of(store, o).map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
-                let detail = format!("{} · {}", tr("Actor"), path.join(archforge_shell_api::panels::PATH_SEP));
+                let way = package_of(store, o).map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
+                let detail = Detail { kind: tr("Actor"), way, sep: archforge_shell_api::panels::PATH_SEP };
                 Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail })
             }
             c if c == archforge_uml::PROFILE => {
                 let at = archforge_uml::profiles::package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr_ctx("uml", "Profile") } else { format!("{} · {at}", tr_ctx("uml", "Profile")) };
+                let detail = Detail::new(tr_ctx("uml", "Profile"), at);
                 Some(Entry { icon: &icons::PROFILE, order: 1, label: name(store, o), detail })
             }
             c if c == archforge_uml::STEREOTYPE => {
                 let at = archforge_uml::profiles::profile_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr("Stereotype") } else { format!("{} · {at}", tr("Stereotype")) };
+                let detail = Detail::new(tr("Stereotype"), at);
                 Some(Entry { icon: &icons::STEREOTYPE, order: 2, label: name(store, o), detail })
             }
             c if c == archforge_uml::GENERALIZATION_SET => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr("Generalization set") } else { format!("{} · {at}", tr("Generalization set")) };
+                let detail = Detail::new(tr("Generalization set"), at);
                 Some(Entry { icon: &icons::GENERALIZATION_SET, order: 3, label: name(store, o), detail })
             }
             // After the classifiers, so a class's name finds the class before its objects.
             c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr("Object") } else { format!("{} · {at}", tr("Object")) };
+                let detail = Detail::new(tr("Object"), at);
                 Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
             // After the objects, so an object's name finds the object before its links.
             c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_plain_link(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
-                let detail = if at.is_empty() { tr_ctx("uml", "Link") } else { format!("{} · {at}", tr_ctx("uml", "Link")) };
+                let detail = Detail::new(tr_ctx("uml", "Link"), at);
                 Some(Entry { icon: &icons::LINK, order: 5, label: archforge_uml::links::row_text(store, o), detail })
             }
             _ => None,

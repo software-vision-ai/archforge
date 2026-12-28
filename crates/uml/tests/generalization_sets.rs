@@ -236,7 +236,7 @@ fn a_mixed_selection_and_the_other_wrong_sets_are_refused_changing_nothing() {
             "uml.generalization-set.add",
             json!({ "generalizations": [shop.card, shop.payment], "name": "x" }),
             "generalizations",
-            "is not a generalization",
+            "is a class, not a generalization",
         ),
         ("uml.generalization-set.add", json!({ "generalizations": [], "name": "x" }), "generalizations", "at least one"),
         ("uml.generalization-set.add", json!({ "generalizations": [shop.card, shop.card], "name": "x" }), "generalizations", "named twice"),
@@ -252,8 +252,8 @@ fn a_mixed_selection_and_the_other_wrong_sets_are_refused_changing_nothing() {
             "add",
             "the set groups the specializations of Payment; Product is another classifier",
         ),
-        ("uml.generalization-set.set", json!({ "set": shop.card }), "set", "not a generalization set"),
-        ("uml.generalization-set.list", json!({ "of": shop.pay }), "of", "neither a classifier nor a generalization"),
+        ("uml.generalization-set.set", json!({ "set": shop.card }), "set", "is a generalization, not a generalization set"),
+        ("uml.generalization-set.list", json!({ "of": shop.pay }), "of", "is a package, not a generalization, a class"),
     ] {
         let e = refused(&mut s, cmd, p.clone());
         assert!(e.contains(key) && e.contains(why), "{cmd} {p}: {e}");

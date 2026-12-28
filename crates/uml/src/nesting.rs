@@ -24,7 +24,9 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, check_name, classifier_of, fail, name_of, refuse, refuse_for, refuse_unseen, set_name, text, uuid_of, what};
+use crate::commands::{
+    a_what, check_name, classifier_of, fail, has_classifier, name_of, refuse, refuse_for, refuse_unseen, set_name, text, uuid_of, what,
+};
 use crate::{ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, class, interface, package};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -391,12 +393,7 @@ pub const NO_OWNERS: &str = "There is no class or interface yet.";
 
 /// Whether a classifier that owns nested ones exists.
 fn has_owners(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(can_own)) { Ok(()) } else { Err(NO_OWNERS) }
-}
-
-/// Whether a classifier exists.
-fn has_classifiers(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_classifier)) { Ok(()) } else { Err(crate::members::NO_CLASSES) }
+    has_classifier(f, can_own, NO_OWNERS)
 }
 
 /// The nested classifiers' commands.
@@ -424,7 +421,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "classifier: string; the classifier's id; it keeps its id, members, relationships and every type reference to it; a built-in type stays in Types\n",
                 "owner: string; the id of a package, or of a class, an interface or an association class it is nested in; never the classifier itself nor one nested in it; only a class, an interface, an enumeration or a data type is nested in a classifier; its name must be free among the classifiers there, whatever the case (an attribute, an operation or a package may share it)"
             ),
-            has_classifiers,
+            crate::members::has_classes,
             set_owner
         ),
         cmd!(query "uml.nested.list", "List nested classifiers", &["Class", "Interface"], None, "owner: string; the id of the class, interface or association class", has_owners, nested_list),
@@ -434,7 +431,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Class", "Interface", "Enumeration", "Data type", "Primitive type", "Association class"],
             None,
             "classifier: string; the classifier's id; its owner, its qualified name and every package and classifier it may be offered to go under, each allowed or with the reason it may not, those nested in it left out",
-            has_classifiers,
+            crate::members::has_classes,
             owners_list
         ),
     ]

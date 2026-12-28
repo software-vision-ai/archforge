@@ -351,10 +351,17 @@ impl Notation for Sketch {
         }
         Ok(standing.removed(store, gone))
     }
+    /// Every element of the sketch but an association, so that a test has a kind that takes none.
+    fn takes_description(&self, store: &Store, obj: Obj) -> bool {
+        store.class_of(obj).is_ok_and(|class| class != ASSOCIATION)
+    }
     /// Keeps the description as the body of the element's first owned comment, made for it; an
     /// empty text clears it, and one with a control character other than a line break or a tab
     /// is refused.
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), CommandError> {
+        if !self.takes_description(store, obj) {
+            return Err(CommandError::about("element", "an association of the sketch takes no description").because(Reason::TakesNoDescription));
+        }
         if text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
             return Err(CommandError::about("text", "the text holds a control character").because(Reason::ControlCharacter));
         }

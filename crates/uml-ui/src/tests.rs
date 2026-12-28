@@ -5473,7 +5473,7 @@ fn the_search_lists_each_object_by_its_header_and_never_an_application() {
         ("p01", "p01 : Person", "Crowd"),
     ] {
         let e = UmlUi.entry(st, st.by_uuid(ids[key]).unwrap()).unwrap_or_else(|| panic!("the search lists {header}"));
-        assert_eq!((e.label.as_str(), e.detail.as_str()), (header, format!("Object · {package}").as_str()));
+        assert_eq!((e.label.as_str(), e.detail.text().as_str()), (header, format!("Object · {package}").as_str()));
         assert!(*e.icon == crate::ux::icons::OBJECT, "{header} has the object's icon");
     }
     let instances: Vec<archforge_mof::Obj> = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).collect();
@@ -5958,7 +5958,7 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
         ("p00-p01", "p00 —father/son— p01", "Crowd", "p00"),
     ] {
         let e = UmlUi.entry(st, of(key)).unwrap_or_else(|| panic!("the search lists {text}"));
-        assert_eq!((e.label.as_str(), e.detail.as_str()), (text, format!("Link · {package}").as_str()));
+        assert_eq!((e.label.as_str(), e.detail.text().as_str()), (text, format!("Link · {package}").as_str()));
         assert!(*e.icon == crate::ux::icons::LINK, "{text} has the link's icon");
         assert_eq!(UmlUi.shown(st, of(key)), Some(of(first)), "{text} shows {first}");
     }

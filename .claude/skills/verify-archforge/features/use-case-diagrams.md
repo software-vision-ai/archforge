@@ -103,8 +103,9 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   with a person's icon. New ▸ Actor on a package and **+** make `Actor 1` or the next free number with its
   name open; F2 renames, Delete deletes. One an agent adds shows at once, a folded package opening for it.
   A name blank or taken by another actor of the package, whatever its case, is refused under the field,
-  which stays open. The filter and the search find an actor, the search with "Actor" and its whole path. No
-  diagram shows an actor, and no list of types, classifiers or owners offers one.
+  which stays open. The filter and the search find an actor, the search with "Actor" and its path, cut at
+  its front where it is too long. No diagram shows an actor, no list of types, classifiers or owners offers
+  one, and its Properties have no Description field.
 
 ## How to get to it (user POV)
 
@@ -250,7 +251,13 @@ package.
   Press F2 on `Actor 1` and remove it with `$V exec element.remove`: the field closes. Delete on `Reader`
   takes it at once. Undo and redo each, save, close and reopen: `uml.actor.list` gives the same ids. Add an
   actor `Reader` to another package and type `reader` in `workspace.header.search`: two rows, each with
-  `Actor · ` and its path; Enter selects one and shows its row. The offscreen screen `workspace-actors`
+  `Actor · ` and its path; Enter selects one and shows its row. The same with Diagrams or Source Control
+  open, or Models folded away: Models opens on the row. With the two in packages `East branch` and `West
+  branch` four deep, the rows end in `… › East branch` and `… › West branch`. By the keyboard alone: Tab to
+  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. In a new project with
+  an actor and no class, `$V exec uml.generalization.add` with the actor as `specific` says that it is an
+  actor. Select the actor, then an object: `workspace.properties.description` is not drawn, and it is for a
+  class. The offscreen screen `workspace-actors`
   shows the rows and their icon.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context

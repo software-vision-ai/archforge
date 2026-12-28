@@ -885,6 +885,42 @@ fn type_description(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, te
     assert!(h.state().panels.description.as_ref().is_some_and(|d| d.text.ends_with(text)), "typed, not yet written");
 }
 
+/// Properties has a Description field for an element whose notation takes one, and none for one it takes none
+/// for: a text typed there would be refused for good and keep the project from being saved. A draft left for
+/// such an element, refused or not, goes with the next save, which starts.
+#[test]
+fn an_element_that_takes_no_description_has_no_field_and_never_keeps_a_save_back() {
+    const FIELD: &str = "workspace.properties.description";
+    let (mut h, host, class, table) = described_project(ThemeKind::Light);
+    let made = h.state_mut().session.as_mut().unwrap();
+    let made = made.execute("sketch.association.add", &serde_json::json!({ "from": class.to_string(), "to": table.to_string() })).unwrap().value;
+    let line = archforge_mof::Uuid::parse(made["id"].as_str().unwrap()).unwrap();
+    for (id, takes) in [(class, true), (line, false), (table, true)] {
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
+        h.run();
+        assert_eq!(ids(&h).iter().any(|i| i == FIELD), takes, "{id}");
+    }
+    let refused =
+        h.state_mut().session.as_mut().unwrap().execute("element.describe", &serde_json::json!({ "element": line.to_string(), "text": "x" }));
+    assert!(refused.is_err(), "its notation takes none");
+    for (refused, selected) in [(false, line), (true, line), (true, class)] {
+        h.state_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .execute("sketch.package.add", &serde_json::json!({ "name": format!("p{refused}{selected}") }))
+            .unwrap();
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [selected.to_string()] })).unwrap();
+        h.state_mut().panels.description = Some(crate::panels::DescriptionDraft { target: line, text: "Never kept.".into(), refused });
+        h.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        h.run_steps(2);
+        assert!(h.state().panels.description.is_none() && h.state().is_saving(), "refused {refused}: the save started");
+        host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+        h.run_steps(2);
+        assert!(!dirty(&h), "refused {refused}: saved");
+    }
+}
+
 /// A description being typed, on a UML class or an ER table, is written before Cmd+S saves, so the
 /// save takes it. In light and dark.
 #[test]
@@ -13124,7 +13160,12 @@ impl crate::notation_ui::NotationUi for SketchUi {
             c if c == archforge_mof::toy::PROPERTY => (&crate::ux::icons::LIST, 3, "Attribute"),
             _ => return None,
         };
-        Some(archforge_shell_api::notation_ui::Entry { icon, order, label: archforge_core::name_of(store, o), detail: format!("{kind} · {owner}") })
+        Some(archforge_shell_api::notation_ui::Entry {
+            icon,
+            order,
+            label: archforge_core::name_of(store, o),
+            detail: archforge_shell_api::notation_ui::Detail::new(kind.into(), owner),
+        })
     }
     /// A class's words, as Properties names it.
     fn words(&self, store: &archforge_mof::Store, o: archforge_mof::Obj) -> Option<crate::notation_ui::Words> {
@@ -13814,7 +13855,12 @@ impl crate::notation_ui::NotationUi for WordsUi {
     /// A search entry of its own.
     fn entry(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_shell_api::notation_ui::Entry> {
         words_asked("entry");
-        Some(archforge_shell_api::notation_ui::Entry { icon: &crate::ux::icons::BUBBLE, order: 9, label: "Worded".into(), detail: "Words".into() })
+        Some(archforge_shell_api::notation_ui::Entry {
+            icon: &crate::ux::icons::BUBBLE,
+            order: 9,
+            label: "Worded".into(),
+            detail: archforge_shell_api::notation_ui::Detail::new("Words".into(), String::new()),
+        })
     }
     /// Shows nothing on the canvas.
     fn shown(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
@@ -14042,7 +14088,11 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     // The search finds a class as its notation lists it.
     let index = crate::project_search::index(h.state().kinds, h.state().notation_uis, h.state().session.as_ref().unwrap().doc());
     let (_, found) = crate::project_search::hits(&index, "part");
-    assert!(found.iter().any(|e| e.label == "Party" && e.detail == "Class · sales"), "{:?}", found.iter().map(|e| &e.label).collect::<Vec<_>>());
+    assert!(
+        found.iter().any(|e| e.label == "Party" && e.detail.text() == "Class · sales"),
+        "{:?}",
+        found.iter().map(|e| &e.label).collect::<Vec<_>>()
+    );
     // Properties: the class's own words and its notation's section.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [party_id.to_string()] })).unwrap();
     h.state_mut().state.show_panel(crate::state::Panel::Properties);
@@ -14050,6 +14100,26 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "Class · sketch"), "{texts:?}");
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.sketch.attribute.0"), "the class's attributes section");
+}
+
+/// Showing an element in Models drops the filter and closes the + menu only where Models has a row for it, so
+/// asking for one it does not list takes nothing away.
+#[test]
+fn showing_what_models_has_no_row_for_leaves_its_filter() {
+    let (mut h, ..) = sketch_harness();
+    let made = |h: &Harness<'static, Shell>, class: archforge_mof::ClassId| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(st.alive().find(|o| st.class_of(*o).ok() == Some(class)).unwrap()).unwrap()
+    };
+    let (line, class) = (made(&h, archforge_mof::toy::GENERALIZATION), made(&h, archforge_mof::toy::CLASS));
+    for (id, kept) in [(line, true), (class, false)] {
+        h.state_mut().explorer.filter = "zz".into();
+        h.state_mut().explorer.menu_open = true;
+        crate::explorer::show(h.state_mut(), id);
+        let explorer = &h.state().explorer;
+        assert_eq!((explorer.filter.as_str(), explorer.menu_open), if kept { ("zz", true) } else { ("", false) });
+        h.run();
+    }
 }
 
 /// Properties names the selection as its notation does on the diagram open (AR-951): a class the

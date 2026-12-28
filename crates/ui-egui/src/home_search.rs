@@ -14,6 +14,7 @@ pub(crate) use archforge_shell_api::search::{Typed, fold, joins, starts};
 use crate::Shell;
 use crate::home::control;
 use crate::i18n::tr;
+use crate::notation_ui::Detail;
 use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
@@ -51,7 +52,7 @@ pub struct Search {
 struct Found {
     path: std::path::PathBuf,
     label: String,
-    detail: String,
+    detail: Detail,
     text: Folded,
 }
 
@@ -79,7 +80,7 @@ struct Hit {
     target: Target,
     icon: &'static ux::Icon,
     label: String,
-    detail: String,
+    detail: Detail,
 }
 
 /// Opens the search when Find… asked for it, by ⌘K or a menu, on Home or in a project; the table of
@@ -130,8 +131,8 @@ fn take_found(shell: &mut Shell) {
         .map(|f| {
             let label = f.path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let base = shell.state.pinned.get(f.folder).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-            let detail = base.into_iter().chain(f.within).collect::<Vec<_>>().join(" / ");
-            let text = fold(&format!("{label}\n{detail}\n{}", f.path.to_string_lossy()));
+            let detail = Detail { way: base.into_iter().chain(f.within).collect(), sep: " / ", ..Detail::default() };
+            let text = fold(&format!("{label}\n{}\n{}", detail.text(), f.path.to_string_lossy()));
             Found { path: f.path, label, detail, text }
         })
         .collect();
@@ -199,10 +200,10 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         target: Target::Project(r.path.clone()),
         icon: &icons::ER_DIAGRAM,
         label: r.name.clone(),
-        detail: shell.location_of(&r.path).unwrap_or_default(),
+        detail: Detail::new(String::new(), shell.location_of(&r.path).unwrap_or_default()),
     });
     let recent = recent.filter(|h| match &h.target {
-        Target::Project(path) => typed.in_any(&[&h.label, &h.detail, &path.to_string_lossy()]),
+        Target::Project(path) => typed.in_any(&[&h.label, &h.detail.text(), &path.to_string_lossy()]),
         _ => false,
     });
     // A project found twice (pinned folders inside one another) is listed once: its row is known by
@@ -231,7 +232,7 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
             target: Target::Folder(f.clone()),
             icon: &icons::FOLDER,
             label: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            detail: tr("Open a project here"),
+            detail: Detail::new(tr("Open a project here"), String::new()),
         })
         .collect();
     if !folders.is_empty() && shell.can_open_project() {
@@ -250,7 +251,7 @@ fn actions(shell: &Shell) -> Vec<Hit> {
     rows.filter(|(a, _)| (a.available)(shell))
         .map(|(a, search)| {
             let label = search.label.map_or_else(|| (a.label)(shell), |own| own());
-            Hit { target: Target::Action(a.id), icon: (search.icon)(shell), label, detail: String::new() }
+            Hit { target: Target::Action(a.id), icon: (search.icon)(shell), label, detail: Detail::default() }
         })
         .collect()
 }
@@ -389,6 +390,40 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
     take_found(shell);
 }
 
+/// The way of `detail` as its row shows it, and whether it is cut: whole where it `fits`, else cut at its
+/// front ([`ux::cut_front`]), so the package or the folder it is in shows. Where a row of the same name,
+/// one of `same_name`, would then read the same, the names they differ in show instead, with what stands
+/// between left out: `… › East branch › … › Counter`.
+fn way_shown<'a>(detail: &Detail, same_name: impl Iterator<Item = &'a Detail>, fits: impl Fn(&str) -> bool) -> (String, bool) {
+    let front = |d: &Detail| {
+        let (way, cut) = ux::cut_front(&d.way, d.sep, |way| fits(&d.with(way)));
+        (d.with(&way), way, cut)
+    };
+    let (shown, way, cut) = front(detail);
+    // Counted from the last name, the one that two such rows share.
+    let differs = |other: &Detail| {
+        let shared = detail.way.iter().rev().zip(other.way.iter().rev()).take_while(|(a, b)| a == b).count();
+        detail.way.len().checked_sub(shared + 1)
+    };
+    let mut told: Vec<usize> = same_name.filter(|other| cut && *other != detail && front(other).0 == shown).filter_map(differs).collect();
+    if told.is_empty() {
+        return (way, cut);
+    }
+    told.push(detail.way.len() - 1);
+    told.sort_unstable();
+    told.dedup();
+    let mut parts = Vec::new();
+    let mut next = 0;
+    for at in told {
+        if at > next {
+            parts.push("…");
+        }
+        parts.push(detail.way[at].as_str());
+        next = at + 1;
+    }
+    (parts.join(detail.sep), true)
+}
+
 /// The list under the field, its rows grouped under their headings; a click elsewhere closes it.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(String, Vec<Hit>)], id: &str) {
     let rows = groups.iter().map(|(_, h)| h.len()).sum::<usize>() as f32;
@@ -418,7 +453,8 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 // (AR-749).
                 widgets::record_visible(ui, &mut shell.registry, &format!("{id}.result.{n}"), "menu-item", row);
                 let resp = ui.interact(row, result_id(id, &hit.target), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), hit.detail.as_str()]));
+                let detail = hit.detail.text();
+                let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), detail.as_str()]));
                 ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
                 if resp.hovered() {
                     shell.home_search.highlight = n;
@@ -429,10 +465,16 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 let on = n == shell.home_search.highlight;
                 ux::icon_mid(&paint, pos2(row.left() + 20.0, row.center().y), hit.icon, if on { p.accent } else { p.text_secondary });
                 let name = ux::text_mid(&paint, row.left() + 40.0, row.center().y, &hit.label, types::UI, p.text, Some(row.width() * 0.6));
-                if !hit.detail.is_empty() {
+                if !detail.is_empty() {
                     let room = (row.right() - 12.0 - (name.right() + 12.0)).max(0.0);
-                    let g = ux::galley(&paint, &hit.detail, types::CAPTION, p.text_secondary, Some(room));
+                    let line = |text: &str, room| ux::galley(&paint, text, types::CAPTION, p.text_secondary, room);
+                    let same_name = groups.iter().flat_map(|(_, hits)| hits).filter(|other| other.label == hit.label).map(|other| &other.detail);
+                    let (way, cut) = way_shown(&hit.detail, same_name, |text| line(text, None).size().x <= room);
+                    let g = line(&hit.detail.with(&way), Some(room));
                     paint.galley(pos2(row.right() - 12.0 - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
+                    if cut {
+                        resp.clone().on_hover_text(&detail);
+                    }
                 }
                 if resp.clicked() {
                     picked = Some(hit.target.clone());
@@ -470,6 +512,31 @@ mod tests {
     /// One row of the list.
     fn row(id: &'static str, icon: ux::Icon, label: &str) -> (Target, ux::Icon, String) {
         (Target::Action(id), icon, label.to_string())
+    }
+
+    /// A way too long for its row is cut at its front; where rows of one name would then read the same, each
+    /// shows the names it differs in from the others, and only then.
+    #[test]
+    fn ways_cut_alike_show_the_names_they_differ_in() {
+        let detail = |way: &str| Detail { kind: "Actor".into(), way: way.split(" › ").map(str::to_string).collect(), sep: " › " };
+        let shown = |ways: &[&str], room: usize| {
+            let details: Vec<Detail> = ways.iter().map(|way| detail(way)).collect();
+            details.iter().map(|d| way_shown(d, details.iter(), |text| text.chars().count() <= room)).collect::<Vec<_>>()
+        };
+        let cut = |way: &str| (way.to_string(), true);
+        let (east, west) = ("Shop › Services › East › Hall › Counter", "Shop › Services › West › Hall › Counter");
+        assert_eq!(shown(&[east, west], 80), [(east.to_string(), false), (west.to_string(), false)]);
+        assert_eq!(shown(&[east, west], 34), [cut("… › East › Hall › Counter"), cut("… › West › Hall › Counter")]);
+        assert_eq!(shown(&[east, west], 28), [cut("… › East › … › Counter"), cut("… › West › … › Counter")]);
+        assert_eq!(shown(&[east], 28), [cut("… › Hall › Counter")], "nothing to tell apart");
+        assert_eq!(shown(&[east, "Shop › Services › West › Hall › Desk"], 28), [cut("… › Hall › Counter"), cut("… › Hall › Desk")]);
+        // Three, one of which differs from the others in two names, and one way that ends another.
+        let north = "Bank › Services › East › Hall › Counter";
+        assert_eq!(
+            shown(&[east, west, north], 28),
+            [cut("Shop › … › East › … › Counter"), cut("… › West › … › Counter"), cut("Bank › … › East › … › Counter")]
+        );
+        assert_eq!(shown(&["Services › East › Hall › Counter", east], 28), [cut("… › Hall › Counter"), cut("Shop › … › Counter")]);
     }
 
     /// The list shows what it showed before the table, with Open's own wording and each toggle
@@ -533,7 +600,7 @@ mod tests {
     #[test]
     fn a_project_found_twice_is_listed_once() {
         let (mut shell, ..) = shell();
-        let found = |path: &str| Found { path: path.into(), label: "Billing".into(), detail: String::new(), text: fold("Billing") };
+        let found = |path: &str| Found { path: path.into(), label: "Billing".into(), detail: Detail::default(), text: fold("Billing") };
         shell.home_search.found = vec![found("/w/Billing.archforge"), found("/w/Billing.archforge"), found("/w/Other.archforge")];
         let projects = hits(&shell, "").into_iter().find(|(heading, _)| *heading == tr("Projects")).map(|(_, rows)| rows).unwrap_or_default();
         let paths: Vec<Target> = projects.into_iter().map(|h| h.target).collect();

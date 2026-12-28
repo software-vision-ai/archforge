@@ -783,7 +783,7 @@ pub(super) fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(Str
         archforge_ui_egui::testing::notation_uis(h.state()),
         h.state().session.as_ref().unwrap().doc(),
     );
-    archforge_ui_egui::testing::search_hits(&index, query).1.into_iter().map(|e| (e.label.clone(), e.detail.clone())).collect()
+    archforge_ui_egui::testing::search_hits(&index, query).1.into_iter().map(|e| (e.label.clone(), e.detail.text())).collect()
 }
 
 /// Whether the last frame drew the control `id`.
@@ -936,7 +936,7 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
             h.state().session.as_ref().unwrap().doc(),
         );
         for &(kind, n) in rows.iter() {
-            assert_eq!(index.iter().filter(|e| e.detail == kind).count(), n, "{what}: {n} rows {kind}");
+            assert_eq!(index.iter().filter(|e| e.detail.text() == kind).count(), n, "{what}: {n} rows {kind}");
         }
         assert!(search_found(h, &format!("{first}{second}")).iter().any(|(label, _)| label == shows), "{what}: {shows} is found");
         run(h, "view.select", serde_json::json!({ "ids": [] }));

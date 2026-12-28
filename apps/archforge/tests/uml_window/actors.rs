@@ -1,10 +1,12 @@
 //! Actors in Models (AR-1071): one an agent adds shows at once and a person renames it there; New ▸
-//! Actor and + make one with its name open for typing; a name refused keeps its field; Delete removes
-//! one at once; the filter, Expand all and the search find actors, told apart by their paths; no list
-//! of types, classifiers, owners or constrained elements offers one; and all of it is said in each
-//! language.
+//! Actor and + make one with its name open for typing, + by the keyboard too; a name refused keeps its
+//! field; Delete removes one at once; the filter, Expand all and the search find actors, told apart by
+//! their paths, and the search opens Models for one; no list of types, classifiers, owners or constrained
+//! elements offers one; Properties asks for no description; and all of it is said in each language.
 
+use super::diagrams_list::found;
 use super::effective::cut_short;
+use super::escape::hold;
 use super::models::search_found;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, doc, library, run, select, tap, typed};
@@ -14,6 +16,7 @@ use egui::Key;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
+const PLUS: &str = "workspace.explorer.add";
 const RENAME: &str = "workspace.explorer.rename";
 const NOTICE: &str = "workspace.explorer.rename.notice";
 
@@ -251,6 +254,186 @@ fn a_package_of_actors_alone_opens_and_hands_them_up() {
     });
 }
 
+/// The + makes an actor by the keyboard alone, opened with Enter or Space on it: the key opens it with its first
+/// row marked and picks nothing, not even as it repeats; the arrows walk the rows it can add and stop at the
+/// last, while the keyboard stays on + and the tree's selection where it is; Enter picks the marked row alone.
+/// A screen reader is told the row. Escape closes the menu onto +.
+#[test]
+fn the_plus_makes_an_actor_by_the_keyboard() {
+    use egui_kittest::kittest::NodeT as _;
+    let marked = |h: &Harness<'static, Shell>| {
+        let plus = archforge_ui_egui::widgets::egui_id(PLUS).accesskit_id();
+        let node = h.root().children_recursive().map(|n| n.accesskit_node()).find(|n| n.locate().0 == plus);
+        node.and_then(|n| n.active_descendant()).and_then(|row| row.label())
+    };
+    let focused = |h: &Harness<'static, Shell>| h.ctx.memory(|m| m.focused()) == Some(archforge_ui_egui::widgets::egui_id(PLUS));
+    in_both_appearances(|theme| {
+        for opens in [Key::Enter, Key::Space] {
+            let (mut h, made) = models(theme);
+            select(&mut h, &[&made["Services"]]);
+            h.state_mut().explorer.focused = true;
+            hold(&mut h, Some(PLUS));
+            let before = revision(&h);
+            tap(&mut h, opens);
+            assert!(h.state().explorer.menu_open && focused(&h), "{theme:?} {opens:?}: open");
+            assert_eq!(marked(&h).as_deref(), Some("Class"), "{theme:?} {opens:?}");
+            tap(&mut h, Key::Enter);
+            assert_eq!(open_name(&h).expect("Enter picks").1, "Class 1", "{theme:?} {opens:?}: the row marked");
+            tap(&mut h, Key::Escape);
+            assert_eq!(revision(&h), before + 1, "{theme:?} {opens:?}: one step");
+            select(&mut h, &[&made["Services"]]);
+            hold(&mut h, Some(PLUS));
+            tap(&mut h, opens);
+            let mut walked = Vec::new();
+            while walked.last() != marked(&h).as_ref() {
+                walked.extend(marked(&h));
+                tap(&mut h, Key::ArrowDown);
+            }
+            assert!(walked.contains(&"Actor".to_string()), "{theme:?} {opens:?}: {walked:?}");
+            assert_eq!(walked.last().map(String::as_str), Some("Package"), "{theme:?} {opens:?}: Folder can't be added yet");
+            while marked(&h).as_deref() != Some("Actor") {
+                tap(&mut h, Key::ArrowUp);
+            }
+            assert!(focused(&h) && selection(&h) == [at(doc(&h), &made["Services"])], "{theme:?} {opens:?}: nothing else moved");
+            tap(&mut h, Key::Escape);
+            assert!(!h.state().explorer.menu_open && focused(&h) && marked(&h).is_none(), "{theme:?} {opens:?}: closed onto +");
+            assert_eq!(revision(&h), before + 1, "{theme:?} {opens:?}: nothing added");
+            tap(&mut h, opens);
+            while marked(&h).as_deref() != Some("Actor") {
+                tap(&mut h, Key::ArrowDown);
+            }
+            tap(&mut h, Key::Enter);
+            assert_eq!(open_name(&h).expect("its name is open").1, "Actor 1", "{theme:?} {opens:?}");
+            typed(&mut h, "Member");
+            tap(&mut h, Key::Enter);
+            let names: Vec<_> = actors(&mut h, &made["Services"]).into_iter().map(|(_, name)| name).collect();
+            assert_eq!(names, ["Member"], "{theme:?} {opens:?}");
+        }
+    });
+}
+
+/// The key that opens + adds nothing while it is held down. Opened by a click, + marks no row, Enter adds
+/// nothing before an arrow marks one, and the arrows leave the tree's selection. Once Tab has gone on to
+/// another control no row is marked, and Enter presses that control and adds nothing.
+#[test]
+fn the_plus_adds_nothing_that_was_not_picked() {
+    let press_down = |repeat| egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE };
+    let (mut h, made) = models(ThemeKind::Light);
+    select(&mut h, &[&made["Services"]]);
+    let before = revision(&h);
+    hold(&mut h, Some(PLUS));
+    for repeat in [false, true, true] {
+        h.event(press_down(repeat));
+        h.run();
+        assert!(h.state().explorer.menu_open && revision(&h) == before, "held down");
+    }
+    h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
+    h.run();
+    tap(&mut h, Key::Escape);
+    hold(&mut h, None);
+    h.state_mut().explorer.focused = true;
+    press(&mut h, PLUS);
+    tap(&mut h, Key::Enter);
+    assert!(h.state().explorer.menu_open && open_name(&h).is_none() && revision(&h) == before, "no row is marked");
+    tap(&mut h, Key::ArrowDown);
+    assert_eq!(selection(&h), [at(doc(&h), &made["Services"])], "the tree's selection stays");
+    tap(&mut h, Key::Enter);
+    assert_eq!(open_name(&h).expect("the row marked").1, "Class 1");
+    tap(&mut h, Key::Escape);
+    let before = revision(&h);
+    hold(&mut h, Some(PLUS));
+    tap(&mut h, Key::Enter);
+    tap(&mut h, Key::Tab);
+    let next = h.ctx.memory(|m| m.focused());
+    assert!(next.is_some_and(|id| id != archforge_ui_egui::widgets::egui_id(PLUS)), "Tab goes on");
+    tap(&mut h, Key::Enter);
+    assert_eq!((revision(&h), open_name(&h)), (before, None), "Enter is the next control's");
+}
+
+/// One row of the +'s menu is marked at a time, though the pointer rests on another where the menu opened: the
+/// one the arrows reached, until the pointer moves onto a row, which then is the marked one that Enter picks.
+/// The same in New ▸ on a row.
+#[test]
+fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
+    let (mut h, made) = models(ThemeKind::Light);
+    select(&mut h, &[&made["Services"]]);
+    // The rows of a menu that are filled, by where they are.
+    let marked = |h: &Harness<'static, Shell>, rows: &str| -> Vec<String> {
+        fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
+            match s {
+                egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => out.push(r.rect),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut filled = Vec::new();
+        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut filled));
+        let rows = ids(h).into_iter().filter_map(|id| Some((rect_of(h, &id), id.strip_prefix(rows)?.to_string())));
+        rows.filter(|(rect, _)| filled.contains(rect)).map(|(_, row)| row).collect()
+    };
+    let point = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(at));
+        h.run();
+    };
+    press(&mut h, PLUS);
+    let [class, object, actor] = ["class", "object", "actor"].map(|kind| rect_of(&h, &format!("{PLUS}.{kind}")).center());
+    tap(&mut h, Key::Escape);
+    point(&mut h, object);
+    hold(&mut h, Some(PLUS));
+    tap(&mut h, Key::Enter);
+    let menu = format!("{PLUS}.");
+    assert_eq!(marked(&h, &menu), ["class"], "the pointer rests on Object");
+    tap(&mut h, Key::ArrowDown);
+    assert_eq!(marked(&h, &menu), ["interface"]);
+    // Also in the frame in which the pointer moves, as none may follow.
+    h.event(egui::Event::PointerMoved(actor));
+    h.step();
+    assert_eq!(marked(&h, &menu), ["actor"], "the pointer moved");
+    tap(&mut h, Key::ArrowDown);
+    assert_eq!(marked(&h, &menu), ["object"], "on from there, the pointer resting");
+    point(&mut h, actor + egui::vec2(3.0, 0.0));
+    tap(&mut h, Key::Enter);
+    assert_eq!(open_name(&h).expect("the marked row").1, "Actor 1");
+    tap(&mut h, Key::Escape);
+    point(&mut h, class);
+    let menu = "workspace.explorer.contextMenu.newInside.";
+    let place = rect_of(&h, &row(&made["Services"])).center();
+    right_click(&mut h, place);
+    press(&mut h, "workspace.explorer.contextMenu.newInside");
+    let to = rect_of(&h, &format!("{menu}actor")).center();
+    point(&mut h, to);
+    point(&mut h, to + egui::vec2(3.0, 0.0));
+    assert_eq!(marked(&h, menu), ["actor"]);
+    tap(&mut h, Key::ArrowUp);
+    assert_eq!(marked(&h, menu).len(), 1, "the pointer rests on Actor");
+    assert_ne!(marked(&h, menu), ["actor"]);
+}
+
+/// The + adds an actor beside whatever is selected in a package, an actor too, and offers none in an empty model,
+/// which has no package to put one in.
+#[test]
+fn the_plus_offers_an_actor_wherever_a_package_takes_one() {
+    let mut h = workspace_harness(ThemeKind::Light, SIZE);
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+    h.run();
+    let offered = |h: &mut Harness<'static, Shell>| {
+        press(h, PLUS);
+        let kinds: Vec<String> = ids(h).iter().filter_map(|id| id.strip_prefix("workspace.explorer.add.")).map(str::to_string).collect();
+        tap(h, Key::Escape);
+        kinds
+    };
+    assert_eq!(offered(&mut h), ["schema", "package", "folder"], "an empty model");
+    let services = run(&mut h, "uml.package.add", json!({ "name": "Services" }));
+    let member = added(&mut h, &services, "Member");
+    select(&mut h, &[&member]);
+    assert!(offered(&mut h).contains(&"actor".to_string()));
+    press(&mut h, PLUS);
+    press(&mut h, &format!("{PLUS}.actor"));
+    tap(&mut h, Key::Escape);
+    let names: Vec<_> = actors(&mut h, &services).into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names, ["Member", "Actor 1"], "beside the one selected");
+}
+
 /// The search finds an actor by its name with the word Actor and its whole path, which tells two of one
 /// name apart. Enter on one selects it and brings its row into sight in Models, also when it was selected
 /// already and its package folded, or a filter hid it.
@@ -277,6 +460,153 @@ fn the_search_tells_actors_of_one_name_apart_by_their_paths() {
             assert!(ids(&h).contains(&row(id)), "{}, {when}: its row shows", hit.1);
         }
     }
+}
+
+/// Where a path is too long for its row in the search, its front is left out, so the packages nearest the
+/// actor tell two of one name apart, and where those are named alike the packages that differ show instead.
+/// A screen reader hears the whole path. A nested class's owners are cut the same way.
+#[test]
+fn the_search_cuts_a_long_path_at_its_front() {
+    in_both_appearances(|theme| {
+        let (mut h, made) = models(theme);
+        let loans = run(&mut h, "uml.package.add", json!({ "name": "Loans and returns", "parent": made["Services"] }));
+        let mut deep = run(&mut h, "uml.class.add", json!({ "package": loans, "name": "Reservation" }));
+        for name in ["Waiting list", "Entry of a reader", "Notice by letter"] {
+            deep = run(&mut h, "uml.nested.add", json!({ "owner": deep, "kind": "class", "name": name }));
+        }
+        for owner in ["Address", "Envelope"] {
+            let owner = run(&mut h, "uml.nested.add", json!({ "owner": deep, "kind": "class", "name": owner }));
+            run(&mut h, "uml.nested.add", json!({ "owner": owner, "kind": "enumeration", "name": "Size" }));
+        }
+        for name in ["East branch", "West branch"] {
+            let mut branch = run(&mut h, "uml.package.add", json!({ "name": name, "parent": loans }));
+            added(&mut h, &branch, "Member");
+            for name in ["Ground floor", "Children's corner", "Reading room for the youngest", "Counter"] {
+                branch = run(&mut h, "uml.package.add", json!({ "name": name, "parent": branch }));
+            }
+            added(&mut h, &branch, "Clerk");
+        }
+        let whole = |branch: &str| format!("Commerce platform › Services › Loans and returns › {branch}");
+        let owners = "Reservation::Waiting list::Entry of a reader::Notice by letter";
+        let deeper = "Ground floor › Children's corner › Reading room for the youngest › Counter";
+        for (query, kind, tells, last, says) in [
+            ("member", "Actor", ["› East branch", "› West branch"], "", ["East branch", "West branch"].map(whole)),
+            (
+                "clerk",
+                "Actor",
+                ["› East branch ›", "› West branch ›"],
+                "Counter",
+                ["East branch", "West branch"].map(|b| format!("{} › {deeper}", whole(b))),
+            ),
+            ("size", "Enumeration", ["::Address", "::Envelope"], "", ["Address", "Envelope"].map(|o| format!("{owners}::{o}"))),
+        ] {
+            let said = found(&mut h, query);
+            let shown = painted(&h);
+            for (tells, says) in tells.iter().zip(&says) {
+                let cut = |t: &&String| t.starts_with(&format!("{kind} · ")) && t.contains('…');
+                let row = shown.iter().filter(cut).find(|t| t.contains(tells)).unwrap_or_else(|| panic!("{theme:?}: {tells} in {shown:?}"));
+                assert!(row.ends_with(if last.is_empty() { tells } else { last }), "{theme:?}: {row}");
+                assert!(said.iter().any(|said| said.ends_with(&format!("{kind} · {says}"))), "{theme:?}: {says} in {said:?}");
+            }
+            assert!(!cut_short(&h).iter().any(|t| t.contains(" · ")), "{theme:?}: {:?}", cut_short(&h));
+            tap(&mut h, Key::Escape);
+        }
+    });
+}
+
+/// The search shows what no diagram draws in Models, whatever stood there before: the diagrams, source
+/// control, or nothing with the explorer folded away. What a diagram draws opens on it instead, and the
+/// explorer stays as it was.
+#[test]
+fn the_search_opens_models_for_an_actor() {
+    use archforge_shell_api::state::Explorer::{Diagrams, Models, SourceControl};
+    let (mut h, made) = models(ThemeKind::Light);
+    let member = added(&mut h, &made["Rooms"], "Member");
+    let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Desks" }));
+    run(&mut h, "diagram.place", json!({ "diagram": d, "element": made["Loan"], "x": 80, "y": 80 }));
+    for (before, folded) in [(Models, false), (Diagrams, false), (SourceControl, false), (Models, true), (Diagrams, true)] {
+        for (query, id, drawn) in [("member", &member, false), ("catalogue", &made["Catalogue"], false), ("loan", &made["Loan"], true)] {
+            select(&mut h, &[]);
+            h.state_mut().explorer.expanded.clear();
+            h.state_mut().state.show_explorer(before);
+            h.state_mut().state.explorer_collapsed = folded;
+            h.state_mut().canvas.active = None;
+            h.run();
+            archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
+            h.run();
+            tap(&mut h, Key::Enter);
+            let what = format!("{query} from {before:?}, folded {folded}");
+            assert_eq!(selection(&h), [at(doc(&h), id)], "{what}");
+            let state = &h.state().state;
+            if drawn {
+                assert_eq!((state.explorer, state.explorer_collapsed), (before, folded), "{what}: as it was");
+                assert_eq!(h.state().canvas.active.map(|a| a.to_string()).as_ref(), Some(&d), "{what}: on its diagram");
+            } else {
+                assert_eq!((state.explorer, state.explorer_collapsed), (Models, false), "{what}");
+                assert!(ids(&h).contains(&row(id)), "{what}: its row shows");
+            }
+        }
+    }
+}
+
+/// Properties has a Description field for just the elements that take one, whatever UML has in the model:
+/// typed on another, a text would be refused for good and keep the project from being saved.
+#[test]
+fn properties_asks_for_a_description_just_where_one_is_taken() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let services = made["Services"].clone();
+    let member = added(&mut h, &services, "Member");
+    let [ada, bo] = [("ada", "Desk"), ("bo", "Loan")]
+        .map(|(name, class)| run(&mut h, "uml.object.add", json!({ "package": services, "name": name, "classifiers": [made[class]] })));
+    let line = run(&mut h, "uml.association.add", json!({ "from": made["Desk"], "to": made["Loan"] }));
+    run(&mut h, "uml.link.add", json!({ "association": line, "ends": [ada, bo] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ada, "feature": "number", "values": ["7"] }));
+    run(&mut h, "uml.qualifier.add", json!({ "association": line, "end": 0, "name": "shelf" }));
+    run(&mut h, "uml.operation.add", json!({ "class": made["Desk"], "name": "open", "parameters": [{ "name": "by" }] }));
+    run(&mut h, "uml.constraint.add", json!({ "context": made["Desk"], "expression": "number > 0" }));
+    run(&mut h, "uml.template-parameter.add", json!({ "classifier": made["Loan"], "name": "T" }));
+    run(&mut h, "uml.dependency.add", json!({ "client": made["Desk"], "supplier": made["Shop"] }));
+    let general = run(&mut h, "uml.generalization.add", json!({ "specific": made["Loan"], "general": made["Desk"] }));
+    run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [general], "name": "by use" }));
+    let status = run(&mut h, "uml.enumeration.add", json!({ "package": services, "name": "Status" }));
+    run(&mut h, "uml.literal.add", json!({ "enumeration": status, "name": "Open" }));
+    let profile = run(&mut h, "uml.profile.add", json!({ "name": "Access" }));
+    let entity = run(&mut h, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    run(&mut h, "uml.profile.apply", json!({ "package": services, "profile": profile }));
+    run(&mut h, "uml.stereotype.apply", json!({ "element": made["Desk"], "stereotype": entity }));
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    let all: Vec<(String, String)> = {
+        let st = doc(&h);
+        let kind = |o| st.universe().class_name(st.class_of(o).unwrap());
+        st.alive().map(|o| (st.uuid(o).unwrap().to_string(), kind(o))).collect()
+    };
+    let (mut with, mut without) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    for (id, kind) in all {
+        let session = h.state_mut().session.as_mut().unwrap();
+        let taken = session.execute("element.describe", &json!({ "element": id, "text": "Kept." })).is_ok();
+        if taken {
+            session.execute("edit.undo", &json!({})).unwrap();
+        }
+        select(&mut h, &[&id]);
+        assert_eq!(has_id(&h, "workspace.properties.description"), taken, "{kind} {id}");
+        if taken {
+            with.insert(kind)
+        } else {
+            without.insert(kind)
+        };
+    }
+    for kind in ["Package", "Class", "Association", "Dependency", "Enumeration", "EnumerationLiteral", "Operation", "GeneralizationSet"] {
+        assert!(with.contains(kind), "{kind}: {with:?}");
+    }
+    for kind in ["Actor", "InstanceSpecification", "Slot", "Constraint", "Profile"] {
+        assert!(without.contains(kind), "{kind}: {without:?}");
+    }
+    // Its section follows the heading at once, where the field would be.
+    let head = |h: &mut Harness<'static, Shell>, id: &str| {
+        select(h, &[id]);
+        h.state().panels.body.unwrap().top()
+    };
+    assert!(head(&mut h, &member) < head(&mut h, &made["Desk"]));
 }
 
 /// No list offers an actor where a type, a classifier, a constrained element or an owner is picked, though

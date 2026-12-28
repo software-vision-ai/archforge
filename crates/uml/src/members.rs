@@ -21,7 +21,9 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MultiplicityFault,
 use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{classifier_of, fail, id_of, name_of, no_element, packages, refuse, refuse_for, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{
+    classifier_of, fail, has_classifier, id_of, name_of, no_element, packages, refuse, refuse_for, refuse_unseen, set_name, short, text, uuid_of,
+};
 use crate::descriptions::description_of;
 use crate::{
     CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PARAMETER, PRIMITIVE_TYPE, PROPERTY, TYPE, VisibilityKind,
@@ -213,19 +215,19 @@ pub const NO_CLASS: &str = "There is no class yet.";
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
 
 /// Whether a class, an interface, an enumeration, a data type or a primitive type exists, which the
-/// member commands need.
-fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_classifier)) { Ok(()) } else { Err(NO_CLASSES) }
+/// commands for members, relationships and nesting need ([`has_classifier`]).
+pub(crate) fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+    has_classifier(f, crate::is_classifier, NO_CLASSES)
 }
 
 /// Whether an enumeration, whose literals the literal commands change, exists.
 fn has_enumerations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(ENUMERATION)) { Ok(()) } else { Err(NO_ENUMERATIONS) }
+    has_classifier(f, |c| c == ENUMERATION, NO_ENUMERATIONS)
 }
 
 /// Whether a class, which `uml.class.set` changes, exists.
 fn has_class(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(CLASS)) { Ok(()) } else { Err(NO_CLASS) }
+    has_classifier(f, |c| c == CLASS, NO_CLASS)
 }
 
 /// The lists a class, an interface, a data type or an association class keeps its attributes and

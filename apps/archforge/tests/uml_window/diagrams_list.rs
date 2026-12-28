@@ -32,7 +32,7 @@ fn node(h: &Harness<'static, Shell>, id: &str) -> Option<Node> {
 }
 
 /// The names of the rows the search over the project shows for `query`, as a screen reader says them.
-fn found(h: &mut Harness<'static, Shell>, query: &str) -> Vec<String> {
+pub(super) fn found(h: &mut Harness<'static, Shell>, query: &str) -> Vec<String> {
     use egui_kittest::kittest::NodeT as _;
     archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
     h.run();

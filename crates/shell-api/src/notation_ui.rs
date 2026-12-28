@@ -67,7 +67,39 @@ pub struct Entry {
     pub icon: &'static Icon,
     pub order: u8,
     pub label: String,
-    pub detail: String,
+    pub detail: Detail,
+}
+
+/// What stands beside a name in the search: what it names, and the names on the way to where that
+/// lives, from the top, joined by `sep` (`Actor · Services › Loans`). The way is kept as its names, so
+/// that a row without room for it leaves out the first of them and never the last, which tells two
+/// elements of one name apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Detail {
+    pub kind: String,
+    pub way: Vec<String>,
+    pub sep: &'static str,
+}
+
+impl Detail {
+    /// What is `kind` and lives in the one thing named `at`, or nowhere when that is empty.
+    pub fn new(kind: String, at: String) -> Self {
+        Self { kind, way: Some(at).filter(|at| !at.is_empty()).into_iter().collect(), sep: "" }
+    }
+
+    /// All of it, for a screen reader, a tooltip and the search itself.
+    pub fn text(&self) -> String {
+        self.with(&self.way.join(self.sep))
+    }
+
+    /// It with its way written as `way`, whole or cut.
+    pub fn with(&self, way: &str) -> String {
+        match (self.kind.as_str(), way) {
+            (kind, "") => kind.to_string(),
+            ("", way) => way.to_string(),
+            (kind, way) => format!("{kind} · {way}"),
+        }
+    }
 }
 
 /// How Properties names an element: the kind line under the heading, the word for the

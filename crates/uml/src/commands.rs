@@ -94,6 +94,15 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
     if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(PACKAGE)) { Ok(()) } else { Err(NO_PACKAGES) }
 }
 
+/// Available while the model holds an element of a class that `asked` takes, else `why`; and while it
+/// holds an actor. UML calls an actor a classifier, so one is given where a command asks for another
+/// kind of classifier: the command then refuses it as the actor it is, which `why`, said before the
+/// parameters are read, would hide (AR-1071).
+pub(crate) fn has_classifier(f: &Facts<'_, Store, ProjectView>, asked: impl Fn(ClassId) -> bool, why: &'static str) -> Result<(), &'static str> {
+    let named = |c| c == crate::ACTOR || asked(c);
+    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(named)) { Ok(()) } else { Err(why) }
+}
+
 /// The live element the id under `key` names, of whatever class; never a template parameter's
 /// classifier, which is its template's own (AR-130).
 pub(crate) fn element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
@@ -122,7 +131,7 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
-        let refused = refuse_unseen(key, format!("{} is not {what}", text(p, key)));
+        let refused = refuse_unseen(key, format!("{} is {}, not {what}", text(p, key), a_what(store, obj)));
         let name = || crate::applications::name_or_id(store, obj);
         return Err(match class {
             INSTANCE_SPECIFICATION => refused.because(Reason::NotAnObject { name: name().into(), kind: self::what(store, obj) }),

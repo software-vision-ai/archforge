@@ -139,6 +139,11 @@ impl Notation for ErNotation {
         Ok(standing.removed(store, gone))
     }
 
+    /// Whether an ER element takes a description, as each does ([`commands::describable`]).
+    fn takes_description(&self, store: &Store, obj: Obj) -> bool {
+        commands::describable(store, obj)
+    }
+
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), archforge_engine::CommandError> {
         commands::describe_element(store, obj, text)
     }

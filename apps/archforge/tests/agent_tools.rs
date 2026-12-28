@@ -358,7 +358,7 @@ fn an_agent_makes_lists_renames_and_removes_an_actor() {
         ("uml_actor_add", json!({ "package": sales, "name": "buyer" }), "there is an actor named Buyer already"),
         ("uml_actor_add", json!({ "package": sales, "name": " " }), "the name is empty"),
         ("uml_actor_add", json!({ "name": "Clerk" }), "package"),
-        ("uml_actor_rename", json!({ "actor": class, "name": "Clerk" }), "is not an actor"),
+        ("uml_actor_rename", json!({ "actor": class, "name": "Clerk" }), "is a class, not an actor"),
         ("uml_attribute_add", json!({ "class": class, "name": "by", "type": made }), "is an actor"),
         ("uml_object_add", json!({ "package": sales, "classifiers": [made] }), "is an actor"),
     ] {

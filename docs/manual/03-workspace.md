@@ -201,6 +201,8 @@ its arrow, or open every row with the button beside **+**. The filter field narr
 what matches. **+** adds what fits the selection, with its name ready to type: press Enter to keep
 it, Escape to cancel. If a name is refused, the reason shows under it and the field keeps what you
 typed, still ready for typing: correct it and press Enter, or press Escape to keep the old name.
+With the keyboard, move to **+** with Tab and press Enter or Space: the arrow keys walk its menu,
+Enter adds what is marked and Escape closes the menu.
 
 A package's actors are rows of the package too, after the packages it holds and before its
 classifiers, each with the icon of a person. An *actor* is a role that somebody or something outside
@@ -270,8 +272,8 @@ onto a diagram to show it there.
 
 ## Properties and Appearance
 
-**Properties** shows the selected element's model data: its name, its kind, a description, and
-sections such as a table's **Columns · 4** or a class's **Attributes · 2**. These are the same on
+**Properties** shows the selected element's model data: its name, its kind, a description where it
+takes one, and sections such as a table's **Columns · 4** or a class's **Attributes · 2**. These are the same on
 every diagram. Each row has an edit button (a pencil) at its right end; it opens the row's editor,
 which changes nothing until you apply it with the check at its foot (or Enter). The cross (or
 Escape) cancels, and the red bin removes the row.
@@ -290,9 +292,10 @@ name can't be empty: an emptied name is refused before anything changes, and the
 (a relationship or a diagram may be left unnamed). Each change is one undo step. When a change is
 refused, the reason shows at the foot of Properties until you select something else. A description
 or an end's role you leave by selecting something else is kept then; if that is refused, the reason
-names the element you typed it on, and a description stays in that element's field. In a UML model the
-description is kept as a comment the element owns: it goes with the element when you remove it, and an agent
-reading the element reads it too.
+names the element you typed it on, and a description stays in that element's field. In a UML model an
+actor, an object, a link, a profile, a package import and a package merge take no description yet, so
+Properties shows no field for them. The description is kept as a comment the element owns: it goes with the
+element when you remove it, and an agent reading the element reads it too.
 
 With a UML structure diagram selected, or open with nothing selected, Properties shows its
 **Type**: Class diagram, Package diagram or Object diagram. Choose another there to change it, in
@@ -334,13 +337,15 @@ The search field in the bar (⌘K, Ctrl K) finds the project's diagrams and elem
 where they live. A diagram says beside its name what it is, such as *Class diagram* or *ER diagram*.
 It finds an object by its header and a link by its ends, as their rows in Models read:
 *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
-beside its name what it is and its whole path, *Actor · Commerce platform › Services*, so two actors of
-one name are told apart.
+beside its name what it is and its path, *Actor · Commerce platform › Services*, so two actors of
+one name are told apart. A path too long for its row shows the packages nearest the actor, *Actor ·
+… › East branch*, or those in which two such paths differ; rest the pointer on the row to read it
+whole.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and
 accents too. Choose a diagram to open it; choose an element to select it, show its row in Models
-and bring it to the centre of a diagram that shows it: its card on the diagram you have open, else
+and bring it to the centre of a diagram that shows it (Models opens for one that no diagram shows): its card on the diagram you have open, else
 its line there, else its card on another diagram, else its line there, that diagram opening. A link
 comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
 that no diagram draws.

@@ -17,7 +17,7 @@ use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, trn};
 use archforge_shell_api::notation_ui::Problem;
 use archforge_shell_api::notation_ui::Subject;
-use archforge_shell_api::notation_ui::{Added, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Removal, Words};
+use archforge_shell_api::notation_ui::{Added, ChatKind, Detail, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Removal, Words};
 use archforge_shell_api::notation_ui::{Row, Tree};
 use archforge_shell_api::panels::FIELD;
 
@@ -277,26 +277,25 @@ impl NotationUi for ErUi {
     }
 
     fn entry(&self, store: &Store, o: Obj) -> Option<Entry> {
-        let place = |kind: String, at: String| if at.is_empty() { kind } else { format!("{kind} · {at}") };
         let schema_name = |o: Obj| r::schema_of(store, o).map(|s| name(store, s)).unwrap_or_default();
         let entry = |icon, order, label, detail| Some(Entry { icon, order, label, detail });
         match class(store, o)? {
-            c if c == archforge_er::SCHEMA => entry(&icons::SCHEMA, 1, name(store, o), tr("Schema")),
-            c if c == archforge_er::ENTITY => entry(&icons::TABLE, 2, name(store, o), place(tr("Table"), schema_name(o))),
+            c if c == archforge_er::SCHEMA => entry(&icons::SCHEMA, 1, name(store, o), Detail::new(tr("Schema"), String::new())),
+            c if c == archforge_er::ENTITY => entry(&icons::TABLE, 2, name(store, o), Detail::new(tr("Table"), schema_name(o))),
             c if c == archforge_er::ATTRIBUTE => {
                 let table = r::entity_of(store, o).map(|e| name(store, e)).unwrap_or_default();
-                entry(&icons::COLUMN, 3, name(store, o), place(tr("Column"), table))
+                entry(&icons::COLUMN, 3, name(store, o), Detail::new(tr("Column"), table))
             }
             c if c == archforge_er::RELATIONSHIP => {
                 // The search asks this of the notation of `o`, which for a relationship of ER's is
                 // ER: its label is asked of ER alone.
                 let ends = relationship_ends(store, o);
-                entry(&icons::LINK, 4, archforge_shell_api::notation_ui::label(&[&ErUi], store, o), place(tr("Relationship"), ends))
+                entry(&icons::LINK, 4, archforge_shell_api::notation_ui::label(&[&ErUi], store, o), Detail::new(tr("Relationship"), ends))
             }
-            c if c == archforge_er::DOMAIN => entry(&icons::DOMAIN, 5, name(store, o), place(tr("Domain"), schema_name(o))),
-            c if c == archforge_er::ENUM_TYPE => entry(&icons::ENUM, 5, name(store, o), place(tr("Enum type"), schema_name(o))),
-            c if c == archforge_er::SEQUENCE => entry(&icons::SEQUENCE, 5, name(store, o), place(tr("Sequence"), schema_name(o))),
-            c if c == archforge_er::VIEW => entry(&icons::VIEW, 5, name(store, o), place(tr("View"), schema_name(o))),
+            c if c == archforge_er::DOMAIN => entry(&icons::DOMAIN, 5, name(store, o), Detail::new(tr("Domain"), schema_name(o))),
+            c if c == archforge_er::ENUM_TYPE => entry(&icons::ENUM, 5, name(store, o), Detail::new(tr("Enum type"), schema_name(o))),
+            c if c == archforge_er::SEQUENCE => entry(&icons::SEQUENCE, 5, name(store, o), Detail::new(tr("Sequence"), schema_name(o))),
+            c if c == archforge_er::VIEW => entry(&icons::VIEW, 5, name(store, o), Detail::new(tr("View"), schema_name(o))),
             _ => None,
         }
     }

@@ -206,7 +206,7 @@ fn an_actor_that_is_gone_is_refused() {
     assert_eq!(refusal(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Reader" })).reason, gone);
     assert!(refusal(&mut s, "element.remove", json!({ "ids": [member] })).message.contains(&member));
     let refused = refusal(&mut s, "uml.actor.rename", json!({ "actor": book, "name": "Reader" }));
-    assert_eq!(refused.message, format!("{book} is not an actor"));
+    assert_eq!(refused.message, format!("{book} is a class, not an actor"));
 }
 
 /// A nested package removed moves its actors up to the package around it, undone with it. It stays
@@ -322,7 +322,11 @@ fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
         ("uml.relationship.reconnect", json!({ "relationship": uses, "end": "source", "class": actor, "expected_revision": at })),
         ("uml.relationship.reconnect", json!({ "relationship": realizes, "end": "source", "class": actor, "expected_revision": at })),
         ("uml.relationship.list", json!({ "class": actor })),
+        ("uml.generalization-set.list", json!({ "of": actor })),
+        ("uml.generalization-set.add", json!({ "generalizations": [actor], "name": "by kind" })),
         ("uml.class.get", json!({ "class": actor })),
+        ("uml.class.set", json!({ "class": actor, "abstract": true })),
+        ("uml.class.rename", json!({ "class": actor, "name": "Reader" })),
         ("uml.stereotype.apply", json!({ "element": actor, "stereotype": entity })),
     ];
     for (cmd, p) in asked {
@@ -338,4 +342,52 @@ fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
     assert!(applications::element_problem(st, actor).unwrap().contains("Member is an actor"));
     assert!(!constraints::is_context(st, actor) && !constraints::is_constrainable(st, actor));
     assert!(contexts::problem(st, actor).is_some(), "an actor is no context of a use case diagram");
+}
+
+/// In a model that has actors and nothing else yet, a command that asks for a classifier still refuses
+/// an actor as the actor it is, and not with what the model lacks. Before the first actor it says what
+/// the model lacks.
+#[test]
+fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let asked = |a: &str, b: &str, at: &Json| {
+        [
+            ("uml.class.set", json!({ "class": a, "abstract": true })),
+            ("uml.class.get", json!({ "class": a })),
+            ("uml.attribute.add", json!({ "class": a, "name": "id" })),
+            ("uml.operation.add", json!({ "class": a, "name": "lend" })),
+            ("uml.literal.add", json!({ "enumeration": a, "name": "Student" })),
+            ("uml.classifier.set", json!({ "classifier": a, "visibility": "private", "expected_revision": at })),
+            ("uml.association.add", json!({ "from": a, "to": b })),
+            ("uml.association.add-nary", json!({ "classes": [a, b, a] })),
+            ("uml.association-class.add", json!({ "from": a, "to": b })),
+            ("uml.generalization.add", json!({ "specific": b, "general": a })),
+            ("uml.realization.add", json!({ "class": b, "interface": a })),
+            ("uml.generalization-set.list", json!({ "of": a })),
+            ("uml.nested.add", json!({ "owner": a, "name": "Card" })),
+            ("uml.nested.list", json!({ "owner": a })),
+            ("uml.classifier.set-owner", json!({ "classifier": a, "owner": b })),
+            ("uml.classifier.owners", json!({ "classifier": a })),
+            ("uml.template-parameter.add", json!({ "classifier": a, "name": "T" })),
+        ]
+    };
+    let revision = |s: &S| json!({ "history": s.token().history, "revision": s.token().revision });
+    let at = revision(&s);
+    for (cmd, p) in asked(&services, &services, &at) {
+        let refused = s.execute(cmd, &p).unwrap_err();
+        assert!(matches!(refused, EngineError::Disabled { .. }), "{cmd} {p}: {refused}");
+    }
+    let [member, student] = ["Member", "Student member"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": services, "name": name })));
+    let at = revision(&s);
+    let packaged = [
+        ("uml.dependency.add", json!({ "client": student, "supplier": member })),
+        ("uml.relationship.list", json!({ "class": member })),
+        ("uml.object.add", json!({ "package": services, "name": "ada", "classifiers": [member] })),
+        ("uml.constraint.add", json!({ "context": member, "expression": "x" })),
+    ];
+    for (cmd, p) in asked(&member, &student, &at).into_iter().chain(packaged) {
+        let refused = refusal(&mut s, cmd, p.clone());
+        assert!(refused.message.contains("is an actor"), "{cmd} {p}: {}", refused.message);
+    }
 }

@@ -517,6 +517,12 @@ impl Notation for UmlNotation {
         removed
     }
 
+    /// Whether a UML element takes a description ([`descriptions::describable`]); nothing of UML's
+    /// own library does.
+    fn takes_description(&self, store: &Store, obj: Obj) -> bool {
+        descriptions::describable(store, obj) && !profiles::in_library(store, obj)
+    }
+
     /// Sets a UML element's description, kept as a Comment the element owns (AR-186).
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), archforge_engine::CommandError> {
         // UML's own library and its metaclasses carry none; the refusal names no parameter.

@@ -202,7 +202,8 @@ canvas and its panel with Properties (`panels`: the body the selection's notatio
 while the selection moves within what its notation calls one page (a column and its table) and that
 goes down to the last control or text drawn there, a diagram's name and schema,
 the Problems section that lists what the rules find on the selection, and a description under
-the heading of every model element (a diagram's heading has none): an ER element's is the text DDL
+the heading of each element whose notation takes one for it (`Notation::takes_description`; a diagram's
+heading has none), as a draft that would be refused for good keeps the project from being saved: an ER element's is the text DDL
 writes as its comment, a UML element's a Comment it owns) and Skills (the skills on the
 selection, the inherited ones, the skill editor) following the selection, the status bar), drawn
 from the design with its own palette, type and icons (`ux`, the design of `archforge-shell-api` re-exported with the shell's app icon and its fonts); its colours are `ux::Colour` values, which only `ux` makes. Icons are drawn crisp: each is rasterised once per size into an alpha mask at the screen's own pixels, its

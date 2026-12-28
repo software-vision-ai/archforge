@@ -27,7 +27,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{a_what, fail, has_classifier, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{GENERALIZATION, GENERALIZATION_SET, generalization, generalization_set, package};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -276,6 +276,12 @@ fn has_generalizations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static
     if f.doc.alive().any(|o| is_generalization(f.doc, o)) { Ok(()) } else { Err(NO_GENERALIZATIONS) }
 }
 
+/// Whether sets may be listed: a generalization exists, or an actor, which may be given as the
+/// classifier whose sets are asked for ([`has_classifier`]).
+fn has_generalizations_to_list(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+    has_generalizations(f).or_else(|why| has_classifier(f, |_| false, why))
+}
+
 fn has_sets(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_set(f.doc, o)) { Ok(()) } else { Err(NO_SETS) }
 }
@@ -292,7 +298,7 @@ fn object(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
 fn set_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key))?;
     if !is_set(store, o) {
-        return Err(refuse_unseen(key, format!("{} is not a generalization set", short(text(p, key)))));
+        return Err(refuse_unseen(key, format!("{} is {}, not a generalization set", short(text(p, key)), a_what(store, o))));
     }
     Ok(o)
 }
@@ -311,7 +317,7 @@ fn generalizations_param(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj
         let id = item.as_str().ok_or_else(|| refuse_unseen(key, "every generalization is an id, as a string"))?;
         let o = object(store, key, id)?;
         if !is_generalization(store, o) {
-            return Err(refuse_unseen(key, format!("{} is not a generalization; a set groups generalizations", short(id))));
+            return Err(refuse_unseen(key, format!("{} is {}, not a generalization; a set groups generalizations", short(id), a_what(store, o))));
         }
         if out.contains(&o) {
             return Err(refuse_unseen(key, format!("{} is named twice; name each generalization once", short(id))));
@@ -516,7 +522,14 @@ fn set_list(ctx: &mut C<'_>, p: &Params) -> R {
         match store.class_of(o).ok() {
             Some(c) if c == GENERALIZATION => sets_of(store, o),
             Some(c) if crate::is_classifier(c) => sets_for(store, o),
-            _ => return Err(refuse_unseen("of", format!("{} is neither a classifier nor a generalization", short(of)))),
+            _ => {
+                let message = format!(
+                    "{} is {}, not a generalization, a class, an interface, an enumeration, a data type, a primitive type or an association class",
+                    short(of),
+                    a_what(store, o)
+                );
+                return Err(refuse_unseen("of", message));
+            }
         }
     };
     Ok(json!({ "sets": sets.into_iter().map(|s| set_json(store, s)).collect::<Vec<_>>() }))
@@ -576,7 +589,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Generalization set"],
             None,
             "of: string = \"\"; a classifier's id for the sets of its specializations, a generalization's for the sets it is in, nothing for every set",
-            has_generalizations,
+            has_generalizations_to_list,
             set_list
         ),
     ]

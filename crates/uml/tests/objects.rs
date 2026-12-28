@@ -369,7 +369,7 @@ fn an_object_moves_to_another_package_keeping_its_name_and_classifiers() {
     assert_eq!(moved[1], json!({ "id": don, "name": "don", "classifiers": [{ "id": w.customer, "name": "Customer" }], "specification": null }));
     assert_eq!(s.view().selection, vec![obj(s.doc(), &don)], "the moved object is selected");
     let e = refusal(&mut s, "uml.object.move", json!({ "object": w.customer, "package": w.sales }));
-    assert_eq!(e.message, format!("{} is not an object", w.customer));
+    assert_eq!(e.message, format!("{} is a class, not an object", w.customer));
     run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
     let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.customer, "stereotype": w.entity }));
     for (cmd, p) in [
