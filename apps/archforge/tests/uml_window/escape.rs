@@ -611,8 +611,9 @@ fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
     }
 }
 
-/// Each editor goes with the state it was opened on when another takes its place, a branch switched to or a
-/// version restored, what is typed in it with it; what the tools draw and place stays (AR-1072).
+/// Each editor of Properties goes with the state it was opened on when another takes its place, a branch
+/// switched to or a version restored, what is typed in it with it; what the tools draw and place stays
+/// (AR-1072).
 #[test]
 fn no_editor_outlives_the_state_it_was_opened_on() {
     for editor in EDITORS {
@@ -623,5 +624,46 @@ fn no_editor_outlives_the_state_it_was_opened_on() {
         h.run();
         let uml = uml_of(h.state());
         assert_eq!(((editor.draft)(uml), uml.relation), (None, uml_relate::Relate::Dependency), "{}", editor.name);
+    }
+}
+
+/// A name typed on a card is not of Properties and is not dropped with its editors.
+#[test]
+fn what_is_typed_on_a_card_does_not_go_with_the_editors() {
+    use super::use_case_contexts::{drawn_library, spot, typed};
+    let (mut h, _, cards) = drawn_library();
+    let at = spot(&h, &cards, "Top");
+    click(&mut h, at);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+    typed(&mut h, "isbn");
+    archforge_ui_egui::testing::notation_states(h.state_mut()).history_replaced();
+    h.run();
+    assert_eq!(uml_of(h.state()).inline.as_ref().map(|i| i.edit.name.as_str()), Some("isbn"));
+}
+
+/// A template binding drawn while a branch switch runs has its Apply in Properties alone: it goes with the
+/// branch it was drawn on, so none is made on the other, and stays when the switch is refused.
+#[test]
+fn a_binding_drawn_while_a_switch_runs_is_not_made_on_the_other_branch() {
+    for refused in [true, false] {
+        let (mut h, _, (from, to)) = binding_sample(ThemeKind::Light);
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let there = rows_now(&h);
+        h.state_mut().switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(4);
+        let at = |h: &Harness<'static, Shell>, node| rect_of(h, &format!("workspace.canvas.node.{node}")).center();
+        let (from, to) = (at(&h, from), at(&h, to));
+        relate_from(&mut h, uml_relate::Relate::TemplateBinding, from, to);
+        assert!(h.state().is_held() && uml_of(h.state()).binding.is_some(), "drawn while held");
+        let ends = host.switches.lock().unwrap().remove(0);
+        ends.check.send(if refused { Err("It can't be read.".to_string().into()) } else { Ok(there.clone()) }).unwrap();
+        h.steps(4);
+        if !refused {
+            ends.moved.0.send(Ok(())).unwrap();
+        }
+        h.steps(8);
+        let apply = h.state().widgets().iter().any(|w| w.id == "workspace.properties.templateBinding.apply");
+        assert_eq!((h.state().is_held(), uml_of(h.state()).binding.is_some(), apply), (false, refused, refused));
     }
 }

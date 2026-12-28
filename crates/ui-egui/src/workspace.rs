@@ -571,9 +571,15 @@ fn panel(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, name: &str)
     let only_reads = which == Panel::Agent || (which == Panel::Properties && crate::effective_sources::lists(shell));
     // Held, it is off as well: what is typed then would be meant for a state about to be replaced (AR-1072).
     let editable = only_reads || !(shell.looking_only() || shell.is_held());
+    let revision = |shell: &Shell| shell.session.as_ref().map(|s| s.revision());
+    let before = revision(shell);
     crate::panels::keyboard_through_hold(shell, ui, editable, |shell, ui| {
         ui.add_enabled_ui(editable, |ui| crate::panels::draw(shell, ui, p, r, 58.0, which, name));
     });
+    // A change that went through here takes back what Models refused before it, as a drop there does here.
+    if shell.panels.notice.is_none() && revision(shell) != before {
+        shell.explorer.notice = None;
+    }
 }
 
 /// The badge at the head of Properties while a version shows.

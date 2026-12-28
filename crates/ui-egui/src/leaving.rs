@@ -32,7 +32,6 @@ impl Shell {
         canvas
             || e.rename.is_some()
             || e.dragging.is_some()
-            || skill_tab::naming(self)
             || panels::editing(&self.panels, &self.notation_states)
             || version_chip::dialog_open(self)
     }
@@ -73,26 +72,6 @@ impl Shell {
         self.panels.picker = None;
         self.panels.close_menu();
         Ok(Cleared(()))
-    }
-
-    /// Drops what was opened, typed or begun on the model since the hold began, once another state has
-    /// taken its place: it was meant for the one that went, and written now it would change this one, whose
-    /// elements have the same ids. [`Shell::clear_to_leave`] let nothing of it through, and this names what
-    /// [`Shell::editing`] does, with the menus and questions about an element and the open skills. New
-    /// diagram stays: it finds its context anew in what shows, and makes nothing until Create (AR-993).
-    pub(crate) fn drop_edits(&mut self) {
-        let c = &mut self.canvas;
-        (c.rename, c.note_edit, c.gesture, c.minimap_drag) = (None, None, None, None);
-        (c.menu, c.reuse) = (None, None);
-        let e = &mut self.explorer;
-        (e.rename, e.menu, e.delete, e.dragging, e.dropped) = (None, None, None, None, None);
-        let d = &mut self.diagrams;
-        (d.menu, d.delete) = (None, None);
-        let p = &mut self.panels;
-        (p.name, p.description, p.picker) = (None, None, None);
-        p.close_menu();
-        skill_tab::reload(self);
-        self.notation_states.history_replaced();
     }
 
     /// Stop and go on was answered: `then` runs through the guards again, past the question, and

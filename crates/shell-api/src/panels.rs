@@ -134,11 +134,12 @@ pub struct State {
 }
 
 /// A control that gave the keyboard up as a hold locked the panel, with the panel, the selection and
-/// the session generation it did so on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// the session generation it did so on, and what of its text was selected, for a field.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PutDown {
     pub control: egui::Id,
     pub on: (Panel, Option<Uuid>, u64),
+    pub selected: Option<egui::text::CCursorRange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

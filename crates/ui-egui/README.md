@@ -20,7 +20,7 @@ project, starts fresh with each project opened and each version shown, and asks 
 trait: whether something is being edited, whether a field holds text the model hasn't got, which a close or a quit asks about (`unkept`), which editors are open, what to drop, what to close,
 whether something of its own holds the canvas's keys (an open menu holds them without being an
 edit), whether a menu of its own takes the keys, to end a drawing under way when its project
-is set aside, to drop its browsing state and all that is open, typed or drawn when the session is replaced by one of another history
+is set aside, to drop its browsing state and what it keeps for Properties when the session is replaced by one of another history
 (a branch switch, a restore, a replace: `history_replaced`), to hand the next view of the project
 (a version shown, the next stepped to, back to current work: `hand_over`) what of its own belongs
 to the project rather than the view, what of its own belonged to a tab

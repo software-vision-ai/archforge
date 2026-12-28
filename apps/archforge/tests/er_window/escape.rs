@@ -233,17 +233,20 @@ pub(super) fn outlined(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.color == focus && r.stroke.width > 0.0 && round(r.rect)))
 }
 
-/// Each editor goes with the state it was opened on when another takes its place, a branch switched to or a
-/// version restored, what is typed in it with it; whether More is open stays (AR-1072).
+/// Each editor of Properties goes with the state it was opened on when another takes its place, a branch
+/// switched to or a version restored, what is typed in it with it; whether More is open stays, and so does an
+/// offer on the canvas (AR-1072).
 #[test]
 fn no_editor_outlives_the_state_it_was_opened_on() {
     for editor in EDITORS {
         let mut h = (editor.open)();
         assert!((editor.draft)(er_of(h.state())).is_some(), "{}: open", editor.name);
-        er_of_mut(h.state_mut()).more_open = true;
+        let er = er_of_mut(h.state_mut());
+        er.more_open = true;
+        er.mapping = Some(er_connect::MappingOffer { relationship: archforge_mof::Uuid::v7(0, [0; 10]), name: "Orders".into(), refused: None });
         archforge_ui_egui::testing::notation_states(h.state_mut()).history_replaced();
-        h.run();
         let er = er_of(h.state());
-        assert_eq!(((editor.draft)(er), er.more_open), (None, true), "{}", editor.name);
+        assert_eq!(((editor.draft)(er), er.more_open, er.mapping.is_some()), (None, true, true), "{}", editor.name);
+        h.run();
     }
 }

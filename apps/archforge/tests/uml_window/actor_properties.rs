@@ -490,8 +490,8 @@ fn an_actor_dragged_in_models_moves_to_the_package_it_is_dropped_on() {
 }
 
 /// `case:owner-has-the-name`, in Models: dropped on a package that has an actor of its name the actor stays, and
-/// Models says why under the tree. A drop that goes through takes back what Owner refused before it. One an
-/// agent removes while it is dragged moves nothing.
+/// Models says why under the tree. A drop that goes through takes back what Owner refused before it, and a move
+/// by Owner what the tree refused. One an agent removes while it is dragged moves nothing.
 #[test]
 fn an_actor_dropped_where_its_name_is_taken_stays() {
     in_both_appearances(|theme| {
@@ -513,6 +513,13 @@ fn an_actor_dropped_where_its_name_is_taken_stays() {
             assert_eq!((home(&mut h, &member).as_str(), revision(&h)), ("Commerce platform › Services", before), "{theme:?}");
             assert_eq!(h.state().explorer.notice.clone(), Some(taken("member")), "{theme:?}");
         }
+        select(&mut h, &[&member]);
+        pick(&mut h, "Commerce platform › Shop");
+        assert_eq!(h.state().explorer.notice.clone(), Some(taken("member")), "{theme:?}: refused there as well");
+        pick(&mut h, "Commerce platform › Services › Rooms");
+        assert_eq!((h.state().explorer.notice.clone(), notice(&h)), (None, None), "{theme:?}");
+        undo(&mut h);
+        select(&mut h, &[]);
         let (from, to) = (place(&h, &member), place(&h, &made["Rooms"]));
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         h.event(egui::Event::PointerMoved(from));
@@ -696,12 +703,7 @@ fn while_a_branch_switch_runs_nothing_can_be_typed() {
                 assert!(panels.menu.is_none() && panels.name.is_none() && panels.description.is_none(), "{theme:?}: {id}");
             }
             assert_eq!(rows_now(&h), here, "{theme:?}: {owner}");
-            let ends = host.switches.lock().unwrap().remove(0);
-            ends.check.send(Ok(there.clone())).unwrap();
-            h.steps(4);
-            ends.moved.0.send(Ok(())).unwrap();
-            h.steps(8);
-            assert!(!h.state().is_held(), "{theme:?}");
+            other_branch(&mut h, &host, there.clone());
             select(&mut h, &[&element]);
             tap(&mut h, Key::Enter);
             assert_eq!((rows_now(&h) == there, undo_label(&h)), (true, None), "{theme:?}: {owner}: the other branch is as it was");
@@ -715,7 +717,8 @@ fn while_a_branch_switch_runs_nothing_can_be_typed() {
 /// The ways a project is held and then shows the state it showed before.
 const ENDS_AS_IT_WAS: [&str; 3] = ["a switch refused", "a version not read", "a reading called off"];
 
-/// Holds the project the way `ending` is about, for [`end_hold`] to end.
+/// Holds the project the way `ending` is about, for [`end_hold`] to end. What the harness was sent before is
+/// typed in the frame in which the hold begins.
 fn begin_hold(h: &mut Harness<'static, Shell>, ending: &str) {
     if ending == "a switch refused" {
         h.state_mut().switch_branch("elsewhere".into()).unwrap();
@@ -734,6 +737,89 @@ fn end_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, ending: &str) {
     }
     h.steps(4);
     assert!(!h.state().is_held() && h.state().viewing().is_none(), "{ending}");
+}
+
+/// The other branch arrives, as `rows`, and is switched to.
+fn other_branch(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
+    let ends = host.switches.lock().unwrap().remove(0);
+    ends.check.send(Ok(rows)).unwrap();
+    h.steps(4);
+    ends.moved.0.send(Ok(())).unwrap();
+    h.steps(8);
+    assert!(!h.state().is_held());
+}
+
+/// A key pressed in the very frame in which a hold begins does nothing either, whichever field it was for: it
+/// makes no draft, no refusal and no change, on the state held or on the one that takes its place. Only Escape
+/// has a select give up the keyboard, as it does at any time.
+#[test]
+fn a_key_of_the_frame_a_hold_begins_in_does_nothing() {
+    let pressed = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    let keys = [
+        ("a letter", egui::Event::Text("X".into())),
+        ("a paste", egui::Event::Paste("X".into())),
+        ("Backspace", pressed(Key::Backspace)),
+        ("Enter", pressed(Key::Enter)),
+        ("Escape", pressed(Key::Escape)),
+    ];
+    for (what, event) in keys {
+        for control in [DESCRIPTION, NAME, OWNER] {
+            for ending in ENDS_AS_IT_WAS.into_iter().chain(["another branch"]) {
+                let at = format!("{what} for {control}, {ending}");
+                let (mut h, _, member) = member(ThemeKind::Light);
+                let host = std::sync::Arc::new(SavingHost::default());
+                h.state_mut().services.projects = Some(host.clone());
+                agent(&mut h, "element.describe", json!({ "element": member, "text": "Reads." }));
+                select(&mut h, &[&member]);
+                let rows = rows_now(&h);
+                focus(&mut h, control);
+                h.event(event.clone());
+                begin_hold(&mut h, if ending == "another branch" { "a switch refused" } else { ending });
+                let nothing = |h: &Harness<'static, Shell>| {
+                    let p = &h.state().panels;
+                    (p.description.is_none(), p.name.is_none(), p.menu.is_none(), p.notice.clone(), rows_now(h) == rows)
+                };
+                assert_eq!(nothing(&h), (true, true, true, None, true), "{at}: held");
+                if ending == "another branch" {
+                    other_branch(&mut h, &host, rows.clone());
+                    assert!(!has_keyboard(&h, control), "{at}");
+                } else {
+                    end_hold(&mut h, &host, ending);
+                    assert_eq!(has_keyboard(&h, control), (what, control) != ("Escape", OWNER), "{at}: the keyboard is back");
+                }
+                h.run_steps(60);
+                assert_eq!(nothing(&h), (true, true, true, None, true), "{at}: over");
+            }
+        }
+    }
+}
+
+/// The text cursor and what is selected come back with the keyboard: what is typed next goes where it would
+/// have gone.
+#[test]
+fn a_hold_leaves_the_text_cursor_where_it_was() {
+    for ending in ENDS_AS_IT_WAS {
+        for (keys, reads) in [
+            (vec![(Key::A, Modifiers::COMMAND)], "New"),
+            (vec![(Key::Home, Modifiers::NONE)], "NewOld text"),
+            (vec![(Key::Home, Modifiers::NONE), (Key::ArrowRight, Modifiers::SHIFT), (Key::ArrowRight, Modifiers::SHIFT)], "Newd text"),
+        ] {
+            let (mut h, _, member) = member(ThemeKind::Light);
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            agent(&mut h, "element.describe", json!({ "element": member, "text": "Old text" }));
+            select(&mut h, &[&member]);
+            press(&mut h, DESCRIPTION);
+            for (pressed, with) in keys {
+                key(&mut h, pressed, with);
+            }
+            begin_hold(&mut h, ending);
+            end_hold(&mut h, &host, ending);
+            typed(&mut h, "New");
+            tap(&mut h, Key::Enter);
+            assert_eq!(read(&mut h, &member)[2], reads, "{ending}");
+        }
+    }
 }
 
 /// Whoever types when a hold begins loses no text and goes on where they were once it ends on the same state:
@@ -809,13 +895,7 @@ fn a_hold_gives_the_keyboard_back_to_nobody_who_moved_on() {
                 h.state_mut().state.panel_collapsed = false;
                 h.run_steps(3);
             }
-            "another branch" => {
-                let ends = host.switches.lock().unwrap().remove(0);
-                ends.check.send(Ok(rows)).unwrap();
-                h.steps(4);
-                ends.moved.0.send(Ok(())).unwrap();
-                h.steps(8);
-            }
+            "another branch" => other_branch(&mut h, &host, rows),
             _ => {
                 answer_read(&mut h, &host, Ok(rows));
                 assert_eq!(h.state().viewing(), Some("c1"));
@@ -828,6 +908,18 @@ fn a_hold_gives_the_keyboard_back_to_nobody_who_moved_on() {
         }
         assert!(!has_keyboard(&h, DESCRIPTION), "{moved}");
     }
+}
+
+/// Only what the panel would have taken is lost to a hold: a key for a control drawn after it still does its work.
+#[test]
+fn a_key_for_something_else_than_the_panel_works_during_a_hold() {
+    let (mut h, ..) = member(ThemeKind::Light);
+    h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
+    focus(&mut h, "workspace.panels.agent");
+    begin_hold(&mut h, "a switch refused");
+    assert!(has_keyboard(&h, "workspace.panels.agent"));
+    tap(&mut h, Key::Enter);
+    assert!(h.state().state.panel == Panel::Agent && h.state().is_held());
 }
 
 /// Tab goes from Description to Name to Owner, and each shows by an outline that it has the keyboard. So does

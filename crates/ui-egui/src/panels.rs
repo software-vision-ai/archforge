@@ -86,13 +86,17 @@ fn follow_keys(shell: &mut Shell, ui: &egui::Ui, body: Rect, drawn: f32) {
 }
 
 /// Draws the panel by `draw`, `editable` or not, and keeps the keyboard for it through a hold that ends on the
-/// state it began on, as one refused or called off does. A control turned off gives the keyboard up; it gets
-/// it back before the panel draws on again, so somebody typing goes on where they were. It does not once
-/// another state, panel or selection shows, or the pointer or Tab went elsewhere meanwhile.
+/// state it began on, as one refused or called off does. A control turned off gives the keyboard up as it is
+/// drawn, and the keys of that frame go nowhere: a text field reads them before it knows that it is off. It
+/// gets the keyboard back, with what was selected in it, before the panel draws on again, so somebody typing
+/// goes on where they were. It does not once another state, panel or selection shows, or the pointer or Tab
+/// went elsewhere meanwhile.
 pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editable: bool, draw: impl FnOnce(&mut Shell, &mut egui::Ui)) {
+    use egui::text_edit::TextEditState;
     let focused = |ui: &egui::Ui| ui.memory(|m| m.focused());
     let on = |shell: &Shell| (shell.state.panel, shell.panels.notice_for, shell.session_generation());
     let had = focused(ui);
+    let off = !editable && shell.is_held();
     if had.is_some() || ui.input(|i| i.pointer.any_pressed()) {
         shell.panels.put_down = None;
     }
@@ -101,10 +105,18 @@ pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editab
         && put_down.on == on(shell)
     {
         ui.memory_mut(|m| m.request_focus(put_down.control));
+        if let Some(mut field) = TextEditState::load(ui.ctx(), put_down.control) {
+            field.cursor.set_char_range(put_down.selected);
+            field.store(ui.ctx(), put_down.control);
+        }
     }
+    let selected = had.filter(|_| off).and_then(|id| TextEditState::load(ui.ctx(), id)?.cursor.char_range());
+    let keys = if off { crate::hold_keys(ui.ctx()) } else { Vec::new() };
     draw(shell, ui);
-    if let Some(control) = had.filter(|_| !editable && shell.is_held() && focused(ui).is_none()) {
-        shell.panels.put_down = Some(PutDown { control, on: on(shell) });
+    match had.filter(|_| off && focused(ui).is_none()) {
+        Some(control) => shell.panels.put_down = Some(PutDown { control, on: on(shell), selected }),
+        // They were for something else.
+        None => ui.input_mut(|i| i.events.extend(keys)),
     }
 }
 

@@ -144,26 +144,6 @@ pub fn sync(shell: &mut Shell, now: f64, force: bool, only: Option<Uuid>) {
     }
 }
 
-/// Shows every open skill as the model has it now, its name too, whatever was typed.
-pub(crate) fn reload(shell: &mut Shell) {
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    for doc in &mut shell.canvas.skills {
-        let Some(s) = skill_obj(store, doc.skill) else { continue };
-        doc.name = archforge_core::skills::name_of(store, s);
-        doc.text = body_of(store, s);
-        doc.saved.clone_from(&doc.text);
-        (doc.refused, doc.settings_refused) = (None, None);
-    }
-}
-
-/// Whether the name of the skill shown is being typed and not kept yet, which Enter or leaving the field
-/// does. The name of one in another tab is not being typed, and catches up as that tab shows.
-pub(crate) fn naming(shell: &Shell) -> bool {
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return false };
-    let shown = shell.canvas.skills.iter().find(|d| shell.canvas.active == Some(d.skill));
-    shown.is_some_and(|d| skill_obj(store, d.skill).is_some_and(|s| archforge_core::skills::name_of(store, s) != d.name.trim()))
-}
-
 /// The open skills' texts the store would not take, for the log at exit: how many and how long.
 pub fn unkept(state: &crate::canvas::State) -> Vec<(Uuid, usize)> {
     state.skills.iter().filter(|d| d.text != d.saved).map(|d| (d.skill, d.text.chars().count())).collect()
