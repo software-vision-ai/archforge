@@ -437,11 +437,20 @@ impl State {
     /// close is drawn nowhere, as its editor went without it, and ends here.
     pub fn begin_frame(&mut self) {
         if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
-            self.menu = None;
+            self.close_menu();
         }
         self.menu_at_start = self.menu.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
+    }
+
+    /// Closes the open menu and forgets the row its keys reached, so Enter that opens one next picks
+    /// nothing in it.
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+        self.menu_reached = None;
+        self.menu_reached_rows = None;
+        self.menu_unsure = None;
     }
 
     /// Exchanges what is kept of the open menu with `other`: before a dialog draws its own menu, and after.
@@ -1528,10 +1537,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         }
     }
     if picked.is_some() || pressed_outside(ui, inside) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        cx.panels.menu = None;
-        cx.panels.menu_reached = None;
-        cx.panels.menu_reached_rows = None;
-        cx.panels.menu_unsure = None;
+        cx.panels.close_menu();
     }
     picked
 }

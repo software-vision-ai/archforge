@@ -2353,8 +2353,13 @@ nothing changes, and the canvas asks you to choose an existing package.
 - **Models**' **+**, with a package or an element in it selected, offers **Class**, **Interface**,
   **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Object** and **Package**, and
   **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or
-  onto another package's row to move it. An actor cannot be moved to another package yet. No diagram
-  shows an actor yet.
+  onto another package's row to move it.
+- An actor's **Properties** hold its **Name**, its **Description** and its **Owner**, the package it is
+  in. **Owner** lists every package by its whole path, so two packages of one name are told apart; pick
+  one to move the actor there. Dragging its row in **Models** onto a package does the same, and onto a
+  class it moves into that class's package. The actor stays the same one, with its description. When the
+  other package has an actor of that name, the move is refused, the reason shows, and the actor stays
+  where it was. No diagram shows an actor yet.
 
 ### Forbidding subclasses: final
 
@@ -3265,7 +3270,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named, listed in **Models** and found by the search. No diagram shows one yet, and an actor takes no part in a relationship. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models** and found by the search. No diagram shows one yet, and an actor takes no part in a relationship. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

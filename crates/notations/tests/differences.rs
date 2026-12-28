@@ -602,6 +602,75 @@ fn uml_elements_without_a_name_go_by_what_they_join_or_state() {
     assert_eq!(seen.lists.relationship_changes, 1, "the described realization, not the lines to the renamed class");
 }
 
+/// AR-1072: an actor moved to another package is one change, the actor's, at its new place, and none of the two
+/// packages, whose lists differ by it alone; its two sides are the same actor, each with its owner. A package
+/// renamed or given a class meanwhile is listed for that. The actor renamed too stays one change, and moved
+/// there and back it is none.
+#[test]
+fn an_actor_moved_is_a_change_of_the_actor() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let [member, _, clerk] = ["Member", "Guest", "Clerk"].map(|n| run(&mut s, "uml.actor.add", json!({ "package": desk, "name": n })));
+    let class = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Till" }));
+    let before = state(&s);
+    let changed = |id: &String| (id.clone(), Area::Model, ChangeKind::Changed);
+    run(&mut s, "uml.actor.move", json!({ "actor": member, "package": shop }));
+    let moved = differences(&before, &state(&s));
+    assert_eq!(areas(&moved), [changed(&member)]);
+    assert_eq!(told(&moved[0]), (ChangeKind::Changed, Some("Member"), vec!["Library", "Library", "Shop"]));
+    let card = sides(&before, &state(&s), &member);
+    assert_eq!((&card.before, &card.after), (&card.after, &self::card(archforge_uml::ACTOR, "Member")));
+    let owner = |of: &[CardList]| lists(of).last().unwrap().1.clone();
+    assert_eq!(owner(&card.lists.before), [(said("Desk"), Some(ChangeKind::Changed))]);
+    assert_eq!(owner(&card.lists.after), [(said("Shop"), Some(ChangeKind::Changed))]);
+    for (package, side, kind) in [(&desk, 0, ChangeKind::Removed), (&shop, 1, ChangeKind::Added)] {
+        let seen = sides(&before, &state(&s), package);
+        let side = [&seen.lists.before, &seen.lists.after][side];
+        let rows = lists(side).into_iter().find(|l| l.0 == ListKind::Members).unwrap().1;
+        assert!(rows.contains(&(said("Member"), Some(kind))), "{package}: {rows:?}");
+    }
+    run(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Reader" }));
+    assert_eq!(areas(&differences(&before, &state(&s))), [changed(&member)]);
+    run(&mut s, "uml.actor.move", json!({ "actor": clerk, "package": shop }));
+    run(&mut s, "uml.class.move", json!({ "class": class, "package": shop }));
+    let all = [&desk, &shop, &member, &clerk].map(changed);
+    assert_eq!(areas(&differences(&before, &state(&s))), all, "the class's move is its packages'");
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Member" }));
+    let before = state(&s);
+    run(&mut s, "uml.actor.move", json!({ "actor": member, "package": shop }));
+    run(&mut s, "element.remove", json!({ "ids": [desk] }));
+    let found = differences(&before, &state(&s));
+    assert_eq!(areas(&found), [(desk, Area::Model, ChangeKind::Removed), changed(&member)], "out of a package removed since");
+}
+
+/// AR-1072: an actor's description added, changed and taken away since is listed under the actor, by its
+/// words, wherever the actor is by then.
+#[test]
+fn an_actors_description_is_listed_under_the_actor() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Member" }));
+    let steps =
+        [("Borrows\nbooks.", ChangeKind::Added, "Borrows books."), ("Reads.", ChangeKind::Changed, "Reads."), ("", ChangeKind::Removed, "Reads.")];
+    for (text, kind, words) in steps {
+        let before = state(&s);
+        run(&mut s, "element.describe", json!({ "element": member, "text": text }));
+        let found = differences(&before, &state(&s));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(told(&found[0]), (kind, Some(words), vec!["Library", "Library", "Desk", "Member"]), "{text:?}");
+        let card = sides(&before, &state(&s), &member);
+        assert_eq!(card.lists.member_changes, 1, "{card:?}");
+    }
+    let before = state(&s);
+    run(&mut s, "element.describe", json!({ "element": member, "text": "Reads." }));
+    run(&mut s, "uml.actor.move", json!({ "actor": member, "package": shop }));
+    let found = differences(&before, &state(&s));
+    let paths: Vec<_> = found.iter().map(|d| (d.name.as_deref().unwrap(), d.path.join("/"))).collect();
+    assert_eq!(paths, [("Member", "Library/Library/Shop".to_string()), ("Reads.", "Library/Library/Shop/Member".to_string())]);
+}
+
 /// UML: a package import goes by the packages it joins, as its line runs from the importing
 /// package to the imported one, whatever its visibility (AR-591).
 #[test]

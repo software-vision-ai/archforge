@@ -211,7 +211,8 @@ with something of the package selected, adds *Actor 1*, or the next free number,
 type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo step. Two actors of
 one package need different names, whatever the capitals; an actor may be named like a class beside it
 or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
-relationship. An actor cannot be moved to another package yet. No diagram shows an actor yet. See
+relationship. Drag an actor's row onto a package to move it there, or onto a class to move it into that
+class's package. No diagram shows an actor yet. See
 [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
 
 <!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
@@ -294,7 +295,7 @@ name can't be empty: an emptied name is refused before anything changes, and the
 refused, the reason shows at the foot of Properties until you select something else. A description
 or an end's role you leave by selecting something else is kept then; if that is refused, the reason
 names the element you typed it on, and a description stays in that element's field. In a UML model an
-actor, an object, a link, a profile, a package import and a package merge take no description yet, so
+object, a link, a profile, a package import and a package merge take no description yet, so
 Properties shows no field for them. The description is kept as a comment the element owns: it goes with the
 element when you remove it, and an agent reading the element reads it too.
 

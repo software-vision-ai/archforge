@@ -408,25 +408,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             set_classifiers(cx, id, ids.iter().copied().chain([c]).collect());
         }
     }
-    if cx.panels.menu == Some(menus::OBJECT_PACKAGE) {
-        let choices: Vec<(Uuid, Vec<String>)> = cx
-            .session
-            .as_ref()
-            .map(|s| {
-                let store = s.doc();
-                let all = archforge_uml::commands::all_packages(store);
-                all.into_iter().filter_map(|pk| Some((store.uuid(pk).ok()?, crate::uml_panel::package_parts(store, pk)))).collect()
-            })
-            .unwrap_or_default();
-        let paths: Vec<Vec<String>> = choices.iter().map(|(_, n)| n.clone()).collect();
-        if let Some(i) = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, package, PACKAGE_ID, &paths)
-            && let Some((to, _)) = choices.get(i)
-        {
-            match run_cx(cx, "uml.object.move", json!({ "object": id.to_string(), "package": to.to_string() })) {
-                Ok(_) => cx.panels.notice = None,
-                Err(e) => cx.panels.notice = Some(e),
-            }
-        }
+    if cx.panels.menu == Some(menus::OBJECT_PACKAGE)
+        && let Some(to) = crate::uml_panel::package_menu(cx, ui, p, package, PACKAGE_ID)
+    {
+        cx.panels.notice = run_cx(cx, "uml.object.move", json!({ "object": id.to_string(), "package": to.to_string() })).err();
     }
 }
 

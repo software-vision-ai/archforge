@@ -1214,8 +1214,8 @@ impl NotationUi for UmlUi {
     /// A classifier dragged onto a package moves there, a nested one out of its owner too; dragged
     /// onto a classifier of another package, it moves into that package, and onto one of its own
     /// package (its owner's row among them) it stays where it is (AR-132). A package dragged onto
-    /// another package moves into it, and an object onto a package moves there, or onto a classifier
-    /// into that classifier's package (AR-945).
+    /// another package moves into it, and an object (AR-945) or an actor (AR-1072) onto a package moves
+    /// there, or onto a classifier into that classifier's package.
     fn drop_on(&self, store: &Store, dragged: Obj, target: Obj) -> Option<(&'static str, serde_json::Value)> {
         let on_classifier = class(store, target).is_some_and(archforge_uml::is_classifier);
         let to = match class(store, target)? {
@@ -1235,6 +1235,9 @@ impl NotationUi for UmlUi {
             // Into itself or a package it holds too: the engine refuses it and says why (AR-102).
             c if c == archforge_uml::PACKAGE && package_of(store, dragged) != Some(to) => {
                 Some(("uml.package.move", json!({ "package": id(dragged)?, "to": id(to)? })))
+            }
+            c if c == archforge_uml::ACTOR && package_of(store, dragged) != Some(to) => {
+                Some(("uml.actor.move", json!({ "actor": id(dragged)?, "package": id(to)? })))
             }
             _ if crate::uml_objects::is_object(store, dragged) && package_of(store, dragged) != Some(to) => {
                 Some(("uml.object.move", json!({ "object": id(dragged)?, "package": id(to)? })))
@@ -1301,9 +1304,7 @@ impl NotationUi for UmlUi {
             }
             // Beside the classifiers, whose names an actor may share.
             c if c == archforge_uml::ACTOR => {
-                let way = package_of(store, o).map(|p| crate::uml_panel::package_parts(store, p)).unwrap_or_default();
-                let detail = Detail { kind: tr("Actor"), way, sep: archforge_shell_api::panels::PATH_SEP };
-                Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail })
+                Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail: crate::uml_actors::detail(store, o) })
             }
             c if c == archforge_uml::PROFILE => {
                 let at = archforge_uml::profiles::package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
@@ -1510,6 +1511,11 @@ impl NotationUi for UmlUi {
         Some(archforge_shell_api::notation_ui::ends_label(&full(from), &full(to)))
     }
 
+    /// An actor's says the path of its package, as the search does beside it (AR-1072).
+    fn place_line(&self, store: &Store, o: Obj) -> Option<Detail> {
+        (class(store, o) == Some(archforge_uml::ACTOR)).then(|| crate::uml_actors::detail(store, o))
+    }
+
     /// A member's panel is its classifier's, a literal's its enumeration's, a slot's its object's.
     fn heading(&self, store: &Store, o: Obj) -> Option<String> {
         // An n-ary association's first section is Association, as a binary one's (AR-128, A4).
@@ -1570,7 +1576,7 @@ impl NotationUi for UmlUi {
     }
 
     /// A package's name; a classifier's panel, which a member's or a literal's selection shows too;
-    /// a relationship's, a package import's and a package merge's among them.
+    /// a relationship's, a package import's and a package merge's among them; an actor's.
     fn body(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         let Some(o) = subject.obj else { return };
@@ -1601,6 +1607,8 @@ impl NotationUi for UmlUi {
                 return crate::uml_relate::body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
+            // An actor's: its name and the package it is in (AR-1072).
+            Some(c) if c == archforge_uml::ACTOR => return crate::uml_actors::body(cx, ui, p, r, y, subject),
             // An object's own panel, and a slot's its object's (AR-969).
             Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 return crate::uml_objects::body(cx, ui, p, r, y, subject);
@@ -2129,13 +2137,14 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
     out
 }
 
-/// An actor's row: its name, renamed in place and removed with Delete.
+/// An actor's row: its name, renamed in place, dragged onto a package to move it there and removed
+/// with Delete.
 fn actor_row(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
     let label = name(store, actor);
     if !t.matches(&label) {
         return None;
     }
-    t.row(actor, depth, "actor", &icons::ACTOR, label)
+    t.row(actor, depth, "actor", &icons::ACTOR, label).map(|row| Row { draggable: true, ..row })
 }
 
 /// The generalization sets `package` holds, in its order (AR-129).

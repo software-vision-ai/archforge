@@ -75,6 +75,8 @@ pub mod menus {
     /// classifiers `+` offers.
     pub const CLASS_OWNER: MenuId = uml("class-owner");
     pub const NESTED_KIND: MenuId = uml("nested-kind");
+    /// The package an actor sits in (AR-1072).
+    pub const ACTOR_OWNER: MenuId = uml("actor-owner");
     /// The package a package sits in (AR-102).
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
     /// The package an object sits in, and the classifiers its Classifiers `+` offers (AR-969).
@@ -307,8 +309,8 @@ impl NotationState for UmlState {
 
     /// Closes each editor card not opened this frame, the refusals said under the sections, a
     /// stereotype's value typed and not entered, an object's, and the question about an n-ary end; a
-    /// binding's menus belong to the binding they opened on (AR-131) and a value's to its object, so an
-    /// open one closes too.
+    /// binding's menus belong to the binding they opened on (AR-131), a value's to its object, and the
+    /// list that gives an element another owner to that element (AR-1072), so an open one closes too.
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {
         if self.member.as_ref().is_some_and(|e| !e.opened) {
             self.member = None;
@@ -336,7 +338,16 @@ impl NotationState for UmlState {
         }
         self.template_in_use = None;
         if menu.is_some_and(|m| {
-            let placed = [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT, menus::LINK_END];
+            let placed = [
+                menus::BINDING_BOUND,
+                menus::BINDING_TEMPLATE,
+                menus::BINDING_ARGUMENT,
+                menus::LINK_END,
+                menus::ACTOR_OWNER,
+                menus::OBJECT_PACKAGE,
+                menus::PACKAGE_PARENT,
+                menus::CLASS_OWNER,
+            ];
             menus::is_of_slot(m) || placed.iter().any(|kind| m.index_in(*kind).is_some())
         }) {
             *menu = None;

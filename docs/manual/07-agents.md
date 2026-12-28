@@ -1311,12 +1311,15 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **Actors**: `uml_actor_add` makes an actor, a role that somebody or something outside the system plays
   towards it, in a package, which it always needs. No two actors of one package share a name, whatever
   the case, while an actor may share a class's or that of an actor in another package.
-  `uml_actor_rename` renames it, and `element_remove` removes it. `uml_actor_list` lists one package's
-  own actors, or without a package those of the whole model, each with its id, name, description,
-  package and `path`: the names of the packages that hold it, from the root package down.
-  `uml_package_list` counts each package's `actors`. An actor is no classifier here: given as a type, an
-  object's classifier, an end of a relationship, an owner, a constrained element or an element for a
-  stereotype, it is refused, saying it is an actor. No diagram shows one yet.
+  `uml_actor_rename` renames it, `uml_actor_move` puts it in another package with its id and its
+  description, `element_describe` describes it, and `element_remove` removes it. Only a package holds
+  an actor: a move to a class or a profile is refused, and so is one to a package that has an actor of
+  its name. `uml_actor_list` lists one package's own actors, or without a package those of the whole
+  model, each with its id, name, description, package and `path`: the names of the packages that hold
+  it, from the root package down. `uml_package_list` counts each package's `actors`. An actor is no
+  classifier here: given as a type, an object's classifier, an end of a relationship, an owner, a
+  constrained element or an element for a stereotype, it is refused, saying it is an actor. No diagram
+  shows one yet.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

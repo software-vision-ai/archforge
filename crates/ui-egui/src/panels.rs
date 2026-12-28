@@ -28,7 +28,7 @@ pub(crate) use archforge_shell_api::panels::{refusal, run_cx, said, string_of};
 
 use crate::home::{control, named_control};
 use crate::i18n::{fmt, tr};
-use crate::notation_ui::Words;
+use crate::notation_ui::{Detail, Words};
 use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
@@ -432,9 +432,14 @@ fn description_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, at: egui
 
 /// Closes every Properties editor, as Cancel would, except one opened this frame and not yet
 /// shown: an editor belongs to the selection it was opened on. Every editor is a notation's
-/// ([`crate::notation_ui::NotationState::close_editors`]).
+/// ([`crate::notation_ui::NotationState::close_editors`]). A menu closed so takes the row its keys
+/// reached with it.
 fn close_editors(shell: &mut Shell) {
+    let open = shell.panels.menu.is_some();
     shell.notation_states.close_editors(&mut shell.panels.menu);
+    if open && shell.panels.menu.is_none() {
+        shell.panels.close_menu();
+    }
 }
 
 // Skills.
@@ -602,6 +607,24 @@ fn text_foot(body: &egui::Ui, before: usize) -> f32 {
     })
 }
 
+/// Where the element `obj` lives, as its notation says it under its name, for a kind that has it said there.
+fn place_line(shell: &Shell, obj: Obj) -> Option<Detail> {
+    let store = shell.session.as_ref()?.doc();
+    crate::notation_ui::of(shell.notation_uis, store, obj)?.place_line(store, obj)
+}
+
+/// The line under the heading at `at`, `width` wide. A way too long for it is cut at its front, so the last
+/// name shows, and the pointer resting on the line reads it whole.
+fn kind_line(ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, line: &Detail) {
+    let paint = ui.painter();
+    let fits = |way: &str| ux::galley(paint, &line.with(way), types::CAPTION, p.text_secondary, None).size().x <= width;
+    let (way, cut) = ux::cut_front(&line.way, line.sep, fits);
+    let shown = ux::text(paint, at, &line.with(&way), types::CAPTION, p.text_secondary, Some(width));
+    if cut {
+        let _ = ui.interact(shown, widgets::egui_id("workspace.properties.place"), egui::Sense::hover()).on_hover_text(line.text());
+    }
+}
+
 /// Draws the panel body for `panel` under its header, from `y`: Properties and Skills follow the
 /// selection; Chat holds the project's conversations; Appearance says what is true.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, panel: Panel, project: &str) {
@@ -648,8 +671,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
             // E11), and a diagram whose context stands in full below, its kind.
             let own = || crate::effective_open::caption(shell, &s.word).or_else(|| crate::diagram_context::kind_word(shell, s.obj?));
             let kind = if panel == Panel::Properties { own() } else { None };
-            let kind = kind.as_deref().unwrap_or(&s.kind);
-            ux::text(&paint, r.min + vec2(PAD, y + 26.0), kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
+            let line = kind.map(|kind| Detail::new(kind, String::new())).or_else(|| place_line(shell, s.obj?));
+            let line = line.unwrap_or_else(|| Detail::new(s.kind.clone(), String::new()));
+            kind_line(ui, p, r.min + vec2(PAD, y + 26.0), (r.width() - 2.0 * PAD).max(0.0), &line);
         }
     }
     // An element's description, which its notation keeps its own way (AR-186), where it takes one.

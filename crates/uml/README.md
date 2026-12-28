@@ -13,7 +13,7 @@ default diagram and keep their own name when what they are of is renamed; struct
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
 with their attributes and operations; skills on packages, classes, attributes and operations,
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
-rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, list}` (AR-1071), an actor in a package, no
+rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.

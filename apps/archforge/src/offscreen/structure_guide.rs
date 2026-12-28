@@ -349,7 +349,7 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             run(shell, "view.select", json!({ "ids": [c.customer.to_string()] }))?;
             shell.explorer.expanded.extend([c.root, c.sales.id, c.shared.id]);
             shell.state.show_panel(Panel::Properties);
-            shell.panels.menu = Some(menus::CLASS_OWNER);
+            super::open_list(shell, menus::CLASS_OWNER);
             // The arrow keys on Shared's row, the one the section chooses.
             let store = shell.session.as_ref().ok_or("the guide needs a session")?.doc();
             let customer = store.by_uuid(c.customer).ok_or("Customer is gone")?;

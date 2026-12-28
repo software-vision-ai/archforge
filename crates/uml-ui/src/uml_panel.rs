@@ -885,6 +885,17 @@ pub fn package_parts(store: &Store, package: Obj) -> Vec<String> {
     path_parts(package, |p| archforge_uml::commands::package_of(store, p), |p| name(store, p))
 }
 
+/// The open list of the select `field`, automation id `id`, that gives an element another package:
+/// every package of the model by its whole path, so two of one name are told apart. Gives the package
+/// picked.
+pub(crate) fn package_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
+    let store = cx.session.as_ref()?.doc();
+    let packages = archforge_uml::commands::all_packages(store).into_iter();
+    let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = packages.filter_map(|pk| Some((store.uuid(pk).ok()?, package_parts(store, pk)))).unzip();
+    let picked = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, id, &paths)?;
+    ids.get(picked).copied()
+}
+
 /// The names of `start` and of every ancestor `parent` leads to, from the top down. A walk that
 /// comes back to where it has been (a cycle a damaged file could hold) stops there, so it ends
 /// after at most one step per element the model holds, however deep the path is.

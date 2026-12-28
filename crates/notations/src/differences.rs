@@ -307,9 +307,15 @@ impl fmt::Display for ClassifyError {
 
 impl std::error::Error for ClassifyError {}
 
-/// What happened to each item that differs between two states' rows, by id and table.
-fn kinds_between(old: &Rows, new: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<BTreeMap<(Uuid, ClassId), ChangeKind>, ClassifyError> {
-    let found = compare(old, new, tables, junctions, MAX_COMPARED).map_err(ClassifyError::Compare)?;
+/// What happened to each item that differs between two states, each its store and its rows, by id and
+/// table. An actor in another package is that actor changed ([`actor_moved`]).
+fn kinds_between(
+    (old, old_rows): (&Store, &Rows),
+    (new, new_rows): (&Store, &Rows),
+    tables: &[Table],
+    junctions: &[Junction],
+) -> Result<BTreeMap<(Uuid, ClassId), ChangeKind>, ClassifyError> {
+    let found = compare(old_rows, new_rows, tables, junctions, MAX_COMPARED).map_err(ClassifyError::Compare)?;
     // By id and class: an item that moved to another table is removed there and added here.
     let mut kinds: BTreeMap<(Uuid, ClassId), ChangeKind> = BTreeMap::new();
     let mut came_or_went = BTreeSet::new();
@@ -329,13 +335,34 @@ fn kinds_between(old: &Rows, new: &Rows, tables: &[Table], junctions: &[Junction
     for (list, changes) in junctions.iter().zip(&found.lists) {
         for change in changes {
             // A value that only came or went with its own row is already listed: not an owner's change too.
-            let own = change.added.iter().chain(&change.removed).any(|v| !matches!(v, Cell::Id(id) if came_or_went.contains(id)));
+            // Nor is an actor's move, listed as the actor's.
+            let mut own = false;
+            for value in change.added.iter().chain(&change.removed) {
+                match value {
+                    Cell::Id(id) if came_or_went.contains(id) => {}
+                    Cell::Id(id) if actor_moved(old, new, *id) => {
+                        kinds.entry((*id, archforge_uml::ACTOR)).or_insert(ChangeKind::Changed);
+                    }
+                    _ => own = true,
+                }
+            }
             if change.reordered || own {
                 kinds.entry((change.owner, list.class)).or_insert(ChangeKind::Changed);
             }
         }
     }
     Ok(kinds)
+}
+
+/// Whether `id` is an actor on both sides that another package holds on the one than on the other. A
+/// comparison lists its move as the actor's change (AR-1072), while a package or a classifier moved is
+/// a change of the two that held and hold it.
+fn actor_moved(old: &Store, new: &Store, id: Uuid) -> bool {
+    let home = |store: &Store| {
+        let actor = store.by_uuid(id).filter(|o| store.class_of(*o).ok() == Some(archforge_uml::ACTOR))?;
+        store.container(actor).ok()?.and_then(|(up, _)| store.uuid(up).ok())
+    };
+    home(old).zip(home(new)).is_some_and(|(was, is)| was != is)
 }
 
 /// Classifies and names what differs between `before` and `after`, two states of a project of
@@ -345,7 +372,7 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
     let (tables, junctions) = notations.storage();
     let (old, old_rows) = repaired(notations, "before", before, &tables, &junctions, &repair)?;
     let (new, new_rows) = repaired(notations, "after", after, &tables, &junctions, &repair)?;
-    let mut kinds = kinds_between(&old_rows, &new_rows, &tables, &junctions)?;
+    let mut kinds = kinds_between((&old, &old_rows), (&new, &new_rows), &tables, &junctions)?;
     // A relationship that became another kind is one change, the one it became's (402-M).
     let mut became = BTreeMap::new();
     for (was, is) in conversions(&old, &new, &kinds) {
@@ -637,7 +664,8 @@ pub fn element_sides(
     let on_both = card_before.is_some() && card_after.is_some();
     let ((was, mut before_lists), (is, mut after_lists)) = (was.unwrap_or_default(), is.unwrap_or_default());
     if on_both {
-        let mut changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
+        let mut changed: BTreeSet<Uuid> =
+            kinds_between((&old, &old_rows), (&new, &new_rows), &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
         // A part's row is its own, so a change there, such as a constraint's expression, is its holder's too, on whichever side holds it.
         let holder = |store: &Store, id: Uuid| store.container(store.by_uuid(id)?).ok()?.and_then(|(up, _)| store.uuid(up).ok());
         // A link's value lies two levels in, and is the link's change as in the list of changes.
@@ -676,7 +704,8 @@ pub fn diagram_sides(
     let (new, new_rows) = repaired(notations, "after", after, &tables, &junctions, &repair)?;
     let holder = |store: &Store| store.by_uuid(id).and_then(|o| diagram_of(store, o)).and_then(|d| store.uuid(d).ok());
     let Some(diagram) = holder(&new).or_else(|| holder(&old)) else { return Ok(None) };
-    let mut changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
+    let mut changed: BTreeSet<Uuid> =
+        kinds_between((&old, &old_rows), (&new, &new_rows), &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
     changed.extend(boxes_retyped(&old, &new, diagram));
     let links: Vec<Uuid> = changed.iter().flat_map(|id| [&old, &new].map(|store| link_drawn_with(store, *id))).flatten().flatten().collect();
     changed.extend(links);

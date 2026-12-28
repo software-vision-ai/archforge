@@ -335,6 +335,9 @@ A link that was added, removed or connected to another object is one row too, an
 Models, such as *don —father/son— jim*. Open a changed link from **Working changes** to see which of
 its ends changed.
 
+An actor moved to another package is one row, the actor's, marked **C**, with its new place. A class or a
+package that moved is not listed itself: the package it left and the one it went to are, each marked **C**.
+
 An object diagram that shows the type of other values than before is one row under **Diagrams**,
 marked **C**, that names the value, such as *Family: type of don.age shown*. Several values read as
 their number, such as *Family: types of 3 values shown*. The model itself did not change.
