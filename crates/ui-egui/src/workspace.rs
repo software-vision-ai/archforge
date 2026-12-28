@@ -134,6 +134,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
         shell.explorer.pressed.drop_repeats(ui.ctx());
+        let takers = shell.explorer.takers();
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
@@ -196,6 +197,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         crate::diagram_delete::dialog(shell, ui, &p);
         // Then a notation's own, such as a review it opened from Properties.
         crate::notation_ui::dialogs(shell, ui, &p);
+        // Whatever drew it, as Properties too opens a name in Models.
+        if shell.explorer.takers() != takers {
+            shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
+        }
     });
 }
 

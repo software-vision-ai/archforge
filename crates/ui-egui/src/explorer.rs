@@ -73,7 +73,9 @@ pub struct State {
     asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
-    /// The key that gave it the keyboard, while it is held down ([`take_keys`]).
+    /// The Enter or Space that gave it the keyboard ([`take_keys`]) or passed the keys on in it
+    /// ([`State::takers`]), while that is held down. `workspace::show` takes what it repeats out of each
+    /// frame before anything reads a key, so nothing here has to tell a repeat from a press.
     pub(crate) pressed: widgets::HeldPress,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
@@ -102,6 +104,15 @@ struct Listed {
     folds: Vec<Uuid>,
     /// Whether every row that can open is open.
     all_open: bool,
+}
+
+impl State {
+    /// What takes the keys before the tree does: the `+` menu, a row's menu with whether its submenu is open,
+    /// and the name being typed. A key that opens or closes one of them has done what it was pressed for: held
+    /// down, it neither picks in the menu it opened, nor keeps the name it opened, nor opens that again.
+    pub(crate) fn takers(&self) -> (bool, Option<(Uuid, bool)>, Option<Uuid>) {
+        (self.menu_open, self.context.as_ref().map(|menu| (menu.target, menu.sub)), self.rename.as_ref().map(|name| name.target))
+    }
 }
 
 /// The rows of the model `shell` shows and the rows that can open, worked out again only when the
@@ -673,6 +684,15 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     }
 }
 
+/// Has Models show the row of the element selected as for one newly selected, the next time it draws: the rows
+/// above it open and it scrolls into sight, though it was selected already. The filter stays as the person
+/// typed it, also where it hides the row, so this is for an element that shows elsewhere; [`to_row`] is for one
+/// that only Models shows.
+pub(crate) fn reveal_again(shell: &mut Shell) {
+    shell.explorer.revealed = None;
+    shell.explorer.scroll.followed = None;
+}
+
 /// Brings the row of the element `id` into sight for when Models shows, whatever was folded or scrolled
 /// away since it was selected; a filter that hides it goes. Gives whether Models has a row for it
 /// ([`way_to`]).
@@ -727,10 +747,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let (enter, space) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Space)));
     if plus.clicked() && !(menu_open && enter) {
         shell.explorer.menu_open = !menu_open;
-        // Opened with the keyboard it has its first row marked, as a row's own menu has; what the key
-        // repeats while it is held down picks nothing.
+        // Opened with the keyboard it has its first row marked, as a row's own menu has.
         shell.explorer.menu_reached = addable(shell).first().filter(|_| enter || space).map(|offer| offer.key);
-        shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
     }
     // So the arrows walk the open menu and take the keyboard nowhere, and Escape leaves it on the button.
     let kept = egui::EventFilter { escape: menu_open, horizontal_arrows: menu_open, vertical_arrows: menu_open, tab: false };
@@ -1509,7 +1527,8 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 /// The `+` menu under its button: what can be added at the selection, Folder shown but not yet
 /// live. The arrows walk it and Enter picks, from the frame after the one it opened in (`was_open`), while
 /// the button has the keyboard or no control has; one that Tab went on to has its keys to itself, and no
-/// row is marked then. Escape closes it; a press elsewhere closes it.
+/// row is marked then. An Enter that reaches it is a new press: what the key that opened it repeats while it is
+/// held down is out of the frame by then ([`State::pressed`]). Escape closes it; a press elsewhere closes it.
 fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was_open: bool) {
     let offers = addable(shell);
     let row = |key: &str, label: String, why: Option<String>| MenuRow {

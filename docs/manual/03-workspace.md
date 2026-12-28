@@ -345,10 +345,12 @@ Every word you type must match, whatever its capitals and accents: *strasse* fin
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and
 accents too. Choose a diagram to open it; choose an element to select it, show its row in Models
-and bring it to the centre of a diagram that shows it (Models opens for one that no diagram shows): its card on the diagram you have open, else
+and bring it to the centre of a diagram that shows it: its card on the diagram you have open, else
 its line there, else its card on another diagram, else its line there, that diagram opening. A link
 comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
-that no diagram draws.
+that no diagram draws. What you typed in the filter field of Models stays, though it may hide the
+row there. For an element that no diagram shows, Models opens on its row, and a filter that hides
+the row is cleared.
 A line that a damaged file or a merge left without a card at one of its ends is not drawn, so the
 search passes over it.
 

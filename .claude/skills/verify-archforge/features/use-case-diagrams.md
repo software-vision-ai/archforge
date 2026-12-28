@@ -255,7 +255,9 @@ package.
   reopen: `uml.actor.list` gives `Reader` under the same id. Add an actor `Reader` to another package and
   type `reader` in `workspace.header.search`: two rows, each with `Actor · ` and its path; Enter selects
   one and shows its row. The same with Diagrams or Source Control open, or Models folded away: Models
-  opens on the row. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
+  opens on the row, and a filter there that hides it goes. The filter stays for an element that a diagram
+  shows. Enter or Space held down for a second on **+** opens its menu and adds nothing; Enter held on the
+  row marked adds one, its name still open. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
   relationship North` and `Customer relationship South`, each row shows its whole path in a window of
   1280, and the list grows to the left for it; a click near its left edge picks the row there. In a
   window of 800, the path of an actor in `Regional customer service centre for Hamburg` › `Interlibrary

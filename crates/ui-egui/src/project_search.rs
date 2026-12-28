@@ -145,10 +145,11 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 /// Goes to what a row found: a diagram opens in its tab; an element is selected and shown where a
 /// diagram draws it: its card on the open diagram, else its line there, else its card on another
 /// diagram, else its line there, that diagram then opening; a line only where the canvas draws it,
-/// both its ends on its diagram. Its row in Models comes into sight ([`crate::explorer::to_row`]), and
-/// Models opens for one that no diagram draws, which nothing else would show. A tab
-/// drawing a scene of Effective contents shows the result that holds the element
-/// ([`crate::effective_view::go_to`]).
+/// both its ends on its diagram. Its row in Models comes into sight there as for any element newly selected,
+/// the explorer and its filter staying as they are ([`crate::explorer::reveal_again`]). One that no diagram
+/// draws shows nowhere else, so for that Models opens, and a filter that hides it goes
+/// ([`crate::explorer::to_row`]). A tab drawing a scene of Effective contents shows the result that holds the
+/// element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
@@ -194,7 +195,9 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             {
                 shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e));
             }
-            if crate::explorer::to_row(shell, id) && target.is_none() {
+            if target.is_some() {
+                crate::explorer::reveal_again(shell);
+            } else if crate::explorer::to_row(shell, id) {
                 shell.state.show_explorer(crate::state::Explorer::Models);
             }
         }

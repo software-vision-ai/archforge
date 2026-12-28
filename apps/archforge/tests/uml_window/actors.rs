@@ -398,25 +398,14 @@ fn the_plus_makes_an_actor_by_the_keyboard() {
     });
 }
 
-/// The key that opens + adds nothing while it is held down. Opened by a click, + marks no row, Enter adds
-/// nothing before an arrow marks one, and the arrows leave the tree's selection. Once Tab has gone on to
-/// another control no row is marked, and Enter presses that control and adds nothing.
+/// Opened by a click, + marks no row, Enter adds nothing before an arrow marks one, and the arrows leave the
+/// tree's selection. Once Tab has gone on to another control no row is marked, and Enter presses that control
+/// and adds nothing.
 #[test]
 fn the_plus_adds_nothing_that_was_not_picked() {
-    let press_down = |repeat| egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE };
     let (mut h, made) = models(ThemeKind::Light);
     select(&mut h, &[&made["Services"]]);
     let before = revision(&h);
-    hold(&mut h, Some(PLUS));
-    for repeat in [false, true, true] {
-        h.event(press_down(repeat));
-        h.run();
-        assert!(h.state().explorer.menu_open && revision(&h) == before, "held down");
-    }
-    h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
-    h.run();
-    tap(&mut h, Key::Escape);
-    hold(&mut h, None);
     h.state_mut().explorer.focused = true;
     press(&mut h, PLUS);
     tap(&mut h, Key::Enter);
@@ -434,6 +423,93 @@ fn the_plus_adds_nothing_that_was_not_picked() {
     assert!(next.is_some_and(|id| id != archforge_ui_egui::widgets::egui_id(PLUS)), "Tab goes on");
     tap(&mut h, Key::Enter);
     assert_eq!((revision(&h), open_name(&h)), (before, None), "Enter is the next control's");
+}
+
+/// Presses `key` and holds it down for some frames: the press in the first, a repeat in each one after, a Space
+/// with the text it types, as the window sends them.
+fn hold_down(h: &mut Harness<'static, Shell>, key: Key) {
+    for repeat in [false, true, true, true, true] {
+        h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE });
+        if key == Key::Space {
+            h.event(egui::Event::Text(" ".into()));
+        }
+        h.step();
+    }
+}
+
+fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
+    h.event(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
+    h.run();
+}
+
+/// Enter or Space held down does one thing in Models, and what it repeats does nothing to what that opened or
+/// closed. The + stays open with nothing added, also closed and opened again at once; the Enter that picks there
+/// leaves the new name open to be typed over, and + closed.
+#[test]
+fn a_key_held_down_on_the_plus_does_one_thing() {
+    for opens in [Key::Enter, Key::Space] {
+        let (mut h, made) = models(ThemeKind::Light);
+        select(&mut h, &[&made["Services"]]);
+        hold(&mut h, Some(PLUS));
+        let before = revision(&h);
+        for time in ["opened", "opened again at once"] {
+            hold_down(&mut h, opens);
+            assert!(h.state().explorer.menu_open && open_name(&h).is_none() && revision(&h) == before, "{opens:?}: {time}");
+            let_go(&mut h, opens);
+            tap(&mut h, Key::Escape);
+            assert!(!h.state().explorer.menu_open, "{opens:?}: {time}, closed");
+        }
+        tap(&mut h, opens);
+        walk_to(&mut h, Key::ArrowDown, "Actor");
+        hold_down(&mut h, Key::Enter);
+        assert_eq!(open_name(&h).expect("the name stays open").1, "Actor 1", "{opens:?}");
+        assert!(!h.state().explorer.menu_open && revision(&h) == before + 1, "{opens:?}: one actor");
+        let_go(&mut h, Key::Enter);
+        typed(&mut h, "Member");
+        tap(&mut h, Key::Enter);
+        let names: Vec<_> = actors(&mut h, &made["Services"]).into_iter().map(|(_, name)| name).collect();
+        assert_eq!(names, ["Member"], "{opens:?}");
+    }
+}
+
+/// Nor does what a held Enter repeats do anything after it has opened or closed a name on a row, opened the
+/// submenu of a row's own menu, picked in either, or made something in Properties whose name opens in Models: the
+/// next press does.
+#[test]
+fn enter_held_down_on_a_row_of_models_does_one_thing() {
+    let (mut h, made) = models(ThemeKind::Light);
+    select(&mut h, &[&made["Services"]]);
+    h.state_mut().explorer.focused = true;
+    h.run();
+    let before = revision(&h);
+    let name = |h: &Harness<'static, Shell>| open_name(h).map(|open| open.1);
+    hold_down(&mut h, Key::Enter);
+    assert_eq!(name(&h).as_deref(), Some("Services"), "opened");
+    let_go(&mut h, Key::Enter);
+    hold_down(&mut h, Key::Enter);
+    assert_eq!(name(&h), None, "closed");
+    let_go(&mut h, Key::Enter);
+    key(&mut h, Key::F10, egui::Modifiers::SHIFT);
+    tap(&mut h, Key::ArrowDown);
+    hold_down(&mut h, Key::Enter);
+    assert_eq!(name(&h).as_deref(), Some("Services"), "Rename");
+    let_go(&mut h, Key::Enter);
+    tap(&mut h, Key::Escape);
+    key(&mut h, Key::F10, egui::Modifiers::SHIFT);
+    hold_down(&mut h, Key::Enter);
+    let menu = h.state().explorer.context.clone().expect("the menu stays open");
+    assert!(menu.sub && name(&h).is_none() && revision(&h) == before, "New shows what it makes");
+    let_go(&mut h, Key::Enter);
+    hold_down(&mut h, Key::Enter);
+    assert!(name(&h).is_some() && revision(&h) == before + 1, "one made, its name open");
+    let_go(&mut h, Key::Enter);
+    tap(&mut h, Key::Escape);
+    let profile = run(&mut h, "uml.profile.add", json!({ "package": made["Shop"], "name": "Desk work" }));
+    select(&mut h, &[&profile]);
+    let before = revision(&h);
+    hold(&mut h, Some("workspace.properties.profile.stereotypes.add"));
+    hold_down(&mut h, Key::Enter);
+    assert_eq!((name(&h).as_deref(), revision(&h)), (Some("Stereotype 1"), before + 1), "made in Properties, its name open in Models");
 }
 
 /// An agent that selects another element while the +'s menu is open changes what that offers. The mark stays
@@ -798,6 +874,63 @@ fn the_search_opens_models_for_an_actor() {
             }
         }
     }
+}
+
+/// Models stays as the person left it for what a diagram draws, which the search shows there: the filter stays,
+/// though it hides the row, and so do the packages opened. Its row comes into sight where the filter lists it,
+/// also for one selected already, its package folded or the tree scrolled away since. What no diagram draws
+/// shows in Models alone, so just there a filter that hides it goes.
+#[test]
+fn the_search_keeps_the_filter_of_models_for_what_a_diagram_draws() {
+    use archforge_shell_api::state::Explorer::{Diagrams, Models};
+    let uuid = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
+    let (mut h, made) = models(ThemeKind::Light);
+    let member = added(&mut h, &made["Rooms"], "Member");
+    for n in 0..60 {
+        agent(&mut h, "uml.class.add", json!({ "package": made["Services"], "name": format!("Filler {n}") }));
+    }
+    let last = run(&mut h, "uml.class.add", json!({ "package": made["Services"], "name": "Zone" }));
+    let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Desks" }));
+    for (n, id) in [&made["Loan"], &last].into_iter().enumerate() {
+        run(&mut h, "diagram.place", json!({ "diagram": d, "element": id, "x": 80, "y": 80 + 200 * n }));
+    }
+    let choose = |h: &mut Harness<'static, Shell>, query: &str, id: &str| {
+        archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
+        h.run();
+        tap(h, Key::Enter);
+        assert_eq!(selection(h), [at(doc(h), id)], "{query}");
+    };
+    for (shown, folded) in [(Models, false), (Diagrams, false), (Models, true)] {
+        let cases = [("loan", &made["Loan"], "desk", "desk"), ("loan", &made["Loan"], "loan", "loan"), ("loan", &made["Loan"], "", "")];
+        for (query, id, filter, left) in cases.into_iter().chain([("member", &member, "desk", ""), ("member", &member, "memb", "memb")]) {
+            select(&mut h, &[]);
+            h.state_mut().explorer.filter = filter.into();
+            h.state_mut().explorer.expanded = [uuid(&made["Shop"])].into();
+            h.state_mut().state.show_explorer(shown);
+            h.state_mut().state.explorer_collapsed = folded;
+            h.run();
+            choose(&mut h, query, id);
+            let what = format!("{query}, {shown:?}, folded {folded}, filter {filter:?}");
+            assert_eq!(h.state().explorer.filter, left, "{what}");
+            assert!(h.state().explorer.expanded.contains(&uuid(&made["Shop"])), "{what}: what was open stays open");
+            h.state_mut().state.show_explorer(Models);
+            h.run();
+            assert_eq!(ids(&h).contains(&row(id)), left != "desk", "{what}: its row");
+        }
+    }
+    h.state_mut().explorer.filter.clear();
+    choose(&mut h, "zone", &last);
+    assert!(ids(&h).contains(&row(&last)), "selected");
+    h.state_mut().explorer.expanded.clear();
+    h.run();
+    assert!(!ids(&h).contains(&row(&last)), "its package folded");
+    choose(&mut h, "zone", &last);
+    assert!(ids(&h).contains(&row(&last)), "chosen again");
+    h.state_mut().explorer.scroll.offset = 0.0;
+    h.run();
+    assert!(!ids(&h).contains(&row(&last)), "scrolled away");
+    choose(&mut h, "zone", &last);
+    assert!(ids(&h).contains(&row(&last)), "chosen once more");
 }
 
 /// Properties has a Description field for just the elements that take one, whatever UML has in the model:
