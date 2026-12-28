@@ -14,13 +14,15 @@ use craft_i18n::Folded;
 
 use crate::Shell;
 use crate::i18n::tr;
+use crate::notation_ui::Detail;
 use crate::ux::{self, icons};
 
 /// The most diagrams and elements the list shows.
 pub(crate) const MAX_DIAGRAMS: usize = 5;
 pub(crate) const MAX_ELEMENTS: usize = 10;
-/// The longest label or detail kept for a row; a note's first line is cut there too.
-const MAX_TEXT: usize = 120;
+/// The longest label, kind or name on the way kept for a row, as long as a name may be, so only a note's
+/// first line and a name from a file are ever cut there.
+const MAX_TEXT: usize = archforge_diagram::rules::MAX_NAME;
 
 /// One thing the search can find: a diagram, or an element (a note's node is one too).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,7 +38,7 @@ pub struct Entry {
     pub found: Found,
     pub icon: &'static ux::Icon,
     pub label: String,
-    pub detail: String,
+    pub detail: Detail,
     kind: u8,
     name: Folded,
     text: Folded,
@@ -62,25 +64,35 @@ pub(crate) fn index(
     store: &Store,
 ) -> Vec<Entry> {
     let mut out = Vec::new();
-    let mut push = |found: Found, icon: &'static ux::Icon, kind: u8, label: String, detail: String| {
+    let mut push = |found: Found, icon: &'static ux::Icon, kind: u8, label: String, mut detail: Detail| {
         if label.trim().is_empty() {
             return;
         }
         // Matched in full: the cut is only for the row, so it never parts a match from its accent.
-        let text = crate::home_search::fold(&format!("{label}\n{detail}"));
+        let text = crate::home_search::fold(&format!("{label}\n{}", detail.text()));
         let name = crate::home_search::fold(&label);
-        out.push(Entry { found, icon, label: cut(&label), detail: cut(&detail), kind, name, text });
+        for name in std::iter::once(&mut detail.kind).chain(&mut detail.way) {
+            *name = cut(name);
+        }
+        out.push(Entry { found, icon, label: cut(&label), detail, kind, name, text });
     };
     for o in store.alive() {
         let Ok(id) = store.uuid(o) else { continue };
         let Ok(class) = store.class_of(o) else { continue };
-        let place = |kind: String, at: String| if at.is_empty() { kind } else { format!("{kind} · {at}") };
         match class {
             c if c == DIAGRAM => {
                 let word = crate::kinds::diagram_word(kinds, store, o).unwrap_or_else(|| tr("Diagram"));
-                push(Found::Diagram(id), crate::kinds::diagram_icon(kinds, store, o), 0, crate::diagrams::subject_name(store, o), word);
+                push(
+                    Found::Diagram(id),
+                    crate::kinds::diagram_icon(kinds, store, o),
+                    0,
+                    crate::diagrams::subject_name(store, o),
+                    Detail::new(word, String::new()),
+                );
             }
-            c if c == archforge_core::SKILL => push(Found::Element(id), &icons::SKILL, 6, archforge_core::skills::name_of(store, o), tr("Skill")),
+            c if c == archforge_core::SKILL => {
+                push(Found::Element(id), &icons::SKILL, 6, archforge_core::skills::name_of(store, o), Detail::new(tr("Skill"), String::new()))
+            }
             // A note: a node that shows no element, found by its text's first line.
             c if c == NODE && store.get(o, node::ELEMENT).ok().and_then(|v| v.as_ref()).is_none() => {
                 let text = store.get(o, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -88,7 +100,7 @@ pub(crate) fn index(
                 let on = archforge_diagram::diagram_of(store, o)
                     .and_then(|d| store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)))
                     .unwrap_or_default();
-                push(Found::Element(id), &icons::TOOL_NOTE, 7, first, place(tr("Note"), on));
+                push(Found::Element(id), &icons::TOOL_NOTE, 7, first, Detail::new(tr("Note"), on));
             }
             // An element of a notation, as its notation lists it.
             _ => {
@@ -133,9 +145,14 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 /// Goes to what a row found: a diagram opens in its tab; an element is selected and shown where a
 /// diagram draws it: its card on the open diagram, else its line there, else its card on another
 /// diagram, else its line there, that diagram then opening; a line only where the canvas draws it,
-/// both its ends on its diagram. A tab drawing a scene of Effective contents shows the result that
-/// holds the element ([`crate::effective_view::go_to`]).
+/// both its ends on its diagram. Its row in Models comes into sight there as for any element newly selected,
+/// the explorer and its filter staying as they are ([`crate::explorer::reveal_again`]). One that no diagram
+/// draws shows nowhere else, so for that Models opens, and a filter that hides it goes
+/// ([`crate::explorer::to_row`]). A tab drawing a scene of Effective contents shows the result that holds the
+/// element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
+    // A menu left open in Models is of another element than the one gone to, which the next Enter is for.
+    shell.explorer.menu = None;
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
         Found::Element(id) => {
@@ -179,6 +196,11 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
                 && let Err(e) = session.execute("view.select", &json!({ "ids": [id.to_string()] }))
             {
                 shell.canvas.notice = Some(crate::panels::refusal(shell.notation_uis, &e));
+            }
+            if target.is_some() {
+                crate::explorer::reveal_again(shell);
+            } else if crate::explorer::to_row(shell, id) {
+                shell.state.show_explorer(crate::state::Explorer::Models);
             }
         }
     }
@@ -242,9 +264,10 @@ mod tests {
         assert_eq!(labels("STRASSE"), ["Straße"]);
         // A zero-width space before the first word leaves the ranking to it.
         assert_eq!(labels("\u{200B} PRUFUNG"), ["Prüfung", "prüfung_id", "Kunde_prüfung"]);
-        // A name past the row's cut is matched in full, its last letter's accent with it.
-        let long = format!("{}Cafe\u{301}", "a".repeat(116));
-        s.execute("sketch.class.add", &json!({ "package": schema, "name": long })).unwrap();
+        // A note's line past the row's cut is matched in full, its last letter's accent with it.
+        let long = format!("{}Cafe\u{301}", "a".repeat(MAX_TEXT - 4));
+        let sketch = id(s.execute("diagram.add", &json!({ "kind": crate::tests::SKETCH, "element": schema, "name": "Checks" })).unwrap().value);
+        s.execute("diagram.note", &json!({ "diagram": sketch, "text": long, "x": 0, "y": 0 })).unwrap();
         assert_eq!(hits(&super::index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc()), "cafe").1.len(), 1);
     }
 
@@ -257,7 +280,7 @@ mod tests {
             found: Found::Element(Uuid([1; 16])),
             icon: &icons::TABLE,
             label: label.into(),
-            detail: String::new(),
+            detail: Detail::default(),
             kind: 2,
             name: fold(label),
             text: fold(label),
@@ -279,7 +302,11 @@ mod tests {
             assert_eq!(rank(&entry(label), fold(word).as_str()), wanted, "{label} {word}");
         }
         // The cut never parts a letter from its voicing mark: ハ alone isn't kept.
-        assert_eq!(cut(&format!("{}ハ\u{3099}", "a".repeat(119))), "a".repeat(119));
+        let before = "a".repeat(MAX_TEXT - 1);
+        assert_eq!(cut(&format!("{before}ハ\u{3099}")), before);
+        // A name as long as a name may be keeps its end, which may be all that tells it from another.
+        let long = format!("{}North", "n".repeat(archforge_diagram::rules::MAX_NAME - 5));
+        assert_eq!(cut(&long), long);
         assert_eq!((rank(&entry("ハ予定"), fold("ハ").as_str()), rank(&entry("バ"), fold("ハ").as_str())), (1, 3));
     }
 }

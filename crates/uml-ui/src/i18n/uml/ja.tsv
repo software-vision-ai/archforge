@@ -116,6 +116,7 @@ str	refusal	an interface	インターフェース
 str	refusal	an enumeration	列挙
 str	refusal	a data type	データ型
 str	refusal	a primitive type	プリミティブ型
+str	refusal	an actor	アクター
 str	refusal	a package	パッケージ
 str	refusal	a profile	プロファイル
 str	refusal	a stereotype	ステレオタイプ
@@ -133,6 +134,7 @@ str		Literals carry no skills	リテラルはスキルを持ちません
 str		Built-in types carry no skills	組み込み型はスキルを持ちません
 str		Types keeps the built-in types, so it stays while it holds them	Types は組み込み型を保持しているため、保持している間は残ります
 str		Generalization sets carry no skills	汎化セットはスキルを持ちません
+str		Actors carry no skills	アクターはスキルを持ちません
 str		every class	すべてのクラス
 str		every interface	すべてのインターフェース
 str		every enumeration	すべての列挙
@@ -169,6 +171,7 @@ str		Classifier	分類子
 str		Class	クラス
 str		Interface	インターフェース
 str		Enumeration	列挙
+str		Actor	アクター
 str		Data type	データ型
 str		Primitive type	プリミティブ型
 str		Association class	関連クラス
@@ -189,6 +192,7 @@ str		{name} was removed. Choose another context.	{name} は削除されました
 str		Class · model, in every diagram	クラス · モデル、すべての図に
 str		Interface · model, in every diagram	インターフェース · モデル、すべての図に
 str		Enumeration · model, in every diagram	列挙 · モデル、すべての図に
+str		Actor · model	アクター · モデル
 str		Data type · model, in every diagram	データ型 · モデル、すべての図に
 str		Primitive type · model, in every diagram	プリミティブ型 · モデル、すべての図に
 str		Association class · model, in every diagram	関連クラス · モデル、すべての図に
@@ -196,6 +200,7 @@ str		New package	新しいパッケージ
 str		On this class · {n}	このクラスに · {n}
 str		On this interface · {n}	このインターフェースに · {n}
 str		On this enumeration · {n}	この列挙に · {n}
+str		On this actor · {n}	このアクターに · {n}
 str		On this data type · {n}	このデータ型に · {n}
 str		On this primitive type · {n}	このプリミティブ型に · {n}
 str		On this package · {n}	このパッケージに · {n}
@@ -204,6 +209,7 @@ str		The diagram is of no package	この図はどのパッケージにも属し�
 str		This class	このクラス
 str		This interface	このインターフェース
 str		This enumeration	この列挙
+str		This actor	このアクター
 str		This data type	このデータ型
 str		This primitive type	このプリミティブ型
 str		This package	このパッケージ
@@ -298,8 +304,8 @@ str		{package} applies {profile} already.	{package} はすでに {profile} を�
 str		{package} does not apply {profile}.	{package} は {profile} を適用していません。
 str		A profile holds at most {max} stereotypes.	プロファイルが持てるステレオタイプは最大 {max} 個です。
 str		A stereotype extends at most {max} metaclasses.	ステレオタイプが拡張できるメタクラスは最大 {max} 個です。
-str		{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}.	{name} は Archforge がまだ描画しない UML のメタクラスです。ステレオタイプが拡張できるのは {metaclasses} です。
-str		{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}.	{name} は Archforge が描画するメタクラスではありません。ステレオタイプが拡張できるのは {metaclasses} です。
+str		Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}.	ステレオタイプは UML のメタクラス {name} をまだ拡張できません。ステレオタイプが拡張できるのは {metaclasses} です。
+str		{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}.	{name} はステレオタイプが拡張できるメタクラスではありません。ステレオタイプが拡張できるのは {metaclasses} です。
 str		{name} is named twice. Name each metaclass once.	{name} が 2 回指定されています。メタクラスはそれぞれ 1 回だけ指定してください。
 str		Give the metaclasses as a list of names.	メタクラスは名前のリストで指定してください。
 str		This stereotype is in no profile.	このステレオタイプはどのプロファイルにも入っていません。
@@ -372,8 +378,8 @@ str		Add extended metaclass	拡張するメタクラスを追加
 str		{name} extends	{name} の拡張先
 str		extended	拡張済み
 str		Extended already	すでに拡張しています
-str		not drawn by Archforge yet	Archforge ではまだ描画されません
-str		Offered: the metaclasses Archforge draws. Other metaclasses are listed, disabled, as not drawn by Archforge yet.	選べるのは Archforge が描画するメタクラスです。その他のメタクラスは、Archforge ではまだ描画されないものとして無効の状態で表示されます。
+str		can't be extended yet	まだ拡張できません
+str		Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet.	選べるのはステレオタイプが拡張できるメタクラスです。その他のメタクラスは、まだ拡張できないため無効の状態で表示されます。
 str		Properties · {n}	プロパティ · {n}
 str		Types: primitive types, enumerations and data types of the model. Renaming {name} keeps every application; removing it is refused while elements use it.	型: モデルのプリミティブ型、列挙型、データ型。{name} の名前を変えても適用はすべて保たれます。要素が使っている間は削除できません。
 str		Applied profiles · {n}	適用済みプロファイル · {n}
@@ -1064,6 +1070,7 @@ plural		{n} generalization set goes with them: {names}.	{n} 個の汎化セッ�
 plural		{n} class	{n} 個のクラス
 plural		{n} interface	{n} 個のインターフェース
 plural		{n} enumeration	{n} 個の列挙
+plural		{n} actor	{n} 個のアクター
 plural		{n} data type	{n} 個のデータ型
 plural		{n} package	{n} 個のパッケージ
 plural		{n} attribute	{n} 個の属性

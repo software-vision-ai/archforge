@@ -237,7 +237,9 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
     }
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();
     let name = name_or_id(store, element);
-    Some((format!("{name} takes no stereotype: stereotypes extend {}", offered.join(", ")), Some(Reason::TakesNoStereotype { name })))
+    let what = crate::commands::a_what(store, element);
+    let said = format!("{name} is {what}, which takes no stereotype: stereotypes extend {}", offered.join(", "));
+    Some((said, Some(Reason::TakesNoStereotype { name })))
 }
 
 /// Whether `o` lies inside the project's Model.

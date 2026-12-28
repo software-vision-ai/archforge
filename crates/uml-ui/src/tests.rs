@@ -1252,9 +1252,9 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     let offered = "Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization, Package".to_string();
     let extends = |names: serde_json::Value| json!({ "stereotype": entity, "extends": names });
     let named = |name: &str| [("name", name.to_string()), ("metaclasses", offered.clone())];
-    let not_drawn = filled(tr("{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}."), &named("Actor"));
-    assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Actor"]))), not_drawn);
-    let none = filled(tr("{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}."), &named("Table"));
+    let not_yet = filled(tr("Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}."), &named("Actor"));
+    assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Actor"]))), not_yet);
+    let none = filled(tr("{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}."), &named("Table"));
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Table"]))), none);
     let twice = fmt(&tr("{name} is named twice. Name each metaclass once."), &[("name", "Class")]);
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Class", "Class"]))), twice);
@@ -5454,7 +5454,7 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let p42 = st.by_uuid(ids["p42"]).unwrap();
     assert_eq!(UmlUi.parents(st, p42), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
 /// The search lists each object by its header, as its row says it, `don : Person`, `: Person`,
@@ -5473,7 +5473,7 @@ fn the_search_lists_each_object_by_its_header_and_never_an_application() {
         ("p01", "p01 : Person", "Crowd"),
     ] {
         let e = UmlUi.entry(st, st.by_uuid(ids[key]).unwrap()).unwrap_or_else(|| panic!("the search lists {header}"));
-        assert_eq!((e.label.as_str(), e.detail.as_str()), (header, format!("Object · {package}").as_str()));
+        assert_eq!((e.label.as_str(), e.detail.text().as_str()), (header, format!("Object · {package}").as_str()));
         assert!(*e.icon == crate::ux::icons::OBJECT, "{header} has the object's icon");
     }
     let instances: Vec<archforge_mof::Obj> = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).collect();
@@ -5902,7 +5902,7 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let link = st.by_uuid(ids["p00-p01"]).unwrap();
     assert_eq!(UmlUi.parents(st, link), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
 /// A link selected is named by its ends, under its kind line, `Link of parenthood · in package
@@ -5958,7 +5958,7 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
         ("p00-p01", "p00 —father/son— p01", "Crowd", "p00"),
     ] {
         let e = UmlUi.entry(st, of(key)).unwrap_or_else(|| panic!("the search lists {text}"));
-        assert_eq!((e.label.as_str(), e.detail.as_str()), (text, format!("Link · {package}").as_str()));
+        assert_eq!((e.label.as_str(), e.detail.text().as_str()), (text, format!("Link · {package}").as_str()));
         assert!(*e.icon == crate::ux::icons::LINK, "{text} has the link's icon");
         assert_eq!(UmlUi.shown(st, of(key)), Some(of(first)), "{text} shows {first}");
     }

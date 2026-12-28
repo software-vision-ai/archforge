@@ -150,6 +150,9 @@ screens! {
     /// A UML use case diagram of the package Services open with a note on it, in its own group of
     /// the Diagrams explorer beside a class diagram's.
     "workspace-use-case-diagram" => WorkspaceUseCaseDiagram,
+    /// The same with Services open in Models: the package Loans it holds, then its actors Member and
+    /// Student member, then its class Desk; Member selected, its Properties open (AR-1071).
+    "workspace-actors" => WorkspaceActors,
     /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
     /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
@@ -1125,7 +1128,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     let mut shell = Shell::new(Services { ids: Some(ids), ..Services::default() }, &archforge_notations::NOTATIONS, &crate::SCREENS);
     shell.state.theme = theme;
     if matches!(screen, Screen::HomeGallery | Screen::HomeSearch | Screen::HomeCannotOpen) {
-        shell.services.projects_folder = Some(Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() });
+        shell.services.projects_folder =
+            Some(Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() });
         let now = testing::now();
         for (name, ago) in [("Billing", 9 * 86_400), ("Warehouse", 2 * 86_400), ("Customer care", 3 * 3_600), ("Commerce platform", 600)] {
             shell.state.remember(name, std::path::Path::new(&format!("/Users/robin/Documents/Archforge/{name}.archforge")), now - ago);
@@ -1181,7 +1185,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             | Screen::NewProjectFailed
             | Screen::NewProjectFolder
     ) {
-        shell.services.projects_folder = Some(Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() });
+        shell.services.projects_folder =
+            Some(Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() });
         // The wiki's versions pages make a project of their own, as their reader does.
         let name = if versions::GUIDE.contains(&screen) { "Versions tryout" } else { "Commerce platform" };
         shell.open_project(archforge_ui_egui::Opened {
@@ -1191,7 +1196,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         });
     }
     if matches!(screen, Screen::NewProject | Screen::NewProjectFailed | Screen::NewProjectFolder) {
-        shell.services.projects_folder = Some(Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() });
+        shell.services.projects_folder =
+            Some(Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() });
         archforge_ui_egui::new_project::open(&mut shell);
         if let Some(d) = shell.new_project.as_mut() {
             d.name = "Commerce platform".into();
@@ -1322,6 +1328,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if screen == Screen::WorkspaceUseCaseDiagram {
         testing::adopt_project(&mut shell);
         sample_use_case_diagram(&mut shell)?;
+    }
+    if screen == Screen::WorkspaceActors {
+        testing::adopt_project(&mut shell);
+        let services = sample_use_case_diagram(&mut shell)?;
+        sample_actors(&mut shell, services)?;
     }
     if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {
         testing::adopt_project(&mut shell);
@@ -3093,6 +3104,33 @@ fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, Str
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
     archforge_ui_egui::canvas::open(shell, diagram);
     Ok(services)
+}
+
+/// In the package `services` the package Loans, the class Desk and the actors Member, selected, and
+/// Student member, with Services open in Models.
+fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(), String> {
+    use serde_json::json;
+    let package = services.to_string();
+    let mut member = None;
+    for (command, params) in [
+        ("uml.package.add", json!({ "parent": package, "name": "Loans" })),
+        ("uml.class.add", json!({ "package": package, "name": "Desk" })),
+        ("uml.actor.add", json!({ "package": package, "name": "Member" })),
+        ("uml.actor.add", json!({ "package": package, "name": "Student member" })),
+    ] {
+        let made = testing::run(shell, command, params)?["id"].clone();
+        if command == "uml.actor.add" {
+            member = member.or(Some(made));
+        }
+    }
+    testing::run(shell, "view.select", json!({ "ids": [member.ok_or("the actor Member")?] }))?;
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let root = archforge_uml::commands::root_package(session.doc()).and_then(|r| session.doc().uuid(r).ok()).ok_or("the root package")?;
+    shell.explorer.expanded.extend([root, services]);
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
+    shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
+    Ok(())
 }
 
 /// What a use case diagram may be of, beside the package `services`: in it the classes Desk, with Drawer

@@ -162,23 +162,7 @@ pub static NOTATIONS: Notations = Notations::new(ER_AND_UML, ER_AND_UML_VIEWS, e
 /// ER's and UML's own commands, in the order the command table lists them.
 fn er_and_uml_commands() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
     let mut specs = archforge_er::commands::specs();
-    specs.extend(archforge_uml::commands::specs());
-    specs.extend(archforge_uml::members::specs());
-    specs.extend(archforge_uml::relations::specs());
-    specs.extend(archforge_uml::package_relationships::specs());
-    specs.extend(archforge_uml::constraints::specs());
-    specs.extend(archforge_uml::generalization_sets::specs());
-    specs.extend(archforge_uml::qualifiers::specs());
-    specs.extend(archforge_uml::nary::specs());
-    specs.extend(archforge_uml::nesting::specs());
-    specs.extend(archforge_uml::templates::specs());
-    specs.extend(archforge_uml::profiles::specs());
-    specs.extend(archforge_uml::bindings::specs());
-    specs.extend(archforge_uml::applications::specs());
-    specs.extend(archforge_uml::objects::specs());
-    specs.extend(archforge_uml::object_findings::specs());
-    specs.extend(archforge_uml::slots::specs());
-    specs.extend(archforge_uml::links::specs());
+    specs.extend(archforge_uml::specs());
     specs
 }
 

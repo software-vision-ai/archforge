@@ -330,6 +330,23 @@ pub const USE_CASE_DIAGRAM: Icon = Icon {
     ],
 };
 
+/// An actor: UML's stick figure (design page 11, UC1).
+pub const ACTOR: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        C([9.825, 3.5], [9.825, 4.508], [9.008, 5.325], [8.0, 5.325]),
+        C([8.0, 5.325], [6.992, 5.325], [6.175, 4.508], [6.175, 3.5]),
+        C([6.175, 3.5], [6.175, 2.492], [6.992, 1.675], [8.0, 1.675]),
+        C([8.0, 1.675], [9.008, 1.675], [9.825, 2.492], [9.825, 3.5]),
+        L([8.0, 6.0], [8.0, 11.0]),
+        L([2.5, 8.0], [13.5, 8.0]),
+        L([4.0, 15.0], [8.0, 11.0]),
+        L([8.0, 11.0], [12.0, 15.0]),
+    ],
+};
+
 /// A UML component: a box with its two lugs (FigCraft UC5).
 pub const COMPONENT: Icon = Icon {
     size: [16.0, 16.0],
@@ -461,7 +478,7 @@ mod tests {
     /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
-        let icons: [(&str, Icon); 28] = [
+        let icons: [(&str, Icon); 29] = [
             ("MOVE_UP", MOVE_UP),
             ("MOVE_DOWN", MOVE_DOWN),
             ("TOOL_CLASS", TOOL_CLASS),
@@ -486,6 +503,7 @@ mod tests {
             ("PACKAGE", PACKAGE),
             ("CLASS_DIAGRAM", CLASS_DIAGRAM),
             ("USE_CASE_DIAGRAM", USE_CASE_DIAGRAM),
+            ("ACTOR", ACTOR),
             ("COMPONENT", COMPONENT),
             ("ACTIVITY", ACTIVITY),
             ("INTERACTION", INTERACTION),

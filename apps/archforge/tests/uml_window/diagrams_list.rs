@@ -32,10 +32,15 @@ fn node(h: &Harness<'static, Shell>, id: &str) -> Option<Node> {
 }
 
 /// The names of the rows the search over the project shows for `query`, as a screen reader says them.
-fn found(h: &mut Harness<'static, Shell>, query: &str) -> Vec<String> {
-    use egui_kittest::kittest::NodeT as _;
+pub(super) fn found(h: &mut Harness<'static, Shell>, query: &str) -> Vec<String> {
     archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
     h.run();
+    listed(h)
+}
+
+/// The names of the rows the open search shows, as a screen reader says them.
+pub(super) fn listed(h: &Harness<'static, Shell>) -> Vec<String> {
+    use egui_kittest::kittest::NodeT as _;
     h.root().children_recursive().map(|n| n.accesskit_node()).filter(|n| n.role() == Role::MenuItem).filter_map(|n| n.label()).collect()
 }
 

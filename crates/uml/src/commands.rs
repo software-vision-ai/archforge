@@ -94,6 +94,15 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
     if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(PACKAGE)) { Ok(()) } else { Err(NO_PACKAGES) }
 }
 
+/// Available while the model holds an element of a class that `asked` takes, else `why`; and while it
+/// holds an actor. UML calls an actor a classifier, so one is given where a command asks for another
+/// kind of classifier: the command then refuses it as the actor it is, which `why`, said before the
+/// parameters are read, would hide (AR-1071).
+pub(crate) fn has_classifier(f: &Facts<'_, Store, ProjectView>, asked: impl Fn(ClassId) -> bool, why: &'static str) -> Result<(), &'static str> {
+    let named = |c| c == crate::ACTOR || asked(c);
+    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(named)) { Ok(()) } else { Err(why) }
+}
+
 /// The live element the id under `key` names, of whatever class; never a template parameter's
 /// classifier, which is its template's own (AR-130).
 pub(crate) fn element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
@@ -122,7 +131,7 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
-        let refused = refuse_unseen(key, format!("{} is not {what}", text(p, key)));
+        let refused = refuse_unseen(key, format!("{} is {}, not {what}", text(p, key), a_what(store, obj)));
         let name = || crate::applications::name_or_id(store, obj);
         return Err(match class {
             INSTANCE_SPECIFICATION => refused.because(Reason::NotAnObject { name: name().into(), kind: self::what(store, obj) }),
@@ -162,13 +171,17 @@ pub(crate) fn with_article(what: &str) -> String {
 }
 
 /// The class, interface, enumeration, data type, primitive type or association class the id under
-/// `key` names.
+/// `key` names; the refusal of anything else, an actor among them, says what it is.
 pub(crate) fn classifier_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if !store.class_of(obj).is_ok_and(crate::is_classifier) {
         return Err(refuse_unseen(
             key,
-            format!("{} is not a class, an interface, an enumeration, a data type, a primitive type or an association class", text(p, key)),
+            format!(
+                "{} is {}, not a class, an interface, an enumeration, a data type, a primitive type or an association class",
+                text(p, key),
+                a_what(store, obj)
+            ),
         ));
     }
     if let Some(refused) = crate::profiles::library_refusal(store, key, obj) {
@@ -341,7 +354,8 @@ pub fn classifiers(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 /// What an element is, as a refusal names it: a class, an interface, an enumeration, a data type, a
-/// primitive type, an association class, a package, a literal, an object (AR-962), a link (AR-964);
+/// primitive type, an association class, an actor (AR-1071), a package, a literal, an object (AR-962),
+/// a link (AR-964);
 /// an association, a generalization and an association end, which may have no name, so a refusal
 /// names them by it (AR-807).
 pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
@@ -354,6 +368,7 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == ENUMERATION => "enumeration",
         Some(c) if c == DATA_TYPE => "data type",
         Some(c) if c == PRIMITIVE_TYPE => "primitive type",
+        Some(c) if c == crate::ACTOR => "actor",
         Some(c) if c == PACKAGE => "package",
         Some(c) if c == crate::ENUMERATION_LITERAL => "literal",
         Some(c) if c == crate::GENERALIZATION_SET => "generalization set",
@@ -690,9 +705,8 @@ fn association_class_move(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.package.list`: every package with its parent, the names of its owners from the root down
 /// as its card gives them (`path`, AR-562), its visibility, public or private (AR-607), its
-/// description (AR-186) and how many classes,
-/// interfaces, enumerations, data types, primitive types and association classes it holds, and
-/// UML's findings about it, read at the revision the call runs on from the thread's one findings
+/// description (AR-186) and how many classes, interfaces, enumerations, data types, primitive types,
+/// association classes and actors it holds, and UML's findings about it, read at the revision the call runs on from the thread's one findings
 /// source, which collects once for a state (400-10a2).
 fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
     let at = ctx.revision();
@@ -710,6 +724,7 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
                 "classes": classes(store, pkg).len(), "interfaces": interfaces(store, pkg).len(),
                 "enumerations": enumerations(store, pkg).len(), "data_types": data_types(store, pkg).len(),
                 "primitive_types": primitive_types(store, pkg).len(), "association_classes": association_classes(store, pkg).len(),
+                "actors": crate::actors::actors(store, pkg).len(),
                 "findings": store.uuid(pkg).map_or(Json::Array(Vec::new()), |u| crate::findings::about(&found, u)),
             })
         })
@@ -1129,9 +1144,9 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// Removes UML elements (packages, classes, interfaces, enumerations, data types, attributes,
 /// operations, literals, primitive types, associations, generalizations, dependencies, interface
 /// realizations, association classes, constraints, generalization sets, template parameters,
-/// profiles, stereotypes, template bindings, package imports and objects), each with what it holds (an enumeration its literals, a
-/// data type or an association class its attributes and operations, an association its ends, an
-/// object its slots) and the
+/// profiles, stereotypes, template bindings, package imports, objects and actors), each with what it
+/// holds (an enumeration its literals, a data type or an association class its attributes and
+/// operations, an association its ends, an object its slots) and the
 /// diagrams, nodes and lines that show them (`element.remove`, through [`crate::UmlNotation`]). A
 /// nested package hands what it holds up to its parent first, and its diagrams up (owner decision); a
 /// top-level package takes them along. Either takes its default-diagram binding along, with no
@@ -1209,6 +1224,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::PACKAGE_IMPORT,
         crate::PACKAGE_MERGE,
         INSTANCE_SPECIFICATION,
+        crate::ACTOR,
     ];
     // The dependencies and imports at the packages that go go too (AR-698, AR-592), as do the relationships of the
     // classifiers that go (AR-806) and everything named here (AR-805), so the uses on any of it

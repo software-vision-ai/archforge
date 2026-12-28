@@ -2037,9 +2037,9 @@ The profile's diagram opens. It shows *Entity* as a «stereotype» card under a 
 time and adds what it lacks each time you open it. The metaclasses are UML's own: they are not in
 **Models**, and you cannot rename or delete them.
 
-- **Extend more kinds:** **+** under **Extends** again. The kinds Archforge draws can be chosen:
-  Class, Interface, Enumeration, DataType, Property (an attribute or an association's end),
-  Operation, Association, Generalization and Package. Others are listed but disabled.
+- **Extend more kinds:** **+** under **Extends** again. These kinds can be chosen: Class, Interface,
+  Enumeration, DataType, Property (an attribute or an association's end), Operation, Association,
+  Generalization and Package. Others are listed but disabled: a stereotype can't extend them yet.
 - **Types of a stereotype's properties:** a primitive type, an enumeration or a data type,
   including the built-in types.
 - **Rename** a profile or a stereotype in **Models**; every element that uses it keeps it.
@@ -2328,15 +2328,16 @@ nothing changes, and the canvas asks you to choose an existing package.
   type, a primitive type and an association class in the same package need different names.
 - Names are told apart by kind, as UML does, and compared without case. Two elements of one kind
   in one owner need different names: two classifiers, two packages, two attributes, two
-  operations, two literals, two parameters or two generalization sets. Elements of different kinds
-  may share a name: a package may hold a package *Billing* beside a class *Billing*, and a class
+  operations, two literals, two parameters, two generalization sets or two actors. Elements of
+  different kinds may share a name: a package may hold a package *Billing* beside a class *Billing*,
+  or a class *Member* beside an actor *Member*, and a class
   may have an attribute *total* and an operation *total()*. Relationships, constraints and
   diagrams may be named alike, since their names are labels.
 - An association class's attributes and its ends' roles share its own names. A clash is refused
   under the attribute's row, or in **Properties** for a role.
 - Every class, interface, enumeration, data type and primitive type you made is offered once
-  wherever you choose a type. Associations, association classes included, are not types: the type
-  menu does not list them, and a type typed on a card does not find them. What a type types keeps
+  wherever you choose a type. Associations, association classes included, are not types, and neither
+  are actors: the type menu does not list them, and a type typed on a card does not find them. What a type types keeps
   it when you rename it or move it to another package, and loses it when you delete it, until you
   undo.
 - If one of your types has the same name as a built-in type (say you made your own *Integer*),
@@ -2350,9 +2351,10 @@ nothing changes, and the canvas asks you to choose an existing package.
 - A project made before the root package existed gets one when it opens: its top-level packages
   move into it, as one step you can undo.
 - **Models**' **+**, with a package or an element in it selected, offers **Class**, **Interface**,
-  **Enumeration**, **Data type**, **Primitive type** and **Package**, and **Literal** first at an
-  enumeration. Drag a row from **Models** onto a diagram to show it there, or onto another
-  package's row to move it.
+  **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Object** and **Package**, and
+  **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or
+  onto another package's row to move it. An actor cannot be moved to another package yet. No diagram
+  shows an actor yet.
 
 ### Forbidding subclasses: final
 
@@ -2716,10 +2718,10 @@ extend are UML model elements of their own, saved with the model, not labels or 
   **Stereotypes** in the profile's **Properties**. In **Models** each stereotype is listed under its
   profile, with what it extends after its name, such as *extends Class*.
 - **What a stereotype extends.** In the stereotype's **Properties**, **+** under **Extends** lists
-  the metaclasses Archforge draws: Class, Interface, Enumeration, DataType, Property, Operation,
-  Association, Generalization and Package. Other UML metaclasses, such as Actor or UseCase, are
-  listed but disabled, *not drawn by Archforge yet*. The pencil on an extension changes it to
-  another metaclass or removes it. **Profile** moves the stereotype to another profile.
+  the metaclasses a stereotype can extend: Class, Interface, Enumeration, DataType, Property,
+  Operation, Association, Generalization and Package. Other UML metaclasses, such as Actor or
+  UseCase, are listed but disabled, *can't be extended yet*. The pencil on an extension changes it
+  to another metaclass or removes it. **Profile** moves the stereotype to another profile.
 - **Its properties.** Under **Properties**, **+** opens the same editor as a class's attributes.
   A stereotype's property is typed by a primitive type, an enumeration or a data type; the type
   menu offers those, and the built-in types. Names starting *base_* are kept for the stereotype's
@@ -3216,7 +3218,7 @@ Deleting from the model:
 - Deleting an association class takes its ends, attributes and operations with it. Removing a
   class at either end takes the association class along.
 - Deleting a package first moves what it holds into the package around it, then deletes the
-  package. Its classifiers with their members, the packages inside it, the relationships it holds
+  package. Its classifiers with their members, its actors, the packages inside it, the relationships it holds
   between elements that stay, and its UML structure diagrams move up; the diagrams join those of
   the package around it, whose default diagram stays. The package goes with its default diagram's
   binding, its own constraints, the stereotypes applied to it and the relationships at it, as the
@@ -3253,7 +3255,7 @@ Archforge's UML elements are those of UML 2.5.1, the version of the specificatio
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which holds notes and shows
 no actors or use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
-drawn. Within structure, Archforge supports the following.
+drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
 |---|---|
@@ -3263,6 +3265,7 @@ drawn. Within structure, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
+| Actors | Actors in a package, named, listed in **Models** and found by the search. No diagram shows one yet, and an actor takes no part in a relationship. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

@@ -330,6 +330,51 @@ fn an_agent_makes_and_lists_a_use_case_diagram() {
     assert_eq!(listed(&read_only).len(), 5, "listed to an agent that only reads");
 }
 
+/// AR-1071: an agent makes, reads, renames and removes an actor with the tools the MCP server lists. A name
+/// taken, whatever its case, a blank one, a missing package and an actor given as a type or a classifier are
+/// refused in words that say why, with nothing changed. A server that only reads lists actors and makes none.
+#[test]
+fn an_agent_makes_lists_renames_and_removes_an_actor() {
+    let (session, sales, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let reply = call(&catalog, name, args);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let made = asked("uml_actor_add", json!({ "package": sales, "name": "Buyer" })).unwrap()["id"].clone();
+    let listed = || asked("uml_actor_list", json!({ "package": sales })).unwrap()["actors"].clone();
+    let actor = |name: &str| json!([{ "id": made, "name": name, "description": "", "package": sales, "path": ["Model", "Sales"] }]);
+    assert_eq!(listed(), actor("Buyer"));
+    let class = asked("uml_class_add", json!({ "package": sales, "name": "Buyer" })).unwrap()["id"].clone();
+    let before = agent.0.borrow().token();
+    for (tool, args, why) in [
+        ("uml_actor_add", json!({ "package": sales, "name": "buyer" }), "there is an actor named Buyer already"),
+        ("uml_actor_add", json!({ "package": sales, "name": " " }), "the name is empty"),
+        ("uml_actor_add", json!({ "name": "Clerk" }), "package"),
+        ("uml_actor_rename", json!({ "actor": class, "name": "Clerk" }), "is a class, not an actor"),
+        ("uml_attribute_add", json!({ "class": class, "name": "by", "type": made }), "is an actor"),
+        ("uml_object_add", json!({ "package": sales, "classifiers": [made] }), "is an actor"),
+    ] {
+        let refused = asked(tool, args).unwrap_err();
+        assert!(refused.contains(why), "{tool}: {refused}");
+    }
+    assert_eq!(agent.0.borrow().token(), before, "nothing changed");
+    asked("uml_actor_rename", json!({ "actor": made, "name": "Customer" })).unwrap();
+    assert_eq!(listed(), actor("Customer"), "the same actor");
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    assert_eq!(call(&read_only, "uml_actor_add", json!({ "package": sales, "name": "Clerk" }))["error"]["code"], json!(archforge_mcp::READ_ONLY));
+    assert!(call(&read_only, "uml_actor_list", json!({}))["result"]["content"][0]["text"].as_str().unwrap().contains("Customer"));
+    asked("element_remove", json!({ "ids": [made] })).unwrap();
+    assert_eq!(listed(), json!([]));
+}
+
 /// The id a command gave back, as the store keys it.
 fn uuid(text: &str) -> archforge_mof::Uuid {
     archforge_mof::Uuid::parse(text).unwrap()

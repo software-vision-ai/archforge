@@ -18,10 +18,12 @@ use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MultiplicityFault, Params, Reason, always};
-use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
+use archforge_mof::{ClassId, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{classifier_of, fail, id_of, name_of, no_element, packages, refuse, refuse_for, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{
+    classifier_of, fail, has_classifier, id_of, name_of, no_element, packages, refuse, refuse_for, refuse_unseen, set_name, short, text, uuid_of,
+};
 use crate::descriptions::description_of;
 use crate::{
     CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PARAMETER, PRIMITIVE_TYPE, PROPERTY, TYPE, VisibilityKind,
@@ -213,19 +215,19 @@ pub const NO_CLASS: &str = "There is no class yet.";
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
 
 /// Whether a class, an interface, an enumeration, a data type or a primitive type exists, which the
-/// member commands need.
-fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_classifier)) { Ok(()) } else { Err(NO_CLASSES) }
+/// commands for members, relationships and nesting need ([`has_classifier`]).
+pub(crate) fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
+    has_classifier(f, crate::is_classifier, NO_CLASSES)
 }
 
 /// Whether an enumeration, whose literals the literal commands change, exists.
 fn has_enumerations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(ENUMERATION)) { Ok(()) } else { Err(NO_ENUMERATIONS) }
+    has_classifier(f, |c| c == ENUMERATION, NO_ENUMERATIONS)
 }
 
 /// Whether a class, which `uml.class.set` changes, exists.
 fn has_class(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).ok() == Some(CLASS)) { Ok(()) } else { Err(NO_CLASS) }
+    has_classifier(f, |c| c == CLASS, NO_CLASS)
 }
 
 /// The lists a class, an interface, a data type or an association class keeps its attributes and
@@ -386,6 +388,28 @@ fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
     Ok(p)
 }
 
+/// Why a UML type types nothing here, by its metaclass, as a refusal goes on after what it is: a
+/// stereotype and an extension are applied to elements (AR-134), and an actor stands outside the
+/// system whose elements have types (AR-1071). None for a metaclass that types.
+fn types_nothing(class: ClassId) -> Option<&'static str> {
+    match class {
+        c if c == crate::STEREOTYPE || c == crate::EXTENSION => Some("it is applied to elements"),
+        c if c == crate::ACTOR => Some("it is a role outside the system"),
+        _ => None,
+    }
+}
+
+/// Whether `o` may type an attribute, a parameter, a return value or a qualifier anywhere in the
+/// model, as every list of types offers it and `resolve_type` takes it: what UML makes a type but
+/// a stereotype, an extension and an actor (`types_nothing`), a template parameter's classifier,
+/// which types only its own template's members (AR-130), and UML's own metaclasses (AR-134).
+pub fn is_type(store: &Store, o: Obj) -> bool {
+    store.is_alive(o)
+        && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(TYPE)) && types_nothing(c).is_none())
+        && !crate::templates::is_parameter_element(store, o)
+        && !crate::profiles::in_library(store, o)
+}
+
 /// The type `value` names: empty for none, an element's id, or a built-in type's name, which is
 /// made in the package Types the first time it is used. Where Types holds a classifier named like
 /// it in another case or of another kind (from an older project), the built-in type is not made
@@ -436,8 +460,8 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
     if let Some(refused) = crate::profiles::library_refusal(store, key, t) {
         return Err(refused);
     }
-    if class == crate::STEREOTYPE || class == crate::EXTENSION {
-        return Err(refuse_unseen(key, format!("{value} is {}, which types nothing; it is applied to elements", crate::commands::a_what(store, t))));
+    if let Some(why) = types_nothing(class) {
+        return Err(refuse_unseen(key, format!("{value} is {}, which types nothing; {why}", crate::commands::a_what(store, t))));
     }
     Ok(Some(t))
 }
@@ -702,7 +726,7 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// Moves a member to `at` within its owner's list of members of its kind, attributes (`first`) or
 /// operations.
-fn member_move(ctx: &mut C<'_>, p: &Params, key: &str, class_of: archforge_mof::ClassId, first: bool, what: &str) -> R {
+fn member_move(ctx: &mut C<'_>, p: &Params, key: &str, class_of: ClassId, first: bool, what: &str) -> R {
     let m = id_of(ctx.doc, p, key, class_of, what)?;
     let lists = owner_of(ctx.doc, m).and_then(|c| Some((c, member_lists(ctx.doc, c)?)));
     let Some((c, (attributes, operations))) = lists else {
@@ -1053,11 +1077,7 @@ fn type_list(ctx: &mut C<'_>, _: &Params) -> R {
     let store = &*ctx.doc;
     let held: Vec<Json> = store
         .alive()
-        .filter(|o| store.class_of(*o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(TYPE))))
-        // A template parameter's classifier types its template's members alone (AR-130).
-        .filter(|t| !crate::templates::is_parameter_element(store, *t))
-        // UML's own metaclasses, the stereotypes and their extensions type nothing (AR-134).
-        .filter(|o| store.class_of(*o).is_ok_and(|c| c != crate::STEREOTYPE && c != crate::EXTENSION) && !crate::profiles::in_library(store, *o))
+        .filter(|o| is_type(store, *o))
         .map(|t| json!({ "id": uuid_of(store, t).unwrap_or_default(), "name": name_of(store, t) }))
         .collect();
     Ok(json!({ "built_in": BUILT_IN, "types": held }))

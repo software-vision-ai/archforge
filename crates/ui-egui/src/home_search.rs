@@ -14,6 +14,7 @@ pub(crate) use archforge_shell_api::search::{Typed, fold, joins, starts};
 use crate::Shell;
 use crate::home::control;
 use crate::i18n::tr;
+use crate::notation_ui::Detail;
 use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
@@ -51,17 +52,20 @@ pub struct Search {
 struct Found {
     path: std::path::PathBuf,
     label: String,
-    detail: String,
+    detail: Detail,
     text: Folded,
 }
 
-/// The longest query kept, the most projects and folders the list shows, a row's height and the
-/// list's least width.
+/// The longest query kept, the most projects and folders the list shows, a row's height, the list's
+/// least width, and what a row leaves beside its name and what it is: from the row's left to the name,
+/// between the two, and from there to the row's right.
 const MAX_QUERY: usize = 120;
 const MAX_PROJECTS: usize = 8;
 const MAX_FOLDERS: usize = 4;
 const ROW: f32 = 36.0;
 const LIST_WIDTH: f32 = 420.0;
+const NAME_AT: f32 = 40.0;
+const GAP: f32 = 12.0;
 
 /// Something the list offers.
 #[derive(Debug, Clone, PartialEq, Hash)]
@@ -79,7 +83,7 @@ struct Hit {
     target: Target,
     icon: &'static ux::Icon,
     label: String,
-    detail: String,
+    detail: Detail,
 }
 
 /// Opens the search when Find… asked for it, by ⌘K or a menu, on Home or in a project; the table of
@@ -130,8 +134,8 @@ fn take_found(shell: &mut Shell) {
         .map(|f| {
             let label = f.path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let base = shell.state.pinned.get(f.folder).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-            let detail = base.into_iter().chain(f.within).collect::<Vec<_>>().join(" / ");
-            let text = fold(&format!("{label}\n{detail}\n{}", f.path.to_string_lossy()));
+            let detail = Detail { way: base.into_iter().chain(f.within).collect(), sep: crate::FOLDER_SEP, ..Detail::default() };
+            let text = fold(&format!("{label}\n{}\n{}", detail.text(), f.path.to_string_lossy()));
             Found { path: f.path, label, detail, text }
         })
         .collect();
@@ -199,10 +203,10 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         target: Target::Project(r.path.clone()),
         icon: &icons::ER_DIAGRAM,
         label: r.name.clone(),
-        detail: shell.location_of(&r.path).unwrap_or_default(),
+        detail: Detail { way: shell.folders_of(&r.path), sep: crate::FOLDER_SEP, ..Detail::default() },
     });
     let recent = recent.filter(|h| match &h.target {
-        Target::Project(path) => typed.in_any(&[&h.label, &h.detail, &path.to_string_lossy()]),
+        Target::Project(path) => typed.in_any(&[&h.label, &h.detail.text(), &path.to_string_lossy()]),
         _ => false,
     });
     // A project found twice (pinned folders inside one another) is listed once: its row is known by
@@ -231,7 +235,7 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
             target: Target::Folder(f.clone()),
             icon: &icons::FOLDER,
             label: f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            detail: tr("Open a project here"),
+            detail: Detail::new(tr("Open a project here"), String::new()),
         })
         .collect();
     if !folders.is_empty() && shell.can_open_project() {
@@ -250,7 +254,7 @@ fn actions(shell: &Shell) -> Vec<Hit> {
     rows.filter(|(a, _)| (a.available)(shell))
         .map(|(a, search)| {
             let label = search.label.map_or_else(|| (a.label)(shell), |own| own());
-            Hit { target: Target::Action(a.id), icon: (search.icon)(shell), label, detail: String::new() }
+            Hit { target: Target::Action(a.id), icon: (search.icon)(shell), label, detail: Detail::default() }
         })
         .collect()
 }
@@ -389,11 +393,23 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
     take_found(shell);
 }
 
-/// The list under the field, its rows grouped under their headings; a click elsewhere closes it.
+/// The list under the field, its rows grouped under their headings; a click elsewhere closes it. It grows
+/// to the left until each row shows whole where its element is, as far as the window goes; only a way that
+/// the window has no room for is cut, at its front ([`ux::cut_front`]), and is whole on hover.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(String, Vec<Hit>)], id: &str) {
     let rows = groups.iter().map(|(_, h)| h.len()).sum::<usize>() as f32;
     let height = if groups.is_empty() { 52.0 } else { 8.0 + groups.len() as f32 * 28.0 + rows * ROW };
-    let width = field.width().max(LIST_WIDTH);
+    let least = field.width().max(LIST_WIDTH);
+    // As much as in the narrowest list, so a long name takes none of the room made for where it is.
+    let name_room = (least - 8.0) * 0.6;
+    let line = |text: &str, room| ux::galley(ui.painter(), text, types::CAPTION, p.text_secondary, room);
+    // Rounded up and a point more, so nothing is cut for what the places in the window are rounded by.
+    let needed = groups.iter().flat_map(|(_, hits)| hits).map(|hit| {
+        let name = ux::galley(ui.painter(), &hit.label, types::UI, p.text, Some(name_room));
+        (8.0 + NAME_AT + name.size().x + GAP + line(&hit.detail.text(), None).size().x + GAP).ceil() + 1.0
+    });
+    let room = field.right() - ui.ctx().content_rect().left() - 8.0;
+    let width = needed.fold(least, f32::max).min(room.max(least));
     let r = Rect::from_min_size(pos2(field.right() - width, field.bottom() + 6.0), vec2(width, height));
     let picked = ux::overlay(ui, widgets::egui_id(&format!("{id}.list")), r, |ui| {
         let paint = ui.painter().clone();
@@ -418,9 +434,10 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 // (AR-749).
                 widgets::record_visible(ui, &mut shell.registry, &format!("{id}.result.{n}"), "menu-item", row);
                 let resp = ui.interact(row, result_id(id, &hit.target), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), hit.detail.as_str()]));
+                let detail = hit.detail.text();
+                let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), detail.as_str()]));
                 ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
-                if resp.hovered() {
+                if resp.hovered() && crate::explorer::pointer_moves(ui) {
                     shell.home_search.highlight = n;
                 }
                 if n == shell.home_search.highlight {
@@ -428,11 +445,17 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 }
                 let on = n == shell.home_search.highlight;
                 ux::icon_mid(&paint, pos2(row.left() + 20.0, row.center().y), hit.icon, if on { p.accent } else { p.text_secondary });
-                let name = ux::text_mid(&paint, row.left() + 40.0, row.center().y, &hit.label, types::UI, p.text, Some(row.width() * 0.6));
-                if !hit.detail.is_empty() {
-                    let room = (row.right() - 12.0 - (name.right() + 12.0)).max(0.0);
-                    let g = ux::galley(&paint, &hit.detail, types::CAPTION, p.text_secondary, Some(room));
-                    paint.galley(pos2(row.right() - 12.0 - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
+                let name = ux::text_mid(&paint, row.left() + NAME_AT, row.center().y, &hit.label, types::UI, p.text, Some(name_room));
+                if !detail.is_empty() {
+                    let room = (row.right() - GAP - (name.right() + GAP)).max(0.0);
+                    let fits = |way: &str| line(&hit.detail.with(way), None).size().x <= room;
+                    let (way, cut) = ux::cut_front(&hit.detail.way, hit.detail.sep, fits);
+                    // The last name alone may still be too long, and is cut at its end.
+                    let g = line(&hit.detail.with(&way), Some(room).filter(|_| cut));
+                    paint.galley(pos2(row.right() - GAP - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
+                    if cut {
+                        resp.clone().on_hover_text(&detail);
+                    }
                 }
                 if resp.clicked() {
                     picked = Some(hit.target.clone());
@@ -533,7 +556,7 @@ mod tests {
     #[test]
     fn a_project_found_twice_is_listed_once() {
         let (mut shell, ..) = shell();
-        let found = |path: &str| Found { path: path.into(), label: "Billing".into(), detail: String::new(), text: fold("Billing") };
+        let found = |path: &str| Found { path: path.into(), label: "Billing".into(), detail: Detail::default(), text: fold("Billing") };
         shell.home_search.found = vec![found("/w/Billing.archforge"), found("/w/Billing.archforge"), found("/w/Other.archforge")];
         let projects = hits(&shell, "").into_iter().find(|(heading, _)| *heading == tr("Projects")).map(|(_, rows)| rows).unwrap_or_default();
         let paths: Vec<Target> = projects.into_iter().map(|h| h.target).collect();

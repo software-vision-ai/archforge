@@ -1102,7 +1102,7 @@ fn a_realization_whose_staying_end_is_not_a_class_says_so_when_its_other_end_mov
     let Err(EngineError::Failed { error, .. }) = s.execute("uml.relationship.reconnect", &p) else { panic!("{p} is refused") };
     let want = format!("relationship: the realization's existing implementing end {actor} is of kind Actor; it must be a Class");
     assert_eq!(error.to_string(), want);
-    assert_eq!(error.reason, Some(Reason::WrongEnd { relationship: "realization", end: End::Source, kind: "element" }));
+    assert_eq!(error.reason, Some(Reason::WrongEnd { relationship: "realization", end: End::Source, kind: "actor" }));
     assert_eq!(snapshot(&s), before, "nothing changed");
 }
 

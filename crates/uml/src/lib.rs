@@ -61,6 +61,7 @@ macro_rules! cmd {
     };
 }
 
+pub mod actors;
 pub mod applications;
 pub mod bindings;
 pub mod claims;
@@ -516,6 +517,12 @@ impl Notation for UmlNotation {
         removed
     }
 
+    /// Whether a UML element takes a description ([`descriptions::describable`]); nothing of UML's
+    /// own library does.
+    fn takes_description(&self, store: &Store, obj: Obj) -> bool {
+        descriptions::describable(store, obj) && !profiles::in_library(store, obj)
+    }
+
     /// Sets a UML element's description, kept as a Comment the element owns (AR-186).
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), archforge_engine::CommandError> {
         // UML's own library and its metaclasses carry none; the refusal names no parameter.
@@ -588,29 +595,39 @@ pub const WORDS: &[&str] = &[
 ];
 pub const PLURALS: &[&str] = &["+ {n} more member", "+ {n} more literal", "+ {n} more slot", "+ {n} more element", "+ {n} more line"];
 
+/// UML's own commands, in the order the command table lists them: the one list that UML's registry
+/// and the composed notations take them from.
+pub fn specs() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
+    let modules = [
+        commands::specs,
+        actors::specs,
+        members::specs,
+        relations::specs,
+        package_relationships::specs,
+        constraints::specs,
+        generalization_sets::specs,
+        qualifiers::specs,
+        nary::specs,
+        nesting::specs,
+        templates::specs,
+        profiles::specs,
+        bindings::specs,
+        applications::specs,
+        objects::specs,
+        object_findings::specs,
+        slots::specs,
+        links::specs,
+    ];
+    modules.iter().flat_map(|specs| specs()).collect()
+}
+
 /// The command registry of UML alone: the edit area, the shared element commands, UML's, the
 /// diagrams' and the skills', every change checked against the merges it affects as it is about to
 /// be kept ([`revalidation::commit_check`]).
 pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>, String> {
     let mut specs = archforge_engine::cmd::edit::specs();
     specs.extend(archforge_diagram::project::specs());
-    specs.extend(commands::specs());
-    specs.extend(members::specs());
-    specs.extend(relations::specs());
-    specs.extend(package_relationships::specs());
-    specs.extend(constraints::specs());
-    specs.extend(generalization_sets::specs());
-    specs.extend(qualifiers::specs());
-    specs.extend(nary::specs());
-    specs.extend(nesting::specs());
-    specs.extend(templates::specs());
-    specs.extend(profiles::specs());
-    specs.extend(bindings::specs());
-    specs.extend(applications::specs());
-    specs.extend(objects::specs());
-    specs.extend(object_findings::specs());
-    specs.extend(slots::specs());
-    specs.extend(links::specs());
+    specs.extend(self::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
     specs.extend(archforge_core::skills::specs::<ProjectView>());
     archforge_engine::Registry::with_commit_check(specs, revalidation::commit_check)

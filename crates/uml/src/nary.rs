@@ -260,10 +260,6 @@ fn end_at(store: &Store, a: Obj, p: &Params, key: &str) -> Result<(usize, Obj), 
     all.get(i).map(|e| (i, *e)).ok_or_else(|| refuse_unseen(key, format!("the end is one of 0 to {last}")))
 }
 
-fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_classifier)) { Ok(()) } else { Err(crate::members::NO_CLASSES) }
-}
-
 /// Why the end commands are not available.
 pub const NO_NARY: &str = "There is no n-ary association yet.";
 
@@ -459,7 +455,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "classes: array; the ids of the classes or interfaces at its ends, 3 to 32, in order; one given twice has two ends, told apart by their roles; never an enumeration, a data type or a primitive type; it goes in the first one's package\n",
                 "name: string = \"\"; the association's name, or nothing; each end's role is its class's name with a lower-case first letter (customer, customer2 for a second end there) and its multiplicity *, navigable from none and no aggregation, until set with uml.association.set-end"
             ),
-            has_classes,
+            crate::members::has_classes,
             add_nary
         ),
         cmd!(

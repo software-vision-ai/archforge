@@ -777,13 +777,13 @@ fn person_snapshots(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3]
 
 /// The elements the search finds for `query` in the open project, each its label and its detail, in
 /// the list's order.
-fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(String, String)> {
+pub(super) fn search_found(h: &Harness<'static, Shell>, query: &str) -> Vec<(String, String)> {
     let index = archforge_ui_egui::testing::search_index(
         archforge_ui_egui::testing::kinds(h.state()),
         archforge_ui_egui::testing::notation_uis(h.state()),
         h.state().session.as_ref().unwrap().doc(),
     );
-    archforge_ui_egui::testing::search_hits(&index, query).1.into_iter().map(|e| (e.label.clone(), e.detail.clone())).collect()
+    archforge_ui_egui::testing::search_hits(&index, query).1.into_iter().map(|e| (e.label.clone(), e.detail.text())).collect()
 }
 
 /// Whether the last frame drew the control `id`.
@@ -936,7 +936,7 @@ fn the_search_draws_500_objects_and_1000_links_within_one_screen_refresh() {
             h.state().session.as_ref().unwrap().doc(),
         );
         for &(kind, n) in rows.iter() {
-            assert_eq!(index.iter().filter(|e| e.detail == kind).count(), n, "{what}: {n} rows {kind}");
+            assert_eq!(index.iter().filter(|e| e.detail.text() == kind).count(), n, "{what}: {n} rows {kind}");
         }
         assert!(search_found(h, &format!("{first}{second}")).iter().any(|(label, _)| label == shows), "{what}: {shows} is found");
         run(h, "view.select", serde_json::json!({ "ids": [] }));
@@ -1428,7 +1428,7 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         // D1: the menu on Order's row.
         let row = rect_of(&h, &format!("workspace.explorer.row.{order}"));
         right_click(&mut h, row.center());
-        assert!(h.state().explorer.context.is_some(), "{theme:?}: the menu opened");
+        assert!(h.state().explorer.row_menu().is_some(), "{theme:?}: the menu opened");
         for id in [
             "workspace.explorer.contextMenu.newInside",
             "workspace.explorer.contextMenu.rename",
@@ -1482,9 +1482,9 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         select_named(&mut h, archforge_uml::CLASS, "Order");
         h.state_mut().explorer.focused = true;
         key(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
-        assert!(h.state().explorer.context.is_some(), "the keys open the menu");
+        assert!(h.state().explorer.row_menu().is_some(), "the keys open the menu");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(h.state().explorer.context.is_none(), "Escape closes it");
+        assert_eq!(h.state().explorer.menu, None, "Escape closes it");
         // An enumeration owns none: New inside is listed, disabled, the reason its description.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [made.to_string()] })).unwrap();
         h.run();
@@ -1499,7 +1499,7 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         assert_eq!((h.state().session.as_ref().unwrap().revision(), st.alive().count()), before, "{theme:?}: the model unchanged");
         assert!(archforge_uml::nesting::nested(st, st.by_uuid(made).unwrap()).is_empty(), "nothing nested in the enumeration");
         assert!(h.state().explorer.rename.is_none(), "no name opened for typing");
-        h.state_mut().explorer.context = None;
+        h.state_mut().explorer.menu = None;
         // D2: its Properties name its owner.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();

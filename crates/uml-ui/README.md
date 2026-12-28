@@ -5,7 +5,9 @@ shell through the shell's interfaces (`archforge-shell-api`), and nothing of the
 screens part, `UML`, gives the shell UML's notation (`NotationUi`: its packages, classes,
 interfaces, enumerations, data types and primitive types in Models and the search, Properties'
 bodies and editors for members, ends, constraints, qualifiers, template parameters and bindings,
-nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
+nested classifiers, generalization sets, profiles and the stereotypes applied, its actors, rows of
+their package after the packages it holds and before its classifiers, made, renamed and deleted
+there, which the search finds by name with their whole path (AR-1071), its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept

@@ -137,9 +137,8 @@ fn still_only_looking(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::R
     assert_eq!(s.viewing(), Some("c1"), "{what}");
     assert_eq!((&s.canvas.notice, &s.save_error), (&None, &None), "{what} met a refusal");
     assert!(
-        !s.explorer.menu_open
+        s.explorer.menu.is_none()
             && s.explorer.delete.is_none()
-            && s.explorer.context.is_none()
             && s.explorer.rename.is_none()
             && s.canvas.menu.is_none()
             && uml_of(s).inline.is_none(),

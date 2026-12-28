@@ -44,7 +44,7 @@ use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
-use crate::commands::{fail, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{fail, has_classifier, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{
     CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, ENUMERATION, INTERFACE, PRIMITIVE_TYPE, REDEFINABLE_TEMPLATE_SIGNATURE, TEMPLATE_BINDING,
     TEMPLATE_PARAMETER_SUBSTITUTION, classifier, classifier_template_parameter, template_binding, template_parameter,
@@ -953,7 +953,7 @@ pub(crate) fn remove(store: &mut Store, params: &[Obj]) -> Result<usize, Command
 }
 
 fn has_templates(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(can_be_template)) { Ok(()) } else { Err(NO_TEMPLATES) }
+    has_classifier(f, can_be_template, NO_TEMPLATES)
 }
 
 /// Why a command that changes a template parameter is not available.

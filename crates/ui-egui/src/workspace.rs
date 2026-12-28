@@ -134,6 +134,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
         shell.explorer.pressed.drop_repeats(ui.ctx());
+        let takers = shell.explorer.takers();
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
@@ -150,11 +151,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             return;
         }
         activity_rail(shell, ui, &p, Rect::from_min_size(body.min, vec2(ACTIVITY, body.height())));
-        // The Models tree's keys go with it: undrawn (folded away, or no room beside the centre) or
-        // with another explorer shown, however that came (the rail, a screen reader, the View menu),
-        // nothing below waits for them (AR-524).
+        // The Models tree's keys go with it, and its open menu: undrawn (folded away, or no room beside the
+        // centre) or with another explorer shown, however that came (the rail, a screen reader, the View
+        // menu), nothing below waits for them (AR-524).
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Models {
             shell.explorer.focused = false;
+            shell.explorer.menu = None;
         }
         shell.explorer.drawn = cols.explorer.is_some() && shell.state.explorer == Explorer::Models;
         // A diagram row's menu goes with the Diagrams explorer, and its hold on the canvas's keys
@@ -196,6 +198,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         crate::diagram_delete::dialog(shell, ui, &p);
         // Then a notation's own, such as a review it opened from Properties.
         crate::notation_ui::dialogs(shell, ui, &p);
+        // Whatever drew it, as Properties too opens a name in Models.
+        if shell.explorer.takers() != takers {
+            shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
+        }
     });
 }
 

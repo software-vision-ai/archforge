@@ -301,7 +301,7 @@ fn a_host_without_branches_refuses_a_branch_version_by_its_reason() {
 fn creating_harness() -> (Harness<'static, Shell>, std::sync::Arc<FakeHost>) {
     crate::i18n::set_language("en");
     let host = std::sync::Arc::new(FakeHost::default());
-    let folder = crate::Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() };
+    let folder = crate::Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() };
     let services = Services { projects: Some(host.clone()), projects_folder: Some(folder), ..Services::default() };
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
         |ui, shell: &mut Shell| {
@@ -883,6 +883,42 @@ fn type_description(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, te
     h.event(egui::Event::Text(text.into()));
     h.run();
     assert!(h.state().panels.description.as_ref().is_some_and(|d| d.text.ends_with(text)), "typed, not yet written");
+}
+
+/// Properties has a Description field for an element whose notation takes one, and none for one it takes none
+/// for: a text typed there would be refused for good and keep the project from being saved. A draft left for
+/// such an element, refused or not, goes with the next save, which starts.
+#[test]
+fn an_element_that_takes_no_description_has_no_field_and_never_keeps_a_save_back() {
+    const FIELD: &str = "workspace.properties.description";
+    let (mut h, host, class, table) = described_project(ThemeKind::Light);
+    let made = h.state_mut().session.as_mut().unwrap();
+    let made = made.execute("sketch.association.add", &serde_json::json!({ "from": class.to_string(), "to": table.to_string() })).unwrap().value;
+    let line = archforge_mof::Uuid::parse(made["id"].as_str().unwrap()).unwrap();
+    for (id, takes) in [(class, true), (line, false), (table, true)] {
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
+        h.run();
+        assert_eq!(ids(&h).iter().any(|i| i == FIELD), takes, "{id}");
+    }
+    let refused =
+        h.state_mut().session.as_mut().unwrap().execute("element.describe", &serde_json::json!({ "element": line.to_string(), "text": "x" }));
+    assert!(refused.is_err(), "its notation takes none");
+    for (refused, selected) in [(false, line), (true, line), (true, class)] {
+        h.state_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .execute("sketch.package.add", &serde_json::json!({ "name": format!("p{refused}{selected}") }))
+            .unwrap();
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [selected.to_string()] })).unwrap();
+        h.state_mut().panels.description = Some(crate::panels::DescriptionDraft { target: line, text: "Never kept.".into(), refused });
+        h.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        h.run_steps(2);
+        assert!(h.state().panels.description.is_none() && h.state().is_saving(), "refused {refused}: the save started");
+        host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+        h.run_steps(2);
+        assert!(!dirty(&h), "refused {refused}: saved");
+    }
 }
 
 /// A description being typed, on a UML class or an ER table, is written before Cmd+S saves, so the
@@ -5040,6 +5076,63 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
     assert_eq!(asked.lock().unwrap().len(), 2, "each opening after an answer searches again");
 }
 
+/// Home's search grows for the folders a project lies in as it does for an element's packages: they are whole
+/// where the window has room for them, and cut at their front where it has not, whole on hover. A project
+/// found in a pinned folder and one opened lately from the projects folder read alike.
+#[test]
+fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes() {
+    crate::i18n::set_language("en");
+    [false, true].into_iter().for_each(homes_search_cuts_folders_at_their_front);
+}
+
+fn homes_search_cuts_folders_at_their_front(recent: bool) {
+    let within: Vec<String> =
+        ["Clients of the northern region", "Libraries and archives", "Interlibrary loans", "Models of the year"].map(String::from).into();
+    let found = crate::FoundProject { path: "/Users/robin/Work/a/b/c/d/Billing.archforge".into(), folder: 0, within: within.clone() };
+    let services = Services {
+        find_projects: Some(std::sync::Arc::new(move |_: Vec<std::path::PathBuf>, _: Box<dyn Fn() + Send>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(vec![found.clone()]).unwrap();
+            rx
+        })),
+        projects_folder: recent.then(|| crate::Folder {
+            path: "/Users/robin/Work/a".into(),
+            names: std::iter::once("Work".to_string()).chain(within.clone()).collect(),
+        }),
+        ..Services::default()
+    };
+    let mut shell = Shell::new(services, NOTATIONS, &SCREENS);
+    if recent {
+        shell.state.remember("Billing", std::path::Path::new("/Users/robin/Work/a/b/c/d/Billing.archforge"), 1);
+    } else {
+        shell.state.pin(std::path::Path::new("/Users/robin/Work"));
+    }
+    let mut h = harness_over(shell);
+    h.set_size(egui::vec2(1280.0, 800.0));
+    h.run_steps(2);
+    key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    h.event(egui::Event::Text("billing".into()));
+    h.run_steps(3);
+    let whole = format!("Work / {}", within.join(" / "));
+    let row = "home.header.search.result.0";
+    // In the search's row alone, as Home lists a project opened lately with its folders too.
+    let in_row = |h: &Harness<'static, Shell>| texts_in(h, rect_of(h, row)).into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+    assert!(in_row(&h).contains(&whole), "{:?}", in_row(&h));
+    let (wide, field) = (rect_of(&h, row), rect_of(&h, "home.header.search"));
+    assert!(wide.width() > 420.0 && (wide.right() + 4.0 - field.right()).abs() < 0.1, "{wide:?} under {field:?}");
+    h.set_size(egui::vec2(640.0, 400.0));
+    h.run_steps(3);
+    let narrow = rect_of(&h, row);
+    assert!(narrow.left() >= 12.0 && narrow.width() < wide.width(), "{narrow:?}");
+    let texts = in_row(&h);
+    assert!(!texts.contains(&whole) && texts.iter().any(|text| text.starts_with("… / ") && text.ends_with("Models of the year")), "{texts:?}");
+    let before = painted_times(&h, &whole);
+    h.event(egui::Event::PointerMoved(narrow.center()));
+    (0..90).for_each(|_| h.step());
+    assert_eq!(painted_times(&h, &whole), before + 1, "whole where the pointer rests: {:?}", painted(&h));
+}
+
 #[test]
 fn the_app_icon_is_read_and_averaged_down_with_clean_clear_edges() {
     let src = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0, 0, 255, 0, 0];
@@ -6532,7 +6625,7 @@ fn the_plus_adds_a_schema_named_in_place_and_enter_renames_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
     let at = rect_of(&h, "workspace.explorer.add").center();
     click(&mut h, at);
-    assert!(h.state().explorer.menu_open);
+    assert!(h.state().explorer.adding());
     let at = rect_of(&h, "workspace.explorer.add.package").center();
     click(&mut h, at);
     h.run();
@@ -13124,7 +13217,12 @@ impl crate::notation_ui::NotationUi for SketchUi {
             c if c == archforge_mof::toy::PROPERTY => (&crate::ux::icons::LIST, 3, "Attribute"),
             _ => return None,
         };
-        Some(archforge_shell_api::notation_ui::Entry { icon, order, label: archforge_core::name_of(store, o), detail: format!("{kind} · {owner}") })
+        Some(archforge_shell_api::notation_ui::Entry {
+            icon,
+            order,
+            label: archforge_core::name_of(store, o),
+            detail: archforge_shell_api::notation_ui::Detail::new(kind.into(), owner),
+        })
     }
     /// A class's words, as Properties names it.
     fn words(&self, store: &archforge_mof::Store, o: archforge_mof::Obj) -> Option<crate::notation_ui::Words> {
@@ -13814,7 +13912,12 @@ impl crate::notation_ui::NotationUi for WordsUi {
     /// A search entry of its own.
     fn entry(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_shell_api::notation_ui::Entry> {
         words_asked("entry");
-        Some(archforge_shell_api::notation_ui::Entry { icon: &crate::ux::icons::BUBBLE, order: 9, label: "Worded".into(), detail: "Words".into() })
+        Some(archforge_shell_api::notation_ui::Entry {
+            icon: &crate::ux::icons::BUBBLE,
+            order: 9,
+            label: "Worded".into(),
+            detail: archforge_shell_api::notation_ui::Detail::new("Words".into(), String::new()),
+        })
     }
     /// Shows nothing on the canvas.
     fn shown(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
@@ -14042,7 +14145,11 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     // The search finds a class as its notation lists it.
     let index = crate::project_search::index(h.state().kinds, h.state().notation_uis, h.state().session.as_ref().unwrap().doc());
     let (_, found) = crate::project_search::hits(&index, "part");
-    assert!(found.iter().any(|e| e.label == "Party" && e.detail == "Class · sales"), "{:?}", found.iter().map(|e| &e.label).collect::<Vec<_>>());
+    assert!(
+        found.iter().any(|e| e.label == "Party" && e.detail.text() == "Class · sales"),
+        "{:?}",
+        found.iter().map(|e| &e.label).collect::<Vec<_>>()
+    );
     // Properties: the class's own words and its notation's section.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [party_id.to_string()] })).unwrap();
     h.state_mut().state.show_panel(crate::state::Panel::Properties);
@@ -14050,6 +14157,26 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "Class · sketch"), "{texts:?}");
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.sketch.attribute.0"), "the class's attributes section");
+}
+
+/// Showing an element in Models drops the filter and closes the + menu only where Models has a row for it, so
+/// asking for one it does not list takes nothing away.
+#[test]
+fn showing_what_models_has_no_row_for_leaves_its_filter() {
+    let (mut h, ..) = sketch_harness();
+    let made = |h: &Harness<'static, Shell>, class: archforge_mof::ClassId| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(st.alive().find(|o| st.class_of(*o).ok() == Some(class)).unwrap()).unwrap()
+    };
+    let (line, class) = (made(&h, archforge_mof::toy::GENERALIZATION), made(&h, archforge_mof::toy::CLASS));
+    for (id, kept) in [(line, true), (class, false)] {
+        h.state_mut().explorer.filter = "zz".into();
+        h.state_mut().explorer.menu = Some(crate::explorer::Menu::new(crate::explorer::MenuOf::Add, false));
+        crate::explorer::show(h.state_mut(), id);
+        let explorer = &h.state().explorer;
+        assert_eq!((explorer.filter.as_str(), explorer.adding()), if kept { ("zz", true) } else { ("", false) });
+        h.run();
+    }
 }
 
 /// Properties names the selection as its notation does on the diagram open (AR-951): a class the
@@ -18666,10 +18793,10 @@ fn shift_f10_opens_the_models_row_menu_only_with_shift_alone() {
         assert!(h.ctx.memory(|m| m.focused().is_none()), "{theme:?}: no widget has the keys, so the tree has them");
         for more in [M::ALT, M::CTRL, M::MAC_CMD | M::COMMAND, M::CTRL | M::COMMAND] {
             key(&mut h, egui::Key::F10, M::SHIFT | more);
-            assert!(h.state().explorer.context.is_none(), "{theme:?}: {more:?} more opens nothing");
+            assert_eq!(h.state().explorer.menu, None, "{theme:?}: {more:?} more opens nothing");
         }
         key(&mut h, egui::Key::F10, M::SHIFT);
-        assert_eq!(h.state().explorer.context.as_ref().map(|c| c.target), Some(rows[0].id), "{theme:?}: ⇧F10 opens the row's menu");
+        assert_eq!(h.state().explorer.row_menu(), Some(rows[0].id), "{theme:?}: ⇧F10 opens the row's menu");
     });
 }
 

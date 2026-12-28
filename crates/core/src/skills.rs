@@ -117,9 +117,10 @@ impl std::fmt::Display for Problem {
     }
 }
 
-/// Why a name is not acceptable, as the end of the sentence "the name ...".
+/// Why a name is not acceptable, as the end of the sentence "the name ...". One of spaces only is an
+/// empty name.
 pub fn name_problem(name: &str, max: usize) -> Option<Problem> {
-    if name.is_empty() {
+    if name.trim().is_empty() {
         return Some(Problem::new(Reason::NameEmpty, "is empty"));
     }
     if name.chars().count() > max {

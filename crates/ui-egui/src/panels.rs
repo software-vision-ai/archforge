@@ -338,12 +338,18 @@ pub(crate) fn description_now(shell: &Shell, obj: Obj) -> String {
     shell.session.as_ref().and_then(|s| s.view().of_element(s.doc(), obj).map(|n| n.description(s.doc(), obj))).unwrap_or_default()
 }
 
+/// Whether the element `obj` takes a description, as its notation says: Properties has a field for
+/// one only then, as a draft that no text could settle would keep the project from being saved.
+fn takes_description(shell: &Shell, obj: Obj) -> bool {
+    shell.session.as_ref().is_some_and(|s| s.view().of_element(s.doc(), obj).is_some_and(|n| n.takes_description(s.doc(), obj)))
+}
+
 /// Writes `text` as the description of `target` through `element.describe` when it differs from
 /// what the element has, and keeps the draft until the write succeeds: done, the draft and the
 /// notice clear; refused, the draft stays, marked refused, and the refusal is the notice.
 fn write_description(shell: &mut Shell, target: Uuid, text: String) {
     let obj = shell.session.as_ref().and_then(|s| s.doc().by_uuid(target));
-    if obj.is_none_or(|o| text.trim() == description_now(shell, o)) {
+    if obj.is_none_or(|o| !takes_description(shell, o) || text.trim() == description_now(shell, o)) {
         shell.panels.description = None;
         return;
     }
@@ -646,10 +652,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
             ux::text(&paint, r.min + vec2(PAD, y + 26.0), kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
         }
     }
-    // Every element of the model takes a description, which its notation keeps its own way
-    // (AR-186).
+    // An element's description, which its notation keeps its own way (AR-186), where it takes one.
     let mut body_y = r.top() + y + 51.0;
-    if panel == Panel::Properties && effective.is_none() && s.obj.is_some() && s.class != Some(archforge_diagram::DIAGRAM) {
+    if panel == Panel::Properties && effective.is_none() && s.obj.is_some_and(|o| takes_description(shell, o)) {
         description_field(shell, ui, p, pos2(r.left() + PAD, r.top() + y + 49.0), (r.width() - 2.0 * PAD).max(0.0), &s);
         body_y += 17.0 + FIELD + 14.0;
     }

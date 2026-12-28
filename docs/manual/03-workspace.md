@@ -201,6 +201,20 @@ its arrow, or open every row with the button beside **+**. The filter field narr
 what matches. **+** adds what fits the selection, with its name ready to type: press Enter to keep
 it, Escape to cancel. If a name is refused, the reason shows under it and the field keeps what you
 typed, still ready for typing: correct it and press Enter, or press Escape to keep the old name.
+With the keyboard, move to **+** with Tab and press Enter or Space: the arrow keys walk its menu,
+Enter adds what is marked and Escape closes the menu.
+
+A package's actors are rows of the package too, after the packages it holds and before its
+classifiers, each with the icon of a person. An *actor* is a role that somebody or something outside
+the system plays towards it, such as *Member* or *Librarian*. **New ▸ Actor** on a package, or **+**
+with something of the package selected, adds *Actor 1*, or the next free number, its name ready to
+type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo step. Two actors of
+one package need different names, whatever the capitals; an actor may be named like a class beside it
+or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
+relationship. An actor cannot be moved to another package yet. No diagram shows an actor yet. See
+[Names, types and packages](05-uml-class-model.md#names-types-and-packages).
+
+<!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
 
 A package's objects are rows of the package, after its classifiers and generalization sets. Each
 row reads as the object's header: `don : Person` for an object named don of the class Person,
@@ -259,8 +273,8 @@ onto a diagram to show it there.
 
 ## Properties and Appearance
 
-**Properties** shows the selected element's model data: its name, its kind, a description, and
-sections such as a table's **Columns · 4** or a class's **Attributes · 2**. These are the same on
+**Properties** shows the selected element's model data: its name, its kind, a description where it
+takes one, and sections such as a table's **Columns · 4** or a class's **Attributes · 2**. These are the same on
 every diagram. Each row has an edit button (a pencil) at its right end; it opens the row's editor,
 which changes nothing until you apply it with the check at its foot (or Enter). The cross (or
 Escape) cancels, and the red bin removes the row.
@@ -279,9 +293,10 @@ name can't be empty: an emptied name is refused before anything changes, and the
 (a relationship or a diagram may be left unnamed). Each change is one undo step. When a change is
 refused, the reason shows at the foot of Properties until you select something else. A description
 or an end's role you leave by selecting something else is kept then; if that is refused, the reason
-names the element you typed it on, and a description stays in that element's field. In a UML model the
-description is kept as a comment the element owns: it goes with the element when you remove it, and an agent
-reading the element reads it too.
+names the element you typed it on, and a description stays in that element's field. In a UML model an
+actor, an object, a link, a profile, a package import and a package merge take no description yet, so
+Properties shows no field for them. The description is kept as a comment the element owns: it goes with the
+element when you remove it, and an agent reading the element reads it too.
 
 With a UML structure diagram selected, or open with nothing selected, Properties shows its
 **Type**: Class diagram, Package diagram or Object diagram. Choose another there to change it, in
@@ -322,7 +337,10 @@ use case diagram has no lines, so Appearance offers no routing there.
 The search field in the bar (⌘K, Ctrl K) finds the project's diagrams and elements by name or by
 where they live. A diagram says beside its name what it is, such as *Class diagram* or *ER diagram*.
 It finds an object by its header and a link by its ends, as their rows in Models read:
-*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
+*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
+beside its name what it is and its path, *Actor · Commerce platform › Services*, so two actors of
+one name are told apart. The list grows as wide as its longest path needs. Only a path that the window
+has no room for loses its front, *Actor · … › East branch*: rest the pointer on the row to read it whole.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and
@@ -330,7 +348,9 @@ accents too. Choose a diagram to open it; choose an element to select it, show i
 and bring it to the centre of a diagram that shows it: its card on the diagram you have open, else
 its line there, else its card on another diagram, else its line there, that diagram opening. A link
 comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
-that no diagram draws.
+that no diagram draws. What you typed in the filter field of Models stays, though it may hide the
+row there. For an element that no diagram shows, Models opens on its row, and a filter that hides
+the row is cleared.
 A line that a damaged file or a merge left without a card at one of its ends is not drawn, so the
 search passes over it.
 

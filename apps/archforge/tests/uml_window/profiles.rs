@@ -59,8 +59,8 @@ fn a_profiles_diagram_refuses_the_class_and_package_tools_by_the_profiles_name()
 /// right click on a package's row in Models opens New ▸, which offers Package and Profile before
 /// the classifiers; a profile is made in one undo step and named in place, `profile` after its
 /// row; New ▸ Stereotype on the profile makes one; its Properties' Extends `+` lists the
-/// metaclasses Archforge draws and those it does not, disabled with why, and a pick extends it in
-/// one step, `extends Class` after its row; a property is added through the member editor, typed
+/// metaclasses a stereotype can extend and those it cannot yet, disabled with why, and a pick
+/// extends it in one step, `extends Class` after its row; a property is added through the member editor, typed
 /// by a built-in type; the package's Applied profiles `+` applies the profile in one step,
 /// `applies …` after the package's row. With the profile in use, Unapply is refused under the
 /// rows, the uses counted, nothing written, and Show the uses selects them.
@@ -76,7 +76,7 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         let at = rect_of(&h, "workspace.explorer.contextMenu.newInside").center();
         click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t == "NEW IN COMMERCE"), "{theme:?}: {:?}", painted(&h));
-        for kind in ["package", "profile", "class", "interface", "enumeration"] {
+        for kind in ["package", "profile", "class", "interface", "enumeration", "actor", "object"] {
             assert!(ids(&h).iter().any(|i| *i == format!("workspace.explorer.contextMenu.newInside.{kind}")), "{kind}");
         }
         let at = rect_of(&h, "workspace.explorer.contextMenu.newInside.profile").center();
@@ -108,12 +108,12 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         let at = rect_of(&h, uml_profiles::EXTENDS_ADD_ID).center();
         click(&mut h, at);
         assert_eq!(h.state().panels.menu, Some(uml_state::menus::STEREOTYPE_EXTENDS));
-        assert!(painted(&h).iter().any(|t| t == "not drawn by Archforge yet"), "the rest disabled with why");
+        assert!(painted(&h).iter().any(|t| t == "can't be extended yet"), "the rest disabled with why");
         let before = h.state().session.as_ref().unwrap().revision();
         let refused = format!("{}.{}", uml_profiles::EXTENDS_ADD_ID, archforge_uml::profiles::METACLASSES.len());
         let at = rect_of(&h, &refused).center();
         click(&mut h, at);
-        assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "a metaclass not drawn picks nothing");
+        assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "a metaclass that cannot be extended yet picks nothing");
         let at = rect_of(&h, &format!("{}.0", uml_profiles::EXTENDS_ADD_ID)).center();
         click(&mut h, at);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Change stereotype"));

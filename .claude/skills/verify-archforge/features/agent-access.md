@@ -27,6 +27,9 @@ Manual: `docs/manual/07-agents.md`.
   (OD-12 of [object-diagrams.md](object-diagrams.md)), and `uml_slot_show_path` draw a value that
   names an object as a path to it (OD-27 there). `uml_object_findings` lists what objects and
   links have provably wrong against their classes (OD-23 there).
+- AA-9: the actor tools make, rename and list actors in a package: `uml_actor_add`, `uml_actor_rename`
+  and `uml_actor_list`, with `element_remove` taking one (UC-19 of
+  [use-case-diagrams.md](use-case-diagrams.md)).
 
 ## How to get to it (user POV)
 
@@ -74,6 +77,20 @@ Preconditions: a run with a project open.
   (`uml_object_add` and the rest) answer alike. Driven 2026-12-14 on main ed150900, with Family in
   place of Sales and Person, Employee and Dog in place of Person and Order; `uml.object.set` is the
   undo step `Set object`.
+- AA-9, actors, through `$V exec` with a project open: in a package Library with a package Desk in it,
+  `uml.actor.add {"package": <Library>, "name": "Member"}` answers its id, one undo step `Add actor`. Add
+  `Clerk` to Desk in the same way: `uml.actor.list {"package": <Library>}` gives Member alone, with its
+  `id`, `name`, `description`, `package` and `path`, `["<project>", "Library"]`, and without a package
+  Clerk too. A second `member` in Library is refused "there is an actor named Member already", a name of
+  spaces "the name is empty", and a call without a package says that `package` is required. With a class,
+  an object and a stereotype in the project, Member as an attribute's `type`, the object's classifier, an
+  end of `uml.association.add` or the `element` of `uml.stereotype.apply` is refused, saying it is an
+  actor. The same calls as tools through `$V mcp` answer alike. Last, in a new project without a package,
+  `uml.actor.add {"name": "Member"}` says "There is no package yet", and the tool `uml_actor_add` that
+  the argument `package` is missing; with `"package": ""` both say "There is no package yet".
+  `uml.package.list` stays empty, and so do `uml.actor.list`, `uml.link.list`,
+  `uml.generalization-set.list` and `uml.object.findings` with `{}`. With an id that no package has,
+  `uml.actor.list` is refused.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and

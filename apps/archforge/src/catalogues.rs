@@ -701,8 +701,9 @@ fn model_words_are_the_catalogues_rows_in_the_language_shown() {
     assert_eq!(kind_label(uis, &universe, archforge_uml::GENERALIZATION), german("Generalization"), "UML's keeps its name");
     // A package's default-diagram binding is the diagrams' one class a comparison lists as the model's.
     assert_eq!(kind_label(uis, &universe, archforge_diagram::DEFAULT_DIAGRAM_BINDING), german("Default diagram"));
+    assert_eq!(kind_label(uis, &universe, archforge_uml::ACTOR), german("Actor"));
     // A concrete class no notation creates, and a diagram's own, say the one word for the rest.
-    assert_eq!(kind_label(uis, &universe, archforge_uml::ACTOR), german("Element"));
+    assert_eq!(kind_label(uis, &universe, archforge_uml::ARTIFACT), german("Element"));
     assert_eq!(kind_label(uis, &universe, archforge_diagram::NODE), german("Element"));
     // What the words have no row for is told apart from a word.
     assert_eq!(literal_label(uis, &universe, visibility, u32::MAX), None);

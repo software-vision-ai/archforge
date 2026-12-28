@@ -72,14 +72,6 @@ type R = Result<Json, CommandError>;
 pub const ASSOCIATION_KINDS: [&str; 4] = ["association", "directed", "aggregation", "composition"];
 /// An end's aggregation, in the metamodel's order, as the commands name it.
 const AGGREGATIONS: [&str; 3] = ["none", "shared", "composite"];
-/// Why a command is not available.
-pub const NO_CLASSES: &str = crate::members::NO_CLASSES;
-
-/// Whether a class, an interface, an enumeration, a data type or a primitive type exists, which
-/// relating needs.
-fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(crate::is_classifier)) { Ok(()) } else { Err(NO_CLASSES) }
-}
 
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
@@ -1546,7 +1538,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "kind: string = \"association\", association|directed|aggregation|composition; directed navigates only to the second class\n",
                 "name: string = \"\"; the association's name, or nothing"
             ),
-            has_classes,
+            crate::members::has_classes,
             association_add
         ),
         cmd!(
@@ -1555,7 +1547,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Association", "Association class"],
             None,
             end_lines!(),
-            has_classes,
+            crate::members::has_classes,
             association_set_end
         ),
         cmd!(
@@ -1568,7 +1560,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "to: string; the id of the class it is drawn to; a class or an association class, never an interface, an enumeration, a data type or a primitive type\n",
                 "name: string = \"\"; its name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and association classes), or nothing; its ends have no roles or multiplicities and navigate to neither class until set with uml.association.set-end, and its attributes and operations are added as a class's"
             ),
-            has_classes,
+            crate::members::has_classes,
             association_class_add
         ),
         cmd!(
@@ -1580,7 +1572,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "specific: string; the id of the class, interface, enumeration, data type or primitive type that specializes; never a built-in type\n",
                 "general: string; the id of the class, interface, enumeration, data type or primitive type it specializes: an interface specializes only an interface, a class never specializes one, an enumeration specializes only an enumeration and is specialized only by one, and a data type and a primitive type likewise only their own kind; never a final one"
             ),
-            has_classes,
+            crate::members::has_classes,
             generalization_add
         ),
         cmd!(
@@ -1595,7 +1587,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "visibility: string?, public|private; whether it is visible outside its owner: public, as every classifier is until set, passes it on to what imports its package; private keeps it to its owner; never changed for a built-in type; left out, kept\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed with visibility, refused when left out, null or not the revision the model is at; without visibility checked whenever given, and left out or null not checked"
             ),
-            has_classes,
+            crate::members::has_classes,
             classifier_set
         ),
         cmd!(
@@ -1624,7 +1616,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "class: string; the id of the class that implements the interface, its implementing classifier; only a class implements\n",
                 "interface: string; the id of the interface it implements, its contract; a class realizes an interface once"
             ),
-            has_classes,
+            crate::members::has_classes,
             realization_add
         ),
         cmd!(

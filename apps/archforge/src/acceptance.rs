@@ -156,7 +156,7 @@ fn window(sandbox: &Sandbox) -> H {
     let services = Services {
         projects: Some(sandbox.host.clone()),
         ids: Some(std::sync::Arc::new(crate::services::fresh_id)),
-        projects_folder: Some(Folder { path: folder.clone(), label: "Documents / Archforge".into() }),
+        projects_folder: Some(Folder { path: folder.clone(), names: ["Documents", "Archforge"].map(String::from).into() }),
         ..Services::default()
     };
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(

@@ -254,6 +254,13 @@ pub trait Notation: Send + Sync + 'static {
         let notation = self.name();
         Err(CommandError::about("ids", format!("{notation} elements cannot be removed yet")).because(Reason::NotRemovable { notation }))
     }
+    /// Whether `obj`, an element of its metamodel, is of a kind that takes a description: one that
+    /// takes none is refused by [`Notation::describe`] whatever the text, so nothing offers to type
+    /// one for it. None does by default.
+    fn takes_description(&self, store: &Store, obj: Obj) -> bool {
+        let _ = (store, obj);
+        false
+    }
     /// Sets the description of `obj`, an element of its metamodel; an empty text clears it. By
     /// default refused, the reason typed.
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), CommandError> {

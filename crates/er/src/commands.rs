@@ -1715,12 +1715,16 @@ fn attribute_set_collation(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
+/// Whether `o` takes a description: every element of the ER model does, and nothing else.
+pub fn describable(store: &Store, o: Obj) -> bool {
+    store.class_of(o).is_ok_and(|class| store.universe().conforms(class, TypeRef::Class(ELEMENT)))
+}
+
 /// Sets the description of an ER element, the text DDL writes as its comment, or nothing
 /// (`element.describe`, through [`crate::ErNotation`]). What is no ER element is refused as taking
 /// no description ([`Reason::TakesNoDescription`]).
 pub fn describe_element(store: &mut Store, o: Obj, description: &str) -> Result<(), CommandError> {
-    let class = store.class_of(o).map_err(fail)?;
-    if !store.universe().conforms(class, TypeRef::Class(ELEMENT)) {
+    if !describable(store, o) {
         return Err(refuse("element", format!("{} is not an element of the ER model", uuid_of(store, o)?)).because(Reason::TakesNoDescription));
     }
     check_text("text", rules::text_problem(description, MAX_TEXT))?;

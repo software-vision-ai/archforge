@@ -4,7 +4,8 @@
 //! through `archforge_ui_egui::testing`, and UML's screens through `archforge_uml_ui::snapshot`.
 //! Here are their harnesses, samples, fake hosts and probes;
 //! the tests are in the module of their area: the canvas, its tools and tabs, and relationships in
-//! `canvas`; Properties in `properties` and its keys in `properties_keys`; Models in `models`;
+//! `canvas`; Properties in `properties` and its keys in `properties_keys`; Models in `models`, its actors
+//! in `actors`;
 //! objects' cards in `objects`, links in `links`, a large snapshot arranged and fitted in `large_snapshot`; profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
@@ -30,6 +31,7 @@ use archforge_uml_ui::snapshot::{
 static SCREENS: archforge_shell_api::screens::ScreensRegistry =
     archforge_shell_api::screens::ScreensRegistry::new(&[archforge_er_ui::ER, archforge_uml_ui::UML]);
 
+mod actors;
 mod beside_an_agent;
 mod canvas;
 mod chat;

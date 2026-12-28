@@ -131,26 +131,24 @@ pub(crate) fn type_label(store: &Store, ty: &str) -> String {
 
 /// The model's own named types, by name, as the type menu offers them: every one, so each can be
 /// chosen; the menu scrolls and lays out only the rows in sight, and [`choices_for_menu`] builds
-/// this once per change. An association is a classifier but types nothing.
+/// this once per change.
 fn model_types(store: &Store) -> Vec<(String, String)> {
-    let universe = store.universe();
     let mut out: Vec<(String, String)> = store
         .alive()
-        .filter(|o| {
-            store.class_of(*o).is_ok_and(|c| {
-                universe.conforms(c, TypeRef::Class(archforge_uml::TYPE)) && !universe.conforms(c, TypeRef::Class(archforge_uml::ASSOCIATION))
-            })
-        })
-        .filter(|t| !built_in(store, *t))
-        // A template parameter's classifier is offered only inside its template (AR-130).
-        .filter(|t| !archforge_uml::templates::is_parameter_element(store, *t))
-        // UML's own metaclasses and the stereotypes type nothing of the model (AR-134).
-        .filter(|t| !archforge_uml::profiles::is_stereotype(store, *t) && !archforge_uml::profiles::in_library(store, *t))
+        .filter(|t| is_own_type(store, *t))
         .filter_map(|t| Some((store.uuid(t).ok()?.to_string(), name(store, t))))
         .filter(|(_, n)| !n.is_empty())
         .collect();
     out.sort_by_key(|a| a.1.to_lowercase());
     out
+}
+
+/// Whether `o` is one of the model's own types, as the type menus offer them and a typed name finds
+/// them: what the commands take as a type ([`archforge_uml::members::is_type`]) but a built-in type,
+/// which is offered by its name, and an association, a classifier that types nothing.
+fn is_own_type(store: &Store, o: Obj) -> bool {
+    let association = |c| store.universe().conforms(c, TypeRef::Class(archforge_uml::ASSOCIATION));
+    archforge_uml::members::is_type(store, o) && !built_in(store, o) && !store.class_of(o).is_ok_and(association)
 }
 
 /// The template parameters of `within`, when it is a template, as a type menu offers them: each by
@@ -1050,17 +1048,9 @@ pub fn type_notes(store: &Store, choices: &[(String, String)]) -> Vec<Vec<String
 /// never taken for one of the model's own nor one of those for it. Inside a template, `within`, its
 /// parameters are types too (AR-130).
 pub(crate) fn types_named(store: &Store, name: &str, within: Option<Obj>) -> Vec<String> {
-    let universe = store.universe();
     let own = store
         .alive()
-        .filter(|o| {
-            store.class_of(*o).is_ok_and(|c| {
-                universe.conforms(c, TypeRef::Class(archforge_uml::TYPE)) && !universe.conforms(c, TypeRef::Class(archforge_uml::ASSOCIATION))
-            })
-        })
-        .filter(|t| !built_in(store, *t) && !archforge_uml::templates::is_parameter_element(store, *t))
-        .filter(|t| same_name(&self::name(store, *t), name))
-        .filter(|t| !archforge_uml::profiles::is_stereotype(store, *t) && !archforge_uml::profiles::in_library(store, *t))
+        .filter(|t| is_own_type(store, *t) && same_name(&self::name(store, *t), name))
         .filter_map(|t| store.uuid(t).ok().map(|u| u.to_string()));
     let builtin = BUILT_IN.iter().find(|b| same_name(b, name)).map(|b| b.to_string());
     let params = parameter_types(store, within).into_iter().filter(|(n, _)| same_name(n, name)).map(|(_, id)| id);

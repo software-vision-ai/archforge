@@ -115,6 +115,7 @@ str	refusal	an interface	an interface
 str	refusal	an enumeration	an enumeration
 str	refusal	a data type	a data type
 str	refusal	a primitive type	a primitive type
+str	refusal	an actor	an actor
 str	refusal	a package	a package
 str	refusal	a profile	a profile
 str	refusal	a stereotype	a stereotype
@@ -132,6 +133,7 @@ str		Literals carry no skills	Literals carry no skills
 str		Built-in types carry no skills	Built-in types carry no skills
 str		Types keeps the built-in types, so it stays while it holds them	Types keeps the built-in types, so it stays while it holds them
 str		Generalization sets carry no skills	Generalization sets carry no skills
+str		Actors carry no skills	Actors carry no skills
 str		every class	every class
 str		every interface	every interface
 str		every enumeration	every enumeration
@@ -168,6 +170,7 @@ str		Classifier	Classifier
 str		Class	Class
 str		Interface	Interface
 str		Enumeration	Enumeration
+str		Actor	Actor
 str		Data type	Data type
 str		Primitive type	Primitive type
 str		Association class	Association class
@@ -188,6 +191,7 @@ str		{name} was removed. Choose another context.	{name} was removed. Choose anot
 str		Class · model, in every diagram	Class · model, in every diagram
 str		Interface · model, in every diagram	Interface · model, in every diagram
 str		Enumeration · model, in every diagram	Enumeration · model, in every diagram
+str		Actor · model	Actor · model
 str		Data type · model, in every diagram	Data type · model, in every diagram
 str		Primitive type · model, in every diagram	Primitive type · model, in every diagram
 str		Association class · model, in every diagram	Association class · model, in every diagram
@@ -195,6 +199,7 @@ str		New package	New package
 str		On this class · {n}	On this class · {n}
 str		On this interface · {n}	On this interface · {n}
 str		On this enumeration · {n}	On this enumeration · {n}
+str		On this actor · {n}	On this actor · {n}
 str		On this data type · {n}	On this data type · {n}
 str		On this primitive type · {n}	On this primitive type · {n}
 str		On this package · {n}	On this package · {n}
@@ -203,6 +208,7 @@ str		The diagram is of no package	The diagram is of no package
 str		This class	This class
 str		This interface	This interface
 str		This enumeration	This enumeration
+str		This actor	This actor
 str		This data type	This data type
 str		This primitive type	This primitive type
 str		This package	This package
@@ -297,8 +303,8 @@ str		{package} applies {profile} already.	{package} applies {profile} already.
 str		{package} does not apply {profile}.	{package} does not apply {profile}.
 str		A profile holds at most {max} stereotypes.	A profile holds at most {max} stereotypes.
 str		A stereotype extends at most {max} metaclasses.	A stereotype extends at most {max} metaclasses.
-str		{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}.	{name} is a UML metaclass Archforge does not draw yet. A stereotype extends {metaclasses}.
-str		{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}.	{name} is not a metaclass Archforge draws. A stereotype extends {metaclasses}.
+str		Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}.	Stereotypes can't extend the UML metaclass {name} yet. A stereotype extends {metaclasses}.
+str		{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}.	{name} is not a metaclass a stereotype can extend. A stereotype extends {metaclasses}.
 str		{name} is named twice. Name each metaclass once.	{name} is named twice. Name each metaclass once.
 str		Give the metaclasses as a list of names.	Give the metaclasses as a list of names.
 str		This stereotype is in no profile.	This stereotype is in no profile.
@@ -371,8 +377,8 @@ str		Add extended metaclass	Add extended metaclass
 str		{name} extends	{name} extends
 str		extended	extended
 str		Extended already	Extended already
-str		not drawn by Archforge yet	not drawn by Archforge yet
-str		Offered: the metaclasses Archforge draws. Other metaclasses are listed, disabled, as not drawn by Archforge yet.	Offered: the metaclasses Archforge draws. Other metaclasses are listed, disabled, as not drawn by Archforge yet.
+str		can't be extended yet	can't be extended yet
+str		Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet.	Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet.
 str		Properties · {n}	Properties · {n}
 str		Types: primitive types, enumerations and data types of the model. Renaming {name} keeps every application; removing it is refused while elements use it.	Types: primitive types, enumerations and data types of the model. Renaming {name} keeps every application; removing it is refused while elements use it.
 str		Applied profiles · {n}	Applied profiles · {n}
@@ -1063,6 +1069,7 @@ plural		{n} generalization set goes with them: {names}.	{n} generalization set g
 plural		{n} class	{n} class|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} enumeration|{n} enumerations
+plural		{n} actor	{n} actor|{n} actors
 plural		{n} data type	{n} data type|{n} data types
 plural		{n} package	{n} package|{n} packages
 plural		{n} attribute	{n} attribute|{n} attributes

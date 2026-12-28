@@ -7406,7 +7406,7 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     // Models' + offers each classifier kind, an object and a package in the selected package.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "interface");
     let rename = h.state().explorer.rename.clone().expect("named in place");
     assert_eq!(rename.text, "Interface 1");
@@ -7434,7 +7434,7 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
         archforge_ui_egui::testing::notation_uis(h.state()),
         h.state().session.as_ref().unwrap().doc(),
     );
-    let hit = archforge_ui_egui::testing::search_hits(&index, "payable").1.into_iter().find(|e| e.label == "Payable").map(|e| e.detail.clone());
+    let hit = archforge_ui_egui::testing::search_hits(&index, "payable").1.into_iter().find(|e| e.label == "Payable").map(|e| e.detail.text());
     assert_eq!(hit.as_deref(), Some("Interface · Commerce"));
     // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
     let nodes_now = |h: &Harness<'static, Shell>| {
@@ -8702,7 +8702,7 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "enumeration");
     let rename = h.state().explorer.rename.clone().expect("named in place");
     assert_eq!(rename.text, "Enumeration 1");
@@ -8754,7 +8754,7 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     // enumeration's end, named in place.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(placed)).into_iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["literal", "class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+    assert_eq!(offers, ["literal", "class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
     archforge_ui_egui::explorer::add(h.state_mut(), "literal");
     let rename = h.state().explorer.rename.clone().expect("the new literal's name is open");
     assert_eq!(rename.text, "Literal 1");
@@ -8790,7 +8790,7 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
         h.state().session.as_ref().unwrap().doc(),
     );
     let hit =
-        archforge_ui_egui::testing::search_hits(&index, "orderstatus").1.into_iter().find(|e| e.label == "OrderStatus").map(|e| e.detail.clone());
+        archforge_ui_egui::testing::search_hits(&index, "orderstatus").1.into_iter().find(|e| e.label == "OrderStatus").map(|e| e.detail.text());
     assert_eq!(hit.as_deref(), Some("Enumeration · Commerce"));
     // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
     let nodes_now = |h: &Harness<'static, Shell>| {
@@ -9170,7 +9170,7 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
         let st = h.state().session.as_ref().unwrap().doc();
         let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
         archforge_ui_egui::explorer::add(h.state_mut(), "data-type");
         let rename = h.state().explorer.rename.clone().expect("named in place");
         assert_eq!(rename.text, "DataType 1");
@@ -9215,7 +9215,7 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
             archforge_ui_egui::testing::notation_uis(h.state()),
             h.state().session.as_ref().unwrap().doc(),
         );
-        let hit = archforge_ui_egui::testing::search_hits(&index, "money").1.into_iter().find(|e| e.label == "Money").map(|e| e.detail.clone());
+        let hit = archforge_ui_egui::testing::search_hits(&index, "money").1.into_iter().find(|e| e.label == "Money").map(|e| e.detail.text());
         assert_eq!(hit.as_deref(), Some("Data type · Commerce"));
         // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
         let nodes_now = |h: &Harness<'static, Shell>| {
@@ -9434,7 +9434,7 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
         let st = h.state().session.as_ref().unwrap().doc();
         let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
-        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"]);
+        assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
         archforge_ui_egui::explorer::add(h.state_mut(), "primitive-type");
         let rename = h.state().explorer.rename.clone().expect("named in place");
         assert_eq!(rename.text, "PrimitiveType 1");
@@ -9465,7 +9465,7 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
             archforge_ui_egui::testing::notation_uis(h.state()),
             h.state().session.as_ref().unwrap().doc(),
         );
-        let hit = archforge_ui_egui::testing::search_hits(&index, "sku").1.into_iter().find(|e| e.label == "Sku").map(|e| e.detail.clone());
+        let hit = archforge_ui_egui::testing::search_hits(&index, "sku").1.into_iter().find(|e| e.label == "Sku").map(|e| e.detail.text());
         assert_eq!(hit.as_deref(), Some("Primitive type · Commerce"));
         assert!(archforge_ui_egui::testing::search_hits(&index, "integer").1.into_iter().all(|e| e.label != "Integer"), "no built-in type is found");
         // Dragged from Models onto the diagram: its card, a header's height, as one undo step.

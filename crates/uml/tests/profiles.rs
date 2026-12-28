@@ -215,21 +215,25 @@ fn stereotype_properties_use_the_member_commands_and_their_types() {
     assert!(refused(&mut s, "element.remove", json!({ "ids": [base] })).contains("extension"));
 }
 
-/// Only the metaclasses Archforge draws are offered; one it does not draw yet, and a name that is
-/// none, are refused saying so and naming those offered.
+/// Only the metaclasses a stereotype can extend are offered; each it cannot extend yet, and a name
+/// that is none, are refused saying so and naming those offered.
 #[test]
 fn unsupported_metaclasses_are_refused_with_the_reason() {
     let mut s = session();
     let [.., persistence, entity, _, _] = shop(&mut s);
-    let why = refused(&mut s, "uml.stereotype.add", json!({ "profile": persistence, "name": "Actorish", "extends": ["Actor"] }));
-    assert!(why.contains("Actor is a UML metaclass Archforge does not draw yet"), "{why}");
+    let listed = read(&mut s, "uml.metaclass.list", json!({}));
+    assert_eq!(listed["offered"].as_array().unwrap().len(), 9);
+    let not_yet = ["Activity", "Actor", "Artifact", "Component", "Interaction", "Node", "StateMachine", "UseCase"];
+    assert_eq!(listed["not_extendable"], json!(not_yet));
+    for name in not_yet {
+        let why = refused(&mut s, "uml.stereotype.add", json!({ "profile": persistence, "name": "Fresh", "extends": [name] }));
+        assert!(why.contains(&format!("{name} is a UML metaclass stereotypes cannot extend yet")), "{why}");
+    }
+    let why = refused(&mut s, "uml.stereotype.set", json!({ "stereotype": entity, "extends": ["Actor"] }));
     assert!(why.contains("Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization, Package"), "{why}");
     let why = refused(&mut s, "uml.stereotype.set", json!({ "stereotype": entity, "extends": ["Class", "Table"] }));
     assert!(why.contains("\"Table\" is not a metaclass"), "{why}");
     assert!(refused(&mut s, "uml.stereotype.set", json!({ "stereotype": entity, "extends": ["Class", "Class"] })).contains("twice"));
-    let listed = read(&mut s, "uml.metaclass.list", json!({}));
-    assert_eq!(listed["offered"].as_array().unwrap().len(), 9);
-    assert!(listed["not_drawn"].as_array().unwrap().iter().any(|n| n == "UseCase"));
 }
 
 /// Extensions are added and dropped one step each; the profile references a metaclass while one of
@@ -575,7 +579,7 @@ fn every_use_that_refuses_carries_its_reason_typed() {
 
 /// A profile's and a stereotype's own rules, refused, carry their reason typed beside the unchanged
 /// English: a profile applied twice or unapplied where it is not applied, a profile full, a
-/// metaclass not drawn yet, unknown, named twice or one too many, an extension end removed, and a
+/// metaclass that cannot be extended yet, unknown, named twice or one too many, an extension end removed, and a
 /// property removed whose values are set (AR-445).
 #[test]
 fn every_profile_rule_refused_carries_its_reason_typed() {
@@ -597,11 +601,12 @@ fn every_profile_rule_refused_carries_its_reason_typed() {
     // The metaclasses a stereotype is given, when it is made and when it is changed.
     let made = |extends: Json| json!({ "profile": persistence, "name": "Fresh", "extends": extends });
     let changed = |extends: Json| json!({ "stereotype": entity, "extends": extends });
-    let not_drawn = || Reason::MetaclassNotDrawn { name: "Actor".into() };
-    check(&mut s, "uml.stereotype.add", made(json!(["Actor"])), not_drawn(), "Actor is a UML metaclass Archforge does not draw yet");
-    check(&mut s, "uml.stereotype.set", changed(json!(["Class", "Actor"])), not_drawn(), "Actor is a UML metaclass Archforge does not draw yet");
+    let not_yet = || Reason::MetaclassNotExtendable { name: "Actor".into() };
+    let said = "Actor is a UML metaclass stereotypes cannot extend yet";
+    check(&mut s, "uml.stereotype.add", made(json!(["Actor"])), not_yet(), said);
+    check(&mut s, "uml.stereotype.set", changed(json!(["Class", "Actor"])), not_yet(), said);
     let none = Reason::NotAMetaclass { name: "Table".into() };
-    check(&mut s, "uml.stereotype.add", made(json!(["Table"])), none, "\"Table\" is not a metaclass Archforge draws");
+    check(&mut s, "uml.stereotype.add", made(json!(["Table"])), none, "\"Table\" is not a metaclass a stereotype can extend");
     // A long name is cut to its first 40 characters, in the reason as in the sentence.
     let cut = Reason::NotAMetaclass { name: "T".repeat(40) };
     check(&mut s, "uml.stereotype.add", made(json!(["T".repeat(41)])), cut, &format!("{:?} is not a metaclass", "T".repeat(40)));
@@ -661,7 +666,7 @@ fn every_application_refused_carries_its_reason_typed() {
     let status = run(&mut s, "uml.enumeration.add", json!({ "package": commerce, "name": "Status" }));
     let open = run(&mut s, "uml.literal.add", json!({ "enumeration": status, "name": "open" }));
     let none = Reason::TakesNoStereotype { name: "open".into() };
-    check(&mut s, &open, &entity, "element", Some(none), "open takes no stereotype: stereotypes extend Class, Interface,");
+    check(&mut s, &open, &entity, "element", Some(none), "open is a literal, which takes no stereotype: stereotypes extend Class, Interface,");
     let (class, t) = {
         run(&mut s, "uml.template-parameter.add", json!({ "classifier": customer, "name": "T" }));
         let st = s.doc();
