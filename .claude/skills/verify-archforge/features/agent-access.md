@@ -27,9 +27,9 @@ Manual: `docs/manual/07-agents.md`.
   (OD-12 of [object-diagrams.md](object-diagrams.md)), and `uml_slot_show_path` draw a value that
   names an object as a path to it (OD-27 there). `uml_object_findings` lists what objects and
   links have provably wrong against their classes (OD-23 there).
-- AA-9: the actor tools make, rename and list actors in a package: `uml_actor_add`, `uml_actor_rename`
-  and `uml_actor_list`, with `element_remove` taking one (UC-19 of
-  [use-case-diagrams.md](use-case-diagrams.md)).
+- AA-9: the actor tools make, rename, move and list actors in a package: `uml_actor_add`,
+  `uml_actor_rename`, `uml_actor_move` and `uml_actor_list`, with `element_describe` describing one and
+  `element_remove` taking it (UC-19 and UC-20 of [use-case-diagrams.md](use-case-diagrams.md)).
 
 ## How to get to it (user POV)
 
@@ -85,7 +85,11 @@ Preconditions: a run with a project open.
   spaces "the name is empty", and a call without a package says that `package` is required. With a class,
   an object and a stereotype in the project, Member as an attribute's `type`, the object's classifier, an
   end of `uml.association.add` or the `element` of `uml.stereotype.apply` is refused, saying it is an
-  actor. The same calls as tools through `$V mcp` answer alike. Last, in a new project without a package,
+  actor. `element.describe {"element": <Member>, "text": "Borrows books."}` and `uml.actor.move {"actor":
+  <Member>, "package": <Desk>}` keep its id, and `uml.actor.list` gives the description and the new path;
+  the move is one undo step `Move actor`. A move to a package that has a `member` is refused with its name,
+  and one with a class or a profile as `package` says that it is not a package. The same calls as tools
+  through `$V mcp` answer alike. Last, in a new project without a package,
   `uml.actor.add {"name": "Member"}` says "There is no package yet", and the tool `uml_actor_add` that
   the argument `package` is missing; with `"package": ""` both say "There is no package yet".
   `uml.package.list` stays empty, and so do `uml.actor.list`, `uml.link.list`,

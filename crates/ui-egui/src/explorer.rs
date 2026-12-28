@@ -913,15 +913,14 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         && tree.contains(at)
     {
         shell.explorer.dropped = None;
-        let todo = row_at(at).filter(|t| t.id != dragged).and_then(|t| drop_of(shell, dragged, t));
-        if todo.is_some() {
+        if let Some((notation, cmd, params)) = row_at(at).filter(|t| t.id != dragged).and_then(|t| drop_of(shell, dragged, t)) {
             hush(shell);
-        }
-        // The drop runs as the target's notation runs it (as its own Properties field for the same
-        // move does, AR-568).
-        let out = todo.map_or(Ok(()), |(notation, cmd, params)| shell.cx(|cx| notation.run_drop(cx, cmd, params)));
-        if let Err(e) = out {
-            refuse(shell, e);
+            // The drop runs as the target's notation runs it (as its own Properties field for the same
+            // move does, AR-568), and what that field refused before goes with a change that went.
+            match shell.cx(|cx| notation.run_drop(cx, cmd, params)) {
+                Ok(()) => shell.panels.notice = None,
+                Err(e) => refuse(shell, e),
+            }
         }
     }
     if rows.len() >= MAX_ROWS {

@@ -19,7 +19,7 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{
-    FIELD, FieldOut, PAD, ROW, check_cx, control_cx, edit_field_cx, name_field_cx, run_cx, section_cx, select_field_cx,
+    FIELD, FieldOut, PAD, ROW, check_cx, control_cx, edit_field_cx, focus_ring, name_field_cx, run_cx, section_cx, select_field_cx,
 };
 
 /// A cardinality button's size and pitch.
@@ -414,7 +414,9 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
         // A screen reader names the select by the parent's column beside it, and what it shows.
         let said = format!("{parent_name}.{parent_col}: {child_col}");
-        if control_cx(cx, ui, &format!("workspace.properties.pair.{i}"), "select", field, true).accessible_name(said).clicked() {
+        let resp = control_cx(cx, ui, &format!("workspace.properties.pair.{i}"), "select", field, true).accessible_name(said);
+        focus_ring(&paint, p, field, 6.0, &resp);
+        if resp.clicked() {
             cx.panels.menu = if cx.panels.menu == Some(menus::PAIR.at(i)) { None } else { Some(menus::PAIR.at(i)) };
         }
         pair_fields.push(field);

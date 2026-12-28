@@ -558,6 +558,7 @@ follows one order. Stepping between versions and returning have nothing to prote
 | The session is read-only; undo and Save are refused | An edit made now would be replaced |
 | `write_changes` is stopped once step 5 has handed over | Rows handed over later would reach the replaced state |
 | Control requests that change anything are refused, naming the state | An agent's change would be lost the same way |
+| Properties, Appearance and Skills are only read, as at an earlier version, and an open menu or the colour picker closes. The control that had the keyboard gets it back if the hold ends with the same session, unless a click or another control took it meanwhile. Keys pressed until then do nothing, and a text an accessibility program sets is not taken | What is typed for one state must not reach the other, whose element may have the same id |
 | The Chat composer is off, and a question answered under another session starts no turn | A turn must not start on what replaced the session |
 | Showing another project or Home, opening a project, closing and quitting wait for the answer | The session being replaced must still be there, and the job is still writing |
 

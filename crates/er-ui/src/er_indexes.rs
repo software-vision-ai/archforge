@@ -18,7 +18,9 @@ use crate::er_state::{er, er_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, escape_gives_up, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::panels::{
+    FIELD, PAD, check_cx, control_cx, escape_gives_up, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx,
+};
 use archforge_shell_api::widgets;
 
 /// One column of an index as edited: a column of the table, or an expression.
@@ -299,7 +301,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     let label = tr("Add a column");
     ux::text(&paint, add.min + vec2(8.0, 5.0), &label, types::SMALL, ink, Some((inner - 36.0).max(0.0)));
     ux::icon_mid(&paint, pos2(add.right() - 14.0, add.center().y), &icons::CHEVRON_DOWN, ink);
-    if control_cx(cx, ui, "workspace.properties.index.column.add", "select", add, true).accessible_name(label).clicked() && !full {
+    let resp = control_cx(cx, ui, "workspace.properties.index.column.add", "select", add, true).accessible_name(label);
+    focus_ring(&paint, p, add, 6.0, &resp);
+    if resp.clicked() && !full {
         cx.panels.menu = if cx.panels.menu == Some(menus::INDEX_COLUMN) { None } else { Some(menus::INDEX_COLUMN) };
     }
     cy += FIELD + 12.0;

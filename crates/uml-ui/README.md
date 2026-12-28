@@ -7,7 +7,8 @@ interfaces, enumerations, data types and primitive types in Models and the searc
 bodies and editors for members, ends, constraints, qualifiers, template parameters and bindings,
 nested classifiers, generalization sets, profiles and the stereotypes applied, its actors, rows of
 their package after the packages it holds and before its classifiers, made, renamed and deleted
-there, which the search finds by name with their whole path (AR-1071), its objects, rows
+there, which the search finds by name with their whole path (AR-1071), dragged onto the package or the class
+they go to, with Properties for their name, description and Owner (AR-1072), its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept

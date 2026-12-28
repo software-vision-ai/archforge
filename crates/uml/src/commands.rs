@@ -503,7 +503,7 @@ fn package_set(ctx: &mut C<'_>, p: &Params) -> R {
 }
 
 /// Takes `obj` out of whatever holds it, so it can be put elsewhere.
-fn detach(store: &mut Store, obj: Obj) -> Result<(), CommandError> {
+pub(crate) fn detach(store: &mut Store, obj: Obj) -> Result<(), CommandError> {
     if let Some((owner, prop)) = store.container(obj).map_err(fail)? {
         store.remove_value(owner, prop, &Value::Ref(obj)).map_err(fail)?;
     }

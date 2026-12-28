@@ -121,6 +121,9 @@ pub struct State {
     pub drawn: f32,
     pub body: Option<Rect>,
     pub held: Option<egui::Id>,
+    /// What had the keyboard when a hold locked the panel, to get it back (the shell's
+    /// `panels::keyboard_through_hold`).
+    pub put_down: Option<PutDown>,
     /// The tab and the result of Effective contents whose sources Properties lists, and how many
     /// of their pages it lists (399-D): none once another is picked, so each result picked lists
     /// its first, from the top, and so does a result with the same key on another tab.
@@ -128,6 +131,15 @@ pub struct State {
     /// What Properties last read of the result it lists, so a frame that changes none of what it
     /// was read for draws it again without reading it (399-D).
     pub inspected: Option<crate::effective::Inspected>,
+}
+
+/// A control that gave the keyboard up as a hold locked the panel, with the panel, the selection and
+/// the session generation it did so on, and what of its text was selected, for a field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PutDown {
+    pub control: egui::Id,
+    pub on: (Panel, Option<Uuid>, u64),
+    pub selected: Option<egui::text::CCursorRange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -437,11 +449,20 @@ impl State {
     /// close is drawn nowhere, as its editor went without it, and ends here.
     pub fn begin_frame(&mut self) {
         if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
-            self.menu = None;
+            self.close_menu();
         }
         self.menu_at_start = self.menu.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
+    }
+
+    /// Closes the open menu and forgets the row its keys reached, so Enter that opens one next picks
+    /// nothing in it.
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+        self.menu_reached = None;
+        self.menu_reached_rows = None;
+        self.menu_unsure = None;
     }
 
     /// Exchanges what is kept of the open menu with `other`: before a dialog draws its own menu, and after.
@@ -617,6 +638,7 @@ pub fn path_select_field_cx(
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {path}"));
     let resp = if path.is_empty() { resp } else { resp.on_hover_text(&path) };
+    focus_ring(paint, p, field, 6.0, &resp);
     select_pressed(cx, ui, &resp, menu);
     field
 }
@@ -897,11 +919,14 @@ pub fn menu_noted_cx(
 /// [`menu_cx`] of paths of nested elements, each given by its names from the top (`paths`): as wide
 /// as the longest needs, inside the window; a path still too long folds from its front, so the
 /// names at its end, the ones that tell it apart, show (`… › Orders › EU`), and its row's tooltip
-/// says it whole.
-pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, paths: &[Vec<String>]) -> Option<usize> {
+/// says it whole. Each row is of the element `of` names, and stays that one's while the menu is
+/// open, whatever its path is by then and whichever other element comes to that path.
+#[allow(clippy::too_many_arguments, reason = "a menu is drawn under its field with its id, its rows and what they are of")]
+pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, paths: &[Vec<String>], of: &[Uuid]) -> Option<usize> {
     let items: Vec<String> = paths.iter().map(|parts| parts.join(PATH_SEP)).collect();
+    let ids: Vec<String> = of.iter().map(Uuid::to_string).collect();
     let width = widest(ui, p, items.iter());
-    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, item_parts: paths, ..MenuRows::default() }, width)
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, item_parts: paths, ids: &ids, ..MenuRows::default() }, width)
 }
 
 /// How wide a menu is to show each of `texts` whole on a row of its own; only the first 256 are
@@ -1528,10 +1553,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         }
     }
     if picked.is_some() || pressed_outside(ui, inside) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        cx.panels.menu = None;
-        cx.panels.menu_reached = None;
-        cx.panels.menu_reached_rows = None;
-        cx.panels.menu_unsure = None;
+        cx.panels.close_menu();
     }
     picked
 }

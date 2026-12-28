@@ -118,6 +118,41 @@ fn a_comparison_calls_an_actor_added_renamed_or_removed_an_actor() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
+/// `case:owner-changed`, `case:actor-description`: an actor moved since the last version is listed as itself,
+/// changed, with its new place, and none of the two packages is; its description is listed under it. Opened,
+/// the actor's two sides have the package it was in and the one it is in (AR-1072).
+#[test]
+fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
+    use serde_json::json;
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let [library, shop] = ["Library", "Shop"].map(|name| edit(&mut h, "uml.package.add", json!({ "name": name })));
+        let member = edit(&mut h, "uml.actor.add", json!({ "package": library, "name": "Member" }));
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        super::compared(&mut h);
+        edit(&mut h, "uml.actor.move", json!({ "actor": member, "package": shop }));
+        edit(&mut h, "element.describe", json!({ "element": member, "text": "Borrows books." }));
+        list_still(&mut h);
+        let all = archforge_ui_egui::testing::changes(h.state());
+        let listed: Vec<(&str, Vec<&str>)> =
+            all.iter().map(|r| (r.name.as_deref().unwrap_or_default(), r.path.iter().skip(2).map(String::as_str).collect())).collect();
+        assert_eq!(listed, [("Member", vec!["Shop"]), ("Borrows books.", vec!["Shop", "Member"])], "{theme:?}");
+        let row = &all[0];
+        assert_eq!((row.id.to_string(), row.kind), (member.clone(), archforge_notations::differences::ChangeKind::Changed), "{theme:?}");
+        let row = format!("workspace.versions.change.{}.{}", row.id, row.class.0);
+        tap(&mut h, &row);
+        frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
+        let shown = painted(&h);
+        for text in ["Library", "Shop", "Borrows books."] {
+            assert!(shown.iter().any(|t| t.contains(text)), "{theme:?}: {text} in {shown:?}");
+        }
+        assert!(h.query_all_by_label_contains("Actor, Member").count() > 0, "{theme:?}");
+    });
+}
+
 /// Adds a package import of `importing` to `imported`, `visibility` public or private, at the
 /// revision the session is at; gives its id.
 fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visibility: &str) -> String {

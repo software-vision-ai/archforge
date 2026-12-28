@@ -528,6 +528,8 @@ impl Shell {
         }
         // One opened while held would write to the replacement's selection.
         self.panels.picker = None;
+        // What was refused is about the session replaced, and this one's element may have the same id.
+        self.panels.notice = None;
         self.session = Some(session);
         self.notation_states.history_replaced();
         self.session_replaced();

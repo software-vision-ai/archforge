@@ -24,8 +24,7 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
 - UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
   link a note by, and no line routing in Appearance, as it shows nothing a note could link to. Notes
   are added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on
-  the canvas, which names it as Models does, and `diagram.place` refuses it too. An actor's row
-  cannot be dragged yet, so the canvas says nothing of it.
+  the canvas, which names it as Models does, an actor too, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -106,8 +105,17 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   package opening for it. A name blank or taken by another actor of the package, whatever its case, is
   refused under the field, which stays open. The filter and the search find an actor, the search with
   "Actor" and its whole path, its list as wide as the longest one needs; only a path that the window has
-  no room for is cut, at its front, and is whole on hover. No diagram shows an actor, no list of types,
-  classifiers or owners offers one, and its Properties have no Description field.
+  no room for is cut, at its front, and is whole on hover. No diagram shows an actor, and no list of
+  types, classifiers or owners offers one.
+- UC-20: an actor in Properties and moved (AR-1072). Its panel shows its name, `Actor · ` with its
+  package's whole path, then Description, Name and Owner. Owner lists every package by its whole path and
+  moves the actor to the one picked. Its row in Models dragged onto a package does the same, and onto a
+  class it goes into that class's package; a profile's row and another actor's take no drop. The actor
+  keeps its id and its description, and each change is one undo step. A name blank or taken, and a move to
+  a package that has an actor of the name, are refused with the reason at the foot of Properties, or under
+  the tree for a drag. An agent does the same with `uml.actor.move` and `element.describe`, and the open
+  panel follows. An open Owner list goes with its actor. In an earlier version, and while a branch is
+  switched to, all of it is only read.
 
 ## How to get to it (user POV)
 
@@ -271,11 +279,36 @@ package.
   `Regional customer service centre for Hamburg` › `Interlibrary loans and returns` › `Reading room for
   the youngest` › `Counter` starts with `…`, ends in `Counter`, and is whole where the pointer rests. By
   the keyboard alone, with `Services` selected: Tab to `workspace.explorer.add`, Enter, Down to
-  Actor, Enter: `Actor 1` with its name open. Select `Reader`,
-  then an object added to `Services`: `workspace.properties.description` is not drawn, and it is for
-  `Desk`. The offscreen screen `workspace-actors` shows the rows and their icon. Last, in a new project
-  with two actors and no class, `$V exec uml.generalization.add` with one as `specific` and the other as
-  `general` says that the first is an actor.
+  Actor, Enter: `Actor 1` with its name open. Select an object added to `Services`:
+  `workspace.properties.description` is not drawn, and it is for `Reader` and `Desk`. The offscreen screen
+  `workspace-actors` shows the rows and their icon. Last, in a new project with two actors and no class,
+  `$V exec uml.generalization.add` with one as `specific` and the other as `general` says that the first
+  is an actor.
+- An actor's Properties (UC-20), in a window of 1280 x 800: packages `Services` with the class `Desk` and
+  the actor `Member`, `Shop` with an actor `Clerk`, and `Counter` in each of `Work package 1.1 Customer
+  service and collections for Europe` and `Work package 1.1.1 Customer service and collections for Europe`.
+  Click `Member` in Models: `Actor · <project> › Services` under its name. Type a description and Enter,
+  and a name and Enter: `uml.actor.list` gives both. Click `workspace.properties.actor.owner`: both
+  Counters stand there with their whole paths; pick the second, and `uml.actor.list` gives its path, while
+  the closed field ends in `Counter` and reads whole on hover and in its accessible name. Rename `Member`
+  to `clerk` and pick `Shop`: "There is an actor named Clerk already." at the foot, and the actor stays.
+  Drag its row onto `Desk`, then onto `Shop` after renaming it back: it moves each time, one undo step.
+  Drop it on `Clerk` and on a profile: nothing. By the keyboard: Tab from Description to Name and Owner,
+  Enter, Down to a package, Enter. With the list open and a row reached, `$V exec element.remove` the
+  actor and select another: the list is gone, and Enter opens it anew with nothing picked. `$V exec
+  uml.actor.move` and `element.describe` on the actor whose Properties are open: the panel shows both at
+  once. `uml.actor.move` with a class as `package` is refused, "is a class, not a package", and with a
+  profile, "is a profile, not a package".
+  Save, close and reopen: name, description and package are there. Save a version and change all three:
+  Working changes has one row for the actor, marked C, and one for its description. Open the version: all
+  read as they were, and none can be changed. With the keyboard, each of the three fields has an outline.
+  While a branch switch runs, with the actor on both branches and another description on each: a switch
+  is over too soon to type into, so stop the run's own Dolt server first (`kill -STOP`, the `dolt` whose
+  parent is the `PID` in `run.env`), choose the branch, click Description and type. The panel is off.
+  After `kill -CONT` the other branch has its own description and nothing to undo. The same with
+  ctrl+alt+Left pressed while typing, and the server left stopped for over 30 s: the text typed before
+  is kept, and Description has the keyboard again. The offscreen screen
+  `workspace-actor-properties` shows the open list.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

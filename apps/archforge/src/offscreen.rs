@@ -153,6 +153,9 @@ screens! {
     /// The same with Services open in Models: the package Loans it holds, then its actors Member and
     /// Student member, then its class Desk; Member selected, its Properties open (AR-1071).
     "workspace-actors" => WorkspaceActors,
+    /// The same with Member described and its Owner's list open: two packages Counter told apart by
+    /// their paths, which are longer than Properties is wide (AR-1072).
+    "workspace-actor-properties" => WorkspaceActorProperties,
     /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
     /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
@@ -1329,10 +1332,14 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_use_case_diagram(&mut shell)?;
     }
-    if screen == Screen::WorkspaceActors {
+    if matches!(screen, Screen::WorkspaceActors | Screen::WorkspaceActorProperties) {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
-        sample_actors(&mut shell, services)?;
+        let member = sample_actors(&mut shell, services)?;
+        if screen == Screen::WorkspaceActorProperties {
+            sample_owners(&mut shell, &member)?;
+            open_list(&mut shell, menus::ACTOR_OWNER);
+        }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {
         testing::adopt_project(&mut shell);
@@ -1380,7 +1387,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_packages(&mut shell, screen == Screen::WorkspaceInsidePackage)?;
         if screen == Screen::WorkspacePackageParent {
             shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
-            shell.panels.menu = Some(menus::PACKAGE_PARENT);
+            open_list(&mut shell, menus::PACKAGE_PARENT);
         }
         if screen == Screen::WorkspacePackageDefault {
             sample_second_diagram(&mut shell)?;
@@ -3106,9 +3113,16 @@ fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, Str
     Ok(services)
 }
 
+/// Opens the list `menu` of the element selected in Properties, which would end it as one of the element
+/// shown before.
+fn open_list(shell: &mut Shell, menu: archforge_shell_api::notation_ui::MenuId) {
+    let selected = shell.session.as_ref().and_then(|s| s.doc().uuid(*s.view().selection.first()?).ok());
+    (shell.panels.editors_for, shell.panels.menu) = (selected, Some(menu));
+}
+
 /// In the package `services` the package Loans, the class Desk and the actors Member, selected, and
-/// Student member, with Services open in Models.
-fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(), String> {
+/// Student member, with Services open in Models. Gives Member.
+fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let package = services.to_string();
     let mut member = None;
@@ -3123,14 +3137,30 @@ fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(),
             member = member.or(Some(made));
         }
     }
-    testing::run(shell, "view.select", json!({ "ids": [member.ok_or("the actor Member")?] }))?;
+    let member = member.ok_or("the actor Member")?;
+    testing::run(shell, "view.select", json!({ "ids": [member] }))?;
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     let root = archforge_uml::commands::root_package(session.doc()).and_then(|r| session.doc().uuid(r).ok()).ok_or("the root package")?;
     shell.explorer.expanded.extend([root, services]);
     shell.state.show_explorer(archforge_ui_egui::state::Explorer::Models);
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
-    Ok(())
+    Ok(member)
+}
+
+/// The actor `member` described and selected, and two packages Counter, each in a work package whose name
+/// begins as the other's does.
+fn sample_owners(shell: &mut Shell, member: &serde_json::Value) -> Result<(), String> {
+    use serde_json::json;
+    for number in ["1.1", "1.1.1"] {
+        let area = format!("Work package {number} Customer service and collections for Europe");
+        let area = testing::run(shell, "uml.package.add", json!({ "name": area }))?["id"].clone();
+        testing::run(shell, "uml.package.add", json!({ "name": "Counter", "parent": area }))?;
+    }
+    testing::run(shell, "element.describe", json!({ "element": member, "text": "A reader with a library account." }))?;
+    testing::run(shell, "view.select", json!({ "ids": [member] }))?;
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
 /// What a use case diagram may be of, beside the package `services`: in it the classes Desk, with Drawer

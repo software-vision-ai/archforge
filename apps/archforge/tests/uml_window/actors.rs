@@ -2,7 +2,7 @@
 //! Actor and + make one with its name open for typing, + by the keyboard too; a name refused keeps its
 //! field; Delete removes one at once; the filter, Expand all and the search find actors, told apart by
 //! their paths, and the search opens Models for one; no list of types, classifiers, owners or constrained
-//! elements offers one; Properties asks for no description; and all of it is said in each language. The
+//! elements offers one; Properties asks for a description where one is taken; and all of it is said in each language. The
 //! menus an actor is made from, the +'s and a row's own with New's list, have one mark between them; a test
 //! names the cases of it that it covers, `case:…`.
 
@@ -35,7 +35,7 @@ fn models(theme: ThemeKind) -> (Harness<'static, Shell>, BTreeMap<&'static str, 
 }
 
 /// Asks the app as an agent does, through its control channel; the window shows it in its next frame.
-fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json) -> Json {
+pub(super) fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json) -> Json {
     let answer = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &json!({ "command": command, "params": params }));
     let answer = answer.unwrap_or_else(|e| panic!("{command}: {e}"))["result"].clone();
     h.run();
@@ -43,7 +43,7 @@ fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json) -> Json {
 }
 
 /// The id of an actor of `name` that an agent adds to `package`.
-fn added(h: &mut Harness<'static, Shell>, package: &str, name: &str) -> String {
+pub(super) fn added(h: &mut Harness<'static, Shell>, package: &str, name: &str) -> String {
     agent(h, "uml.actor.add", json!({ "package": package, "name": name }))["id"].as_str().unwrap().to_string()
 }
 
@@ -54,7 +54,7 @@ fn actors(h: &mut Harness<'static, Shell>, package: &str) -> Vec<(String, String
     answer["actors"].as_array().unwrap().iter().map(|a| (word(a, "id"), word(a, "name"))).collect()
 }
 
-fn row(id: &str) -> String {
+pub(super) fn row(id: &str) -> String {
     format!("workspace.explorer.row.{id}")
 }
 
@@ -1827,7 +1827,7 @@ fn the_search_keeps_the_filter_of_models_for_what_a_diagram_draws() {
 fn properties_asks_for_a_description_just_where_one_is_taken() {
     let (mut h, made) = models(ThemeKind::Light);
     let services = made["Services"].clone();
-    let member = added(&mut h, &services, "Member");
+    added(&mut h, &services, "Member");
     let [ada, bo] = [("ada", "Desk"), ("bo", "Loan")]
         .map(|(name, class)| run(&mut h, "uml.object.add", json!({ "package": services, "name": name, "classifiers": [made[class]] })));
     let line = run(&mut h, "uml.association.add", json!({ "from": made["Desk"], "to": made["Loan"] }));
@@ -1867,10 +1867,10 @@ fn properties_asks_for_a_description_just_where_one_is_taken() {
             without.insert(kind)
         };
     }
-    for kind in ["Package", "Class", "Association", "Dependency", "Enumeration", "EnumerationLiteral", "Operation", "GeneralizationSet"] {
+    for kind in ["Package", "Class", "Actor", "Association", "Dependency", "Enumeration", "EnumerationLiteral", "Operation", "GeneralizationSet"] {
         assert!(with.contains(kind), "{kind}: {with:?}");
     }
-    for kind in ["Actor", "InstanceSpecification", "Slot", "Constraint", "Profile"] {
+    for kind in ["InstanceSpecification", "Slot", "Constraint", "Profile"] {
         assert!(without.contains(kind), "{kind}: {without:?}");
     }
     // Its section follows the heading at once, where the field would be.
@@ -1878,7 +1878,7 @@ fn properties_asks_for_a_description_just_where_one_is_taken() {
         select(h, &[id]);
         h.state().panels.body.unwrap().top()
     };
-    assert!(head(&mut h, &member) < head(&mut h, &made["Desk"]));
+    assert!(head(&mut h, &ada) < head(&mut h, &made["Desk"]));
 }
 
 /// No list offers an actor where a type, a classifier, a constrained element or an owner is picked, though
@@ -1931,7 +1931,7 @@ fn no_list_of_types_or_classifiers_offers_an_actor() {
     assert_eq!(revision(&h), before);
 }
 
-/// The panel of an actor selected names it and says it is one, and asks for no stereotype.
+/// The panel of an actor selected names it, says it is one and where it lives, and asks for no stereotype.
 #[test]
 fn an_actor_selected_is_titled_an_actor() {
     in_both_appearances(|theme| {
@@ -1941,7 +1941,7 @@ fn an_actor_selected_is_titled_an_actor() {
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
         let shown = painted(&h);
-        assert!(shown.iter().any(|t| t == "Actor · model"), "{theme:?}: {shown:?}");
+        assert!(shown.iter().any(|t| t == "Actor · Commerce platform › Services"), "{theme:?}: {shown:?}");
         assert!(!shown.iter().any(|t| t.contains("tereotype")), "{theme:?}: {shown:?}");
         assert_eq!(archforge_ui_egui::testing::unnamed(&h), Vec::<String>::new(), "{theme:?}");
     });

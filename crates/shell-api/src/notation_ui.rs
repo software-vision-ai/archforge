@@ -70,7 +70,8 @@ pub struct Entry {
     pub detail: Detail,
 }
 
-/// What stands beside a name in the search: what it names, and the names on the way to where that
+/// What stands beside a name in the search, and under it in Properties
+/// ([`NotationUi::place_line`]): what it names, and the names on the way to where that
 /// lives, from the top, joined by `sep` (`Actor · Services › Loans`). The way is kept as its names, so
 /// that a row without room for it leaves out the first of them and never the last.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -229,7 +230,8 @@ pub struct Row {
     pub note: Option<String>,
     pub expandable: bool,
     pub expanded: bool,
-    /// Whether the row drags onto the canvas (an element a diagram shows as a card).
+    /// Whether the row drags: onto the canvas (an element a diagram shows as a card) or onto another
+    /// row that takes it ([`NotationUi::drop_on`]).
     pub draggable: bool,
 }
 
@@ -547,6 +549,13 @@ pub trait NotationUi: Sync {
         let _ = (store, obj);
         None
     }
+    /// The line under `obj`'s name in Properties and Skills, for a kind that is told apart by where it
+    /// lives: what it is and the names on the way there, as the search says them beside it
+    /// ([`Entry::detail`]). None leaves its words' kind line ([`Words::kind`]).
+    fn place_line(&self, store: &Store, obj: Obj) -> Option<Detail> {
+        let _ = (store, obj);
+        None
+    }
     /// The title of the first section, when it is not the selection's word (a part's panel is the
     /// one of the element it belongs to).
     fn heading(&self, store: &Store, obj: Obj) -> Option<String> {
@@ -820,8 +829,10 @@ pub trait NotationState: Any {
     fn set_aside(&mut self) {}
     /// The session was replaced by another of the same project, with an undo history of its own
     /// (a branch switch, a restore, a replace): drops the browsing state that belonged to the one
-    /// replaced, whose diagrams are of another revision. A project set aside or a version shown
-    /// takes its state along instead, and never calls this. Nothing by default.
+    /// replaced, whose diagrams are of another revision, and all it keeps for Properties, which would
+    /// change the other's element of the same id. What its tools are set to stays, and so does what is
+    /// typed or drawn on the canvas. A project set aside or a version shown takes its state along
+    /// instead, and never calls this. Nothing by default.
     fn history_replaced(&mut self) {}
     /// The project shows another view of itself with a fresh state of this notation, `next` (a
     /// version shown, the next version stepped to), or returns to the view `next` was set aside

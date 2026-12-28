@@ -142,6 +142,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let open = crate::editing::open_before_properties(shell);
         shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
+        // Keys still typed for a control of the panel that a hold turned off go nowhere: the tree or the
+        // canvas, which may have had the keys before, would select, rename or ask to delete with them.
+        if shell.panels.put_down.is_some() {
+            crate::hold_keys(ui.ctx());
+        }
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());
         // The bar and the strip first: a click on a tab or Home there changes what shows, and the
@@ -184,6 +189,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
             resize(shell, ui, &p, r, body, "workspace.panel.resize", false);
+        } else {
+            shell.panels.put_down = None;
         }
         right_rail(shell, ui, &p, cols.rail);
         if let Some((words, opening)) = status_bar(shell, ui, &p, status) {
@@ -561,8 +568,18 @@ fn panel(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, name: &str)
         read_only_badge(ui, p, r);
     }
     // A result's sources only read, so they are listed and paged while a version shows (399-D).
-    let editable = which == Panel::Agent || !shell.looking_only() || (which == Panel::Properties && crate::effective_sources::lists(shell));
-    ui.add_enabled_ui(editable, |ui| crate::panels::draw(shell, ui, p, r, 58.0, which, name));
+    let only_reads = which == Panel::Agent || (which == Panel::Properties && crate::effective_sources::lists(shell));
+    // Held, it is off as well: what is typed then would be meant for a state about to be replaced (AR-1072).
+    let editable = only_reads || !(shell.looking_only() || shell.is_held());
+    let revision = |shell: &Shell| shell.session.as_ref().map(|s| s.revision());
+    let before = revision(shell);
+    crate::panels::keyboard_through_hold(shell, ui, editable, |shell, ui| {
+        ui.add_enabled_ui(editable, |ui| crate::panels::draw(shell, ui, p, r, 58.0, which, name));
+    });
+    // A change that went through here takes back what Models refused before it, as a drop there does here.
+    if shell.panels.notice.is_none() && revision(shell) != before {
+        shell.explorer.notice = None;
+    }
 }
 
 /// The badge at the head of Properties while a version shows.

@@ -475,6 +475,41 @@ fn actors_are_saved_and_opened_again_with_their_ids_and_names() {
     assert_eq!(listed(&mut back), [actor(&member, "Member", &library), actor(&clerk, "Clerk", &desk)]);
 }
 
+/// AR-1072: an actor renamed, described in several lines and moved to another package is all of that when
+/// the project is saved and opened again through a real dolt, with no table changed; so it is once an agent has
+/// moved it on, and once its description is taken away, each saved and opened again.
+#[test]
+fn an_actor_moved_and_described_is_there_when_the_project_is_opened_again() {
+    let env = Env::new("actor-moves");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Moves", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let library = run(&mut s, "uml.package.add", json!({ "name": "Library" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": library }));
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": library, "name": "Guest" }));
+    let lines = "Borrows books.\n\nPays \u{201c}fines\u{201d} \u{2013} f\u{fc}r \u{4f1a}\u{5458}.";
+    let read = |s: &mut Session| -> [String; 4] {
+        let answer = s.execute("uml.actor.list", &json!({})).unwrap().value;
+        let [one] = &answer["actors"].as_array().unwrap()[..] else { panic!("one actor: {answer}") };
+        ["id", "name", "description", "package"].map(|key| one[key].as_str().unwrap().to_string())
+    };
+    run(&mut s, "uml.actor.rename", json!({ "actor": member, "name": "Member" }));
+    s.execute("element.describe", &json!({ "element": member, "text": lines })).unwrap();
+    run(&mut s, "uml.actor.move", json!({ "actor": member, "package": desk }));
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Moved").expect("a project with an actor moved opens");
+    assert_eq!(read(&mut back), [&member, "Member", lines, &desk]);
+    run(&mut back, "uml.actor.move", json!({ "actor": member, "package": shop }));
+    let mut back = save_and_reopen(&env, &schema, &path, back.doc(), "Moved on").expect("it opens moved on");
+    assert_eq!(read(&mut back), [&member, "Member", lines, &shop]);
+    back.execute("element.describe", &json!({ "element": member, "text": "" })).unwrap();
+    let mut back = save_and_reopen(&env, &schema, &path, back.doc(), "Not described").expect("it opens with no description");
+    assert_eq!(read(&mut back), [&member, "Member", "", &shop]);
+}
+
 /// AR-964: links made by the link commands, of a binary association, of a 3-ary one and from an
 /// object to itself, one reconnected, are saved, closed and opened again through a real dolt with
 /// no table changed; each comes back in its package, in order, with its association and the object
@@ -2323,6 +2358,54 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
             edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
         }
         merged_alike(&project, &schema, &branches[0], &branches[1]);
+    }
+    project.close().unwrap();
+}
+
+/// An actor moved on one branch meets the other branch as a class does (AR-1072): named, moved elsewhere or its
+/// name taken there by an actor, the merge is refused whichever way it goes; described, moved alike or beside a
+/// class of its name, it is one actor in its new package.
+#[test]
+fn an_actor_one_branch_moved_merges_or_is_refused_as_a_class_is() {
+    let env = Env::new("actor-merges");
+    let schema = schema();
+    let mut s = model();
+    let [p, q, r] = ["P", "Q", "R"].map(|name| run(&mut s, "uml.package.add", json!({ "name": name })));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": p, "name": "Member" }));
+    let theirs = run(&mut s, "uml.actor.add", json!({ "package": q, "name": "Clerk" }));
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Actors", &base);
+    let moved = |to: &str| ("uml.actor.move", json!({ "actor": member, "package": to }));
+    let named = |actor: &str, name: &str| ("uml.actor.rename", json!({ "actor": actor, "name": name }));
+    let described = || ("element.describe", json!({ "element": member, "text": "Borrows books." }));
+    let class = || ("uml.class.add", json!({ "package": q, "name": "Member" }));
+    let pairs: Vec<(&str, Edit, bool)> = vec![
+        ("a name free there", named(&member, "Free"), false),
+        ("a name taken there", named(&member, "Clerk"), false),
+        ("another package", moved(&r), false),
+        ("an actor of its name made there", ("uml.actor.add", json!({ "package": q, "name": "member" })), false),
+        ("an actor there given its name", named(&theirs, "MEMBER"), false),
+        ("a description", described(), true),
+        ("the same move", moved(&q), true),
+        ("a class of its name there", class(), true),
+    ];
+    for ((n, (what, other, merges)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let branches = [format!("moved-{n}"), format!("other-{n}")];
+        for ((branch, edit), from) in branches.iter().zip([&moved(&q), other]).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        if *merges {
+            let mut opened = merged_alike(&project, &schema, &branches[0], &branches[1]);
+            let all = opened.execute("uml.actor.list", &json!({})).unwrap().value;
+            let of: Vec<&Json> = all["actors"].as_array().unwrap().iter().filter(|a| a["id"] == json!(member)).collect();
+            let words = if *what == "a description" { "Borrows books." } else { "" };
+            assert_eq!(of.len(), 1, "{what}: {all}");
+            assert_eq!((&of[0]["package"], &of[0]["description"]), (&json!(q), &json!(words)), "{what}");
+        } else {
+            for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
+                merged(&project, &schema, into, from).expect_err(what);
+            }
+        }
     }
     project.close().unwrap();
 }

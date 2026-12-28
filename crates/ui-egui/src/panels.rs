@@ -24,11 +24,11 @@ pub(crate) use archforge_shell_api::panels::{
     FIELD, FieldOut, PAD, ROW, control_cx, edit_field_cx, field_inner, ghost_button_cx, icon_button_cx, into_view, menu_cx, name_field_cx,
     named_control_cx, off_words_cx, problems_section_cx, refused_on_cx, section_cx, text_field_cx,
 };
-pub(crate) use archforge_shell_api::panels::{refusal, run_cx, said, string_of};
+pub(crate) use archforge_shell_api::panels::{PutDown, refusal, run_cx, said, string_of};
 
 use crate::home::{control, named_control};
 use crate::i18n::{fmt, tr};
-use crate::notation_ui::Words;
+use crate::notation_ui::{Detail, Words};
 use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
@@ -83,6 +83,59 @@ fn follow_keys(shell: &mut Shell, ui: &egui::Ui, body: Rect, drawn: f32) {
         shell.panels.scroll += into_view(body, at.translate(vec2(0.0, drawn - shell.panels.scroll)));
         ui.ctx().request_repaint();
     }
+}
+
+/// Draws the panel by `draw`, `editable` or not, and keeps the keyboard for it through a hold that ends on the
+/// state it began on, as one refused or called off does. A control turned off gives the keyboard up as it is
+/// drawn, and the keys of that frame go nowhere: a text field reads them before it knows that it is off. It
+/// gets the keyboard back, with what was selected in it, before the panel draws on again, so somebody typing
+/// goes on where they were. It does not once another state, panel or selection shows, or the pointer or Tab
+/// went elsewhere meanwhile.
+/// A text an accessibility program sets goes nowhere either while the panel is off, held or not.
+pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editable: bool, draw: impl FnOnce(&mut Shell, &mut egui::Ui)) {
+    use egui::text_edit::TextEditState;
+    let focused = |ui: &egui::Ui| ui.memory(|m| m.focused());
+    let on = |shell: &Shell| (shell.state.panel, shell.panels.notice_for, shell.session_generation());
+    let had = focused(ui);
+    let off = !editable && shell.is_held();
+    if had.is_some() || ui.input(|i| i.pointer.any_pressed()) {
+        shell.panels.put_down = None;
+    }
+    if !shell.is_held()
+        && let Some(put_down) = shell.panels.put_down.take()
+        && put_down.on == on(shell)
+    {
+        ui.memory_mut(|m| m.request_focus(put_down.control));
+        if let Some(mut field) = TextEditState::load(ui.ctx(), put_down.control) {
+            field.cursor.set_char_range(put_down.selected);
+            field.store(ui.ctx(), put_down.control);
+        }
+    }
+    let selected = had.filter(|_| off).and_then(|id| TextEditState::load(ui.ctx(), id)?.cursor.char_range());
+    let keys = if off { crate::hold_keys(ui.ctx()) } else { Vec::new() };
+    let texts = if editable { Vec::new() } else { set_texts(ui.ctx()) };
+    draw(shell, ui);
+    // Each names its field, so what is given back is for those of other places.
+    ui.input_mut(|i| i.events.extend(texts));
+    match had.filter(|_| off && focused(ui).is_none()) {
+        Some(control) => shell.panels.put_down = Some(PutDown { control, on: on(shell), selected }),
+        // They were for something else.
+        None => ui.input_mut(|i| i.events.extend(keys)),
+    }
+}
+
+/// Takes out of the frame's input the texts an accessibility program asks fields to hold: the toolkit's field
+/// takes one without the keyboard, and though it is off.
+fn set_texts(ctx: &egui::Context) -> Vec<egui::Event> {
+    use egui::accesskit::{Action, ActionRequest};
+    let sets = |e: &egui::Event| {
+        matches!(e, egui::Event::AccessKitActionRequest(ActionRequest { action: Action::SetValue | Action::ReplaceSelectedText, .. }))
+    };
+    ctx.input_mut(|i| {
+        let (texts, rest) = std::mem::take(&mut i.events).into_iter().partition(sets);
+        i.events = rest;
+        texts
+    })
 }
 
 fn subject(shell: &Shell, project: &str) -> Subject {
@@ -432,9 +485,14 @@ fn description_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, at: egui
 
 /// Closes every Properties editor, as Cancel would, except one opened this frame and not yet
 /// shown: an editor belongs to the selection it was opened on. Every editor is a notation's
-/// ([`crate::notation_ui::NotationState::close_editors`]).
+/// ([`crate::notation_ui::NotationState::close_editors`]). A menu closed so takes the row its keys
+/// reached with it.
 fn close_editors(shell: &mut Shell) {
+    let open = shell.panels.menu.is_some();
     shell.notation_states.close_editors(&mut shell.panels.menu);
+    if open && shell.panels.menu.is_none() {
+        shell.panels.close_menu();
+    }
 }
 
 // Skills.
@@ -602,6 +660,24 @@ fn text_foot(body: &egui::Ui, before: usize) -> f32 {
     })
 }
 
+/// Where the element `obj` lives, as its notation says it under its name, for a kind that has it said there.
+fn place_line(shell: &Shell, obj: Obj) -> Option<Detail> {
+    let store = shell.session.as_ref()?.doc();
+    crate::notation_ui::of(shell.notation_uis, store, obj)?.place_line(store, obj)
+}
+
+/// The line under the heading at `at`, `width` wide. A way too long for it is cut at its front, so the last
+/// name shows, and the pointer resting on the line reads it whole.
+fn kind_line(ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, line: &Detail) {
+    let paint = ui.painter();
+    let fits = |way: &str| ux::galley(paint, &line.with(way), types::CAPTION, p.text_secondary, None).size().x <= width;
+    let (way, cut) = ux::cut_front(&line.way, line.sep, fits);
+    let shown = ux::text(paint, at, &line.with(&way), types::CAPTION, p.text_secondary, Some(width));
+    if cut {
+        let _ = ui.interact(shown, widgets::egui_id("workspace.properties.place"), egui::Sense::hover()).on_hover_text(line.text());
+    }
+}
+
 /// Draws the panel body for `panel` under its header, from `y`: Properties and Skills follow the
 /// selection; Chat holds the project's conversations; Appearance says what is true.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, panel: Panel, project: &str) {
@@ -648,8 +724,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
             // E11), and a diagram whose context stands in full below, its kind.
             let own = || crate::effective_open::caption(shell, &s.word).or_else(|| crate::diagram_context::kind_word(shell, s.obj?));
             let kind = if panel == Panel::Properties { own() } else { None };
-            let kind = kind.as_deref().unwrap_or(&s.kind);
-            ux::text(&paint, r.min + vec2(PAD, y + 26.0), kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
+            let line = kind.map(|kind| Detail::new(kind, String::new())).or_else(|| place_line(shell, s.obj?));
+            let line = line.unwrap_or_else(|| Detail::new(s.kind.clone(), String::new()));
+            kind_line(ui, p, r.min + vec2(PAD, y + 26.0), (r.width() - 2.0 * PAD).max(0.0), &line);
         }
     }
     // An element's description, which its notation keeps its own way (AR-186), where it takes one.

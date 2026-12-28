@@ -42,7 +42,8 @@ impl Shell {
     /// already refused stops it anyway or the question has just been answered; without `then`
     /// nothing is asked, as a hold settles the turn or a step leaves no current work. Only past the
     /// question are the description and skill texts being typed written, and one refused stops it,
-    /// kept and said. Only then does a colour picker close, so a refusal leaves it open.
+    /// kept and said. Only then do a colour picker and an open list of the panel close, so a refusal
+    /// leaves them open.
     pub(crate) fn clear_to_leave(&mut self, then: Option<Leaving>) -> Result<Cleared, HoldRefused> {
         let answered = std::mem::take(&mut self.chat_answered);
         if self.holding.pending() {
@@ -67,8 +68,9 @@ impl Shell {
                 return Err(HoldRefused::Description);
             }
         }
-        // As Cancel does: it holds nothing unwritten, and writes only on Apply.
+        // As Cancel does: neither holds anything unwritten, and each writes only on a pick or Apply.
         self.panels.picker = None;
+        self.panels.close_menu();
         Ok(Cleared(()))
     }
 
