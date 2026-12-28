@@ -68,11 +68,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Params};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Params, always};
 use archforge_mof::{Obj, Store, TypeRef};
 use serde_json::Value as Json;
 
-use crate::commands::{fail, has_packages, id_of};
+use crate::commands::{fail, id_of};
 use crate::defaults::path_with;
 use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
@@ -595,7 +595,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),
-        has_packages,
+        always,
         object_findings
     )]
 }

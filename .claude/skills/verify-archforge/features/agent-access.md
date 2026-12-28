@@ -88,8 +88,9 @@ Preconditions: a run with a project open.
   actor. The same calls as tools through `$V mcp` answer alike. Last, in a new project without a package,
   `uml.actor.add {"name": "Member"}` says "There is no package yet", and the tool `uml_actor_add` that
   the argument `package` is missing; with `"package": ""` both say "There is no package yet".
-  `uml.package.list` stays empty, and so do `uml.actor.list`, `uml.link.list` and
-  `uml.generalization-set.list` with `{}`. With an id that no package has, `uml.actor.list` is refused.
+  `uml.package.list` stays empty, and so do `uml.actor.list`, `uml.link.list`,
+  `uml.generalization-set.list` and `uml.object.findings` with `{}`. With an id that no package has,
+  `uml.actor.list` is refused.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and

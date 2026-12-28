@@ -112,10 +112,15 @@ fn an_actor_is_added_to_a_package_and_listed_with_its_path() {
 fn a_list_of_the_whole_model_is_empty_in_an_empty_model() {
     let mut s = session();
     let gone = Uuid::v7(1, [7; 10]).to_string();
-    for (cmd, key, of) in
-        [("uml.actor.list", "actors", "package"), ("uml.link.list", "links", "package"), ("uml.generalization-set.list", "sets", "of")]
-    {
-        assert_eq!(read(&mut s, cmd, json!({})), json!({ key: [] }), "{cmd}");
+    for (cmd, key, of) in [
+        ("uml.actor.list", "actors", "package"),
+        ("uml.link.list", "links", "package"),
+        ("uml.generalization-set.list", "sets", "of"),
+        ("uml.object.findings", "findings", "package"),
+    ] {
+        let answer = read(&mut s, cmd, json!({}));
+        assert_eq!(answer[key], json!([]), "{cmd}: {answer}");
+        assert!(answer.get("next_cursor").is_none_or(Json::is_null), "{cmd}: {answer}");
         let refused = refusal(&mut s, cmd, json!({ of: gone }));
         assert_eq!((refused.key.as_deref(), refused.reason), (Some(of), Some(Reason::NoElement { id: gone.clone() })), "{cmd}");
     }

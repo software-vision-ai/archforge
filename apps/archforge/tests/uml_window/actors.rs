@@ -430,9 +430,10 @@ fn the_plus_adds_nothing_that_was_not_picked() {
 /// next one may do again.
 fn hold_down(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
     for repeat in [false, true, true, true, true] {
-        h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE });
+        let events = &mut h.input_mut().events;
+        events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE });
         if key == Key::Space {
-            h.event(egui::Event::Text(" ".into()));
+            events.push(egui::Event::Text(" ".into()));
         }
         h.step();
         after(h);
@@ -596,7 +597,7 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     // Also in the frame in which the pointer moves, as none may follow.
     h.event(egui::Event::PointerMoved(actor));
     h.step();
-    assert_eq!(filled(&h, &menu), ["actor"], "the pointer moved");
+    assert_eq!((filled(&h, &menu), marked(&h).as_deref()), (vec!["actor".to_string()], Some("Actor")), "the pointer moved");
     tap(&mut h, Key::ArrowDown);
     assert_eq!(filled(&h, &menu), ["object"], "on from there, the pointer resting");
     point(&mut h, actor + egui::vec2(3.0, 0.0));
@@ -615,6 +616,76 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     tap(&mut h, Key::ArrowUp);
     assert_eq!(filled(&h, menu).len(), 1, "the pointer rests on Actor");
     assert_ne!(filled(&h, menu), ["actor"]);
+}
+
+/// The marked row is the one Enter picks, also when the pointer moves onto it in the frame of the press, in the
+/// +'s menu, a row's own menu and its submenu, and while the pointer rests on another row than the arrows
+/// reached.
+#[test]
+fn enter_picks_the_row_that_is_marked_in_its_frame() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let context = "workspace.explorer.contextMenu.";
+    let middle = |h: &Harness<'static, Shell>, id: String| rect_of(h, &id).center();
+    let onto_and_enter = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        for pressed in [true, false] {
+            let modifiers = egui::Modifiers::NONE;
+            h.input_mut().events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers });
+        }
+        h.run();
+    };
+    let name = |h: &Harness<'static, Shell>| open_name(h).map(|open| open.1);
+    let open = |h: &mut Harness<'static, Shell>| {
+        tap(h, Key::Escape);
+        h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+        select(h, &[&made["Services"]]);
+        h.state_mut().explorer.focused = true;
+        key(h, Key::F10, egui::Modifiers::SHIFT);
+        assert_eq!(filled(h, context), ["newInside"]);
+    };
+    h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    select(&mut h, &[&made["Services"]]);
+    hold(&mut h, Some(PLUS));
+    tap(&mut h, Key::Enter);
+    assert_eq!(marked(&h).as_deref(), Some("Class"));
+    let actor = middle(&h, format!("{PLUS}.actor"));
+    onto_and_enter(&mut h, actor);
+    assert_eq!(name(&h).as_deref(), Some("Actor 1"), "+");
+    // A row's own menu: from New ▸ onto Rename, and back onto New ▸, whose first row Enter then marks.
+    open(&mut h);
+    let [inside, rename] = ["newInside", "rename"].map(|row| middle(&h, format!("{context}{row}")));
+    onto_and_enter(&mut h, rename);
+    assert_eq!(name(&h).as_deref(), Some("Services"), "Rename");
+    open(&mut h);
+    tap(&mut h, Key::ArrowDown);
+    assert_eq!(filled(&h, context), ["rename"]);
+    onto_and_enter(&mut h, inside);
+    let sub = |h: &Harness<'static, Shell>| h.state().explorer.context.as_ref().map(|menu| (menu.sub, menu.sub_reached));
+    assert_eq!(sub(&h), Some((true, Some(0))), "New shows what it makes, its first row marked");
+    // In the submenu, and from it back onto a row beside it.
+    let actor = middle(&h, format!("{context}newInside.actor"));
+    onto_and_enter(&mut h, actor);
+    assert_eq!(name(&h).as_deref(), Some("Actor 2"), "New ▸ Actor");
+    open(&mut h);
+    tap(&mut h, Key::Enter);
+    assert_eq!(sub(&h), Some((true, Some(0))));
+    onto_and_enter(&mut h, rename);
+    assert_eq!(name(&h).as_deref(), Some("Services"), "Rename beside the submenu");
+    // The pointer opens the submenu, which has no mark yet, so Enter takes that of New ▸.
+    open(&mut h);
+    h.event(egui::Event::PointerMoved(inside));
+    h.run();
+    assert_eq!(sub(&h), Some((true, None)));
+    tap(&mut h, Key::Enter);
+    assert_eq!(sub(&h), Some((true, Some(0))));
+    // The pointer rests on Rename, and the arrows go on from there.
+    open(&mut h);
+    h.event(egui::Event::PointerMoved(rename));
+    h.run();
+    tap(&mut h, Key::ArrowDown);
+    assert_eq!(filled(&h, context), ["delete"], "no diagram shows Services");
+    tap(&mut h, Key::Enter);
+    assert!(name(&h).is_none() && !ids(&h).contains(&row(&made["Services"])), "Delete from model");
 }
 
 /// The + adds an actor beside whatever is selected in a package, an actor too, and offers none in an empty model,
