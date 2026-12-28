@@ -8,7 +8,7 @@
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
 use super::toolbars::press;
-use super::use_case_contexts::{SIZE, at, doc, library, reopened, run, select, tap, typed, undo};
+use super::use_case_contexts::{SIZE, at, doc, library, name, reopened, run, select, tap, to_details, typed, undo};
 use super::*;
 use archforge_shell_api::state::{Explorer, Panel};
 use archforge_ui_egui::i18n::{fmt, tr, tr_ctx};
@@ -790,6 +790,124 @@ fn a_key_of_the_frame_a_hold_begins_in_does_nothing() {
                 h.run_steps(60);
                 assert_eq!(nothing(&h), (true, true, true, None, true), "{at}: over");
             }
+        }
+    }
+}
+
+/// Asks the field `id` for `action` with `text`, as an accessibility program does, which needs no keyboard for it.
+fn asks(h: &mut Harness<'static, Shell>, id: &str, action: egui::accesskit::Action, text: &str) {
+    let (target_tree, target_node) = (egui::accesskit::TreeId::ROOT, archforge_ui_egui::widgets::egui_id(id).accesskit_id());
+    let data = Some(egui::accesskit::ActionData::Value(text.into()));
+    h.event(egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action, target_tree, target_node, data }));
+}
+
+/// An accessibility program sets a field's text without the keyboard, and the toolkit's field takes it though it
+/// is off. While the project is held, Name and Description do not, in the frame in which the hold begins either:
+/// nothing of it is on the state held or on another branch, whose actor has the same id, or once something else
+/// is selected there. Nor do they in an older version. Before and after, they do.
+#[test]
+fn a_text_set_by_an_accessibility_program_is_not_taken_while_the_panel_is_off() {
+    use egui::accesskit::Action::{ReplaceSelectedText, SetValue};
+    let nothing = |h: &Harness<'static, Shell>| {
+        let p = &h.state().panels;
+        (p.description.clone(), p.name.clone(), p.notice.clone(), undo_label(h)) == (None, None, None, None)
+    };
+    for (action, control) in [(SetValue, DESCRIPTION), (SetValue, NAME), (ReplaceSelectedText, DESCRIPTION), (ReplaceSelectedText, NAME)] {
+        for ending in ENDS_AS_IT_WAS.into_iter().chain(["another branch", "an older version"]) {
+            let at = format!("{action:?} for {control}, {ending}");
+            let (mut h, _, member) = member(ThemeKind::Light);
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            agent(&mut h, "element.describe", json!({ "element": member, "text": "Reads." }));
+            let rows = rows_now(&h);
+            // The same model as it is read, with nothing to undo.
+            let fresh = archforge_ui_egui::testing::build_session(h.state(), &rows).unwrap();
+            archforge_ui_egui::testing::install_session(h.state_mut(), fresh, false);
+            select(&mut h, &[&member]);
+            focus(&mut h, control);
+            asks(&mut h, control, action, "Set");
+            begin_hold(
+                &mut h,
+                match ending {
+                    "another branch" => "a switch refused",
+                    "an older version" => "a version not read",
+                    same => same,
+                },
+            );
+            assert!(nothing(&h), "{at}: the first frame");
+            asks(&mut h, control, action, "Set");
+            h.run_steps(3);
+            assert!(nothing(&h), "{at}: held");
+            match ending {
+                "another branch" => other_branch(&mut h, &host, rows.clone()),
+                "an older version" => answer_read(&mut h, &host, Ok(rows.clone())),
+                same => end_hold(&mut h, &host, same),
+            }
+            select(&mut h, &[&member]);
+            if ending == "an older version" {
+                asks(&mut h, control, action, "Set");
+                h.run_steps(3);
+                assert!(h.state().viewing().is_some() && nothing(&h), "{at}: shown");
+                assert!(h.state_mut().back_to_current_work());
+            }
+            select(&mut h, &[]);
+            h.run_steps(5);
+            assert!(nothing(&h) && rows_now(&h) == rows, "{at}: over");
+            select(&mut h, &[&member]);
+            asks(&mut h, control, SetValue, "Set");
+            h.run_steps(3);
+            select(&mut h, &[]);
+            h.run_steps(5);
+            let taken = if control == DESCRIPTION { read(&mut h, &member)[2] == "Set" } else { h.state().panels.name.is_some() };
+            assert!(taken, "{at}: on again");
+        }
+    }
+}
+
+/// Only the panel's own fields are off: a text set during a hold in Models, drawn before the panel, or in New
+/// diagram, drawn after it, is taken there.
+#[test]
+fn a_text_set_elsewhere_during_a_hold_is_taken() {
+    let (mut h, ..) = member(ThemeKind::Light);
+    h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
+    begin_hold(&mut h, "a switch refused");
+    to_details(&mut h);
+    for id in ["workspace.explorer.filter", "workspace.new-diagram.name"] {
+        asks(&mut h, id, egui::accesskit::Action::SetValue, "Memb");
+    }
+    h.run_steps(3);
+    assert_eq!((h.state().explorer.filter.as_str(), name(&h).as_str()), ("Memb", "Memb"));
+}
+
+/// What Properties refused is about the state it was refused on. It does not show again on another branch, when
+/// the panel was folded away with it during the switch and the same actor is selected before it is opened, nor
+/// with nothing selected on either side. If the hold ends on the same state, it is still there.
+#[test]
+fn a_refusal_stays_with_the_state_it_was_made_on() {
+    for folded in [true, false] {
+        for ending in ENDS_AS_IT_WAS.into_iter().chain(["another branch"]) {
+            let at = format!("folded: {folded}, {ending}");
+            let (mut h, made, member) = member(ThemeKind::Light);
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            agent(&mut h, "uml.actor.add", json!({ "package": made["Shop"], "name": "member" }));
+            let rows = rows_now(&h);
+            select(&mut h, &[&member]);
+            pick(&mut h, "Commerce platform › Shop");
+            let refused = notice(&h);
+            assert!(refused.is_some(), "{at}");
+            h.state_mut().state.panel_collapsed = folded;
+            h.run_steps(3);
+            begin_hold(&mut h, if ending == "another branch" { "a switch refused" } else { ending });
+            if ending == "another branch" {
+                other_branch(&mut h, &host, rows);
+            } else {
+                end_hold(&mut h, &host, ending);
+            }
+            select(&mut h, &[&member]);
+            h.state_mut().state.panel_collapsed = false;
+            h.run_steps(3);
+            assert_eq!(notice(&h), refused.filter(|_| ending != "another branch"), "{at}");
         }
     }
 }

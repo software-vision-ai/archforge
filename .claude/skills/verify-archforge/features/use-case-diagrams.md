@@ -297,7 +297,8 @@ package.
   Enter, Down to a package, Enter. With the list open and a row reached, `$V exec element.remove` the
   actor and select another: the list is gone, and Enter opens it anew with nothing picked. `$V exec
   uml.actor.move` and `element.describe` on the actor whose Properties are open: the panel shows both at
-  once. `uml.actor.move` with a class or a profile as `package` is refused, "is a class, not a package".
+  once. `uml.actor.move` with a class as `package` is refused, "is a class, not a package", and with a
+  profile, "is a profile, not a package".
   Save, close and reopen: name, description and package are there. Save a version and change all three:
   Working changes has one row for the actor, marked C, and one for its description. Open the version: all
   read as they were, and none can be changed. With the keyboard, each of the three fields has an outline.

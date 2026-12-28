@@ -636,7 +636,7 @@ you come back. You won't be able to undo earlier steps.*, with the name of the b
 If you are viewing a version, Archforge takes you back to current work first. It makes sure nothing
 is left half done, and asks about Chat, as for [viewing a version](#back-to-current-work).
 
-While Archforge reads the other branch, **Properties** can only be read.
+While Archforge reads the other branch, **Properties**, **Appearance** and **Skills** can only be read.
 
 After a switch:
 

@@ -91,6 +91,7 @@ fn follow_keys(shell: &mut Shell, ui: &egui::Ui, body: Rect, drawn: f32) {
 /// gets the keyboard back, with what was selected in it, before the panel draws on again, so somebody typing
 /// goes on where they were. It does not once another state, panel or selection shows, or the pointer or Tab
 /// went elsewhere meanwhile.
+/// A text an accessibility program sets goes nowhere either while the panel is off, held or not.
 pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editable: bool, draw: impl FnOnce(&mut Shell, &mut egui::Ui)) {
     use egui::text_edit::TextEditState;
     let focused = |ui: &egui::Ui| ui.memory(|m| m.focused());
@@ -112,12 +113,29 @@ pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editab
     }
     let selected = had.filter(|_| off).and_then(|id| TextEditState::load(ui.ctx(), id)?.cursor.char_range());
     let keys = if off { crate::hold_keys(ui.ctx()) } else { Vec::new() };
+    let texts = if editable { Vec::new() } else { set_texts(ui.ctx()) };
     draw(shell, ui);
+    // Each names its field, so what is given back is for those of other places.
+    ui.input_mut(|i| i.events.extend(texts));
     match had.filter(|_| off && focused(ui).is_none()) {
         Some(control) => shell.panels.put_down = Some(PutDown { control, on: on(shell), selected }),
         // They were for something else.
         None => ui.input_mut(|i| i.events.extend(keys)),
     }
+}
+
+/// Takes out of the frame's input the texts an accessibility program asks fields to hold: the toolkit's field
+/// takes one without the keyboard, and though it is off.
+fn set_texts(ctx: &egui::Context) -> Vec<egui::Event> {
+    use egui::accesskit::{Action, ActionRequest};
+    let sets = |e: &egui::Event| {
+        matches!(e, egui::Event::AccessKitActionRequest(ActionRequest { action: Action::SetValue | Action::ReplaceSelectedText, .. }))
+    };
+    ctx.input_mut(|i| {
+        let (texts, rest) = std::mem::take(&mut i.events).into_iter().partition(sets);
+        i.events = rest;
+        texts
+    })
 }
 
 fn subject(shell: &Shell, project: &str) -> Subject {
