@@ -1000,6 +1000,160 @@ fn the_mark_follows_the_pointer_with_its_button_down() {
     assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Actor 1"), "the row marked, not the one pressed");
 }
 
+/// The rows of what is open whose ids start with `menu`, each by its id there and where it is, from the top.
+fn rows_in(h: &Harness<'static, Shell>, menu: &str) -> Vec<(String, egui::Rect)> {
+    let own = |id: &String| id.starts_with(menu) && (menu == NEW_LIST || !id.starts_with(NEW_LIST));
+    let mut rows: Vec<_> = ids(h).into_iter().filter(own).map(|id| (id[menu.len()..].to_string(), rect_of(h, &id))).collect();
+    rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    rows
+}
+
+/// On the edge that two rows share, the row marked is the one that a click there picks, in all three menus and
+/// beside a grey row too.
+#[test]
+fn the_row_marked_on_an_edge_is_the_one_a_click_picks() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let list = |h: &mut Harness<'static, Shell>, id: &str| {
+        menu_by_pointer(h, id);
+        goes(h, "New's list", &[(Does::Onto("newInside"), "list newInside")]);
+    };
+    let plus = format!("{PLUS}.");
+    let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let before = revision(&h);
+    let mut edges = BTreeMap::new();
+    for on in ["Services", "Desk"] {
+        let menus: [(&dyn Fn(&mut Harness<'static, Shell>, &str), &str); 3] =
+            [(&plus_by_pointer, &plus), (&menu_by_pointer, ROW_MENU), (&list, NEW_LIST)];
+        for (open, menu) in menus {
+            open(&mut h, &made[on]);
+            let rows = rows_in(&h, menu);
+            for pair in rows.windows(2).filter(|pair| pair[0].1.bottom() == pair[1].1.top()) {
+                let edge = pair[0].1.center_bottom();
+                open(&mut h, &made[on]);
+                point(&mut h, edge);
+                let mark = [filled(&h, menu), filled(&h, &plus)].concat();
+                h.event(button(edge, true));
+                h.run();
+                let down = |id: &String| h.ctx.read_response(archforge_ui_egui::widgets::egui_id(id)).is_some_and(|r| r.is_pointer_button_down_on());
+                let pressed: Vec<_> = rows.iter().map(|(id, _)| id.clone()).filter(|id| down(&format!("{menu}{id}"))).collect();
+                assert_eq!(mark.first(), pressed.first(), "{on}: between {} and {} of {menu}", pair[0].0, pair[1].0);
+                *edges.entry(menu.to_string()).or_insert(0) += 1;
+                // Let go elsewhere, so nothing is picked.
+                point(&mut h, egui::pos2(5.0, 5.0));
+                h.event(button(egui::pos2(5.0, 5.0), false));
+                h.run();
+            }
+        }
+    }
+    assert_eq!((revision(&h), edges.len()), (before, 3), "{edges:?}");
+    assert!(edges.values().all(|n| *n > 3), "{edges:?}");
+    // And a click all through.
+    plus_by_pointer(&mut h, &made["Services"]);
+    let edge = menu_row(&h, "actor").center_top();
+    click(&mut h, edge);
+    assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Actor 1"));
+}
+
+/// In a narrow window New's list lies over a part of its own menu. There the pointer is in the list: over that
+/// one's heading it changes nothing, though New ▸ is under it.
+#[test]
+fn a_row_that_the_list_of_new_covers_takes_no_mark() {
+    use Does::Onto;
+    let (mut h, made) = models(ThemeKind::Light);
+    h.set_size(egui::vec2(700.0, 700.0));
+    h.run();
+    at_row(&mut h, &made["Services"]);
+    // Where neither side of the menu has room for the list.
+    let place = egui::pos2(228.0, rect_of(&h, &row(&made["Services"])).center().y);
+    right_click(&mut h, place);
+    goes(&mut h, "New's list", &[(Onto("newInside"), "list newInside"), (Onto("newInside.actor"), "list newInside.actor")]);
+    let (new, first) = (menu_row(&h, "newInside"), menu_row(&h, "newInside.package"));
+    let heading = egui::pos2(first.right() + 1.0, new.center().y - 5.0);
+    assert!(new.contains(heading) && first.left() < new.left() && heading.y < first.top(), "{new:?} {first:?}");
+    point(&mut h, heading);
+    assert_eq!(shows(&h), "list newInside.actor");
+}
+
+/// An agent selects another element in the very frame in which the pointer moves onto a row of the +'s menu, so
+/// other rows stand there: the one there now is marked, and Enter in that frame does it.
+#[test]
+fn the_pointer_marks_the_row_that_stands_there_now() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let kinds = run(&mut h, "uml.enumeration.add", json!({ "package": made["Services"], "name": "Kinds" }));
+    let selects = |h: &mut Harness<'static, Shell>| {
+        let select = json!({ "command": "view.select", "params": { "ids": [kinds] } });
+        archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &select).unwrap();
+    };
+    let plus = format!("{PLUS}.");
+    plus_by_pointer(&mut h, &kinds);
+    let there = rows_in(&h, &plus);
+    let before = revision(&h);
+    let mut others = 0;
+    for (stands, place) in there {
+        plus_by_pointer(&mut h, &made["Services"]);
+        others += usize::from(rows_in(&h, &plus).iter().all(|(id, at)| *at != place || *id != stands));
+        selects(&mut h);
+        in_one_frame(&mut h, [egui::Event::PointerMoved(place.center())]);
+        let marks = if stands == "folder" { "-" } else { &stands };
+        assert_eq!(shows(&h), format!("add {marks}"));
+    }
+    assert!(others > 3 && revision(&h) == before, "{others} rows moved");
+    plus_by_pointer(&mut h, &kinds);
+    let first = menu_row(&h, "literal").center();
+    plus_by_pointer(&mut h, &made["Services"]);
+    selects(&mut h);
+    in_one_frame(&mut h, [egui::Event::PointerMoved(first)].into_iter().chain(pressed(Key::Enter, egui::Modifiers::NONE)));
+    h.run();
+    assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Literal 1"), "not the class that stood there");
+}
+
+/// In a window 400 high, also with the interface enlarged, the +'s menu moves up as a row's own does: every row
+/// that can be picked is whole in the window. It never lies over its button, so a second click on that closes it
+/// and picks nothing, as a press outside does.
+#[test]
+fn the_plus_shows_all_it_offers_in_a_low_window() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let kinds = run(&mut h, "uml.enumeration.add", json!({ "package": made["Services"], "name": "Kinds" }));
+    let plus = format!("{PLUS}.");
+    for zoom in [1.0, 1.1, 1.2, 1.3] {
+        for explorer in [240.0, 368.0] {
+            for on in [&made["Services"], &kinds] {
+                let case = format!("{zoom} {explorer} {on}");
+                h.set_size(egui::vec2(1440.0, 400.0) / zoom);
+                h.state_mut().state.explorer_width = explorer;
+                h.run();
+                let window = h.ctx.content_rect();
+                let before = revision(&h);
+                let button = rect_of(&h, PLUS);
+                plus_by_pointer(&mut h, on);
+                assert_eq!(shows(&h), "add -", "{case}: the click that opens it picks nothing");
+                let rows = rows_in(&h, &plus);
+                let whole = |(_, row): &&(String, egui::Rect)| row.height() == 30.0 && window.contains_rect(*row);
+                let cut: Vec<_> = rows.iter().filter(|row| !whole(row)).map(|(id, _)| id.as_str()).collect();
+                let high = 8.0 + rows.len() as f32 * 30.0;
+                assert_eq!(cut, if high + 16.0 > window.height() { vec!["folder"] } else { vec![] }, "{case}");
+                assert!(rows.iter().all(|(_, row)| !row.intersects(button)), "{case}: over its button");
+                click(&mut h, button.center());
+                assert_eq!((shows(&h).as_str(), revision(&h)), ("closed", before), "{case}: a second click");
+                plus_by_pointer(&mut h, on);
+                click(&mut h, window.right_bottom() - egui::vec2(60.0, 60.0));
+                assert_eq!((shows(&h).as_str(), revision(&h)), ("closed", before), "{case}: a press outside");
+                plus_by_pointer(&mut h, on);
+                let last = menu_row(&h, "package").center();
+                click(&mut h, last);
+                assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Package 1"), "{case}: the last one");
+                tap(&mut h, Key::Escape);
+                agent_history(&mut h, "undo");
+            }
+        }
+    }
+}
+
 /// `case:arrow-from-mark`: an arrow goes to the next row that can be picked, past a grey one, and stops at the
 /// ends. `case:arrow-without-mark`: it marks the first one of what opened last, so of New's list also while the
 /// mark is on New.

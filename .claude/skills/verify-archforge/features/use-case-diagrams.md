@@ -262,7 +262,9 @@ package.
   no row is marked. Right click `Services`, rest the pointer on New ▸ and hold Enter for a second: its list
   shows with its first row marked, and nothing is made. With **+** open by a click, Shift+F10 closes it and
   opens the menu of the row selected. Give `Desk` an attribute: Shift+F10 on its row marks nothing, as
-  **Delete from model** alone can be picked there, and Enter deletes nothing; Down marks it. With two
+  **Delete from model** alone can be picked there, and Enter deletes nothing; Down marks it. In a window
+  1440 x 400 with the interface at 120% and 130%, **+** on `Services` shows every row down to Package beside
+  its button, and a second click on **+** closes it with nothing added. With two
   `Interlibrary loan coordinator` in packages `Counter` under `Customer relationship North` and `Customer
   relationship South`, each row shows its whole path in a window of 1280, and the list grows to the left
   for it; a click near its left edge picks the row there. In a window of 800, the path of an actor in

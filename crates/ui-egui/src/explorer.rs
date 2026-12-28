@@ -1259,12 +1259,49 @@ const ADD: &str = "workspace.explorer.add";
 const ADD_WIDTH: f32 = 200.0;
 const CONTEXT_WIDTH: f32 = 232.0;
 const CONTEXT_ROW: f32 = 30.0;
+/// What the line between two groups of rows takes.
+const CONTEXT_LINE: f32 = 9.0;
 
-/// The row of a menu that the pointer moves onto in this frame, also with a button held down: then egui calls
-/// no other row hovered than the one pressed. One that only comes to stand under a resting pointer is none.
-fn moved_onto<'a>(ui: &egui::Ui, rows: &'a [MenuRow]) -> Option<&'a MenuRow> {
-    let over = |row: &&MenuRow| ui.ctx().read_response(widgets::egui_id(&row.id)).is_some_and(|r| r.contains_pointer());
-    rows.iter().find(over).filter(|_| pointer_moves(ui))
+/// An open menu of Models as it stands in a frame: its rows below a heading of the height `head`, with a line
+/// before the row `split`, in the rectangle `m` on the layer `layer`.
+struct Placed<'a> {
+    layer: egui::Id,
+    m: Rect,
+    head: f32,
+    split: Option<usize>,
+    rows: &'a [MenuRow],
+}
+
+impl<'a> Placed<'a> {
+    /// From `at` on, moved to the left and up as far as it takes to stand whole in the window, and from the
+    /// window's top where that is lower than the menu.
+    fn new(ui: &egui::Ui, layer: &str, at: egui::Pos2, width: f32, head: f32, split: Option<usize>, rows: &'a [MenuRow]) -> Self {
+        let window = ui.ctx().content_rect();
+        let line = if split.is_some() { CONTEXT_LINE } else { 0.0 };
+        let size = vec2(width, 8.0 + head + rows.len() as f32 * CONTEXT_ROW + line);
+        let x = at.x.min(window.right() - size.x - 8.0).max(window.left() + 8.0);
+        let y = at.y.min(window.bottom() - size.y - 8.0).max(window.top() + 8.0);
+        Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, rows }
+    }
+
+    /// Where the row `i` is.
+    fn row(&self, i: usize) -> Rect {
+        let line = if self.split.is_some_and(|split| split <= i) { CONTEXT_LINE } else { 0.0 };
+        let top = self.m.top() + 4.0 + self.head + i as f32 * CONTEXT_ROW + line;
+        Rect::from_min_size(pos2(self.m.left() + 4.0, top), vec2(self.m.width() - 8.0, CONTEXT_ROW))
+    }
+
+    /// The row that the pointer moves onto in this frame, also with a button held down. On the edge between two
+    /// rows that is the one a click there picks: one that can be picked, and the lower of two. One that only
+    /// comes to stand under a resting pointer is none.
+    fn moved_onto(&self, ui: &egui::Ui) -> Option<&'a MenuRow> {
+        let layer = egui::LayerId::new(egui::Order::Foreground, self.layer);
+        let over = |live: bool| {
+            let mut rows = self.rows.iter().enumerate();
+            rows.rfind(|(i, row)| row.live == live && ui.ctx().rect_contains_pointer(layer, self.row(*i)))
+        };
+        over(true).or_else(|| over(false)).filter(|_| pointer_moves(ui)).map(|(_, row)| row)
+    }
 }
 
 /// Whether `key` is pressed in this frame, and not only repeated by one held down.
@@ -1303,13 +1340,14 @@ enum Turn {
     Does(String),
 }
 
-/// Moves the mark of `menu`, whose own rows are `rows` and whose New ▸ lists `list`, by what came in this
+/// Moves the mark of `menu`, whose own rows are `own` and whose New ▸ lists `sub`, by what came in this
 /// frame, before anything is drawn. First the mark is looked up among the rows as they are now, and one gone
 /// or grey can't hold it. Then the arrows walk what opened last, from its first row where it has no mark, and
 /// ← and Escape close New's list. Then the pointer: onto a row it takes the mark there, onto a grey one it
 /// clears it, and New's list is open while it is on New or in the list. Enter and → come last and take the
 /// mark as it is by then: New opens its list with its first row marked, and Enter does any other row.
-fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys: MenuKeys) -> Turn {
+fn turn(ui: &egui::Ui, menu: &mut Menu, own: &Placed, sub: Option<&Placed>, keys: MenuKeys) -> Turn {
+    let (rows, list) = (own.rows, sub.map_or(&[][..], |sub| sub.rows));
     let live = |rows: &[MenuRow], id: &str| rows.iter().any(|row| row.live && row.id == id);
     let on = |row: Option<&MenuRow>| row.filter(|row| row.live).map_or(Mark::Nowhere, |row| Mark::On(row.id.clone()));
     let first = |rows: &[MenuRow]| on(rows.iter().find(|row| row.live).filter(|row| !row.deletes));
@@ -1334,9 +1372,9 @@ fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys
     } else if keys.escape {
         return Turn::Closes;
     }
-    if let Some(row) = moved_onto(ui, list).filter(|_| menu.list) {
+    if let Some(row) = sub.filter(|_| menu.list).and_then(|sub| sub.moved_onto(ui)) {
         menu.mark = on(Some(row));
-    } else if let Some(row) = moved_onto(ui, rows) {
+    } else if let Some(row) = own.moved_onto(ui) {
         menu.mark = on(Some(row));
         menu.list = menu.marks(NEW);
     }
@@ -1350,26 +1388,16 @@ fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys
     Turn::Stays
 }
 
-/// The rows of a menu at `m`, from `top`, a line before row `separator`: each live row a control,
-/// each other one saying why on hover and to a screen reader; the row that `menu` marks filled, and New ▸
-/// quietly while its list is open and the mark is in there. Gives the row clicked.
-#[allow(clippy::too_many_arguments, reason = "a menu's rows are drawn for their frame, layer and mark")]
-fn menu_rows(
-    shell: &mut Shell,
-    ui: &egui::Ui,
-    p: &Palette,
-    m: Rect,
-    top: f32,
-    rows: &[MenuRow],
-    separator: Option<usize>,
-    menu: &Menu,
-) -> Option<usize> {
+/// The rows of the menu `placed` and the line between them: each live row a control, each other one saying why
+/// on hover and to a screen reader; the row that `menu` marks filled, and New ▸ quietly while its list is open
+/// and the mark is in there. Gives the row clicked.
+fn menu_rows(shell: &mut Shell, ui: &egui::Ui, p: &Palette, placed: &Placed, menu: &Menu) -> Option<usize> {
     let paint = ui.painter().clone();
+    let m = placed.m;
     let mut clicked = None;
-    for (i, item) in rows.iter().enumerate() {
-        let line = if separator.is_some_and(|s| s <= i) { 9.0 } else { 0.0 };
-        let row = Rect::from_min_size(pos2(m.left() + 4.0, top + i as f32 * CONTEXT_ROW + line), vec2(m.width() - 8.0, CONTEXT_ROW));
-        if separator == Some(i) {
+    for (i, item) in placed.rows.iter().enumerate() {
+        let row = placed.row(i);
+        if placed.split == Some(i) {
             paint.rect_filled(Rect::from_min_size(pos2(m.left() + 8.0, row.top() - 5.0), vec2(m.width() - 16.0, 1.0)), 0.0, p.border);
         }
         let resp = if item.live {
@@ -1494,11 +1522,8 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
         ContextAct::Delete,
     ));
     let (rows, acts): (Vec<MenuRow>, Vec<ContextAct>) = rows.into_iter().unzip();
-    let window = ui.ctx().content_rect();
-    let height = 8.0 + rows.len() as f32 * CONTEXT_ROW + 9.0;
-    let x = at.x.min(window.right() - CONTEXT_WIDTH - 8.0).max(window.left() + 8.0);
-    let y = at.y.min(window.bottom() - height - 8.0).max(window.top() + 8.0);
-    let m = Rect::from_min_size(pos2(x, y), vec2(CONTEXT_WIDTH, height));
+    let own = Placed::new(ui, "workspace.explorer.contextMenu.layer", at, CONTEXT_WIDTH, 0.0, Some(separator), &rows);
+    let m = own.m;
     // The submenu beside it, at its first row, on the side with room.
     let sub_rows: Vec<MenuRow> = inside
         .as_ref()
@@ -1526,30 +1551,25 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
         .unwrap_or_default();
     let kinds_n = inside.as_ref().map_or(0, |i| i.kinds.len());
     let split = inside.as_ref().and_then(|i| i.split).unwrap_or(kinds_n);
-    let sub_height = 8.0 + 26.0 + sub_rows.len() as f32 * CONTEXT_ROW + 9.0;
-    let sub_x = if m.right() + 4.0 + CONTEXT_WIDTH <= window.right() - 8.0 {
-        m.right() + 4.0
-    } else {
-        (m.left() - 4.0 - CONTEXT_WIDTH).max(window.left() + 8.0)
-    };
-    let sub_y = m.top().min(window.bottom() - sub_height - 8.0).max(window.top() + 8.0);
-    let sub = Rect::from_min_size(pos2(sub_x, sub_y), vec2(CONTEXT_WIDTH, sub_height));
+    let right = m.right() + 4.0 + CONTEXT_WIDTH <= ui.ctx().content_rect().right() - 8.0;
+    let beside = pos2(if right { m.right() + 4.0 } else { m.left() - 4.0 - CONTEXT_WIDTH }, m.top());
+    let sub = Placed::new(ui, "workspace.explorer.contextMenu.sub.layer", beside, CONTEXT_WIDTH, 26.0, Some(split), &sub_rows);
     let keys = if menu.fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
-    if pressed_beside(ui, &menu, if menu.list && !sub_rows.is_empty() { m.union(sub) } else { m }) {
+    if pressed_beside(ui, &menu, if menu.list && !sub_rows.is_empty() { m.union(sub.m) } else { m }) {
         return;
     }
-    let mut does = match turn(ui, &mut menu, &rows, &sub_rows, keys) {
+    let mut does = match turn(ui, &mut menu, &own, Some(&sub), keys) {
         Turn::Stays => None,
         Turn::Closes => return,
         Turn::Does(id) => Some(id),
     };
     let p2 = *p;
-    let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.contextMenu.layer"), m, |ui| {
+    let clicked = ux::overlay(ui, own.layer, m, |ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p2.shadow);
         paint.rect_filled(m, 8.0, p2.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
-        menu_rows(shell, ui, &p2, m, m.top() + 4.0, &rows, Some(separator), &menu)
+        menu_rows(shell, ui, &p2, &own, &menu)
     });
     if let Some(row) = clicked.and_then(|i| rows.get(i)) {
         if row.id == NEW {
@@ -1560,13 +1580,13 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
     }
     if menu.list && !sub_rows.is_empty() {
         let heading = inside.as_ref().map(|i| crate::canvas::eyebrow_case(&i.heading)).unwrap_or_default();
-        let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.contextMenu.sub.layer"), sub, |ui| {
+        let clicked = ux::overlay(ui, sub.layer, sub.m, |ui| {
             let paint = ui.painter().clone();
-            ux::shadow(&paint, sub, 8.0, p2.shadow);
-            paint.rect_filled(sub, 8.0, p2.surface);
-            paint.rect_stroke(sub, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
-            ux::text(&paint, pos2(sub.left() + 12.0, sub.top() + 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
-            menu_rows(shell, ui, &p2, sub, sub.top() + 4.0 + 26.0, &sub_rows, Some(split), &menu)
+            ux::shadow(&paint, sub.m, 8.0, p2.shadow);
+            paint.rect_filled(sub.m, 8.0, p2.surface);
+            paint.rect_stroke(sub.m, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
+            ux::text(&paint, sub.m.min + vec2(12.0, 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
+            menu_rows(shell, ui, &p2, &sub, &menu)
         });
         does = clicked.and_then(|i| sub_rows.get(i)).map(|row| row.id.clone()).or(does);
     }
@@ -1599,10 +1619,10 @@ fn pressed_beside(ui: &egui::Ui, menu: &Menu, area: Rect) -> bool {
     !menu.fresh && ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| area.contains(at)))
 }
 
-/// The `+` menu under its button: what can be added at the selection, Folder shown but not yet
-/// live. The arrows walk it and Enter picks ([`turn`]) while the button has the keyboard or no control has;
-/// one that Tab went on to has its keys to itself, and no row is marked then. Escape closes it; a press
-/// elsewhere closes it.
+/// The `+` menu under its button, or beside that where a low window moves the menu up, so the button never lies
+/// under it: what can be added at the selection, Folder shown but not yet live. The arrows walk it and Enter
+/// picks ([`turn`]) while the button has the keyboard or no control has; one that Tab went on to has its keys
+/// to itself, and no row is marked then. Escape closes it; a press elsewhere closes it.
 fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut menu: Menu) {
     let offers = addable(shell);
     let row = |key: &str, label: String, why: Option<String>| MenuRow {
@@ -1619,10 +1639,13 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
         .map(|offer| row(offer.key, offer.word.clone(), None))
         .chain([row("folder", tr("Folder"), Some(tr("Not available yet")))])
         .collect();
-    let m = Rect::from_min_size(
-        pos2((anchor.right() - ADD_WIDTH).max(0.0), anchor.bottom() + 4.0),
-        vec2(ADD_WIDTH, 8.0 + rows.len() as f32 * CONTEXT_ROW),
-    );
+    let from = |right: f32| {
+        let at = pos2(right - ADD_WIDTH, anchor.bottom() + 4.0);
+        Placed::new(ui, "workspace.explorer.add.layer", at, ADD_WIDTH, 0.0, None, &rows)
+    };
+    let under = from(anchor.right());
+    let own = if under.m.intersects(anchor) { from(anchor.left() - 4.0) } else { under };
+    let m = own.m;
     let button = widgets::egui_id(ADD);
     let elsewhere = ui.memory(|m| m.focused()).is_some_and(|id| id != button);
     let keys = match (menu.fresh, elsewhere) {
@@ -1633,7 +1656,7 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
     if pressed_beside(ui, &menu, m) && pressed_beside(ui, &menu, anchor) {
         return;
     }
-    let does = match turn(ui, &mut menu, &rows, &[], keys) {
+    let does = match turn(ui, &mut menu, &own, None, keys) {
         Turn::Stays => None,
         Turn::Closes => return,
         Turn::Does(id) => Some(id),
@@ -1642,12 +1665,12 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
         menu.mark = Mark::Nowhere;
     }
     // On a layer of its own, over the tree and the columns drawn after the explorer.
-    let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.add.layer"), m, |ui| {
+    let clicked = ux::overlay(ui, own.layer, m, |ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, &menu)
+        menu_rows(shell, ui, p, &own, &menu)
     });
     // The keyboard stays on the button, so a screen reader is told which row is marked.
     if let Some(row) = rows.iter().find(|row| menu.marks(&row.id)) {
@@ -1841,7 +1864,8 @@ mod tests {
     fn after(menu: &Menu, rows: &[MenuRow], list: &[MenuRow]) -> (bool, Mark) {
         let mut menu = menu.clone();
         egui::__run_test_ui(|ui| {
-            assert!(matches!(turn(ui, &mut menu, rows, list, MenuKeys::default()), Turn::Stays));
+            let [own, sub] = [rows, list].map(|rows| Placed::new(ui, "", egui::Pos2::ZERO, CONTEXT_WIDTH, 0.0, None, rows));
+            assert!(matches!(turn(ui, &mut menu, &own, Some(&sub), MenuKeys::default()), Turn::Stays));
         });
         (menu.list, menu.mark)
     }
