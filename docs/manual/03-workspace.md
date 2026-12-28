@@ -338,10 +338,8 @@ where they live. A diagram says beside its name what it is, such as *Class diagr
 It finds an object by its header and a link by its ends, as their rows in Models read:
 *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
 beside its name what it is and its path, *Actor · Commerce platform › Services*, so two actors of
-one name are told apart. A path too long for its row shows the packages nearest the actor, *Actor ·
-… › East branch*, or those in which two such paths differ. Of names too long themselves it shows the
-part that differs, *Actor · …relationship North* beside *Actor · …relationship South*. Rest the
-pointer on the row to read the path whole.
+one name are told apart. The list grows as wide as its longest path needs. Only a path that the window
+has no room for loses its front, *Actor · … › East branch*: rest the pointer on the row to read it whole.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and

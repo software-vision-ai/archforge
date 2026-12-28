@@ -5076,6 +5076,47 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
     assert_eq!(asked.lock().unwrap().len(), 2, "each opening after an answer searches again");
 }
 
+/// Home's search grows for the folders a project lies in as it does for an element's packages: they are whole
+/// where the window has room for them, and cut at their front where it has not, whole on hover.
+#[test]
+fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes() {
+    crate::i18n::set_language("en");
+    let within: Vec<String> =
+        ["Clients of the northern region", "Libraries and archives", "Interlibrary loans", "Models of the year"].map(String::from).into();
+    let found = crate::FoundProject { path: "/Users/robin/Work/a/b/c/d/Billing.archforge".into(), folder: 0, within: within.clone() };
+    let services = Services {
+        find_projects: Some(std::sync::Arc::new(move |_: Vec<std::path::PathBuf>, _: Box<dyn Fn() + Send>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(vec![found.clone()]).unwrap();
+            rx
+        })),
+        ..Services::default()
+    };
+    let mut shell = Shell::new(services, NOTATIONS, &SCREENS);
+    shell.state.pin(std::path::Path::new("/Users/robin/Work"));
+    let mut h = harness_over(shell);
+    h.set_size(egui::vec2(1280.0, 800.0));
+    h.run_steps(2);
+    key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
+    h.run_steps(2);
+    h.event(egui::Event::Text("billing".into()));
+    h.run_steps(3);
+    let whole = format!("Work / {}", within.join(" / "));
+    let row = "home.header.search.result.0";
+    assert!(painted(&h).contains(&whole), "{:?}", painted(&h));
+    let (wide, field) = (rect_of(&h, row), rect_of(&h, "home.header.search"));
+    assert!(wide.width() > 420.0 && (wide.right() + 4.0 - field.right()).abs() < 0.1, "{wide:?} under {field:?}");
+    h.set_size(egui::vec2(640.0, 400.0));
+    h.run_steps(3);
+    let narrow = rect_of(&h, row);
+    assert!(narrow.left() >= 12.0 && narrow.width() < wide.width(), "{narrow:?}");
+    let texts = painted(&h);
+    assert!(!texts.contains(&whole) && texts.iter().any(|text| text.starts_with("… / ") && text.ends_with("Models of the year")), "{texts:?}");
+    h.event(egui::Event::PointerMoved(narrow.center()));
+    (0..90).for_each(|_| h.step());
+    assert!(painted(&h).contains(&whole), "whole where the pointer rests: {:?}", painted(&h));
+}
+
 #[test]
 fn the_app_icon_is_read_and_averaged_down_with_clean_clear_edges() {
     let src = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0, 0, 255, 0, 0];

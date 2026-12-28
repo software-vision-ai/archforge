@@ -68,7 +68,6 @@ mod switch_ask;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod theme;
-mod told_apart;
 pub mod ux;
 pub mod version_chip;
 mod version_details;

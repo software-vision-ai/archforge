@@ -1221,10 +1221,10 @@ fn menu_rows(
         let line = if separator.is_some_and(|s| s <= i) { 9.0 } else { 0.0 };
         Rect::from_min_size(pos2(m.left() + 4.0, top + i as f32 * CONTEXT_ROW + line), vec2(m.width() - 8.0, CONTEXT_ROW))
     };
-    // One row is marked: the one the pointer moves onto, else the one the keys reached, else the one the
-    // pointer rests on.
+    // One row is marked, the one Enter picks: the one the pointer moves onto, else the one last reached by it
+    // or by the keys. A row that only comes to stand under a resting pointer is not.
     let over = ui.input(|i| i.pointer.hover_pos()).and_then(|at| rows.iter().enumerate().position(|(i, r)| r.live && place(i).contains(at)));
-    let marked = over.filter(|_| pointer_moves(ui)).or(reached).or(over);
+    let marked = over.filter(|_| pointer_moves(ui)).or(reached);
     for (i, item) in rows.iter().enumerate() {
         let row = place(i);
         if separator == Some(i) {
@@ -1272,9 +1272,9 @@ fn menu_rows(
     (clicked, hovered)
 }
 
-/// Whether the pointer moves in this frame, and so takes the mark in a menu; one that only rests where a
-/// menu opened leaves it to the keys.
-fn pointer_moves(ui: &egui::Ui) -> bool {
+/// Whether the pointer moves in this frame, and so takes the mark in a menu or in the search's list; one that
+/// only rests where it opened leaves it to the keys.
+pub(crate) fn pointer_moves(ui: &egui::Ui) -> bool {
     ui.input(|i| i.pointer.delta() != Vec2::ZERO)
 }
 

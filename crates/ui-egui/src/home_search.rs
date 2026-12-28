@@ -56,13 +56,16 @@ struct Found {
     text: Folded,
 }
 
-/// The longest query kept, the most projects and folders the list shows, a row's height and the
-/// list's least width.
+/// The longest query kept, the most projects and folders the list shows, a row's height, the list's
+/// least width, and what a row leaves beside its name and what it is: from the row's left to the name,
+/// between the two, and from there to the row's right.
 const MAX_QUERY: usize = 120;
 const MAX_PROJECTS: usize = 8;
 const MAX_FOLDERS: usize = 4;
 const ROW: f32 = 36.0;
 const LIST_WIDTH: f32 = 420.0;
+const NAME_AT: f32 = 40.0;
+const GAP: f32 = 12.0;
 
 /// Something the list offers.
 #[derive(Debug, Clone, PartialEq, Hash)]
@@ -390,11 +393,23 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
     take_found(shell);
 }
 
-/// The list under the field, its rows grouped under their headings; a click elsewhere closes it.
+/// The list under the field, its rows grouped under their headings; a click elsewhere closes it. It grows
+/// to the left until each row shows whole where its element is, as far as the window goes; only a way that
+/// the window has no room for is cut, at its front ([`ux::cut_front`]), and is whole on hover.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(String, Vec<Hit>)], id: &str) {
     let rows = groups.iter().map(|(_, h)| h.len()).sum::<usize>() as f32;
     let height = if groups.is_empty() { 52.0 } else { 8.0 + groups.len() as f32 * 28.0 + rows * ROW };
-    let width = field.width().max(LIST_WIDTH);
+    let least = field.width().max(LIST_WIDTH);
+    // As much as in the narrowest list, so a long name takes none of the room made for where it is.
+    let name_room = (least - 8.0) * 0.6;
+    let line = |text: &str, room| ux::galley(ui.painter(), text, types::CAPTION, p.text_secondary, room);
+    // Rounded up and a point more, so nothing is cut for what the places in the window are rounded by.
+    let needed = groups.iter().flat_map(|(_, hits)| hits).map(|hit| {
+        let name = ux::galley(ui.painter(), &hit.label, types::UI, p.text, Some(name_room));
+        (8.0 + NAME_AT + name.size().x + GAP + line(&hit.detail.text(), None).size().x + GAP).ceil() + 1.0
+    });
+    let room = field.right() - ui.ctx().content_rect().left() - 8.0;
+    let width = needed.fold(least, f32::max).min(room.max(least));
     let r = Rect::from_min_size(pos2(field.right() - width, field.bottom() + 6.0), vec2(width, height));
     let picked = ux::overlay(ui, widgets::egui_id(&format!("{id}.list")), r, |ui| {
         let paint = ui.painter().clone();
@@ -422,7 +437,7 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 let detail = hit.detail.text();
                 let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), detail.as_str()]));
                 ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
-                if resp.hovered() {
+                if resp.hovered() && crate::explorer::pointer_moves(ui) {
                     shell.home_search.highlight = n;
                 }
                 if n == shell.home_search.highlight {
@@ -430,15 +445,14 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 }
                 let on = n == shell.home_search.highlight;
                 ux::icon_mid(&paint, pos2(row.left() + 20.0, row.center().y), hit.icon, if on { p.accent } else { p.text_secondary });
-                let name = ux::text_mid(&paint, row.left() + 40.0, row.center().y, &hit.label, types::UI, p.text, Some(row.width() * 0.6));
+                let name = ux::text_mid(&paint, row.left() + NAME_AT, row.center().y, &hit.label, types::UI, p.text, Some(name_room));
                 if !detail.is_empty() {
-                    let room = (row.right() - 12.0 - (name.right() + 12.0)).max(0.0);
-                    let line = |text: &str, room| ux::galley(&paint, text, types::CAPTION, p.text_secondary, room);
-                    let same_name = groups.iter().flat_map(|(_, hits)| hits).filter(|other| other.label == hit.label).map(|other| &other.detail);
-                    let shown = crate::told_apart::shown(&hit.detail, same_name, |text| line(text, None).size().x <= room);
-                    let g = line(&shown, Some(room));
-                    let cut = shown != detail || g.elided;
-                    paint.galley(pos2(row.right() - 12.0 - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
+                    let room = (row.right() - GAP - (name.right() + GAP)).max(0.0);
+                    let fits = |way: &str| line(&hit.detail.with(way), None).size().x <= room;
+                    let (way, cut) = ux::cut_front(&hit.detail.way, hit.detail.sep, fits);
+                    // The last name alone may still be too long, and is cut at its end.
+                    let g = line(&hit.detail.with(&way), Some(room).filter(|_| cut));
+                    paint.galley(pos2(row.right() - GAP - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
                     if cut {
                         resp.clone().on_hover_text(&detail);
                     }

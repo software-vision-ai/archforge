@@ -72,8 +72,7 @@ pub struct Entry {
 
 /// What stands beside a name in the search: what it names, and the names on the way to where that
 /// lives, from the top, joined by `sep` (`Actor · Services › Loans`). The way is kept as its names, so
-/// that a row without room for it leaves out the first of them and never the last, which tells two
-/// elements of one name apart.
+/// that a row without room for it leaves out the first of them and never the last.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Detail {
     pub kind: String,

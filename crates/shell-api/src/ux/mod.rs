@@ -451,7 +451,7 @@ fn value_in_sight(
 }
 
 /// Whether `shown`, each `…` in it standing for any text, may be `label` shortened.
-pub fn may_be(shown: &str, label: &str) -> bool {
+fn may_be(shown: &str, label: &str) -> bool {
     let mut parts = shown.split('…');
     let Some(mut rest) = parts.next().and_then(|first| label.strip_prefix(first)) else { return false };
     let Some(last) = parts.next_back() else { return rest.is_empty() };

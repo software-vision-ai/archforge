@@ -4,7 +4,7 @@
 //! their paths, and the search opens Models for one; no list of types, classifiers, owners or constrained
 //! elements offers one; Properties asks for no description; and all of it is said in each language.
 
-use super::diagrams_list::found;
+use super::diagrams_list::{found, listed};
 use super::effective::cut_short;
 use super::escape::hold;
 use super::models::search_found;
@@ -68,14 +68,13 @@ fn marked(h: &Harness<'static, Shell>) -> Option<String> {
     node.and_then(|n| n.active_descendant()).and_then(|row| row.label())
 }
 
-/// What each row of the search shows beside its name, letter by letter as drawn. It fits as it is: a row that
-/// were cut once more at its end would not show what it was chosen for.
+/// What each row of the search shows beside its name, letter by letter as drawn, each cut in it.
 fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
-    fn walk(s: &egui::Shape, out: &mut Vec<(egui::Rect, String, bool)>) {
+    fn walk(s: &egui::Shape, out: &mut Vec<(egui::Rect, String)>) {
         match s {
             egui::Shape::Text(t) => {
                 let letters = t.galley.rows.iter().flat_map(|row| row.glyphs.iter().map(|glyph| glyph.chr)).collect();
-                out.push((t.galley.rect.translate(t.pos.to_vec2()), letters, t.galley.elided));
+                out.push((t.galley.rect.translate(t.pos.to_vec2()), letters));
             }
             egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
             _ => {}
@@ -88,12 +87,70 @@ fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
     rows.map(|id| {
         let row = rect_of(h, &id);
         // Painted last, over what the list covers.
-        let inside: Vec<_> = texts.iter().filter(|(at, ..)| row.contains(at.center())).collect();
-        let [.., (name, ..), (at, detail, cut)] = inside[..] else { panic!("{id}: {inside:?}") };
-        assert!(!cut && name.right() < at.left() && at.right() <= row.right(), "{id}: {detail} has no room");
+        let inside: Vec<_> = texts.iter().filter(|(at, _)| row.contains(at.center())).collect();
+        let [.., (name, _), (at, detail)] = inside[..] else { panic!("{id}: {inside:?}") };
+        assert!(name.right() < at.left() && at.right() <= row.right(), "{id}: {detail} has no room");
         detail.clone()
     })
     .collect()
+}
+
+/// Where the search's list is, from the first of its rows to the last: inside the window, and with its right
+/// edge under the field's.
+fn search_list(h: &Harness<'static, Shell>) -> egui::Rect {
+    let rows = ids(h).into_iter().filter(|id| id.starts_with("workspace.header.search.result."));
+    let list = rows.map(|id| rect_of(h, &id)).reduce(egui::Rect::union).expect("a row").expand2(egui::vec2(4.0, 0.0));
+    let (window, field) = (h.ctx.content_rect(), rect_of(h, "workspace.header.search"));
+    assert!(list.left() >= window.left() + 8.0 && (list.right() - field.right()).abs() < 0.1, "{list:?} in {window:?} under {field:?}");
+    list
+}
+
+/// What the pointer reads when it rests on row `n` of the search: the texts painted then.
+fn resting(h: &mut Harness<'static, Shell>, n: usize) -> Vec<String> {
+    let at = rect_of(h, &format!("workspace.header.search.result.{n}")).center();
+    h.event(egui::Event::PointerMoved(at));
+    (0..90).for_each(|_| h.step());
+    let texts = painted(h);
+    h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    h.run();
+    texts
+}
+
+/// The package at `way` in Services, made with those above it where they are not there yet.
+fn package_at(h: &mut Harness<'static, Shell>, made: &mut BTreeMap<&'static str, String>, way: &[&str]) -> String {
+    way.iter().fold(made["Services"].clone(), |parent, name| {
+        let there = agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap().iter().find_map(|p| {
+            let here = p["name"] == *name && p["parent"] == json!(parent);
+            here.then(|| p["id"].as_str().unwrap().to_string())
+        });
+        there.unwrap_or_else(|| run(h, "uml.package.add", json!({ "name": name, "parent": parent })))
+    })
+}
+
+/// The rows of the menu whose ids start with `menu` that are drawn as marked.
+fn filled(h: &Harness<'static, Shell>, menu: &str) -> Vec<String> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match s {
+            egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => out.push(r.rect),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut filled = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut filled));
+    let rows = ids(h).into_iter().filter_map(|id| Some((rect_of(h, &id), id.strip_prefix(menu)?.to_string())));
+    rows.filter(|(rect, _)| filled.contains(rect)).map(|(_, row)| row).collect()
+}
+
+/// Presses `key` until `word` is marked in the +'s menu.
+fn walk_to(h: &mut Harness<'static, Shell>, key: Key, word: &str) {
+    for _ in 0..30 {
+        if marked(h).as_deref() == Some(word) {
+            return;
+        }
+        tap(h, key);
+    }
+    panic!("{key:?} never marks {word}");
 }
 
 /// The name open for typing: the element's id, what the field holds and why it was refused.
@@ -315,23 +372,19 @@ fn the_plus_makes_an_actor_by_the_keyboard() {
             hold(&mut h, Some(PLUS));
             tap(&mut h, opens);
             let mut walked = Vec::new();
-            while walked.last() != marked(&h).as_ref() {
+            while walked.last() != marked(&h).as_ref() && walked.len() < 30 {
                 walked.extend(marked(&h));
                 tap(&mut h, Key::ArrowDown);
             }
             assert!(walked.contains(&"Actor".to_string()), "{theme:?} {opens:?}: {walked:?}");
             assert_eq!(walked.last().map(String::as_str), Some("Package"), "{theme:?} {opens:?}: Folder can't be added yet");
-            while marked(&h).as_deref() != Some("Actor") {
-                tap(&mut h, Key::ArrowUp);
-            }
+            walk_to(&mut h, Key::ArrowUp, "Actor");
             assert!(focused(&h) && selection(&h) == [at(doc(&h), &made["Services"])], "{theme:?} {opens:?}: nothing else moved");
             tap(&mut h, Key::Escape);
             assert!(!h.state().explorer.menu_open && focused(&h) && marked(&h).is_none(), "{theme:?} {opens:?}: closed onto +");
             assert_eq!(revision(&h), before + 1, "{theme:?} {opens:?}: nothing added");
             tap(&mut h, opens);
-            while marked(&h).as_deref() != Some("Actor") {
-                tap(&mut h, Key::ArrowDown);
-            }
+            walk_to(&mut h, Key::ArrowDown, "Actor");
             tap(&mut h, Key::Enter);
             assert_eq!(open_name(&h).expect("its name is open").1, "Actor 1", "{theme:?} {opens:?}");
             typed(&mut h, "Member");
@@ -399,29 +452,44 @@ fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
     select(&mut h, &[&made["Services"]]);
     hold(&mut h, Some(PLUS));
     tap(&mut h, Key::Enter);
-    while marked(&h).as_deref() != Some("Object") {
-        tap(&mut h, Key::ArrowDown);
-    }
+    walk_to(&mut h, Key::ArrowDown, "Object");
     let was = first(&h);
     selects(&mut h, &kinds);
     assert_ne!(first(&h), was, "the offers moved");
     assert_eq!(marked(&h).as_deref(), Some("Object"));
-    while marked(&h).as_deref() != Some("Literal") {
-        tap(&mut h, Key::ArrowUp);
-    }
+    walk_to(&mut h, Key::ArrowUp, "Literal");
     let before = revision(&h);
     selects(&mut h, &services);
     assert_eq!(marked(&h), None, "a package holds no literal");
     tap(&mut h, Key::Enter);
     assert_eq!((revision(&h), open_name(&h)), (before, None), "nothing is marked");
-    while marked(&h).as_deref() != Some("Object") {
-        tap(&mut h, Key::ArrowDown);
-    }
+    walk_to(&mut h, Key::ArrowDown, "Object");
     selects(&mut h, &kinds);
     tap(&mut h, Key::Enter);
     let object = open_name(&h).expect("Enter picks").0;
     let objects = agent(&mut h, "uml.object.list", json!({ "package": services }));
     assert!(objects.to_string().contains(&object), "{object} in {objects}");
+    // The pointer resting where the marked entry was marks nothing either, until it moves.
+    tap(&mut h, Key::Escape);
+    select(&mut h, &[kinds.as_str().unwrap()]);
+    press(&mut h, PLUS);
+    let literal = rect_of(&h, &format!("{PLUS}.literal")).center();
+    let point = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(at));
+        h.run();
+    };
+    let menu = format!("{PLUS}.");
+    point(&mut h, literal);
+    assert_eq!(filled(&h, &menu), ["literal"]);
+    let before = revision(&h);
+    selects(&mut h, &services);
+    assert_eq!(filled(&h, &menu), Vec::<String>::new(), "another entry came under the pointer");
+    tap(&mut h, Key::Enter);
+    assert_eq!((revision(&h), open_name(&h)), (before, None));
+    point(&mut h, literal + egui::vec2(3.0, 0.0));
+    assert_eq!(filled(&h, &menu), ["class"]);
+    tap(&mut h, Key::Enter);
+    assert_eq!(open_name(&h).expect("the marked row").1, "Class 1");
 }
 
 /// One row of the +'s menu is marked at a time, though the pointer rests on another where the menu opened: the
@@ -431,20 +499,6 @@ fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
 fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     let (mut h, made) = models(ThemeKind::Light);
     select(&mut h, &[&made["Services"]]);
-    // The rows of a menu that are filled, by where they are.
-    let marked = |h: &Harness<'static, Shell>, rows: &str| -> Vec<String> {
-        fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
-            match s {
-                egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => out.push(r.rect),
-                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-                _ => {}
-            }
-        }
-        let mut filled = Vec::new();
-        h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut filled));
-        let rows = ids(h).into_iter().filter_map(|id| Some((rect_of(h, &id), id.strip_prefix(rows)?.to_string())));
-        rows.filter(|(rect, _)| filled.contains(rect)).map(|(_, row)| row).collect()
-    };
     let point = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
         h.event(egui::Event::PointerMoved(at));
         h.run();
@@ -456,15 +510,15 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     hold(&mut h, Some(PLUS));
     tap(&mut h, Key::Enter);
     let menu = format!("{PLUS}.");
-    assert_eq!(marked(&h, &menu), ["class"], "the pointer rests on Object");
+    assert_eq!(filled(&h, &menu), ["class"], "the pointer rests on Object");
     tap(&mut h, Key::ArrowDown);
-    assert_eq!(marked(&h, &menu), ["interface"]);
+    assert_eq!(filled(&h, &menu), ["interface"]);
     // Also in the frame in which the pointer moves, as none may follow.
     h.event(egui::Event::PointerMoved(actor));
     h.step();
-    assert_eq!(marked(&h, &menu), ["actor"], "the pointer moved");
+    assert_eq!(filled(&h, &menu), ["actor"], "the pointer moved");
     tap(&mut h, Key::ArrowDown);
-    assert_eq!(marked(&h, &menu), ["object"], "on from there, the pointer resting");
+    assert_eq!(filled(&h, &menu), ["object"], "on from there, the pointer resting");
     point(&mut h, actor + egui::vec2(3.0, 0.0));
     tap(&mut h, Key::Enter);
     assert_eq!(open_name(&h).expect("the marked row").1, "Actor 1");
@@ -477,10 +531,10 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     let to = rect_of(&h, &format!("{menu}actor")).center();
     point(&mut h, to);
     point(&mut h, to + egui::vec2(3.0, 0.0));
-    assert_eq!(marked(&h, menu), ["actor"]);
+    assert_eq!(filled(&h, menu), ["actor"]);
     tap(&mut h, Key::ArrowUp);
-    assert_eq!(marked(&h, menu).len(), 1, "the pointer rests on Actor");
-    assert_ne!(marked(&h, menu), ["actor"]);
+    assert_eq!(filled(&h, menu).len(), 1, "the pointer rests on Actor");
+    assert_ne!(filled(&h, menu), ["actor"]);
 }
 
 /// The + adds an actor beside whatever is selected in a package, an actor too, and offers none in an empty model,
@@ -536,117 +590,175 @@ fn the_search_tells_actors_of_one_name_apart_by_their_paths() {
     }
 }
 
-/// Where a path is too long for its row in the search, its front is left out, so the packages nearest the
-/// actor tell two of one name apart, and where those are named alike the packages that differ show instead.
-/// A screen reader hears the whole path. A nested class's owners are cut the same way.
+/// The window the app opens with. The tests here use a larger one otherwise.
+const OPENS: egui::Vec2 = egui::vec2(1280.0, 800.0);
+
+/// Two actors of one name each show their whole path in the search (`case:actor-same-name-in-another-package`),
+/// however long the names on it are and wherever they differ: the list is as wide as its longest path needs.
 #[test]
-fn the_search_cuts_a_long_path_at_its_front() {
+fn the_search_shows_the_whole_paths_of_actors_of_one_name() {
+    let customer = ["Customer relationship North", "Customer relationship South"];
+    let last = ["North", "South"].map(|end| format!("{}{end}", &"Customer relationship management of the whole region and ".repeat(3)[..123]));
+    let work = ["1.1", "1.1.1"].map(|number| format!("Work package {number} Customer service and collections for Europe"));
+    let floors = ["Ground floor", "Children's corner", "Reading room for the youngest", "Counter"];
+    let deep = ["East branch", "West branch"].map(|branch| [&[branch][..], &floors].concat());
+    let parts = ["North", "South", "East", "West", "Centre", "Harbour", "Airport", "Old town", "New town", "Campus"];
+    let ten = parts.map(|part| format!("Customer relationship {part}"));
+    let coordinator = "Interlibrary loan coordinator";
+    let longest = "Coordinator of the interlibrary loans of a whole region";
+    let cases: Vec<(&str, Vec<Vec<&str>>)> = vec![
+        (coordinator, customer.map(|name| vec![name]).into()),
+        (coordinator, customer.map(|name| vec![name, "Counter"]).into()),
+        (longest, customer.map(|name| vec![name]).into()),
+        (coordinator, ten.each_ref().map(|name| vec![name.as_str()]).into()),
+        ("Member", ["Eastern", "Western"].map(|start| vec![start, "customer relationship"]).into()),
+        ("Member", vec![vec!["Eastern customer relationship management"], vec!["Western customer relationship management"]]),
+        ("Member", vec![vec!["Regional centre North for service in Hamburg"], vec!["Regional centre South for service in Hamburg"]]),
+        ("Member", last.each_ref().map(|name| vec![name.as_str()]).into()),
+        ("Branch manager", work.each_ref().map(|name| vec![name.as_str(), "Counter"]).into()),
+        ("Branch manager", vec![vec!["Loans", "Europe", "Orders", "Closing"], vec!["Loans", "Orders", "Europe", "Closing"]]),
+        ("Clerk", deep.into()),
+    ];
     in_both_appearances(|theme| {
-        let (mut h, made) = models(theme);
-        let loans = run(&mut h, "uml.package.add", json!({ "name": "Loans and returns", "parent": made["Services"] }));
-        let mut deep = run(&mut h, "uml.class.add", json!({ "package": loans, "name": "Reservation" }));
-        for name in ["Waiting list", "Entry of a reader", "Notice by letter"] {
-            deep = run(&mut h, "uml.nested.add", json!({ "owner": deep, "kind": "class", "name": name }));
-        }
-        for owner in ["Address", "Envelope"] {
-            let owner = run(&mut h, "uml.nested.add", json!({ "owner": deep, "kind": "class", "name": owner }));
-            run(&mut h, "uml.nested.add", json!({ "owner": owner, "kind": "enumeration", "name": "Size" }));
-        }
-        for name in ["East branch", "West branch"] {
-            let mut branch = run(&mut h, "uml.package.add", json!({ "name": name, "parent": loans }));
-            added(&mut h, &branch, "Member");
-            for name in ["Ground floor", "Children's corner", "Reading room for the youngest", "Counter"] {
-                branch = run(&mut h, "uml.package.add", json!({ "name": name, "parent": branch }));
+        let (mut h, mut made) = models(theme);
+        h.set_size(OPENS);
+        h.run();
+        for (who, ways) in &cases {
+            let mut there = Vec::new();
+            for way in ways {
+                let package = package_at(&mut h, &mut made, way);
+                there.push(added(&mut h, &package, who));
             }
-            added(&mut h, &branch, "Clerk");
-        }
-        let whole = |branch: &str| format!("Commerce platform › Services › Loans and returns › {branch}");
-        let owners = "Reservation::Waiting list::Entry of a reader::Notice by letter";
-        let deeper = "Ground floor › Children's corner › Reading room for the youngest › Counter";
-        for (query, kind, tells, last, says) in [
-            ("member", "Actor", ["› East branch", "› West branch"], "", ["East branch", "West branch"].map(whole)),
-            (
-                "clerk",
-                "Actor",
-                ["› East branch ›", "› West branch ›"],
-                "Counter",
-                ["East branch", "West branch"].map(|b| format!("{} › {deeper}", whole(b))),
-            ),
-            ("size", "Enumeration", ["::Address", "::Envelope"], "", ["Address", "Envelope"].map(|o| format!("{owners}::{o}"))),
-        ] {
-            let said = found(&mut h, query);
-            let shown = painted(&h);
-            for (tells, says) in tells.iter().zip(&says) {
-                let cut = |t: &&String| t.starts_with(&format!("{kind} · ")) && t.contains('…');
-                let row = shown.iter().filter(cut).find(|t| t.contains(tells)).unwrap_or_else(|| panic!("{theme:?}: {tells} in {shown:?}"));
-                assert!(row.ends_with(if last.is_empty() { tells } else { last }), "{theme:?}: {row}");
-                assert!(said.iter().any(|said| said.ends_with(&format!("{kind} · {says}"))), "{theme:?}: {says} in {said:?}");
-            }
-            assert!(!cut_short(&h).iter().any(|t| t.contains(" · ")), "{theme:?}: {:?}", cut_short(&h));
+            let said = found(&mut h, who);
+            let drawn = drawn_details(&h);
+            let mut whole: Vec<String> = ways.iter().map(|way| format!("Actor · Commerce platform › Services › {}", way.join(" › "))).collect();
+            assert!(said.iter().zip(&drawn).all(|(said, drawn)| said.ends_with(drawn.as_str())), "{theme:?} {who}: {said:?}");
+            let mut shown = drawn.clone();
+            shown.sort();
+            whole.sort();
+            assert_eq!(shown, whole, "{theme:?} {who}");
+            search_list(&h);
+            let times = |texts: Vec<String>| texts.iter().filter(|text| **text == drawn[0]).count();
+            assert_eq!(times(resting(&mut h, 0)), 1, "{theme:?} {who}: read whole, so no tooltip says it again");
             tap(&mut h, Key::Escape);
+            run(&mut h, "element.remove", json!({ "ids": there }));
         }
     });
 }
 
-/// Two actors of one name in packages whose long names differ only at their end, in the middle or at their
-/// start never read alike in the search: each row shows the part that differs, as drawn, in a narrow and a
-/// wide window, beside a short and a long name, and deeper down too. The whole path stays for a screen
-/// reader and on hover.
+/// A path that the window has no room for, also one that gets narrower while the list is open, is cut at its
+/// front, so the package nearest the actor stays; a nested class's owners are cut the same way, and a name
+/// too long alone at its end. Each is whole for a screen reader and where the pointer rests on it, and the
+/// list stays in the window.
 #[test]
-fn the_search_shows_the_part_in_which_two_long_paths_differ() {
-    let (mut h, made) = models(ThemeKind::Light);
-    let mut tops = 0;
-    for size in [egui::vec2(800.0, 600.0), SIZE, egui::vec2(2560.0, 1440.0)] {
-        h.set_size(size);
+fn the_search_cuts_a_path_that_the_window_has_no_room_for_at_its_front() {
+    let (mut h, mut made) = models(ThemeKind::Light);
+    let halls = ["Regional customer service centre", "Interlibrary loans and returns", "Reading room for the youngest"];
+    let long = format!("{}end", "Customer relationship management of the whole region and ".repeat(3).split_at(125).0);
+    for counter in ["Counter North", "Counter South"] {
+        let package = package_at(&mut h, &mut made, &[&halls[..], &[counter]].concat());
+        added(&mut h, &package, "Clerk");
+    }
+    let package = package_at(&mut h, &mut made, &[&long]);
+    added(&mut h, &package, "Reader");
+    let owners = ["Reservation of a meeting room", "Waiting list of all the readers", "Entry of a reader in the list", "Notice by letter or message"];
+    let mut owner = run(&mut h, "uml.class.add", json!({ "package": made["Services"], "name": owners[0] }));
+    for name in &owners[1..] {
+        owner = run(&mut h, "uml.nested.add", json!({ "owner": owner, "kind": "class", "name": name }));
+    }
+    for name in ["Address", "Envelope"] {
+        let owner = run(&mut h, "uml.nested.add", json!({ "owner": owner, "kind": "class", "name": name }));
+        run(&mut h, "uml.nested.add", json!({ "owner": owner, "kind": "enumeration", "name": "Size" }));
+    }
+    let services = "Actor · Commerce platform › Services ›";
+    for (query, whole, ends) in [
+        (
+            "clerk",
+            ["North", "South"].map(|end| format!("{services} {} › Counter {end}", halls.join(" › "))).to_vec(),
+            ["Counter North", "Counter South"].to_vec(),
+        ),
+        ("size", ["Address", "Envelope"].map(|end| format!("Enumeration · {}::{end}", owners.join("::"))).to_vec(), ["Address", "Envelope"].to_vec()),
+        ("reader", vec![format!("{services} {long}")], vec!["…"]),
+    ] {
+        h.set_size(OPENS);
         h.run();
-        for (names, tells) in [
-            (["Customer relationship North", "Customer relationship South"], ["North", "South"]),
-            (["Regional customer service centre for Hamburg North", "Regional customer service centre for Hamburg South"], ["North", "South"]),
-            (["Regional centre North for customer service in Hamburg", "Regional centre South for customer service in Hamburg"], ["North", "South"]),
-            (["Eastern customer relationship management of the region", "Western customer relationship management of the region"], ["East", "West"]),
-        ] {
-            // The list is as wide in each window; the longer the name, the narrower the room beside it.
-            let longest = "Coordinator of the interlibrary loans of a whole region";
-            for (who, below) in [
-                ("Member", None),
-                ("Interlibrary loan coordinator", None),
-                ("Interlibrary loan coordinator", Some("Counter")),
-                (longest, None),
-                (longest, Some("Counter")),
-            ] {
-                let what = format!("{size:?}: {who} in {names:?}, {below:?}");
-                tops += 1;
-                let loans = format!("Loans and returns {tops}");
-                let top = run(&mut h, "uml.package.add", json!({ "name": loans, "parent": made["Services"] }));
-                let mut both = Vec::new();
-                for name in names {
-                    let mut package = run(&mut h, "uml.package.add", json!({ "name": name, "parent": top }));
-                    if let Some(below) = below {
-                        package = run(&mut h, "uml.package.add", json!({ "name": below, "parent": package }));
-                    }
-                    both.push(added(&mut h, &package, who));
-                }
-                let said = found(&mut h, who);
-                let drawn = drawn_details(&h);
-                assert_eq!((said.len(), drawn.len()), (2, 2), "{what}: {said:?}");
-                for (n, tell) in tells.iter().enumerate() {
-                    let row = drawn.iter().position(|text| text.contains(tell)).unwrap_or_else(|| panic!("{what}: {tell} in {drawn:?}"));
-                    assert!(!drawn[row].contains(tells[1 - n]) && drawn[1 - row] != drawn[row], "{what}: {drawn:?}");
-                    let end = below.map(|below| format!(" › {below}")).unwrap_or_default();
-                    let whole = format!("Actor · Commerce platform › Services › {loans} › {}{end}", names[n]);
-                    assert!(said[row].ends_with(&whole), "{what}: {said:?}");
-                    if drawn[row].contains('…') {
-                        let at = rect_of(&h, &format!("workspace.header.search.result.{row}")).center();
-                        h.event(egui::Event::PointerMoved(at));
-                        (0..90).for_each(|_| h.step());
-                        assert!(painted(&h).contains(&whole), "{what}: the tooltip");
-                    }
-                }
-                tap(&mut h, Key::Escape);
-                h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
-                run(&mut h, "element.remove", json!({ "ids": both }));
-            }
+        found(&mut h, query);
+        let rows = |drawn: Vec<String>| drawn.into_iter().take(whole.len()).collect::<Vec<_>>();
+        assert_eq!(rows(drawn_details(&h)), whole);
+        let wide = search_list(&h);
+        h.set_size(egui::vec2(800.0, 600.0));
+        h.run();
+        assert!(h.state().home_search.open && search_list(&h).width() < wide.width(), "{query}: narrower with the window");
+        let drawn = rows(drawn_details(&h));
+        for (n, ((drawn, whole), end)) in drawn.iter().zip(&whole).zip(&ends).enumerate() {
+            let (kind, way) = drawn.split_once(" · ").unwrap();
+            assert!(whole.starts_with(kind) && way.ends_with(end), "{query}: {drawn}");
+            assert!(way.starts_with('…') || (*end == "…" && whole.contains(way.trim_end_matches('…'))), "{query}: {drawn}");
+            assert!(listed(&h)[n].ends_with(whole.as_str()), "{query}: {:?}", listed(&h));
+            assert!(resting(&mut h, n).contains(whole), "{query}: the tooltip of {drawn}");
         }
+        tap(&mut h, Key::Escape);
+    }
+}
+
+/// The list is as wide as ever while the paths in it are short, and wider only as long as a longer one is
+/// listed, its right edge and its rows' height staying where they are. All of it is the list: a row is picked
+/// by a click in the part it grew by too, and by the keys, and a press beside a row there leaves it open.
+#[test]
+fn the_search_list_is_as_wide_as_its_longest_path_and_picked_from_in_all_of_it() {
+    let (mut h, mut made) = models(ThemeKind::Light);
+    h.set_size(OPENS);
+    h.run();
+    let mut both = Vec::new();
+    for end in ["North", "South"] {
+        let package = package_at(&mut h, &mut made, &["Regional customer service centre for Hamburg and Bremen", end]);
+        both.push(added(&mut h, &package, "Member"));
+    }
+    added(&mut h, &made["Services"], "Memo");
+    let least = rect_of(&h, "workspace.header.search").width().max(420.0);
+    // The pointer rests where the list will grow to, and picks nothing there until it moves.
+    let rest = rect_of(&h, "workspace.header.search").left_bottom() + egui::vec2(-330.0, 95.0);
+    h.event(egui::Event::PointerMoved(rest));
+    h.run();
+    key(&mut h, Key::K, egui::Modifiers::COMMAND);
+    typed(&mut h, "mem");
+    assert!(rect_of(&h, "workspace.header.search.result.1").contains(rest), "{rest:?}");
+    assert_eq!(h.state().home_search.highlight, 0, "the first row, as typed");
+    [Key::ArrowDown, Key::ArrowDown].into_iter().for_each(|down| tap(&mut h, down));
+    assert_eq!(h.state().home_search.highlight, 2, "the keys go on from there");
+    h.event(egui::Event::PointerMoved(rest + egui::vec2(2.0, 0.0)));
+    h.run();
+    assert_eq!(h.state().home_search.highlight, 1, "the row the pointer moved on");
+    let (wide, first) = (search_list(&h), rect_of(&h, "workspace.header.search.result.0"));
+    assert!(wide.width() > least + 40.0, "{wide:?}");
+    typed(&mut h, "o");
+    let (short, now) = (search_list(&h), rect_of(&h, "workspace.header.search.result.0"));
+    assert_eq!((short.width(), short.right(), now.top()), (least, wide.right(), first.top()), "short rows alone");
+    tap(&mut h, Key::Backspace);
+    assert_eq!(search_list(&h), wide, "the long ones again");
+    tap(&mut h, Key::Escape);
+    let clicked = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(at));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        }
+        h.run();
+    };
+    select(&mut h, &[]);
+    found(&mut h, "member");
+    let (list, second) = (search_list(&h), rect_of(&h, "workspace.header.search.result.1"));
+    let x = list.left() + 8.0;
+    assert!(x < list.right() - least, "in the part it grew by");
+    clicked(&mut h, egui::pos2(x, list.top() - 14.0));
+    assert!(h.state().home_search.open && selection(&h).is_empty(), "its heading's line");
+    clicked(&mut h, egui::pos2(x, second.center().y));
+    assert_eq!(selection(&h), [at(doc(&h), &both[1])]);
+    assert!(!h.state().home_search.open);
+    for (downs, id) in both.iter().enumerate() {
+        found(&mut h, "member");
+        (0..downs).for_each(|_| tap(&mut h, Key::ArrowDown));
+        tap(&mut h, Key::Enter);
+        assert_eq!(selection(&h), [at(doc(&h), id)], "{downs} down");
     }
 }
 
