@@ -257,7 +257,11 @@ package.
   one and shows its row. The same with Diagrams or Source Control open, or Models folded away: Models
   opens on the row, and a filter there that hides it goes. The filter stays for an element that a diagram
   shows. Enter or Space held down for a second on **+** opens its menu and adds nothing; Enter held on the
-  row marked adds one, its name still open. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
+  row marked adds one, its name still open. One row at most is marked in the menus of Models, and Enter does
+  that one: click **+** and press Enter, and nothing is added; point at Actor, then at the grey Folder, and
+  no row is marked. Right click `Services`, rest the pointer on New ▸ and hold Enter for a second: its list
+  shows with its first row marked, and nothing is made. With **+** open by a click, Shift+F10 closes it and
+  opens the menu of the row selected. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
   relationship North` and `Customer relationship South`, each row shows its whole path in a window of
   1280, and the list grows to the left for it; a click near its left edge picks the row there. In a
   window of 800, the path of an actor in `Regional customer service centre for Hamburg` › `Interlibrary

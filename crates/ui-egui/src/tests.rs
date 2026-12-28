@@ -6625,7 +6625,7 @@ fn the_plus_adds_a_schema_named_in_place_and_enter_renames_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
     let at = rect_of(&h, "workspace.explorer.add").center();
     click(&mut h, at);
-    assert!(h.state().explorer.menu_open);
+    assert!(h.state().explorer.adding());
     let at = rect_of(&h, "workspace.explorer.add.package").center();
     click(&mut h, at);
     h.run();
@@ -14171,10 +14171,10 @@ fn showing_what_models_has_no_row_for_leaves_its_filter() {
     let (line, class) = (made(&h, archforge_mof::toy::GENERALIZATION), made(&h, archforge_mof::toy::CLASS));
     for (id, kept) in [(line, true), (class, false)] {
         h.state_mut().explorer.filter = "zz".into();
-        h.state_mut().explorer.menu_open = true;
+        h.state_mut().explorer.menu = Some(crate::explorer::Menu::new(crate::explorer::MenuOf::Add, false));
         crate::explorer::show(h.state_mut(), id);
         let explorer = &h.state().explorer;
-        assert_eq!((explorer.filter.as_str(), explorer.menu_open), if kept { ("zz", true) } else { ("", false) });
+        assert_eq!((explorer.filter.as_str(), explorer.adding()), if kept { ("zz", true) } else { ("", false) });
         h.run();
     }
 }
@@ -18793,10 +18793,10 @@ fn shift_f10_opens_the_models_row_menu_only_with_shift_alone() {
         assert!(h.ctx.memory(|m| m.focused().is_none()), "{theme:?}: no widget has the keys, so the tree has them");
         for more in [M::ALT, M::CTRL, M::MAC_CMD | M::COMMAND, M::CTRL | M::COMMAND] {
             key(&mut h, egui::Key::F10, M::SHIFT | more);
-            assert!(h.state().explorer.context.is_none(), "{theme:?}: {more:?} more opens nothing");
+            assert_eq!(h.state().explorer.menu, None, "{theme:?}: {more:?} more opens nothing");
         }
         key(&mut h, egui::Key::F10, M::SHIFT);
-        assert_eq!(h.state().explorer.context.as_ref().map(|c| c.target), Some(rows[0].id), "{theme:?}: ⇧F10 opens the row's menu");
+        assert_eq!(h.state().explorer.row_menu(), Some(rows[0].id), "{theme:?}: ⇧F10 opens the row's menu");
     });
 }
 

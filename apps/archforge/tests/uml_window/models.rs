@@ -1428,7 +1428,7 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         // D1: the menu on Order's row.
         let row = rect_of(&h, &format!("workspace.explorer.row.{order}"));
         right_click(&mut h, row.center());
-        assert!(h.state().explorer.context.is_some(), "{theme:?}: the menu opened");
+        assert!(h.state().explorer.row_menu().is_some(), "{theme:?}: the menu opened");
         for id in [
             "workspace.explorer.contextMenu.newInside",
             "workspace.explorer.contextMenu.rename",
@@ -1482,9 +1482,9 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         select_named(&mut h, archforge_uml::CLASS, "Order");
         h.state_mut().explorer.focused = true;
         key(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
-        assert!(h.state().explorer.context.is_some(), "the keys open the menu");
+        assert!(h.state().explorer.row_menu().is_some(), "the keys open the menu");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(h.state().explorer.context.is_none(), "Escape closes it");
+        assert_eq!(h.state().explorer.menu, None, "Escape closes it");
         // An enumeration owns none: New inside is listed, disabled, the reason its description.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [made.to_string()] })).unwrap();
         h.run();
@@ -1499,7 +1499,7 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         assert_eq!((h.state().session.as_ref().unwrap().revision(), st.alive().count()), before, "{theme:?}: the model unchanged");
         assert!(archforge_uml::nesting::nested(st, st.by_uuid(made).unwrap()).is_empty(), "nothing nested in the enumeration");
         assert!(h.state().explorer.rename.is_none(), "no name opened for typing");
-        h.state_mut().explorer.context = None;
+        h.state_mut().explorer.menu = None;
         // D2: its Properties name its owner.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();

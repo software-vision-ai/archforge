@@ -1705,8 +1705,7 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
         c.reuse.is_some(),
         c.source_choice.is_some(),
         c.popover.is_some(),
-        e.menu_open,
-        e.context.is_some(),
+        e.menu.is_some(),
         shell.diagrams.menu.is_some(),
     ]
     .into_iter()

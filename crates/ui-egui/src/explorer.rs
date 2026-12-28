@@ -60,22 +60,18 @@ pub struct State {
     pub filter: String,
     /// A name being typed in place.
     pub rename: Option<Rename>,
-    /// The `+` menu, open under its button.
-    pub menu_open: bool,
-    /// The entry of the `+` menu that is marked, by its key, as an agent that selects another element
-    /// changes which entries there are.
-    pub(crate) menu_reached: Option<&'static str>,
-    /// A row's context menu, open where it was asked for (AR-132, D1).
-    pub context: Option<ContextMenu>,
+    /// The menu that is open: the `+`'s or a row's own, never both.
+    pub menu: Option<Menu>,
     /// The removal waiting for the dialog's answer.
     pub delete: Option<Delete>,
     /// The question on the screen.
     asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
-    /// The Enter or Space that gave it the keyboard ([`take_keys`]) or passed the keys on in it
-    /// ([`State::takers`]), while that is held down. `workspace::show` takes what it repeats out of each
-    /// frame before anything reads a key, so nothing here has to tell a repeat from a press.
+    /// The Enter or Space that gave it the keyboard ([`take_keys`]), opened or closed something in it
+    /// ([`State::takers`]) or was pressed while a menu was open, while that is held down. `workspace::show`
+    /// takes what it repeats out of each frame before anything reads a key, so nothing here has to tell a
+    /// repeat from a press.
     pub(crate) pressed: widgets::HeldPress,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
@@ -107,11 +103,24 @@ struct Listed {
 }
 
 impl State {
-    /// What takes the keys before the tree does: the `+` menu, a row's menu with whether its submenu is open,
-    /// and the name being typed. A key that opens or closes one of them has done what it was pressed for: held
-    /// down, it neither picks in the menu it opened, nor keeps the name it opened, nor opens that again.
-    pub(crate) fn takers(&self) -> (bool, Option<(Uuid, bool)>, Option<Uuid>) {
-        (self.menu_open, self.context.as_ref().map(|menu| (menu.target, menu.sub)), self.rename.as_ref().map(|name| name.target))
+    /// What takes the keys before the tree does: whether a menu is open, and the name being typed. A key that
+    /// opens or closes one of them has done what it was pressed for: held down, it neither keeps the name it
+    /// opened nor opens that or the menu again.
+    pub(crate) fn takers(&self) -> (bool, Option<Uuid>) {
+        (self.menu.is_some(), self.rename.as_ref().map(|name| name.target))
+    }
+
+    /// Whether the `+`'s menu is open.
+    pub fn adding(&self) -> bool {
+        self.menu.as_ref().is_some_and(|menu| menu.of == MenuOf::Add)
+    }
+
+    /// The element whose row's own menu is open.
+    pub fn row_menu(&self) -> Option<Uuid> {
+        match self.menu.as_ref()?.of {
+            MenuOf::Row { target, .. } => Some(target),
+            MenuOf::Add => None,
+        }
     }
 }
 
@@ -275,15 +284,49 @@ pub(crate) fn scroll_tree(
     state.offset
 }
 
-/// A row's context menu: the row's element, where it opens, whether its New inside ▸ submenu is
-/// open, and the rows the arrow keys reached in it and in the submenu.
+/// The menu open in Models, with the one mark there is for all of it. The mark is on a row that can be
+/// picked, or nowhere, and the drawing, Enter, → and a screen reader take it from here. The last input
+/// decides where it is (`turn`): an arrow moves it, a pointer that moves onto a row takes it there, one
+/// that rests does not.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ContextMenu {
-    pub target: Uuid,
-    pub at: egui::Pos2,
-    pub sub: bool,
-    pub reached: Option<usize>,
-    pub sub_reached: Option<usize>,
+pub struct Menu {
+    of: MenuOf,
+    /// Whether the list of a row's New ▸ is open beside it.
+    list: bool,
+    mark: Mark,
+    /// Whether it opened in this frame. It reads its keys and the pointer from the next one on, so the press
+    /// that opened it does nothing in it.
+    fresh: bool,
+}
+
+/// What a menu of Models is of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenuOf {
+    /// The `+`, whose menu opens under it.
+    Add,
+    /// The row of `target`, whose own menu opens at `at` (AR-132, D1).
+    Row { target: Uuid, at: egui::Pos2 },
+}
+
+/// The marked row of a menu, by its id, as what an agent changes moves the rows and takes some away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Mark {
+    Nowhere,
+    /// On the first row that can be picked, once the rows are known: where the keys open a menu.
+    First,
+    On(String),
+}
+
+impl Menu {
+    /// The menu of `of` as it opens, by the keys with its first row marked or by the pointer with none.
+    pub(crate) fn new(of: MenuOf, by_keys: bool) -> Self {
+        Self { of, list: false, mark: if by_keys { Mark::First } else { Mark::Nowhere }, fresh: true }
+    }
+
+    /// Whether the row with the id `id` is the marked one.
+    fn marks(&self, id: &str) -> bool {
+        matches!(&self.mark, Mark::On(on) if on == id)
+    }
 }
 
 /// A name being typed in place: the element, the text so far, whether the element was just made
@@ -680,7 +723,7 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     shell.state.show_explorer(crate::state::Explorer::Models);
     crate::editing::select(shell, vec![id]);
     if bring(shell, id, false) {
-        shell.explorer.menu_open = false;
+        shell.explorer.menu = None;
     }
 }
 
@@ -736,22 +779,20 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     shell.explorer.dropped = None;
     ux::text(&paint, at(20.0, 25.0), &tr("Models").to_uppercase(), types::EYEBROW, p.text, Some((r.width() - 80.0).max(0.0)));
     let add = Rect::from_min_size(pos2(r.right() - 40.0, r.top() + 20.0), Vec2::splat(24.0));
-    let menu_open = shell.explorer.menu_open;
-    if menu_open {
+    let (was_open, adding) = (shell.explorer.menu.is_some(), shell.explorer.adding());
+    if adding {
         paint.rect_filled(add, 6.0, p.accent_tint);
     }
-    ux::icon_in(&paint, Rect::from_center_size(add.center(), Vec2::splat(16.0)), &icons::PLUS, if menu_open { p.accent } else { p.text_secondary });
+    ux::icon_in(&paint, Rect::from_center_size(add.center(), Vec2::splat(16.0)), &icons::PLUS, if adding { p.accent } else { p.text_secondary });
     let live = shell.session.is_some() && !shell.looking_only();
     let plus = control(shell, ui, ADD, "button", add, live).on_hover_text(tr("Add"));
     // Enter is the menu's while that is open, though the button has the keyboard.
     let (enter, space) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Space)));
-    if plus.clicked() && !(menu_open && enter) {
-        shell.explorer.menu_open = !menu_open;
-        // Opened with the keyboard it has its first row marked, as a row's own menu has.
-        shell.explorer.menu_reached = addable(shell).first().filter(|_| enter || space).map(|offer| offer.key);
+    if plus.clicked() && !(adding && enter) {
+        shell.explorer.menu = (!adding).then(|| Menu::new(MenuOf::Add, enter || space));
     }
     // So the arrows walk the open menu and take the keyboard nowhere, and Escape leaves it on the button.
-    let kept = egui::EventFilter { escape: menu_open, horizontal_arrows: menu_open, vertical_arrows: menu_open, tab: false };
+    let kept = egui::EventFilter { escape: adding, horizontal_arrows: adding, vertical_arrows: adding, tab: false };
     ui.memory_mut(|m| m.set_focus_lock_filter(plus.id, kept));
     // Before the rows are listed, so an element just selected, as one an agent adds is, has its row in
     // this frame.
@@ -807,7 +848,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     ui.ctx().accesskit_node_builder(tree_resp.id, |node| node.set_role(egui::accesskit::Role::Group));
     if tree_resp.clicked() {
         shell.explorer.focused = true;
-        shell.explorer.menu_open = false;
+        shell.explorer.menu = None;
         if shell.explorer.rename.is_some() {
             commit_rename(shell);
         }
@@ -817,7 +858,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // The rows scroll under the filter; a row newly selected is brought into view.
     let follow = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o).map(|i| (i, rows[i].id)));
     let tail = if rows.len() >= MAX_ROWS { 40.0 } else { 12.0 };
-    let wheel = !shell.explorer.menu_open && shell.explorer.dragging.is_none();
+    let wheel = !shell.explorer.adding() && shell.explorer.dragging.is_none();
     // A row, its arrow and its drag handle take the keyboard too, and the tree follows it (AR-478).
     let id = |row: &Row, part: &str| widgets::egui_id(&format!("workspace.explorer.row.{}{part}", row.id));
     let ids = |i: usize| ["", ".fold", ".drag"].map(|part| id(&rows[i], part)).to_vec();
@@ -900,30 +941,25 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // with Alt or Control more (`consume_key` lets Alt through).
     let menu_keys = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };
     if tree_keys
-        && shell.explorer.context.is_none()
         && ui.input_mut(|i| crate::actions::take(i, &menu_keys))
         && let Some(i) = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o))
     {
         let y = r.top() + FIRST_ROW + i as f32 * ROW - offset;
         let indent = f32::from(rows[i].depth) * INDENT;
-        shell.explorer.context = Some(ContextMenu {
-            target: rows[i].id,
-            at: pos2(r.left() + 53.0 + indent, y + ROW_HEIGHT - 6.0),
-            sub: false,
-            reached: Some(0),
-            sub_reached: None,
-        });
+        let at = pos2(r.left() + 53.0 + indent, y + ROW_HEIGHT - 6.0);
+        shell.explorer.menu = Some(Menu::new(MenuOf::Row { target: rows[i].id, at }, true));
     }
     // A notation's menu that takes typing, Backspace, the arrows and Enter keeps them, as a picker
     // filtered as it is typed does.
-    if tree_keys && shell.explorer.context.is_none() && !menu_open && !shell.notation_states.menu_takes_keys(shell.panels.menu) {
+    if tree_keys && shell.explorer.menu.is_none() && !was_open && !shell.notation_states.menu_takes_keys(shell.panels.menu) {
         keyboard(shell, ui, rows, selected_obj, tree_view(tree, r.top() + FIRST_ROW, ROW));
     }
-    if shell.explorer.menu_open {
-        add_menu(shell, ui, p, add, menu_open);
-    }
-    if shell.explorer.context.is_some() {
-        context_menu(shell, ui, p);
+    // A project that is only looked at offers none.
+    if let Some(menu) = shell.explorer.menu.take().filter(|_| !shell.looking_only()) {
+        match menu.of {
+            MenuOf::Add => add_menu(shell, ui, p, add, menu),
+            MenuOf::Row { target, at } => row_menu(shell, ui, p, (target, at), menu),
+        }
     }
     drag_ghost(shell, ui, p, rows);
     // A drag whose row was not drawn when the button went up has ended all the same.
@@ -1048,7 +1084,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     }
     if resp.clicked() {
         shell.explorer.focused = true;
-        shell.explorer.menu_open = false;
+        shell.explorer.menu = None;
         if shell.explorer.rename.is_some() {
             commit_rename(shell);
         }
@@ -1068,13 +1104,12 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     // A right click selects the row and opens its menu where it was pressed (D1).
     if resp.secondary_clicked() {
         shell.explorer.focused = true;
-        shell.explorer.menu_open = false;
         if shell.explorer.rename.is_some() {
             commit_rename(shell);
         }
         select(shell, Some(row.id));
         let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(pos2(hit.left() + 45.0 + indent, hit.bottom()));
-        shell.explorer.context = Some(ContextMenu { target: row.id, at, sub: false, reached: None, sub_reached: None });
+        shell.explorer.menu = Some(Menu::new(MenuOf::Row { target: row.id, at }, false));
     }
 }
 
@@ -1212,6 +1247,8 @@ struct MenuRow {
     icon: Option<&'static ux::Icon>,
 }
 
+/// New ▸ in a row's own menu, before the ids of the rows in the list it opens.
+const NEW: &str = "workspace.explorer.contextMenu.newInside";
 /// The `+` of Models, and the width of the menu it opens.
 const ADD: &str = "workspace.explorer.add";
 const ADD_WIDTH: f32 = 200.0;
@@ -1220,22 +1257,90 @@ const CONTEXT_ROW: f32 = 30.0;
 
 /// The row of a menu that the pointer moves onto in this frame. One that only comes to stand under a resting
 /// pointer is none.
-fn moved_onto(ui: &egui::Ui, rows: &[MenuRow]) -> Option<usize> {
-    let over = |row: &MenuRow| ui.ctx().read_response(widgets::egui_id(&row.id)).is_some_and(|resp| resp.hovered());
-    rows.iter().position(over).filter(|_| pointer_moves(ui))
+fn moved_onto<'a>(ui: &egui::Ui, rows: &'a [MenuRow]) -> Option<&'a MenuRow> {
+    let over = |row: &&MenuRow| ui.ctx().read_response(widgets::egui_id(&row.id)).is_some_and(|r| r.hovered());
+    rows.iter().find(over).filter(|_| pointer_moves(ui))
 }
 
-/// The one row of a menu that is marked in this frame: the one that can be picked and the pointer moves onto,
-/// else the one last `reached` by it or by the keys. Worked out once, after the arrows and before the menu is
-/// drawn, for the drawing, Enter and a screen reader to take, so that they never differ.
-fn marked_row(ui: &egui::Ui, rows: &[MenuRow], reached: Option<usize>) -> Option<usize> {
-    let live = |i: &usize| rows.get(*i).is_some_and(|row| row.live);
-    moved_onto(ui, rows).filter(live).or(reached.filter(live))
+/// The keys of a menu pressed in a frame.
+#[derive(Clone, Copy, Default)]
+struct MenuKeys {
+    down: bool,
+    up: bool,
+    left: bool,
+    right: bool,
+    enter: bool,
+    escape: bool,
+}
+
+impl MenuKeys {
+    /// Takes them out of the frame's input.
+    fn take(ui: &egui::Ui) -> Self {
+        use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
+        let [down, up, left, right, enter, escape] =
+            ui.input_mut(|i| [ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Enter, Escape].map(|key| i.consume_key(egui::Modifiers::NONE, key)));
+        Self { down, up, left, right, enter, escape }
+    }
+}
+
+/// What a frame's input does with an open menu.
+enum Turn {
+    Stays,
+    Closes,
+    /// Enter does the row with this id.
+    Does(String),
+}
+
+/// Moves the mark of `menu`, whose own rows are `rows` and whose New ▸ lists `list`, by what came in this
+/// frame, before anything is drawn. First the mark is looked up among the rows as they are now, and one gone
+/// or grey can't hold it. Then the arrows walk what opened last, from its first row where it has no mark, and
+/// ← and Escape close New's list. Then the pointer: onto a row it takes the mark there, onto a grey one it
+/// clears it, and New's list is open while it is on New or in the list. Enter and → come last and take the
+/// mark as it is by then: New opens its list with its first row marked, and Enter does any other row.
+fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys: MenuKeys) -> Turn {
+    let live = |rows: &[MenuRow], id: &str| rows.iter().any(|row| row.live && row.id == id);
+    let on = |row: Option<&MenuRow>| row.filter(|row| row.live).map_or(Mark::Nowhere, |row| Mark::On(row.id.clone()));
+    let first = |rows: &[MenuRow]| on(rows.iter().find(|row| row.live));
+    if menu.list && !live(rows, NEW) {
+        (menu.list, menu.mark) = (false, Mark::Nowhere);
+    }
+    menu.mark = match std::mem::replace(&mut menu.mark, Mark::Nowhere) {
+        Mark::First => first(rows),
+        Mark::On(id) if live(rows, &id) || (menu.list && live(list, &id)) => Mark::On(id),
+        Mark::On(_) | Mark::Nowhere => Mark::Nowhere,
+    };
+    if std::mem::take(&mut menu.fresh) {
+        return Turn::Stays;
+    }
+    if keys.down || keys.up {
+        let walked: Vec<&MenuRow> = if menu.list { list } else { rows }.iter().filter(|row| row.live).collect();
+        let at = walked.iter().position(|row| menu.marks(&row.id));
+        menu.mark = on(step(at, walked.len(), keys.down).and_then(|i| walked.get(i).copied()));
+    }
+    if menu.list && (keys.left || keys.escape) {
+        (menu.list, menu.mark) = (false, Mark::On(NEW.into()));
+    } else if keys.escape {
+        return Turn::Closes;
+    }
+    if let Some(row) = moved_onto(ui, list).filter(|_| menu.list) {
+        menu.mark = on(Some(row));
+    } else if let Some(row) = moved_onto(ui, rows) {
+        menu.mark = on(Some(row));
+        menu.list = menu.marks(NEW);
+    }
+    if menu.marks(NEW) {
+        if keys.enter || keys.right {
+            (menu.list, menu.mark) = (true, first(list));
+        }
+    } else if let (true, Mark::On(id)) = (keys.enter, &menu.mark) {
+        return Turn::Does(id.clone());
+    }
+    Turn::Stays
 }
 
 /// The rows of a menu at `m`, from `top`, a line before row `separator`: each live row a control,
-/// each other one saying why on hover and to a screen reader; the row `marked` ([`marked_row`]) filled.
-/// Gives the row clicked.
+/// each other one saying why on hover and to a screen reader; the row that `menu` marks filled, and New ▸
+/// quietly while its list is open and the mark is in there. Gives the row clicked.
 #[allow(clippy::too_many_arguments, reason = "a menu's rows are drawn for their frame, layer and marks")]
 fn menu_rows(
     shell: &mut Shell,
@@ -1245,7 +1350,7 @@ fn menu_rows(
     top: f32,
     rows: &[MenuRow],
     separator: Option<usize>,
-    marked: Option<usize>,
+    menu: &Menu,
     danger: Option<usize>,
 ) -> Option<usize> {
     let paint = ui.painter().clone();
@@ -1269,8 +1374,10 @@ fn menu_rows(
             });
             resp.on_hover_text(why).accessible_name(item.label.as_str())
         };
-        if marked == Some(i) {
+        if menu.marks(&item.id) {
             paint.rect_filled(row, 5.0, p.accent_tint);
+        } else if menu.list && item.id == NEW {
+            paint.rect_filled(row, 5.0, p.page);
         }
         let ink = if !item.live {
             p.text_muted
@@ -1311,19 +1418,12 @@ fn step(at: Option<usize>, n: usize, down: bool) -> Option<usize> {
     })
 }
 
-/// A row's context menu (D1): New inside {name} ▸ on a classifier, its submenu the kinds it may
-/// nest, then Rename, Show in diagram and Delete from model. The arrows walk it, → opens the
-/// submenu and ← closes it, Enter picks, Escape closes; a press elsewhere closes it.
-fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
-    if shell.looking_only() {
-        shell.explorer.context = None;
-    }
-    let Some(menu) = shell.explorer.context.clone() else { return };
+/// The own menu of the row of `target` (D1), at `at`: New inside {name} ▸ on a classifier, its submenu the
+/// kinds it may nest, then Rename, Show in diagram and Delete from model. The arrows walk it, → opens the
+/// submenu and ← closes it, Enter picks, Escape closes; a press elsewhere closes it ([`turn`]).
+fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, egui::Pos2), mut menu: Menu) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    let Some(obj) = store.by_uuid(menu.target).filter(|o| store.is_alive(*o)) else {
-        shell.explorer.context = None;
-        return;
-    };
+    let Some(obj) = store.by_uuid(target).filter(|o| store.is_alive(*o)) else { return };
     let ui_of = crate::notation_ui::of(shell.notation_uis, store, obj);
     let inside = ui_of.and_then(|u| u.inside(store, obj));
     let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
@@ -1331,7 +1431,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     if let Some(inside) = &inside {
         rows.push((
             MenuRow {
-                id: "workspace.explorer.contextMenu.newInside".into(),
+                id: NEW.into(),
                 label: inside.word.clone(),
                 detail: "▸".into(),
                 live: inside.why_not.is_none(),
@@ -1381,15 +1481,15 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     let (rows, acts): (Vec<MenuRow>, Vec<ContextAct>) = rows.into_iter().unzip();
     let window = ui.ctx().content_rect();
     let height = 8.0 + rows.len() as f32 * CONTEXT_ROW + 9.0;
-    let x = menu.at.x.min(window.right() - CONTEXT_WIDTH - 8.0).max(window.left() + 8.0);
-    let y = menu.at.y.min(window.bottom() - height - 8.0).max(window.top() + 8.0);
+    let x = at.x.min(window.right() - CONTEXT_WIDTH - 8.0).max(window.left() + 8.0);
+    let y = at.y.min(window.bottom() - height - 8.0).max(window.top() + 8.0);
     let m = Rect::from_min_size(pos2(x, y), vec2(CONTEXT_WIDTH, height));
     // The submenu beside it, at its first row, on the side with room.
     let sub_rows: Vec<MenuRow> = inside
         .as_ref()
         .map(|inside| {
             let kinds = inside.kinds.iter().map(|(key, word, icon)| MenuRow {
-                id: format!("workspace.explorer.contextMenu.newInside.{key}"),
+                id: format!("{NEW}.{key}"),
                 label: word.clone(),
                 detail: String::new(),
                 live: true,
@@ -1397,7 +1497,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
                 icon: Some(*icon),
             });
             let refused = inside.refused.iter().map(|(key, word, why)| MenuRow {
-                id: format!("workspace.explorer.contextMenu.newInside.{key}"),
+                id: format!("{NEW}.{key}"),
                 label: word.clone(),
                 detail: why.clone(),
                 live: false,
@@ -1417,55 +1517,13 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     };
     let sub_y = m.top().min(window.bottom() - sub_height - 8.0).max(window.top() + 8.0);
     let sub = Rect::from_min_size(pos2(sub_x, sub_y), vec2(CONTEXT_WIDTH, sub_height));
-    // The keys: the arrows walk the live rows, → and ← open and close the submenu.
-    let live: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.live).map(|(i, _)| i).collect();
-    let (down, up, right, left, enter, escape) = ui.input_mut(|i| {
-        (
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
-        )
-    });
-    let mut state = menu.clone();
-    if state.sub {
-        if down || up {
-            state.sub_reached = step(state.sub_reached, kinds_n, down);
-        }
-        if left || escape {
-            state.sub = false;
-            state.sub_reached = None;
-        }
-    } else {
-        if down || up {
-            let at = state.reached.and_then(|r| live.iter().position(|l| *l == r));
-            state.reached = step(at, live.len(), down).and_then(|i| live.get(i).copied());
-        }
-        if escape {
-            shell.explorer.context = None;
-            return;
-        }
-    }
-    // The pointer after the arrows: it opens the submenu on New ▸ and closes it on another row.
-    if let Some(i) = moved_onto(ui, &rows) {
-        state.sub = rows.get(i).is_some_and(|row| row.live) && acts.get(i) == Some(&ContextAct::Inside);
-    }
-    state.reached = marked_row(ui, &rows, state.reached);
-    if state.sub {
-        state.sub_reached = marked_row(ui, &sub_rows, state.sub_reached);
-    }
-    // Each menu has its one mark now, which Enter and → take: the submenu's, once it is open and has one.
-    let (mut picked, mut kind) = (None, None);
-    if menu.sub && state.sub && state.sub_reached.is_some() {
-        kind = state.sub_reached.filter(|_| enter);
-    } else {
-        match state.reached.and_then(|i| acts.get(i)) {
-            Some(ContextAct::Inside) if enter || right => (state.sub, state.sub_reached) = (true, Some(0)),
-            act => picked = act.filter(|_| enter).copied(),
-        }
-    }
+    let fresh = menu.fresh;
+    let keys = if fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
+    let mut does = match turn(ui, &mut menu, &rows, &sub_rows, keys) {
+        Turn::Stays => None,
+        Turn::Closes => return,
+        Turn::Does(id) => Some(id),
+    };
     let p2 = *p;
     let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.contextMenu.layer"), m, |ui| {
         let paint = ui.painter().clone();
@@ -1473,15 +1531,17 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
         paint.rect_filled(m, 8.0, p2.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
         let danger = rows.len().checked_sub(1);
-        menu_rows(shell, ui, &p2, m, m.top() + 4.0, &rows, Some(separator), state.reached, danger)
+        menu_rows(shell, ui, &p2, m, m.top() + 4.0, &rows, Some(separator), &menu, danger)
     });
-    if let Some(act) = clicked.and_then(|i| acts.get(i)) {
-        state.reached = clicked;
-        state.sub |= *act == ContextAct::Inside;
-        picked = Some(*act);
+    if let Some(row) = clicked.and_then(|i| rows.get(i)) {
+        if row.id == NEW {
+            (menu.list, menu.mark) = (true, Mark::On(NEW.into()));
+        } else {
+            does = Some(row.id.clone());
+        }
     }
     let mut area = m;
-    if state.sub && !sub_rows.is_empty() {
+    if menu.list && !sub_rows.is_empty() {
         let heading = inside.as_ref().map(|i| crate::canvas::eyebrow_case(&i.heading)).unwrap_or_default();
         let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.contextMenu.sub.layer"), sub, |ui| {
             let paint = ui.painter().clone();
@@ -1489,45 +1549,44 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
             paint.rect_filled(sub, 8.0, p2.surface);
             paint.rect_stroke(sub, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
             ux::text(&paint, pos2(sub.left() + 12.0, sub.top() + 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
-            menu_rows(shell, ui, &p2, sub, sub.top() + 4.0 + 26.0, &sub_rows, Some(split), state.sub_reached, None)
+            menu_rows(shell, ui, &p2, sub, sub.top() + 4.0 + 26.0, &sub_rows, Some(split), &menu, None)
         });
-        kind = clicked.or(kind);
+        does = clicked.and_then(|i| sub_rows.get(i)).map(|row| row.id.clone()).or(does);
         area = area.union(sub);
     }
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| area.contains(pos)));
-    shell.explorer.context = (!outside).then_some(state);
-    if let Some(k) = kind.and_then(|i| inside.as_ref()?.kinds.get(i)).map(|(key, _, _)| *key) {
-        shell.explorer.context = None;
+    let Some(does) = does else {
+        shell.explorer.menu = Some(menu).filter(|_| fresh || !pressed_beside(ui, &[area]));
+        return;
+    };
+    let at = |rows: &[MenuRow]| rows.iter().position(|row| row.id == does);
+    if let Some(k) = at(&sub_rows).and_then(|i| inside.as_ref()?.kinds.get(i)).map(|(key, _, _)| *key) {
         hush(shell);
         if let Some(Err(e)) = ui_of.and_then(|u| shell.cx(|cx| u.add_inside(cx, k, obj))) {
             refuse(shell, e);
         }
         return;
     }
-    match picked {
-        Some(ContextAct::Rename) => {
-            shell.explorer.context = None;
-            shell.explorer.rename = Some(Rename::new(menu.target, label, false));
-        }
-        Some(ContextAct::Show) => {
-            shell.explorer.context = None;
-            crate::project_search::go(shell, crate::project_search::Found::Element(menu.target));
-        }
+    match at(&rows).and_then(|i| acts.get(i)) {
+        Some(ContextAct::Rename) => shell.explorer.rename = Some(Rename::new(target, label, false)),
+        Some(ContextAct::Show) => crate::project_search::go(shell, crate::project_search::Found::Element(target)),
         Some(ContextAct::Delete) => {
-            shell.explorer.context = None;
-            select(shell, Some(menu.target));
+            select(shell, Some(target));
             remove_selection(shell);
         }
         Some(ContextAct::Inside) | None => {}
     }
 }
 
+/// Whether the pointer is pressed in this frame beside all of `areas`, which closes the menu there.
+fn pressed_beside(ui: &egui::Ui, areas: &[Rect]) -> bool {
+    ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| areas.iter().any(|area| area.contains(at))))
+}
+
 /// The `+` menu under its button: what can be added at the selection, Folder shown but not yet
-/// live. The arrows walk it and Enter picks, from the frame after the one it opened in (`was_open`), while
-/// the button has the keyboard or no control has; one that Tab went on to has its keys to itself, and no
-/// row is marked then. An Enter that reaches it is a new press: what the key that opened it repeats while it is
-/// held down is out of the frame by then ([`State::pressed`]). Escape closes it; a press elsewhere closes it.
-fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was_open: bool) {
+/// live. The arrows walk it and Enter picks ([`turn`]) while the button has the keyboard or no control has;
+/// one that Tab went on to has its keys to itself, and no row is marked then. Escape closes it; a press
+/// elsewhere closes it.
+fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut menu: Menu) {
     let offers = addable(shell);
     let row = |key: &str, label: String, why: Option<String>| MenuRow {
         id: format!("{ADD}.{key}"),
@@ -1547,40 +1606,38 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was
         vec2(ADD_WIDTH, 8.0 + rows.len() as f32 * CONTEXT_ROW),
     );
     let button = widgets::egui_id(ADD);
-    let mut enter = false;
-    // The mark stays on its entry wherever that stands now, and goes with it.
-    let mut reached = shell.explorer.menu_reached.and_then(|key| offers.iter().position(|offer| offer.key == key));
-    if ui.memory(|m| m.focused()).is_some_and(|id| id != button) {
-        reached = None;
-    } else if was_open {
-        let [down, up, pressed] =
-            ui.input_mut(|i| [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Enter].map(|key| i.consume_key(egui::Modifiers::NONE, key)));
-        if down || up {
-            reached = step(reached, offers.len(), down);
-        }
-        enter = pressed;
+    let elsewhere = ui.memory(|m| m.focused()).is_some_and(|id| id != button);
+    let fresh = menu.fresh;
+    let keys = match (fresh, elsewhere) {
+        (true, _) => MenuKeys::default(),
+        (false, true) => MenuKeys { escape: ui.input(|i| i.key_pressed(egui::Key::Escape)), ..MenuKeys::default() },
+        (false, false) => MenuKeys::take(ui),
+    };
+    let does = match turn(ui, &mut menu, &rows, &[], keys) {
+        Turn::Stays => None,
+        Turn::Closes => return,
+        Turn::Does(id) => Some(id),
+    };
+    if elsewhere {
+        menu.mark = Mark::Nowhere;
     }
-    let marked = marked_row(ui, &rows, reached);
     // On a layer of its own, over the tree and the columns drawn after the explorer.
     let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.add.layer"), m, |ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, marked, None)
+        menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, &menu, None)
     });
-    shell.explorer.menu_reached = marked.and_then(|i| offers.get(i)).map(|offer| offer.key);
     // The keyboard stays on the button, so a screen reader is told which row is marked.
-    if let Some(row) = marked.and_then(|i| rows.get(i)) {
+    if let Some(row) = rows.iter().find(|row| menu.marks(&row.id)) {
         ui.ctx().accesskit_node_builder(button, |node| node.set_active_descendant(widgets::egui_id(&row.id).accesskit_id()));
     }
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos) || anchor.contains(pos)));
-    let kind = clicked.or(marked.filter(|_| enter)).and_then(|i| offers.get(i)).map(|offer| offer.key);
-    if kind.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        shell.explorer.menu_open = false;
-    }
-    if let Some(kind) = kind {
-        add(shell, kind);
+    let does = clicked.or_else(|| rows.iter().position(|row| Some(&row.id) == does.as_ref()));
+    if let Some(offer) = does.and_then(|i| offers.get(i)) {
+        add(shell, offer.key);
+    } else {
+        shell.explorer.menu = Some(menu).filter(|_| fresh || !pressed_beside(ui, &[m, anchor]));
     }
 }
 
@@ -1752,5 +1809,41 @@ mod tests {
         assert_eq!(fresh_name("Schema", ["schema 1".to_string(), "Other".to_string()].into_iter(), false).as_deref(), Some("Schema 2"));
         assert_eq!(fresh_name("column", ["column_1".to_string(), "column_2".to_string()].into_iter(), true).as_deref(), Some("column_3"));
         assert_eq!(fresh_name("Table", (1..=10_000u32).map(|n| format!("Table {n}")), false), None);
+    }
+
+    /// A row of a menu, by its id, as it can be picked or is grey.
+    fn row(id: &str, live: bool) -> MenuRow {
+        MenuRow { id: id.into(), label: String::new(), detail: String::new(), live, why: None, icon: None }
+    }
+
+    /// Where `menu` stands after a frame in which `rows` and New's `list` are what there is to pick and no key
+    /// or pointer came.
+    fn after(menu: &Menu, rows: &[MenuRow], list: &[MenuRow]) -> (bool, Mark) {
+        let mut menu = menu.clone();
+        egui::__run_test_ui(|ui| {
+            assert!(matches!(turn(ui, &mut menu, rows, list, MenuKeys::default()), Turn::Stays));
+        });
+        (menu.list, menu.mark)
+    }
+
+    /// `case:new-goes-with-its-list-open`: where New turns grey or goes while its list is open, the list closes
+    /// and nothing is marked, wherever the mark was in the two. `case:marked-row-goes` in the list: it stays open
+    /// with no mark. No command of UML turns an element into one that holds nothing, so no window shows this.
+    #[test]
+    fn a_menu_marks_nothing_once_its_marked_row_is_gone() {
+        let actor = format!("{NEW}.actor");
+        let mut menu = Menu::new(MenuOf::Row { target: Uuid::parse("019a2bc3-2280-7000-8000-000000000012").unwrap(), at: egui::Pos2::ZERO }, true);
+        (menu.fresh, menu.list) = (false, true);
+        let rows = |new: bool| vec![row(NEW, new), row("rename", true)];
+        for mark in [NEW, actor.as_str()] {
+            menu.mark = Mark::On(mark.into());
+            let list = [row(&actor, true)];
+            assert_eq!(after(&menu, &rows(true), &list), (true, menu.mark.clone()), "{mark}: nothing changed");
+            assert_eq!(after(&menu, &rows(false), &list), (false, Mark::Nowhere), "{mark}: New is grey");
+            assert_eq!(after(&menu, &rows(true)[1..], &[]), (false, Mark::Nowhere), "{mark}: New is gone");
+        }
+        for list in [vec![row(&actor, false)], vec![]] {
+            assert_eq!(after(&menu, &rows(true), &list), (true, Mark::Nowhere), "{} left", list.len());
+        }
     }
 }

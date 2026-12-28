@@ -215,7 +215,7 @@ fn escape_on_the_canvas_leaves_the_draft_in_properties() {
                 let at = rect_of(h, "workspace.explorer.add").center();
                 click(h, at);
             },
-            |s| s.explorer.menu_open,
+            |s| s.explorer.adding(),
         ),
     ];
     for (what, put, on) in cases {
@@ -259,7 +259,7 @@ fn escape_closes_an_open_menu_before_the_editor_with_the_keyboard() {
     let at = rect_of(&h, "workspace.explorer.add").center();
     click(&mut h, at);
     hold(&mut h, Some("workspace.properties.member.name"));
-    let open = |h: &Harness<'static, Shell>| (h.state().explorer.menu_open, uml_of(h.state()).member.is_some());
+    let open = |h: &Harness<'static, Shell>| (h.state().explorer.adding(), uml_of(h.state()).member.is_some());
     assert_eq!(open(&h), (true, true));
     key(&mut h, Key::Escape, Modifiers::NONE);
     assert_eq!(open(&h), (false, true), "the menu alone");
@@ -521,7 +521,7 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
         let at = rect_of(&h, add_menu).center();
         click(&mut h, at);
         hold(&mut h, None);
-        assert!(h.state().explorer.menu_open || h.state().canvas.popover.is_some(), "{add_menu}: open");
+        assert!(h.state().explorer.adding() || h.state().canvas.popover.is_some(), "{add_menu}: open");
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert_eq!(extension_now(&h), kept, "{add_menu}");
     }

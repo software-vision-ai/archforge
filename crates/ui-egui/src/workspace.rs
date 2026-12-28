@@ -133,6 +133,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        // In a menu of Models a key does one thing however long it is held, whatever its press did there.
+        if shell.explorer.menu.is_some() {
+            shell.explorer.pressed = widgets::HeldPress::any();
+        }
         shell.explorer.pressed.drop_repeats(ui.ctx());
         let takers = shell.explorer.takers();
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
@@ -151,11 +155,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             return;
         }
         activity_rail(shell, ui, &p, Rect::from_min_size(body.min, vec2(ACTIVITY, body.height())));
-        // The Models tree's keys go with it: undrawn (folded away, or no room beside the centre) or
-        // with another explorer shown, however that came (the rail, a screen reader, the View menu),
-        // nothing below waits for them (AR-524).
+        // The Models tree's keys go with it, and its open menu: undrawn (folded away, or no room beside the
+        // centre) or with another explorer shown, however that came (the rail, a screen reader, the View
+        // menu), nothing below waits for them (AR-524).
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Models {
             shell.explorer.focused = false;
+            shell.explorer.menu = None;
         }
         shell.explorer.drawn = cols.explorer.is_some() && shell.state.explorer == Explorer::Models;
         // A diagram row's menu goes with the Diagrams explorer, and its hold on the canvas's keys

@@ -215,11 +215,11 @@ fn models_says_its_row_parts_its_add_menu_and_its_delete_dialog() {
         all_named(&h, "Models");
 
         click_id(&mut h, "workspace.explorer.add");
-        assert!(h.state().explorer.menu_open);
+        assert!(h.state().explorer.adding());
         all_named(&h, "the add menu");
         assert_eq!(on(&h, "workspace.explorer.add.package").as_deref(), Some("Package"), "{theme:?}");
         assert_eq!(said(&h, "workspace.explorer.add.folder"), off("Folder", "Not available yet"), "{theme:?}");
-        h.state_mut().explorer.menu_open = false;
+        h.state_mut().explorer.menu = None;
 
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [customer] })).unwrap();
         crate::explorer::remove_selection(h.state_mut());

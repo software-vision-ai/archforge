@@ -151,6 +151,8 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 /// ([`crate::explorer::to_row`]). A tab drawing a scene of Effective contents shows the result that holds the
 /// element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
+    // A menu left open in Models is of another element than the one gone to, which the next Enter is for.
+    shell.explorer.menu = None;
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
         Found::Element(id) => {
