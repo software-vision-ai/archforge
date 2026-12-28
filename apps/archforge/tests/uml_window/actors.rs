@@ -372,7 +372,10 @@ fn the_plus_makes_an_actor_by_the_keyboard() {
             hold(&mut h, Some(PLUS));
             tap(&mut h, opens);
             let mut walked = Vec::new();
-            while walked.last() != marked(&h).as_ref() && walked.len() < 30 {
+            for _ in 0..30 {
+                if walked.last() == marked(&h).as_ref() {
+                    break;
+                }
                 walked.extend(marked(&h));
                 tap(&mut h, Key::ArrowDown);
             }

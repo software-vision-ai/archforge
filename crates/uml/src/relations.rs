@@ -72,8 +72,6 @@ type R = Result<Json, CommandError>;
 pub const ASSOCIATION_KINDS: [&str; 4] = ["association", "directed", "aggregation", "composition"];
 /// An end's aggregation, in the metamodel's order, as the commands name it.
 const AGGREGATIONS: [&str; 3] = ["none", "shared", "composite"];
-/// Why a command is not available.
-pub const NO_CLASSES: &str = crate::members::NO_CLASSES;
 
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()

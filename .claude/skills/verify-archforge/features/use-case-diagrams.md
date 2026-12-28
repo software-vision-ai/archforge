@@ -243,25 +243,27 @@ package.
 - A name left open in Models (UC-18): press F2 on `Desk`, change nothing, open Diagrams and rename `Desk` to
   `Counter` with `$V exec uml.class.rename`. Show in Models from a diagram of it, and any other way back to
   Models, leaves it `Counter`, with no new undo step.
-- Actors in Models (UC-19), with the package `Services` holding the class `Desk` and open in Models:
-  `$V exec uml.actor.add '{"package":"<Services>","name":"Member"}'` and touch nothing: the row `Member`
+- Actors in Models (UC-19), with the package `Services` holding the class `Desk` and open in Models: `$V
+  exec uml.actor.add '{"package":"<Services>","name":"Member"}'` and touch nothing: the row `Member`
   shows above `Desk`. Select it, press F2, type `Reader` and Enter: `$V exec uml.actor.list
   '{"package":"<Services>"}'` gives `Reader` under the same id. Right click `Services`,
   `workspace.explorer.contextMenu.newInside` → `.newInside.actor`: `Actor 1` with its name open; type
   `reader` and Enter: "There is an actor named Reader already." under the field, Escape keeps `Actor 1`.
   Press F2 on `Actor 1` and remove it with `$V exec element.remove`: the field closes. Delete on `Reader`
-  takes it at once. Undo and redo each, save, close and reopen: `uml.actor.list` gives the same ids. Add an
-  actor `Reader` to another package and type `reader` in `workspace.header.search`: two rows, each with
-  `Actor · ` and its path; Enter selects one and shows its row. The same with Diagrams or Source Control
-  open, or Models folded away: Models opens on the row. With two `Interlibrary loan coordinator` in
-  packages `Counter` under `Customer relationship North` and `Customer relationship South`, each row shows
-  its whole path in a window of 1280, and the list grows to the left for it; a click near its left edge
-  picks the row there. In a window of 800, paths longer than it start with `…`, end in `Counter`, and are
-  whole where the pointer rests. By the keyboard alone: Tab to `workspace.explorer.add`, Enter, Down to
-  Actor, Enter: `Actor 1` with its name open. In a new project with an actor and no class, `$V exec
-  uml.generalization.add` with the actor as `specific` says that it is an actor. Select the actor, then
-  an object: `workspace.properties.description` is not drawn, and it is for a class. The offscreen screen
-  `workspace-actors` shows the rows and their icon.
+  takes it at once. Undo and redo each, then undo the deletion of `Reader` once more. Save, close and
+  reopen: `uml.actor.list` gives `Reader` under the same id. Add an actor `Reader` to another package and
+  type `reader` in `workspace.header.search`: two rows, each with `Actor · ` and its path; Enter selects
+  one and shows its row. The same with Diagrams or Source Control open, or Models folded away: Models
+  opens on the row. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
+  relationship North` and `Customer relationship South`, each row shows its whole path in a window of
+  1280, and the list grows to the left for it; a click near its left edge picks the row there. In a
+  window of 800, the path of an actor in `Regional customer service centre for Hamburg` › `Interlibrary
+  loans and returns` › `Reading room for the youngest` › `Counter` starts with `…`, ends in `Counter`,
+  and is whole where the pointer rests. By the keyboard alone, with `Services` selected: Tab to
+  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. In a new project
+  with an actor and no class, `$V exec uml.generalization.add` with the actor as `specific` says that it
+  is an actor. Select the actor, then an object: `workspace.properties.description` is not drawn, and it
+  is for a class. The offscreen screen `workspace-actors` shows the rows and their icon.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

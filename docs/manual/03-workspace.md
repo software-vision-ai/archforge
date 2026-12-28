@@ -211,7 +211,8 @@ with something of the package selected, adds *Actor 1*, or the next free number,
 type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo step. Two actors of
 one package need different names, whatever the capitals; an actor may be named like a class beside it
 or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
-relationship. See [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
+relationship. An actor cannot be moved to another package yet. No diagram shows an actor yet. See
+[Names, types and packages](05-uml-class-model.md#names-types-and-packages).
 
 <!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
 

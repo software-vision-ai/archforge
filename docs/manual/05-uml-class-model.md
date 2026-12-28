@@ -2352,8 +2352,9 @@ nothing changes, and the canvas asks you to choose an existing package.
   move into it, as one step you can undo.
 - **Models**' **+**, with a package or an element in it selected, offers **Class**, **Interface**,
   **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Object** and **Package**, and
-  **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or onto another
-  package's row to move it.
+  **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or
+  onto another package's row to move it. An actor cannot be moved to another package yet. No diagram
+  shows an actor yet.
 
 ### Forbidding subclasses: final
 
@@ -3254,7 +3255,7 @@ Archforge's UML elements are those of UML 2.5.1, the version of the specificatio
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which holds notes and shows
 no actors or use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
-drawn. Within structure, Archforge supports the following.
+drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
 |---|---|
