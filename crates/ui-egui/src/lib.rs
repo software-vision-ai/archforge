@@ -944,9 +944,12 @@ pub(crate) fn open_refusal(e: archforge_notations::OpenError) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub path: std::path::PathBuf,
-    /// Its name for people, such as `Documents / Archforge`.
-    pub label: String,
+    /// Its name for people, a folder's name each from the top, such as `Documents`, `Archforge`.
+    pub names: Vec<String>,
 }
+
+/// What stands between the names of folders inside one another.
+pub(crate) const FOLDER_SEP: &str = " / ";
 
 pub struct Shell {
     pub services: Services,
@@ -1730,12 +1733,18 @@ impl Shell {
 
     /// Where a project lives, as the status bar and Home's recent list say it.
     pub fn location_of(&self, path: &std::path::Path) -> Option<String> {
+        Some(self.folders_of(path).join(FOLDER_SEP)).filter(|place| !place.is_empty())
+    }
+
+    /// The folders [`Shell::location_of`] names, one by one from the top, for a row that leaves out the first
+    /// of them where it has no room for all.
+    pub(crate) fn folders_of(&self, path: &std::path::Path) -> Vec<String> {
         if let Some(folder) = &self.services.projects_folder
             && path.starts_with(&folder.path)
         {
-            return Some(folder.label.clone());
+            return folder.names.clone();
         }
-        path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
+        path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).into_iter().collect()
     }
 
     /// What an opening does to a model with the shell's notations

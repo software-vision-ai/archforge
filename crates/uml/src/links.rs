@@ -38,11 +38,11 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, drawable, end_node};
-use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, expected_revision_if_given};
+use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, always, expected_revision_if_given};
 use archforge_mof::{Invalid, Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, has_packages, id_of, name_of, refuse, short, text, uuid_of, what, with_article};
+use crate::commands::{fail, id_of, name_of, refuse, short, text, uuid_of, what, with_article};
 use crate::reads::Reads;
 use crate::{
     ASSOCIATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, PACKAGE, SLOT, instance_specification, instance_value, package, slot, typed_element,
@@ -1016,7 +1016,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the end's name the one uml.slot.list gives it and uml.slot.set finds it by, its role or else its type's, numbered where two read alike, Person 1, the slot what diagram.connect draws the end's leg by on a link of three ends or more, once it names one object; the object null at an end that names other than one object (link.end.shape), and the slot null where the end has no slot or several\n",
                 "object: string?; the id of an object; only the links with it at an end are listed"
             ),
-            has_packages,
+            always,
             link_list
         ),
     ]

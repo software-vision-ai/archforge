@@ -131,15 +131,15 @@ fn folder_of(shell: &Shell, dialog: &Dialog) -> Option<std::path::PathBuf> {
     dialog.folder.clone().or_else(|| shell.services.projects_folder.as_ref().map(|f| f.path.clone()))
 }
 
-/// The folder as the field shows it: the projects folder by its label, a chosen one by its last
-/// two names.
+/// The folder as the field shows it: the projects folder by the names the host gives it, a chosen one
+/// by its last two names.
 fn folder_label(shell: &Shell, dialog: &Dialog) -> Option<String> {
     match &dialog.folder {
         Some(path) => {
             let names: Vec<String> = path.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-            Some(names.into_iter().rev().collect::<Vec<_>>().join(" / "))
+            Some(names.into_iter().rev().collect::<Vec<_>>().join(crate::FOLDER_SEP))
         }
-        None => shell.services.projects_folder.as_ref().map(|f| f.label.clone()),
+        None => shell.services.projects_folder.as_ref().map(|f| f.names.join(crate::FOLDER_SEP)),
     }
 }
 

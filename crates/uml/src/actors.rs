@@ -10,7 +10,7 @@
 //! that it is an actor.
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Params};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Params, always};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Actor"],
             None,
             "package: string = \"\"; the package's id, for its own actors, not those of the packages it holds; nothing for every actor of the model; each with its id, its name, its description, its package's id and the names of its owners from the root down (path)",
-            has_packages,
+            always,
             actor_list
         ),
     ]

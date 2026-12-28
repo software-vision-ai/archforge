@@ -23,11 +23,11 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, diagram, node};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, fail, has_classifier, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{a_what, fail, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{GENERALIZATION, GENERALIZATION_SET, generalization, generalization_set, package};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -274,12 +274,6 @@ fn fit_labels(st: &mut Store, s: Obj) -> Result<(), archforge_mof::Invalid> {
 
 fn has_generalizations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_generalization(f.doc, o)) { Ok(()) } else { Err(NO_GENERALIZATIONS) }
-}
-
-/// Whether sets may be listed: a generalization exists, or an actor, which may be given as the
-/// classifier whose sets are asked for ([`has_classifier`]).
-fn has_generalizations_to_list(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
-    has_generalizations(f).or_else(|why| has_classifier(f, |_| false, why))
 }
 
 fn has_sets(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
@@ -589,7 +583,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Generalization set"],
             None,
             "of: string = \"\"; a classifier's id for the sets of its specializations, a generalization's for the sets it is in, nothing for every set",
-            has_generalizations_to_list,
+            always,
             set_list
         ),
     ]

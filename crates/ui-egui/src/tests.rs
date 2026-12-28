@@ -301,7 +301,7 @@ fn a_host_without_branches_refuses_a_branch_version_by_its_reason() {
 fn creating_harness() -> (Harness<'static, Shell>, std::sync::Arc<FakeHost>) {
     crate::i18n::set_language("en");
     let host = std::sync::Arc::new(FakeHost::default());
-    let folder = crate::Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() };
+    let folder = crate::Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() };
     let services = Services { projects: Some(host.clone()), projects_folder: Some(folder), ..Services::default() };
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
         |ui, shell: &mut Shell| {
@@ -5077,10 +5077,15 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
 }
 
 /// Home's search grows for the folders a project lies in as it does for an element's packages: they are whole
-/// where the window has room for them, and cut at their front where it has not, whole on hover.
+/// where the window has room for them, and cut at their front where it has not, whole on hover. A project
+/// found in a pinned folder and one opened lately from the projects folder read alike.
 #[test]
 fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes() {
     crate::i18n::set_language("en");
+    [false, true].into_iter().for_each(homes_search_cuts_folders_at_their_front);
+}
+
+fn homes_search_cuts_folders_at_their_front(recent: bool) {
     let within: Vec<String> =
         ["Clients of the northern region", "Libraries and archives", "Interlibrary loans", "Models of the year"].map(String::from).into();
     let found = crate::FoundProject { path: "/Users/robin/Work/a/b/c/d/Billing.archforge".into(), folder: 0, within: within.clone() };
@@ -5090,10 +5095,18 @@ fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes()
             tx.send(vec![found.clone()]).unwrap();
             rx
         })),
+        projects_folder: recent.then(|| crate::Folder {
+            path: "/Users/robin/Work/a".into(),
+            names: std::iter::once("Work".to_string()).chain(within.clone()).collect(),
+        }),
         ..Services::default()
     };
     let mut shell = Shell::new(services, NOTATIONS, &SCREENS);
-    shell.state.pin(std::path::Path::new("/Users/robin/Work"));
+    if recent {
+        shell.state.remember("Billing", std::path::Path::new("/Users/robin/Work/a/b/c/d/Billing.archforge"), 1);
+    } else {
+        shell.state.pin(std::path::Path::new("/Users/robin/Work"));
+    }
     let mut h = harness_over(shell);
     h.set_size(egui::vec2(1280.0, 800.0));
     h.run_steps(2);
@@ -5103,18 +5116,21 @@ fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes()
     h.run_steps(3);
     let whole = format!("Work / {}", within.join(" / "));
     let row = "home.header.search.result.0";
-    assert!(painted(&h).contains(&whole), "{:?}", painted(&h));
+    // In the search's row alone, as Home lists a project opened lately with its folders too.
+    let in_row = |h: &Harness<'static, Shell>| texts_in(h, rect_of(h, row)).into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+    assert!(in_row(&h).contains(&whole), "{:?}", in_row(&h));
     let (wide, field) = (rect_of(&h, row), rect_of(&h, "home.header.search"));
     assert!(wide.width() > 420.0 && (wide.right() + 4.0 - field.right()).abs() < 0.1, "{wide:?} under {field:?}");
     h.set_size(egui::vec2(640.0, 400.0));
     h.run_steps(3);
     let narrow = rect_of(&h, row);
     assert!(narrow.left() >= 12.0 && narrow.width() < wide.width(), "{narrow:?}");
-    let texts = painted(&h);
+    let texts = in_row(&h);
     assert!(!texts.contains(&whole) && texts.iter().any(|text| text.starts_with("… / ") && text.ends_with("Models of the year")), "{texts:?}");
+    let before = painted_times(&h, &whole);
     h.event(egui::Event::PointerMoved(narrow.center()));
     (0..90).for_each(|_| h.step());
-    assert!(painted(&h).contains(&whole), "whole where the pointer rests: {:?}", painted(&h));
+    assert_eq!(painted_times(&h, &whole), before + 1, "whole where the pointer rests: {:?}", painted(&h));
 }
 
 #[test]

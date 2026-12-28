@@ -105,6 +105,22 @@ fn an_actor_is_added_to_a_package_and_listed_with_its_path() {
     assert_eq!(counts, [(json!("Library"), json!(0)), (json!("Services"), json!(2)), (json!("Desk"), json!(1))]);
 }
 
+/// A list that may be asked for the whole model is empty where the model holds nothing yet, as the list of
+/// packages is, so an agent can ask before it adds anything. One asked for a package or a classifier that is
+/// not there is refused, naming it.
+#[test]
+fn a_list_of_the_whole_model_is_empty_in_an_empty_model() {
+    let mut s = session();
+    let gone = Uuid::v7(1, [7; 10]).to_string();
+    for (cmd, key, of) in
+        [("uml.actor.list", "actors", "package"), ("uml.link.list", "links", "package"), ("uml.generalization-set.list", "sets", "of")]
+    {
+        assert_eq!(read(&mut s, cmd, json!({})), json!({ key: [] }), "{cmd}");
+        let refused = refusal(&mut s, cmd, json!({ of: gone }));
+        assert_eq!((refused.key.as_deref(), refused.reason), (Some(of), Some(Reason::NoElement { id: gone.clone() })), "{cmd}");
+    }
+}
+
 /// An actor needs a package that is there: without one, in one that is gone and in what is no
 /// package it is refused, and no root package is made for it.
 #[test]
@@ -364,7 +380,6 @@ fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
             ("uml.association-class.add", json!({ "from": a, "to": b })),
             ("uml.generalization.add", json!({ "specific": b, "general": a })),
             ("uml.realization.add", json!({ "class": b, "interface": a })),
-            ("uml.generalization-set.list", json!({ "of": a })),
             ("uml.nested.add", json!({ "owner": a, "name": "Card" })),
             ("uml.nested.list", json!({ "owner": a })),
             ("uml.classifier.set-owner", json!({ "classifier": a, "owner": b })),
@@ -383,6 +398,7 @@ fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
     let packaged = [
         ("uml.dependency.add", json!({ "client": student, "supplier": member })),
         ("uml.relationship.list", json!({ "class": member })),
+        ("uml.generalization-set.list", json!({ "of": member })),
         ("uml.object.add", json!({ "package": services, "name": "ada", "classifiers": [member] })),
         ("uml.constraint.add", json!({ "context": member, "expression": "x" })),
     ];

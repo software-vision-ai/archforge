@@ -134,7 +134,7 @@ fn take_found(shell: &mut Shell) {
         .map(|f| {
             let label = f.path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let base = shell.state.pinned.get(f.folder).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-            let detail = Detail { way: base.into_iter().chain(f.within).collect(), sep: " / ", ..Detail::default() };
+            let detail = Detail { way: base.into_iter().chain(f.within).collect(), sep: crate::FOLDER_SEP, ..Detail::default() };
             let text = fold(&format!("{label}\n{}\n{}", detail.text(), f.path.to_string_lossy()));
             Found { path: f.path, label, detail, text }
         })
@@ -203,7 +203,7 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         target: Target::Project(r.path.clone()),
         icon: &icons::ER_DIAGRAM,
         label: r.name.clone(),
-        detail: Detail::new(String::new(), shell.location_of(&r.path).unwrap_or_default()),
+        detail: Detail { way: shell.folders_of(&r.path), sep: crate::FOLDER_SEP, ..Detail::default() },
     });
     let recent = recent.filter(|h| match &h.target {
         Target::Project(path) => typed.in_any(&[&h.label, &h.detail.text(), &path.to_string_lossy()]),

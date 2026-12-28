@@ -426,14 +426,16 @@ fn the_plus_adds_nothing_that_was_not_picked() {
 }
 
 /// Presses `key` and holds it down for some frames: the press in the first, a repeat in each one after, a Space
-/// with the text it types, as the window sends them.
-fn hold_down(h: &mut Harness<'static, Shell>, key: Key) {
+/// with the text it types, as the window sends them. `after` looks at each frame, as what a repeat undoes the
+/// next one may do again.
+fn hold_down(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
     for repeat in [false, true, true, true, true] {
         h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: egui::Modifiers::NONE });
         if key == Key::Space {
             h.event(egui::Event::Text(" ".into()));
         }
         h.step();
+        after(h);
     }
 }
 
@@ -453,17 +455,19 @@ fn a_key_held_down_on_the_plus_does_one_thing() {
         hold(&mut h, Some(PLUS));
         let before = revision(&h);
         for time in ["opened", "opened again at once"] {
-            hold_down(&mut h, opens);
-            assert!(h.state().explorer.menu_open && open_name(&h).is_none() && revision(&h) == before, "{opens:?}: {time}");
+            hold_down(&mut h, opens, |h| {
+                assert!(h.state().explorer.menu_open && open_name(h).is_none() && revision(h) == before, "{opens:?}: {time}");
+            });
             let_go(&mut h, opens);
             tap(&mut h, Key::Escape);
             assert!(!h.state().explorer.menu_open, "{opens:?}: {time}, closed");
         }
         tap(&mut h, opens);
         walk_to(&mut h, Key::ArrowDown, "Actor");
-        hold_down(&mut h, Key::Enter);
-        assert_eq!(open_name(&h).expect("the name stays open").1, "Actor 1", "{opens:?}");
-        assert!(!h.state().explorer.menu_open && revision(&h) == before + 1, "{opens:?}: one actor");
+        hold_down(&mut h, Key::Enter, |h| {
+            assert_eq!(open_name(h).expect("the name stays open").1, "Actor 1", "{opens:?}");
+            assert!(!h.state().explorer.menu_open && revision(h) == before + 1, "{opens:?}: one actor");
+        });
         let_go(&mut h, Key::Enter);
         typed(&mut h, "Member");
         tap(&mut h, Key::Enter);
@@ -483,33 +487,30 @@ fn enter_held_down_on_a_row_of_models_does_one_thing() {
     h.run();
     let before = revision(&h);
     let name = |h: &Harness<'static, Shell>| open_name(h).map(|open| open.1);
-    hold_down(&mut h, Key::Enter);
-    assert_eq!(name(&h).as_deref(), Some("Services"), "opened");
+    hold_down(&mut h, Key::Enter, |h| assert_eq!(name(h).as_deref(), Some("Services"), "opened"));
     let_go(&mut h, Key::Enter);
-    hold_down(&mut h, Key::Enter);
-    assert_eq!(name(&h), None, "closed");
+    hold_down(&mut h, Key::Enter, |h| assert_eq!(name(h), None, "closed"));
     let_go(&mut h, Key::Enter);
     key(&mut h, Key::F10, egui::Modifiers::SHIFT);
     tap(&mut h, Key::ArrowDown);
-    hold_down(&mut h, Key::Enter);
-    assert_eq!(name(&h).as_deref(), Some("Services"), "Rename");
+    hold_down(&mut h, Key::Enter, |h| assert_eq!(name(h).as_deref(), Some("Services"), "Rename"));
     let_go(&mut h, Key::Enter);
     tap(&mut h, Key::Escape);
     key(&mut h, Key::F10, egui::Modifiers::SHIFT);
-    hold_down(&mut h, Key::Enter);
-    let menu = h.state().explorer.context.clone().expect("the menu stays open");
-    assert!(menu.sub && name(&h).is_none() && revision(&h) == before, "New shows what it makes");
+    hold_down(&mut h, Key::Enter, |h| {
+        let menu = h.state().explorer.context.as_ref().expect("the menu stays open");
+        assert!(menu.sub && name(h).is_none() && revision(h) == before, "New shows what it makes");
+    });
     let_go(&mut h, Key::Enter);
-    hold_down(&mut h, Key::Enter);
-    assert!(name(&h).is_some() && revision(&h) == before + 1, "one made, its name open");
+    hold_down(&mut h, Key::Enter, |h| assert!(name(h).is_some() && revision(h) == before + 1, "one made, its name open"));
     let_go(&mut h, Key::Enter);
     tap(&mut h, Key::Escape);
     let profile = run(&mut h, "uml.profile.add", json!({ "package": made["Shop"], "name": "Desk work" }));
     select(&mut h, &[&profile]);
     let before = revision(&h);
     hold(&mut h, Some("workspace.properties.profile.stereotypes.add"));
-    hold_down(&mut h, Key::Enter);
-    assert_eq!((name(&h).as_deref(), revision(&h)), (Some("Stereotype 1"), before + 1), "made in Properties, its name open in Models");
+    let made_once = (Some("Stereotype 1"), before + 1);
+    hold_down(&mut h, Key::Enter, |h| assert_eq!((name(h).as_deref(), revision(h)), made_once, "made in Properties, its name open in Models"));
 }
 
 /// An agent that selects another element while the +'s menu is open changes what that offers. The mark stays

@@ -536,7 +536,7 @@ pub(crate) fn fresh_id() -> archforge_mof::Uuid {
 pub fn projects_folder() -> Option<Folder> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|h| h.is_absolute())?;
     let documents = home.join("Documents");
-    documents.is_dir().then(|| Folder { path: documents.join("Archforge"), label: "Documents / Archforge".to_string() })
+    documents.is_dir().then(|| Folder { path: documents.join("Archforge"), names: ["Documents", "Archforge"].map(String::from).into() })
 }
 
 #[cfg(test)]
