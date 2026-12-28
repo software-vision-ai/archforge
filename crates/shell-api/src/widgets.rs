@@ -347,12 +347,6 @@ impl HeldPress {
         Self(ctx.input(|i| i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)))
     }
 
-    /// As if one of the two keys were down already, for where nothing that a key repeats counts: also in the
-    /// frame in which it is let go, where [`now`](Self::now) finds it up and a last repeat may have come.
-    pub fn any() -> Self {
-        Self(true)
-    }
-
     /// Takes what the key repeats out of this frame's input, until it is let go or one of the two is pressed
     /// anew, which counts.
     pub fn drop_repeats(&mut self, ctx: &egui::Context) {

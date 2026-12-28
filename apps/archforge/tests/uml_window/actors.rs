@@ -233,9 +233,13 @@ fn goes(h: &mut Harness<'static, Shell>, case: &str, steps: &[(Does, &str)]) {
 
 /// Selects `id` with the pointer away and the keyboard in the tree, every menu closed.
 fn at_row(h: &mut Harness<'static, Shell>, id: &str) {
-    while shows(h) != "closed" {
-        tap(h, Key::Escape);
+    // New's list closes before its menu.
+    for _ in 0..2 {
+        if shows(h) != "closed" {
+            tap(h, Key::Escape);
+        }
     }
+    assert_eq!(shows(h), "closed");
     if open_name(h).is_some() {
         tap(h, Key::Escape);
     }
@@ -858,6 +862,30 @@ fn a_menu_the_keys_open_has_its_first_row_marked() {
     });
 }
 
+/// `case:menu-opened-by-keys`, where Delete from model is the first row that can be picked, as on an attribute
+/// and an operation: nothing is marked, so Enter right after ⇧F10 deletes nothing, also held down. An arrow
+/// marks it, and then Enter does it.
+#[test]
+fn a_menu_the_keys_open_has_no_row_marked_that_deletes() {
+    use Does::{Key as Press, Onto};
+    in_both_appearances(|theme| {
+        let (mut h, made) = models(theme);
+        let open = run(&mut h, "uml.operation.add", json!({ "class": made["Desk"], "name": "open" }));
+        let before = revision(&h);
+        for (n, member) in [&made["number"], &open].into_iter().enumerate() {
+            menu_by_keys(&mut h, member);
+            assert_eq!(shows(&h), "row -", "{theme:?}");
+            hold_down(&mut h, Key::Enter, |h| assert_eq!((shows(h).as_str(), revision(h)), ("row -", before + n as u64), "{theme:?}"));
+            let_go(&mut h, Key::Enter);
+            goes(&mut h, "by the pointer", &[(Onto("delete"), "row delete"), (Press(Key::Escape), "closed")]);
+            menu_by_keys(&mut h, member);
+            goes(&mut h, "by an arrow", &[(Press(Key::ArrowDown), "row delete"), (Press(Key::Enter), "closed")]);
+            assert_eq!(revision(&h), before + n as u64 + 1, "{theme:?}: deleted once");
+            assert!(!ids(&h).contains(&row(member)), "{theme:?}");
+        }
+    });
+}
+
 /// `case:menu-opened-by-pointer`: nothing is marked, so Enter does nothing (`case:enter-without-mark`).
 #[test]
 fn a_menu_the_pointer_opens_has_no_mark() {
@@ -934,6 +962,42 @@ fn the_pointer_marks_the_row_it_moves_onto() {
         let quiet = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).page.into();
         assert_eq!(drawn_in(&h, ROW_MENU, quiet), ["newInside"], "{theme:?}");
     });
+}
+
+/// The pointer marks the row it moves onto with its button held down too: pressed on one row and let go on
+/// another it picks neither, and Enter does the one marked.
+#[test]
+fn the_mark_follows_the_pointer_with_its_button_down() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let member = added(&mut h, &made["Services"], "Member");
+    let before = revision(&h);
+    let button = |at: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let (services, member) = (made["Services"].as_str(), member.as_str());
+    for (open, on, from, onto, marks) in [
+        (menu_by_pointer as fn(&mut Harness<'static, Shell>, &str), member, "delete", "show", "row -"),
+        (menu_by_pointer, member, "delete", "rename", "row rename"),
+        (menu_by_pointer, services, "delete", "newInside", "list newInside"),
+        (plus_by_pointer, services, "class", "folder", "add -"),
+        (plus_by_pointer, services, "class", "actor", "add actor"),
+    ] {
+        open(&mut h, on);
+        let [from, onto] = [from, onto].map(|id| menu_row(&h, id).center());
+        point(&mut h, from);
+        h.event(button(from, true));
+        h.run();
+        point(&mut h, onto);
+        assert_eq!(shows(&h), marks, "the button down");
+        h.event(button(onto, false));
+        h.run();
+        assert_eq!((shows(&h).as_str(), revision(&h), open_name(&h)), (marks, before, None), "let go");
+    }
+    tap(&mut h, Key::Enter);
+    assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Actor 1"), "the row marked, not the one pressed");
 }
 
 /// `case:arrow-from-mark`: an arrow goes to the next row that can be picked, past a grey one, and stops at the
@@ -1103,8 +1167,8 @@ fn a_menu_that_opens_closes_the_other() {
     for opens in [Key::Enter, Key::Space] {
         menu_by_keys(&mut h, services);
         hold(&mut h, Some(PLUS));
-        tap(&mut h, opens);
-        assert_eq!(shows(&h), "add class", "{opens:?} on + beside a row's menu");
+        hold_down(&mut h, opens, |h| assert_eq!(shows(h), "add class", "{opens:?} on + beside a row's menu"));
+        let_go(&mut h, opens);
     }
     assert_eq!((revision(&h), open_name(&h)), (before, None), "nothing was made");
     // With another explorer shown there is none to read a key, nor once Models is back.
@@ -1151,6 +1215,42 @@ fn a_press_beside_the_rows_picks_nothing() {
     let line = menu_row(&h, "delete").center_top() - egui::vec2(0.0, 3.0);
     click(&mut h, line);
     assert_eq!((shows(&h).as_str(), revision(&h)), ("row -", before + 1), "on the line above Delete");
+}
+
+/// `case:press-outside` in one frame with a key: the menu closes and nothing is picked, whichever came first, for
+/// Enter on a marked row and for Enter or an arrow that opens New's list, in all three.
+#[test]
+fn a_press_outside_closes_a_menu_whatever_key_comes_with_it() {
+    use Does::Onto;
+    let (mut h, made) = models(ThemeKind::Light);
+    let before = revision(&h);
+    let away = h.ctx.content_rect().center();
+    let press = |button: egui::PointerButton| {
+        [true, false].map(|pressed| egui::Event::PointerButton { pos: away, button, pressed, modifiers: egui::Modifiers::NONE })
+    };
+    let list = |h: &mut Harness<'static, Shell>, id: &str| {
+        menu_by_pointer(h, id);
+        goes(h, "New's list", &[(Onto("newInside"), "list newInside"), (Onto("newInside.actor"), "list newInside.actor")]);
+    };
+    let on_delete = |h: &mut Harness<'static, Shell>, id: &str| {
+        menu_by_pointer(h, id);
+        goes(h, "a row's menu", &[(Onto("delete"), "row delete")]);
+    };
+    for (n, open) in [&plus_by_keys as &dyn Fn(&mut Harness<'static, Shell>, &str), &menu_by_keys, &on_delete, &list].into_iter().enumerate() {
+        for key in [Key::Enter, Key::ArrowRight] {
+            for button in [egui::PointerButton::Primary, egui::PointerButton::Secondary] {
+                for key_first in [true, false] {
+                    open(&mut h, &made["Services"]);
+                    let (typed, press) = (pressed(key, egui::Modifiers::NONE), press(button));
+                    let events = if key_first { [typed, press] } else { [press, typed] };
+                    in_one_frame(&mut h, [egui::Event::PointerMoved(away)].into_iter().chain(events.into_iter().flatten()));
+                    h.run();
+                    let stands = (shows(&h), revision(&h), open_name(&h));
+                    assert_eq!(stands, ("closed".into(), before, None), "{n}, {key:?}, {button:?}, {key_first}");
+                }
+            }
+        }
+    }
 }
 
 /// `case:key-held-in-menu`: what a held Enter or Space repeats does nothing while a menu is open, whatever its
@@ -1204,6 +1304,30 @@ fn a_key_held_down_in_a_menu_does_one_thing() {
     let_go(&mut h, Key::Enter);
     tap(&mut h, Key::Enter);
     assert_eq!((shows(&h).as_str(), name(&h).as_deref()), ("closed", Some("Services")), "pressed anew");
+}
+
+/// A menu left open takes no key of a text field that has the keyboard: Space held down there types one space
+/// for each repeat, in the filter that Tab goes on to and in the search, over either menu.
+#[test]
+fn a_text_field_beside_an_open_menu_takes_what_a_held_space_repeats() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let before = revision(&h);
+    for (open, stands) in [(plus_by_keys as fn(&mut Harness<'static, Shell>, &str), "add -"), (menu_by_keys, "row newInside")] {
+        open(&mut h, &made["Services"]);
+        hold(&mut h, Some("workspace.explorer.filter"));
+        hold_down(&mut h, Key::Space, |h| assert_eq!(shows(h), stands));
+        let_go(&mut h, Key::Space);
+        assert_eq!(h.state().explorer.filter, " ".repeat(6), "{stands}: the filter");
+        key(&mut h, Key::A, egui::Modifiers::COMMAND);
+        tap(&mut h, Key::Backspace);
+        open(&mut h, &made["Services"]);
+        key(&mut h, Key::K, egui::Modifiers::COMMAND);
+        hold_down(&mut h, Key::Space, |h| assert_eq!(shows(h), stands));
+        let_go(&mut h, Key::Space);
+        assert_eq!(h.state().home_search.query, " ".repeat(6), "{stands}: the search");
+        tap(&mut h, Key::Escape);
+    }
+    assert_eq!((revision(&h), open_name(&h)), (before, None));
 }
 
 /// The search opened over a row's own menu goes to its result and nothing else: Enter held down on that leaves

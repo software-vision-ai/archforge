@@ -133,10 +133,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
-        // In a menu of Models a key does one thing however long it is held, whatever its press did there.
-        if shell.explorer.menu.is_some() {
-            shell.explorer.pressed = widgets::HeldPress::any();
-        }
         shell.explorer.pressed.drop_repeats(ui.ctx());
         let takers = shell.explorer.takers();
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no

@@ -68,10 +68,9 @@ pub struct State {
     asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
-    /// The Enter or Space that gave it the keyboard ([`take_keys`]), opened or closed something in it
-    /// ([`State::takers`]) or was pressed while a menu was open, while that is held down. `workspace::show`
-    /// takes what it repeats out of each frame before anything reads a key, so nothing here has to tell a
-    /// repeat from a press.
+    /// The Enter or Space that gave it the keyboard ([`take_keys`]) or opened or closed something in it
+    /// ([`State::takers`]), while that is held down. `workspace::show` takes what it repeats out of each frame
+    /// before anything reads a key. Only an open menu has to tell a repeat from a press ([`anew`]).
     pub(crate) pressed: widgets::HeldPress,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
@@ -312,13 +311,15 @@ pub enum MenuOf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Mark {
     Nowhere,
-    /// On the first row that can be picked, once the rows are known: where the keys open a menu.
+    /// On the first row that can be picked, once the rows are known, where the keys open a menu: nowhere if
+    /// that row deletes, so that Enter right after never does.
     First,
     On(String),
 }
 
 impl Menu {
-    /// The menu of `of` as it opens, by the keys with its first row marked or by the pointer with none.
+    /// The menu of `of` as it opens, by the keys with its [first](Mark::First) row marked or by the pointer with
+    /// none.
     pub(crate) fn new(of: MenuOf, by_keys: bool) -> Self {
         Self { of, list: false, mark: if by_keys { Mark::First } else { Mark::Nowhere }, fresh: true }
     }
@@ -786,9 +787,11 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     ux::icon_in(&paint, Rect::from_center_size(add.center(), Vec2::splat(16.0)), &icons::PLUS, if adding { p.accent } else { p.text_secondary });
     let live = shell.session.is_some() && !shell.looking_only();
     let plus = control(shell, ui, ADD, "button", add, live).on_hover_text(tr("Add"));
-    // Enter is the menu's while that is open, though the button has the keyboard.
+    // Enter is the menu's while that is open, though the button has the keyboard, and what a held Space repeats
+    // does not close it.
     let (enter, space) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Space)));
-    if plus.clicked() && !(adding && enter) {
+    let repeats = space && !ui.input(|i| anew(i, egui::Key::Space));
+    if plus.clicked() && !(adding && (enter || repeats)) {
         shell.explorer.menu = (!adding).then(|| Menu::new(MenuOf::Add, enter || space));
     }
     // So the arrows walk the open menu and take the keyboard nowhere, and Escape leaves it on the button.
@@ -1237,12 +1240,14 @@ enum ContextAct {
 }
 
 /// A row of the context menu or its submenu: its id, words, the detail at its right (a shortcut, a
-/// reason), whether it may be picked, and the whole reason when it may not.
+/// reason), whether it may be picked, and the whole reason when it may not. One that `deletes` says so by its
+/// colour, and no menu opens with it marked.
 struct MenuRow {
     id: String,
     label: String,
     detail: String,
     live: bool,
+    deletes: bool,
     why: Option<String>,
     icon: Option<&'static ux::Icon>,
 }
@@ -1255,14 +1260,20 @@ const ADD_WIDTH: f32 = 200.0;
 const CONTEXT_WIDTH: f32 = 232.0;
 const CONTEXT_ROW: f32 = 30.0;
 
-/// The row of a menu that the pointer moves onto in this frame. One that only comes to stand under a resting
-/// pointer is none.
+/// The row of a menu that the pointer moves onto in this frame, also with a button held down: then egui calls
+/// no other row hovered than the one pressed. One that only comes to stand under a resting pointer is none.
 fn moved_onto<'a>(ui: &egui::Ui, rows: &'a [MenuRow]) -> Option<&'a MenuRow> {
-    let over = |row: &&MenuRow| ui.ctx().read_response(widgets::egui_id(&row.id)).is_some_and(|r| r.hovered());
+    let over = |row: &&MenuRow| ui.ctx().read_response(widgets::egui_id(&row.id)).is_some_and(|r| r.contains_pointer());
     rows.iter().find(over).filter(|_| pointer_moves(ui))
 }
 
-/// The keys of a menu pressed in a frame.
+/// Whether `key` is pressed in this frame, and not only repeated by one held down.
+fn anew(i: &egui::InputState, key: egui::Key) -> bool {
+    i.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, .. } if *k == key))
+}
+
+/// The keys of a menu pressed in a frame, Enter by a press alone: held down it does one thing there, whatever
+/// that was.
 #[derive(Clone, Copy, Default)]
 struct MenuKeys {
     down: bool,
@@ -1274,12 +1285,13 @@ struct MenuKeys {
 }
 
 impl MenuKeys {
-    /// Takes them out of the frame's input.
+    /// Takes them out of the frame's input, with what they repeat.
     fn take(ui: &egui::Ui) -> Self {
         use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
+        let pressed = ui.input(|i| anew(i, Enter));
         let [down, up, left, right, enter, escape] =
             ui.input_mut(|i| [ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Enter, Escape].map(|key| i.consume_key(egui::Modifiers::NONE, key)));
-        Self { down, up, left, right, enter, escape }
+        Self { down, up, left, right, enter: enter && pressed, escape }
     }
 }
 
@@ -1300,7 +1312,7 @@ enum Turn {
 fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys: MenuKeys) -> Turn {
     let live = |rows: &[MenuRow], id: &str| rows.iter().any(|row| row.live && row.id == id);
     let on = |row: Option<&MenuRow>| row.filter(|row| row.live).map_or(Mark::Nowhere, |row| Mark::On(row.id.clone()));
-    let first = |rows: &[MenuRow]| on(rows.iter().find(|row| row.live));
+    let first = |rows: &[MenuRow]| on(rows.iter().find(|row| row.live).filter(|row| !row.deletes));
     if menu.list && !live(rows, NEW) {
         (menu.list, menu.mark) = (false, Mark::Nowhere);
     }
@@ -1341,7 +1353,7 @@ fn turn(ui: &egui::Ui, menu: &mut Menu, rows: &[MenuRow], list: &[MenuRow], keys
 /// The rows of a menu at `m`, from `top`, a line before row `separator`: each live row a control,
 /// each other one saying why on hover and to a screen reader; the row that `menu` marks filled, and New ▸
 /// quietly while its list is open and the mark is in there. Gives the row clicked.
-#[allow(clippy::too_many_arguments, reason = "a menu's rows are drawn for their frame, layer and marks")]
+#[allow(clippy::too_many_arguments, reason = "a menu's rows are drawn for their frame, layer and mark")]
 fn menu_rows(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -1351,7 +1363,6 @@ fn menu_rows(
     rows: &[MenuRow],
     separator: Option<usize>,
     menu: &Menu,
-    danger: Option<usize>,
 ) -> Option<usize> {
     let paint = ui.painter().clone();
     let mut clicked = None;
@@ -1381,7 +1392,7 @@ fn menu_rows(
         }
         let ink = if !item.live {
             p.text_muted
-        } else if danger == Some(i) {
+        } else if item.deletes {
             p.danger
         } else {
             p.text
@@ -1435,6 +1446,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
                 label: inside.word.clone(),
                 detail: "▸".into(),
                 live: inside.why_not.is_none(),
+                deletes: false,
                 why: inside.why_not.clone(),
                 icon: None,
             },
@@ -1450,6 +1462,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             label: tr("Rename"),
             detail: "F2".into(),
             live: renames(shell, obj),
+            deletes: false,
             why: None,
             icon: None,
         },
@@ -1461,6 +1474,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             label: tr("Show in diagram"),
             detail: String::new(),
             live: shown,
+            deletes: false,
             why: (!shown).then(|| tr("No diagram shows it yet")),
             icon: None,
         },
@@ -1473,6 +1487,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             label: tr("Delete from model"),
             detail: (if mac { "⌘⌫" } else { "Del" }).into(),
             live: !skill,
+            deletes: true,
             why: skill.then(|| tr("A skill is removed from its tab")),
             icon: None,
         },
@@ -1493,6 +1508,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
                 label: word.clone(),
                 detail: String::new(),
                 live: true,
+                deletes: false,
                 why: None,
                 icon: Some(*icon),
             });
@@ -1501,6 +1517,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
                 label: word.clone(),
                 detail: why.clone(),
                 live: false,
+                deletes: false,
                 why: Some(why.clone()),
                 icon: None,
             });
@@ -1517,8 +1534,10 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
     };
     let sub_y = m.top().min(window.bottom() - sub_height - 8.0).max(window.top() + 8.0);
     let sub = Rect::from_min_size(pos2(sub_x, sub_y), vec2(CONTEXT_WIDTH, sub_height));
-    let fresh = menu.fresh;
-    let keys = if fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
+    let keys = if menu.fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
+    if pressed_beside(ui, &menu, if menu.list && !sub_rows.is_empty() { m.union(sub) } else { m }) {
+        return;
+    }
     let mut does = match turn(ui, &mut menu, &rows, &sub_rows, keys) {
         Turn::Stays => None,
         Turn::Closes => return,
@@ -1530,8 +1549,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
         ux::shadow(&paint, m, 8.0, p2.shadow);
         paint.rect_filled(m, 8.0, p2.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
-        let danger = rows.len().checked_sub(1);
-        menu_rows(shell, ui, &p2, m, m.top() + 4.0, &rows, Some(separator), &menu, danger)
+        menu_rows(shell, ui, &p2, m, m.top() + 4.0, &rows, Some(separator), &menu)
     });
     if let Some(row) = clicked.and_then(|i| rows.get(i)) {
         if row.id == NEW {
@@ -1540,7 +1558,6 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             does = Some(row.id.clone());
         }
     }
-    let mut area = m;
     if menu.list && !sub_rows.is_empty() {
         let heading = inside.as_ref().map(|i| crate::canvas::eyebrow_case(&i.heading)).unwrap_or_default();
         let clicked = ux::overlay(ui, widgets::egui_id("workspace.explorer.contextMenu.sub.layer"), sub, |ui| {
@@ -1549,13 +1566,12 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             paint.rect_filled(sub, 8.0, p2.surface);
             paint.rect_stroke(sub, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
             ux::text(&paint, pos2(sub.left() + 12.0, sub.top() + 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
-            menu_rows(shell, ui, &p2, sub, sub.top() + 4.0 + 26.0, &sub_rows, Some(split), &menu, None)
+            menu_rows(shell, ui, &p2, sub, sub.top() + 4.0 + 26.0, &sub_rows, Some(split), &menu)
         });
         does = clicked.and_then(|i| sub_rows.get(i)).map(|row| row.id.clone()).or(does);
-        area = area.union(sub);
     }
     let Some(does) = does else {
-        shell.explorer.menu = Some(menu).filter(|_| fresh || !pressed_beside(ui, &[area]));
+        shell.explorer.menu = Some(menu);
         return;
     };
     let at = |rows: &[MenuRow]| rows.iter().position(|row| row.id == does);
@@ -1577,9 +1593,10 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
     }
 }
 
-/// Whether the pointer is pressed in this frame beside all of `areas`, which closes the menu there.
-fn pressed_beside(ui: &egui::Ui, areas: &[Rect]) -> bool {
-    ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| areas.iter().any(|area| area.contains(at))))
+/// Whether the pointer is pressed in this frame beside `area`, which `menu` takes up. That closes the menu,
+/// whatever else the frame brings, but for the press that opened it.
+fn pressed_beside(ui: &egui::Ui, menu: &Menu, area: Rect) -> bool {
+    !menu.fresh && ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| area.contains(at)))
 }
 
 /// The `+` menu under its button: what can be added at the selection, Folder shown but not yet
@@ -1593,6 +1610,7 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
         label,
         detail: String::new(),
         live: why.is_none(),
+        deletes: false,
         why,
         icon: None,
     };
@@ -1607,12 +1625,14 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
     );
     let button = widgets::egui_id(ADD);
     let elsewhere = ui.memory(|m| m.focused()).is_some_and(|id| id != button);
-    let fresh = menu.fresh;
-    let keys = match (fresh, elsewhere) {
+    let keys = match (menu.fresh, elsewhere) {
         (true, _) => MenuKeys::default(),
         (false, true) => MenuKeys { escape: ui.input(|i| i.key_pressed(egui::Key::Escape)), ..MenuKeys::default() },
         (false, false) => MenuKeys::take(ui),
     };
+    if pressed_beside(ui, &menu, m) && pressed_beside(ui, &menu, anchor) {
+        return;
+    }
     let does = match turn(ui, &mut menu, &rows, &[], keys) {
         Turn::Stays => None,
         Turn::Closes => return,
@@ -1627,7 +1647,7 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, &menu, None)
+        menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, &menu)
     });
     // The keyboard stays on the button, so a screen reader is told which row is marked.
     if let Some(row) = rows.iter().find(|row| menu.marks(&row.id)) {
@@ -1637,7 +1657,7 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, mut
     if let Some(offer) = does.and_then(|i| offers.get(i)) {
         add(shell, offer.key);
     } else {
-        shell.explorer.menu = Some(menu).filter(|_| fresh || !pressed_beside(ui, &[m, anchor]));
+        shell.explorer.menu = Some(menu);
     }
 }
 
@@ -1813,7 +1833,7 @@ mod tests {
 
     /// A row of a menu, by its id, as it can be picked or is grey.
     fn row(id: &str, live: bool) -> MenuRow {
-        MenuRow { id: id.into(), label: String::new(), detail: String::new(), live, why: None, icon: None }
+        MenuRow { id: id.into(), label: String::new(), detail: String::new(), live, deletes: false, why: None, icon: None }
     }
 
     /// Where `menu` stands after a frame in which `rows` and New's `list` are what there is to pick and no key

@@ -261,13 +261,15 @@ package.
   that one: click **+** and press Enter, and nothing is added; point at Actor, then at the grey Folder, and
   no row is marked. Right click `Services`, rest the pointer on New ▸ and hold Enter for a second: its list
   shows with its first row marked, and nothing is made. With **+** open by a click, Shift+F10 closes it and
-  opens the menu of the row selected. With two `Interlibrary loan coordinator` in packages `Counter` under `Customer
-  relationship North` and `Customer relationship South`, each row shows its whole path in a window of
-  1280, and the list grows to the left for it; a click near its left edge picks the row there. In a
-  window of 800, the path of an actor in `Regional customer service centre for Hamburg` › `Interlibrary
-  loans and returns` › `Reading room for the youngest` › `Counter` starts with `…`, ends in `Counter`,
-  and is whole where the pointer rests. By the keyboard alone, with `Services` selected: Tab to
-  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. Select `Reader`,
+  opens the menu of the row selected. Give `Desk` an attribute: Shift+F10 on its row marks nothing, as
+  **Delete from model** alone can be picked there, and Enter deletes nothing; Down marks it. With two
+  `Interlibrary loan coordinator` in packages `Counter` under `Customer relationship North` and `Customer
+  relationship South`, each row shows its whole path in a window of 1280, and the list grows to the left
+  for it; a click near its left edge picks the row there. In a window of 800, the path of an actor in
+  `Regional customer service centre for Hamburg` › `Interlibrary loans and returns` › `Reading room for
+  the youngest` › `Counter` starts with `…`, ends in `Counter`, and is whole where the pointer rests. By
+  the keyboard alone, with `Services` selected: Tab to `workspace.explorer.add`, Enter, Down to
+  Actor, Enter: `Actor 1` with its name open. Select `Reader`,
   then an object added to `Services`: `workspace.properties.description` is not drawn, and it is for
   `Desk`. The offscreen screen `workspace-actors` shows the rows and their icon. Last, in a new project
   with two actors and no class, `$V exec uml.generalization.add` with one as `specific` and the other as
