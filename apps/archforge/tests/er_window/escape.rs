@@ -198,3 +198,52 @@ fn a_menu_left_by_a_cancelled_editor_keeps_escape_from_no_other() {
     }
     assert_eq!((open(&h), h.state().panels.menu), ((false, false), None));
 }
+
+/// Every select of every editor shows by an outline that it has the keyboard (AR-1072).
+#[test]
+fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
+    let mut seen = std::collections::BTreeSet::new();
+    for editor in EDITORS {
+        let mut h = (editor.open)();
+        let selects = |h: &Harness<'static, Shell>| {
+            let of_properties = h.state().widgets().iter().filter(|w| w.kind == "select" && w.id.starts_with("workspace.properties."));
+            of_properties.map(|w| w.id.clone()).collect::<Vec<_>>()
+        };
+        for id in selects(&h) {
+            // The keyboard leads, as when Tab brought it here.
+            h.key_press(egui::Key::F24);
+            h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(&id)));
+            h.run();
+            if h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(&id))) {
+                assert!(outlined(&h, &id), "{}: {id}", editor.name);
+                seen.insert(id);
+            }
+        }
+    }
+    for id in ["key.column.add", "index.column.add"] {
+        assert!(seen.contains(&format!("workspace.properties.{id}")), "{id} has the keyboard: {seen:?}");
+    }
+}
+
+/// Whether the control `id` is drawn with an outline round it in the colour of what has the keyboard.
+pub(super) fn outlined(h: &Harness<'static, Shell>, id: &str) -> bool {
+    let at = rect_of(h, id);
+    let focus = egui::Color32::from(archforge_ui_egui::ux::palette(h.state().state.theme.is_dark()).focus);
+    let round = |r: egui::Rect| r.min.distance(at.min) < 2.0 && r.max.distance(at.max) < 2.0;
+    h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.color == focus && r.stroke.width > 0.0 && round(r.rect)))
+}
+
+/// Each editor goes with the state it was opened on when another takes its place, a branch switched to or a
+/// version restored, what is typed in it with it; whether More is open stays (AR-1072).
+#[test]
+fn no_editor_outlives_the_state_it_was_opened_on() {
+    for editor in EDITORS {
+        let mut h = (editor.open)();
+        assert!((editor.draft)(er_of(h.state())).is_some(), "{}: open", editor.name);
+        er_of_mut(h.state_mut()).more_open = true;
+        archforge_ui_egui::testing::notation_states(h.state_mut()).history_replaced();
+        h.run();
+        let er = er_of(h.state());
+        assert_eq!(((editor.draft)(er), er.more_open), (None, true), "{}", editor.name);
+    }
+}

@@ -24,7 +24,7 @@ pub(crate) use archforge_shell_api::panels::{
     FIELD, FieldOut, PAD, ROW, control_cx, edit_field_cx, field_inner, ghost_button_cx, icon_button_cx, into_view, menu_cx, name_field_cx,
     named_control_cx, off_words_cx, problems_section_cx, refused_on_cx, section_cx, text_field_cx,
 };
-pub(crate) use archforge_shell_api::panels::{refusal, run_cx, said, string_of};
+pub(crate) use archforge_shell_api::panels::{PutDown, refusal, run_cx, said, string_of};
 
 use crate::home::{control, named_control};
 use crate::i18n::{fmt, tr};
@@ -82,6 +82,29 @@ fn follow_keys(shell: &mut Shell, ui: &egui::Ui, body: Rect, drawn: f32) {
         // An editor brought into view this frame has moved the scroll already.
         shell.panels.scroll += into_view(body, at.translate(vec2(0.0, drawn - shell.panels.scroll)));
         ui.ctx().request_repaint();
+    }
+}
+
+/// Draws the panel by `draw`, `editable` or not, and keeps the keyboard for it through a hold that ends on the
+/// state it began on, as one refused or called off does. A control turned off gives the keyboard up; it gets
+/// it back before the panel draws on again, so somebody typing goes on where they were. It does not once
+/// another state, panel or selection shows, or the pointer or Tab went elsewhere meanwhile.
+pub(crate) fn keyboard_through_hold(shell: &mut Shell, ui: &mut egui::Ui, editable: bool, draw: impl FnOnce(&mut Shell, &mut egui::Ui)) {
+    let focused = |ui: &egui::Ui| ui.memory(|m| m.focused());
+    let on = |shell: &Shell| (shell.state.panel, shell.panels.notice_for, shell.session_generation());
+    let had = focused(ui);
+    if had.is_some() || ui.input(|i| i.pointer.any_pressed()) {
+        shell.panels.put_down = None;
+    }
+    if !shell.is_held()
+        && let Some(put_down) = shell.panels.put_down.take()
+        && put_down.on == on(shell)
+    {
+        ui.memory_mut(|m| m.request_focus(put_down.control));
+    }
+    draw(shell, ui);
+    if let Some(control) = had.filter(|_| !editable && shell.is_held() && focused(ui).is_none()) {
+        shell.panels.put_down = Some(PutDown { control, on: on(shell) });
     }
 }
 

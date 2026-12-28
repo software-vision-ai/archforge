@@ -32,6 +32,7 @@ impl Shell {
         canvas
             || e.rename.is_some()
             || e.dragging.is_some()
+            || skill_tab::naming(self)
             || panels::editing(&self.panels, &self.notation_states)
             || version_chip::dialog_open(self)
     }
@@ -42,7 +43,8 @@ impl Shell {
     /// already refused stops it anyway or the question has just been answered; without `then`
     /// nothing is asked, as a hold settles the turn or a step leaves no current work. Only past the
     /// question are the description and skill texts being typed written, and one refused stops it,
-    /// kept and said. Only then does a colour picker close, so a refusal leaves it open.
+    /// kept and said. Only then do a colour picker and an open list of the panel close, so a refusal
+    /// leaves them open.
     pub(crate) fn clear_to_leave(&mut self, then: Option<Leaving>) -> Result<Cleared, HoldRefused> {
         let answered = std::mem::take(&mut self.chat_answered);
         if self.holding.pending() {
@@ -67,9 +69,30 @@ impl Shell {
                 return Err(HoldRefused::Description);
             }
         }
-        // As Cancel does: it holds nothing unwritten, and writes only on Apply.
+        // As Cancel does: neither holds anything unwritten, and each writes only on a pick or Apply.
         self.panels.picker = None;
+        self.panels.close_menu();
         Ok(Cleared(()))
+    }
+
+    /// Drops what was opened, typed or begun on the model since the hold began, once another state has
+    /// taken its place: it was meant for the one that went, and written now it would change this one, whose
+    /// elements have the same ids. [`Shell::clear_to_leave`] let nothing of it through, and this names what
+    /// [`Shell::editing`] does, with the menus and questions about an element and the open skills. New
+    /// diagram stays: it finds its context anew in what shows, and makes nothing until Create (AR-993).
+    pub(crate) fn drop_edits(&mut self) {
+        let c = &mut self.canvas;
+        (c.rename, c.note_edit, c.gesture, c.minimap_drag) = (None, None, None, None);
+        (c.menu, c.reuse) = (None, None);
+        let e = &mut self.explorer;
+        (e.rename, e.menu, e.delete, e.dragging, e.dropped) = (None, None, None, None, None);
+        let d = &mut self.diagrams;
+        (d.menu, d.delete) = (None, None);
+        let p = &mut self.panels;
+        (p.name, p.description, p.picker) = (None, None, None);
+        p.close_menu();
+        skill_tab::reload(self);
+        self.notation_states.history_replaced();
     }
 
     /// Stop and go on was answered: `then` runs through the guards again, past the question, and

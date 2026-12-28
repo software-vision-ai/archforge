@@ -393,6 +393,7 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
             Some(dflt) => resp.on_hover_text(fmt(&tr("Default ({name})"), &[("name", dflt)])),
             None => resp,
         };
+        archforge_shell_api::panels::focus_ring(&paint, p, field, 6.0, &resp);
         if resp.clicked() {
             let m = menus::BINDING_ARGUMENT.at(k);
             cx.panels.menu = if cx.panels.menu == Some(m) { None } else { Some(m) };

@@ -402,10 +402,18 @@ impl NotationState for UmlState {
 
     /// Package navigation's routes and landing go with the session replaced
     /// ([`crate::uml_package_nav::Nav::forget`]), and so do the effective requests and the results
-    /// kept ([`crate::effective::worker::Worker::clear`]).
+    /// kept ([`crate::effective::worker::Worker::clear`]), and every editor, value typed, menu and
+    /// drawing (AR-1072): only what the tools draw and place stays.
     fn history_replaced(&mut self) {
         self.nav.forget();
         self.effective.clear();
+        *self = UmlState {
+            relation: self.relation,
+            classifier: self.classifier,
+            nav: std::mem::take(&mut self.nav),
+            effective: std::mem::take(&mut self.effective),
+            ..UmlState::default()
+        };
     }
 
     /// The effective-result worker, its results kept among it, is the project's, not the view's: it

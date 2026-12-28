@@ -28,7 +28,7 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
-    FIELD, PAD, ROW, check_cx, control_cx, field_inner, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
+    FIELD, PAD, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
 };
 use archforge_shell_api::widgets;
 
@@ -660,8 +660,8 @@ pub(crate) fn package_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         archforge_shell_api::panels::problems_section_cx(cx, ui, p, r, below + 4.0, package);
     }
     if cx.panels.menu == Some(menus::PACKAGE_PARENT) {
-        let paths: Vec<Vec<String>> = choices.iter().map(|(_, n)| n.clone()).collect();
-        if let Some(i) = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, parent_id, &paths)
+        let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = choices.iter().cloned().unzip();
+        if let Some(i) = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, parent_id, &paths, &ids)
             && let Some((to, _)) = choices.get(i)
         {
             // As a drop in Models moves it: its cards stay, none is added to its new owner's diagram.
@@ -892,7 +892,7 @@ pub(crate) fn package_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect
     let store = cx.session.as_ref()?.doc();
     let packages = archforge_uml::commands::all_packages(store).into_iter();
     let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = packages.filter_map(|pk| Some((store.uuid(pk).ok()?, package_parts(store, pk)))).unzip();
-    let picked = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, id, &paths)?;
+    let picked = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, id, &paths, &ids)?;
     ids.get(picked).copied()
 }
 
@@ -1205,7 +1205,9 @@ fn bare_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, 
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((field.width() - 30.0).max(0.0)));
     ux::icon_mid(paint, pos2(field.right() - 12.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    if control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}")).clicked() {
+    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}"));
+    focus_ring(paint, p, field, 6.0, &resp);
+    if resp.clicked() {
         cx.panels.menu = if cx.panels.menu == Some(which) { None } else { Some(which) };
     }
 }

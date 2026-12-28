@@ -474,6 +474,10 @@ fn the_foreign_key_switch_removes_and_adds_the_key_with_its_columns_as_one_step(
         s.execute("view.select", &serde_json::json!({ "ids": [rel_id] })).unwrap();
     }
     h.run();
+    h.key_press(egui::Key::F24);
+    h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.properties.pair.0")));
+    h.run();
+    assert!(super::escape::outlined(&h, "workspace.properties.pair.0"), "the keyboard's outline (AR-1072)");
     let at = rect_of(&h, "workspace.properties.pair.0").center();
     click(&mut h, at);
     assert_eq!(h.state().panels.menu, Some(er_state::menus::PAIR.at(0)));

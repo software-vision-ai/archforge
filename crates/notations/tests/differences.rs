@@ -2501,3 +2501,22 @@ fn comparing_500_objects_and_1000_links() {
         println!("{LINKS} links {case}: {count} differences, min {:?}, median {:?}, max {:?}", times[0], times[RUNS / 2], times[RUNS - 1]);
     }
 }
+
+/// AR-1072: a list that only names an actor is its owner's change, also where the actor moved in the same time.
+#[test]
+fn a_list_that_names_a_moved_actor_is_its_owners_change() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": desk, "name": "Member" }));
+    let rule = run(&mut s, "uml.constraint.add", json!({ "context": desk, "name": "rule", "expression": "true", "constrained": [shop] }));
+    let before = state(&s);
+    run(&mut s, "uml.actor.move", json!({ "actor": member, "package": shop }));
+    // No command lets a constraint name an actor yet, so the row is written as such a one would.
+    let mut after = state(&s);
+    let (_, junctions) = NOTATIONS.storage();
+    let named = junctions.iter().position(|j| j.name == "uml_constraint_constrained_element").unwrap();
+    let id = |id: &str| Uuid::parse(id).unwrap();
+    after.junctions[named].push((id(&rule), 1, Cell::Id(id(&member))));
+    let changed = |id: &String| (id.clone(), Area::Model, ChangeKind::Changed);
+    assert_eq!(areas(&differences(&before, &after)), [changed(&member), changed(&rule)]);
+}

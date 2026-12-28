@@ -585,3 +585,43 @@ fn the_extension_s_editor_opens_and_applies_with_enter() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(extension_now(&h), (None, Some("Change stereotype".into())));
 }
+
+/// Every select of every editor shows by an outline that it has the keyboard (AR-1072).
+#[test]
+fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
+    let mut seen = std::collections::BTreeSet::new();
+    for editor in EDITORS {
+        let mut h = (editor.open)();
+        let selects = |h: &Harness<'static, Shell>| {
+            let of_properties = h.state().widgets().iter().filter(|w| w.kind == "select" && w.id.starts_with("workspace.properties."));
+            of_properties.map(|w| w.id.clone()).collect::<Vec<_>>()
+        };
+        for id in selects(&h) {
+            // The keyboard leads, as when Tab brought it here.
+            h.key_press(egui::Key::F24);
+            super::actor_properties::focus(&mut h, &id);
+            if h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(&id))) {
+                assert!(super::actor_properties::outlined(&h, &id), "{}: {id}", editor.name);
+                seen.insert(id);
+            }
+        }
+    }
+    for id in ["class.owner", "stereotype.extension.metaclass", "templateBinding.substitution.0.argument"] {
+        assert!(seen.contains(&format!("workspace.properties.{id}")), "{id} has the keyboard: {seen:?}");
+    }
+}
+
+/// Each editor goes with the state it was opened on when another takes its place, a branch switched to or a
+/// version restored, what is typed in it with it; what the tools draw and place stays (AR-1072).
+#[test]
+fn no_editor_outlives_the_state_it_was_opened_on() {
+    for editor in EDITORS {
+        let mut h = (editor.open)();
+        assert!((editor.draft)(uml_of(h.state())).is_some(), "{}: open", editor.name);
+        uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Dependency;
+        archforge_ui_egui::testing::notation_states(h.state_mut()).history_replaced();
+        h.run();
+        let uml = uml_of(h.state());
+        assert_eq!(((editor.draft)(uml), uml.relation), (None, uml_relate::Relate::Dependency), "{}", editor.name);
+    }
+}

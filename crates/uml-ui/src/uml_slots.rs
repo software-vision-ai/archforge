@@ -873,7 +873,6 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     };
     frame.unkeyed(cx, ui, egui_id(&id));
     let resp = crate::uml_values::select(cx, ui, p, field, field.right() - 28.0, &id, (&shown, ink), said);
-    archforge_shell_api::panels::focus_ring(ui.painter(), p, field, 6.0, &resp);
     frame.note_keyed(cx, ui, resp.id, line.feature);
     asks_menu(cx, ui, &resp, line, place, frame);
     ui.ctx().accesskit_node_builder(resp.id, |node| node.set_expanded(cx.panels.menu == Some(menu)));

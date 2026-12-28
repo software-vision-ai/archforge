@@ -519,17 +519,15 @@ impl Shell {
 
     /// The replacement takes the session's place, and the hold ends. What was read is what the
     /// project holds, so nothing is handed over for it, unless a repair changed it while it was
-    /// built: then the project reads as unsaved and the repair is written like any change. The
-    /// notations drop the browsing state of the session replaced, whose history was another.
+    /// built: then the project reads as unsaved and the repair is written like any change. What was
+    /// opened or typed on the session replaced goes with it ([`Shell::drop_edits`]).
     pub(crate) fn install(&mut self, mut session: Session, repaired: bool) {
         self.written = Some(session.revision()).filter(|_| !repaired);
         if repaired {
             session.mark_unsaved();
         }
-        // One opened while held would write to the replacement's selection.
-        self.panels.picker = None;
         self.session = Some(session);
-        self.notation_states.history_replaced();
+        self.drop_edits();
         self.session_replaced();
         self.end_hold();
     }

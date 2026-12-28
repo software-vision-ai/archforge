@@ -95,13 +95,28 @@ fn reached(h: &Harness<'static, Shell>) -> Option<String> {
 }
 
 /// Gives the control `id` the keyboard, as Tab does.
-fn focus(h: &mut Harness<'static, Shell>, id: &str) {
+pub(super) fn focus(h: &mut Harness<'static, Shell>, id: &str) {
     h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(id)));
     h.run();
 }
 
 fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
+}
+
+/// Draws a class diagram of `package` and opens it.
+fn diagram_of(h: &mut Harness<'static, Shell>, package: &str) {
+    let d = run(h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": package, "name": "Drawn" }));
+    archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
+    h.run();
+}
+
+/// Whether the control `id` is drawn with an outline round it in the colour of what has the keyboard.
+pub(super) fn outlined(h: &Harness<'static, Shell>, id: &str) -> bool {
+    let at = rect_of(h, id);
+    let focus = egui::Color32::from(archforge_ui_egui::ux::palette(h.state().state.theme.is_dark()).focus);
+    let round = |r: egui::Rect| r.min.distance(at.min) < 2.0 && r.max.distance(at.max) < 2.0;
+    h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.color == focus && r.stroke.width > 0.0 && round(r.rect)))
 }
 
 /// Makes the text of the field `id` `text`, typed over all of it, and presses Enter.
@@ -360,17 +375,28 @@ fn the_owners_list_stays_with_its_packages_while_an_agent_changes_them() {
     tap(&mut h, Key::Enter);
     assert_eq!(home(&mut h, &member), "Commerce platform › Shop");
     undo(&mut h);
-    // The one reached goes, or is called something else.
-    for (cmd, params) in
-        [("element.remove", json!({ "ids": [made["Shop"]] })), ("uml.package.rename", json!({ "package": made["Shop"], "name": "Store" }))]
-    {
+    // The one reached is called something else: it is the same package still.
+    select(&mut h, &[&member]);
+    to_shop(&mut h);
+    agent(&mut h, "uml.package.rename", json!({ "package": made["Shop"], "name": "Store" }));
+    assert_eq!(reached(&h).as_deref(), Some("Commerce platform › Store"));
+    tap(&mut h, Key::Enter);
+    assert_eq!(home(&mut h, &member), "Commerce platform › Store");
+    undo(&mut h);
+    undo(&mut h);
+    // The one reached goes, and in the second round its own nested Shop moves up to the very same path.
+    for nested in [false, true] {
+        if nested {
+            run(&mut h, "uml.package.add", json!({ "name": "Shop", "parent": made["Shop"] }));
+        }
         select(&mut h, &[&member]);
         to_shop(&mut h);
-        agent(&mut h, cmd, params);
+        agent(&mut h, "element.remove", json!({ "ids": [made["Shop"]] }));
         let before = revision(&h);
-        assert_eq!(reached(&h), None, "{cmd}");
+        assert_eq!(owners(&h).iter().any(|(_, path)| path == "Commerce platform › Shop"), nested, "another Shop is there");
+        assert_eq!(reached(&h), None, "nested {nested}");
         tap(&mut h, Key::Enter);
-        assert_eq!((home(&mut h, &member).as_str(), revision(&h)), (stays, before), "{cmd}");
+        assert_eq!((home(&mut h, &member).as_str(), revision(&h)), (stays, before), "nested {nested}");
         undo(&mut h);
     }
     // Pressed on the row, and the package gone before the button is up.
@@ -464,14 +490,22 @@ fn an_actor_dragged_in_models_moves_to_the_package_it_is_dropped_on() {
 }
 
 /// `case:owner-has-the-name`, in Models: dropped on a package that has an actor of its name the actor stays, and
-/// Models says why under the tree. One an agent removes while it is dragged moves nothing.
+/// Models says why under the tree. A drop that goes through takes back what Owner refused before it. One an
+/// agent removes while it is dragged moves nothing.
 #[test]
 fn an_actor_dropped_where_its_name_is_taken_stays() {
     in_both_appearances(|theme| {
         let (mut h, made, member) = member(theme);
         let theirs = added(&mut h, &made["Shop"], "member");
-        select(&mut h, &[]);
         let place = |h: &Harness<'static, Shell>, id: &str| rect_of(h, &row(id)).center();
+        select(&mut h, &[&member]);
+        pick(&mut h, "Commerce platform › Shop");
+        assert_eq!(notice(&h), Some(taken("member")), "{theme:?}");
+        let (from, to) = (place(&h, &member), place(&h, &made["Rooms"]));
+        drag(&mut h, from, to);
+        assert_eq!((home(&mut h, &member).as_str(), notice(&h)), ("Commerce platform › Services › Rooms", None), "{theme:?}");
+        undo(&mut h);
+        select(&mut h, &[]);
         let before = revision(&h);
         for on in [&made["Shop"], &made["Shop.Desk"]] {
             let (from, to) = (place(&h, &member), place(&h, on));
@@ -623,6 +657,208 @@ fn an_actor_of_an_older_version_is_only_read() {
         assert_eq!(read(&mut h, &member), ["Commerce platform › Shop", "Reader", "Reads books."], "{theme:?}");
         pick(&mut h, "Commerce platform › Services");
         assert_eq!(home(&mut h, &member), "Commerce platform › Services", "{theme:?}");
+    });
+}
+
+/// `case:actor-in-older-version`: while a branch switch is under way, begun with the Owner's list open on a row
+/// the arrows reached, an actor and a class are only read: neither the list nor a field takes a press or a key,
+/// and nothing typed meanwhile is on the other branch, whose element of the same id keeps its description with
+/// nothing to undo. There it can be changed again.
+#[test]
+fn while_a_branch_switch_runs_nothing_can_be_typed() {
+    in_both_appearances(|theme| {
+        for actor in [true, false] {
+            let (mut h, made, member) = member(theme);
+            let (element, owner) = if actor { (member, OWNER) } else { (made["Loan"].clone(), "workspace.properties.class.owner") };
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            agent(&mut h, "element.describe", json!({ "element": element, "text": "On the other branch." }));
+            let there = rows_now(&h);
+            agent(&mut h, "element.describe", json!({ "element": element, "text": "Here." }));
+            select(&mut h, &[&element]);
+            press(&mut h, owner);
+            assert!(h.state().panels.menu.is_some(), "{theme:?}: {owner} opens");
+            tap(&mut h, Key::ArrowDown);
+            tap(&mut h, Key::ArrowDown);
+            let here = rows_now(&h);
+            h.state_mut().switch_branch("elsewhere".into()).unwrap();
+            h.run_steps(4);
+            assert!(h.state().is_held() && h.state().panels.menu.is_none(), "{theme:?}: {owner} is shut");
+            tap(&mut h, Key::Enter);
+            for id in [NAME, DESCRIPTION, owner] {
+                let at = rect_of(&h, id).center();
+                click(&mut h, at);
+                assert!(!has_keyboard(&h, id) && said(&h, id).unwrap().1, "{theme:?}: {id} is off");
+                h.event(egui::Event::Text("Typed while held".into()));
+                h.run();
+                tap(&mut h, Key::Enter);
+                let panels = &h.state().panels;
+                assert!(panels.menu.is_none() && panels.name.is_none() && panels.description.is_none(), "{theme:?}: {id}");
+            }
+            assert_eq!(rows_now(&h), here, "{theme:?}: {owner}");
+            let ends = host.switches.lock().unwrap().remove(0);
+            ends.check.send(Ok(there.clone())).unwrap();
+            h.steps(4);
+            ends.moved.0.send(Ok(())).unwrap();
+            h.steps(8);
+            assert!(!h.state().is_held(), "{theme:?}");
+            select(&mut h, &[&element]);
+            tap(&mut h, Key::Enter);
+            assert_eq!((rows_now(&h) == there, undo_label(&h)), (true, None), "{theme:?}: {owner}: the other branch is as it was");
+            write(&mut h, DESCRIPTION, "Typed there.");
+            let st = doc(&h);
+            assert_eq!(description_now(h.state(), at(st, &element)), "Typed there.", "{theme:?}: {owner}");
+        }
+    });
+}
+
+/// The ways a project is held and then shows the state it showed before.
+const ENDS_AS_IT_WAS: [&str; 3] = ["a switch refused", "a version not read", "a reading called off"];
+
+/// Holds the project the way `ending` is about, for [`end_hold`] to end.
+fn begin_hold(h: &mut Harness<'static, Shell>, ending: &str) {
+    if ending == "a switch refused" {
+        h.state_mut().switch_branch("elsewhere".into()).unwrap();
+    } else {
+        h.state_mut().view_version("c1").unwrap();
+    }
+    h.run_steps(3);
+    assert!(h.state().is_held(), "{ending}");
+}
+
+fn end_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, ending: &str) {
+    match ending {
+        "a switch refused" => host.switches.lock().unwrap().remove(0).check.send(Err("It can't be read.".to_string().into())).unwrap(),
+        "a version not read" => host.reads.lock().unwrap().remove(0).1.send(Err("It can't be read.".to_string().into())).unwrap(),
+        _ => assert!(h.state_mut().back_to_current_work()),
+    }
+    h.steps(4);
+    assert!(!h.state().is_held() && h.state().viewing().is_none(), "{ending}");
+}
+
+/// Whoever types when a hold begins loses no text and goes on where they were once it ends on the same state:
+/// what was typed is written, the control has the keyboard again and the text goes on at its end. What is typed
+/// meanwhile goes nowhere, though Models had the keys before Tab brought them into Properties: it selects
+/// nothing else and asks to delete nothing.
+#[test]
+fn a_hold_that_changes_nothing_gives_the_keyboard_back() {
+    for ending in ENDS_AS_IT_WAS {
+        for control in [DESCRIPTION, NAME, OWNER] {
+            let (mut h, _, member) = member(ThemeKind::Light);
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            press(&mut h, &row(&member));
+            for _ in 0..200 {
+                if has_keyboard(&h, control) {
+                    break;
+                }
+                tap(&mut h, Key::Tab);
+            }
+            assert!(has_keyboard(&h, control) && h.state().explorer.focused, "{control}");
+            if control == DESCRIPTION {
+                typed(&mut h, "Reads");
+            }
+            begin_hold(&mut h, ending);
+            assert!(!has_keyboard(&h, control), "{ending}: {control}");
+            for pressed in [Key::Backspace, Key::ArrowUp, Key::F2, Key::Delete, Key::Enter] {
+                tap(&mut h, pressed);
+            }
+            typed(&mut h, "lost");
+            let explorer = &h.state().explorer;
+            assert!(explorer.delete.is_none() && explorer.rename.is_none(), "{ending}: {control}: Models does nothing with them");
+            let selected = &h.state().session.as_ref().unwrap().view().selection;
+            assert_eq!(*selected, [at(doc(&h), &member)], "{ending}: {control}");
+            end_hold(&mut h, &host, ending);
+            assert!(has_keyboard(&h, control), "{ending}: {control} has the keyboard again");
+            if control == DESCRIPTION {
+                assert_eq!(read(&mut h, &member)[2], "Reads", "{ending}");
+                typed(&mut h, " books.");
+                tap(&mut h, Key::Enter);
+                assert_eq!(read(&mut h, &member), ["Commerce platform › Services", "Member", "Reads books."], "{ending}");
+            }
+        }
+    }
+}
+
+/// The keyboard comes back only to who left it there: not after a press elsewhere, not on another element, not
+/// once Tab has moved it on, not with the panel folded away meanwhile, and not on another branch or in an older
+/// version.
+#[test]
+fn a_hold_gives_the_keyboard_back_to_nobody_who_moved_on() {
+    for moved in ["a press on the canvas", "another element", "Tab", "the panel folded", "another branch", "an older version"] {
+        let (mut h, made, member) = member(ThemeKind::Light);
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        diagram_of(&mut h, &made["Shop"]);
+        let rows = rows_now(&h);
+        press(&mut h, &row(&member));
+        focus(&mut h, DESCRIPTION);
+        let ending = if moved == "an older version" { "a version not read" } else { "a switch refused" };
+        begin_hold(&mut h, ending);
+        match moved {
+            "a press on the canvas" => {
+                let at = rect_of(&h, "workspace.canvas").center();
+                click(&mut h, at);
+            }
+            "another element" => press(&mut h, &row(&made["Loan"])),
+            "Tab" => tap(&mut h, Key::Tab),
+            "the panel folded" => {
+                h.state_mut().state.panel_collapsed = true;
+                h.run_steps(2);
+                end_hold(&mut h, &host, ending);
+                h.state_mut().state.panel_collapsed = false;
+                h.run_steps(3);
+            }
+            "another branch" => {
+                let ends = host.switches.lock().unwrap().remove(0);
+                ends.check.send(Ok(rows)).unwrap();
+                h.steps(4);
+                ends.moved.0.send(Ok(())).unwrap();
+                h.steps(8);
+            }
+            _ => {
+                answer_read(&mut h, &host, Ok(rows));
+                assert_eq!(h.state().viewing(), Some("c1"));
+                h.state_mut().back_to_current_work();
+                h.run_steps(3);
+            }
+        }
+        if h.state().is_held() {
+            end_hold(&mut h, &host, ending);
+        }
+        assert!(!has_keyboard(&h, DESCRIPTION), "{moved}");
+    }
+}
+
+/// Tab goes from Description to Name to Owner, and each shows by an outline that it has the keyboard. So does
+/// every other field of Properties that lists paths: a class's Owner, a package's Parent and its Default diagram,
+/// and an object's Package.
+#[test]
+fn each_field_with_the_keyboard_has_an_outline() {
+    in_both_appearances(|theme| {
+        let (mut h, made, member) = member(theme);
+        diagram_of(&mut h, &made["Shop"]);
+        let object = run(&mut h, "uml.object.add", json!({ "package": made["Services"], "name": "copy", "classifiers": [made["Loan"]] }));
+        let of = |id: &String, fields: &[&'static str]| (id.clone(), fields.to_vec());
+        for (element, fields) in [
+            of(&member, &[DESCRIPTION, NAME, OWNER]),
+            of(&made["Loan"], &["workspace.properties.class.owner"]),
+            of(&made["Shop"], &["workspace.properties.package.parent", "workspace.properties.package.defaultDiagram"]),
+            of(&object, &["workspace.properties.object.package"]),
+        ] {
+            select(&mut h, &[&element]);
+            for (i, id) in fields.iter().enumerate() {
+                if i > 0 && element == member {
+                    tap(&mut h, Key::Tab)
+                } else {
+                    focus(&mut h, id)
+                }
+                assert!(has_keyboard(&h, id), "{theme:?}: {id} is next");
+                assert!(outlined(&h, id), "{theme:?}: {id}");
+            }
+            let last = fields[fields.len() - 1];
+            assert!(fields.iter().all(|id| outlined(&h, id) == (*id == last)), "{theme:?}: {last} alone");
+        }
     });
 }
 

@@ -340,7 +340,7 @@ fn kinds_between(
             for value in change.added.iter().chain(&change.removed) {
                 match value {
                     Cell::Id(id) if came_or_went.contains(id) => {}
-                    Cell::Id(id) if actor_moved(old, new, *id) => {
+                    Cell::Id(id) if actor_moved(old, new, *id, list.prop) => {
                         kinds.entry((*id, archforge_uml::ACTOR)).or_insert(ChangeKind::Changed);
                     }
                     _ => own = true,
@@ -354,13 +354,13 @@ fn kinds_between(
     Ok(kinds)
 }
 
-/// Whether `id` is an actor on both sides that another package holds on the one than on the other. A
-/// comparison lists its move as the actor's change (AR-1072), while a package or a classifier moved is
-/// a change of the two that held and hold it.
-fn actor_moved(old: &Store, new: &Store, id: Uuid) -> bool {
+/// Whether `id` is an actor on both sides that another package holds, in its list `held`, on the one than on
+/// the other. A comparison lists its move as the actor's change (AR-1072), while a package or a classifier
+/// moved is a change of the two that held and hold it. A list that only names the actor is no move.
+fn actor_moved(old: &Store, new: &Store, id: Uuid, held: PropId) -> bool {
     let home = |store: &Store| {
         let actor = store.by_uuid(id).filter(|o| store.class_of(*o).ok() == Some(archforge_uml::ACTOR))?;
-        store.container(actor).ok()?.and_then(|(up, _)| store.uuid(up).ok())
+        store.container(actor).ok()?.filter(|(_, prop)| *prop == held).and_then(|(up, _)| store.uuid(up).ok())
     };
     home(old).zip(home(new)).is_some_and(|(was, is)| was != is)
 }

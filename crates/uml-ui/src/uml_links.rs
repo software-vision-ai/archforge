@@ -182,7 +182,6 @@ fn end_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, i: usize, end:
     let (shown, ink) = end.object.as_ref().map_or_else(|| (tr("no object"), p.text_muted), |(_, header)| (header.clone(), p.text));
     let said = format!("{}: {shown}", end.label);
     let resp = crate::uml_values::select(cx, ui, p, field, field.right() - 28.0, &format!("{END_ID}.{i}"), (&shown, ink), said);
-    panels::focus_ring(ui.painter(), p, field, 6.0, &resp);
     panels::select_pressed(cx, ui, &resp, menu);
     if cx.looking_only {
         cx.panels.menu = cx.panels.menu.filter(|m| *m != menu);

@@ -9,7 +9,7 @@ use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ux::{self, Colour, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::panels::control_cx;
+use archforge_shell_api::panels::{control_cx, focus_ring};
 use archforge_shell_api::widgets;
 
 /// What a value of `feature` is picked from: true and false, or its enumeration's literals; none
@@ -25,7 +25,7 @@ pub(crate) fn choices(store: &Store, feature: Obj) -> Option<Vec<String>> {
 }
 
 /// The select `id` at `field`, filled by its caller: `shown` in `ink`, a dash when it is empty, cut
-/// at `right`, its chevron after it, and `said` for assistive technology.
+/// at `right`, its chevron after it, ringed while it has the keyboard, and `said` for assistive technology.
 #[allow(clippy::too_many_arguments, reason = "a select is drawn at its place with its id, its value and its words")]
 pub(crate) fn select(
     cx: &mut Ctx,
@@ -45,7 +45,9 @@ pub(crate) fn select(
         ux::text_mid(paint, left, mid, shown, types::SMALL, ink, Some((right - left).max(0.0)));
     }
     ux::icon_mid(paint, pos2(field.right() - 14.0, mid), &icons::CHEVRON_DOWN, p.text_secondary);
-    control_cx(cx, ui, id, "select", field, true).accessible_name(said)
+    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(said);
+    focus_ring(paint, p, field, 6.0, &resp);
+    resp
 }
 
 /// How the field a value is typed into is drawn.

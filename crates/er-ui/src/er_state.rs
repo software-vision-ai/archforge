@@ -142,6 +142,12 @@ impl NotationState for ErState {
         self.open_editors().iter().any(|(_, open)| open.is_some()) || self.role.is_some()
     }
 
+    /// Every editor, the role being typed, the key card and the offer go with the session replaced
+    /// (AR-1072): only the ends a new line gets and whether More is open stay.
+    fn history_replaced(&mut self) {
+        *self = ErState { relationship: self.relationship, more_open: self.more_open, ..ErState::default() };
+    }
+
     /// The column, key, check, index, type and sequence or view editors: where each edits (a key's
     /// list is its kind, primary or unique; a type's and an object's their kind) and its refusal.
     fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {

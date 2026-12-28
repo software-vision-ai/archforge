@@ -829,8 +829,10 @@ pub trait NotationState: Any {
     fn set_aside(&mut self) {}
     /// The session was replaced by another of the same project, with an undo history of its own
     /// (a branch switch, a restore, a replace): drops the browsing state that belonged to the one
-    /// replaced, whose diagrams are of another revision. A project set aside or a version shown
-    /// takes its state along instead, and never calls this. Nothing by default.
+    /// replaced, whose diagrams are of another revision, and all that is open, typed or drawn on it
+    /// ([`NotationState::editing`]), which would change the other's element of the same id. What its
+    /// tools are set to stays. A project set aside or a version shown takes its state along instead,
+    /// and never calls this. Nothing by default.
     fn history_replaced(&mut self) {}
     /// The project shows another view of itself with a fresh state of this notation, `next` (a
     /// version shown, the next version stepped to), or returns to the view `next` was set aside

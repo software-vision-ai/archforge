@@ -114,7 +114,8 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   keeps its id and its description, and each change is one undo step. A name blank or taken, and a move to
   a package that has an actor of the name, are refused with the reason at the foot of Properties, or under
   the tree for a drag. An agent does the same with `uml.actor.move` and `element.describe`, and the open
-  panel follows. An open Owner list goes with its actor. In an earlier version all of it is only read.
+  panel follows. An open Owner list goes with its actor. In an earlier version, and while a branch is
+  switched to, all of it is only read.
 
 ## How to get to it (user POV)
 
@@ -299,7 +300,13 @@ package.
   once. `uml.actor.move` with a class or a profile as `package` is refused, "is a class, not a package".
   Save, close and reopen: name, description and package are there. Save a version and change all three:
   Working changes has one row for the actor, marked C, and one for its description. Open the version: all
-  read as they were, and none can be changed. The offscreen screen
+  read as they were, and none can be changed. With the keyboard, each of the three fields has an outline.
+  While a branch switch runs, with the actor on both branches and another description on each: a switch
+  is over too soon to type into, so stop the run's own Dolt server first (`kill -STOP`, the `dolt` whose
+  parent is the `PID` in `run.env`), choose the branch, click Description and type. The panel is off.
+  After `kill -CONT` the other branch has its own description and nothing to undo. The same with
+  ctrl+alt+Left pressed while typing, and the server left stopped for over 30 s: the text typed before
+  is kept, and Description has the keyboard again. The offscreen screen
   `workspace-actor-properties` shows the open list.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context

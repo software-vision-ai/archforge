@@ -196,3 +196,169 @@ fn a_refused_description_stops_leaving_before_the_question() {
         turn_left_alone(&h, &rig, "no question");
     });
 }
+
+/// Whatever is opened, typed or dragged on the model while a branch switch runs goes with the state it was
+/// meant for: on the other branch, whose elements have the same ids, none of it is open, and letting the
+/// button go, typing on and Enter change nothing there. A name in Models and on its card, an attribute and a
+/// note typed in place, a skill's text and its name, and a card and a row on their way.
+#[test]
+fn what_is_opened_while_a_switch_runs_is_not_carried_to_the_other_branch() {
+    use super::use_case_contexts::{drawn_library, run, spot, tap, typed};
+    use egui::{Event, Key, Modifiers, PointerButton};
+    type Cards = std::collections::BTreeMap<&'static str, String>;
+    type Open = fn(&mut Harness<'static, Shell>, &Cards, &Cards);
+    type Is = fn(&Shell) -> bool;
+    /// Presses at `from` and drags to `to` without letting go.
+    fn drag_on(h: &mut Harness<'static, Shell>, from: egui::Pos2, to: egui::Pos2) {
+        h.event(Event::PointerMoved(from));
+        h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.run();
+        for step in 1..=4 {
+            h.event(Event::PointerMoved(from + (to - from) * (step as f32 / 4.0)));
+            h.run();
+        }
+    }
+    fn row(made: &Cards, name: &str) -> String {
+        format!("workspace.explorer.row.{}", made[name])
+    }
+    let ways: [(&str, Open, Is); 8] = [
+        (
+            "a name in Models",
+            |h, made, _| {
+                super::toolbars::press(h, &row(made, "Top"));
+                tap(h, Key::F2);
+            },
+            |s| s.explorer.rename.is_some(),
+        ),
+        (
+            "a name on its card",
+            |h, _, cards| {
+                let at = spot(h, cards, "Top");
+                double_click(h, at);
+            },
+            |s| s.canvas.rename.is_some(),
+        ),
+        (
+            "an attribute on its card",
+            |h, _, cards| {
+                let at = spot(h, cards, "Top");
+                click(h, at);
+                key(h, Key::Enter, Modifiers::COMMAND);
+            },
+            |s| uml_of(s).inline.is_some(),
+        ),
+        (
+            "a note",
+            |h, made, _| {
+                let at = rect_of(h, &format!("workspace.canvas.node.{}", made["note"])).center();
+                double_click(h, at);
+            },
+            |s| s.canvas.note_edit.is_some(),
+        ),
+        (
+            "a skill's text",
+            |h, made, _| {
+                archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&made["skill"]).unwrap());
+                h.run();
+                let at = rect_of(h, "workspace.skill.text").left_top() + egui::vec2(20.0, 12.0);
+                click(h, at);
+                typed(h, "Held");
+            },
+            |s| s.canvas.skills[0].text.contains("Held"),
+        ),
+        (
+            "a skill's name",
+            |h, made, _| {
+                archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&made["skill"]).unwrap());
+                h.run();
+                super::toolbars::press(h, "workspace.skill.name");
+                typed(h, "Held");
+            },
+            |s| s.canvas.skills[0].name.contains("Held"),
+        ),
+        (
+            "a card on its way",
+            |h, _, cards| {
+                let at = spot(h, cards, "Top");
+                drag_on(h, at, at + egui::vec2(60.0, 40.0));
+            },
+            |s| s.canvas.gesture.is_some(),
+        ),
+        (
+            "a row on its way",
+            |h, made, _| {
+                let (from, to) = (rect_of(h, &row(made, "Top")).center(), rect_of(h, &row(made, "Services")).center());
+                drag_on(h, from, to);
+            },
+            |s| s.explorer.dragging.is_some(),
+        ),
+    ];
+    for (what, open, is_open) in ways {
+        let (mut h, mut made, cards) = drawn_library();
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+        let shown = h.state().canvas.active.unwrap().to_string();
+        made.insert(
+            "note",
+            run(&mut h, "diagram.note", serde_json::json!({ "diagram": shown, "text": "why", "x": 270, "y": 180, "width": 110, "height": 60 })),
+        );
+        made.insert("skill", run(&mut h, "skill.add", serde_json::json!({ "subject": made["Top"], "name": "Naming", "body": "Short." })));
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&made["skill"]).unwrap());
+        archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&shown).unwrap());
+        for package in ["Services", "Shop"] {
+            h.state_mut().explorer.expanded.insert(archforge_mof::Uuid::parse(&made[package]).unwrap());
+        }
+        h.run();
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let there = rows_now(&h);
+        h.state_mut().switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(4);
+        open(&mut h, &made, &cards);
+        assert!(is_open(h.state()), "{what} opens while held");
+        typed(&mut h, "Held");
+        let ends = host.switches.lock().unwrap().remove(0);
+        ends.check.send(Ok(there.clone())).unwrap();
+        h.steps(4);
+        ends.moved.0.send(Ok(())).unwrap();
+        h.steps(8);
+        assert!(!h.state().is_held() && !is_open(h.state()), "{what}");
+        let at = h.ctx.input(|i| i.pointer.latest_pos()).unwrap_or_default();
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        h.run();
+        if !what.starts_with("a skill") {
+            typed(&mut h, "Typed");
+            tap(&mut h, Key::Enter);
+        }
+        // Past the pause after which a skill's text is kept.
+        h.event(Event::PointerMoved(egui::Pos2::ZERO));
+        h.run_steps(80);
+        let undo = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
+        assert_eq!((rows_now(&h) == there, undo), (true, None), "{what}: the other branch is as it was");
+    }
+}
+
+/// A skill's name being typed stops leaving as any name typed in place does, so it is not lost (AR-1072): Enter
+/// keeps it, and then nothing stands in the way. One that an agent gave a skill in another tab does not.
+#[test]
+fn a_skills_name_being_typed_stops_leaving() {
+    use super::actors::agent;
+    use super::use_case_contexts::{drawn_library, run, tap, typed};
+    use archforge_ui_egui::hold::HoldRefused::Editing;
+    let stops = |h: &mut Harness<'static, Shell>| archforge_ui_egui::testing::clear_to_leave(h.state_mut(), None).err();
+    let (mut h, made, _) = drawn_library();
+    let shown = h.state().canvas.active.unwrap();
+    let skill = run(&mut h, "skill.add", serde_json::json!({ "subject": made["Top"], "name": "Naming", "body": "Short." }));
+    let id = archforge_mof::Uuid::parse(&skill).unwrap();
+    archforge_ui_egui::canvas::open(h.state_mut(), id);
+    h.run();
+    super::toolbars::press(&mut h, "workspace.skill.name");
+    assert_eq!(stops(&mut h), None, "nothing typed yet");
+    typed(&mut h, " rules");
+    assert_eq!(stops(&mut h), Some(Editing));
+    tap(&mut h, egui::Key::Enter);
+    assert_eq!(stops(&mut h), None);
+    archforge_ui_egui::canvas::open(h.state_mut(), shown);
+    h.run();
+    agent(&mut h, "skill.rename", serde_json::json!({ "skill": skill, "name": "Words" }));
+    assert_eq!(stops(&mut h), None, "in another tab");
+}
