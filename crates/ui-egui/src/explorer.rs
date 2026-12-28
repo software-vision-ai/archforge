@@ -62,8 +62,9 @@ pub struct State {
     pub rename: Option<Rename>,
     /// The `+` menu, open under its button.
     pub menu_open: bool,
-    /// The row of the `+` menu that the arrow keys reached.
-    pub(crate) menu_reached: Option<usize>,
+    /// The entry of the `+` menu that is marked, by its key, as an agent that selects another element
+    /// changes which entries there are.
+    pub(crate) menu_reached: Option<&'static str>,
     /// A row's context menu, open where it was asked for (AR-132, D1).
     pub context: Option<ContextMenu>,
     /// The removal waiting for the dialog's answer.
@@ -349,6 +350,12 @@ fn offers(uis: &[&'static dyn NotationUi], store: &Store, selection: Option<Obj>
         Some(ui) => ui.offers(store, selection).into_iter().map(|o| (ui, o)).collect(),
         None => uis.iter().flat_map(|ui| ui.offers(store, None).into_iter().map(move |o| (*ui, o))).collect(),
     }
+}
+
+/// What the `+` menu offers with what is selected now.
+fn addable(shell: &Shell) -> Vec<Offer> {
+    let Some(session) = shell.session.as_ref() else { return Vec::new() };
+    offers(shell.notation_uis, session.doc(), selected(shell)).into_iter().map(|(_, offer)| offer).collect()
 }
 
 /// Runs a command on the open project's session; a refusal comes back in Properties' plain words
@@ -722,7 +729,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         shell.explorer.menu_open = !menu_open;
         // Opened with the keyboard it has its first row marked, as a row's own menu has; what the key
         // repeats while it is held down picks nothing.
-        shell.explorer.menu_reached = (enter || space).then_some(0);
+        shell.explorer.menu_reached = addable(shell).first().filter(|_| enter || space).map(|offer| offer.key);
         shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
     }
     // So the arrows walk the open menu and take the keyboard nowhere, and Escape leaves it on the button.
@@ -1504,11 +1511,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 /// the button has the keyboard or no control has; one that Tab went on to has its keys to itself, and no
 /// row is marked then. Escape closes it; a press elsewhere closes it.
 fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was_open: bool) {
-    let offers: Vec<Offer> = shell
-        .session
-        .as_ref()
-        .map(|s| offers(shell.notation_uis, s.doc(), selected(shell)).into_iter().map(|(_, offer)| offer).collect())
-        .unwrap_or_default();
+    let offers = addable(shell);
     let row = |key: &str, label: String, why: Option<String>| MenuRow {
         id: format!("{ADD}.{key}"),
         label,
@@ -1528,17 +1531,18 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was
     );
     let button = widgets::egui_id(ADD);
     let mut picked = None;
+    // The mark stays on its entry wherever that stands now, and goes with it.
+    let mut reached = shell.explorer.menu_reached.and_then(|key| offers.iter().position(|offer| offer.key == key));
     if ui.memory(|m| m.focused()).is_some_and(|id| id != button) {
-        shell.explorer.menu_reached = None;
+        reached = None;
     } else if was_open {
         let (down, up, enter) = ui
             .input_mut(|i| [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::Enter].map(|key| i.consume_key(egui::Modifiers::NONE, key)).into());
         if down || up {
-            shell.explorer.menu_reached = step(shell.explorer.menu_reached, offers.len(), down);
+            reached = step(reached, offers.len(), down);
         }
-        picked = shell.explorer.menu_reached.filter(|_| enter);
+        picked = reached.filter(|_| enter);
     }
-    let reached = shell.explorer.menu_reached;
     // On a layer of its own, over the tree and the columns drawn after the explorer.
     let (clicked, pointed) = ux::overlay(ui, widgets::egui_id("workspace.explorer.add.layer"), m, |ui| {
         let paint = ui.painter().clone();
@@ -1547,9 +1551,8 @@ fn add_menu(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, anchor: Rect, was
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
         menu_rows(shell, ui, p, m, m.top() + 4.0, &rows, None, reached, None)
     });
-    if let Some(i) = pointed.filter(|i| *i < offers.len() && pointer_moves(ui)) {
-        shell.explorer.menu_reached = Some(i);
-    }
+    let marked = pointed.filter(|i| *i < offers.len() && pointer_moves(ui)).or(reached);
+    shell.explorer.menu_reached = marked.and_then(|i| offers.get(i)).map(|offer| offer.key);
     // The keyboard stays on the button, so a screen reader is told which row the arrows reached.
     if let Some(row) = reached.and_then(|i| rows.get(i)) {
         ui.ctx().accesskit_node_builder(button, |node| node.set_active_descendant(widgets::egui_id(&row.id).accesskit_id()));

@@ -60,6 +60,42 @@ fn drawn_rows(h: &Harness<'static, Shell>) -> Vec<String> {
     rows.map(|id| archforge_core::name_of(st, at(st, &id))).collect()
 }
 
+/// The row of the +'s menu that is marked, as a screen reader is told while the + has the keyboard.
+fn marked(h: &Harness<'static, Shell>) -> Option<String> {
+    use egui_kittest::kittest::NodeT as _;
+    let plus = archforge_ui_egui::widgets::egui_id(PLUS).accesskit_id();
+    let node = h.root().children_recursive().map(|n| n.accesskit_node()).find(|n| n.locate().0 == plus);
+    node.and_then(|n| n.active_descendant()).and_then(|row| row.label())
+}
+
+/// What each row of the search shows beside its name, letter by letter as drawn. It fits as it is: a row that
+/// were cut once more at its end would not show what it was chosen for.
+fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
+    fn walk(s: &egui::Shape, out: &mut Vec<(egui::Rect, String, bool)>) {
+        match s {
+            egui::Shape::Text(t) => {
+                let letters = t.galley.rows.iter().flat_map(|row| row.glyphs.iter().map(|glyph| glyph.chr)).collect();
+                out.push((t.galley.rect.translate(t.pos.to_vec2()), letters, t.galley.elided));
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+    let there = ids(h);
+    let rows = (0..).map(|n| format!("workspace.header.search.result.{n}")).take_while(|id| there.contains(id));
+    rows.map(|id| {
+        let row = rect_of(h, &id);
+        // Painted last, over what the list covers.
+        let inside: Vec<_> = texts.iter().filter(|(at, ..)| row.contains(at.center())).collect();
+        let [.., (name, ..), (at, detail, cut)] = inside[..] else { panic!("{id}: {inside:?}") };
+        assert!(!cut && name.right() < at.left() && at.right() <= row.right(), "{id}: {detail} has no room");
+        detail.clone()
+    })
+    .collect()
+}
+
 /// The name open for typing: the element's id, what the field holds and why it was refused.
 fn open_name(h: &Harness<'static, Shell>) -> Option<(String, String, Option<String>)> {
     h.state().explorer.rename.as_ref().map(|r| (r.target.to_string(), r.text.clone(), r.refused.clone()))
@@ -260,12 +296,6 @@ fn a_package_of_actors_alone_opens_and_hands_them_up() {
 /// A screen reader is told the row. Escape closes the menu onto +.
 #[test]
 fn the_plus_makes_an_actor_by_the_keyboard() {
-    use egui_kittest::kittest::NodeT as _;
-    let marked = |h: &Harness<'static, Shell>| {
-        let plus = archforge_ui_egui::widgets::egui_id(PLUS).accesskit_id();
-        let node = h.root().children_recursive().map(|n| n.accesskit_node()).find(|n| n.locate().0 == plus);
-        node.and_then(|n| n.active_descendant()).and_then(|row| row.label())
-    };
     let focused = |h: &Harness<'static, Shell>| h.ctx.memory(|m| m.focused()) == Some(archforge_ui_egui::widgets::egui_id(PLUS));
     in_both_appearances(|theme| {
         for opens in [Key::Enter, Key::Space] {
@@ -348,6 +378,50 @@ fn the_plus_adds_nothing_that_was_not_picked() {
     assert!(next.is_some_and(|id| id != archforge_ui_egui::widgets::egui_id(PLUS)), "Tab goes on");
     tap(&mut h, Key::Enter);
     assert_eq!((revision(&h), open_name(&h)), (before, None), "Enter is the next control's");
+}
+
+/// An agent that selects another element while the +'s menu is open changes what that offers. The mark stays
+/// on its entry, wherever that moves to, and goes when its entry goes, so Enter adds what was marked or
+/// nothing.
+#[test]
+fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let kinds = agent(&mut h, "uml.enumeration.add", json!({ "package": made["Services"], "name": "Kinds" }))["id"].clone();
+    let selects = |h: &mut Harness<'static, Shell>, id: &Json| {
+        agent(h, "view.select", json!({ "ids": [id] }));
+        assert!(h.state().explorer.menu_open);
+    };
+    let first = |h: &Harness<'static, Shell>| {
+        let rows = ids(h).into_iter().filter(|id| id.starts_with(&format!("{PLUS}.")));
+        rows.min_by(|a, b| rect_of(h, a).top().total_cmp(&rect_of(h, b).top())).unwrap()
+    };
+    let services = json!(made["Services"]);
+    select(&mut h, &[&made["Services"]]);
+    hold(&mut h, Some(PLUS));
+    tap(&mut h, Key::Enter);
+    while marked(&h).as_deref() != Some("Object") {
+        tap(&mut h, Key::ArrowDown);
+    }
+    let was = first(&h);
+    selects(&mut h, &kinds);
+    assert_ne!(first(&h), was, "the offers moved");
+    assert_eq!(marked(&h).as_deref(), Some("Object"));
+    while marked(&h).as_deref() != Some("Literal") {
+        tap(&mut h, Key::ArrowUp);
+    }
+    let before = revision(&h);
+    selects(&mut h, &services);
+    assert_eq!(marked(&h), None, "a package holds no literal");
+    tap(&mut h, Key::Enter);
+    assert_eq!((revision(&h), open_name(&h)), (before, None), "nothing is marked");
+    while marked(&h).as_deref() != Some("Object") {
+        tap(&mut h, Key::ArrowDown);
+    }
+    selects(&mut h, &kinds);
+    tap(&mut h, Key::Enter);
+    let object = open_name(&h).expect("Enter picks").0;
+    let objects = agent(&mut h, "uml.object.list", json!({ "package": services }));
+    assert!(objects.to_string().contains(&object), "{object} in {objects}");
 }
 
 /// One row of the +'s menu is marked at a time, though the pointer rests on another where the menu opened: the
@@ -512,6 +586,68 @@ fn the_search_cuts_a_long_path_at_its_front() {
             tap(&mut h, Key::Escape);
         }
     });
+}
+
+/// Two actors of one name in packages whose long names differ only at their end, in the middle or at their
+/// start never read alike in the search: each row shows the part that differs, as drawn, in a narrow and a
+/// wide window, beside a short and a long name, and deeper down too. The whole path stays for a screen
+/// reader and on hover.
+#[test]
+fn the_search_shows_the_part_in_which_two_long_paths_differ() {
+    let (mut h, made) = models(ThemeKind::Light);
+    let mut tops = 0;
+    for size in [egui::vec2(800.0, 600.0), SIZE, egui::vec2(2560.0, 1440.0)] {
+        h.set_size(size);
+        h.run();
+        for (names, tells) in [
+            (["Customer relationship North", "Customer relationship South"], ["North", "South"]),
+            (["Regional customer service centre for Hamburg North", "Regional customer service centre for Hamburg South"], ["North", "South"]),
+            (["Regional centre North for customer service in Hamburg", "Regional centre South for customer service in Hamburg"], ["North", "South"]),
+            (["Eastern customer relationship management of the region", "Western customer relationship management of the region"], ["East", "West"]),
+        ] {
+            // The list is as wide in each window; the longer the name, the narrower the room beside it.
+            let longest = "Coordinator of the interlibrary loans of a whole region";
+            for (who, below) in [
+                ("Member", None),
+                ("Interlibrary loan coordinator", None),
+                ("Interlibrary loan coordinator", Some("Counter")),
+                (longest, None),
+                (longest, Some("Counter")),
+            ] {
+                let what = format!("{size:?}: {who} in {names:?}, {below:?}");
+                tops += 1;
+                let loans = format!("Loans and returns {tops}");
+                let top = run(&mut h, "uml.package.add", json!({ "name": loans, "parent": made["Services"] }));
+                let mut both = Vec::new();
+                for name in names {
+                    let mut package = run(&mut h, "uml.package.add", json!({ "name": name, "parent": top }));
+                    if let Some(below) = below {
+                        package = run(&mut h, "uml.package.add", json!({ "name": below, "parent": package }));
+                    }
+                    both.push(added(&mut h, &package, who));
+                }
+                let said = found(&mut h, who);
+                let drawn = drawn_details(&h);
+                assert_eq!((said.len(), drawn.len()), (2, 2), "{what}: {said:?}");
+                for (n, tell) in tells.iter().enumerate() {
+                    let row = drawn.iter().position(|text| text.contains(tell)).unwrap_or_else(|| panic!("{what}: {tell} in {drawn:?}"));
+                    assert!(!drawn[row].contains(tells[1 - n]) && drawn[1 - row] != drawn[row], "{what}: {drawn:?}");
+                    let end = below.map(|below| format!(" › {below}")).unwrap_or_default();
+                    let whole = format!("Actor · Commerce platform › Services › {loans} › {}{end}", names[n]);
+                    assert!(said[row].ends_with(&whole), "{what}: {said:?}");
+                    if drawn[row].contains('…') {
+                        let at = rect_of(&h, &format!("workspace.header.search.result.{row}")).center();
+                        h.event(egui::Event::PointerMoved(at));
+                        (0..90).for_each(|_| h.step());
+                        assert!(painted(&h).contains(&whole), "{what}: the tooltip");
+                    }
+                }
+                tap(&mut h, Key::Escape);
+                h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+                run(&mut h, "element.remove", json!({ "ids": both }));
+            }
+        }
+    }
 }
 
 /// The search shows what no diagram draws in Models, whatever stood there before: the diagrams, source

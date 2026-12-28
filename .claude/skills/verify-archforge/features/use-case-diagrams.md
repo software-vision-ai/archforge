@@ -99,12 +99,13 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   keys are the tree's then, as after a click on the row. It is left out for a kind of element that Models
   does not list, and for an element behind more than Models draws at once, such as a class after 2,000
   others in one package.
-- UC-19: actors in Models (AR-1071). A package's actors are rows after its packages and before its classes,
-  with a person's icon. New ▸ Actor on a package and **+** make `Actor 1` or the next free number with its
-  name open; F2 renames, Delete deletes. One an agent adds shows at once, a folded package opening for it.
-  A name blank or taken by another actor of the package, whatever its case, is refused under the field,
-  which stays open. The filter and the search find an actor, the search with "Actor" and its path, cut at
-  its front where it is too long. No diagram shows an actor, no list of types, classifiers or owners offers
+- UC-19: actors in Models (AR-1071). A package's actors are rows after its packages and before its
+  classes, with a person's icon. New ▸ Actor on a package and **+** make `Actor 1` or the next free
+  number with its name open; F2 renames, Delete deletes. One an agent adds shows at once, a folded
+  package opening for it. A name blank or taken by another actor of the package, whatever its case, is
+  refused under the field, which stays open. The filter and the search find an actor, the search with
+  "Actor" and its path, cut at its front where it is too long, or to the part in which the paths of two
+  actors of one name differ. No diagram shows an actor, no list of types, classifiers or owners offers
   one, and its Properties have no Description field.
 
 ## How to get to it (user POV)
@@ -253,10 +254,12 @@ package.
   actor `Reader` to another package and type `reader` in `workspace.header.search`: two rows, each with
   `Actor · ` and its path; Enter selects one and shows its row. The same with Diagrams or Source Control
   open, or Models folded away: Models opens on the row. With the two in packages `East branch` and `West
-  branch` four deep, the rows end in `… › East branch` and `… › West branch`. By the keyboard alone: Tab to
-  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. In a new project with
-  an actor and no class, `$V exec uml.generalization.add` with the actor as `specific` says that it is an
-  actor. Select the actor, then an object: `workspace.properties.description` is not drawn, and it is for a
+  branch` four deep, the rows end in `… › East branch` and `… › West branch`; with two `Interlibrary loan
+  coordinator` in packages `Customer relationship North` and `Customer relationship South`, in `North`
+  and `South`. By the keyboard alone: Tab to `workspace.explorer.add`, Enter, Down to Actor, Enter:
+  `Actor 1` with its name open. In a new project with an actor and no class, `$V exec
+  uml.generalization.add` with the actor as `specific` says that it is an actor. Select the actor, then
+  an object: `workspace.properties.description` is not drawn, and it is for a
   class. The offscreen screen `workspace-actors`
   shows the rows and their icon.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after

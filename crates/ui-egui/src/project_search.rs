@@ -20,8 +20,9 @@ use crate::ux::{self, icons};
 /// The most diagrams and elements the list shows.
 pub(crate) const MAX_DIAGRAMS: usize = 5;
 pub(crate) const MAX_ELEMENTS: usize = 10;
-/// The longest label, kind or name on the way kept for a row; a note's first line is cut there too.
-const MAX_TEXT: usize = 120;
+/// The longest label, kind or name on the way kept for a row, as long as a name may be, so only a note's
+/// first line and a name from a file are ever cut there.
+const MAX_TEXT: usize = archforge_diagram::rules::MAX_NAME;
 
 /// One thing the search can find: a diagram, or an element (a note's node is one too).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -258,9 +259,10 @@ mod tests {
         assert_eq!(labels("STRASSE"), ["Straße"]);
         // A zero-width space before the first word leaves the ranking to it.
         assert_eq!(labels("\u{200B} PRUFUNG"), ["Prüfung", "prüfung_id", "Kunde_prüfung"]);
-        // A name past the row's cut is matched in full, its last letter's accent with it.
-        let long = format!("{}Cafe\u{301}", "a".repeat(116));
-        s.execute("sketch.class.add", &json!({ "package": schema, "name": long })).unwrap();
+        // A note's line past the row's cut is matched in full, its last letter's accent with it.
+        let long = format!("{}Cafe\u{301}", "a".repeat(MAX_TEXT - 4));
+        let sketch = id(s.execute("diagram.add", &json!({ "kind": crate::tests::SKETCH, "element": schema, "name": "Checks" })).unwrap().value);
+        s.execute("diagram.note", &json!({ "diagram": sketch, "text": long, "x": 0, "y": 0 })).unwrap();
         assert_eq!(hits(&super::index(crate::tests::SCREENS.kinds(), crate::tests::SCREENS.notation_uis(), s.doc()), "cafe").1.len(), 1);
     }
 
@@ -295,7 +297,11 @@ mod tests {
             assert_eq!(rank(&entry(label), fold(word).as_str()), wanted, "{label} {word}");
         }
         // The cut never parts a letter from its voicing mark: ハ alone isn't kept.
-        assert_eq!(cut(&format!("{}ハ\u{3099}", "a".repeat(119))), "a".repeat(119));
+        let before = "a".repeat(MAX_TEXT - 1);
+        assert_eq!(cut(&format!("{before}ハ\u{3099}")), before);
+        // A name as long as a name may be keeps its end, which may be all that tells it from another.
+        let long = format!("{}North", "n".repeat(archforge_diagram::rules::MAX_NAME - 5));
+        assert_eq!(cut(&long), long);
         assert_eq!((rank(&entry("ハ予定"), fold("ハ").as_str()), rank(&entry("バ"), fold("ハ").as_str())), (1, 3));
     }
 }
