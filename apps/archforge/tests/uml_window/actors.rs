@@ -601,8 +601,9 @@ fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
 }
 
 /// Enter or Space held down does one thing in Models, and what it repeats does nothing to what that opened or
-/// closed. The + stays open with nothing added, also closed and opened again at once; the Enter that picks there
-/// leaves the new name open to be typed over, and + closed.
+/// closed (`case:key-held-after-menu`, for a row's menu in the next test). The + stays open with nothing added,
+/// also closed and opened again at once; the Enter that picks there leaves the new name open to be typed over,
+/// and + closed.
 #[test]
 fn a_key_held_down_on_the_plus_does_one_thing() {
     for opens in [Key::Enter, Key::Space] {
