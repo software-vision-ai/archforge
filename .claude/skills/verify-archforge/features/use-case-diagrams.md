@@ -24,7 +24,8 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
 - UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
   link a note by, and no line routing in Appearance, as it shows nothing a note could link to. Notes
   are added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on
-  the canvas, which names it as Models does, and `diagram.place` refuses it too.
+  the canvas, which names it as Models does, and `diagram.place` refuses it too. An actor's row
+  cannot be dragged yet, so the canvas says nothing of it.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -260,10 +261,11 @@ package.
   window of 800, the path of an actor in `Regional customer service centre for Hamburg` › `Interlibrary
   loans and returns` › `Reading room for the youngest` › `Counter` starts with `…`, ends in `Counter`,
   and is whole where the pointer rests. By the keyboard alone, with `Services` selected: Tab to
-  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. In a new project
-  with an actor and no class, `$V exec uml.generalization.add` with the actor as `specific` says that it
-  is an actor. Select the actor, then an object: `workspace.properties.description` is not drawn, and it
-  is for a class. The offscreen screen `workspace-actors` shows the rows and their icon.
+  `workspace.explorer.add`, Enter, Down to Actor, Enter: `Actor 1` with its name open. Select `Reader`,
+  then an object added to `Services`: `workspace.properties.description` is not drawn, and it is for
+  `Desk`. The offscreen screen `workspace-actors` shows the rows and their icon. Last, in a new project
+  with two actors and no class, `$V exec uml.generalization.add` with one as `specific` and the other as
+  `general` says that the first is an actor.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

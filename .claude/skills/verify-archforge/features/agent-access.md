@@ -82,11 +82,13 @@ Preconditions: a run with a project open.
   `Clerk` to Desk in the same way: `uml.actor.list {"package": <Library>}` gives Member alone, with its
   `id`, `name`, `description`, `package` and `path`, `["<project>", "Library"]`, and without a package
   Clerk too. A second `member` in Library is refused "there is an actor named Member already", a name of
-  spaces "the name is empty", and a call without a package says that `package` is required. In a new
-  project without a package it says "There is no package yet", and `uml.package.list` stays empty. With a
-  class, an object and a stereotype in the project, Member as an attribute's `type`, the object's
-  classifier, an end of `uml.association.add` or the `element` of `uml.stereotype.apply` is refused,
-  saying it is an actor. The same calls as tools through `$V mcp` answer alike.
+  spaces "the name is empty", and a call without a package says that `package` is required. With a class,
+  an object and a stereotype in the project, Member as an attribute's `type`, the object's classifier, an
+  end of `uml.association.add` or the `element` of `uml.stereotype.apply` is refused, saying it is an
+  actor. The same calls as tools through `$V mcp` answer alike. Last, in a new project without a package,
+  `uml.actor.add {"name": "Member"}` says "There is no package yet", and the tool `uml_actor_add` that
+  the argument `package` is missing; with `"package": ""` both say "There is no package yet".
+  `uml.package.list` stays empty.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and
