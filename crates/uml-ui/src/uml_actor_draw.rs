@@ -6,7 +6,6 @@
 //! reader read whole.
 
 use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, stick, stick_lines};
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
@@ -34,11 +33,11 @@ struct Placed {
 }
 
 /// Places the actor named `name` in a node of the size of `node`, in diagram units, which stands at `rect` on screen
-/// at zoom `z`, its name in `ink`. The size is not worked out from `rect`, which gives it back a hair off. The figure
-/// and the first line of the name stand where the notation says ([`stick`]), where a note's link meets them. The
-/// font says what stands on each line ([`stick_lines`]), on no more lines than there is room for, and a press goes
-/// by the lines drawn. The name is broken at its size at 100 % and then zoomed, so neither its lines nor the figure
-/// jump while the canvas zooms.
+/// at zoom `z`, its name in `ink`. Both are those the node is drawn at, which a gesture previews, and not those it is
+/// stored at. The figure and the first line of the name stand where the notation says ([`stick`]), where a note's
+/// link meets them. The font says what stands on each line ([`stick_lines`]), on no more lines than there is room
+/// for, and a press goes by the lines drawn. The name is broken at its size at 100 % and then zoomed, so neither its
+/// lines nor the figure jump while the canvas zooms.
 fn place(paint: &egui::Painter, name: &str, ink: Colour, node: &archforge_diagram::Rect, rect: Rect, z: f32) -> Placed {
     let z = if z.is_finite() { z.max(0.001) } else { 1.0 };
     let at = stick(name, &archforge_diagram::Rect::new(0.0, 0.0, node.width, node.height));
@@ -115,10 +114,13 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
 
 /// Where the name typed in place on the actor's node `n` at `rect` goes: on one line below the figure,
 /// where the name stands, as wide as a new figure's name or the node, in the name's style; none for
-/// any other card.
+/// any other card. `rect` is where the node is drawn, and gives its size: the stored one stays behind while a
+/// corner is dragged.
 pub(crate) fn name_field(paint: &egui::Painter, store: &Store, n: Obj, rect: Rect, z: f32) -> Option<(Rect, Type)> {
     let actor = element_of(store, n, node::ELEMENT).filter(|e| is_actor(store, *e))?;
-    let at = place(paint, &archforge_core::name_of(store, actor), ux::CLEAR, &bounds_of(store, n), rect, z);
+    let drawn = rect.size() / z.max(0.001);
+    let node = archforge_diagram::Rect::new(0.0, 0.0, f64::from(drawn.x), f64::from(drawn.y));
+    let at = place(paint, &archforge_core::name_of(store, actor), ux::CLEAR, &node, rect, z);
     let size = vec2(rect.width().max(archforge_uml::ACTOR_SIZE.0 as f32 * z), (STICK_NAME_LINE + 4.0) * z);
     let top = Pos2::new(rect.center().x - size.x / 2.0, at.name.top() - 2.0 * z);
     Some((Rect::from_min_size(top, size), types::FIGURE_NAME.scaled(z)))

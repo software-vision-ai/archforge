@@ -342,6 +342,68 @@ fn a_name_typed_below_the_figure_is_refused_there() {
     });
 }
 
+/// While a name is typed, its field goes with the figure it stands under: at every moment of a drag of one of the
+/// node's corners or of the figure, at any zoom, for a name on one line, on three, and on two that become one in a
+/// wider node, and also when the name was just refused and stays open. Where the button is let go it does not jump.
+#[test]
+fn the_field_of_a_name_goes_with_its_figure() {
+    // Which corner is dragged, right and bottom being 1, or the figure itself, and how far on the diagram.
+    let corner = |x: f32, y: f32| Some(egui::vec2(x, y));
+    let drags = [
+        (corner(1.0, 1.0), egui::vec2(0.0, 120.0)),
+        (corner(0.0, 1.0), egui::vec2(-60.0, 90.0)),
+        (corner(1.0, 1.0), egui::vec2(-90.0, 30.0)),
+        (corner(1.0, 1.0), egui::vec2(130.0, 0.0)),
+        (corner(1.0, 0.0), egui::vec2(20.0, -80.0)),
+        (corner(0.0, 0.0), egui::vec2(40.0, 30.0)),
+        (None, egui::vec2(70.0, 50.0)),
+    ];
+    for (name, height) in [("Member", 107), ("Regional Administrator HR", 128), (LONG, 149)] {
+        for (zoom, refused) in [(1.0, true), (0.7, false), (1.6, true)] {
+            for (corner, by) in drags {
+                let how = format!("{name:?} at {zoom}, refused {refused}, {corner:?} dragged by {by:?}");
+                let (Actors { mut h, made, member, .. }, [node, _]) = figures(ThemeKind::Light);
+                added(&mut h, &made["Services"], "Guest");
+                agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+                agent(&mut h, "diagram.resize", json!({ "node": node, "width": 172, "height": height }));
+                h.state_mut().canvas.zoom = zoom;
+                h.state_mut().canvas.pan = egui::vec2(-300.0, -200.0) * zoom + egui::vec2(180.0, 180.0);
+                h.run();
+                let on = rect_of(&h, &name_id(&node)).center();
+                double_click(&mut h, on);
+                if refused {
+                    retype(&mut h, "Guest");
+                    tap(&mut h, Key::Enter);
+                }
+                // The field, and how far its top is from where the name starts under the feet of the figure drawn.
+                let field = |h: &Window| {
+                    assert!(has_id(h, RENAME), "{how}: the field is open");
+                    let (field, (head, ..), card) = (rect_of(h, RENAME), head(h, &node), rect_of(h, &node_id(&node)));
+                    let feet = head.center().y + 62.0 * head.width() / 18.0;
+                    let gap = 12.0 * (card.height() / zoom / 107.0).min(1.0) * zoom;
+                    assert!((field.center().x - card.center().x).abs() < 0.6, "{how}: {field:?} in the middle of {card:?}");
+                    (field, field.top() + 2.0 * zoom - feet - gap)
+                };
+                let apart = |a: egui::Rect, b: egui::Rect| a.min.distance(b.min).max(a.max.distance(b.max));
+                let (rest, off) = field(&h);
+                assert!(off.abs() < 1.0, "{how}: at rest {off} off");
+                let card = rect_of(&h, &node_id(&node));
+                let from = corner.map_or(head(&h, &node).0.center(), |c| card.min + card.size() * c);
+                let steps: Vec<egui::Pos2> = (1..=6).map(|i| from + by * zoom * i as f32 / 6.0).collect();
+                let mut last = rest;
+                held(&mut h, from, &steps, |h| {
+                    let (at, off) = field(h);
+                    assert!(off.abs() < 1.0, "{how}: {off} off, {at:?} was {last:?}");
+                    last = at;
+                });
+                assert!(apart(last, rest) > 5.0, "{how}: it went along, {rest:?} to {last:?}");
+                let (end, _) = field(&h);
+                assert!(apart(end, last) < 0.6, "{how}: let go, it jumps from {last:?} to {end:?}");
+            }
+        }
+    }
+}
+
 /// `case:name-open-and-actor-removed`: while its name is typed the figure or the actor goes, by an agent, or the
 /// diagram does: the field closes, and what is typed next is no element's name.
 #[test]
@@ -594,11 +656,27 @@ fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
     });
 }
 
-/// Gives the window the glyphs of the `faces`, each a key and its file in the fonts input, where it has them.
+/// The face of Japanese and Chinese, and those of Arabic, Hebrew, Thai and Hindi: each a key and its file in the
+/// fonts input.
+const SQUARES: [(&str, &str); 1] = [("cjk", "noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")];
+const OTHERS: [(&str, &str); 4] = [
+    ("arabic", "noto-sans-arabic/NotoSansArabic.ttf"),
+    ("hebrew", "noto-sans-hebrew/NotoSansHebrew-Regular.ttf"),
+    ("thai", "noto-sans-thai/NotoSansThai.ttf"),
+    ("hindi", "noto-sans-devanagari/NotoSansDevanagari-Regular.ttf"),
+];
+
+/// The face in `file` of the fonts input, which the variable CRAFT_FONTS_DIR names, or why there is none.
+fn face(file: &str) -> Result<Vec<u8>, String> {
+    let dir = std::env::var_os("CRAFT_FONTS_DIR").ok_or("CRAFT_FONTS_DIR is not set")?;
+    let path = std::path::PathBuf::from(dir).join("fonts").join(file);
+    std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Gives the window the glyphs of the `faces`, where the fonts input has them.
 fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
-    let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(|dir| std::path::PathBuf::from(dir).join("fonts")) else { return };
     for (key, file) in faces {
-        let Ok(face) = std::fs::read(dir.join(file)) else { continue };
+        let Ok(face) = face(file) else { continue };
         let family = |family| egui::epaint::text::InsertFontFamily { family, priority: egui::epaint::text::FontPriority::Lowest };
         let families = [egui::FontFamily::Proportional, archforge_shell_api::ux::regular(), archforge_shell_api::ux::semibold()].map(family);
         h.ctx.add_font(egui::epaint::text::FontInsert::new(key, egui::FontData::from_owned(face), families.to_vec()));
@@ -608,21 +686,13 @@ fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
 
 /// Gives the window the glyphs of Japanese and Chinese, where the fonts input has them.
 fn with_japanese_and_chinese(h: &mut Window) {
-    with_faces(h, &[("cjk", "noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")]);
+    with_faces(h, &SQUARES);
 }
 
 /// [`with_japanese_and_chinese`], and those of Arabic, Hebrew, Thai and Hindi.
 fn with_many_scripts(h: &mut Window) {
     with_japanese_and_chinese(h);
-    with_faces(
-        h,
-        &[
-            ("arabic", "noto-sans-arabic/NotoSansArabic.ttf"),
-            ("hebrew", "noto-sans-hebrew/NotoSansHebrew-Regular.ttf"),
-            ("thai", "noto-sans-thai/NotoSansThai.ttf"),
-            ("hindi", "noto-sans-devanagari/NotoSansDevanagari-Regular.ttf"),
-        ],
-    );
+    with_faces(h, &OTHERS);
 }
 
 /// The lines the name of the figure `node` is drawn on, from the top, each with its box.
@@ -648,7 +718,7 @@ fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> O
     // With no room at all a line holds one character, so a text on one line then is one: a flag, a letter with marks.
     let one = |text: &str| archforge_diagram::figure::stick_lines(text.trim_end_matches('…'), 0.0, usize::MAX, |_| 1.0).0.len() == 1;
     let across = |r: &egui::Rect| r.left() > card.left() - 0.5 && r.right() < card.right() + 0.5;
-    // The height of a line is rounded to a whole pixel, so its box, not its letters, ends up to half of one lower.
+    // The height of a line's box is rounded to a whole pixel, so the box ends up to half of one lower.
     let down = |r: &egui::Rect| r.top() > card.top() - 0.5 && r.bottom() < card.bottom() + 0.501;
     if !lines.iter().all(|(text, r)| down(r) && (across(r) || one(text))) {
         return Some("out of the node");
@@ -1073,7 +1143,7 @@ fn ordinary_names(count: usize) -> Vec<String> {
 }
 
 /// Where a figure and its name are drawn, in light of what is worked out without a font ([`Outline`]), which a
-/// click and a link go by: the figure's box is the drawn figure's, and the lines of the name are drawn from the
+/// link goes by, and a click where nothing is drawn: the figure's box is the drawn figure's, and the lines of the name are drawn from the
 /// highest box down, no more of them than there are boxes, all in the node; for names short, long, broken within a
 /// word and at a hyphen, cut, in Japanese and Greek, of pairs of letters the font draws together, and of many
 /// ordinary words, in nodes wide, high, low and of the least size.
@@ -1184,9 +1254,10 @@ const SCRIPTS: [&str; 34] = [
 
 /// Names of random words of [`SCRIPTS`], joined with spaces, without them and with several, in the real fonts of
 /// Arabic, Hebrew, Thai, Hindi, Japanese and Chinese where the fonts input has them, in nodes of random sizes, many
-/// a multiple of 15 wide, which is what a Japanese or Chinese character takes: at 100 %, at `zooms` random zooms
-/// with the canvas moved, and while the figure is dragged at the last of them, each is drawn as [`wrong_with`] asks
-/// and on the very same lines. One name for each of the `rounds` seeds from `first` on.
+/// a multiple of 15 or of 15.3 wide, which is what a Japanese or Chinese character takes in the font and in the
+/// reckoning: at 100 %, at `zooms` random zooms with the canvas moved, and while the figure is dragged at the last of
+/// them, each is drawn as [`wrong_with`] asks and on the very same lines. One name for each of the `rounds` seeds
+/// from `first` on.
 fn names_at_random(first: u64, rounds: u64, zooms: usize) {
     let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
     with_many_scripts(&mut h);
@@ -1200,7 +1271,9 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
         let name = (0..words).map(|_| SCRIPTS[n.under(SCRIPTS.len())]).collect::<Vec<_>>().join([" ", "", "   "][n.under(3)]);
         // A name holds 128 characters at most.
         let name = name.chars().take(128).collect::<String>().trim_end().to_string();
-        let width = [172, 15 * (2 + n.under(20)), 15 * (4 + n.under(12)), 20 + n.under(380)][n.under(4)];
+        let whole = |i: usize| i as f64;
+        let widths = [172.0, 15.0 * whole(2 + n.under(20)), 15.3 * whole(4 + n.under(12)), whole(20 + n.under(380))];
+        let width = widths[n.under(4)];
         let height = [107, 128, 149, 20 + n.under(280)][n.under(4)];
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
         agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
@@ -1267,16 +1340,19 @@ fn a_name_in_any_script_is_drawn_as_it_is_written() {
     names_at_random(5073, 300, 3);
 }
 
-/// The names of [`a_name_in_any_script_is_drawn_as_it_is_written`], many more of them and others every night.
+/// The names of [`a_name_in_any_script_is_drawn_as_it_is_written`], many more of them and others every night. It
+/// fails without the fonts of all these scripts: boxes in their place would find hardly any fault.
 #[test]
 #[ignore = "a long run"]
 fn long_run_names_in_any_script() {
+    let missing: Vec<String> = SQUARES.iter().chain(&OTHERS).filter_map(|(_, file)| face(file).err()).collect();
+    assert!(missing.is_empty(), "no fonts to draw the names in, {missing:?}: CRAFT_FONTS_DIR names a checkout of craft-fonts");
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     names_at_random(given("LONG_SEED").unwrap_or(1073), given("LONG_ROUNDS").unwrap_or(20_000), 5);
 }
 
-/// A name that fills its node to the last unit, as a Japanese or Chinese one does in a node a multiple of 15 wide,
-/// stays on its lines while the person zooms with the gesture, drags the figure and drags its lower edge, and the
+/// A name that fills its node to the last unit, as a Japanese or Chinese one does in a node as wide as some of its
+/// characters, stays on its lines while the person zooms with the gesture, drags the figure and drags its lower edge, and the
 /// link of a note under it ends, while the figure is dragged, where it does once the button is let go.
 #[test]
 fn a_name_that_just_fits_stays_on_its_lines() {
@@ -1288,9 +1364,10 @@ fn a_name_that_just_fits_stays_on_its_lines() {
     let edge = format!("workspace.canvas.edge.{link}");
     for name in ["図書館の会員サービス担当者", "客户服务经理和仓库管理员"] {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
-        // A character takes 15 in the font and 21 in the reckoning. The last width, as a corner let go anywhere
-        // leaves one, lies between two of the steps a width is read in.
-        for width in [84.0_f64, 90.0, 105.0, 120.0, 126.0, 150.0, 168.0, 180.0, 119.992_187_5] {
+        // A character takes 15 in the font and 15.3 in the reckoning, and each of these widths holds a whole number of
+        // one or the other. The last one, as a corner let go anywhere can leave it, lies between two of the steps a
+        // width is read in: it is zoomed, and not dragged.
+        for width in [76.5_f64, 90.0, 105.0, 107.1, 120.0, 122.4, 150.0, 153.0, 180.0, 119.992_187_5] {
             agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
             h.state_mut().canvas.zoom = 1.0;
             h.state_mut().canvas.pan = egui::vec2(-260.0, -160.0);
@@ -1304,7 +1381,7 @@ fn a_name_that_just_fits_stays_on_its_lines() {
                 h.run();
                 assert_eq!(said(&h), first, "{name} in {width} at {}", h.state().canvas.zoom);
             }
-            for zoom in if width.fract() == 0.0 { vec![1.0, 0.64, 1.3] } else { Vec::new() } {
+            for zoom in if (width * 64.0).fract() == 0.5 { Vec::new() } else { vec![1.0, 0.64, 1.3] } {
                 h.state_mut().canvas.zoom = zoom;
                 h.state_mut().canvas.pan = egui::vec2(-260.0, -160.0) * zoom;
                 h.run();

@@ -126,7 +126,7 @@ the same actor stands on any number of them.
   placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
   actor's, so a rename shows on every diagram at once. A note's link ends at the figure or, from below, at
   its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node, which
-  begins right beside each line of the name. Links and clicks go by the lines the name is reckoned to take, so
+  begins right beside each line of the name. Links go by the lines the name is reckoned to take, so
   under a name that needs fewer, `Notification Coordinator` or one in Arabic, a line from below ends one or two
   lines lower. What else shows through that margin, another figure, the letters of its name or a note, is
   taken there too, whichever was placed later, and elsewhere in it the figure. Zooming and dragging never break a
@@ -360,10 +360,14 @@ package.
   the top, and none runs out of the node. The app loads no font for Arabic or Hebrew, so each letter is a box; the
   tests in `apps/archforge/tests/uml_window/actor_figures.rs` check the letters themselves. Rename it
   `図書館の会員サービス担当者`, make its node 120 wide with `diagram.resize`, and zoom step by step: the lines stay as
-  they are. Rename it back to `Member`. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  they are. Rename it back to `Member` and make its node 172 wide and 107 high again. With the note on a level with
+  the figure, drag the line beside it: nothing moves. Place a second
   actor 100 units to the right of the first: a click on the first one's right hand selects the first. Name the
-  first `Notification Coordinator` and put the second 125 units to its right: a click on the last letters selects the
-  first. Rename it back to `Member`. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
+  first `Notification Coordinator` and the second `HR`, and put the second 125 units to the right of the first, so
+  that its node lies over the last letters: a click on them selects the first. Rename the first back to `Member`.
+  Double click its name and drag the lower right corner of its node down by 120 while the field is open: the field goes
+  along under the feet and stands there when the button is let go; Escape, and undo.
+  Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
   Save, close and reopen: both diagrams show `Member` where it stood.

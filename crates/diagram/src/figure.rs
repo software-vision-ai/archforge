@@ -320,7 +320,7 @@ pub struct Stick {
     pub name: Vec<Rect>,
     /// How large the name is set, 1 for the design's size, which only a small node goes under.
     pub scale: f32,
-    /// The width a line of the name has, which what draws the name breaks it by: the node's.
+    /// The width a line of the name has, which what draws the name breaks it by: the node's, to the nearest 1/64.
     pub width: f32,
 }
 
@@ -331,9 +331,10 @@ pub struct Stick {
 ///
 /// The figure is drawn exactly here. The words are the font's: what draws them breaks the name by the widths the
 /// letters really have ([`stick_lines`]), on no more lines than there are boxes. The widths known here are those
-/// of Latin and Cyrillic letters, a little generous, and others count as the widest. So a name that just fits may
-/// be drawn on a line less than reckoned, one in another script on one or two less, and a line that ends at the
-/// lowest box then ends that far under the words.
+/// of Latin and Cyrillic letters and of Chinese, Japanese and Korean characters, a little generous, and others
+/// count as the widest letter. So a name that just fits may be drawn on a line less than reckoned, one in any other
+/// script, such as Arabic, on one or two less, and a line that ends at the lowest box then ends that far under the
+/// words.
 pub fn stick(name: &str, at: &Rect) -> Stick {
     let (wide, high) = (at.width.max(1.0) as f32, at.height.max(1.0) as f32);
     let read = |size: f64| ((size * STICK_STEPS).round() / STICK_STEPS).max(1.0) as f32;
@@ -670,9 +671,11 @@ mod tests {
     #[test]
     fn a_size_that_comes_back_from_the_screen_a_hair_off_is_the_same_size() {
         let name = "図書館の会員サービス担当者";
-        for (width, height) in [(84.0, 149.0), (105.0, 149.0), (120.0, 128.0), (126.0, 107.0), (172.0, 149.0), (84.0, 42.0), (63.0, 31.5)] {
+        // A character is reckoned 15.3 wide, 0.8 and 0.6 of it in the two low nodes: each width but 172 holds a whole
+        // number of them.
+        for (width, height) in [(76.5, 149.0), (107.1, 149.0), (122.4, 128.0), (153.0, 107.0), (172.0, 149.0), (122.4, 42.0), (45.9, 31.5)] {
             let on = stick(name, &Rect::new(0.0, 0.0, width, height));
-            assert_eq!(on.width, width as f32);
+            assert!((f64::from(on.width) - width).abs() <= 0.5 / STICK_STEPS, "{width}: {on:?}");
             for (wider, higher) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, -1.0), (-1.0, 1.0)] {
                 for hair in [0.00002, 0.0001] {
                     let off = stick(name, &Rect::new(0.0, 0.0, width + wider * hair, height + higher * hair));
