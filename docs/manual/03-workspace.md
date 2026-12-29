@@ -321,7 +321,9 @@ colour for its name.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is
-  refused stays open, with the reason under it; Escape brings the old name back.
+  refused stays open, with the reason under it; Escape brings the old name back. Opening
+  another diagram ends the typing too: a name that fits is taken, a refused one is not, and the reason
+  shows there.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object

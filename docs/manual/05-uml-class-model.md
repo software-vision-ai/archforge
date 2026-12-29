@@ -2382,7 +2382,7 @@ resized by its handles keeps its proportions, with the name below it. **Arrange 
 out so that none covers another. **Link note** joins a note to a figure as to a class's card.
 
 Delete takes a figure off the diagram and leaves the actor in the model and on the other diagrams.
-Shift+Delete, or **Delete from model** in the figure's menu, deletes the actor from the model; the question
+Shift+Delete, or **Delete from the model…** in the figure's menu, deletes the actor from the model; the question
 before it says how many diagrams show it. Undo brings it back with all its figures.
 
 ### Forbidding subclasses: final

@@ -125,9 +125,11 @@ the same actor stands on any number of them.
   placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
   actor's, so a rename shows on every diagram at once. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
-  stays open. Delete takes the figure off its diagram and leaves the actor in Models; Shift+Delete and
-  "Delete from model" ask first when the actor stands on a diagram, and take it off all. Each of these is
-  one undo step. A structure diagram and an ER diagram refuse an actor aloud.
+  stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
+  Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
+  diagram, and take it off all. Each of these is one undo step. Keys pressed in Models, with a menu open there
+  or not, never change the diagram behind it, though the canvas was clicked before. A structure diagram and an
+  ER diagram refuse an actor aloud.
 
 ## How to get to it (user POV)
 
@@ -329,7 +331,10 @@ package.
   row onto `Returns` again: "Already on this diagram", and it has one node still. Rename by a double click on
   `workspace.canvas.node.<node>.name`, then by F2 on the figure selected, then by Properties: each shows in
   Models and on both diagrams, and `$V app engine.undo '{}'` takes back one at a time. Type the name of
-  another actor of `Services`: the reason stands under the field, and Escape leaves the name as it was.
+  another actor of `Services`: the reason stands under the field, and Escape leaves the name as it was. Type
+  it again and click the other diagram's tab: no field stands there, the reason shows at the top left, and
+  the name is as it was. Click the canvas, then the row of `Member` with the right button, and press F2 and
+  Delete: the menu stays, no name opens on the canvas and the figure stays.
   Press Delete on the figure: it is gone from this diagram, and `uml.actor.list` still has `Member`. Undo,
   press Shift+Delete and confirm: both diagrams are without it, and one undo brings both figures back where
   they stood. Drag the note's handle (`workspace.canvas.adorn.link`) onto the figure: a dashed line ends at

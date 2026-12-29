@@ -1032,13 +1032,13 @@ fn models_says_why_the_package_types_stays_and_counts_only_what_it_shows() {
 }
 
 /// Delete pressed in Models is the tree's alone, though the canvas had the keys before the click on the row: a
-/// package that it refuses to delete keeps its card on the diagram, and with Shift nothing is asked
-/// either (AR-1073).
+/// package that it refuses to delete keeps its card on the diagram, and nothing is asked, whatever is held with
+/// the key (AR-1073).
 #[test]
 fn a_deletion_refused_in_models_leaves_the_card_on_the_diagram() {
-    for (pressed, held) in
-        [(egui::Key::Delete, egui::Modifiers::NONE), (egui::Key::Backspace, egui::Modifiers::NONE), (egui::Key::Delete, egui::Modifiers::SHIFT)]
-    {
+    use egui::{Key, Modifiers};
+    let held = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT, Modifiers::COMMAND, Modifiers::MAC_CMD | Modifiers::COMMAND];
+    for (pressed, held) in held.into_iter().flat_map(|held| [(Key::Delete, held), (Key::Backspace, held)]) {
         let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
         let types = select_named(&mut h, archforge_uml::PACKAGE, "Types").to_string();
         let diagram = h.state().canvas.active.unwrap().to_string();

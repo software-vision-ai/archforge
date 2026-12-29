@@ -333,6 +333,11 @@ fn heading(uis: &[&'static dyn crate::notation_ui::NotationUi], store: &Store, n
     }
 }
 
+/// Says what can be selected, whole on as many lines as `width` takes, from `at` down.
+fn hint(paint: &egui::Painter, p: &Palette, at: Pos2, words: &str, width: f32) {
+    paint.galley(at, ux::galley_rows(paint, words, types::UI, p.text_muted, Some(width), usize::MAX), p.text_muted.into());
+}
+
 /// Draws the panel body for the selection under the header, from `y` below the panel's top.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) {
     let paint = ui.painter().clone();
@@ -342,7 +347,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         shell.panels.picker = None;
         // The diagram's own look: how its lines run.
         let Some((store, d)) = shell.session.as_ref().map(|s| s.doc()).zip(open_diagram(shell)) else {
-            ux::text(&paint, r.min + vec2(PAD, y), &tr("Select an element or a line on the diagram"), types::UI, p.text_muted, Some(width));
+            hint(&paint, p, r.min + vec2(PAD, y), &tr("Select an element or a line on the diagram"), width);
             return;
         };
         let name = store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -352,13 +357,13 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         if !crate::kinds::shows_model(shell) {
             let kind = crate::kinds::active_kind(shell).map(|k| k.word()).unwrap_or_default();
             ux::text(&paint, r.min + vec2(PAD, y + 26.0), &kind, types::CAPTION, p.text_secondary, Some(width));
-            ux::text(&paint, r.min + vec2(PAD, y + 51.0), &tr("Select a note on the diagram"), types::UI, p.text_muted, Some(width));
+            hint(&paint, p, r.min + vec2(PAD, y + 51.0), &tr("Select a note on the diagram"), width);
             return;
         }
         ux::text(&paint, r.min + vec2(PAD, y + 26.0), &tr("Diagram · its lines"), types::CAPTION, p.text_secondary, Some(width));
         let at = section(shell, ui, p, r, r.top() + y + 51.0, &tr("Style"), None).unwrap_or(r.top() + y + 101.0) - 8.0;
         let at = routing_row(shell, ui, p, pos2(r.left() + PAD, at), width, Some(current), &[d]);
-        ux::text(&paint, pos2(r.left() + PAD, at + 4.0), &tr("Select an element or a line on the diagram"), types::UI, p.text_muted, Some(width));
+        hint(&paint, p, pos2(r.left() + PAD, at + 4.0), &tr("Select an element or a line on the diagram"), width);
         return;
     }
     // What the targets show now, read before anything changes.

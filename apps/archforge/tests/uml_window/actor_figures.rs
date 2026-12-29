@@ -372,6 +372,71 @@ fn a_name_open_when_the_figure_goes_closes() {
     }
 }
 
+/// A name or a note's text still open when another diagram shows, by its tab, by what else opens one, or as the
+/// tab closes, belongs to the diagram left: its field closes, a text that fits is taken, one refused says why,
+/// and nothing typed on the other diagram renames anything.
+#[test]
+fn a_text_open_when_another_diagram_shows_ends_there() {
+    let cases = ["actor", "class", "note"].into_iter().flat_map(|what| ["tab", "opened", "closed"].map(|way| (what, way)));
+    for (what, way, entered) in cases.flat_map(|(what, way)| [true, false].map(|entered| (what, way, entered))) {
+        for typed_text in ["Reader", " "] {
+            let (Actors { mut h, made, lending, returns, .. }, [figure, _]) = figures(ThemeKind::Light);
+            let [here, there] = if what == "class" {
+                let mut d = |name: &str| {
+                    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": name });
+                    run(&mut h, "diagram.add", p)
+                };
+                [d("One"), d("Two")]
+            } else {
+                [lending, returns]
+            };
+            let node = match what {
+                "actor" => figure,
+                "class" => place(&mut h, &here, &made["Loan"], 300, 200),
+                _ => {
+                    let p = json!({ "diagram": here, "text": "Asks", "x": 560, "y": 420 });
+                    agent(&mut h, "diagram.note", p)["id"].as_str().unwrap().to_string()
+                }
+            };
+            open(&mut h, &there);
+            open(&mut h, &here);
+            let case = format!("{what}, {way}, entered {entered}, {typed_text:?}");
+            let at = rect_of(&h, &node_id(&node)).center();
+            if what == "note" {
+                double_click(&mut h, at);
+            } else {
+                click(&mut h, at);
+                tap(&mut h, Key::F2);
+            }
+            let open_now = |h: &Window| h.state().canvas.rename.is_some() || h.state().canvas.note_edit.is_some();
+            assert!(open_now(&h), "{case}");
+            let before = revision(&h);
+            retype(&mut h, typed_text);
+            if entered {
+                key(&mut h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+            }
+            match way {
+                "tab" => press(&mut h, &format!("workspace.tabs.{there}")),
+                "closed" => press(&mut h, &format!("workspace.tabs.{here}.close")),
+                _ => open(&mut h, &there),
+            }
+            h.run_steps(3);
+            assert_eq!(h.state().canvas.active, Some(id(&there)), "{case}");
+            assert!(!open_now(&h) && !has_id(&h, RENAME) && !has_id(&h, "workspace.canvas.note"), "{case}: closed");
+            let refused = typed_text == " ";
+            assert_eq!(revision(&h), before + u64::from(!refused), "{case}: {:?}", undo_label(&h));
+            assert_eq!(notice(&h).is_some(), refused, "{case}: {:?}", notice(&h));
+            let after = rows_now(&h);
+            typed(&mut h, "s");
+            tap(&mut h, Key::Enter);
+            tap(&mut h, Key::Escape);
+            assert_eq!(rows_now(&h), after, "{case}: nothing gets what is typed here");
+            open(&mut h, &here);
+            assert!(!open_now(&h), "{case}: nor opens again");
+        }
+    }
+}
+
 /// `case:properties-from-the-canvas`: a figure clicked shows in Properties what its row in Models shows, and an
 /// edit there ends as from Models: the name, the owner and the description, each with every figure and the row
 /// following.
@@ -527,20 +592,50 @@ fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
     });
 }
 
+/// Gives the window the glyphs of Japanese and Chinese, where the fonts input has them.
+fn with_japanese_and_chinese(h: &mut Window) {
+    let face = std::env::var_os("CRAFT_FONTS_DIR")
+        .and_then(|dir| std::fs::read(std::path::Path::new(&dir).join("fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")).ok());
+    if let Some(face) = face {
+        let family = |family| egui::epaint::text::InsertFontFamily { family, priority: egui::epaint::text::FontPriority::Lowest };
+        let families = [egui::FontFamily::Proportional, archforge_shell_api::ux::regular(), archforge_shell_api::ux::semibold()].map(family);
+        h.ctx.add_font(egui::epaint::text::FontInsert::new("cjk", egui::FontData::from_owned(face), families.to_vec()));
+        h.run();
+    }
+}
+
+/// With nothing selected, Appearance says whole, in every language, what can be selected and what its lines go
+/// around, in the panel as wide as it opens and in the narrowest one.
+#[test]
+fn appearance_says_whole_what_can_be_selected() {
+    let Actors { mut h, .. } = actors(ThemeKind::Light);
+    with_japanese_and_chinese(&mut h);
+    h.state_mut().state.show_panel(Panel::Appearance);
+    select(&mut h, &[]);
+    let mut cut = Vec::new();
+    for language in archforge_ui_egui::i18n::LANGUAGES.iter().map(|l| l.code) {
+        h.state_mut().state.language = language.into();
+        for width in [280.0, 240.0] {
+            h.state_mut().state.panel_width = width;
+            h.run_steps(3);
+            let [select, around] = ["Select an element or a line on the diagram", "Route around elements"].map(archforge_ui_egui::i18n::tr);
+            let shown = painted(&h);
+            assert!(shown.contains(&select) && shown.contains(&around), "{language}: {select}, {around} in {shown:?}");
+            let short = cut_short(&h);
+            cut.extend([select, around].into_iter().filter(|t| short.contains(t)).map(|t| (language, width, t)));
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+    assert!(cut.is_empty(), "cut short: {cut:?}");
+}
+
 /// A new figure is as large as the design's, whatever its actor is called: its node is made high enough for the
 /// lines of the name without a font, which are never fewer than the real fonts need, those of Japanese and
 /// Chinese among them where the fonts input has one.
 #[test]
 fn a_new_figure_has_room_for_its_name_in_the_real_fonts() {
     let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
-    let cjk = std::env::var_os("CRAFT_FONTS_DIR")
-        .and_then(|dir| std::fs::read(std::path::Path::new(&dir).join("fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")).ok());
-    if let Some(face) = cjk {
-        let family = |family| egui::epaint::text::InsertFontFamily { family, priority: egui::epaint::text::FontPriority::Lowest };
-        let families = [egui::FontFamily::Proportional, archforge_shell_api::ux::regular(), archforge_shell_api::ux::semibold()].map(family);
-        h.ctx.add_font(egui::epaint::text::FontInsert::new("cjk", egui::FontData::from_owned(face), families.to_vec()));
-        h.run();
-    }
+    with_japanese_and_chinese(&mut h);
     let words = [
         "Member",
         "of",
@@ -772,6 +867,92 @@ fn the_keys_reach_a_figure_out_of_sight() {
             assert_eq!(rows_now(&h), before, "actor: {actor}");
         }
     }
+}
+
+/// The keys pressed in Models are Models' alone, though the canvas had them before (AR-1073): with an actor, a
+/// class or a package selected by its row that the open diagram shows, with its menu open by the right button or
+/// by Shift+F10, with the menu of Models' + open, and with its row folded away, no key changes the diagram or
+/// opens a name or a row on it, whatever is held with it. On the row, F2 opens the name there and Delete asks
+/// there; under a menu both do nothing. A press on the canvas gives it the keys back.
+#[test]
+fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
+    let menu_open = |h: &Window| ids(h).iter().any(|i| i.starts_with("workspace.explorer.contextMenu") || i.starts_with("workspace.explorer.add."));
+    let held = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT, Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT];
+    for what in ["Member", "Loan", "Desk"] {
+        for start in ["row", "right click", "Shift+F10", "+", "folded"] {
+            let (Actors { mut h, made, member, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
+            let (element, d, card) = if what == "Member" {
+                (member, lending, figure)
+            } else {
+                let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+                let d = run(&mut h, "diagram.add", of);
+                let element = match made.get(what) {
+                    Some(id) => id.clone(),
+                    None => run(&mut h, "uml.package.add", json!({ "name": what, "parent": made["Services"] })),
+                };
+                let card = place(&mut h, &d, &element, 300, 200);
+                open(&mut h, &d);
+                (element, d, card)
+            };
+            let was = (revision(&h), read(&mut h, &d));
+            let unfolded = h.state().explorer.expanded.clone();
+            for (pressed, held) in
+                held.into_iter().flat_map(|held| [Key::F2, Key::Delete, Key::Backspace, Key::Enter, Key::ArrowDown].map(|k| (k, held)))
+            {
+                let at = format!("{what}, {start}: {pressed:?} with {held:?}");
+                let side = rect_of(&h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 260.0);
+                click(&mut h, side);
+                h.state_mut().explorer.expanded.clone_from(&unfolded);
+                h.run_steps(2);
+                let at_row = rect_of(&h, &row(&element)).center();
+                click(&mut h, at_row);
+                assert_eq!(selected(&h), vec![element.clone()], "{at}");
+                match start {
+                    "right click" => right_click(&mut h, at_row),
+                    "Shift+F10" => key(&mut h, Key::F10, Modifiers::SHIFT),
+                    "+" => {
+                        click(&mut h, side);
+                        select(&mut h, &[&element]);
+                        press(&mut h, "workspace.explorer.add");
+                    }
+                    "folded" => press(&mut h, "workspace.explorer.fold-all"),
+                    _ => {}
+                }
+                h.run_steps(2);
+                let menu = !["row", "folded"].contains(&start);
+                assert_eq!((menu_open(&h), h.state().canvas.focused), (menu, true), "{at}");
+                key(&mut h, pressed, held);
+                h.run_steps(2);
+                assert!(h.state().canvas.rename.is_none() && !has_id(&h, RENAME), "{at}: no name opens on the canvas");
+                assert_eq!((revision(&h), read(&mut h, &d)), was, "{at}: nothing changed");
+                let (names, asks) = (h.state().explorer.rename.is_some(), h.state().explorer.delete.is_some());
+                match pressed {
+                    Key::F2 => assert_eq!((names, asks), (start == "row", false), "{at}"),
+                    Key::Delete | Key::Backspace => assert_eq!((names, asks), (false, start == "row"), "{at}"),
+                    _ => assert!(!asks, "{at}"),
+                }
+                let explorer = &mut h.state_mut().explorer;
+                (explorer.rename, explorer.delete, explorer.menu) = (None, None, None);
+                h.run_steps(2);
+            }
+            let on_card = rect_of(&h, &node_id(&card)).center();
+            click(&mut h, on_card);
+            tap(&mut h, Key::F2);
+            assert!(has_id(&h, RENAME), "{what}, {start}: the canvas has the keys again");
+        }
+    }
+}
+
+/// A tool armed on the canvas is put down with Escape after a click in Models too, which has no use for the key.
+#[test]
+fn escape_after_a_click_in_models_puts_the_tool_down() {
+    let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
+    press(&mut h, "workspace.tools.note");
+    let at = rect_of(&h, &row(&member)).center();
+    click(&mut h, at);
+    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note);
+    tap(&mut h, Key::Escape);
+    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select);
 }
 
 /// `case:actor-figures-arranged`: Arrange diagram lays the figures out, long names, a wide and a small one among

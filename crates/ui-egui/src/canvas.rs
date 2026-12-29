@@ -521,6 +521,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
+    crate::editing::end_elsewhere(shell, d);
     if let Some(kind) = kind {
         // It reads the canvas's keys, which are nobody's behind a dialog (`workspace::show`).
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));

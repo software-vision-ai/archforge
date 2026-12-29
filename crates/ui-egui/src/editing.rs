@@ -1136,6 +1136,31 @@ fn commit_rename(shell: &mut Shell, entered: bool) {
     }
 }
 
+/// Ends a name or a note's text still open on another diagram than `d`, whose own nodes the canvas draws now:
+/// it is committed as on leaving the field and closes, for its field would stand on a diagram it does not
+/// belong to and take what is typed there (AR-1073). Refused, it says why, as nothing else tells that it was
+/// not taken. Where no field is drawn, as over a skill or Effective contents, it stays open unseen (AR-1022).
+pub(crate) fn end_elsewhere(shell: &mut Shell, d: Obj) {
+    let elsewhere = |node: Uuid| {
+        let store = shell.session.as_ref().map(|s| s.doc());
+        store.is_some_and(|s| s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != Some(d))
+    };
+    let name = shell.canvas.rename.as_ref().is_some_and(|r| elsewhere(r.node));
+    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| elsewhere(n.node));
+    if name {
+        commit_rename(shell, false);
+        if let Some(refused) = shell.canvas.rename.take().and_then(|r| r.refused) {
+            shell.canvas.notice = Some(refused);
+        }
+    }
+    if note {
+        commit_note(shell, false);
+        if let Some(refused) = shell.canvas.note_edit.take().and_then(|n| n.refused) {
+            shell.canvas.notice = Some(refused);
+        }
+    }
+}
+
 /// [`unplace_cx`] over the whole shell, for code not on the narrow context yet.
 pub(crate) fn unplace(shell: &mut Shell, nodes: Vec<Uuid>) {
     shell.cx(|cx| unplace_cx(cx, nodes));
@@ -1756,8 +1781,8 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
         + shell.notation_states.holding_keys()
 }
 
-/// The keys while the canvas has them: a drawing under way on the diagram's kind takes its own
-/// first, then a notation's chord on the selection; Escape back to Select, Delete
+/// The keys while the canvas has them, and Models does not: a drawing under way on the diagram's kind
+/// takes its own first, then a notation's chord on the selection; Escape back to Select, Delete
 /// removes a notation's selected element its own way or the selected nodes from the diagram (with
 /// Shift, asks before deleting from the model), F2 opens the name of the one selected card in place, the
 /// arrows nudge (plain or with Shift, never as part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
@@ -1796,6 +1821,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
+    // From a press in Models to one elsewhere, and while a menu of Models is open, the keys are Models'
+    // (AR-1073): here they would change what the canvas shows behind it. Escape alone comes through, as
+    // Models has no use for it and a tool armed on the canvas is put down with it.
+    if (shell.explorer.focused || shell.explorer.menu.is_some()) && !escape {
+        return;
+    }
     if shell.canvas.inspecting_effective() {
         // Escape lets go of the result selected (399-L), and goes on as on the authored diagram;
         // an arrow, which would nudge, and any other key that would change the model are refused.

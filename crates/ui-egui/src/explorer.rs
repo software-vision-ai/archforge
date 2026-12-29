@@ -1178,26 +1178,19 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 /// with nothing selected select the first or the last (AR-478), Enter and F2 rename, Delete
 /// removes. The tree follows the selection, and reveals the row a page key went to. Enter alone is
 /// taken, so an editor in Properties, drawn after the tree, does not apply with it too, and so are the
-/// arrows, F2 and, on a selected row, Delete, so the canvas, which may have had the keys before, neither
-/// nudges a card nor opens its name with them, nor takes the card of an element that Models refuses to
-/// delete off the diagram.
+/// arrows, so the canvas, which may have had the keys before, does not nudge a card with them.
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option<Obj>, view: f32) {
-    let at = rows.iter().position(|r| Some(r.obj) == selected_obj);
     let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
         (
             crate::actions::take_plain(i, egui::Key::ArrowUp),
             crate::actions::take_plain(i, egui::Key::ArrowDown),
             crate::actions::take_plain(i, egui::Key::ArrowLeft),
             crate::actions::take_plain(i, egui::Key::ArrowRight),
-            crate::actions::take_alone(i, egui::Key::Enter)
-                || i.key_pressed(egui::Key::Enter)
-                || crate::actions::take_plain(i, egui::Key::F2)
-                || i.key_pressed(egui::Key::F2),
-            [egui::Key::Delete, egui::Key::Backspace]
-                .into_iter()
-                .any(|key| at.is_some() && (crate::actions::take_plain(i, key) || i.key_pressed(key))),
+            crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
+            i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
         )
     });
+    let at = rows.iter().position(|r| Some(r.obj) == selected_obj);
     let went = match at {
         Some(i) => paged(ui, i, rows.len(), ROW, view),
         None => first_or_last(ui, rows.len()),
