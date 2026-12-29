@@ -591,7 +591,11 @@ pub fn appearance(
         if let Some(line) = kept {
             let kind = archforge_diagram::rules::text(store, d, diagram::KIND);
             if !view.connects(&kind, target) {
-                let said = format!("a {kind} diagram cannot show the line as the new kind; remove it from {} first", uuid_of(store, d)?);
+                let said = format!(
+                    "{} cannot show the line as the new kind; remove it from {} first",
+                    archforge_diagram::a_diagram(&kind),
+                    uuid_of(store, d)?
+                );
                 return Err(refuse("target_kind", said).because(Reason::NotShown { name: name_or_id(store, original) }));
             }
             change.removed_labels = removed_labels(store, (original, target), (d, line))?;

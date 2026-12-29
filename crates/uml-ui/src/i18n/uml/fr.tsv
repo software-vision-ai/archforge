@@ -595,6 +595,7 @@ str		Add package	Ajouter un paquetage
 str		Place package	Placer le paquetage
 str		Add object	Ajouter un objet
 str		Place object	Placer l'objet
+str		Place actor	Placer l'acteur
 str		Parent package	Paquetage parent
 str		Default diagram of {package}: {diagram}	Diagramme par défaut de {package} : {diagram}
 str		Choose…	Choisir…

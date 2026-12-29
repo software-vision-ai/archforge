@@ -68,6 +68,10 @@ pub struct State {
     asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
+    /// The element whose row the tree's keys act on: the one selected when the tree lists it, and still when its
+    /// row is folded or filtered away after that. None while the tree has no row for what is selected, as for a
+    /// note and a line ([`State::has_keys`]).
+    on: Option<Uuid>,
     /// The Enter or Space that gave it the keyboard ([`take_keys`]) or opened or closed something in it
     /// ([`State::takers`]), while that is held down. `workspace::show` takes what it repeats out of each frame
     /// before anything reads a key. Only an open menu has to tell a repeat from a press ([`anew`]).
@@ -107,6 +111,12 @@ impl State {
     /// opened nor opens that or the menu again.
     pub(crate) fn takers(&self) -> (bool, Option<Uuid>) {
         (self.menu.is_some(), self.rename.as_ref().map(|name| name.target))
+    }
+
+    /// Whether the keys are the tree's alone, though the canvas had them before: while a menu of Models is open,
+    /// and from a click in Models on, as long as what is selected has a row there for them to act on.
+    pub(crate) fn has_keys(&self) -> bool {
+        self.menu.is_some() || (self.focused && self.on.is_some())
     }
 
     /// Whether the `+`'s menu is open.
@@ -424,6 +434,7 @@ fn selected(shell: &Shell) -> Option<Obj> {
 }
 
 fn select(shell: &mut Shell, id: Option<Uuid>) {
+    shell.explorer.on = id;
     let ids: Vec<String> = id.into_iter().map(|u| u.to_string()).collect();
     let _ = run(shell, "view.select", json!({ "ids": ids }));
 }
@@ -735,6 +746,7 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
 pub(crate) fn reveal_again(shell: &mut Shell) {
     shell.explorer.revealed = None;
     shell.explorer.scroll.followed = None;
+    shell.explorer.on = None;
 }
 
 /// Brings the row of the element `id` into sight for when Models shows, whatever was folded or scrolled
@@ -860,6 +872,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let selected_obj = selected(shell);
     // The rows scroll under the filter; a row newly selected is brought into view.
     let follow = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o).map(|i| (i, rows[i].id)));
+    let id_selected = shell.session.as_ref().zip(selected_obj).and_then(|(s, o)| uuid_of(s.doc(), o));
+    if follow.is_some() || shell.explorer.on != id_selected {
+        shell.explorer.on = follow.map(|(_, id)| id);
+    }
     let tail = if rows.len() >= MAX_ROWS { 40.0 } else { 12.0 };
     let wheel = !shell.explorer.adding() && shell.explorer.dragging.is_none();
     // A row, its arrow and its drag handle take the keyboard too, and the tree follows it (AR-478).

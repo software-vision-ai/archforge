@@ -84,6 +84,9 @@ keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
 # Overwrites a secret's bytes when it is dropped. MIT OR Apache-2.0, pure Rust; also pulled in by
 # keyring's Windows store.
 zeroize = "1"
+# Whole characters as a person sees them, a letter with its marks among them, which the name of an actor
+# is broken between; already in the lockfile through egui. MIT OR Apache-2.0, pure Rust, no dependencies.
+unicode-segmentation = "1"
 # The effective user id and the open flags for the control token file's checks (Unix), through a
 # safe API;
 # already in the lockfile, Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.

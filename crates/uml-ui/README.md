@@ -33,8 +33,11 @@ the stored merges that make a model invalid as stored for the shell's banner, ea
 AR-991: its card and words, and how New diagram makes one, of any element the model's
 one rule takes (`archforge_uml::contexts`), each with its icon and the word for its kind, AR-992, which
 the question before one goes names with it; what New diagram says once the one chosen is removed,
-AR-993; no tool or gesture of its own, and a drag from Models
-refused in the model's words) and the UML structure diagram's kind
+AR-993; an actor on it as a stick figure with its name under it, `uml_actor_draw`, both where
+`archforge_diagram::figure::stick` has room for them, which is where a note's link ends, the name broken by
+`stick_lines` as wide as the font really draws it, the figure and each line drawn a `CardPart`, by which a press
+takes what is seen, dragged from Models,
+moved, resized, renamed on its name and selected like any card, AR-1073; no tool of its own yet) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

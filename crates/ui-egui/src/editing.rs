@@ -49,6 +49,9 @@ const STACK_GAP: f64 = 24.0;
 /// The element menu's width and row height.
 const MENU_WIDTH: f32 = 260.0;
 const MENU_ROW: f32 = 30.0;
+/// The least width in which why a name typed in place was refused is said, and the most lines it takes.
+const REFUSAL_WIDTH: f32 = 172.0;
+const REFUSAL_ROWS: usize = 4;
 
 /// A note's size when placed, in diagram units.
 const NOTE_SIZE: (f64, f64) = (200.0, 72.0);
@@ -113,6 +116,17 @@ fn node_target(store: &Store, notations: &ProjectView, n: Obj) -> Obj {
 /// The element of node `n` when it takes part in the gestures of `kind`.
 fn part_of_node(kind: Option<&'static dyn crate::kinds::DiagramKind>, store: &Store, n: Obj) -> Option<Obj> {
     element_of(store, n).filter(|e| kind.is_some_and(|k| k.takes_part(store, *e)))
+}
+
+/// The element of node `n` whose name F2 opens in place, as a double click on the card's name does: one
+/// that renames there alone, or one that takes part in the gestures of `kind`, unless a double click opens
+/// it whole.
+fn named_in_place(shell: &Shell, kind: Option<&'static dyn crate::kinds::DiagramKind>, store: &Store, n: Obj) -> Option<Obj> {
+    let element = element_of(store, n)?;
+    if kind.is_some_and(|k| k.renames_in_place(store, element)) {
+        return Some(element);
+    }
+    part_of_node(kind, store, n).filter(|e| !shell.kinds.iter().any(|k| k.opens_on_double_click(store, *e)))
 }
 
 /// The nodes of the selected elements on diagram `d`, with the hit node first.
@@ -325,11 +339,9 @@ fn decide(
     let kind = crate::kinds::kind_of(shell, store, d);
     let hit_node = |pos: Pos2| {
         let (x, y) = view.to_canvas(pos);
-        let card = match hit(store, notations, grid, x, y) {
-            Some(Hit::Node(n)) => Some(n),
-            _ => None,
-        };
-        on_top(shell, store, grid, card, pos)
+        let node = |hit| if let Some(Hit::Node(n)) = hit { Some(n) } else { None };
+        let filled = grid.hit_keeping(x, y, |n| grid.fills(n) && !notations.node_is_label(store, n));
+        on_top(shell, store, grid, node(hit(store, notations, grid, x, y)), node(filled), pos)
     };
     // A label of the figures of no one node or line as the last frame drew it, where no card is
     // over it (the label of a figure drawn across several lines).
@@ -588,12 +600,7 @@ fn decide(
                 let (x, y) = view.to_canvas(pos);
                 // A part of a card its kind drew outside it is the card's, over any line that crosses
                 // it; a card and a part over each other give the one drawn on top.
-                let hit = hit(store, notations, grid, x, y);
-                let card = match hit {
-                    Some(Hit::Node(n)) => Some(n),
-                    _ => None,
-                };
-                let target = match (on_top(shell, store, grid, card, pos), hit) {
+                let target = match (hit_node(pos), hit(store, notations, grid, x, y)) {
                     (Some(n), _) => node_target(store, notations, n),
                     (None, Some(Hit::Edge(e))) => line_target(store, notations, e),
                     (None, _) => d,
@@ -845,7 +852,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
                     shell.canvas.tool = Tool::Select;
                 }
             } else {
-                shell.canvas.notice = Some(tr("Drop the link on a table or a relationship's line"));
+                shell.canvas.notice = Some(tr("Drop the link on an element or a relationship's line"));
             }
         }
         Gesture::Marquee { from } => {
@@ -949,8 +956,9 @@ pub fn remove_selected_line(shell: &mut Shell, d: Obj) -> bool {
 /// The topmost node of `d` under a screen point whose element takes part in the diagram kind's
 /// gestures: on its card, the one drawn on top where cards overlap (a card its notation draws
 /// behind the others lies under them, whatever their stored order), or on a part of one its kind
-/// drew outside it, the one drawn on top where a card covers a part (AR-570). A nested card counts
-/// where it lies outside its parent ([`outermost`]).
+/// drew outside it, the one drawn on top where a card covers a part (AR-570). A card or a figure seen
+/// through the empty margin of another comes before that one ([`archforge_diagram::grid::Outline`]). A
+/// nested card counts where it lies outside its parent ([`outermost`]).
 fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
@@ -964,7 +972,11 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
         .filter(|n| part_of_node(kind, store, *n).is_some())
         .collect();
     grid.sort_drawn(&mut under);
-    on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
+    let (x, y) = view.to_canvas(at);
+    let seen = |n: &&Obj| grid.outline(**n).is_some_and(|o| o.contains(x, y));
+    let card = under.iter().rev().find(seen).or(under.last()).copied();
+    let filled = under.iter().rev().find(|n| grid.fills(**n)).copied();
+    on_top(shell, store, &grid, card, filled, at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
 
 /// The nodes of `d` that `meets` holds for, in the diagram's order, each the outermost on its branch
@@ -991,13 +1003,13 @@ fn outermost(store: &Store, notations: &ProjectView, d: Obj, meets: impl Fn(Obj)
     out
 }
 
-/// Of the card under a point and the part of a card under it, the one drawn on top: the later in
-/// the grid's drawing order, nested nodes included, as the canvas draws them (AR-113).
-fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, at: Pos2) -> Option<Obj> {
-    match (card, part_at(shell, store, at)) {
-        (Some(c), Some(t)) if c != t => Some(if grid.drawn_at(t) > grid.drawn_at(c) { t } else { c }),
-        (c, t) => c.or(t),
-    }
+/// What is seen on top under a point: of the part of a card there and `filled`, the topmost card there that
+/// fills its rectangle, the later in the grid's drawing order, nested nodes included, as the canvas draws
+/// them (AR-113). A figure without a card is seen by its parts alone ([`archforge_diagram::grid::Outline`]),
+/// so its empty rectangle hides neither. `card`, what the grid has there, is taken where no part is.
+fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, filled: Option<Obj>, at: Pos2) -> Option<Obj> {
+    let Some(part) = part_at(shell, store, at) else { return card };
+    filled.filter(|c| grid.drawn_at(*c) > grid.drawn_at(part)).or(Some(part))
 }
 
 /// The node of the part of a card its kind drew outside it in the last frame under a screen point,
@@ -1118,6 +1130,31 @@ fn commit_rename(shell: &mut Shell, entered: bool) {
                 rename.refused = Some(e);
                 rename.opened = entered;
             }
+        }
+    }
+}
+
+/// Ends a name or a note's text still open on another diagram than `d`, whose own nodes the canvas draws now:
+/// it is committed as on leaving the field and closes, for its field would stand on a diagram it does not
+/// belong to and take what is typed there (AR-1073). Refused, it says why, as nothing else tells that it was
+/// not taken. Where no field is drawn, as over a skill or Effective contents, it stays open unseen (AR-1022).
+pub(crate) fn end_elsewhere(shell: &mut Shell, d: Obj) {
+    let elsewhere = |node: Uuid| {
+        let store = shell.session.as_ref().map(|s| s.doc());
+        store.is_some_and(|s| s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != Some(d))
+    };
+    let name = shell.canvas.rename.as_ref().is_some_and(|r| elsewhere(r.node));
+    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| elsewhere(n.node));
+    if name {
+        commit_rename(shell, false);
+        if let Some(refused) = shell.canvas.rename.take().and_then(|r| r.refused) {
+            shell.canvas.notice = Some(refused);
+        }
+    }
+    if note {
+        commit_note(shell, false);
+        if let Some(refused) = shell.canvas.note_edit.take().and_then(|n| n.refused) {
+            shell.canvas.notice = Some(refused);
         }
     }
 }
@@ -1451,7 +1488,7 @@ fn link_handle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, rect: Rec
     let resp = ui
         .interact(b, widgets::egui_id(id), egui::Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::Crosshair)
-        .on_hover_text(tr("Link to a table or a relationship"));
+        .on_hover_text(tr("Link to an element or a relationship"));
     if resp.drag_started_by(egui::PointerButton::Primary) {
         shell.canvas.gesture = Some(Gesture::LinkNote { note });
     }
@@ -1535,6 +1572,34 @@ fn pos2_of((x, y): (f64, f64)) -> Pos2 {
     pos2(x as f32, y as f32)
 }
 
+/// Where the name in the header of the card at `rect` is typed at zoom `z`, and its style.
+fn header_field(rect: Rect, z: f32) -> (Rect, ux::Type) {
+    (Rect::from_min_size(rect.min + vec2(14.0, 28.0) * z, vec2((rect.width() - 28.0 * z).max(0.0), 30.0 * z)), types::SECTION.scaled(z))
+}
+
+/// Opens the name of the one selected node `node` for typing in place (F2), for the element
+/// `element` it shows, and brings it to the middle of the canvas where it is out of sight, wholly or in
+/// part: the card with it, or the name alone where the card is larger than the canvas.
+fn rename_selected(shell: &mut Shell, ui: &egui::Ui, kind: Option<&'static dyn crate::kinds::DiagramKind>, node: Uuid, element: Uuid) {
+    let place = shell.session.as_ref().and_then(|s| {
+        let (store, z) = (s.doc(), shell.canvas.zoom);
+        let n = store.by_uuid(node)?;
+        let rect = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: z }.rect(&drawn_bounds(store, s.view(), n));
+        let name = archforge_core::name_of(store, store.by_uuid(element)?);
+        let (field, _) = kind.and_then(|k| k.name_field(ui.painter(), store, n, rect, &name, z)).unwrap_or_else(|| header_field(rect, z));
+        Some((rect.union(field), field))
+    });
+    let room = Rect::from_min_size(Pos2::ZERO, shell.canvas.size);
+    if let Some((card, field)) = place {
+        let shown = if card.width() <= room.width() && card.height() <= room.height() { card } else { field };
+        let by = room.center() - shown.center();
+        if !room.contains_rect(shown) && by.is_finite() {
+            shell.canvas.pan += by;
+        }
+    }
+    open_rename(shell, node, element);
+}
+
 /// The name typed in the node's header, or where a kind places it on a card the kind drew itself
 /// in the last frame: the design's tinted field over the name, the text selected when
 /// the element is new; Enter commits, Escape closes, a refusal stays under it.
@@ -1546,9 +1611,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
         let store = shell.session.as_ref()?.doc();
         kind.name_field(&paint, store, store.by_uuid(rn.node)?, rect, &rn.text, z)
     });
-    let (field, font) = placed.unwrap_or_else(|| {
-        (Rect::from_min_size(rect.min + vec2(14.0, 28.0) * z, vec2((rect.width() - 28.0 * z).max(0.0), 30.0 * z)), types::SECTION.scaled(z))
-    });
+    let (field, font) = placed.unwrap_or_else(|| header_field(rect, z));
     paint.rect_filled(field, 2.0 * z, p.accent_tint);
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.rename", "field", field);
     let Some(element) = shell.canvas.rename.as_ref().map(|rn| rn.element) else { return };
@@ -1579,7 +1642,9 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
         }
     }
     if let Some(refused) = rn.refused.clone() {
-        ux::text(&paint, pos2(field.left(), field.bottom() + 4.0 * z), &refused, types::CAPTION, p.amber, Some(field.width().max(0.0)));
+        // Whole on a few lines, as wide as the field and never narrower than its words need.
+        let said = ux::galley_rows(&paint, &refused, types::CAPTION, p.amber, Some(field.width().max(REFUSAL_WIDTH)), REFUSAL_ROWS);
+        paint.galley(pos2(field.left(), field.bottom() + 4.0 * z), said, p.amber.into());
     }
     let has_focus = out.response.has_focus();
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
@@ -1714,11 +1779,11 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
         + shell.notation_states.holding_keys()
 }
 
-/// The keys while the canvas has them: a drawing under way on the diagram's kind takes its own
-/// first, then a notation's chord on the selection; Escape back to Select, Delete
-/// removes a notation's selected element its own way or the selected nodes from the diagram (with
-/// Shift, asks before deleting from the model), the arrows nudge (plain or with Shift, never as
-/// part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
+/// The keys while the canvas has them, and Models does not ([`crate::explorer::State::has_keys`]): a
+/// drawing under way on the diagram's kind takes its own first, then a notation's chord on the
+/// selection; Escape back to Select, Delete removes a notation's selected element its own way or the
+/// selected nodes from the diagram (with Shift, asks before deleting from the model), F2 opens the name of the one selected card in place, the
+/// arrows nudge (plain or with Shift, never as part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
 /// the chords are matched exactly. While the tab shows Effective contents only Escape acts, and an
 /// arrow or a key that would edit is refused (399-B), the chords of the Edit menu's actions that
 /// edit included ([`crate::effective_view::editing_keys`], AR-883).
@@ -1739,11 +1804,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     // An open menu the keys walk (a menu of kinds of element) takes the arrows and Enter itself;
     // the other popovers leave them to the canvas.
     let menu = crate::kinds::popover_takes_keys(shell);
-    let (escape, delete, shift, add_row, add_second, left, right, up, down) = ui.input(|i| {
+    let (escape, delete, rename, shift, add_row, add_second, left, right, up, down) = ui.input(|i| {
         let command = egui::Modifiers::COMMAND;
         (
             i.key_pressed(egui::Key::Escape),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
+            !menu && crate::actions::plain_press(i, egui::Key::F2),
             i.modifiers.shift,
             !menu && crate::actions::chord_press(i, egui::Key::Enter, command),
             !menu && crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT),
@@ -1753,6 +1819,14 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
+    // Keys that act on a row of Models, and those pressed while a menu of Models is open, are Models' (AR-1073):
+    // here they would change what the canvas shows behind it. What is selected without a row there, as a note
+    // and a line, is the canvas's to act on, whatever was clicked last. A Models out of sight has none:
+    // `workspace::show` takes them from it in every frame before it draws the canvas. Escape always comes
+    // through, as Models has no use for it and a tool armed on the canvas is put down with it.
+    if shell.explorer.has_keys() && !escape {
+        return;
+    }
     if shell.canvas.inspecting_effective() {
         // Escape lets go of the result selected (399-L), and goes on as on the authored diagram;
         // an arrow, which would nudge, and any other key that would change the model are refused.
@@ -1845,6 +1919,18 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             && let Some(kind) = kind.filter(|k| takes_rows(k, *entity))
         {
             if add_second { shell.cx(|cx| kind.open_second(cx, *entity)) } else { shell.cx(|cx| kind.open(cx, *entity, None)) }
+        }
+        return;
+    }
+    if rename {
+        let named = |node: Uuid| {
+            let store = shell.session.as_ref()?.doc();
+            named_in_place(shell, kind, store, store.by_uuid(node)?).and_then(|e| uuid(store, e))
+        };
+        if let [(node, _)] = selected.as_slice()
+            && let Some(element) = named(*node)
+        {
+            rename_selected(shell, ui, kind, *node, element);
         }
         return;
     }

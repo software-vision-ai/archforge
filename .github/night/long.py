@@ -86,7 +86,10 @@ def run(folder):
     job = json.loads(os.environ["JOB"])
     test, name = job["test"], job["test"].split("::")[-1]
     seed = int(os.environ["GITHUB_RUN_NUMBER"]) * RUN + job["part"] * JOB
-    env = os.environ | {"LONG_SEED": str(seed)} | ({"LONG_ROUNDS": str(job["rounds"])} if job["rounds"] else {})
+    # Where .cargo/config.toml says the fonts are, beside the checkout: only Cargo reads that file, and the
+    # program is started without it.
+    fonts = {"CRAFT_FONTS_DIR": str(Path.cwd().parent / "craft-fonts")}
+    env = fonts | os.environ | {"LONG_SEED": str(seed)} | ({"LONG_ROUNDS": str(job["rounds"])} if job["rounds"] else {})
     print(f"LONG_SEED={seed} LONG_ROUNDS={job['rounds'] or 'its own'} {test}", flush=True)
     program = folder.resolve() / job["program"]
     program.chmod(0o755)

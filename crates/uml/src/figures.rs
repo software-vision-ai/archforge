@@ -1,4 +1,5 @@
-//! What a UML structure diagram draws: a class, an interface or a data type as a plain card, an
+//! What a UML diagram draws. A use case diagram draws an actor as a stick figure with its name below
+//! (AR-1073). A structure diagram draws a class, an interface or a data type as a plain card, an
 //! interface's eyebrow its keyword «interface» and a data type's «dataType»; a primitive type as a
 //! plain card with the keyword «primitive» over its name and no compartment; an enumeration as a plain card with the keyword «enumeration» and one
 //! compartment of its literals, in their order; a class's, an interface's or a data type's attributes
@@ -32,15 +33,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Lead, Line, Row, Text, Tone};
+use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Lead, Line, Row, STICK_NAME_LINE, Text, Tone, stick_name_lines};
 use archforge_diagram::rules::MAX_SIZE;
 use archforge_mof::{Obj, Store, Value};
 
 use crate::{
-    ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE,
-    INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, OBJECT_SPARE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, ParameterDirectionKind, TEMPLATE_BINDING,
-    VisibilityKind, association, behavioral_feature, class, classifier, dependency, generalization, interface_realization, literal_integer,
-    literal_unlimited_natural, multiplicity_element, named_element, operation, package_import, package_merge, parameter, property, typed_element,
+    ACTOR, ACTOR_SIZE, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION,
+    INSTANCE_SPECIFICATION, INTERFACE, INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, OBJECT_SPARE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE,
+    ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class, classifier, dependency, generalization,
+    interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation, package_import, package_merge,
+    parameter, property, typed_element,
 };
 
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
@@ -386,6 +388,7 @@ pub fn card_on(store: &Store, c: Obj, diagram: Obj, row_lines: bool) -> Option<C
     // The eyebrow alone, and with the outsider's package beside it.
     let (here, away, is_class) = match store.class_of(c).ok()? {
         k if k == crate::PACKAGE => return Some(package_card(store, c)),
+        k if k == ACTOR => return Some(actor_card(store, c)),
         // A stereotype and a metaclass on a profile's diagram (AR-134, F1).
         k if k == crate::STEREOTYPE => return Some(stereotype_card(store, c)),
         k if k == CLASS && crate::profiles::is_metaclass(store, c) => return Some(metaclass_card(store, c)),
@@ -786,6 +789,32 @@ fn left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
     let left: Vec<Obj> =
         slots.filter(|s| crate::slot_paths::left_to_card(store, diagram, *s)).filter_map(|s| crate::slots::feature_of(store, s)).collect();
     (ends_left || !left.is_empty()).then(|| ends.into_iter().chain(left).collect())
+}
+
+/// An actor's figure on a use case diagram (AR-1073): a stick figure with its name below, wherever its
+/// package is, which Properties and Models say.
+fn actor_card(store: &Store, a: Obj) -> Card {
+    Card {
+        eyebrow: Text::said("Actor"),
+        title: CardTitle::Named(name(store, a)),
+        compartments: Vec::new(),
+        more: ("+ {n} more member", "+ {n} more members"),
+        hidden: 0,
+        elsewhere: false,
+        tone: Tone::Stick,
+        slanted: false,
+        braces: None,
+        template: Vec::new(),
+        owner_path: Vec::new(),
+    }
+}
+
+/// The size a new node of the actor `a` takes when none is named: [`ACTOR_SIZE`], taller by each
+/// further line its name takes, so the figure has its full size over a long name too.
+pub fn actor_size(store: &Store, a: Obj) -> (f64, f64) {
+    let (width, height) = ACTOR_SIZE;
+    let more = stick_name_lines(&name(store, a), width as f32).saturating_sub(1);
+    (width, (0..more).fold(height, |tall, _| tall + f64::from(STICK_NAME_LINE)))
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: a link object's

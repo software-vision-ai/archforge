@@ -423,7 +423,8 @@ pub trait DiagramKind: Sync {
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
         let _ = (cx, element, source, to_node, at);
     }
-    /// Places an element dragged from the Models explorer on diagram `d`, centred on `at`.
+    /// Places an element dragged from the Models explorer on diagram `d`, centred on `at`: one of a class
+    /// the kind shows, as the canvas refuses any other itself.
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         let _ = (cx, d, element, at);
     }

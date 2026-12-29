@@ -16,6 +16,7 @@
 //! import resolver reads. Every element holds one, public until it is set otherwise.
 
 use archforge_diagram::ProjectView;
+pub(crate) use archforge_diagram::with_article;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, expected_revision};
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
@@ -161,13 +162,6 @@ pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: 
 /// What an element is, with its article: a class, an interface.
 pub(crate) fn a_what(store: &Store, o: Obj) -> String {
     with_article(what(store, o))
-}
-
-/// A kind of element ([`what`]) with its article: a class, an association, a use case.
-pub(crate) fn with_article(what: &str) -> String {
-    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !what.starts_with("us");
-    let article = if vowel { "an" } else { "a" };
-    format!("{article} {what}")
 }
 
 /// The class, interface, enumeration, data type, primitive type or association class the id under

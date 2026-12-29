@@ -15,7 +15,8 @@ use serde_json::{Value as Json, json};
 use crate::figure::CardTitle;
 use crate::rules::{self, MAX_DEPTH, MAX_LABELS, MAX_LINE, MAX_NAME, MAX_TEXT, MAX_WAYPOINTS, real, text};
 use crate::{
-    DIAGRAM, DiagramView, EDGE, LABEL, LabelPlace, NODE, POINT, Routing, STYLE, diagram, diagram_of, edge, label, node, node_tree, point, style,
+    DIAGRAM, DiagramView, EDGE, LABEL, LabelPlace, NODE, POINT, Routing, STYLE, a_diagram, diagram, diagram_of, edge, label, node, node_tree, point,
+    style, with_article,
 };
 
 type C<'a, V> = Ctx<'a, Store, V>;
@@ -171,8 +172,9 @@ fn check_size(side: &'static str, v: f64) -> Result<(), CommandError> {
     Err(refuse(side, format!("the {side} {problem}")).because(Reason::SizeOutOfRange { side }))
 }
 
-fn class_name(store: &Store, class: ClassId) -> String {
-    store.universe().class_name(class).to_string()
+/// The kind of element `class` is, with its article, as a refusal names it: a class, an actor.
+fn a_class(store: &Store, class: ClassId) -> String {
+    with_article(&store.universe().class_name(class).to_lowercase())
 }
 
 fn kind_of(store: &Store, d: Obj) -> String {
@@ -237,7 +239,7 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let (element, binds) = if str_of(p, "element").is_empty() {
         if ctx.view.needs_element(kind) {
             let none = Reason::IdEmpty { kind: "element" };
-            return Err(refuse("element", format!("a {kind} diagram is of an element; name it")).because(none));
+            return Err(refuse("element", format!("{} is of an element; name it", a_diagram(kind))).because(none));
         }
         (None, false)
     } else {
@@ -265,9 +267,9 @@ fn type_key<V: DiagramView>(view: &V, kind: &str, ty: &str) -> Result<&'static s
     let types = view.types(kind);
     let Some(found) = types.iter().copied().find(|t| *t == ty) else {
         let said = if types.is_empty() {
-            format!("a {kind} diagram has no types; leave type out")
+            format!("{} has no types; leave type out", a_diagram(kind))
         } else {
-            format!("{ty:?} is not one of {}, the types of a {kind} diagram", types.join(", "))
+            format!("{ty:?} is not one of {}, the types of {}", types.join(", "), a_diagram(kind))
         };
         return Err(not_one_of("type", said, WordPlace::DiagramType, ty, types));
     };
@@ -456,7 +458,7 @@ fn replacement_of(store: &Store, p: &Params, d: Obj, package: &str) -> Result<Ob
     let of = |o: Obj| (element_of(store, o, diagram::ELEMENT), kind_of(store, o));
     if of(r) != of(d) {
         let (name, kind) = (name_or_id(store, r), kind_of(store, d));
-        let said = format!("the diagram {name} is not a {kind} diagram of {package}; name one of its own as {REPLACEMENT}");
+        let said = format!("the diagram {name} is not {} of {package}; name one of its own as {REPLACEMENT}", a_diagram(&kind));
         return Err(refuse(REPLACEMENT, said).because(Reason::NotReplacement { diagram: name.into(), package: package.into() }));
     }
     Ok(r)
@@ -525,7 +527,7 @@ fn diagram_place<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let class = ctx.doc.class_of(e).map_err(fail)?;
     let name = || name_or_id(ctx.doc, e);
     if !ctx.view.shows(&kind, class) {
-        let said = format!("a {kind} diagram does not show a {}", class_name(ctx.doc, class).to_lowercase());
+        let said = format!("{} does not show {}", a_diagram(&kind), a_class(ctx.doc, class));
         return Err(refuse("element", said).because(Reason::NotShown { name: name() }));
     }
     if !ctx.view.may_show(ctx.doc, d, e) {
@@ -718,7 +720,7 @@ fn note_to_itself() -> CommandError {
 
 /// The refusal of a note's link to another note, its reason typed.
 fn note_to_note() -> CommandError {
-    refuse("target", "a note links to a table or a relationship, not to another note").because(Reason::NotLinkable)
+    refuse("target", "a note links to an element or a relationship, not to another note").because(Reason::NotLinkable)
 }
 
 /// Checks that no edge with no element joins `one` and `target` yet, whichever of them it starts at
@@ -745,7 +747,7 @@ fn check_unlinked(store: &Store, one: Obj, target: Obj) -> Result<(), CommandErr
 fn check_ends<V: DiagramView>(view: &V, store: &Store, kind: &str, e: Obj, source: Obj, target: Obj) -> Result<(), CommandError> {
     let class = store.class_of(e).map_err(fail)?;
     if !view.connects(kind, class) {
-        let said = format!("a {kind} diagram does not connect a {}", class_name(store, class).to_lowercase());
+        let said = format!("{} does not connect {}", a_diagram(kind), a_class(store, class));
         return Err(refuse("element", said).because(Reason::NotShown { name: name_or_id(store, e) }));
     }
     let lacks = || refuse("element", "the relationship lacks an end").because(Reason::LacksEnd);
@@ -1128,7 +1130,7 @@ fn diagram_label<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     check_kind("kind", kind, "kind")?;
     let slots = ctx.view.text_slots(class);
     let Some(slot) = slots.iter().copied().find(|s| *s == kind) else {
-        let said = format!("a {} has no text slot {kind:?}; it has {}", class_name(ctx.doc, class).to_lowercase(), slots.join(", "));
+        let said = format!("{} has no text slot {kind:?}; it has {}", a_class(ctx.doc, class), slots.join(", "));
         return Err(not_one_of("kind", said, WordPlace::TextSlot, kind, slots));
     };
     let labels = ctx.doc.list(e, edge::LABEL).map_err(fail)?;

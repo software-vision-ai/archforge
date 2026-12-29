@@ -595,6 +595,7 @@ str		Add package	Paket hinzufügen
 str		Place package	Paket platzieren
 str		Add object	Objekt hinzufügen
 str		Place object	Objekt platzieren
+str		Place actor	Akteur platzieren
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…

@@ -9,7 +9,8 @@
 //! as the interfaces allow; behind the `testing` feature, never shipped.
 
 use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
-use archforge_diagram::{Notation, ProjectView, Removed, Standing};
+use archforge_diagram::grid::Outline;
+use archforge_diagram::{Notation, ProjectView, Rect, Removed, Standing};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MethodSpec, Params, Reason, always, cmd};
 use archforge_mof::claims::Rest;
 use archforge_mof::places::ListRule;
@@ -37,6 +38,17 @@ pub const OUTLINE: &str = "test.outline";
 /// or a neat one. They change nothing it shows; they let the tests of what holds notations tell a
 /// kind with types from one without.
 pub const TYPES: [&str; 2] = ["rough", "neat"];
+
+/// The name of a class whose drawing fills only a part of its node, [`part`]: it lets the shell's tests
+/// tell where a node is drawn from the node itself.
+pub const PART: &str = "Drawn in part";
+
+/// What the drawing of a class named [`PART`] fills of its node at `at`: the left half of its top half,
+/// and as its name a bar as wide as the node at its bottom, with nothing between the two.
+pub fn part(at: &Rect) -> Outline {
+    let (w, h) = (at.width, at.height);
+    Outline { body: Rect::new(at.x, at.y, w / 2.0, h / 2.0), name: vec![Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)] }
+}
 
 /// The most characters a name of the fake notation's takes.
 pub const MAX_NAME: usize = 128;
@@ -269,6 +281,10 @@ impl Notation for Sketch {
     fn card_rows_given_back(&self, _: &Store, _: Obj, _: Obj) -> f32 {
         MEASURED.set(MEASURED.get().saturating_add(1));
         0.0
+    }
+    /// A class named [`PART`] fills a part of its node ([`part`]), any other all of it.
+    fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        (archforge_core::name_of(store, element) == PART).then(|| part(at))
     }
     /// A class's card: its name, its attributes, then its operations.
     fn card(&self, store: &Store, element: Obj, _: Obj) -> Option<Card> {

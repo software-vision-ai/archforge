@@ -15,6 +15,7 @@
 //! shell's interfaces (9) and below the shell (11), and builds for the portable target.
 
 pub mod effective;
+mod uml_actor_draw;
 mod uml_actors;
 mod uml_adornments;
 mod uml_bindings;

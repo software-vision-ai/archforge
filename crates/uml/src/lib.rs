@@ -111,8 +111,9 @@ pub mod values;
 
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line};
-use archforge_diagram::{LineRole, Notation, ProjectView};
+use archforge_diagram::figure::{Card, Line, stick};
+use archforge_diagram::grid::Outline;
+use archforge_diagram::{LineRole, Notation, ProjectView, Rect};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
 
 pub use generated::classes::*;
@@ -132,8 +133,8 @@ pub const STRUCTURE_DIAGRAM: &str = "uml.structure";
 
 /// The UML use case diagram kind (UML 2.5.1, 18): a diagram of a package or a classifier, its context
 /// ([`contexts`]), without types, stored as `uml.use-case`. It is never a package's default diagram
-/// and keeps its own name when its context is renamed. It shows no element yet: notes are all it
-/// holds (AR-991).
+/// and keeps its own name when its context is renamed. It shows actors, each as a stick figure
+/// (AR-1073), and notes.
 pub const USE_CASE_DIAGRAM: &str = "uml.use-case";
 
 /// The key of a class diagram, the type a UML structure diagram has unless it has another
@@ -202,7 +203,12 @@ pub const OBJECT_MIN_WIDTH: f64 = 120.0;
 /// 40 %.
 pub const OBJECT_SPARE: f32 = 1.25;
 
-/// UML in a project's view: UML use case diagrams of a package or a classifier, and UML structure
+/// An actor's node as it is placed ([`figures::actor_size`]): the stick figure over a line of its name,
+/// as wide as the design sets a name before it wraps.
+pub const ACTOR_SIZE: (f64, f64) = (172.0, 107.0);
+
+/// UML in a project's view: UML use case diagrams of a package or a classifier showing actors as stick
+/// figures, and UML structure
 /// diagrams of a package showing its classes, interfaces and data types as plain cards with their attributes and
 /// operations, its enumerations with their literals, its primitive types with their name alone, its
 /// objects with their underlined title, and the associations, generalizations, dependencies and
@@ -267,16 +273,25 @@ impl Notation for UmlNotation {
 
     /// A UML structure diagram shows classes, interfaces, enumerations, data types, primitive types,
     /// association classes, objects (AR-942) and packages as cards, constraints as braces or notes
-    /// (AR-133), and an n-ary association as its diamond (AR-128); a UML use case diagram no element.
+    /// (AR-133), and an n-ary association as its diamond (AR-128); a UML use case diagram actors, as stick
+    /// figures (AR-1073).
     fn shows(&self, kind: &str, class: ClassId) -> bool {
-        kind == STRUCTURE_DIAGRAM && (is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class))
+        match kind {
+            STRUCTURE_DIAGRAM => is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class),
+            USE_CASE_DIAGRAM => class == ACTOR,
+            _ => false,
+        }
     }
 
     /// A package's diagram shows its own classes and, as outsiders, classes of other packages; and
     /// any package of the model, each leading to its own diagram (AR-95): one of another branch,
     /// the root, the diagram's own package or an owner of it, placed without changing its owner
-    /// (AR-562). A UML use case diagram shows no element.
+    /// (AR-562). A UML use case diagram shows any actor of the model, whichever package owns it and
+    /// whatever its context is (AR-1073).
     fn may_show(&self, store: &Store, diagram: Obj, element: Obj) -> bool {
+        if contexts::is_use_case_diagram(store, diagram) {
+            return store.class_of(element).ok() == Some(ACTOR) && constraints::in_model(store, element);
+        }
         if !defaults::is_structure(store, diagram) {
             return false;
         }
@@ -307,8 +322,8 @@ impl Notation for UmlNotation {
         }
     }
 
-    /// A node's size when none is named: a package's card, a primitive type's header alone, and a
-    /// class's card for every other kind.
+    /// A node's size when none is named: a package's card, a primitive type's header alone, an actor's
+    /// stick figure over its name, and a class's card for every other kind.
     fn default_size(&self, class: ClassId) -> (f64, f64) {
         match class {
             c if c == PACKAGE => PACKAGE_SIZE,
@@ -316,12 +331,13 @@ impl Notation for UmlNotation {
             c if c == STEREOTYPE => CLASS_SIZE,
             c if c == CONSTRAINT => (constraints::NOTE_WIDTH, 96.0),
             c if c == ASSOCIATION => nary::DIAMOND_SIZE,
+            c if c == ACTOR => ACTOR_SIZE,
             _ => CLASS_SIZE,
         }
     }
 
-    /// An object's card by the width of its title (AR-942), and an n-ary link's diamond (AR-965);
-    /// any other element its class's size.
+    /// An object's card by the width of its title (AR-942), an n-ary link's diamond (AR-965), and an
+    /// actor's figure over the lines its name takes (AR-1073); any other element its class's size.
     fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
         if objects::is_object(store, element) {
             return figures::object_size(store, element, diagram);
@@ -329,7 +345,17 @@ impl Notation for UmlNotation {
         if links::is_nary(store, element) {
             return nary::DIAMOND_SIZE;
         }
-        store.class_of(element).map_or(CLASS_SIZE, |class| self.default_size(class))
+        store
+            .class_of(element)
+            .map_or(CLASS_SIZE, |class| if class == ACTOR { figures::actor_size(store, element) } else { self.default_size(class) })
+    }
+
+    /// An actor's stick figure and the name under it (AR-1073); any other element fills its node.
+    fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        (store.class_of(element).ok() == Some(ACTOR)).then(|| {
+            let placed = stick(&archforge_core::name_of(store, element), at);
+            Outline { body: placed.figure, name: placed.name.into_iter().filter(|line| line.width > 0.0).collect() }
+        })
     }
 
     /// Associations, generalizations, dependencies, interface realizations, association classes,
@@ -358,7 +384,7 @@ impl Notation for UmlNotation {
 
     /// A class, an interface or a data type: its name, a class's slanted when abstract, its
     /// attributes, then its operations, a static one underlined; an enumeration: its name and its literals; a primitive type:
-    /// its name alone; an object: its title.
+    /// its name alone; an object: its title; an actor: a stick figure and its name.
     fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
         figures::card(store, element, diagram)
     }
@@ -425,13 +451,13 @@ impl Notation for UmlNotation {
             && (figures::is_line_with_card(store, element) || archforge_diagram::views_of(store, element).2.is_empty())
     }
 
-    /// What a structure diagram shows as nodes, but a binary association (AR-128) and a binary link
+    /// What a diagram of either kind shows as nodes, but a binary association (AR-128) and a binary link
     /// (AR-965), which are lines, and a stereotype's application (AR-942).
     fn drawn_as_card(&self, store: &Store, element: Obj) -> bool {
         store.class_of(element).is_ok_and(|class| match class {
             c if c == ASSOCIATION => nary::is_nary(store, element),
             c if c == INSTANCE_SPECIFICATION => objects::is_object(store, element) || links::is_nary(store, element),
-            c => self.shows(STRUCTURE_DIAGRAM, c),
+            c => self.kinds().iter().any(|kind| self.shows(kind, c)),
         })
     }
 

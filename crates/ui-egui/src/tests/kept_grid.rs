@@ -180,7 +180,7 @@ fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
     h.run();
     drop(h);
     let cards = painted.into_inner();
-    let card = |id: &str| cards.iter().find(|(c, _)| c.to_string() == id).map(|(_, r)| *r);
+    let card = |id: &str| cards.iter().find(|(c, _)| c.to_string() == id).and_then(|(_, r)| *r);
     assert_eq!(card(&a), Some(view.rect(&elsewhere(at(&a)))), "the card where the index holds it");
     assert_eq!(card(&b), Some(preview), "the card a drag previews, at its preview");
     let stored = view.rect(&archforge_diagram::grid::bounds_of(store, at(&a)));

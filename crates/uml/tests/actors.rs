@@ -1,14 +1,15 @@
-//! Actors through the engine (AR-1071, AR-1072): an actor added to a package, renamed, moved, described,
+//! Actors through the engine (AR-1071, AR-1072, AR-1073): an actor added to a package, renamed, moved, described,
 //! listed and removed, each change one undo step that keeps its id; its name told apart from the
 //! package's other actors whatever the case, never from its classes, on a rename, on a move and when a
 //! nested package hands it up; and refused, as an actor, wherever a type, a classifier, an owner, a constrained element, a skill's
-//! subject or a stereotype's element is asked for, which offers it in no list.
+//! subject or a stereotype's element is asked for, which offers it in no list. And its figures on use case
+//! diagrams: the same actor on several, each figure with a place, a size and a look of its own.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
-use archforge_uml::{ACTOR, ALONE, PACKAGE, applications, constraints, contexts, members, registry};
+use archforge_uml::{ACTOR, ACTOR_SIZE, ALONE, PACKAGE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, applications, constraints, contexts, members, registry};
 use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
@@ -530,5 +531,262 @@ fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
     for (cmd, p) in asked(&member, &student, &at).into_iter().chain(packaged) {
         let refused = refusal(&mut s, cmd, p.clone());
         assert!(refused.message.contains("is an actor"), "{cmd} {p}: {}", refused.message);
+    }
+}
+
+/// A use case diagram named `name` of `of`.
+fn use_case_diagram(s: &mut S, of: &str, name: &str) -> String {
+    run(s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": name }))
+}
+
+/// The nodes of the diagram `d` as `diagram.get` gives them, by the id of the element each shows, a note
+/// by its text.
+fn nodes(s: &mut S, d: &str) -> std::collections::BTreeMap<String, Json> {
+    let got = read(s, "diagram.get", json!({ "diagram": d }));
+    let key = |n: &Json| n["element"].as_str().or(n["text"].as_str()).unwrap_or_default().to_string();
+    got["nodes"].as_array().unwrap().iter().map(|n| (key(n), n.clone())).collect()
+}
+
+/// Where a node of [`nodes`] is and how large.
+fn bounds(n: &Json) -> [f64; 4] {
+    ["x", "y", "width", "height"].map(|k| n[k].as_f64().unwrap())
+}
+
+/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`, `case:actor-from-another-package`:
+/// one actor is placed on several use case diagrams, one of another package, of a class and of the
+/// project's root among them, each in one undo step. Each diagram gives a node with the actor's id and
+/// its name as the title, and the model keeps its one actor in its package.
+#[test]
+fn an_actor_is_placed_on_several_diagrams_and_stays_one_actor() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let loan = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Loan" }));
+    let root = read(&mut s, "uml.package.list", json!({}))["packages"][0]["id"].as_str().unwrap().to_string();
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let before = read(&mut s, "uml.actor.list", json!({}));
+    for (i, of) in [&services, &services, &desk, &loan, &root].into_iter().enumerate() {
+        let d = use_case_diagram(&mut s, of, &format!("Goals {i}"));
+        let empty = picture(s.doc());
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": member, "x": 40 * i, "y": 20 }));
+        assert_eq!(s.undo_label(), Some("Place element"));
+        let shown = nodes(&mut s, &d);
+        let n = &shown[&member];
+        assert_eq!((n["id"].as_str(), n["title"].as_str(), shown.len()), (Some(node.as_str()), Some("Member"), 1), "{of}");
+        assert_eq!(bounds(n), [40.0 * i as f64, 20.0, ACTOR_SIZE.0, ACTOR_SIZE.1], "{of}: the design's size");
+        assert_eq!(read(&mut s, "uml.actor.list", json!({})), before, "{of}: one actor, where it was");
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), empty, "{of}: taken back in one step");
+        s.redo().unwrap();
+        assert_eq!(nodes(&mut s, &d), shown, "{of}: and brought back");
+    }
+    assert!(s.view().drawn_as_card(s.doc(), obj(s.doc(), &member)), "a figure of its own, not one drawn by a line");
+    let mut again = reopened(&s);
+    assert_eq!(read(&mut again, "uml.actor.list", json!({})), before);
+    assert_eq!(archforge_diagram::views_of(again.doc(), obj(again.doc(), &member)).2.len(), 5, "saved and read again");
+}
+
+/// A new figure has its full size over a name of any length: its node is a line taller for each further
+/// line the name takes, up to three, in Latin and in Japanese. A renamed actor's figures keep their size,
+/// as it belongs to each diagram.
+#[test]
+fn a_new_actors_node_has_room_for_the_lines_of_its_name() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let d = use_case_diagram(&mut s, &services, "Goals");
+    let named = [
+        ("Member", 1),
+        ("Member of the reading club", 2),
+        ("Member of the reading club for the children of the northern district", 3),
+        (&"Wm".repeat(64), 3),
+        ("図書館の会員", 1),
+        ("図書館の会員図書館の会員図書館の会員", 2),
+        (&"会".repeat(120), 3),
+    ];
+    for (name, lines) in named {
+        let actor = run(&mut s, "uml.actor.add", json!({ "package": services, "name": name }));
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": actor }));
+        let placed = nodes(&mut s, &d)[&actor].clone();
+        assert_eq!(bounds(&placed)[2..], [ACTOR_SIZE.0, ACTOR_SIZE.1 + 21.0 * f64::from(lines - 1)], "{name}");
+        run(&mut s, "uml.actor.rename", json!({ "actor": actor, "name": "Someone else" }));
+        assert_eq!(bounds(&nodes(&mut s, &d)[&actor]), bounds(&placed), "{name}: renamed");
+        run(&mut s, "element.remove", json!({ "ids": [actor] }));
+    }
+}
+
+/// `case:actor-on-structure-diagram`, `case:actor-placed-twice-by-agent`: a structure diagram refuses an
+/// actor as an actor and a use case diagram a second figure of one, with nothing added.
+/// `case:agent-adds-and-places`: added and placed in one batch, both are one undo step, and a place
+/// refused leaves no actor. An association and an enumeration are named with their article too.
+#[test]
+fn an_actor_is_placed_once_and_on_use_case_diagrams_alone() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let goals = use_case_diagram(&mut s, &services, "Goals");
+    let classes = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": services, "name": "Classes" }));
+    let refused = refusal(&mut s, "diagram.place", json!({ "diagram": classes, "element": member }));
+    assert_eq!(refused.reason, Some(Reason::NotShown { name: "Member".into() }));
+    assert!(refused.message.contains("does not show an actor"), "{}", refused.message);
+    let of_actor = refusal(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": member, "name": "Member" }));
+    assert!(of_actor.message.contains("is not of an actor"), "{}", of_actor.message);
+    let kind = run(&mut s, "uml.enumeration.add", json!({ "package": services, "name": "Kind" }));
+    let shown = refusal(&mut s, "diagram.place", json!({ "diagram": goals, "element": kind }));
+    assert!(shown.message.contains("does not show an enumeration"), "{}", shown.message);
+    run(&mut s, "diagram.place", json!({ "diagram": goals, "element": member }));
+    let twice = refusal(&mut s, "diagram.place", json!({ "diagram": goals, "element": member, "x": 400 }));
+    assert_eq!(twice.reason, Some(Reason::ShownAlready { name: "Member".into() }));
+    let mut both = |d: &str| {
+        s.batch("Add and place", |b| {
+            let made = b.execute("uml.actor.add", &json!({ "package": services, "name": "Courier" }))?;
+            b.execute("diagram.place", &json!({ "diagram": d, "element": made["id"] })).map(|_| ())
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    assert!(both(&classes).unwrap_err().contains("does not show an actor"));
+    both(&goals).unwrap();
+    assert_eq!(listed(&mut s, None), ["Library/Services/Member", "Library/Services/Courier"], "the refused batch made none");
+    assert_eq!(nodes(&mut s, &goals).len(), 2);
+    s.undo().unwrap();
+    assert_eq!((listed(&mut s, None).len(), nodes(&mut s, &goals).len()), (1, 1), "one undo takes both back");
+}
+
+/// `case:owner-changed`, `case:rename-shows-everywhere`, `case:move-changes-one-view`,
+/// `case:actor-figure-resized`, `case:actor-figure-appearance`: what is said of the actor shows on every
+/// diagram and leaves each figure's place, size and look; what is done to a figure changes that figure
+/// alone, not the actor and no other diagram. Every step is taken back whole, and all of it is there
+/// after saving and reading again.
+#[test]
+fn a_figure_belongs_to_its_diagram_and_the_rest_to_the_actor() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let [first, second] = ["Lending", "Returns"].map(|name| {
+        let d = use_case_diagram(&mut s, &services, name);
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": member, "x": 100, "y": 60 }));
+        (d, node)
+    });
+    let looks = |s: &mut S| [&first.0, &second.0].map(|d| nodes(s, d)[&member].clone());
+    let own = |s: &mut S| read(s, "uml.actor.list", json!({}))["actors"][0].clone();
+    // On the actor: every figure stays where it is and as it looks, its title the name.
+    for (cmd, p, title) in [
+        ("uml.actor.rename", json!({ "actor": member, "name": "Reader" }), "Reader"),
+        ("uml.actor.move", json!({ "actor": member, "package": desk }), "Reader"),
+        ("element.describe", json!({ "element": member, "text": "Borrows books." }), "Reader"),
+    ] {
+        let before = looks(&mut s);
+        let was = picture(s.doc());
+        read(&mut s, cmd, p);
+        let after = looks(&mut s);
+        for (b, a) in before.iter().zip(&after) {
+            assert_eq!((bounds(a), &a["style"], &a["id"], a["title"].as_str()), (bounds(b), &b["style"], &b["id"], Some(title)), "{cmd}");
+        }
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), was, "{cmd} taken back");
+        s.redo().unwrap();
+        assert_eq!(looks(&mut s), after, "{cmd} brought back");
+    }
+    let id = own(&mut s);
+    assert_eq!((id["id"].as_str(), id["package"].as_str()), (Some(member.as_str()), Some(desk.as_str())), "the same actor");
+    // On a figure: this one alone.
+    for (cmd, p) in [
+        ("diagram.move", json!({ "nodes": [first.1], "dx": 35, "dy": -20 })),
+        ("diagram.resize", json!({ "node": first.1, "width": 300, "height": 400 })),
+        ("diagram.resize", json!({ "node": first.1, "width": 20, "height": 20 })),
+        ("diagram.style", json!({ "ids": [first.1], "fill": "#EAF5F0", "stroke": "#27816D", "line": 3, "text": "#345EDB" })),
+    ] {
+        let (before, was) = (looks(&mut s), picture(s.doc()));
+        read(&mut s, cmd, p);
+        let after = looks(&mut s);
+        assert_ne!(after[0], before[0], "{cmd} changes its figure");
+        assert_eq!((&after[1], own(&mut s)), (&before[1], id.clone()), "{cmd} changes no other and not the actor");
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), was, "{cmd} taken back");
+        s.redo().unwrap();
+        assert_eq!(looks(&mut s), after, "{cmd} brought back");
+    }
+    let kept = looks(&mut s);
+    assert_eq!(looks(&mut reopened(&s)), kept, "saved and read again");
+}
+
+/// `case:actor-figures-arranged`: Arrange lays the figures and notes of one use case diagram out so that
+/// none covers another, long names, a small and a large figure among them, and a linked note beside; one
+/// undo step that changes no other diagram. Arranged again, nothing moves.
+#[test]
+fn figures_are_arranged_so_that_none_covers_another() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let [d, other] = ["Goals", "More goals"].map(|name| use_case_diagram(&mut s, &services, name));
+    let long = "Member of the reading club for the children of the northern district";
+    for (i, name) in ["Member", long, "Librarian", "Courier", "会員", "Notification service", "Guest"].into_iter().enumerate() {
+        let actor = run(&mut s, "uml.actor.add", json!({ "package": services, "name": name }));
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": actor, "x": i, "y": i }));
+        run(&mut s, "diagram.place", json!({ "diagram": other, "element": actor, "x": i, "y": i }));
+        match i {
+            0 => _ = read(&mut s, "diagram.resize", json!({ "node": node, "width": 20, "height": 20 })),
+            1 => _ = read(&mut s, "diagram.resize", json!({ "node": node, "width": 500, "height": 700 })),
+            _ => {}
+        }
+        if i % 3 == 0 {
+            let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": format!("Note {i}"), "x": 5, "y": 5 }));
+            run(&mut s, "diagram.link-note", json!({ "diagram": d, "note": note, "target": node }));
+        }
+    }
+    let (was, beside) = (nodes(&mut s, &d), nodes(&mut s, &other));
+    read(&mut s, "diagram.arrange", json!({ "diagram": d }));
+    let laid = nodes(&mut s, &d);
+    let boxes: Vec<(&String, [f64; 4])> = laid.iter().map(|(k, n)| (k, bounds(n))).collect();
+    assert_eq!(boxes.len(), 10);
+    for (i, (a, [ax, ay, aw, ah])) in boxes.iter().enumerate() {
+        assert_eq!(bounds(&was[*a])[2..], [*aw, *ah], "{a} keeps its size");
+        for (b, [bx, by, bw, bh]) in boxes.iter().skip(i + 1) {
+            assert!(ax + aw <= *bx || bx + bw <= *ax || ay + ah <= *by || by + bh <= *ay, "{a} and {b} overlap: {boxes:?}");
+        }
+    }
+    assert_eq!(nodes(&mut s, &other), beside, "the other diagram stays");
+    s.undo().unwrap();
+    assert_eq!(nodes(&mut s, &d), was, "one undo step");
+    s.redo().unwrap();
+    read(&mut s, "diagram.arrange", json!({ "diagram": d }));
+    assert_eq!(nodes(&mut s, &d), laid, "arranged already");
+}
+
+/// `case:note-linked-to-actor`, `case:remove-from-diagram`, `case:delete-shown-actor`,
+/// `case:delete-several-actors`, `case:diagram-removed-keeps-actor`: a note is linked to a figure and stays
+/// when the figure goes, from the diagram or with its actor; a figure taken away leaves the actor and its
+/// other figures, and so does a diagram removed, or gone with the class it is of. An actor removed goes
+/// from every diagram. Undo brings each back exactly.
+#[test]
+fn a_figure_goes_without_its_actor_and_never_stays_without_it() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let loan = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Loan" }));
+    let [member, courier] = ["Member", "Courier"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": services, "name": name })));
+    let [first, second] = [&services, &loan].map(|of| use_case_diagram(&mut s, of, "Goals"));
+    let mut node = String::new();
+    for (d, actor) in [(&second, &member), (&second, &courier), (&first, &courier), (&first, &member)] {
+        node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": actor }));
+    }
+    let note = run(&mut s, "diagram.note", json!({ "diagram": first, "text": "Ask sales" }));
+    run(&mut s, "diagram.link-note", json!({ "diagram": first, "note": note, "target": node }));
+    let figures = |s: &S, a: &str| s.doc().by_uuid(Uuid::parse(a).unwrap()).map(|o| archforge_diagram::views_of(s.doc(), o).2.len());
+    let links = |s: &mut S| read(s, "diagram.get", json!({ "diagram": first }))["edges"].as_array().unwrap().len();
+    assert_eq!((figures(&s, &member), figures(&s, &courier), links(&mut s)), (Some(2), Some(2), 1));
+    let before = picture(s.doc());
+    for (cmd, p, left, linked) in [
+        ("diagram.unplace", json!({ "nodes": [node] }), [Some(1), Some(2)], 0),
+        ("diagram.remove", json!({ "diagram": second }), [Some(1), Some(1)], 1),
+        ("element.remove", json!({ "ids": [loan] }), [Some(1), Some(1)], 1),
+        ("element.remove", json!({ "ids": [member] }), [None, Some(2)], 0),
+        ("element.remove", json!({ "ids": [courier, member] }), [None, None], 0),
+    ] {
+        read(&mut s, cmd, p.clone());
+        assert_eq!([figures(&s, &member), figures(&s, &courier)], left, "{cmd} {p}");
+        assert!(nodes(&mut s, &first).contains_key("Ask sales"), "{cmd} {p}: the note stays");
+        assert_eq!(links(&mut s), linked, "{cmd} {p}");
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), before, "{cmd} {p} taken back");
     }
 }

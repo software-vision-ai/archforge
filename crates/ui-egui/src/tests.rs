@@ -12500,6 +12500,94 @@ fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_fir
     }
 }
 
+/// A note's link ends at what its notation says a node's drawing fills, its body or, from below, its name, and at
+/// the card of any other element: the last dash reaches it, over the empty rest of the node. There a press
+/// takes the link, and beside it the node; a link drawn by hand is let go on what shows (AR-1073).
+#[test]
+fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
+    use archforge_notations::fake::{PART, part};
+    let (mut h, d, a, b, _e) = sketch_harness();
+    let s = h.state_mut().session.as_mut().unwrap();
+    let st = s.doc();
+    let element = |node: &str| {
+        let node = st.by_uuid(archforge_mof::Uuid::parse(node).unwrap()).unwrap();
+        st.uuid(crate::canvas::element_of(st, node, archforge_diagram::node::ELEMENT).unwrap()).unwrap().to_string()
+    };
+    let (party, customer) = (element(&a), element(&b));
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    run("sketch.class.rename", serde_json::json!({ "class": customer, "name": PART }));
+    let mut note = |x: i32, y: i32| run("diagram.note", serde_json::json!({ "diagram": d, "text": "Why", "x": x, "y": y }));
+    let (beside, below) = (note(900, 30), note(640, 340));
+    let mut link = |note: &str, target: &str| run("diagram.link-note", serde_json::json!({ "diagram": d, "note": note, "target": target }));
+    let links = [link(&beside, &b), link(&below, &b), link(&below, &a)];
+    h.run();
+    let zoom = h.state().canvas.zoom;
+    let body = |id: &str| rect_of(&h, &format!("workspace.canvas.node.{id}"));
+    let node = body(&b);
+    let outline = part(&archforge_diagram::Rect::new(0.0, 0.0, f64::from(node.width() / zoom), f64::from(node.height() / zoom)));
+    let on_screen = |r: archforge_diagram::Rect| {
+        egui::Rect::from_min_size(node.min + egui::vec2(r.x as f32, r.y as f32) * zoom, egui::vec2(r.width as f32, r.height as f32) * zoom)
+    };
+    let (figure, name) = (on_screen(outline.body), on_screen(outline.name[0]));
+    let ends = dash_ends(&h);
+    let near = |r: egui::Rect| ends.iter().any(|p| r.expand(5.0).contains(*p) && !r.shrink(0.1).contains(*p));
+    assert!(near(figure) && near(name) && near(body(&a)), "the body, the name and Party's card: {ends:?}");
+    assert!(ends.iter().any(|p| node.contains(*p) && !figure.contains(*p) && !name.contains(*p)), "over the rest of the node: {ends:?}");
+    let selected = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let drawn = |h: &Harness<'static, Shell>, link: &str| rect_of(h, &format!("workspace.canvas.edge.{link}")).shrink(6.0);
+    // The first runs up to the right from the body; the second hangs under the name.
+    let up = drawn(&h, &links[0]);
+    let under = drawn(&h, &links[1]);
+    assert!((up.left() - figure.right()).abs() < 0.5 && (under.top() - name.bottom()).abs() < 0.5, "{up:?} at {figure:?}, {under:?} at {name:?}");
+    for (at, takes) in [
+        (up.left_bottom() + (up.right_top() - up.left_bottom()) * 0.1, &links[0]),
+        (figure.center(), &customer),
+        (name.center(), &customer),
+        (egui::pos2(node.right() - 20.0, node.center().y + 10.0), &customer),
+        (body(&a).center(), &party),
+    ] {
+        press(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(takes), "a press at {at:?}");
+    }
+    // Party moved under the empty part of the other shows there, and a link let go on it goes to it.
+    let s = h.state_mut().session.as_mut().unwrap();
+    s.execute("diagram.move", &serde_json::json!({ "nodes": [a], "dx": 350, "dy": 0 })).unwrap();
+    s.execute("diagram.disconnect", &serde_json::json!({ "edge": links[2] })).unwrap();
+    s.execute("view.select", &serde_json::json!({ "ids": [below] })).unwrap();
+    h.run();
+    let through = egui::pos2(figure.right() - 40.0, (figure.bottom() + name.top()) / 2.0);
+    assert!(node.contains(through) && rect_of(&h, &format!("workspace.canvas.node.{a}")).contains(through));
+    let handle = rect_of(&h, "workspace.canvas.adorn.link").center();
+    drag(&mut h, handle, through);
+    let s = h.state().session.as_ref().unwrap();
+    let node = s.doc().by_uuid(archforge_mof::Uuid::parse(&a).unwrap()).unwrap();
+    let targets = s.doc().list(s.doc().by_uuid(archforge_mof::Uuid::parse(&d).unwrap()).unwrap(), archforge_diagram::diagram::EDGE).unwrap();
+    let to_party = targets
+        .iter()
+        .filter_map(archforge_mof::Value::as_ref)
+        .filter(|e| s.doc().get(*e, archforge_diagram::edge::ELEMENT).unwrap().as_ref().is_none());
+    assert_eq!(to_party.filter(|e| crate::canvas::element_of(s.doc(), *e, archforge_diagram::edge::TARGET) == Some(node)).count(), 1);
+}
+
+/// Where each dash of the canvas's dashed lines begins and ends, as last painted.
+fn dash_ends(h: &Harness<'static, Shell>) -> Vec<egui::Pos2> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+        match s {
+            egui::Shape::LineSegment { points, .. } if points[0].distance(points[1]) < 5.5 => out.extend(points),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    let canvas = rect_of(h, "workspace.canvas");
+    out.retain(|p| canvas.contains(*p));
+    out
+}
+
 /// The colour a line is painted in, by its path's stroke.
 fn path_colour(s: &egui::Shape) -> Option<egui::Color32> {
     match s {
@@ -20204,7 +20292,8 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
 
 /// What lies on top at a point is what was drawn last there (AR-558): a card's parts and labels lie
 /// over it and under every card drawn after it, of a part and a label of one card over each other
-/// the label, of two labels of one card the one drawn later, and none where nothing is.
+/// the label, of two labels of one card the one drawn later, and none where nothing is. A figure without a card is
+/// there by its parts alone, not by its rectangle or the box around its label (AR-1073).
 #[test]
 fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     use crate::canvas::{CardLabel, CardPart, OnTop, on_top};
@@ -20212,7 +20301,7 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     let (a, b) = (id(1), id(2));
     let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
     // Card a, then card b over its right half; a's part and label lie inside a, both across b too.
-    let cards = [(a, r(0.0, 0.0, 200.0, 100.0)), (b, r(100.0, 0.0, 200.0, 100.0))];
+    let cards = [(a, Some(r(0.0, 0.0, 200.0, 100.0))), (b, Some(r(100.0, 0.0, 200.0, 100.0)))];
     let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
     let label = |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into() };
     let labels = [label(r(10.0, 20.0, 180.0, 60.0), "label"), label(r(60.0, 60.0, 30.0, 15.0), "later")];
@@ -20225,4 +20314,13 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     assert_eq!(top(150.0, 15.0), Some(OnTop::Card), "b over a's part");
     assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "b over a's label");
     assert_eq!(top(350.0, 50.0), None, "nothing");
+    // The same with b a figure without a card, a part of it at the right end of a's, its label around both.
+    let figure = CardPart { rect: r(150.0, 10.0, 60.0, 20.0), node: b, hover: None };
+    let (cards, parts) = ([cards[0], (b, None)], [parts[0].clone(), figure]);
+    let labels = [CardLabel { node: b, ..label(r(100.0, 0.0, 200.0, 100.0), "around") }];
+    let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
+    assert_eq!(top(120.0, 15.0), Some(OnTop::Part(&parts[0])), "a's part through b's empty room");
+    assert_eq!(top(160.0, 15.0), Some(OnTop::Part(&parts[1])), "b's own part");
+    assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "a through b's empty room");
+    assert_eq!(top(250.0, 50.0), None, "b's empty room");
 }

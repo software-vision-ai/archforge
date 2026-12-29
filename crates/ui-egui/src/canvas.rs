@@ -521,6 +521,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
+    crate::editing::end_elsewhere(shell, d);
     if let Some(kind) = kind {
         // It reads the canvas's keys, which are nobody's behind a dialog (`workspace::show`).
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
@@ -528,13 +529,15 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     shell.canvas.zoom_intent = 0.0;
     let view = View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
     // An element dragged from the Models explorer lands where it was let go (slice S7), as the
-    // diagram's kind places it.
+    // diagram's kind places it, or is refused aloud.
     if let Some((element, at)) = shell.explorer.dropped.take()
         && r.contains(at)
         && let Some(kind) = kind
     {
         shell.cx(|cx| {
-            kind.drop(cx, d, element, view.to_canvas(at));
+            if !refuse_unshown(cx, kind.kind(), d, element, view.to_canvas(at)) {
+                kind.drop(cx, d, element, view.to_canvas(at));
+            }
             say_as_models(cx, element);
         });
     }
@@ -757,8 +760,9 @@ pub(crate) struct Drawn {
     pub(crate) card_parts: Vec<CardPart>,
     pub(crate) card_labels: Vec<CardLabel>,
     pub(crate) kind_cards: Vec<(Uuid, &'static str)>,
-    /// Each card drawn, its node and where it was on screen, in the order they were drawn.
-    pub(crate) cards: Vec<(Uuid, Rect)>,
+    /// Each card drawn, its node and where it was on screen, in the order they were drawn; without a place for a
+    /// figure without a card, which its parts say ([`CardPart`]).
+    pub(crate) cards: Vec<(Uuid, Option<Rect>)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
     /// Each card and note a gesture previews, nested ones included, by its node, where the frame drew
     /// it in diagram coordinates and on screen, each measured once
@@ -786,13 +790,16 @@ pub(crate) enum OnTop<'a> {
 
 /// What is drawn on top at `at` of the cards drawn in the order of `cards`, and the `parts` and
 /// `labels` drawn with them: a card's parts and labels lie over it and under every card drawn
-/// after it, and of two of one card, the one drawn later lies on top. None where none of them is.
-pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Rect)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
+/// after it, and of two of one card, the one drawn later lies on top. A figure without a card, which has no
+/// rectangle in `cards`, is seen by its parts alone, not by the box around its label. None where none of
+/// them is.
+pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Option<Rect>)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
     // A part or label of a card not drawn, which no kind gives, counts as drawn last.
     let rank = |node: Uuid| cards.iter().position(|(n, _)| *n == node).unwrap_or(usize::MAX);
-    let under = cards.iter().enumerate().filter(|(_, (_, r))| r.contains(at)).map(|(i, _)| ((i, 0), OnTop::Card));
+    let bare = |node: Uuid| cards.iter().any(|(n, r)| *n == node && r.is_none());
+    let under = cards.iter().enumerate().filter(|(_, (_, r))| r.is_some_and(|r| r.contains(at))).map(|(i, _)| ((i, 0), OnTop::Card));
     let parts = parts.iter().filter(|t| t.rect.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
-    let labels = labels.iter().filter(|b| b.rect.contains(at)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
+    let labels = labels.iter().filter(|b| b.rect.contains(at) && !bare(b.node)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
     // `max_by_key` keeps the last of equals: the one drawn later.
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
@@ -902,6 +909,22 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     }
 }
 
+/// Refuses the element `dropped` at `(x, y)` on diagram `d` of `kind`, whose notation shows none of its
+/// class there, an actor on a structure diagram or a class on an ER diagram: `diagram.place` refuses it
+/// and the canvas says why, on every kind of diagram alike (AR-1073). False for an element the kind
+/// may place itself, and for one gone meanwhile, which nothing is said of.
+fn refuse_unshown(cx: &mut crate::cx::Ctx, kind: &str, d: Obj, dropped: Uuid, (x, y): (f64, f64)) -> bool {
+    let Some(session) = cx.session.as_ref() else { return false };
+    let class = session.doc().by_uuid(dropped).and_then(|e| session.doc().class_of(e).ok());
+    let (Some(class), Ok(diagram)) = (class, session.doc().uuid(d)) else { return false };
+    if archforge_diagram::DiagramView::shows(session.view(), kind, class) {
+        return false;
+    }
+    let params = serde_json::json!({ "diagram": diagram.to_string(), "element": dropped.to_string(), "x": x.round(), "y": y.round() });
+    cx.canvas.notice = crate::panels::run_cx(cx, "diagram.place", params).err();
+    true
+}
+
 /// Says the element `dropped`, in the notice its drop left, as Models shows it: a refusal calls an
 /// element without a name by its id, which the person never sees.
 fn say_as_models(cx: &mut crate::cx::Ctx, dropped: Uuid) {
@@ -947,7 +970,7 @@ fn draw_node(
     n: Obj,
     registry: &mut widgets::Registry,
     ui: &egui::Ui,
-    cards: &mut Vec<(Uuid, Rect)>,
+    cards: &mut Vec<(Uuid, Option<Rect>)>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection, key_status) = (d.p, d.store, d.view, d.selection, d.key_status);
     let rect = d.node_rect(n);
@@ -984,7 +1007,7 @@ fn draw_node(
         }
     }
     if let Some(id) = id {
-        cards.push((id, rect));
+        cards.push((id, d.grid.fills(n).then_some(rect)));
     }
     // Clipped to the card as drawn, so a draft's growing keeps the rows it moved down in sight.
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
@@ -1628,18 +1651,18 @@ fn halo(paint: &egui::Painter, points: &[Pos2], stroke: Stroke, p: &Palette) {
 }
 
 /// A note link (owner decision): dashed and straight, from the note's edge to the
-/// edge of the card it points at, or to the middle of the line.
+/// edge of the card it points at, of the figure drawn without one or its name, or to the middle of the
+/// line, where the grid holds it for a press ([`archforge_diagram::grid::note_link`]).
 fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widgets::Registry, ui: &egui::Ui) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return };
-    let s_rect = d.node_rect(source);
+    let on_screen = |(x, y): (f64, f64)| d.view.to_screen(x, y);
     let (from, to) = if store.class_of(target).ok() == Some(archforge_diagram::EDGE) {
         let Some(line) = edge_points(d, target) else { return };
         let middle = along(&line, 0.5);
-        (exit_point(s_rect, middle), middle)
+        (on_screen(d.outline(source).exit(d.view.to_canvas(middle))), middle)
     } else {
-        let t_rect = d.node_rect(target);
-        (exit_point(s_rect, t_rect.center()), exit_point(t_rect, s_rect.center()))
+        archforge_diagram::grid::note_link(&d.outline(source), &d.outline(target)).map(on_screen).into()
     };
     if !from.is_finite() || !to.is_finite() {
         return;

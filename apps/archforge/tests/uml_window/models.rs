@@ -1031,6 +1031,33 @@ fn models_says_why_the_package_types_stays_and_counts_only_what_it_shows() {
     }
 }
 
+/// Delete pressed in Models is the tree's alone, though the canvas had the keys before the click on the row: a
+/// package that it refuses to delete keeps its card on the diagram, and nothing is asked, whatever is held with
+/// the key (AR-1073).
+#[test]
+fn a_deletion_refused_in_models_leaves_the_card_on_the_diagram() {
+    use egui::{Key, Modifiers};
+    let held = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT, Modifiers::COMMAND, Modifiers::MAC_CMD | Modifiers::COMMAND];
+    for (pressed, held) in held.into_iter().flat_map(|held| [(Key::Delete, held), (Key::Backspace, held)]) {
+        let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+        let types = select_named(&mut h, archforge_uml::PACKAGE, "Types").to_string();
+        let diagram = h.state().canvas.active.unwrap().to_string();
+        let place = serde_json::json!({ "diagram": diagram, "element": types, "x": 40, "y": 700 });
+        archforge_ui_egui::testing::run(h.state_mut(), "diagram.place", place).unwrap();
+        h.run();
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, canvas.right_bottom() - egui::vec2(20.0, 260.0));
+        let row = rect_of(&h, &format!("workspace.explorer.row.{types}")).center();
+        click(&mut h, row);
+        assert!(h.state().canvas.focused && h.state().explorer.focused);
+        let revision = h.state().session.as_ref().unwrap().revision();
+        key(&mut h, pressed, held);
+        assert!(h.state().explorer.notice.as_deref().is_some_and(|n| n.starts_with("Types keeps the built-in types")), "{pressed:?} {held:?}");
+        assert!(h.state().explorer.delete.is_none(), "{pressed:?} {held:?}: nothing is asked");
+        assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{pressed:?} {held:?}: the card stays");
+    }
+}
+
 /// With only an association class's line selected, its card on no diagram, Shift+Delete still asks
 /// to delete it from the model, and the dialog's confirm deletes it with its line. In light and
 /// dark.

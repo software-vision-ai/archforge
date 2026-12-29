@@ -152,8 +152,8 @@ plural		{n} literal	{n} 件のリテラル
 str		Complete	完全
 str		Disjoint	排他
 str		{key}: {problem}	{key}: {problem}
-str		Link to a table or a relationship	テーブルまたはリレーションシップにリンク
-str		Drop the link on a table or a relationship's line	リンクはテーブルまたはリレーションシップの線の上で離してください
+str		Link to an element or a relationship	要素またはリレーションシップにリンク
+str		Drop the link on an element or a relationship's line	リンクは要素またはリレーションシップの線の上で離してください
 str		Add skill	スキルを追加
 str		Kind	種類
 str		Type	型
@@ -888,7 +888,7 @@ str		Line routing	線の経路
 str		Straight	直線
 str		Right-angled	直角
 str		Curved	曲線
-str		Route around tables	テーブルを避けて配線
+str		Route around elements	要素を避けて配線
 str		Diagram · its lines	ダイアグラム · その線
 str		Diagram default	図の既定
 str		Your own colour	任意の色
@@ -899,7 +899,7 @@ str		Use diagram defaults	図の既定に戻す
 str		Show line colours	線の色を表示
 str		Change appearance	外観を変更
 str		Select a note on the diagram	図のノートを選択してください
-str		Select a table or a line on the diagram	図のテーブルか線を選択してください
+str		Select an element or a line on the diagram	図の要素か線を選択してください
 str		Selection · this diagram	選択 · この図
 str		{kind} · this diagram	{kind} · この図
 plural		{n} item	{n} 個の項目

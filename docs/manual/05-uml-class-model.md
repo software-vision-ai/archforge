@@ -2359,7 +2359,32 @@ nothing changes, and the canvas asks you to choose an existing package.
   one to move the actor there. Dragging its row in **Models** onto a package does the same, and onto a
   class it moves into that class's package. The actor stays the same one, with its description. When the
   other package has an actor of that name, the move is refused, the reason shows, and the actor stays
-  where it was. No diagram shows an actor yet.
+  where it was.
+
+### Actors on a use case diagram
+
+Drag an actor from **Models** onto a UML use case diagram to show it there: a stick figure with its name
+below. The actor may come from any package of the model, and it stays in its own. The same actor may stand
+on as many use case diagrams as you like. It stays one actor with one row in **Models**, so a new name
+shows on all of them at once. Dropped on a diagram that shows it already, the actor is not added again: the
+figure that is there is selected and brought into view, and the canvas says *Already on this diagram*. Any
+other diagram, and a use case diagram for any other element, refuses what it does not show and says so on
+the canvas.
+
+<!-- picture: workspace-actor-figures light | Three actors on a use case diagram: Member, selected, with a note linked to it, Student member, and one whose long name takes three lines -->
+
+Select a figure to see the actor's **Properties**, as from its row in **Models**. Double-click its name, or
+press F2, to rename the actor below the figure. A long name takes up to three lines and then ends in …; rest
+the pointer on it to read it whole.
+
+Where a figure stands, its size and its colours in **Appearance** belong to that one diagram. A figure
+resized by its handles keeps its proportions, with the name below it. **Arrange diagram** lays the figures
+out so that none covers another. **Link note** joins a note to a figure as to a class's card. Click the
+dashed line to select it, up to the figure or its name; Delete then removes the line alone.
+
+Delete takes a figure off the diagram and leaves the actor in the model and on the other diagrams.
+Shift+Delete, or **Delete from the model…** in the figure's menu, deletes the actor from the model; the question
+before it says how many diagrams show it. Undo brings it back with all its figures.
 
 ### Forbidding subclasses: final
 
@@ -3258,8 +3283,8 @@ reach association classes.
 
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
-together (a profile's diagram is one too), and the UML use case diagram, which holds notes and shows
-no actors or use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
+together (a profile's diagram is one too), and the UML use case diagram, which shows
+actors and notes, and no use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
 drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
@@ -3270,7 +3295,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models** and found by the search. No diagram shows one yet, and an actor takes no part in a relationship. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

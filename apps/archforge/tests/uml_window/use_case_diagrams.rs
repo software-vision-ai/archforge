@@ -1,5 +1,5 @@
 //! A UML use case diagram in the window (AR-991): its card and its details in New diagram, its one
-//! undo step, its group in Diagrams, its canvas, which holds notes alone, and its words in every
+//! undo step, its group in Diagrams, its canvas, which holds notes and actors alone (these in `actor_figures`), and its words in every
 //! language.
 
 use super::effective::cut_short;
@@ -574,11 +574,11 @@ fn a_use_case_diagram_stands_in_its_own_group_and_opens_again_from_it() {
     }
 }
 
-/// The canvas of a use case diagram offers what works there: Select, Pan, Note and the view tools,
-/// none of UML's tools, and no way to link a note or to route a line, as it shows neither. A note is
-/// added, moved, undone and redone. A class, a package and an object dragged in from Models are
-/// each refused in a short sentence on the canvas, and so is `diagram.place`, nothing being added. An
-/// object without a name is called what its row in Models says, and by its id to the command alone.
+/// The canvas of a use case diagram offers what works there: Select, Pan, Note, Link note and the view
+/// tools, and none of UML's own; Appearance routes its lines. A note is added, moved, undone and
+/// redone. A class, a package and an object dragged in from Models are each refused in a short sentence on
+/// the canvas, and so is `diagram.place`, nothing being added. An object without a name is called what its
+/// row in Models says, and by its id to the command alone (`case:place-other-element-on-use-case-diagram`).
 #[test]
 fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -600,17 +600,18 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         };
         let (offered, own) = (tools(&h), uml_tools());
         assert_eq!(offered.iter().filter(|t| own.contains(t)).count(), 0, "{theme:?}: {offered:?}");
-        assert_eq!(offered, ["select", "pan", "note", "grid", "arrange"], "{theme:?}: nothing to link a note to");
-        assert_eq!(archforge_ui_egui::model_menu::sections(h.state()), [["model.note"]], "{theme:?}");
-        // Appearance has no line to route, and says what can be selected here.
+        assert_eq!(offered, ["select", "pan", "note", "link", "grid", "arrange"], "{theme:?}");
+        assert_eq!(archforge_ui_egui::model_menu::sections(h.state()), [["model.note", "model.link"]], "{theme:?}");
+        // Appearance routes its lines, as on every diagram that shows elements, and says what can be selected.
         let texts = |h: &mut Harness<'static, Shell>, panel| {
             h.state_mut().state.show_panel(panel);
             h.run();
             painted(h)
         };
         let shown = texts(&mut h, archforge_shell_api::state::Panel::Appearance);
-        assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.appearance.routing.")), "{theme:?}");
-        for (text, there) in [("Select a note on the diagram", true), ("Line routing", false), ("Route around tables", false)] {
+        for (text, there) in
+            [("Select a note on the diagram", false), ("Select an element or a line on the diagram", true), ("Route around elements", true)]
+        {
             assert_eq!(shown.iter().any(|t| t == text), there, "{theme:?}: {text} in {shown:?}");
         }
         texts(&mut h, archforge_shell_api::state::Panel::Properties);
@@ -631,7 +632,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         }
         let note = node_ids(&h)[0].trim_start_matches("workspace.canvas.node.").to_string();
         run(&mut h, "view.select", serde_json::json!({ "ids": [note] }));
-        assert!(!ids(&h).contains(&"workspace.canvas.adorn.link".to_string()), "{theme:?}: no handle to link it by");
+        assert!(ids(&h).contains(&"workspace.canvas.adorn.link".to_string()), "{theme:?}: the handle that links it");
         let at = node_bounds(&h, &note);
         let grip = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
         drag(&mut h, grip, grip + egui::vec2(80.0, 40.0));
@@ -641,7 +642,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         assert_eq!(node_bounds(&h, &note), at, "{theme:?}: the move undone");
         history(&mut h, true);
         assert_eq!(node_bounds(&h, &note), moved, "{theme:?}: and redone");
-        // Nothing of the model goes on it.
+        // No class, no package and no object goes on it.
         for (id, name) in [(&order, "Order"), (&sales, "Sales"), (&first, "first"), (&unnamed, ": Order")] {
             let revision = h.state().session.as_ref().unwrap().revision();
             let empty = canvas.left_top() + egui::vec2(700.0, 500.0);

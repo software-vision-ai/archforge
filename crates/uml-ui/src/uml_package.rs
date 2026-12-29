@@ -252,7 +252,8 @@ pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj
                 Some(card) => {
                     let look = match card.tone {
                         Tone::Tabbed => MiniLook::Tabbed,
-                        Tone::Plain => MiniLook::Plain,
+                        // A package's default diagram is a structure diagram, which shows no actor.
+                        Tone::Plain | Tone::Stick => MiniLook::Plain,
                         Tone::Tinted => MiniLook::Tinted,
                         Tone::Constraint => MiniLook::Constraint,
                         Tone::Braces => MiniLook::Braces,

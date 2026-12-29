@@ -23,18 +23,18 @@ const BACK: &str = "workspace.new-diagram.back";
 const ASKS: &str = "Choose a context";
 
 /// Numbers that look random, the same for the same seed.
-struct Numbers(u64);
+pub(super) struct Numbers(pub(super) u64);
 
 impl Numbers {
     /// The next of them under `n`.
-    fn under(&mut self, n: usize) -> usize {
+    pub(super) fn under(&mut self, n: usize) -> usize {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         ((z ^ (z >> 31)) % n as u64) as usize
     }
 
-    fn one<'a, T>(&mut self, of: &'a [T]) -> Option<&'a T> {
+    pub(super) fn one<'a, T>(&mut self, of: &'a [T]) -> Option<&'a T> {
         if of.is_empty() { None } else { of.get(self.under(of.len())) }
     }
 }
@@ -264,7 +264,7 @@ impl Drop for Walk {
 }
 
 /// Says how to repeat the walk of its seed when that fails, also where its first model is not even made.
-struct Seed(u64);
+pub(super) struct Seed(pub(super) u64);
 
 impl Drop for Seed {
     fn drop(&mut self) {

@@ -83,7 +83,7 @@ as a click on the tool does: click the canvas to place the element, or drag betw
 draw the relationship. **Note** is always listed; the rest follow the open diagram: **Link note**
 and **Entity** and **Relationship** on an ER diagram; on a UML structure diagram **Link note**, the
 kinds of the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship
-tool; a UML use case diagram, which shows notes alone, adds none.
+tool; on a UML use case diagram **Link note**, as its actors come from **Models**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -102,7 +102,7 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it holds notes alone). Choose a card, with a click or
+   goals and system boundaries; for now it shows actors and notes). Choose a card, with a click or
    the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
@@ -212,7 +212,8 @@ type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo
 one package need different names, whatever the capitals; an actor may be named like a class beside it
 or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
 relationship. Drag an actor's row onto a package to move it there, or onto a class to move it into that
-class's package. No diagram shows an actor yet. See
+class's package. Drag it onto a UML use case diagram to show the actor there, see
+[Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram). See also
 [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
 
 <!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
@@ -265,9 +266,9 @@ follows, so every row can be reached; while a row has the keyboard, Page Up and 
 by a page, and Home and End to the first row and the last. After you click a row of **Models**, ↑
 and ↓ move the selection a row, Page Up and Page Down a page, and Home and End to the first and the
 last; the list follows the selection. With nothing selected, End selects the last row and the other
-three keys the first, as ↑ and ↓ do. When **Models** is folded away, the window is too narrow for
-it or another explorer shows, it lets these keys go to what shows; click a row of **Models** again
-to take them back.
+three keys the first, as ↑ and ↓ do. Delete and F2 act on the selected row. When **Models** is folded
+away, the window is too narrow for it or another explorer shows, it lets these keys go to what shows;
+click a row of **Models** again to take them back.
 
 An element exists once in the model and can appear on many diagrams. Drag an element from Models
 onto a diagram to show it there.
@@ -306,8 +307,9 @@ diagram keeps every element it shows, and the model is not changed. While you lo
 version the field is read only.
 
 **Appearance** styles the selection on the open diagram only: fill, border and text colours, the
-border width, and for lines their colour, width and routing (straight, right-angled or curved). A UML
-use case diagram has no lines, so Appearance offers no routing there.
+border width, and for lines their colour, width and routing (straight, right-angled or curved). An
+actor's figure takes the border colour and width for its lines, the fill for its head and the text
+colour for its name.
 
 ## Selecting and the canvas
 
@@ -318,10 +320,12 @@ use case diagram has no lines, so Appearance offers no routing there.
   A saved version is read only, so there Delete does nothing.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
-- Double-click a box's name to rename it in place.
+- Double-click a box's name to rename it in place, or select the box and press F2. A name that is
+  refused stays open, with the reason under it; Escape brings the old name back. Opening
+  another diagram ends the typing too: a name that fits is taken, a refused one is not, and the reason
+  shows there.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
-  **Note** and **Link note** (Note alone on a UML use case diagram, where there is nothing to link a
-  note to), view toggles, and **Arrange diagram**, which lays the whole diagram
+  **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
   diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
   **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to

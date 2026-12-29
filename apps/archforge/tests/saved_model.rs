@@ -510,6 +510,41 @@ fn an_actor_moved_and_described_is_there_when_the_project_is_opened_again() {
     assert_eq!(read(&mut back), [&member, "Member", "", &shop]);
 }
 
+/// AR-1073: the figures of an actor on two use case diagrams, one moved, resized and coloured and linked to a
+/// note, are saved and opened again through a real dolt with no table changed: each on its diagram, of the one
+/// actor, with its place, size and colours, and the note linked to it still.
+#[test]
+fn an_actors_figures_are_saved_and_opened_again_where_they_stand() {
+    let env = Env::new("actor-figures");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Figures", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let library = run(&mut s, "uml.package.add", json!({ "name": "Library" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": library, "name": "Member" }));
+    let made = ["Lending", "Returns"].map(|name| {
+        let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": library, "name": name }));
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": member, "x": 40, "y": 60 }));
+        (d, node)
+    });
+    let [(lending, node), (returns, _)] = &made;
+    let note = run(&mut s, "diagram.note", json!({ "diagram": lending, "text": "Ask", "x": 400, "y": 60 }));
+    run(&mut s, "diagram.link-note", json!({ "diagram": lending, "note": note, "target": node }));
+    run(&mut s, "diagram.move", json!({ "nodes": [node], "dx": 25, "dy": -10 }));
+    run(&mut s, "diagram.resize", json!({ "node": node, "width": 260, "height": 201 }));
+    run(&mut s, "diagram.style", json!({ "ids": [node], "stroke": "#AA0000", "fill": "#FFEEDD", "text": "#0000AA", "line": 4 }));
+    let read = |s: &mut Session| [lending, returns].map(|d| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value);
+    let before = read(&mut s);
+    let figure = &before[0]["nodes"][0];
+    assert_eq!((&figure["x"], &figure["width"], &figure["element"]), (&json!(65.0), &json!(260.0), &json!(member)), "{figure}");
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Figures").expect("a project with figures opens");
+    assert_eq!(read(&mut back), before);
+    let actors = back.execute("uml.actor.list", &json!({})).unwrap().value;
+    assert_eq!(actors["actors"].as_array().unwrap().len(), 1, "one actor");
+}
+
 /// AR-964: links made by the link commands, of a binary association, of a 3-ary one and from an
 /// object to itself, one reconnected, are saved, closed and opened again through a real dolt with
 /// no table changed; each comes back in its package, in order, with its association and the object

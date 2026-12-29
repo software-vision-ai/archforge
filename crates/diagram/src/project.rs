@@ -15,6 +15,7 @@ use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid};
 use serde_json::{Value as Json, json};
 
 use crate::figure::{Card, Line};
+use crate::grid::{Outline, Rect};
 use crate::{DiagramView, LineRole};
 
 /// A node's width and height when its notation names none.
@@ -25,7 +26,21 @@ pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
 pub fn of_class_problem<N: Notation + ?Sized>(notation: &N, store: &Store, kind: &str, element: Obj) -> Option<String> {
     let class = store.class_of(element).ok();
     let named = class.map(|c| store.universe().class_name(c).to_lowercase()).unwrap_or_default();
-    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("a {kind} diagram is not of a {named}"))
+    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("{} is not of {}", a_diagram(kind), with_article(&named)))
+}
+
+/// A kind of element, in lower case, with its article, as a refusal names it: a class, an actor, a
+/// use case.
+pub fn with_article(what: &str) -> String {
+    // A u that is spoken as in use, or by its letter's name as in uml, takes no n.
+    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !["us", "uml"].iter().any(|u| what.starts_with(u));
+    let article = if vowel { "an" } else { "a" };
+    format!("{article} {what}")
+}
+
+/// A diagram of `kind` with its article, as a refusal names it by the kind's own word: an er diagram.
+pub fn a_diagram(kind: &str) -> String {
+    with_article(&format!("{kind} diagram"))
 }
 
 /// What a notation brings to a project's view: its diagram kinds and what they show, where its
@@ -203,6 +218,16 @@ pub trait Notation: Send + Sync + 'static {
     fn drawn_behind(&self, store: &Store, element: Obj) -> bool {
         let _ = (store, element);
         false
+    }
+    /// What the drawing of `element` in a node at `at` fills of it, when that is less than the node: a
+    /// figure without a card and the name under it. What a point hits there and where a note's link ends go
+    /// by it ([`crate::Grid::outline`]), so it is worked out without a font, and it lies within `at`. The
+    /// words drawn are the font's and may need less room than it gives. So a kind that draws such a figure
+    /// also hands over each part it drew, by which the pointer takes what it sees. None by default: the card
+    /// fills its node.
+    fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        let _ = (store, element, at);
+        None
     }
     /// Whether a node of `element` holds a label drawn with the lines it names rather than a card
     /// of its own, which a press looks through where it draws nothing. None does by default.
@@ -566,6 +591,12 @@ impl ProjectView {
         self.node_element(store, node).is_some_and(|(n, e)| n.drawn_behind(store, e))
     }
 
+    /// What the drawing of diagram node `node` fills of `at`, where it is drawn, as the notation of the
+    /// live element it shows answers ([`Notation::outline`]); none where it fills all of it.
+    pub fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<Outline> {
+        self.node_element(store, node).and_then(|(n, e)| n.outline(store, e, at))
+    }
+
     /// Whether diagram node `node` holds a label, as the notation of the live element it shows
     /// answers ([`Notation::is_label`]); not when it shows none.
     pub fn node_is_label(&self, store: &Store, node: Obj) -> bool {
@@ -897,4 +928,18 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             element_describe
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{a_diagram, with_article};
+
+    /// A refusal names a kind of element or of diagram with the article it is spoken with.
+    #[test]
+    fn a_kind_has_the_article_it_is_spoken_with() {
+        for (what, said) in [("class", "a class"), ("actor", "an actor"), ("interface", "an interface"), ("use case", "a use case")] {
+            assert_eq!(with_article(what), said);
+        }
+        assert_eq!(["entity", "uml.toy", "toy.class"].map(a_diagram), ["an entity diagram", "a uml.toy diagram", "a toy.class diagram"]);
+    }
 }

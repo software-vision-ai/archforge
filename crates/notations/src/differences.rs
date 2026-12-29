@@ -714,10 +714,8 @@ pub fn diagram_sides(
     let view = notations.view();
     let side = |store: Store| {
         store.by_uuid(diagram).map(|d| {
-            // Each box where the canvas draws it, as the change view draws the side as the canvas would.
-            let drawn = |n| archforge_diagram::grid::drawn_bounds(&store, &view, n);
-            let (behind, role) = (|n| view.node_drawn_behind(&store, n), |e| view.line_role(&store, e));
-            DiagramSide { grid: Grid::build_by(&store, d, behind, role, drawn), diagram: d, store }
+            // The side as the change view draws it, which is as the canvas would.
+            DiagramSide { grid: Grid::build_drawn(&store, &view, d), diagram: d, store }
         })
     };
     let (before, after) = (side(old), side(new));
