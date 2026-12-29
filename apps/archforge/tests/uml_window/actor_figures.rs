@@ -579,8 +579,10 @@ fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
             let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
             assert!(bare(name).starts_with(&bare(start)) && bare(start).chars().count() > 15, "{theme:?}: {drawn}");
             assert_eq!(said(&h, &name_id(&node)).map(|s| s.0), Some(name.clone()), "{theme:?}: a screen reader reads it whole");
-            assert!(hovered(&mut h, head.center()).contains(name), "{theme:?}: on the figure");
-            assert!(hovered(&mut h, at.center()).contains(name), "{theme:?}: on the name");
+            let away = empty(&h);
+            let mut whole = |at| hovered(&mut h, at).iter().filter(|t| *t == name).count();
+            let beside = whole(away);
+            assert_eq!([whole(head.center()), whole(at.center())], [beside + 1; 2], "{theme:?}: on the figure and on the name");
         }
         let node = place(&mut h, &lending, &member, 200, 500);
         let on = rect_of(&h, &name_id(&node)).center();
@@ -592,16 +594,64 @@ fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
     });
 }
 
-/// Gives the window the glyphs of Japanese and Chinese, where the fonts input has them.
-fn with_japanese_and_chinese(h: &mut Window) {
-    let face = std::env::var_os("CRAFT_FONTS_DIR")
-        .and_then(|dir| std::fs::read(std::path::Path::new(&dir).join("fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")).ok());
-    if let Some(face) = face {
+/// Gives the window the glyphs of the `faces`, each a key and its file in the fonts input, where it has them.
+fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
+    let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(|dir| std::path::PathBuf::from(dir).join("fonts")) else { return };
+    for (key, file) in faces {
+        let Ok(face) = std::fs::read(dir.join(file)) else { continue };
         let family = |family| egui::epaint::text::InsertFontFamily { family, priority: egui::epaint::text::FontPriority::Lowest };
         let families = [egui::FontFamily::Proportional, archforge_shell_api::ux::regular(), archforge_shell_api::ux::semibold()].map(family);
-        h.ctx.add_font(egui::epaint::text::FontInsert::new("cjk", egui::FontData::from_owned(face), families.to_vec()));
+        h.ctx.add_font(egui::epaint::text::FontInsert::new(key, egui::FontData::from_owned(face), families.to_vec()));
         h.run();
     }
+}
+
+/// Gives the window the glyphs of Japanese and Chinese, where the fonts input has them.
+fn with_japanese_and_chinese(h: &mut Window) {
+    with_faces(h, &[("cjk", "noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")]);
+}
+
+/// [`with_japanese_and_chinese`], and those of Arabic, Hebrew, Thai and Hindi.
+fn with_many_scripts(h: &mut Window) {
+    with_japanese_and_chinese(h);
+    with_faces(
+        h,
+        &[
+            ("arabic", "noto-sans-arabic/NotoSansArabic.ttf"),
+            ("hebrew", "noto-sans-hebrew/NotoSansHebrew-Regular.ttf"),
+            ("thai", "noto-sans-thai/NotoSansThai.ttf"),
+            ("hindi", "noto-sans-devanagari/NotoSansDevanagari-Regular.ttf"),
+        ],
+    );
+}
+
+/// The lines the name of the figure `node` is drawn on, from the top, each with its box.
+fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
+    let at = rect_of(h, &name_id(node)).expand(1.0);
+    let mut lines: Vec<(String, egui::Rect)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).collect();
+    lines.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    lines
+}
+
+/// What is wrong with `lines` as those of the actor's `name` in the node at `card`, at 100 %, if anything is: put
+/// together, but for the spaces, they are the name, or a start of it before an ellipsis; none is empty or holds
+/// the ellipsis alone; and each lies in the node, unless one character with its ellipsis is wider.
+fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> Option<&'static str> {
+    let bare = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let said = bare(&lines.iter().map(|(text, _)| text.as_str()).collect::<String>());
+    if !said.strip_suffix('…').map_or(bare(name) == said, |start| bare(name).starts_with(start)) {
+        return Some("not the name");
+    }
+    if lines.iter().any(|(text, r)| r.width() <= 0.0 || bare(text).trim_end_matches('…').is_empty()) {
+        return Some("a line without a letter");
+    }
+    // With no room at all a line holds one character, so a text on one line then is one: a flag, a letter with marks.
+    let one = |text: &str| archforge_diagram::figure::stick_lines(text.trim_end_matches('…'), 0.0, usize::MAX, |_| 1.0).0.len() == 1;
+    let within = |inner: egui::Rangef, outer: egui::Rangef| inner.min > outer.min - 0.5 && inner.max < outer.max + 0.5;
+    if !lines.iter().all(|(text, r)| within(r.y_range(), card.y_range()) && (within(r.x_range(), card.x_range()) || one(text))) {
+        return Some("out of the node");
+    }
+    None
 }
 
 /// With nothing selected, Appearance says whole, in every language, what can be selected and what its lines go
@@ -1021,11 +1071,10 @@ fn ordinary_names(count: usize) -> Vec<String> {
 }
 
 /// Where a figure and its name are drawn, in light of what is worked out without a font ([`Outline`]), which a
-/// click and a link go by: the figure's box is the drawn figure's, each line of the name is drawn in the box of
-/// that line, which is hardly wider than it, and all lie in the node, for names short, long, broken within a word
-/// and at a hyphen, cut, in Japanese, with the signs of print, and of many ordinary words, in nodes wide, high,
-/// low and of the least size. Of a name with letters whose widths are not known the boxes may be wider and more
-/// than its lines, and never narrower or fewer.
+/// click and a link go by: the figure's box is the drawn figure's, and the lines of the name are drawn from the
+/// highest box down, no more of them than there are boxes, all in the node; for names short, long, broken within a
+/// word and at a hyphen, cut, in Japanese and Greek, of pairs of letters the font draws together, and of many
+/// ordinary words, in nodes wide, high, low and of the least size.
 ///
 /// [`Outline`]: archforge_diagram::grid::Outline
 #[test]
@@ -1047,17 +1096,16 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
         "図書館の会員図書館の会員図書館",
         "Клиент северного района",
         "The reader’s “own” desk – for €5…",
+        "AVAVAV To. LTA Yo, VAVA",
         LONG,
-        // Reckoned a little too wide for one line and for two, which the font would just do with.
         "HR Verträge Warehouse",
         "in provider External Regional System Library",
-        // Their letters are not known, and reckoned as wide as the widest: they may take fewer lines.
         "Μέλος της λέσχης ανάγνωσης",
         "Μέλος λέσχης αγορών",
     ];
     let all = names.iter().flat_map(|name| sizes.map(|size| (name.to_string(), size, vec![1.0_f32, 0.7])));
     let ordinary = ordinary_names(300).into_iter().enumerate().map(|(i, name)| (name, [(172, 149), (172, 107), (120, 149)][i % 3], vec![1.0]));
-    let (mut wrong, mut widest) = (Vec::new(), 0.0_f32);
+    let mut wrong = Vec::new();
     for (name, (width, height), zooms) in all.chain(ordinary) {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
         agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
@@ -1074,33 +1122,142 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
                 egui::Rect::from_min_size(min, egui::vec2(r.width as f32, r.height as f32) * zoom)
             };
             let (body, boxes) = (on_screen(&outline.body), outline.name.iter().map(on_screen).collect::<Vec<_>>());
-            let label = boxes.iter().copied().fold(egui::Rect::NOTHING, egui::Rect::union);
-            let mut texts: Vec<egui::Rect> =
-                text_boxes(&h).into_iter().map(|(_, r)| r).filter(|r| r.width() > 0.0 && label.expand(4.0).contains(r.center())).collect();
-            texts.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            let lines = name_lines(&h, &node);
             let head = head(&h, &node).0;
             // The head's middle stands 12 of 74 down the figure's box, in its middle; half a unit is allowed.
             let off = (head.center() - egui::pos2(body.center().x, body.top() + body.height() * 12.0 / 74.0)).length();
             let half = 0.5 * zoom + 0.5;
-            let fits = |inner: egui::Rect, outer: egui::Rect| outer.expand(half).contains_rect(inner);
-            let known = !name.starts_with('Μ');
-            let count = if known { texts.len() == boxes.len() } else { (1..=boxes.len()).contains(&texts.len()) };
-            let mut each = true;
-            for (text, of) in texts.iter().zip(&boxes) {
-                each &= fits(egui::Rect::from_x_y_ranges(text.x_range(), of.y_range()), *of) && of.y_range().contains(text.center().y);
-                let spare = (of.width() - text.width()) / 2.0 / zoom;
-                if known {
-                    widest = widest.max(spare);
-                    // A click takes a line from four units away: nothing more is kept from it beside the name.
-                    each &= spare <= 4.0;
-                }
-            }
-            if off > half || !count || !each || !fits(body, card) || !fits(label, card) {
-                wrong.push(format!("{name} in {width} by {height} at {zoom}: head off {off}, {texts:?} in {boxes:?}, {body:?} in {card:?}"));
+            let within = |inner: egui::Rangef, outer: egui::Rangef| inner.min > outer.min - half && inner.max < outer.max + half;
+            let one = |text: &str| text.trim_end_matches('…').chars().count() == 1;
+            let stand = lines.iter().zip(&boxes).all(|((text, line), of)| {
+                let middle = (line.center().x - of.center().x).abs() < half;
+                middle && of.y_range().contains(line.center().y) && (one(text) || within(line.x_range(), card.x_range()))
+            });
+            let boxed = [body].iter().chain(&boxes).all(|r| card.expand(half).contains_rect(*r));
+            if off > half || !(1..=boxes.len()).contains(&lines.len()) || !stand || !boxed {
+                wrong.push(format!("{name} in {width} by {height} at {zoom}: head off {off}, {lines:?} in {boxes:?}, {body:?} in {card:?}"));
             }
         }
     }
-    assert!(wrong.is_empty(), "{} wrong, up to {widest} beside a line\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A name in any script and any mix of them is drawn as it is written, in nodes of many sizes: what [`wrong_with`]
+/// asks, for names of random words, joined with spaces, without them and with several, in the real fonts of Arabic,
+/// Hebrew, Thai, Hindi, Japanese and Chinese where the fonts input has them (`case:right-to-left-name`,
+/// `case:mixed-direction-name`, `case:letters-with-marks`, `case:long-word`, `case:cut-name`).
+#[test]
+fn a_name_in_any_script_is_drawn_as_it_is_written() {
+    let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
+    with_many_scripts(&mut h);
+    let words = [
+        "مدير",
+        "النظام",
+        "المكتبة",
+        "الْعَرَبِيَّة",
+        "מנהל",
+        "מערכת",
+        "הספרייה",
+        "ผู้ดูแลระบบห้องสมุด",
+        "ग्राहक",
+        "प्रबंधक",
+        "か\u{3099}か\u{3099}",
+        "図書館の会員、",
+        "Notification",
+        "Coordinator",
+        "of",
+        "l’accueil",
+        "q\u{301}ΑΒΓΔ",
+        "βιβλιοθήκης",
+        "Клиент",
+        "E*E*E*E*E*",
+        "–>–>–>",
+        "To.LTAYoVAVA",
+        "(R&D)",
+        "a/b_c",
+        "read-only",
+        "🙂",
+        "🇩🇪",
+        "👍🏽",
+        "관리자",
+        "Quản",
+        "Bibliotheksbenutzungsordnung",
+        "﷽",
+    ];
+    let mut n = super::beside_an_agent::Numbers(1073);
+    let mut wrong = Vec::new();
+    for _ in 0..1500 {
+        let name = (0..1 + n.under(6)).map(|_| words[n.under(words.len())]).collect::<Vec<_>>().join([" ", "", "   "][n.under(3)]);
+        let (width, height) = ([172, 172, 20 + n.under(380)][n.under(3)], [107, 128, 149, 20 + n.under(280)][n.under(4)]);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+        h.state_mut().canvas.zoom = 1.0;
+        h.run();
+        let lines = name_lines(&h, &node);
+        if let Some(why) = wrong_with(&name, &lines, rect_of(&h, &node_id(&node))) {
+            wrong.push(format!("{why}: {name:?} in {width} by {height}: {lines:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What stands on each line of a name, at every zoom the same: names from right to left and of both directions with
+/// their first words on the first line, letters kept with their marks, a word too long for a line broken between two
+/// characters, and names the font sets on a line less than reckoned.
+#[test]
+fn a_name_breaks_where_it_is_written_to() {
+    let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
+    with_many_scripts(&mut h);
+    for (name, width, said) in [
+        ("أمين المكتبة العامة", 90, vec!["أمين المكتبة", "العامة"]),
+        ("מנהל הספרייה הציבורית", 100, vec!["מנהל הספרייה", "הציבורית"]),
+        ("مدير النظام", 172, vec!["مدير النظام"]),
+        ("Member of the مكتبة العامة", 172, vec!["Member of the مكتبة", "العامة"]),
+        ("ผู้ดูแลระบบห้องสมุด", 60, vec!["ผู้ดูแลระบ", "บห้องสมุ", "ด"]),
+        ("ग्राहक सेवा प्रबंधक", 60, vec!["ग्राहक सेवा", "प्रबंधक"]),
+        ("か\u{3099}か\u{3099}か\u{3099}", 40, vec!["か\u{3099}か\u{3099}", "か\u{3099}"]),
+        ("q\u{301}ΑΒΓ", 24, vec!["q\u{301}ΑΒ", "Γ"]),
+        ("顧客、サービス担当者", 100, vec!["顧客、サービ", "ス担当者"]),
+        ("Bibliotheksbenutzungsordnungsbeauftragter", 172, vec!["Bibliotheksbenutzungso", "rdnungsbeauftragter"]),
+        ("Member-of-the-reading-club", 172, vec!["Member-of-the-", "reading-club"]),
+        ("Member Payment", 64, vec!["Member", "Payment"]),
+        ("Notification Coordinator", 172, vec!["Notification Coordinator"]),
+        ("The reader’s “own” desk", 172, vec!["The reader’s “own”", "desk"]),
+        ("AVAVAV To. LTA Yo, VAVA", 172, vec!["AVAVAV To. LTA Yo,", "VAVA"]),
+    ] {
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
+        for zoom in [1.0, 0.6, 1.7] {
+            h.state_mut().canvas.zoom = zoom;
+            h.run();
+            let lines: Vec<String> = name_lines(&h, &node).into_iter().map(|(text, _)| text).collect();
+            assert_eq!(lines, said, "{name} in {width} at {zoom}");
+        }
+        assert_eq!(archforge_ui_egui::testing::said(&h, &name_id(&node)).map(|s| s.0), Some(name.to_string()), "a screen reader reads it whole");
+    }
+}
+
+/// `case:name-in-any-width`: at every width a drag of the node's edge passes, a name is drawn as [`wrong_with`]
+/// asks, with no line empty and none of only an ellipsis.
+#[test]
+fn a_name_is_drawn_right_at_every_width() {
+    let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
+    with_many_scripts(&mut h);
+    let mut wrong = Vec::new();
+    for name in ["Member Payment", "Regional Administrator HR", "مدير المكتبة العامة", "図書館の会員サービス", "Rechnungsprüfungsstelle Nord"]
+    {
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        for width in 20..=400 {
+            agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
+            h.state_mut().canvas.zoom = 1.0;
+            h.run();
+            let lines = name_lines(&h, &node);
+            if let Some(why) = wrong_with(name, &lines, rect_of(&h, &node_id(&node))) {
+                wrong.push(format!("{why}: {name:?} in {width}: {lines:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// `case:nothing-taken-beside-a-short-name` (AR-1073): the room beside a name, and beside a short line of it, is
@@ -1113,8 +1270,8 @@ fn the_room_beside_a_name_is_not_the_figures() {
         ("Notification Coordinator", 128),
         ("Notification Manager", 128),
         ("Regional Administrator HR", 128),
-        ("The reader’s “own” desk of", 128),
-        ("Administrator of the Warehouse Coordinator Notification", 107),
+        ("The reader's \"own\" desk of", 128),
+        ("Administrator of the Library and the Warehouse Customer Desk", 107),
     ] {
         let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));

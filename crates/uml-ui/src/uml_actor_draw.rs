@@ -5,12 +5,13 @@
 //! its size and takes up to three lines, the last cut with an ellipsis, which the pointer and a screen
 //! reader read whole.
 
-use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, stick};
+use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, stick, stick_lines};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
+use std::sync::Arc;
 
-use crate::ux::{self, Type, types};
+use crate::ux::{self, Colour, Type, types};
 use archforge_shell_api::canvas::{CardLabel, CardPart, DETAIL_ZOOM, Drawing, element_of, look_of};
 use archforge_shell_api::kinds::CardDrawn;
 use archforge_shell_api::widgets::{self, Registry};
@@ -24,49 +25,42 @@ pub(crate) fn is_actor(store: &Store, e: Obj) -> bool {
 struct Placed {
     /// The figure's box, in the design's proportions.
     figure: Rect,
-    /// The lines of the name as shown, each with its box, and the box around them all.
-    rows: Vec<(String, Rect)>,
+    /// The lines of the name as shown, laid out, each with its box, and the box around them all.
+    rows: Vec<(Arc<egui::Galley>, Rect)>,
     name: Rect,
-    /// The style of the name.
-    ty: Type,
     /// Whether the lines leave some of the name out.
     cut: bool,
 }
 
-/// Places the actor named `name` in its node's `rect` at zoom `z`, where the notation says the figure and each
-/// line of the name stand ([`stick`]), which a press and a note's link go by too. The font says how wide a line
-/// is, and where a name breaks that holds letters whose widths are not known there. All of it is worked out in
-/// diagram units and then zoomed, so neither a line of the name nor the figure jumps while the canvas zooms.
-fn place(paint: &egui::Painter, name: &str, rect: Rect, z: f32) -> Placed {
+/// Places the actor named `name` in its node's `rect` at zoom `z`, its name in `ink`. The figure and the first line
+/// of the name stand where the notation says ([`stick`]), which a press and a note's link go by too. The font says
+/// what stands on each line ([`stick_lines`]), on no more lines than there is room for. The name is broken at its
+/// size at 100 % and then zoomed, so neither its lines nor the figure jump while the canvas zooms.
+fn place(paint: &egui::Painter, name: &str, ink: Colour, rect: Rect, z: f32) -> Placed {
     let z = if z.is_finite() { z.max(0.001) } else { 1.0 };
     let node = archforge_diagram::Rect::new(0.0, 0.0, f64::from(rect.width() / z), f64::from(rect.height() / z));
     let at = stick(name, &node);
-    let ty = types::FIGURE_NAME.scaled(at.scale);
     let on_screen =
-        |r: archforge_diagram::Rect| Rect::from_min_size(rect.min + vec2(r.x as f32, r.y as f32) * z, vec2(r.width as f32, r.height as f32) * z);
-    let (rows, cut): (Vec<(String, f32)>, bool) = if at.sure {
-        let width = |text: &str| ux::galley(paint, text, ty, ux::CLEAR, None).size().x;
-        (at.name.iter().map(|line| (line.text.clone(), width(&line.text))).collect(), at.cut)
-    } else {
-        let set = ux::galley_rows(paint, name, ty, ux::CLEAR, Some(node.width.max(1.0) as f32), at.name.len());
-        (set.rows.iter().map(|r| (r.text().trim().to_string(), r.size.x)).collect(), set.elided)
-    };
-    let top = at.name.first().map_or(rect.center(), |line| on_screen(line.at).center_top());
-    let rows: Vec<(String, Rect)> = rows
-        .into_iter()
+        |r: &archforge_diagram::Rect| Rect::from_min_size(rect.min + vec2(r.x as f32, r.y as f32) * z, vec2(r.width as f32, r.height as f32) * z);
+    let laid_out = |text: &str, zoom: f32| ux::galley(paint, text, types::FIGURE_NAME.scaled(at.scale * zoom), ink, None);
+    let (lines, cut) = stick_lines(name, node.width as f32, at.name.len(), |text| laid_out(text, 1.0).size().x);
+    let top = at.name.first().map_or(rect.center(), |line| on_screen(line).center_top());
+    let rows: Vec<(Arc<egui::Galley>, Rect)> = lines
+        .iter()
         .enumerate()
-        .map(|(i, (text, width))| {
-            let size = vec2(width, ty.line) * z;
-            (text, Rect::from_min_size(pos2(top.x - size.x / 2.0, top.y + size.y * i as f32), size))
+        .map(|(i, line)| {
+            let g = laid_out(line, z);
+            let size = vec2(g.size().x, STICK_NAME_LINE * at.scale * z);
+            (g, Rect::from_min_size(pos2(top.x - size.x / 2.0, top.y + size.y * i as f32), size))
         })
         .collect();
     let name = rows.iter().map(|(_, r)| *r).reduce(Rect::union).unwrap_or(Rect::from_min_size(top, Vec2::ZERO));
-    Placed { figure: on_screen(at.figure), rows, name, ty: types::FIGURE_NAME.scaled(at.scale * z), cut }
+    Placed { figure: on_screen(&at.figure), rows, name, cut }
 }
 
 /// Draws the stick figure in its box `at`, its lines `stroke` wide and coloured, its head filled with
 /// `fill`: the head, the arms, and the body down to the two legs, each line with round ends.
-fn draw_figure(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: ux::Colour) {
+fn draw_figure(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
     // The design's box holds lines two units wide, whose middles stay within 19 units of its middle
     // to the sides and 35 up and down; wider ones draw the figure in, so they stay in the box.
     let design = at.height() / STICK_SIZE.1;
@@ -93,7 +87,8 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     }
     let (p, z, look) = (d.p, d.view.zoom, look_of(d.store, c.node, node::STYLE));
     let name = c.card.title.text();
-    let at = place(paint, &name, c.rect, z);
+    let ink = look.text.unwrap_or(p.text);
+    let at = place(paint, &name, ink, c.rect, z);
     // No wider than a tenth of the figure, whose lines would run into each other.
     let width = (look.width.unwrap_or(STICK_LINE) * z).min(at.figure.height() / 10.0).max(1.0);
     draw_figure(paint, at.figure, Stroke::new(width, look.stroke.unwrap_or(p.text)), look.fill.unwrap_or(p.surface));
@@ -101,15 +96,13 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     if d.renaming == Some(id) {
         return true;
     }
-    let ink = look.text.unwrap_or(p.text);
-    for (row, r) in &at.rows {
-        let g = ux::galley(paint, row, at.ty, ink, None);
-        paint.galley(pos2(r.center().x - g.size().x / 2.0, r.top()), g, ink.into());
+    for (line, r) in &at.rows {
+        paint.galley(r.min, line.clone(), ink.into());
     }
     let label = format!("workspace.canvas.node.{id}.name");
     widgets::record_visible(ui, registry, &label, "label", at.name);
     let unread = at.cut || z < DETAIL_ZOOM;
-    let shown = if at.cut { at.rows.iter().map(|(row, _)| row.as_str()).collect::<Vec<_>>().join(" ") } else { name.to_string() };
+    let shown = if at.cut { at.rows.iter().map(|(line, _)| line.text()).collect::<Vec<_>>().join(" ") } else { name.to_string() };
     // The figure and each line of the name take a press, and not the empty margin around them.
     let parts = at.rows.iter().map(|(_, r)| *r).chain([at.figure]);
     d.parts.borrow_mut().extend(parts.map(|rect| CardPart { rect, node: id, hover: unread.then(|| name.to_string()) }));
@@ -122,7 +115,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
 /// any other card.
 pub(crate) fn name_field(paint: &egui::Painter, store: &Store, n: Obj, rect: Rect, z: f32) -> Option<(Rect, Type)> {
     let actor = element_of(store, n, node::ELEMENT).filter(|e| is_actor(store, *e))?;
-    let at = place(paint, &archforge_core::name_of(store, actor), rect, z);
+    let at = place(paint, &archforge_core::name_of(store, actor), ux::CLEAR, rect, z);
     let size = vec2(rect.width().max(archforge_uml::ACTOR_SIZE.0 as f32 * z), (STICK_NAME_LINE + 4.0) * z);
     let top = Pos2::new(rect.center().x - size.x / 2.0, at.name.top() - 2.0 * z);
     Some((Rect::from_min_size(top, size), types::FIGURE_NAME.scaled(z)))

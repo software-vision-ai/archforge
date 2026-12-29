@@ -119,22 +119,25 @@ the same actor stands on any number of them.
   switched to, all of it is only read.
 - UC-21: an actor on use case diagrams (AR-1073). Its row in Models dragged onto a use case diagram, or an
   agent's `diagram.place`, shows it there as a stick figure with its name under it, whole on up to three
-  lines and then cut, and whole on hover. A new figure has room for its name, and all new figures are of
+  lines and then cut, and whole on hover. A name in any script breaks after a space or a hyphen, and a word too
+  long for a line between two letters. A new figure has room for its name, and all new figures are of
   one size. The same actor goes on as many diagrams as wanted, once on each: dropped a second time, its
   figure is selected and brought into view, and the canvas says "Already on this diagram"; an agent's second
   placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
   actor's, so a rename shows on every diagram at once. A note's link ends at the figure or, from below, at
   its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node, which
-  begins right beside each line of the name; what else shows through that margin, another figure or a note, is
+  begins right beside each line of the name. Links and clicks go by the lines the name is reckoned to take, so
+  under a name that needs fewer, `Notification Coordinator` or one in Arabic, a line from below ends one or two
+  lines lower. What else shows through that margin, another figure or a note, is
   taken there too, and elsewhere in it the figure. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
   stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
   Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
   diagram, and take it off all. Each of these is one undo step. After a click on a row of Models, and while a menu is
   open there, the keys act there and never change the diagram behind it, though the canvas was clicked before.
-  What is selected without a row in Models, a note, a link or a line, by the search or an agent, takes Delete,
-  Backspace, F2 and the chords on the canvas whatever was clicked last; the arrows and Enter alone stay with
-  Models until the canvas is clicked. Collapse all, Expand all and a row's arrow take no keys: after a click
+  Once the canvas was clicked, what is selected without a row in Models, a note, a link or a line, by the search
+  or an agent, takes Delete, Backspace and the chords there, also after a later click in Models; the arrows and
+  Enter alone stay with Models until the canvas is clicked again. Collapse all, Expand all and a row's arrow take no keys: after a click
   on a figure, Delete still takes it off the diagram. A structure diagram and an ER diagram refuse an actor
   aloud.
 
@@ -349,9 +352,10 @@ package.
   they stood. Drag the note's handle (`workspace.canvas.adorn.link`) onto the figure: a dashed line ends at
   the figure. Click the line right beside the figure, within the node (`workspace.canvas.node.<node>`), and
   press Delete: the link goes, the figure and the note stay; undo. Move the note under the figure: the line
-  ends at the name. Rename the actor `Notification Coordinator`, on two lines, and move the note down and to the
+  ends at the name. Rename the actor `Regional Administrator HR`, on two lines, and move the note down and to the
   right: the line ends right at the name, not at the edge of the node, and a note under the room beside the name is
-  selected by a click there. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  selected by a click there. Rename it `أمين المكتبة العامة` and drag the figure's side in until the name takes two
+  lines: every letter stands once, `أمين` at the right of the first line, and nothing runs out of the node. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
   actor 100 units to the right of the first: a click on the first one's right hand selects the first. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.

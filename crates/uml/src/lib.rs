@@ -354,7 +354,7 @@ impl Notation for UmlNotation {
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
         (store.class_of(element).ok() == Some(ACTOR)).then(|| {
             let placed = stick(&archforge_core::name_of(store, element), at);
-            Outline { body: placed.figure, name: placed.name.iter().map(|line| line.at).filter(|at| at.width > 0.0).collect() }
+            Outline { body: placed.figure, name: placed.name.into_iter().filter(|line| line.width > 0.0).collect() }
         })
     }
 

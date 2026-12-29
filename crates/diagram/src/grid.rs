@@ -94,13 +94,14 @@ pub struct Visible {
 
 /// What of a node's rectangle its drawing fills, worked out without a font: all of it for a card and a
 /// note; the figure and the lines of the name under it for a figure without a card, whose rectangle is empty
-/// around them. What is drawn, what a point hits and where a note's link ends all go by it.
+/// around them. What a point hits and where a note's link ends go by it. The words of a name are the font's,
+/// which may need fewer lines than are reckoned here ([`crate::figure::stick`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     /// The card, or the figure: the middle of it is what a link aims at.
     pub body: Rect,
-    /// The lines of the name under the figure, each its own box, as a short one leaves room beside it; none
-    /// where the body holds the name.
+    /// The lines the name under the figure is reckoned to take, each its own box, as a short one leaves room
+    /// beside it; none where the body holds the name.
     pub name: Vec<Rect>,
 }
 

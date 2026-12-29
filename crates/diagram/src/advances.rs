@@ -68,71 +68,31 @@ const KERNING: f32 = 1.02;
 
 /// The advance of `c`, in thousandths of the text's size, never under what is drawn.
 fn advance(c: char, semibold: bool) -> u16 {
-    let by_face = |regular: u16, bold: u16| if semibold { bold } else { regular };
     let table = if semibold { &SEMIBOLD } else { &REGULAR };
     match covered(c).and_then(|at| table.get(at)) {
         Some(a) => *a,
         None => match c {
             // An accent written after its letter is drawn over it.
             '\u{300}'..='\u{36f}' => 0,
-            // Signs of print, as the tables' letters by the face.
-            '‘' | '’' | '‛' => by_face(261, 294),
-            '‚' => by_face(242, 273),
-            '“' | '”' | '‟' => by_face(441, 507),
-            '„' => by_face(421, 480),
-            '‐' | '‑' => by_face(359, 422),
-            '‹' | '›' => by_face(385, 416),
-            '–' => 500,
-            '—' => 1000,
-            '•' => by_face(563, 504),
-            '…' => by_face(865, 957),
-            '€' => by_face(667, 679),
             '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}' => SQUARE,
             _ => WIDEST,
         },
     }
 }
 
-/// Whether the advance of `c` is known, and not only taken to be no wider than the widest letter's.
-pub(crate) fn known(c: char) -> bool {
-    advance(c, false) != WIDEST || covered(c).is_some()
-}
-
 /// How wide `text` is at `size`, regular or semibold: as wide as it is drawn or a little wider,
 /// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {
-    each(text.chars(), semibold).sum::<f32>() / 1000.0 * size * KERNING
-}
-
-/// How wide the box of a line of `text` is at `size`, regular or semibold: [`width`], but on a long line no more
-/// than `most` over its letters' own, as the pairs a font sets apart are few on it.
-pub(crate) fn boxed(text: &str, semibold: bool, size: f32, most: f32) -> f32 {
-    let wide = width(text, semibold, size);
-    wide.min(wide / KERNING + most)
-}
-
-/// How many of the first characters of `text` stand within `room` at `size`, regular or semibold, as
-/// [`width`] measures them.
-pub(crate) fn fitting(text: &[char], semibold: bool, size: f32, room: f32) -> usize {
-    let mut taken = 0.0;
-    let fits = |wide: &f32| {
-        taken += wide;
-        taken / 1000.0 * size * KERNING <= room
-    };
-    each(text.iter().copied(), semibold).take_while(fits).count()
-}
-
-/// The width each character of `text` takes, in thousandths of the text's size, what sets it apart from the
-/// one before among it.
-fn each(text: impl Iterator<Item = char>, semibold: bool) -> impl Iterator<Item = f32> {
+    let mut thousandths = 0.0;
     let mut before = None;
-    text.map(move |c| {
+    for c in text.chars() {
         let apart = match (before, c) {
             (Some('_'), 'j') => UNDERSCORE_TO_J,
             (Some('_'), _) => AFTER_UNDERSCORE,
             _ => 0,
         };
+        thousandths += f32::from(advance(c, semibold)) + f32::from(apart);
         before = Some(c);
-        f32::from(advance(c, semibold)) + f32::from(apart)
-    })
+    }
+    thousandths / 1000.0 * size * KERNING
 }

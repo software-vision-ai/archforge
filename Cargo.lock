@@ -356,6 +356,7 @@ dependencies = [
  "archforge-mof",
  "log",
  "serde_json",
+ "unicode-segmentation",
 ]
 
 [[package]]
