@@ -220,9 +220,11 @@ pub trait Notation: Send + Sync + 'static {
         false
     }
     /// What the drawing of `element` in a node at `at` fills of it, when that is less than the node: a
-    /// figure without a card and the name under it. What draws it, what a point hits there and where a
-    /// note's link ends all go by it ([`crate::Grid::outline`]), so it is worked out without a font, and it
-    /// lies within `at`. None by default: the card fills its node.
+    /// figure without a card and the name under it. What a point hits there and where a note's link ends go
+    /// by it ([`crate::Grid::outline`]), so it is worked out without a font, and it lies within `at`. The
+    /// words drawn are the font's and may need less room than it gives. So a kind that draws such a figure
+    /// also hands over each part it drew, by which the pointer takes what it sees. None by default: the card
+    /// fills its node.
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
         let _ = (store, element, at);
         None

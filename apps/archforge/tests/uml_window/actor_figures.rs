@@ -633,7 +633,7 @@ fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
     lines
 }
 
-/// What is wrong with `lines` as those of the actor's `name` in the node at `card`, at 100 %, if anything is: put
+/// What is wrong with `lines` as those of the actor's `name` in the node at `card`, on screen, if anything is: put
 /// together, but for the spaces, they are the name, or a start of it before an ellipsis; none is empty or holds
 /// the ellipsis alone; and each lies in the node, unless one character with its ellipsis is wider.
 fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> Option<&'static str> {
@@ -647,8 +647,10 @@ fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> O
     }
     // With no room at all a line holds one character, so a text on one line then is one: a flag, a letter with marks.
     let one = |text: &str| archforge_diagram::figure::stick_lines(text.trim_end_matches('…'), 0.0, usize::MAX, |_| 1.0).0.len() == 1;
-    let within = |inner: egui::Rangef, outer: egui::Rangef| inner.min > outer.min - 0.5 && inner.max < outer.max + 0.5;
-    if !lines.iter().all(|(text, r)| within(r.y_range(), card.y_range()) && (within(r.x_range(), card.x_range()) || one(text))) {
+    let across = |r: &egui::Rect| r.left() > card.left() - 0.5 && r.right() < card.right() + 0.5;
+    // The height of a line is rounded to a whole pixel, so its box, not its letters, ends up to half of one lower.
+    let down = |r: &egui::Rect| r.top() > card.top() - 0.5 && r.bottom() < card.bottom() + 0.501;
+    if !lines.iter().all(|(text, r)| down(r) && (across(r) || one(text))) {
         return Some("out of the node");
     }
     None
@@ -1142,63 +1144,338 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
     assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// A name in any script and any mix of them is drawn as it is written, in nodes of many sizes: what [`wrong_with`]
-/// asks, for names of random words, joined with spaces, without them and with several, in the real fonts of Arabic,
-/// Hebrew, Thai, Hindi, Japanese and Chinese where the fonts input has them (`case:right-to-left-name`,
-/// `case:mixed-direction-name`, `case:letters-with-marks`, `case:long-word`, `case:cut-name`).
-#[test]
-fn a_name_in_any_script_is_drawn_as_it_is_written() {
+/// The words that random names are made of, in many scripts, with marks, joined letters and signs of their own.
+const SCRIPTS: [&str; 34] = [
+    "مدير",
+    "النظام",
+    "المكتبة",
+    "الْعَرَبِيَّة",
+    "מנהל",
+    "מערכת",
+    "הספרייה",
+    "ผู้ดูแลระบบห้องสมุด",
+    "ग्राहक",
+    "प्रबंधक",
+    "か\u{3099}か\u{3099}",
+    "図書館の会員、",
+    "担当者",
+    "客户服务经理",
+    "Notification",
+    "Coordinator",
+    "of",
+    "l’accueil",
+    "q\u{301}ΑΒΓΔ",
+    "βιβλιοθήκης",
+    "Клиент",
+    "E*E*E*E*E*",
+    "–>–>–>",
+    "To.LTAYoVAVA",
+    "(R&D)",
+    "a/b_c",
+    "read-only",
+    "🙂",
+    "🇩🇪",
+    "👍🏽",
+    "관리자",
+    "Quản",
+    "Bibliotheksbenutzungsordnung",
+    "﷽",
+];
+
+/// Names of random words of [`SCRIPTS`], joined with spaces, without them and with several, in the real fonts of
+/// Arabic, Hebrew, Thai, Hindi, Japanese and Chinese where the fonts input has them, in nodes of random sizes, many
+/// a multiple of 15 wide, which is what a Japanese or Chinese character takes: at 100 %, at `zooms` random zooms
+/// with the canvas moved, and while the figure is dragged at the last of them, each is drawn as [`wrong_with`] asks
+/// and on the very same lines. One name for each of the `rounds` seeds from `first` on.
+fn names_at_random(first: u64, rounds: u64, zooms: usize) {
     let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
     with_many_scripts(&mut h);
-    let words = [
-        "مدير",
-        "النظام",
-        "المكتبة",
-        "الْعَرَبِيَّة",
-        "מנהל",
-        "מערכת",
-        "הספרייה",
-        "ผู้ดูแลระบบห้องสมุด",
-        "ग्राहक",
-        "प्रबंधक",
-        "か\u{3099}か\u{3099}",
-        "図書館の会員、",
-        "Notification",
-        "Coordinator",
-        "of",
-        "l’accueil",
-        "q\u{301}ΑΒΓΔ",
-        "βιβλιοθήκης",
-        "Клиент",
-        "E*E*E*E*E*",
-        "–>–>–>",
-        "To.LTAYoVAVA",
-        "(R&D)",
-        "a/b_c",
-        "read-only",
-        "🙂",
-        "🇩🇪",
-        "👍🏽",
-        "관리자",
-        "Quản",
-        "Bibliotheksbenutzungsordnung",
-        "﷽",
-    ];
-    let mut n = super::beside_an_agent::Numbers(1073);
-    let mut wrong = Vec::new();
-    for _ in 0..1500 {
-        let name = (0..1 + n.under(6)).map(|_| words[n.under(words.len())]).collect::<Vec<_>>().join([" ", "", "   "][n.under(3)]);
-        let (width, height) = ([172, 172, 20 + n.under(380)][n.under(3)], [107, 128, 149, 20 + n.under(280)][n.under(4)]);
+    // Its texts would lie over the name's.
+    h.state_mut().canvas.minimap_open = false;
+    let mut faults = 0;
+    for seed in first..first + rounds {
+        let _again = super::beside_an_agent::Seed(seed);
+        let mut n = super::beside_an_agent::Numbers(seed);
+        let words = 1 + n.under(6);
+        let name = (0..words).map(|_| SCRIPTS[n.under(SCRIPTS.len())]).collect::<Vec<_>>().join([" ", "", "   "][n.under(3)]);
+        // A name holds 128 characters at most.
+        let name = name.chars().take(128).collect::<String>().trim_end().to_string();
+        let width = [172, 15 * (2 + n.under(20)), 15 * (4 + n.under(12)), 20 + n.under(380)][n.under(4)];
+        let height = [107, 128, 149, 20 + n.under(280)][n.under(4)];
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
         agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
-        h.state_mut().canvas.zoom = 1.0;
-        h.run();
-        let lines = name_lines(&h, &node);
-        if let Some(why) = wrong_with(&name, &lines, rect_of(&h, &node_id(&node))) {
-            wrong.push(format!("{why}: {name:?} in {width} by {height}: {lines:?}"));
+        let mut at = vec![(1.0, egui::Vec2::ZERO)];
+        // As far in and as far aside as the figure stays on the canvas.
+        let room = rect_of(&h, "workspace.canvas").size() - egui::vec2(120.0, 120.0);
+        let most = (room / egui::vec2(width as f32, height as f32)).min_elem().clamp(0.31, 3.0);
+        at.extend((0..zooms).map(|_| {
+            let zoom = 0.3 + (most - 0.3) * n.under(1000) as f32 / 1000.0;
+            let aside = room - egui::vec2(width as f32, height as f32) * zoom;
+            (zoom, aside * egui::vec2(n.under(1000) as f32, n.under(1000) as f32) / 1000.0)
+        }));
+        let mut said: Option<Vec<String>> = None;
+        let mut check = |h: &Window, how: String| {
+            let lines = name_lines(h, &node);
+            let texts: Vec<String> = lines.iter().map(|(text, _)| text.clone()).collect();
+            let why = wrong_with(&name, &lines, rect_of(h, &node_id(&node)));
+            let why = why.or_else(|| said.as_ref().is_some_and(|said| *said != texts).then_some("on other lines"));
+            if let Some(why) = why {
+                println!("FAULT {why}: {name:?} in {width} by {height} {how}, again with LONG_SEED={seed} LONG_ROUNDS=1: {texts:?}, first {said:?}");
+                faults += 1;
+            }
+            said.get_or_insert(texts);
+        };
+        for (zoom, pan) in at {
+            // The figure stands at 300, 200 on the diagram: near the top left of the canvas, moved on by `pan`.
+            h.state_mut().canvas.zoom = zoom;
+            h.state_mut().canvas.pan = egui::vec2(-300.0, -200.0) * zoom + pan;
+            h.run();
+            check(&h, format!("at {zoom}, moved by {pan:?}"));
+        }
+        if zooms > 0 {
+            let from = head(&h, &node).0.center();
+            let to = from + egui::vec2(3.0 + n.under(200) as f32, 3.0 + n.under(100) as f32) / 3.0;
+            held(&mut h, from, &[to], |h| check(h, format!("dragged to {to:?} at {}", h.state().canvas.zoom)));
+            undo(&mut h);
         }
     }
-    assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(faults, 0, "FAULTS {faults}, each on a line of its own");
+}
+
+/// Presses at `from`, drags to each of `to` with `look` at what is drawn there, and lets go at the last.
+fn held(h: &mut Window, from: egui::Pos2, to: &[egui::Pos2], mut look: impl FnMut(&Window)) {
+    let button = |h: &mut Window, pos, pressed| {
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.run();
+    };
+    h.event(egui::Event::PointerMoved(from));
+    button(h, from, true);
+    for at in to {
+        h.event(egui::Event::PointerMoved(*at));
+        h.run();
+        look(h);
+    }
+    button(h, *to.last().unwrap_or(&from), false);
+}
+
+/// A name in any script and any mix of them is drawn as it is written, in nodes of many sizes, and neither a zoom
+/// nor a drag breaks it anew ([`names_at_random`]; `case:right-to-left-name`, `case:mixed-direction-name`,
+/// `case:letters-with-marks`, `case:long-word`, `case:cut-name`).
+#[test]
+fn a_name_in_any_script_is_drawn_as_it_is_written() {
+    names_at_random(1073, 1200, 0);
+    names_at_random(5073, 300, 3);
+}
+
+/// The names of [`a_name_in_any_script_is_drawn_as_it_is_written`], many more of them and others every night.
+#[test]
+#[ignore = "a long run"]
+fn long_run_names_in_any_script() {
+    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    names_at_random(given("LONG_SEED").unwrap_or(1073), given("LONG_ROUNDS").unwrap_or(20_000), 5);
+}
+
+/// A name that fills its node to the last unit, as a Japanese or Chinese one does in a node a multiple of 15 wide,
+/// stays on its lines while the person zooms with the gesture, drags the figure and drags its lower edge, and the
+/// link of a note under it ends, while the figure is dragged, where it does once the button is let go.
+#[test]
+fn a_name_that_just_fits_stays_on_its_lines() {
+    let (Actors { mut h, member, lending, .. }, [node, _]) = figures(ThemeKind::Light);
+    with_many_scripts(&mut h);
+    h.state_mut().canvas.minimap_open = false;
+    let below = note(&mut h, &lending, (300, 520));
+    let link = linked(&mut h, &lending, [&below, &node]);
+    let edge = format!("workspace.canvas.edge.{link}");
+    for name in ["図書館の会員サービス担当者", "客户服务经理和仓库管理员"] {
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        // A character takes 15 in the font and 21 in the reckoning. The last width, as a corner let go anywhere
+        // leaves one, lies between two of the steps a width is read in.
+        for width in [84.0_f64, 90.0, 105.0, 120.0, 126.0, 150.0, 168.0, 180.0, 119.992_187_5] {
+            agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
+            h.state_mut().canvas.zoom = 1.0;
+            h.state_mut().canvas.pan = egui::vec2(-260.0, -160.0);
+            h.run();
+            let said = |h: &Window| name_lines(h, &node).into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+            let first = said(&h);
+            let on = rect_of(&h, &node_id(&node)).center() + egui::vec2(-37.0, 21.0);
+            h.event(egui::Event::PointerMoved(on));
+            for step in 0..40 {
+                h.event(egui::Event::Zoom(if step < 14 { 0.97 } else { 1.03 }));
+                h.run();
+                assert_eq!(said(&h), first, "{name} in {width} at {}", h.state().canvas.zoom);
+            }
+            for zoom in if width.fract() == 0.0 { vec![1.0, 0.64, 1.3] } else { Vec::new() } {
+                h.state_mut().canvas.zoom = zoom;
+                h.state_mut().canvas.pan = egui::vec2(-260.0, -160.0) * zoom;
+                h.run();
+                let card = rect_of(&h, &node_id(&node));
+                // How large the name is, and where it is in the node.
+                let stands = |h: &Window| {
+                    let (name, card) = (rect_of(h, &name_id(&node)), rect_of(h, &node_id(&node)));
+                    (name.size(), name.center() - card.center())
+                };
+                let before = stands(&h);
+                let from = head(&h, &node).0.center();
+                let by: Vec<egui::Pos2> = (1..=12).map(|i| from + egui::vec2(4.7, 2.3) * i as f32).collect();
+                let mut line = egui::Rect::NOTHING;
+                held(&mut h, from, &by, |h| {
+                    assert_eq!(said(h), first, "{name} in {width}, dragged at {zoom}");
+                    let now = stands(h);
+                    assert!((now.0 - before.0).length() < 0.1 && (now.1 - before.1).length() < 0.1, "{name} in {width}: {now:?}, was {before:?}");
+                    line = rect_of(h, &edge);
+                });
+                let let_go = rect_of(&h, &edge);
+                let still = line.min.distance(let_go.min) < 1.1 && line.max.distance(let_go.max) < 1.1;
+                assert!(still, "{name} in {width}, the link of the figure dragged at {zoom}: {line:?} jumps to {let_go:?}");
+                undo(&mut h);
+                let on = head(&h, &node).0.center();
+                click(&mut h, on);
+                let corner = card.right_bottom();
+                let by: Vec<egui::Pos2> = (1..=6).map(|i| corner + egui::vec2(0.0, 3.1) * i as f32).collect();
+                held(&mut h, corner, &by, |h| assert_eq!(said(h), first, "{name} in {width}, its lower edge dragged at {zoom}"));
+                assert_eq!(said(&h), first, "{name} in {width}, let go at {zoom}");
+                undo(&mut h);
+            }
+        }
+    }
+}
+
+/// What is seen comes before a figure's empty room (`case:seen-through-a-margin`): the letters of a name take a
+/// click, a double click, a right click, a drag and the end of a note's link all along, and show a cut name whole,
+/// also where a figure placed later has its margin over them, the room of a line its name did not need, or the room
+/// beside a short line. A note over the letters hides them, and takes the pointer there.
+#[test]
+fn the_letters_of_a_name_come_before_another_figures_empty_room() {
+    // The earlier name, the later one, and where it stands beside or over the earlier.
+    for (name, later, by) in [
+        ("Notification Coordinator", "HR", (125, 0)),
+        ("Notification Coordinator HR", "HR", (110, 0)),
+        (LONG, "HR", (125, 0)),
+        // The later figure's own name is reckoned on two lines and drawn on the first of them.
+        ("HR", "Notification Coordinator", (40, -21)),
+        // The room beside the later name's short second line.
+        (LONG, "Regional Administrator HR", (70, 21)),
+    ] {
+        let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        let other = added(&mut h, &made["Services"], later);
+        let (a, b) = (place(&mut h, &lending, &member, 180, 200), place(&mut h, &lending, &other, 180 + by.0, 200 + by.1));
+        let far = note(&mut h, &lending, (300, 520));
+        h.run();
+        let (own, over) = (name_lines(&h, &a), rect_of(&h, &node_id(&b)));
+        // What is drawn of the later one: its figure, and the lines of its name.
+        let zoom = h.state().canvas.zoom;
+        let drawn = figure_box(&h, &lending, &b).expand(2.0 * zoom);
+        let label = rect_of(&h, &name_id(&b));
+        let words = text_boxes(&h).into_iter().filter(|(text, r)| later.contains(text.as_str()) && label.expand(1.0).contains_rect(*r));
+        let words: Vec<egui::Rect> = words.map(|(_, r)| r.expand(1.0)).collect();
+        assert!(!words.is_empty());
+        let on_b = |at: egui::Pos2| drawn.contains(at) || words.iter().any(|r| r.contains(at));
+        // A line of the earlier name is not one of the later.
+        let own: Vec<_> = own.into_iter().filter(|(text, _)| name.contains(text.trim_end_matches('…')) && !later.contains(text.as_str())).collect();
+        let mut tried: Vec<egui::Pos2> = Vec::new();
+        for (_, line) in &own {
+            let along = (0..).map(|i| line.left() + 2.0 + 5.0 * i as f32).take_while(|x| *x < line.right() - 1.0);
+            tried.extend(along.map(|x| egui::pos2(x, line.center().y)).filter(|at| over.contains(*at) && !on_b(*at)));
+        }
+        assert!(tried.len() > 1, "{name:?} under {later:?}: {tried:?} of {own:?} under {over:?}");
+        let (first, last) = (tried[0], tried[tried.len() - 1]);
+        for at in tried {
+            let away = empty(&h);
+            click(&mut h, away);
+            click(&mut h, at);
+            assert_eq!(selected(&h), std::slice::from_ref(&member), "{name:?} under {later:?}: a click at {at:?}");
+        }
+        for at in [first, last] {
+            let away = empty(&h);
+            click(&mut h, away);
+            right_click(&mut h, at);
+            assert_eq!(h.state().canvas.menu.as_ref().map(|m| m.node.to_string()), Some(a.clone()), "{name:?} under {later:?}: the menu at {at:?}");
+            h.state_mut().canvas.menu = None;
+            click(&mut h, away);
+            double_click(&mut h, at);
+            assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.node.to_string()), Some(a.clone()), "{name:?} under {later:?}: renamed at {at:?}");
+            tap(&mut h, Key::Escape);
+            let before = [&a, &b].map(|n| node_bounds(&h, n).y);
+            drag(&mut h, at, at + egui::vec2(0.0, 40.0));
+            assert_eq!([&a, &b].map(|n| node_bounds(&h, n).y), [before[0] + 40.0, before[1]], "{name:?} under {later:?}: dragged at {at:?}");
+            undo(&mut h);
+            select(&mut h, &[&far]);
+            let handle = rect_of(&h, "workspace.canvas.adorn.link").center();
+            drag(&mut h, handle, at);
+            let edge = &agent(&mut h, "diagram.get", json!({ "diagram": lending }))["edges"][0];
+            assert!([&edge["source"], &edge["target"]].contains(&&json!(a)), "{name:?} under {later:?}: a link let go at {at:?}: {edge}");
+            undo(&mut h);
+            let away = empty(&h);
+            let whole = |h: &mut Window, at| hovered(h, at).iter().filter(|t| *t == name).count();
+            let beside = whole(&mut h, away);
+            assert_eq!(whole(&mut h, at), beside + usize::from(name == LONG), "{name:?} under {later:?}: the pointer at {at:?}");
+        }
+        // A note over the letters hides them.
+        let bounds = node_bounds(&h, &a);
+        let cover = note(&mut h, &lending, (bounds.x as i32, bounds.y as i32));
+        agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 400, "height": 200 }));
+        h.run();
+        let away = empty(&h);
+        click(&mut h, away);
+        click(&mut h, last);
+        assert_eq!(selected(&h), std::slice::from_ref(&cover), "{name:?}: the note over the letters");
+    }
+}
+
+/// A note over the letters of a name takes the pointer also where a figure on top of both was reckoned to have a
+/// line of its name that it did not need; and a figure takes a press on itself while its name is typed, also where
+/// letters of another lie under it.
+#[test]
+fn what_hides_letters_takes_the_pointer_there() {
+    let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
+    agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Notification Manager" }));
+    let other = added(&mut h, &made["Services"], "Notification Coordinator");
+    let under = place(&mut h, &lending, &member, 200, 200);
+    let cover = note(&mut h, &lending, (200, 200));
+    agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 172, "height": 140 }));
+    // Its name is drawn on one line, over the note, and the second line it was reckoned to take over the letters.
+    let over = place(&mut h, &lending, &other, 200, 180);
+    h.run();
+    let s = h.state().session.as_ref().unwrap();
+    let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), s.doc().by_uuid(id(&lending)).unwrap());
+    assert_eq!(
+        (grid.outline(s.doc().by_uuid(id(&over)).unwrap()).unwrap().name.len(), name_lines(&h, &over).len()),
+        (2, 1),
+        "reckoned on two lines, drawn on one"
+    );
+    let letters: Vec<egui::Rect> =
+        name_lines(&h, &under).into_iter().filter(|(text, _)| "Notification Manager".contains(text.as_str())).map(|(_, r)| r).collect();
+    let words = name_lines(&h, &over).into_iter().find(|(text, _)| text == "Notification Coordinator").unwrap().1;
+    let at = letters.iter().map(|r| r.center()).find(|at| !words.expand(1.0).contains(*at)).unwrap();
+    click(&mut h, at);
+    assert_eq!(selected(&h), std::slice::from_ref(&cover), "the note between them at {at:?}, letters {letters:?}, words {words:?}");
+
+    // The later figure's body over the letters of the earlier name.
+    agent(&mut h, "diagram.unplace", json!({ "nodes": [cover] }));
+    agent(&mut h, "diagram.move", json!({ "nodes": [over], "dx": 0, "dy": 60 }));
+    h.run();
+    let body = figure_box(&h, &lending, &over);
+    let at = letters.iter().map(|r| r.center()).find(|at| body.contains(*at)).unwrap();
+    let away = empty(&h);
+    click(&mut h, away);
+    click(&mut h, at);
+    assert_eq!(selected(&h), std::slice::from_ref(&other), "the later figure over the letters");
+    tap(&mut h, Key::F2);
+    assert!(has_id(&h, RENAME));
+    drag(&mut h, at, at + egui::vec2(0.0, 50.0));
+    let y = |h: &Window, n: &String| node_bounds(h, n).y;
+    assert_eq!((y(&h, &under), y(&h, &over) > 270.0), (200.0, true), "the figure whose name is typed is the one that is dragged");
+}
+
+/// Where the grid holds the figure of `node` on the diagram `d`, its name aside, on screen.
+fn figure_box(h: &Window, d: &str, node: &str) -> egui::Rect {
+    let s = h.state().session.as_ref().unwrap();
+    let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), s.doc().by_uuid(id(d)).unwrap());
+    let n = s.doc().by_uuid(id(node)).unwrap();
+    let (at, body, zoom) = (grid.rect(n).unwrap(), grid.outline(n).unwrap().body, h.state().canvas.zoom);
+    let min = rect_of(h, &node_id(node)).min + egui::vec2((body.x - at.x) as f32, (body.y - at.y) as f32) * zoom;
+    egui::Rect::from_min_size(min, egui::vec2(body.width as f32, body.height as f32) * zoom)
 }
 
 /// What stands on each line of a name, at every zoom the same: names from right to left and of both directions with

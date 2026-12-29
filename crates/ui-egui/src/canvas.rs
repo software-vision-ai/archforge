@@ -761,8 +761,9 @@ pub(crate) struct Drawn {
     pub(crate) card_parts: Vec<CardPart>,
     pub(crate) card_labels: Vec<CardLabel>,
     pub(crate) kind_cards: Vec<(Uuid, &'static str)>,
-    /// Each card drawn, its node and where it was on screen, in the order they were drawn.
-    pub(crate) cards: Vec<(Uuid, Rect)>,
+    /// Each card drawn, its node and where it was on screen, in the order they were drawn; without a place for a
+    /// figure without a card, which its parts say ([`CardPart`]).
+    pub(crate) cards: Vec<(Uuid, Option<Rect>)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
     /// Each card and note a gesture previews, nested ones included, by its node, where the frame drew
     /// it in diagram coordinates and on screen, each measured once
@@ -790,13 +791,16 @@ pub(crate) enum OnTop<'a> {
 
 /// What is drawn on top at `at` of the cards drawn in the order of `cards`, and the `parts` and
 /// `labels` drawn with them: a card's parts and labels lie over it and under every card drawn
-/// after it, and of two of one card, the one drawn later lies on top. None where none of them is.
-pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Rect)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
+/// after it, and of two of one card, the one drawn later lies on top. A figure without a card, which has no
+/// rectangle in `cards`, is seen by its parts alone, not by the box around its label. None where none of
+/// them is.
+pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Option<Rect>)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
     // A part or label of a card not drawn, which no kind gives, counts as drawn last.
     let rank = |node: Uuid| cards.iter().position(|(n, _)| *n == node).unwrap_or(usize::MAX);
-    let under = cards.iter().enumerate().filter(|(_, (_, r))| r.contains(at)).map(|(i, _)| ((i, 0), OnTop::Card));
+    let bare = |node: Uuid| cards.iter().any(|(n, r)| *n == node && r.is_none());
+    let under = cards.iter().enumerate().filter(|(_, (_, r))| r.is_some_and(|r| r.contains(at))).map(|(i, _)| ((i, 0), OnTop::Card));
     let parts = parts.iter().filter(|t| t.rect.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
-    let labels = labels.iter().filter(|b| b.rect.contains(at)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
+    let labels = labels.iter().filter(|b| b.rect.contains(at) && !bare(b.node)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
     // `max_by_key` keeps the last of equals: the one drawn later.
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
@@ -967,7 +971,7 @@ fn draw_node(
     n: Obj,
     registry: &mut widgets::Registry,
     ui: &egui::Ui,
-    cards: &mut Vec<(Uuid, Rect)>,
+    cards: &mut Vec<(Uuid, Option<Rect>)>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection, key_status) = (d.p, d.store, d.view, d.selection, d.key_status);
     let rect = d.node_rect(n);
@@ -1004,7 +1008,7 @@ fn draw_node(
         }
     }
     if let Some(id) = id {
-        cards.push((id, rect));
+        cards.push((id, d.grid.fills(n).then_some(rect)));
     }
     // Clipped to the card as drawn, so a draft's growing keeps the rows it moved down in sight.
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));

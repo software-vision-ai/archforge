@@ -305,6 +305,11 @@ const STICK_NAME_SHARE: f32 = 0.72;
 const STICK_LINE_SHARE: f32 = 0.4;
 const STICK_NARROW: f32 = 30.0;
 
+/// How finely the size of a stick figure's node is read where the lines of its name depend on it, in steps to a unit.
+/// A figure that is moved or resized comes back from the screen, off by far less than a step, and a name that fills
+/// its node to the last unit, as a Japanese one often does, stays on its lines.
+const STICK_STEPS: f64 = 64.0;
+
 /// The room a stick figure and its name have in a node, in diagram units ([`stick`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stick {
@@ -315,6 +320,8 @@ pub struct Stick {
     pub name: Vec<Rect>,
     /// How large the name is set, 1 for the design's size, which only a small node goes under.
     pub scale: f32,
+    /// The width a line of the name has, which what draws the name breaks it by: the node's.
+    pub width: f32,
 }
 
 /// Where a stick figure and its `name` stand in the node `at`, worked out without a font, so that a point hits and
@@ -328,7 +335,9 @@ pub struct Stick {
 /// be drawn on a line less than reckoned, one in another script on one or two less, and a line that ends at the
 /// lowest box then ends that far under the words.
 pub fn stick(name: &str, at: &Rect) -> Stick {
-    let (w, h) = ((at.width as f32).max(1.0), (at.height as f32).max(1.0));
+    let (wide, high) = (at.width.max(1.0) as f32, at.height.max(1.0) as f32);
+    let read = |size: f64| ((size * STICK_STEPS).round() / STICK_STEPS).max(1.0) as f32;
+    let (w, h) = (read(at.width), read(at.height));
     let small = (STICK_LINE_SHARE * h / STICK_NAME_LINE).min(w / STICK_NARROW).min(1.0);
     let line = STICK_NAME_LINE * small;
     let gap = STICK_NAME_GAP * (h / STICK_HEIGHT).min(1.0);
@@ -336,14 +345,14 @@ pub fn stick(name: &str, at: &Rect) -> Stick {
     let (lines, _) = stick_lines(name, w / small, most, reckoned);
     let tall = line * lines.len() as f32;
     let (fw, fh) = STICK_SIZE;
-    let scale = (w / fw).min((h - gap - tall) / fh).max(STICK_LEAST / fh);
+    let scale = (wide / fw).min((high - gap - tall) / fh).max(STICK_LEAST / fh);
     let (fw, fh) = (fw * scale, fh * scale);
     let (x, y) = at.center();
     let top = y - f64::from(fh + gap + tall) / 2.0;
     let centred = |width: f32, top: f64, height: f32| Rect::new(x - f64::from(width) / 2.0, top, f64::from(width), f64::from(height));
     let under = |i: usize| top + f64::from(fh + gap) + f64::from(line) * i as f64;
-    let boxed = |(i, text): (usize, &String)| centred((reckoned(text) * small).min(w), under(i), line);
-    Stick { figure: centred(fw, top, fh), name: lines.iter().enumerate().map(boxed).collect(), scale: small }
+    let boxed = |(i, text): (usize, &String)| centred((reckoned(text) * small).min(wide), under(i), line);
+    Stick { figure: centred(fw, top, fh), name: lines.iter().enumerate().map(boxed).collect(), scale: small, width: w }
 }
 
 /// How many lines a stick figure's name is reckoned to take at `width` diagram units, [`STICK_NAME_LINES`] at most
@@ -360,10 +369,12 @@ fn reckoned(text: &str) -> f32 {
 
 /// The lines a stick figure's `name` stands on in `width`, `most` at most, and whether they leave some of it out.
 ///
-/// One rule for every name, in whatever script and mix of them: a line is the longest start of what is left that
-/// `wide` says fits, back to after its last space or hyphen where it has one, and else up to between two characters
-/// as a person sees them, a letter with its marks being one. It holds one character at least, and no spaces at its
-/// ends. Where the last line does not hold the rest, it ends in an ellipsis, which counts in its width.
+/// One rule for every name, in whatever script and mix of them: a line is a start of what is left that `wide` says
+/// fits, back to after its last space or hyphen where it has one, and else up to between two characters as a person
+/// sees them, a letter with its marks being one. It is the longest such start where each more character makes a text
+/// wider; in Arabic, whose letters change their form as they join, a longer one can be narrower and is then not
+/// looked for. It holds one character at least, and no spaces at its ends. Where the last line does not hold the
+/// rest, it ends in an ellipsis, which counts in its width.
 ///
 /// The lines are pieces of the name in the order it is written, so `wide` can be the reckoning without a font here
 /// and the font itself where the name is drawn. Text laid out is never read back: of letters written from right to
@@ -650,6 +661,33 @@ mod tests {
         for name in ["Bibliotheksbenutzungsordnungsbeauftragter", "Μέλος της λέσχης ανάγνωσης", &"W".repeat(400)] {
             let s = stick(name, &node);
             assert!(s.name.len() > 1 && s.name.iter().all(|at| at.width > 0.0 && at.width <= 172.0), "{name}: {s:?}");
+        }
+    }
+
+    /// A name that fills its node to the last unit has the same lines, for the reckoning and for the window, where
+    /// the node's size comes back from the screen a hair smaller or larger, also in a node so low that its name is
+    /// set smaller; and what stands in a node of any size stays within it.
+    #[test]
+    fn a_size_that_comes_back_from_the_screen_a_hair_off_is_the_same_size() {
+        let name = "図書館の会員サービス担当者";
+        for (width, height) in [(84.0, 149.0), (105.0, 149.0), (120.0, 128.0), (126.0, 107.0), (172.0, 149.0), (84.0, 42.0), (63.0, 31.5)] {
+            let on = stick(name, &Rect::new(0.0, 0.0, width, height));
+            assert_eq!(on.width, width as f32);
+            for (wider, higher) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, -1.0), (-1.0, 1.0)] {
+                for hair in [0.00002, 0.0001] {
+                    let off = stick(name, &Rect::new(0.0, 0.0, width + wider * hair, height + higher * hair));
+                    let said = format!("{width} by {height}, {wider} and {higher} times {hair}: {off:?}, {on:?}");
+                    assert_eq!((off.width, off.scale, off.name.len()), (on.width, on.scale, on.name.len()), "{said}");
+                    assert!(off.name.iter().zip(&on.name).all(|(a, b)| (a.width - b.width).abs() < 0.001 && (a.y - b.y).abs() < 0.001), "{said}");
+                }
+            }
+        }
+        for i in 0..4000 {
+            let at = Rect::new(0.0, 0.0, 30.0 + f64::from(i) * 0.0471, 30.0 + f64::from(i % 61) * 1.937);
+            let s = stick(name, &at);
+            for r in s.name.iter().chain([&s.figure]) {
+                assert!(r.x > -1e-4 && r.y > -1e-4 && r.x + r.width < at.width + 1e-4 && r.y + r.height < at.height + 1e-4, "{r:?} in {at:?}");
+            }
         }
     }
 

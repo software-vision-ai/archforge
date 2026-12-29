@@ -2455,8 +2455,9 @@ fn a_package_dragged_into_view_stays_under_the_class_it_covers() {
 
 /// A class placed on a diagram before a package whose card and tab then cover it: the card is
 /// drawn first and the class over it, a press or a relationship's end on the class takes the class,
-/// on the card as on the tab, and a press on the card where nothing lies takes the package. Drawing
-/// and pressing leave the history and the rows as they were (AR-570).
+/// on the card as on the tab, also where the card of another package lies under them all, and a press
+/// on the card where nothing lies takes the package. Drawing and pressing leave the history and the
+/// rows as they were (AR-570).
 #[test]
 fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2464,6 +2465,9 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
         let invoice = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Invoice" }));
         let place = |element: &str, (x, y, width, height): (i64, i64, i64, i64)| serde_json::json!({ "diagram": top, "element": element, "x": x, "y": y, "width": width, "height": height });
         let class_card = owning_path_made(&mut h, "diagram.place", place(&invoice, (210, 120, 140, 100)));
+        // Another package's card lies under the tab, and so under all of them.
+        let ground = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Ground", "parent": root }));
+        let ground_card = owning_path_made(&mut h, "diagram.place", place(&ground, (180, 90, 180, 60)));
         let sales = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales", "parent": root }));
         let card = owning_path_made(&mut h, "diagram.place", place(&sales, (200, 160, 320, 200)));
         h.run();
@@ -2477,6 +2481,8 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
         // Where the class covers the package's tab, above its card.
         let on_tab = class_rect.intersect(rect_of(&h, &format!("workspace.canvas.node.{card}.tab"))).center();
         assert!(card_rect.contains(class_rect.center()) && !card_rect.contains(on_tab), "{theme:?}: {class_rect:?} {card_rect:?} {on_tab:?}");
+        let under = rect_of(&h, &format!("workspace.canvas.node.{ground_card}"));
+        assert!(under.contains(on_tab), "{theme:?}: {under:?} {on_tab:?}");
         let (class_at, card_at) = (filled_at(&h, class_rect), filled_at(&h, card_rect));
         assert!(card_at.is_some() && class_at > card_at, "{theme:?}: the class is painted after the card: {class_at:?} {card_at:?}");
         let selected = |h: &Harness<'static, Shell>| {

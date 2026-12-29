@@ -20293,7 +20293,8 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
 
 /// What lies on top at a point is what was drawn last there (AR-558): a card's parts and labels lie
 /// over it and under every card drawn after it, of a part and a label of one card over each other
-/// the label, of two labels of one card the one drawn later, and none where nothing is.
+/// the label, of two labels of one card the one drawn later, and none where nothing is. A figure without a card is
+/// there by its parts alone, not by its rectangle or the box around its label (AR-1073).
 #[test]
 fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     use crate::canvas::{CardLabel, CardPart, OnTop, on_top};
@@ -20301,7 +20302,7 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     let (a, b) = (id(1), id(2));
     let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
     // Card a, then card b over its right half; a's part and label lie inside a, both across b too.
-    let cards = [(a, r(0.0, 0.0, 200.0, 100.0)), (b, r(100.0, 0.0, 200.0, 100.0))];
+    let cards = [(a, Some(r(0.0, 0.0, 200.0, 100.0))), (b, Some(r(100.0, 0.0, 200.0, 100.0)))];
     let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
     let label =
         |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into(), hover: true };
@@ -20315,4 +20316,13 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     assert_eq!(top(150.0, 15.0), Some(OnTop::Card), "b over a's part");
     assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "b over a's label");
     assert_eq!(top(350.0, 50.0), None, "nothing");
+    // The same with b a figure without a card, a part of it at the right end of a's, its label around both.
+    let figure = CardPart { rect: r(150.0, 10.0, 60.0, 20.0), node: b, hover: None };
+    let (cards, parts) = ([cards[0], (b, None)], [parts[0].clone(), figure]);
+    let labels = [CardLabel { node: b, ..label(r(100.0, 0.0, 200.0, 100.0), "around") }];
+    let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
+    assert_eq!(top(120.0, 15.0), Some(OnTop::Part(&parts[0])), "a's part through b's empty room");
+    assert_eq!(top(160.0, 15.0), Some(OnTop::Part(&parts[1])), "b's own part");
+    assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "a through b's empty room");
+    assert_eq!(top(250.0, 50.0), None, "b's empty room");
 }

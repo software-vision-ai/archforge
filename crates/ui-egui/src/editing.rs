@@ -339,11 +339,9 @@ fn decide(
     let kind = crate::kinds::kind_of(shell, store, d);
     let hit_node = |pos: Pos2| {
         let (x, y) = view.to_canvas(pos);
-        let card = match hit(store, notations, grid, x, y) {
-            Some(Hit::Node(n)) => Some(n),
-            _ => None,
-        };
-        on_top(shell, store, grid, card, pos)
+        let node = |hit| if let Some(Hit::Node(n)) = hit { Some(n) } else { None };
+        let filled = grid.hit_keeping(x, y, |n| grid.fills(n) && !notations.node_is_label(store, n));
+        on_top(shell, store, grid, node(hit(store, notations, grid, x, y)), node(filled), pos)
     };
     // A label of the figures of no one node or line as the last frame drew it, where no card is
     // over it (the label of a figure drawn across several lines).
@@ -602,12 +600,7 @@ fn decide(
                 let (x, y) = view.to_canvas(pos);
                 // A part of a card its kind drew outside it is the card's, over any line that crosses
                 // it; a card and a part over each other give the one drawn on top.
-                let hit = hit(store, notations, grid, x, y);
-                let card = match hit {
-                    Some(Hit::Node(n)) => Some(n),
-                    _ => None,
-                };
-                let target = match (on_top(shell, store, grid, card, pos), hit) {
+                let target = match (hit_node(pos), hit(store, notations, grid, x, y)) {
                     (Some(n), _) => node_target(store, notations, n),
                     (None, Some(Hit::Edge(e))) => line_target(store, notations, e),
                     (None, _) => d,
@@ -982,7 +975,8 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let (x, y) = view.to_canvas(at);
     let seen = |n: &&Obj| grid.outline(**n).is_some_and(|o| o.contains(x, y));
     let card = under.iter().rev().find(seen).or(under.last()).copied();
-    on_top(shell, store, &grid, card, at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
+    let filled = under.iter().rev().find(|n| grid.fills(**n)).copied();
+    on_top(shell, store, &grid, card, filled, at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
 
 /// The nodes of `d` that `meets` holds for, in the diagram's order, each the outermost on its branch
@@ -1009,13 +1003,13 @@ fn outermost(store: &Store, notations: &ProjectView, d: Obj, meets: impl Fn(Obj)
     out
 }
 
-/// Of the card under a point and the part of a card under it, the one drawn on top: the later in
-/// the grid's drawing order, nested nodes included, as the canvas draws them (AR-113).
-fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, at: Pos2) -> Option<Obj> {
-    match (card, part_at(shell, store, at)) {
-        (Some(c), Some(t)) if c != t => Some(if grid.drawn_at(t) > grid.drawn_at(c) { t } else { c }),
-        (c, t) => c.or(t),
-    }
+/// What is seen on top under a point: of the part of a card there and `filled`, the topmost card there that
+/// fills its rectangle, the later in the grid's drawing order, nested nodes included, as the canvas draws
+/// them (AR-113). A figure without a card is seen by its parts alone ([`archforge_diagram::grid::Outline`]),
+/// so its empty rectangle hides neither. `card`, what the grid has there, is taken where no part is.
+fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, filled: Option<Obj>, at: Pos2) -> Option<Obj> {
+    let Some(part) = part_at(shell, store, at) else { return card };
+    filled.filter(|c| grid.drawn_at(*c) > grid.drawn_at(part)).or(Some(part))
 }
 
 /// The node of the part of a card its kind drew outside it in the last frame under a screen point,

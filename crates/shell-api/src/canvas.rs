@@ -665,7 +665,9 @@ pub struct EndText {
 /// A part of a card that its diagram's kind drew outside the card's rectangle and that takes a
 /// press as the card does ([`crate::kinds::DiagramKind::draw_card`]): where it was on screen, its
 /// node, and what the pointer on it shows, when anything (the whole of a text the part shows only
-/// cut). Of a card and a part over each other, the one drawn later takes the press.
+/// cut). Of a card and a part over each other, the one drawn later takes the press. A figure without a
+/// card, whose rectangle is empty around it ([`archforge_diagram::grid::Outline`]), is seen by its parts
+/// alone, so its kind hands over everything it draws as parts, within the rectangle too.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardPart {
     pub rect: Rect,
@@ -1175,7 +1177,8 @@ pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>, cards: imp
 /// their notations hide left out (AR-951). The store's order is untouched. Each node is where it is
 /// drawn ([`archforge_diagram::grid::drawn_bounds`]) with what its drawing fills there
 /// ([`archforge_diagram::grid::Outline`]), so a press, a line's end and a route meet the card, or the
-/// figure, as it is painted.
+/// figure, as it is painted; of the name under a figure, the room it is reckoned to take, which its words
+/// may not all need.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
     Grid::build_drawn(store, notations, d)
 }

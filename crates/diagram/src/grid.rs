@@ -472,6 +472,12 @@ impl Grid {
         self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| &item.outline)
     }
 
+    /// Whether the drawing of the node `n` fills its rectangle, as a card and a note do. A figure without a card
+    /// ([`Outline`]) does not, so its rectangle hides nothing. True for a node the index does not hold.
+    pub fn fills(&self, n: Obj) -> bool {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).is_none_or(|item| item.outline.body == item.rect)
+    }
+
     /// Where the ends of the line `e` sit along their boxes' sides, as the index routed it
     /// ([`crate::route::spreads`]): what a frame drawn from the index reads while no node is moved, so
     /// it works none out again (AR-946); none for a line it does not hold.

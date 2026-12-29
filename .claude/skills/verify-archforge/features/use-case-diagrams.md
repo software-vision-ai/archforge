@@ -128,8 +128,9 @@ the same actor stands on any number of them.
   its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node, which
   begins right beside each line of the name. Links and clicks go by the lines the name is reckoned to take, so
   under a name that needs fewer, `Notification Coordinator` or one in Arabic, a line from below ends one or two
-  lines lower. What else shows through that margin, another figure or a note, is
-  taken there too, and elsewhere in it the figure. A double click on the figure's name, F2 on the one
+  lines lower. What else shows through that margin, another figure, the letters of its name or a note, is
+  taken there too, whichever was placed later, and elsewhere in it the figure. Zooming and dragging never break a
+  name anew. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
   stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
   Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
@@ -355,10 +356,14 @@ package.
   ends at the name. Rename the actor `Regional Administrator HR`, on two lines, and move the note down and to the
   right: the line ends right at the name, not at the edge of the node, and a note under the room beside the name is
   selected by a click there. Rename it `أمين المكتبة العامة` with `uml.actor.rename`, as `$V type` closes a field when a
-  text begins with such a letter, and drag a corner in until each word has a line: they have 4, 7 and 6 letters from
+  text begins with a letter of another script, such as Arabic or Cyrillic, and drag a corner in until each word has a line: they have 4, 7 and 6 letters from
   the top, and none runs out of the node. The app loads no font for Arabic or Hebrew, so each letter is a box; the
-  tests in `apps/archforge/tests/uml_window/actor_figures.rs` check the letters themselves. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
-  actor 100 units to the right of the first: a click on the first one's right hand selects the first. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
+  tests in `apps/archforge/tests/uml_window/actor_figures.rs` check the letters themselves. Rename it
+  `図書館の会員サービス担当者`, make its node 120 wide with `diagram.resize`, and zoom step by step: the lines stay as
+  they are. Rename it back to `Member`. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  actor 100 units to the right of the first: a click on the first one's right hand selects the first. Name the
+  first `Notification Coordinator` and put the second 125 units to its right: a click on the last letters selects the
+  first. Rename it back to `Member`. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
   Save, close and reopen: both diagrams show `Member` where it stood.

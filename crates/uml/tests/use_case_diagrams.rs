@@ -572,8 +572,10 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
         };
         let of_note = grid.outline(note).unwrap();
         assert_eq!(*of_note, Outline::whole(grid.rect(note).unwrap()));
+        assert!(grid.fills(note), "{round}: a note fills its node");
         for (n, [out, back]) in nodes.iter().zip(&links) {
             let (outline, at) = (grid.outline(*n).unwrap(), grid.rect(*n).unwrap());
+            assert_eq!(grid.fills(*n), outline.name.is_empty(), "{round}: a card fills its node, and a figure over its name does not");
             for r in outline.name.iter().chain([&outline.body]) {
                 let inside =
                     r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && r.x + r.width < at.x + at.width + 1e-3 && r.y + r.height < at.y + at.height + 1e-3;
