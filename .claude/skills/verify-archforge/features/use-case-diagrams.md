@@ -354,8 +354,10 @@ package.
   press Delete: the link goes, the figure and the note stay; undo. Move the note under the figure: the line
   ends at the name. Rename the actor `Regional Administrator HR`, on two lines, and move the note down and to the
   right: the line ends right at the name, not at the edge of the node, and a note under the room beside the name is
-  selected by a click there. Rename it `أمين المكتبة العامة` and drag the figure's side in until the name takes two
-  lines: every letter stands once, `أمين` at the right of the first line, and nothing runs out of the node. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  selected by a click there. Rename it `أمين المكتبة العامة` with `uml.actor.rename`, as `$V type` closes a field when a
+  text begins with such a letter, and drag a corner in until each word has a line: they have 4, 7 and 6 letters from
+  the top, and none runs out of the node. The app loads no font for Arabic or Hebrew, so each letter is a box; the
+  tests in `apps/archforge/tests/uml_window/actor_figures.rs` check the letters themselves. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
   actor 100 units to the right of the first: a click on the first one's right hand selects the first. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
