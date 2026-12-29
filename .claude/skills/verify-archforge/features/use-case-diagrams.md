@@ -123,7 +123,10 @@ the same actor stands on any number of them.
   one size. The same actor goes on as many diagrams as wanted, once on each: dropped a second time, its
   figure is selected and brought into view, and the canvas says "Already on this diagram"; an agent's second
   placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
-  actor's, so a rename shows on every diagram at once. A double click on the figure's name, F2 on the one
+  actor's, so a rename shows on every diagram at once. A note's link ends at the figure or, from below, at
+  its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node; what
+  else shows through that margin, another figure or a note, is taken there too, and elsewhere in it the
+  figure. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
   stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
   Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
@@ -338,7 +341,10 @@ package.
   Press Delete on the figure: it is gone from this diagram, and `uml.actor.list` still has `Member`. Undo,
   press Shift+Delete and confirm: both diagrams are without it, and one undo brings both figures back where
   they stood. Drag the note's handle (`workspace.canvas.adorn.link`) onto the figure: a dashed line ends at
-  the figure. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
+  the figure. Click the line right beside the figure, within the node (`workspace.canvas.node.<node>`), and
+  press Delete: the link goes, the figure and the note stay; undo. Move the note under the figure: the line
+  ends at the name. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  actor 100 units to the right of the first: a click on the first one's right hand selects the first. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
   Save, close and reopen: both diagrams show `Member` where it stood.

@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
-use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{DiagramView, Grid, edge, node, point, style};
+use archforge_diagram::grid::{Outline, bounds_of};
+use archforge_diagram::{Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
@@ -872,6 +872,15 @@ impl Drawing<'_> {
         }
     }
 
+    /// What the drawing of the node `n` fills of where it is drawn, in diagram coordinates: a note's link
+    /// ends on it. The grid's, and worked out anew for a node a gesture previews.
+    pub fn outline(&self, n: Obj) -> Outline {
+        self.grid.outline(n).filter(|_| !self.drawn.contains_key(&n)).unwrap_or_else(|| {
+            let at = self.model_rect(n);
+            self.notations.node_outline(self.store, n, &at).unwrap_or(Outline::whole(at))
+        })
+    }
+
     /// The diagram's cards and notes, nested ones included, in drawing order, in diagram coordinates
     /// where they are drawn, a gesture's preview where it has one: what an avoiding line goes around,
     /// as the grid's routes do, read from [`Drawing::grid`] as the frame goes, never gathered.
@@ -1164,11 +1173,11 @@ pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>, cards: imp
 /// (a card that stands behind others) under the other figures, each group in stored order, so a
 /// card or a note placed over such a card stays in sight and takes the press (AR-570); the lines
 /// their notations hide left out (AR-951). The store's order is untouched. Each node is where it is
-/// drawn ([`archforge_diagram::grid::drawn_bounds`]), so a press, a line's end and a route meet the
-/// card as it is painted.
+/// drawn ([`archforge_diagram::grid::drawn_bounds`]) with what its drawing fills there
+/// ([`archforge_diagram::grid::Outline`]), so a press, a line's end and a route meet the card, or the
+/// figure, as it is painted.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    let (behind, role) = (|n| notations.node_drawn_behind(store, n), |e| notations.line_role(store, e));
-    Grid::build_by(store, d, behind, role, |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
+    Grid::build_drawn(store, notations, d)
 }
 
 /// Where the node `n` is drawn on screen, the one rect the interface reads for a node: a gesture's

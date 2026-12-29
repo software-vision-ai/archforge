@@ -111,8 +111,9 @@ pub mod values;
 
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line};
-use archforge_diagram::{LineRole, Notation, ProjectView};
+use archforge_diagram::figure::{Card, Line, stick};
+use archforge_diagram::grid::Outline;
+use archforge_diagram::{LineRole, Notation, ProjectView, Rect};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
 
 pub use generated::classes::*;
@@ -347,6 +348,14 @@ impl Notation for UmlNotation {
         store
             .class_of(element)
             .map_or(CLASS_SIZE, |class| if class == ACTOR { figures::actor_size(store, element) } else { self.default_size(class) })
+    }
+
+    /// An actor's stick figure and the name under it (AR-1073); any other element fills its node.
+    fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        (store.class_of(element).ok() == Some(ACTOR)).then(|| {
+            let placed = stick(&archforge_core::name_of(store, element), at);
+            Outline { body: placed.figure, name: (placed.name.width > 0.0).then_some(placed.name) }
+        })
     }
 
     /// Associations, generalizations, dependencies, interface realizations, association classes,

@@ -963,8 +963,9 @@ pub fn remove_selected_line(shell: &mut Shell, d: Obj) -> bool {
 /// The topmost node of `d` under a screen point whose element takes part in the diagram kind's
 /// gestures: on its card, the one drawn on top where cards overlap (a card its notation draws
 /// behind the others lies under them, whatever their stored order), or on a part of one its kind
-/// drew outside it, the one drawn on top where a card covers a part (AR-570). A nested card counts
-/// where it lies outside its parent ([`outermost`]).
+/// drew outside it, the one drawn on top where a card covers a part (AR-570). A card or a figure seen
+/// through the empty margin of another comes before that one ([`archforge_diagram::grid::Outline`]). A
+/// nested card counts where it lies outside its parent ([`outermost`]).
 fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
@@ -978,7 +979,10 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
         .filter(|n| part_of_node(kind, store, *n).is_some())
         .collect();
     grid.sort_drawn(&mut under);
-    on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
+    let (x, y) = view.to_canvas(at);
+    let seen = |n: &&Obj| grid.outline(**n).is_some_and(|o| o.contains(x, y));
+    let card = under.iter().rev().find(seen).or(under.last()).copied();
+    on_top(shell, store, &grid, card, at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
 
 /// The nodes of `d` that `meets` holds for, in the diagram's order, each the outermost on its branch

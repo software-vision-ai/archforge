@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
-use crate::{DiagramView, LineRole, diagram, edge, node, node_tree, point};
+use crate::{DiagramView, LineRole, ProjectView, diagram, edge, node, node_tree, point};
 
 /// A cell's side, in the logical unit.
 pub const CELL: f64 = 256.0;
@@ -92,15 +92,68 @@ pub struct Visible {
     pub edges: Vec<Obj>,
 }
 
+/// What of a node's rectangle its drawing fills, worked out without a font: all of it for a card and a
+/// note; the figure and the name under it for a figure without a card, whose rectangle is empty around the
+/// two. What is drawn, what a point hits and where a note's link ends all go by it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Outline {
+    /// The card, or the figure: the middle of it is what a link aims at.
+    pub body: Rect,
+    /// The name under the figure; none where the body holds it.
+    pub name: Option<Rect>,
+}
+
+impl Outline {
+    /// The outline of a node that fills its rectangle.
+    pub fn whole(rect: Rect) -> Outline {
+        Outline { body: rect, name: None }
+    }
+
+    pub fn contains(&self, px: f64, py: f64) -> bool {
+        self.body.contains(px, py) || self.name.is_some_and(|name| name.contains(px, py))
+    }
+
+    /// Where the line from the body's middle to `toward` leaves the outline for the last time on its way:
+    /// the name where the way leads through it, else the body ([`exit_point`]).
+    pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
+        let (x, y) = self.body.center();
+        let (dx, dy) = (toward.0 - x, toward.1 - y);
+        let through_name = self.name.and_then(|name| {
+            let (left, right) = crossed(x, dx, name.x, name.x + name.width)?;
+            let (top, bottom) = crossed(y, dy, name.y, name.y + name.height)?;
+            let (enters, leaves) = (left.max(top), right.min(bottom));
+            (enters <= leaves && leaves > 0.0 && leaves <= 1.0).then_some((x + dx * leaves, y + dy * leaves))
+        });
+        through_name.unwrap_or_else(|| exit_point(&self.body, toward))
+    }
+}
+
+/// Between which shares of `by` a value that starts at `from` and moves by `by` is within `low` and `high`;
+/// none where it never is.
+fn crossed(from: f64, by: f64, low: f64, high: f64) -> Option<(f64, f64)> {
+    if by.abs() <= f64::EPSILON {
+        return (from >= low && from <= high).then_some((f64::NEG_INFINITY, f64::INFINITY));
+    }
+    let (a, b) = ((low - from) / by, (high - from) / by);
+    Some((a.min(b), a.max(b)))
+}
+
+/// The two ends of a note's link between the nodes `source` and `target`: each on its own outline, on the
+/// straight line between the middles of the two, so that the direction of the link makes no difference.
+pub fn note_link(source: &Outline, target: &Outline) -> [(f64, f64); 2] {
+    [source.exit(target.body.center()), target.exit(source.body.center())]
+}
+
 struct NodeItem {
     obj: Obj,
     rect: Rect,
+    outline: Outline,
 }
 
 struct EdgeItem {
     obj: Obj,
     /// The line as drawn: from the source's edge through the waypoints to the target's edge; a
-    /// note link straight to a node's edge or to a line's middle.
+    /// note link straight to a node's outline or to a line's middle.
     points: Vec<(f64, f64)>,
     bounds: Rect,
 }
@@ -244,6 +297,33 @@ impl Grid {
     /// at `bounds`: an interface's grid takes [`drawn_bounds`], so it hits, routes lines from, and
     /// routes avoiding lines around, a node where it is drawn, nested ones too.
     pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, role: impl Fn(Obj) -> LineRole, bounds: impl Fn(Obj) -> Rect) -> Grid {
+        Grid::build_outlined(store, diagram, behind, role, bounds, |_, _| None)
+    }
+
+    /// `diagram` as an interface draws it, all of it as `view` says: which nodes lie under the others,
+    /// what each line is, where each node is drawn ([`drawn_bounds`]) and what its drawing fills there
+    /// ([`ProjectView::node_outline`]). The canvas and a comparison's sides are both drawn from it.
+    pub fn build_drawn(store: &Store, view: &ProjectView, diagram: Obj) -> Grid {
+        Grid::build_outlined(
+            store,
+            diagram,
+            |n| view.node_drawn_behind(store, n),
+            |e| view.line_role(store, e),
+            |n| drawn_bounds(store, view, n),
+            |n, at| view.node_outline(store, n, at),
+        )
+    }
+
+    /// [`Grid::build_by`] with what each node's drawing fills of its bounds; all of them where `outline`
+    /// says none.
+    fn build_outlined(
+        store: &Store,
+        diagram: Obj,
+        behind: impl Fn(Obj) -> bool,
+        role: impl Fn(Obj) -> LineRole,
+        bounds: impl Fn(Obj) -> Rect,
+        outline: impl Fn(Obj, &Rect) -> Option<Outline>,
+    ) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
@@ -255,7 +335,7 @@ impl Grid {
                 for c in rect.node_cells() {
                     node_cells.entry(c).or_default().push(i);
                 }
-                nodes.push(NodeItem { obj: n, rect });
+                nodes.push(NodeItem { obj: n, rect, outline: outline(n, &rect).unwrap_or(Outline::whole(rect)) });
             }
         }
         let mut edges = Vec::new();
@@ -276,25 +356,23 @@ impl Grid {
         let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), &bounds);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden.contains(e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
-            let rect_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i)).map(|n| n.rect);
+            let item_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i));
             let (source, target) = (end_obj(edge::SOURCE), end_obj(edge::TARGET));
-            let Some(src) = rect_of(source) else { continue };
+            let Some(from) = item_of(source) else { continue };
+            let src = from.rect;
             let element = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref());
             // The line as the canvas draws it: cut at the nodes' edges, a node's own line looping
-            // out of its right side; a note link straight, to a node's edge or a line's middle.
+            // out of its right side; a note link straight, to a node's outline or a line's middle.
             let points = if element.is_none() {
-                let dst = match rect_of(target) {
-                    Some(t) => exit_point(&t, src.center()),
-                    None => match target.and_then(|t| middles.get(&t).copied()) {
-                        Some(m) => m,
-                        None => continue,
-                    },
-                };
-                vec![exit_point(&src, dst), dst]
+                match (item_of(target), target.and_then(|t| middles.get(&t).copied())) {
+                    (Some(to), _) => note_link(&from.outline, &to.outline).to_vec(),
+                    (None, Some(middle)) => vec![from.outline.exit(middle), middle],
+                    (None, None) => continue,
+                }
             } else if source == target {
                 self_loop(&src)
             } else {
-                let Some(dst) = rect_of(target) else { continue };
+                let Some(dst) = item_of(target).map(|n| n.rect) else { continue };
                 let via: Vec<(f64, f64)> = store
                     .list(e, edge::WAYPOINT)
                     .unwrap_or_default()
@@ -375,6 +453,12 @@ impl Grid {
         self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
     }
 
+    /// What of its rectangle the drawing of the node `n` fills, as the build worked it out; none for a node
+    /// the index does not hold.
+    pub fn outline(&self, n: Obj) -> Option<Outline> {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.outline)
+    }
+
     /// Where the ends of the line `e` sit along their boxes' sides, as the index routed it
     /// ([`crate::route::spreads`]): what a frame drawn from the index reads while no node is moved, so
     /// it works none out again (AR-946); none for a line it does not hold.
@@ -417,7 +501,9 @@ impl Grid {
         best.and_then(|(_, i)| self.edges.get(i)).map(|e| e.obj)
     }
 
-    /// The topmost node at a point, else the nearest edge within [`EDGE_TOLERANCE`].
+    /// What a point hits, as it is seen: the topmost node whose [`Outline`] holds it, else the nearest edge
+    /// within [`EDGE_TOLERANCE`], else the topmost node whose rectangle does, by its empty margin. A card
+    /// and a note fill their rectangles, so they come before any edge.
     pub fn hit(&self, x: f64, y: f64) -> Option<Hit> {
         self.hit_keeping(x, y, |_| true)
     }
@@ -428,21 +514,12 @@ impl Grid {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let c = (cell(x), cell(y));
-        if let Some(top) =
-            self.node_cells.get(&c).into_iter().flatten().filter(|i| self.nodes.get(**i).is_some_and(|n| n.rect.contains(x, y) && keep(n.obj))).max()
-        {
-            return self.nodes.get(*top).map(|n| Hit::Node(n.obj));
-        }
-        let mut best: Option<(f64, usize)> = None;
-        for i in self.edge_cells.get(&c).into_iter().flatten() {
-            let Some(e) = self.edges.get(*i) else { continue };
-            let d = e.points.windows(2).map(|s| if let [a, b] = s { distance(*a, *b, (x, y)) } else { f64::INFINITY }).fold(f64::INFINITY, f64::min);
-            if d <= EDGE_TOLERANCE && best.is_none_or(|(bd, bi)| d < bd || (d == bd && *i > bi)) {
-                best = Some((d, *i));
-            }
-        }
-        best.and_then(|(_, i)| self.edges.get(i)).map(|e| Hit::Edge(e.obj))
+        let here = || self.node_cells.get(&(cell(x), cell(y))).into_iter().flatten().filter_map(|i| Some((i, self.nodes.get(*i)?)));
+        let topmost = |holds: &dyn Fn(&NodeItem) -> bool| here().filter(|(_, n)| holds(n) && keep(n.obj)).max_by_key(|(i, _)| *i).map(|(_, n)| n.obj);
+        topmost(&|n| n.outline.contains(x, y))
+            .map(Hit::Node)
+            .or_else(|| self.hit_edge(x, y, |_| true).map(Hit::Edge))
+            .or_else(|| topmost(&|n| n.rect.contains(x, y)).map(Hit::Node))
     }
 
     /// The nodes and edges a viewport shows, in drawing order; nothing for a viewport that is not a

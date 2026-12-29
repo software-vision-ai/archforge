@@ -1648,19 +1648,18 @@ fn halo(paint: &egui::Painter, points: &[Pos2], stroke: Stroke, p: &Palette) {
 }
 
 /// A note link (owner decision): dashed and straight, from the note's edge to the
-/// edge of the card it points at, of the figure a kind drew without one
-/// ([`crate::kinds::DiagramKind::outline`]), or to the middle of the line.
+/// edge of the card it points at, of the figure drawn without one or its name, or to the middle of the
+/// line, where the grid holds it for a press ([`archforge_diagram::grid::note_link`]).
 fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widgets::Registry, ui: &egui::Ui) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return };
-    let s_rect = d.node_rect(source);
+    let on_screen = |(x, y): (f64, f64)| d.view.to_screen(x, y);
     let (from, to) = if store.class_of(target).ok() == Some(archforge_diagram::EDGE) {
         let Some(line) = edge_points(d, target) else { return };
         let middle = along(&line, 0.5);
-        (exit_point(s_rect, middle), middle)
+        (on_screen(d.outline(source).exit(d.view.to_canvas(middle))), middle)
     } else {
-        let t_rect = d.kinds_asked().find_map(|k| k.outline(paint, d, target)).unwrap_or_else(|| d.node_rect(target));
-        (exit_point(s_rect, t_rect.center()), exit_point(t_rect, s_rect.center()))
+        archforge_diagram::grid::note_link(&d.outline(source), &d.outline(target)).map(on_screen).into()
     };
     if !from.is_finite() || !to.is_finite() {
         return;

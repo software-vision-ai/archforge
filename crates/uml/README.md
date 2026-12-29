@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` (AR-1073), and nothing else yet, have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and nothing else yet, have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards

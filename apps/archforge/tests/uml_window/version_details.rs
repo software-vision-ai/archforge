@@ -198,19 +198,106 @@ fn a_comparison_lists_a_moved_figure_under_its_diagram() {
     });
 }
 
+/// `case:compared-link`: a comparison's mark of a link between a note and an actor lies on the link as it is drawn
+/// there, from the note to the figure, on both sides, with the actor under another name and its figure of another
+/// size in the older version (AR-1073).
+#[test]
+fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
+    use serde_json::json;
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+        let member = edit(&mut h, "uml.actor.add", json!({ "package": library, "name": "Member of the reading club for the children" }));
+        let d = edit(&mut h, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": library, "name": "Lending" }));
+        let node = edit(&mut h, "diagram.place", json!({ "diagram": d, "element": member, "x": 100, "y": 100, "width": 172, "height": 107 }));
+        let note = edit(&mut h, "diagram.note", json!({ "diagram": d, "text": "Asks", "x": 400, "y": 60 }));
+        let [beside, below] = [(400, 60), (100, 400)].map(|(x, y)| {
+            let other = edit(&mut h, "diagram.note", json!({ "diagram": d, "text": "Pays", "x": x, "y": y + 160 }));
+            edit(&mut h, "diagram.connect", json!({ "diagram": d, "source": node, "target": other }))
+        });
+        let gone = edit(&mut h, "diagram.connect", json!({ "diagram": d, "source": note, "target": node }));
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        super::compared(&mut h);
+        edit(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Member" }));
+        edit(&mut h, "diagram.style", json!({ "ids": [beside, below], "stroke": "#cc0000" }));
+        edit(&mut h, "diagram.disconnect", json!({ "edge": gone }));
+        list_still(&mut h);
+        let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.area == Area::Diagram).cloned().unwrap();
+        tap(&mut h, &format!("workspace.versions.change.{}.{}", row.id, row.class.0));
+        frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, BEFORE));
+        for (side, links) in [("before", 3), ("after", 2)] {
+            let at = rect_of(&h, &format!("workspace.change-view.{side}"));
+            let (dashes, marks) = dashes_and_marks(&h, at);
+            assert_eq!(marks.len(), links, "{theme:?}: {side}: a mark on each link: {marks:?}");
+            // The figure around its head, as wide as 44 of the head's 18 and as high as 74, and the name.
+            let (head, radius) = head_in(&h, at);
+            let corner = head - egui::vec2(22.0, 12.0) * (radius / 9.0);
+            let figure = egui::Rect::from_min_size(corner, egui::vec2(44.0, 74.0) * (radius / 9.0));
+            let name = rect_of(&h, &format!("workspace.change-view.{side}.node.{node}.name"));
+            for [from, to] in marks {
+                let ends_at = |r: egui::Rect| [from, to].iter().any(|p| r.expand(0.5).contains(*p) && !r.shrink(0.5).contains(*p));
+                assert!(ends_at(figure) || ends_at(name), "{theme:?}: {side}: {from:?} to {to:?}, the figure {figure:?} and its name {name:?}");
+                let (along, far) = ((to - from).normalized(), from.distance(to));
+                // The dashes on the line the mark lies on, however far either runs past the other.
+                let on = |p: &egui::Pos2| (*p - from - along * (*p - from).dot(along)).length() < 0.3;
+                let mine = dashes.iter().filter(|d| d.iter().all(on)).flatten().map(|p| (*p - from).dot(along));
+                let (first, last) = mine.fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s), b.max(s)));
+                // The first dash begins where the link does; a gap, four units long at most, may come at its end.
+                assert!(
+                    first.abs() < 0.3 && last < far + 0.3 && last > far - 4.3,
+                    "{theme:?}: {side}: dashes {first} to {last} of a mark {far} long"
+                );
+            }
+        }
+    });
+}
+
+/// The dashes of the links drawn within `at`, and the marks of a change that lie on lines of two points there.
+fn dashes_and_marks(h: &Harness<'static, Shell>, at: egui::Rect) -> (Vec<[egui::Pos2; 2]>, Vec<[egui::Pos2; 2]>) {
+    type Lines = Vec<[egui::Pos2; 2]>;
+    fn walk(s: &egui::Shape, dashes: &mut Lines, marks: &mut Lines) {
+        match s {
+            egui::Shape::LineSegment { points, .. } if points[0].distance(points[1]) < 5.1 => dashes.push(*points),
+            egui::Shape::Path(p) if !p.closed && p.stroke.width >= 2.0 => marks.extend(<[egui::Pos2; 2]>::try_from(p.points.clone())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, dashes, marks)),
+            _ => {}
+        }
+    }
+    let (mut dashes, mut marks) = (Vec::new(), Vec::new());
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut dashes, &mut marks));
+    dashes.retain(|d| at.contains(d[0]));
+    marks.retain(|m| at.contains(m[0]));
+    (dashes, marks)
+}
+
+/// The middle and the radius of the head of the one stick figure drawn within `at`.
+fn head_in(h: &Harness<'static, Shell>, at: egui::Rect) -> (egui::Pos2, f32) {
+    let heads = circles_in(h, at);
+    let [head] = heads[..] else { panic!("one head in {at:?}: {heads:?}") };
+    head
+}
+
 /// The middles of the heads of the stick figures drawn within `at`, from the left.
 fn heads_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<egui::Pos2> {
-    fn walk(s: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+    circles_in(h, at).into_iter().map(|(middle, _)| middle).collect()
+}
+
+/// The middle and the radius of each circle with a line around it drawn within `at`, from the left.
+fn circles_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<(egui::Pos2, f32)> {
+    fn walk(s: &egui::Shape, out: &mut Vec<(egui::Pos2, f32)>) {
         match s {
-            egui::Shape::Circle(c) if c.stroke.width > 0.0 => out.push(c.center),
+            egui::Shape::Circle(c) if c.stroke.width > 0.0 => out.push((c.center, c.radius)),
             egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
             _ => {}
         }
     }
     let mut heads = Vec::new();
     h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut heads));
-    heads.retain(|c| at.contains(*c));
-    heads.sort_by(|a, b| a.x.total_cmp(&b.x));
+    heads.retain(|(c, _)| at.contains(*c));
+    heads.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
     heads
 }
 

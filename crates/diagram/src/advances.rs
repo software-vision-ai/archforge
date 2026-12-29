@@ -80,6 +80,11 @@ fn advance(c: char, semibold: bool) -> u16 {
     }
 }
 
+/// Whether the advance of `c` is known, and not only taken to be no wider than the widest letter's.
+pub(crate) fn known(c: char) -> bool {
+    advance(c, false) != WIDEST || covered(c).is_some()
+}
+
 /// How wide `text` is at `size`, regular or semibold: as wide as it is drawn or a little wider,
 /// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {

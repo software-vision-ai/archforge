@@ -1,12 +1,11 @@
 //! An actor on a UML use case diagram (AR-1073; FigCraft component Canvas / Use case actor, 128324):
 //! a stick figure with the actor's name below it, both in the node's rectangle, which UML's kind draws
-//! itself (`DiagramKind::draw_card`); where the name is typed in place, below the figure
-//! (`DiagramKind::name_field`); and the figure with its name as they stand in the node, where what
-//! points at the actor ends (`DiagramKind::outline`). The node's size sizes the figure, in its own
-//! proportions; the name keeps its size and takes up to three lines, the last cut with an ellipsis,
-//! which the pointer and a screen reader read whole.
+//! itself (`DiagramKind::draw_card`), and where the name is typed in place, below the figure
+//! (`DiagramKind::name_field`). The node's size sizes the figure, in its own proportions; the name keeps
+//! its size and takes up to three lines, the last cut with an ellipsis, which the pointer and a screen
+//! reader read whole.
 
-use archforge_diagram::figure::{STICK_LINE, STICK_NAME_GAP, STICK_NAME_LINE, STICK_NAME_LINES, STICK_NAME_SIZE, STICK_SIZE, stick_name_lines};
+use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_ROOM, STICK_NAME_SIZE, STICK_SIZE, stick};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
 use egui::{Pos2, Rect, Stroke, pos2, vec2};
@@ -15,17 +14,6 @@ use crate::ux::{self, Type, types};
 use archforge_shell_api::canvas::{CardLabel, CardPart, DETAIL_ZOOM, Drawing, element_of, look_of};
 use archforge_shell_api::kinds::CardDrawn;
 use archforge_shell_api::widgets::{self, Registry};
-
-/// The least height the figure is drawn at, in diagram units, however small its node: it is never
-/// gone from sight.
-const LEAST: f32 = 8.0;
-/// The most of the node's height a name of several lines takes with the gap over it, so the figure
-/// stays the larger of the two shapes at the size it is placed and in sight at every other.
-const NAME_SHARE: f32 = 0.72;
-/// The share of the node's height a line of the name takes in a node too low for the design's, and the
-/// width in diagram units under which the name shrinks with the node.
-const LINE_SHARE: f32 = 0.4;
-const NARROW: f32 = 30.0;
 
 /// Whether the element `e` is an actor.
 pub(crate) fn is_actor(store: &Store, e: Obj) -> bool {
@@ -45,32 +33,27 @@ struct Placed {
     cut: bool,
 }
 
-/// Places the actor named `name` in its node's `rect` at zoom `z`: the name under the figure, on as
-/// many lines as it needs and the node has room for, and the figure as large as its proportions let it
-/// be over the lines a new node is made high for ([`stick_name_lines`]), both in the middle. So new
-/// figures are all of one size, also where the font needs a line less than was reckoned. All of it is
+/// Places the actor named `name` in its node's `rect` at zoom `z`, where the notation says the two stand
+/// ([`stick`]), which a press and a note's link go by too: only where the lines of the name break is the
+/// font's, and it is given a little less room than there is ([`STICK_NAME_ROOM`]), so that they break where
+/// they are reckoned to; all of it where the name does not take the lines reckoned then. All of it is
 /// worked out in diagram units and then zoomed, so neither a line of the name nor the figure jumps while
 /// the canvas zooms.
 fn place(paint: &egui::Painter, name: &str, rect: Rect, z: f32) -> Placed {
     let z = if z.is_finite() { z.max(0.001) } else { 1.0 };
-    let (w, h) = ((rect.width() / z).max(1.0), (rect.height() / z).max(1.0));
-    let small = (LINE_SHARE * h / STICK_NAME_LINE).min(w / NARROW).min(1.0);
-    let line = STICK_NAME_LINE * small;
-    let gap = STICK_NAME_GAP * (h / archforge_uml::ACTOR_SIZE.1 as f32).min(1.0);
-    let most = ((NAME_SHARE * h - gap) / line).floor().clamp(1.0, STICK_NAME_LINES as f32) as usize;
-    let set = ux::galley_rows(paint, name, types::FIGURE_NAME.scaled(small), ux::CLEAR, Some(w), most);
+    let node = archforge_diagram::Rect::new(0.0, 0.0, f64::from(rect.width() / z), f64::from(rect.height() / z));
+    let at = stick(name, &node);
+    let on_screen =
+        |r: archforge_diagram::Rect| Rect::from_min_size(rect.min + vec2(r.x as f32, r.y as f32) * z, vec2(r.width as f32, r.height as f32) * z);
+    let laid = |width: f32| ux::galley_rows(paint, name, types::FIGURE_NAME.scaled(at.scale), ux::CLEAR, Some(width), at.lines);
+    let width = node.width.max(1.0) as f32;
+    let set = Some(laid(width * STICK_NAME_ROOM)).filter(|set| set.rows.len() == at.lines && !set.elided).unwrap_or_else(|| laid(width));
     let rows: Vec<String> = set.rows.iter().map(|r| r.text().trim().to_string()).collect();
-    let name_height = line * rows.len().max(1) as f32;
-    let kept = line * stick_name_lines(name, w / small).min(most).max(rows.len()) as f32;
-    let (fw, fh) = STICK_SIZE;
-    let scale = (w / fw).min((h - gap - kept) / fh).max(LEAST / fh);
-    let figure = vec2(fw, fh) * scale;
-    let top = rect.center().y - (figure.y + gap + kept) / 2.0 * z;
-    let middle = rect.center().x;
-    let figure = Rect::from_min_size(pos2(middle - figure.x / 2.0 * z, top), figure * z);
-    let widest = set.rows.iter().map(|r| r.size.x).fold(0.0, f32::max).min(w);
-    let name = Rect::from_min_size(pos2(middle - widest / 2.0 * z, figure.bottom() + gap * z), vec2(widest, name_height) * z);
-    Placed { figure, rows, name, ty: types::FIGURE_NAME.scaled(small * z), cut: set.elided }
+    let (figure, room) = (on_screen(at.figure), on_screen(at.name));
+    let widest = set.rows.iter().map(|r| r.size.x).fold(0.0, f32::max) * z;
+    let height = STICK_NAME_LINE * at.scale * z * rows.len().max(1) as f32;
+    let name = Rect::from_min_size(pos2(room.center().x - widest / 2.0, room.top()), vec2(widest, height));
+    Placed { figure, rows, name, ty: types::FIGURE_NAME.scaled(at.scale * z), cut: set.elided }
 }
 
 /// Draws the stick figure in its box `at`, its lines `stroke` wide and coloured, its head filled with
@@ -119,7 +102,9 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     widgets::record_visible(ui, registry, &label, "label", at.name);
     let unread = at.cut || z < DETAIL_ZOOM;
     let shown = if at.cut { at.rows.join(" ") } else { name.to_string() };
-    d.parts.borrow_mut().push(CardPart { rect: c.rect.union(at.figure), node: id, hover: unread.then(|| name.to_string()) });
+    // The two of them take a press, and not the empty margin around them.
+    let parts = [at.figure, at.name].map(|rect| CardPart { rect, node: id, hover: unread.then(|| name.to_string()) });
+    d.parts.borrow_mut().extend(parts);
     d.labels.borrow_mut().push(CardLabel { rect: at.name, node: id, id: label, shown, whole: name.to_string(), hover: unread });
     true
 }
@@ -133,14 +118,6 @@ pub(crate) fn name_field(paint: &egui::Painter, store: &Store, n: Obj, rect: Rec
     let size = vec2(rect.width().max(archforge_uml::ACTOR_SIZE.0 as f32 * z), (STICK_NAME_LINE + 4.0) * z);
     let top = Pos2::new(rect.center().x - size.x / 2.0, at.name.top() - 2.0 * z);
     Some((Rect::from_min_size(top, size), types::FIGURE_NAME.scaled(z)))
-}
-
-/// Where the figure and its name stand in the actor's node `n` on the drawing `d`; none for any other
-/// card, which fills its node.
-pub(crate) fn outline(paint: &egui::Painter, d: &Drawing<'_>, n: Obj) -> Option<Rect> {
-    let actor = element_of(d.store, n, node::ELEMENT).filter(|e| is_actor(d.store, *e))?;
-    let at = place(paint, &archforge_core::name_of(d.store, actor), d.node_rect(n), d.view.zoom);
-    Some(at.figure.union(at.name))
 }
 
 /// The style the name is set in is the one a new node is sized by.

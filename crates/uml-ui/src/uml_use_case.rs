@@ -197,8 +197,4 @@ impl DiagramKind for UmlUseCaseKind {
     fn draw_card(&self, paint: &Painter, d: &Drawing<'_>, card: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
         uml_actor_draw::draw_card(paint, d, card, registry, ui)
     }
-
-    fn outline(&self, paint: &Painter, d: &Drawing<'_>, node: Obj) -> Option<Rect> {
-        uml_actor_draw::outline(paint, d, node)
-    }
 }

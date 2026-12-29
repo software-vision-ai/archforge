@@ -578,14 +578,6 @@ pub trait DiagramKind: Sync {
         let _ = (paint, d, card, registry, ui);
         false
     }
-    /// Where the figure of the node `node` stands on screen, where it is drawn smaller than its node's
-    /// rectangle and with no card around it (a figure with its name below), so that a note's link ends at
-    /// the figure and not beside it. The canvas asks the diagram's own kind first, then every other kind
-    /// it knows in turn. None, and by default: the figure fills its node.
-    fn outline(&self, paint: &egui::Painter, d: &Drawing<'_>, node: Obj) -> Option<Rect> {
-        let _ = (paint, d, node);
-        None
-    }
     /// Draws what goes with the card `card` over it and its selection ring, recording each in
     /// `registry` (a box over its top-right corner). Asked for every card,
     /// the canvas's own and those a kind drew itself, of the diagram's own kind first, then every

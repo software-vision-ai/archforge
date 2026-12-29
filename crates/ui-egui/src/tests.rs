@@ -10493,12 +10493,6 @@ impl crate::kinds::DiagramKind for SketchKind {
         });
         true
     }
-    /// The figure of a card it draws itself stands where its part is ([`sketch_part`]); any other fills
-    /// its node.
-    fn outline(&self, _: &egui::Painter, d: &crate::canvas::Drawing<'_>, node: archforge_mof::Obj) -> Option<egui::Rect> {
-        let element = crate::canvas::element_of(d.store, node, archforge_diagram::node::ELEMENT)?;
-        (self.0 == SKETCH && archforge_core::name_of(d.store, element) == SKETCH_DRAWN).then(|| sketch_part(d.node_rect(node), d.view.zoom))
-    }
     /// Draws [`SKETCH_LINKS`] under the first node's card, recorded under its own kind once each
     /// time it is asked.
     fn draw_links(&self, paint: &egui::Painter, d: &crate::canvas::Drawing<'_>, registry: &mut crate::widgets::Registry, ui: &egui::Ui) {
@@ -10618,7 +10612,6 @@ const EVERY_KIND_ASKS: &[&str] = &[
     "menu_rows",
     "new_owner_in",
     "opens_on_double_click",
-    "outline",
     "owner_of",
     "owners",
     "popover_takes_keys",
@@ -11041,11 +11034,6 @@ impl crate::kinds::DiagramKind for OtherKind {
             crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.other-card"), "label", card.rect);
         }
         true
-    }
-    /// No figure of its own that is smaller than its node.
-    fn outline(&self, _: &egui::Painter, _: &crate::canvas::Drawing<'_>, _: archforge_mof::Obj) -> Option<egui::Rect> {
-        other_asked("outline");
-        None
     }
     /// Its own mark over the card of an element named [`OTHER_OWN`]; nothing over any other.
     fn card_extras(
@@ -12513,24 +12501,76 @@ fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_fir
     }
 }
 
-/// A note's link ends at the figure where its kind says it stands, and at the card of any other element: the
-/// last dash reaches the edge of the sketch's part over the card it draws itself, and Party's own card (AR-1073).
+/// A note's link ends at what its notation says a node's drawing fills, its body or, from below, its name, and at
+/// the card of any other element: the last dash reaches it, over the empty rest of the node. There a press
+/// takes the link, and beside it the node; a link drawn by hand is let go on what shows (AR-1073).
 #[test]
-fn a_notes_link_ends_at_the_figure_its_kind_outlines() {
-    let (mut h, d, a, b) = sketch_drawn_harness(ThemeKind::Light);
+fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
+    use archforge_notations::fake::{PART, part};
+    let (mut h, d, a, b, _e) = sketch_harness();
     let s = h.state_mut().session.as_mut().unwrap();
+    let st = s.doc();
+    let element = |node: &str| {
+        let node = st.by_uuid(archforge_mof::Uuid::parse(node).unwrap()).unwrap();
+        st.uuid(crate::canvas::element_of(st, node, archforge_diagram::node::ELEMENT).unwrap()).unwrap().to_string()
+    };
+    let (party, customer) = (element(&a), element(&b));
     let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
-    let note = run("diagram.note", serde_json::json!({ "diagram": d, "text": "Why", "x": 300, "y": 500 }));
-    for target in [&a, &b] {
-        run("diagram.link-note", serde_json::json!({ "diagram": d, "note": note, "target": target }));
-    }
+    run("sketch.class.rename", serde_json::json!({ "class": customer, "name": PART }));
+    let mut note = |x: i32, y: i32| run("diagram.note", serde_json::json!({ "diagram": d, "text": "Why", "x": x, "y": y }));
+    let (beside, below) = (note(900, 30), note(640, 340));
+    let mut link = |note: &str, target: &str| run("diagram.link-note", serde_json::json!({ "diagram": d, "note": note, "target": target }));
+    let links = [link(&beside, &b), link(&below, &b), link(&below, &a)];
     h.run();
-    let ends = dash_ends(&h);
-    let near = |r: egui::Rect| ends.iter().any(|p| r.expand(6.0).contains(*p) && !r.shrink(1.0).contains(*p));
+    let zoom = h.state().canvas.zoom;
     let body = |id: &str| rect_of(&h, &format!("workspace.canvas.node.{id}"));
-    assert!(near(body(&a)), "Party's card: {ends:?}");
-    assert!(near(sketch_part(body(&b), h.state().canvas.zoom)), "the sketch's part: {ends:?}");
-    assert!(ends.iter().any(|p| body(&b).contains(*p)), "over the rest of the card, up to the part: {ends:?}");
+    let node = body(&b);
+    let outline = part(&archforge_diagram::Rect::new(0.0, 0.0, f64::from(node.width() / zoom), f64::from(node.height() / zoom)));
+    let on_screen = |r: archforge_diagram::Rect| {
+        egui::Rect::from_min_size(node.min + egui::vec2(r.x as f32, r.y as f32) * zoom, egui::vec2(r.width as f32, r.height as f32) * zoom)
+    };
+    let (figure, name) = (on_screen(outline.body), on_screen(outline.name.unwrap()));
+    let ends = dash_ends(&h);
+    let near = |r: egui::Rect| ends.iter().any(|p| r.expand(5.0).contains(*p) && !r.shrink(0.1).contains(*p));
+    assert!(near(figure) && near(name) && near(body(&a)), "the body, the name and Party's card: {ends:?}");
+    assert!(ends.iter().any(|p| node.contains(*p) && !figure.contains(*p) && !name.contains(*p)), "over the rest of the node: {ends:?}");
+    let selected = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let drawn = |h: &Harness<'static, Shell>, link: &str| rect_of(h, &format!("workspace.canvas.edge.{link}")).shrink(6.0);
+    // The first runs up to the right from the body; the second hangs under the name.
+    let up = drawn(&h, &links[0]);
+    let under = drawn(&h, &links[1]);
+    assert!((up.left() - figure.right()).abs() < 0.5 && (under.top() - name.bottom()).abs() < 0.5, "{up:?} at {figure:?}, {under:?} at {name:?}");
+    for (at, takes) in [
+        (up.left_bottom() + (up.right_top() - up.left_bottom()) * 0.1, &links[0]),
+        (figure.center(), &customer),
+        (name.center(), &customer),
+        (egui::pos2(node.right() - 20.0, node.center().y + 10.0), &customer),
+        (body(&a).center(), &party),
+    ] {
+        press(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(takes), "a press at {at:?}");
+    }
+    // Party moved under the empty part of the other shows there, and a link let go on it goes to it.
+    let s = h.state_mut().session.as_mut().unwrap();
+    s.execute("diagram.move", &serde_json::json!({ "nodes": [a], "dx": 350, "dy": 0 })).unwrap();
+    s.execute("diagram.disconnect", &serde_json::json!({ "edge": links[2] })).unwrap();
+    s.execute("view.select", &serde_json::json!({ "ids": [below] })).unwrap();
+    h.run();
+    let through = egui::pos2(figure.right() - 40.0, (figure.bottom() + name.top()) / 2.0);
+    assert!(node.contains(through) && rect_of(&h, &format!("workspace.canvas.node.{a}")).contains(through));
+    let handle = rect_of(&h, "workspace.canvas.adorn.link").center();
+    drag(&mut h, handle, through);
+    let s = h.state().session.as_ref().unwrap();
+    let node = s.doc().by_uuid(archforge_mof::Uuid::parse(&a).unwrap()).unwrap();
+    let targets = s.doc().list(s.doc().by_uuid(archforge_mof::Uuid::parse(&d).unwrap()).unwrap(), archforge_diagram::diagram::EDGE).unwrap();
+    let to_party = targets
+        .iter()
+        .filter_map(archforge_mof::Value::as_ref)
+        .filter(|e| s.doc().get(*e, archforge_diagram::edge::ELEMENT).unwrap().as_ref().is_none());
+    assert_eq!(to_party.filter(|e| crate::canvas::element_of(s.doc(), *e, archforge_diagram::edge::TARGET) == Some(node)).count(), 1);
 }
 
 /// Where each dash of the canvas's dashed lines begins and ends, as last painted.

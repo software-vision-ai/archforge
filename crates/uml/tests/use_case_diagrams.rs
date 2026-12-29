@@ -488,3 +488,147 @@ fn a_use_case_diagram_moves_up_when_its_package_is_removed() {
         assert_eq!(of(&s), Some(at(&s, &returns)), "{gone:?}: undone");
     }
 }
+
+/// Whole numbers that look random and are the same each time (splitmix64).
+struct Numbers(u64);
+
+impl Numbers {
+    /// The next of them under `n`.
+    fn under(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % n
+    }
+}
+
+/// How far the point `p` is from the line from `a` to `b`.
+fn apart(p: (f64, f64), [a, b]: [(f64, f64); 2]) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx * dx + dy * dy;
+    let t = if length > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
+}
+
+/// Wherever two actors, a class and a note stand, of any size and name, a link between the note and one of the
+/// others is taken at each of its points, or something that is drawn over it there: an outline that holds the
+/// point, or a line nearer to it. It is the same line whichever end it starts at, ends on the outline of each, and
+/// runs through neither where they stand apart; to the class, which fills its node, it runs as between two
+/// rectangles (AR-1073, `case:link-picked-along-its-whole-length`, `case:link-of-cards-unchanged`).
+#[test]
+fn a_notes_link_is_taken_wherever_it_is_drawn() {
+    use archforge_diagram::grid::{Outline, exit_point};
+    use archforge_diagram::{EDGE, Grid, Hit, NODE, Rect, diagram as on, edge, node};
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let model = u::commands::ensure_root(&mut st).unwrap();
+    let [reader, clerk] = ["Reader", "Clerk"].map(|n| put(&mut st, model, u::package::PACKAGED_ELEMENT, ACTOR, n));
+    let loan = put(&mut st, model, u::package::PACKAGED_ELEMENT, u::CLASS, "Loan");
+    let d = st.create(DIAGRAM).unwrap();
+    st.set(d, on::KIND, Value::str(USE_CASE_DIAGRAM)).unwrap();
+    let nodes = [Some(reader), Some(clerk), Some(loan), None].map(|element| {
+        let n = st.create(NODE).unwrap();
+        if let Some(e) = element {
+            st.set(n, node::ELEMENT, Value::Ref(e)).unwrap();
+        }
+        st.push(d, on::NODE, Value::Ref(n)).unwrap();
+        n
+    });
+    let note = nodes[3];
+    let links: Vec<[Obj; 2]> = nodes[..3]
+        .iter()
+        .map(|n| {
+            [[note, *n], [*n, note]].map(|[source, target]| {
+                let e = st.create(EDGE).unwrap();
+                st.set(e, edge::SOURCE, Value::Ref(source)).unwrap();
+                st.set(e, edge::TARGET, Value::Ref(target)).unwrap();
+                st.push(d, on::EDGE, Value::Ref(e)).unwrap();
+                e
+            })
+        })
+        .collect();
+    let view = ProjectView::new(ALONE);
+    let words = ["Member", "of", "the", "Notification", "service", "W", "Bibliotheksbenutzungsordnung", "read-only", "図書館", "Клиент", "Μέλος"];
+    let mut numbers = Numbers(1073);
+    let (mut beside, mut through) = (0, 0);
+    for round in 0..2000 {
+        for actor in [reader, clerk] {
+            let name: Vec<&str> = (0..1 + numbers.under(8)).map(|_| words[numbers.under(words.len() as u64) as usize]).collect();
+            st.set(actor, u::named_element::NAME, Value::str(&name.join(["", " "][numbers.under(2) as usize]))).unwrap();
+        }
+        for n in nodes {
+            // Whole units mostly, and among them nodes on one level.
+            let part = if numbers.under(4) == 0 { numbers.under(8) as f64 / 8.0 } else { 0.0 };
+            let size = |numbers: &mut Numbers| 20.0 + [numbers.under(30), numbers.under(200), numbers.under(500)][numbers.under(3) as usize] as f64;
+            let at = [(node::X, numbers.under(600) as f64 - 300.0 + part), (node::Y, numbers.under(600) as f64 - 300.0)];
+            for (prop, v) in at.into_iter().chain([(node::WIDTH, size(&mut numbers)), (node::HEIGHT, size(&mut numbers))]) {
+                st.set(n, prop, Value::Real(v)).unwrap();
+            }
+        }
+        let grid = Grid::build_drawn(&st, &view, d);
+        let within = |o: &Outline, by: f64, (x, y): (f64, f64)| {
+            let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
+            [Some(o.body), o.name].iter().flatten().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
+        };
+        let of_note = grid.outline(note).unwrap();
+        assert_eq!(of_note, Outline::whole(grid.rect(note).unwrap()));
+        for (n, [out, back]) in nodes.iter().zip(&links) {
+            let (outline, at) = (grid.outline(*n).unwrap(), grid.rect(*n).unwrap());
+            for r in [Some(outline.body), outline.name].iter().flatten() {
+                let inside =
+                    r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && r.x + r.width < at.x + at.width + 1e-3 && r.y + r.height < at.y + at.height + 1e-3;
+                assert!(inside, "{round}: {r:?} in {at:?}");
+            }
+            let [from, to] = *grid.line(*out).unwrap() else { panic!("a straight line") };
+            assert_eq!(grid.line(*back).unwrap(), [to, from], "{round}: the same line both ways");
+            if outline.name.is_none() {
+                assert_eq!(
+                    (from, to),
+                    (exit_point(&of_note.body, at.center()), exit_point(&at, of_note.body.center())),
+                    "{round}: between rectangles"
+                );
+            }
+            for (o, end) in [(&of_note, from), (&outline, to)] {
+                assert!(within(o, 1e-6, end) && !within(o, -1e-6, end), "{round}: {end:?} on {o:?}");
+            }
+            let clear = !at.intersects(&of_note.body);
+            if clear {
+                beside += 1;
+                through += usize::from(outline.name.is_some_and(|name| (to.1 - name.y - name.height).abs() < 1e-6));
+            }
+            for i in 1..40 {
+                let share = f64::from(i) / 40.0;
+                let p = (from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share);
+                assert!(!clear || !within(&of_note, -1e-6, p) && !within(&outline, -1e-6, p), "{round}: {p:?} runs through an end of its own");
+                match grid.hit(p.0, p.1).unwrap() {
+                    Hit::Node(over) => assert!(within(&grid.outline(over).unwrap(), 0.0, p), "{round}: {p:?} taken by an empty margin"),
+                    Hit::Edge(e) => {
+                        let line = grid.line(e).unwrap();
+                        assert!(e == *out || e == *back || apart(p, [line[0], line[1]]) <= 1e-9, "{round}: {p:?} taken by another line");
+                    }
+                }
+            }
+        }
+    }
+    assert!(beside > 1000 && through > 100, "links seen whole: {beside}, up to a name from below: {through}");
+}
+
+/// An actor without a name, which no command makes, is its figure alone: a note's link from below ends at its
+/// feet, and not at a name that nobody sees.
+#[test]
+fn an_actor_without_a_name_is_outlined_by_its_figure() {
+    use archforge_diagram::Rect;
+    use archforge_diagram::grid::{Outline, note_link};
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let model = u::commands::ensure_root(&mut st).unwrap();
+    let actor = put(&mut st, model, u::package::PACKAGED_ELEMENT, ACTOR, "");
+    let outline = |st: &Store| UmlNotation.outline(st, actor, &Rect::new(0.0, 0.0, 172.0, 107.0)).unwrap();
+    let below = Outline::whole(Rect::new(0.0, 400.0, 172.0, 80.0));
+    let alone = outline(&st);
+    assert_eq!((alone.name, note_link(&below, &alone)[1]), (None, (86.0, alone.body.y + alone.body.height)));
+    st.set(actor, u::named_element::NAME, Value::str("Member")).unwrap();
+    let named = outline(&st);
+    let name = named.name.unwrap();
+    assert_eq!((named.body, note_link(&below, &named)[1]), (alone.body, (86.0, name.y + name.height)));
+}

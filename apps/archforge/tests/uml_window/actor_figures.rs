@@ -713,6 +713,346 @@ fn a_note_is_linked_to_a_figure() {
     });
 }
 
+/// A note's link as it is drawn, its first and its last end, which the index of the diagram `d` holds at the
+/// very same place: so it is taken where it is seen.
+fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
+    fn walk(s: &egui::Shape, out: &mut Vec<[egui::Pos2; 2]>) {
+        match s {
+            egui::Shape::LineSegment { points, stroke } if stroke.width < 1.9 => out.push(*points),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let s = h.state().session.as_ref().unwrap();
+    let (store, canvas) = (s.doc(), &h.state().canvas);
+    let grid = archforge_shell_api::canvas::grid(store, s.view(), store.by_uuid(id(d)).unwrap());
+    let origin = rect_of(h, "workspace.canvas").min + canvas.pan;
+    let line = grid.line(store.by_uuid(id(link)).unwrap()).unwrap();
+    let ends: [egui::Pos2; 2] = [line[0], line[1]].map(|(x, y)| origin + egui::vec2(x as f32, y as f32) * canvas.zoom);
+    let recorded = rect_of(h, &format!("workspace.canvas.edge.{link}")).shrink(6.0);
+    let indexed = egui::Rect::from_two_pos(ends[0], ends[1]);
+    assert!(recorded.min.distance(indexed.min) < 0.1 && recorded.max.distance(indexed.max) < 0.1, "drawn {recorded:?}, taken at {indexed:?}");
+    // Its dashes run from the one end to the other, a gap at most before the last.
+    let (mut dashes, along) = (Vec::new(), ends[1] - ends[0]);
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut dashes));
+    let far = |p: &egui::Pos2| (*p - ends[0]).dot(along.normalized());
+    let on = |p: &egui::Pos2| (*p - ends[0] - along.normalized() * far(p)).length() < 0.1 && (-0.1..along.length() + 0.1).contains(&far(p));
+    let mine: Vec<f32> = dashes.iter().filter(|d| d.iter().all(on)).flatten().map(far).collect();
+    let (first, last) = (mine.iter().copied().fold(f32::MAX, f32::min), mine.iter().copied().fold(0.0, f32::max));
+    assert!(first < 0.1 && last > along.length() - 4.1, "dashes from {first} to {last} of {}", along.length());
+    ends
+}
+
+/// Where a link stands `share` of its way along.
+fn along(ends: [egui::Pos2; 2], share: f32) -> egui::Pos2 {
+    ends[0] + (ends[1] - ends[0]) * share
+}
+
+fn note(h: &mut Window, d: &str, at: (i32, i32)) -> String {
+    agent(h, "diagram.note", json!({ "diagram": d, "text": "Asks first", "x": at.0, "y": at.1 }))["id"].as_str().unwrap().to_string()
+}
+
+fn linked(h: &mut Window, d: &str, ends: [&str; 2]) -> String {
+    agent(h, "diagram.connect", json!({ "diagram": d, "source": ends[0], "target": ends[1] }))["id"].as_str().unwrap().to_string()
+}
+
+/// The id of each line and the ends of it on the diagram `d`.
+fn lines(h: &mut Window, d: &str) -> Vec<String> {
+    let edges = agent(h, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone();
+    edges.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// A place of the canvas that shows nothing.
+fn empty(h: &Window) -> egui::Pos2 {
+    rect_of(h, "workspace.canvas").max - egui::vec2(30.0, 220.0)
+}
+
+/// `case:link-picked-along-its-whole-length`, `case:link-from-actor-to-note`, `case:link-long-name`: a link between
+/// a note and an actor is drawn up to the figure or its name, in the same place whichever of the two it starts at,
+/// and a click anywhere on it takes the link and not the actor, whose empty margin it runs through: with the note
+/// at the side, above, below, two units from the node and over its margin. Delete then takes the link alone.
+#[test]
+fn a_notes_link_is_taken_all_along_up_to_the_figure() {
+    for name in ["Member", "Notification service", LONG] {
+        let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        let node = place(&mut h, &lending, &member, 300, 200);
+        for at in [(600, 60), (474, 200), (420, 220), (310, 20), (300, 600), (20, 210)] {
+            let note = note(&mut h, &lending, at);
+            let mut drawn = Vec::new();
+            for ends in [[&note, &node], [&node, &note]] {
+                let link = linked(&mut h, &lending, ends.map(String::as_str));
+                h.run();
+                let on = link_drawn(&h, &lending, &link);
+                let missed: Vec<(f32, Vec<String>)> = (0..=10)
+                    .map(|i| 0.02 + 0.096 * i as f32)
+                    .filter_map(|share| {
+                        let away = empty(&h);
+                        click(&mut h, away);
+                        click(&mut h, along(on, share));
+                        (selected(&h) != std::slice::from_ref(&link)).then(|| (share, selected(&h)))
+                    })
+                    .collect();
+                assert_eq!(missed, [], "{name}, a note at {at:?}: the link {link} from {on:?}, the actor {member}");
+                tap(&mut h, Key::Delete);
+                assert_eq!((lines(&mut h, &lending), read(&mut h, &lending).len()), (vec![], 2), "{name}, {at:?}: the link alone goes");
+                drawn.push(on);
+            }
+            assert_eq!(drawn[0], [drawn[1][1], drawn[1][0]], "{name}, {at:?}: the same line both ways");
+            // Its end touches the figure from the side and above, and the name from below.
+            let (head, label) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
+            let end = drawn[0][1];
+            if at.1 == 600 {
+                assert!((end.y - label.bottom()).abs() < 0.6 && label.expand(1.0).contains(end), "{name}: {end:?} at the name {label:?}");
+            } else {
+                let figure =
+                    egui::Rect::from_min_max(egui::pos2(head.center().x - 22.0, head.top() - 3.1), egui::pos2(head.center().x + 22.0, label.top()));
+                assert!(figure.expand(0.5).contains(end), "{name}, {at:?}: {end:?} at the figure {figure:?}");
+            }
+            agent(&mut h, "diagram.unplace", json!({ "nodes": [note] }));
+        }
+    }
+}
+
+/// `case:seen-through-a-margin`: what shows through the empty margin of a figure is taken there, not that figure:
+/// another figure's hand and the end of its name, a note, each by a click, a right click and a drag, and as the
+/// target of a note's link; and `case:figure-and-margin-still-select-actor`: where nothing else shows, a figure is
+/// taken by its margin as by its body and its name, and dragged from there.
+#[test]
+fn what_shows_through_a_figures_margin_is_taken_there() {
+    let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
+    let librarian = added(&mut h, &made["Services"], "Librarian");
+    let under = note(&mut h, &lending, (60, 200));
+    let (a, b) = (place(&mut h, &lending, &member, 180, 200), place(&mut h, &lending, &librarian, 280, 200));
+    let far = note(&mut h, &lending, (300, 500));
+    h.run();
+    let (cards, name) = ([&a, &b, &under].map(|n| rect_of(&h, &node_id(n))), rect_of(&h, &name_id(&a)));
+    let hand = egui::pos2(cards[0].center().x + 18.0, head(&h, &a).0.center().y + 20.0);
+    let end = egui::pos2(name.right() - 2.0, name.center().y);
+    let of_note = egui::pos2(cards[2].right() - 10.0, cards[2].center().y);
+    assert!(cards[1].contains(hand) && cards[1].contains(end) && cards[0].contains(of_note), "all three under a margin: {cards:?}");
+    let on_b = [head(&h, &b).0.center(), rect_of(&h, &name_id(&b)).center(), egui::pos2(cards[1].right() - 5.0, cards[1].center().y)];
+    let all = [
+        (hand, &a, &member),
+        (end, &a, &member),
+        (of_note, &under, &under),
+        (on_b[0], &b, &librarian),
+        (on_b[1], &b, &librarian),
+        (on_b[2], &b, &librarian),
+    ];
+    for (at, node, element) in all {
+        let away = empty(&h);
+        click(&mut h, away);
+        click(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(element), "at {at:?}");
+        click(&mut h, away);
+        right_click(&mut h, at);
+        let menu = h.state().canvas.menu.as_ref().map(|m| m.node.to_string());
+        assert_eq!(menu, (node != &under).then(|| node.clone()), "a figure's menu at {at:?}, and none of a note");
+        h.state_mut().canvas.menu = None;
+        click(&mut h, away);
+        let nodes = [&a, &b, &under, &far];
+        let before = nodes.map(|n| node_bounds(&h, n));
+        drag(&mut h, at, at + egui::vec2(0.0, 40.0));
+        let moved = nodes.map(|n| node_bounds(&h, n).y);
+        assert_eq!(moved, std::array::from_fn(|i| before[i].y + if nodes[i] == node { 40.0 } else { 0.0 }), "dragged at {at:?}");
+        undo(&mut h);
+        if node != &under {
+            select(&mut h, &[&far]);
+            let handle = rect_of(&h, "workspace.canvas.adorn.link").center();
+            drag(&mut h, handle, at);
+            let [edge] = &agent(&mut h, "diagram.get", json!({ "diagram": lending }))["edges"].as_array().unwrap().clone()[..] else {
+                panic!("one link")
+            };
+            assert!([&edge["source"], &edge["target"]].contains(&&json!(node)), "a link let go at {at:?}: {edge}");
+            undo(&mut h);
+        }
+    }
+}
+
+/// `case:link-dragged-in-the-margin`: a drag that starts on a link in the margin of the figure it ends at moves
+/// neither the figure nor the note, as one that starts on it elsewhere; on an exactly level link the notice says
+/// that a note's link does not bend. A drag beside the link moves the figure.
+#[test]
+fn a_drag_on_a_link_in_a_figures_margin_moves_nothing() {
+    for (slanted, y) in [(false, 197), (true, 300)] {
+        for actor_first in [false, true] {
+            let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+            let node = place(&mut h, &lending, &member, 300, 200);
+            let note = agent(&mut h, "diagram.note", json!({ "diagram": lending, "text": "Asks", "x": 600, "y": y, "width": 160, "height": 80 }));
+            let note = note["id"].as_str().unwrap().to_string();
+            let link = linked(&mut h, &lending, if actor_first { [&node, &note] } else { [&note, &node] });
+            h.run();
+            let mut ends = link_drawn(&h, &lending, &link);
+            ends.sort_by(|a, b| a.x.total_cmp(&b.x));
+            assert_eq!((ends[0].y - ends[1].y).abs() > 1.0, slanted, "{ends:?}");
+            let card = rect_of(&h, &node_id(&node));
+            let before = rows_now(&h);
+            for (at, inside) in [(along(ends, 0.15), true), (along(ends, 0.8), false)] {
+                assert_eq!(card.contains(at), inside);
+                h.state_mut().canvas.notice = None;
+                drag(&mut h, at, at + egui::vec2(0.0, 40.0));
+                assert_eq!(rows_now(&h), before, "slanted {slanted}, inside {inside}");
+                let says = (!slanted).then(|| "A note's link is a straight line and does not bend.".to_string());
+                assert_eq!(notice(&h), says, "slanted {slanted}, inside {inside}");
+            }
+            let beside = along(ends, 0.15) - egui::vec2(0.0, 12.0);
+            assert!(card.contains(beside));
+            let was = node_bounds(&h, &node).y;
+            drag(&mut h, beside, beside + egui::vec2(0.0, 40.0));
+            assert_eq!(node_bounds(&h, &node).y, was + 40.0, "beside the link the figure is dragged");
+        }
+    }
+}
+
+/// `case:link-while-dragging`, `case:link-resized-figure`, `case:link-after-rename`: while a figure or its note is
+/// dragged or a corner of either is, the link ends where it does once the button is let go, at the figure as it is
+/// drawn there, and is taken there; and it follows a new name, taken back and brought back.
+#[test]
+fn a_notes_link_follows_a_drag_a_resize_and_a_rename() {
+    let button = |h: &mut Window, pos, pressed| {
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.run();
+    };
+    for actor_first in [false, true] {
+        let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+        let node = place(&mut h, &lending, &member, 300, 200);
+        let note = note(&mut h, &lending, (640, 120));
+        let link = linked(&mut h, &lending, if actor_first { [&node, &note] } else { [&note, &node] });
+        h.run();
+        let edge = format!("workspace.canvas.edge.{link}");
+        let grabbed = |h: &mut Window, what: &str, node: &str| {
+            let away = empty(h);
+            click(h, away);
+            if what == "corner" {
+                let on = rect_of(h, &node_id(node)).center() - egui::vec2(0.0, 20.0);
+                click(h, on);
+                rect_of(h, &node_id(node)).right_bottom()
+            } else {
+                rect_of(h, &node_id(node)).center() - egui::vec2(0.0, 20.0)
+            }
+        };
+        let to = [
+            ("move", &node, egui::vec2(20.0, 230.0)),
+            ("move", &note, egui::vec2(-300.0, -100.0)),
+            ("corner", &node, egui::vec2(180.0, 0.0)),
+            ("corner", &node, egui::vec2(-250.0, 160.0)),
+            ("corner", &node, egui::vec2(-400.0, -400.0)),
+            ("corner", &note, egui::vec2(60.0, 50.0)),
+        ];
+        for (what, node_of, by) in to {
+            let from = grabbed(&mut h, what, node_of);
+            let before = rect_of(&h, &edge);
+            h.event(egui::Event::PointerMoved(from));
+            button(&mut h, from, true);
+            h.event(egui::Event::PointerMoved(from + by));
+            h.run();
+            let held = rect_of(&h, &edge);
+            assert!(held.min.distance(before.min) > 2.0 || held.max.distance(before.max) > 2.0, "{what} by {by:?}: the link follows: {held:?}");
+            button(&mut h, from + by, false);
+            let ends = link_drawn(&h, &lending, &link);
+            let let_go = rect_of(&h, &edge);
+            assert!(held.min.distance(let_go.min) < 1.1 && held.max.distance(let_go.max) < 1.1, "{what} by {by:?}: {held:?} jumps to {let_go:?}");
+            for share in [0.03, 0.5, 0.97] {
+                let away = empty(&h);
+                click(&mut h, away);
+                click(&mut h, along(ends, share));
+                assert_eq!(selected(&h), std::slice::from_ref(&link), "{what} by {by:?} at {share}");
+            }
+            let on = head(&h, &node).0.center();
+            click(&mut h, on);
+            assert_eq!(selected(&h), std::slice::from_ref(&member), "{what} by {by:?}: the figure is taken as before");
+            if what == "corner" {
+                undo(&mut h);
+            }
+        }
+        // The note under the figure: a name on three lines makes the figure smaller, and the link ends at it.
+        let (x, y) = (node_bounds(&h, &node).x as i32, node_bounds(&h, &node).y as i32);
+        let is = node_bounds(&h, &note);
+        agent(&mut h, "diagram.move", json!({ "nodes": [note], "dx": f64::from(x) - is.x, "dy": f64::from(y) + 260.0 - is.y }));
+        h.run();
+        let named = |h: &Window| (link_drawn(h, &lending, &link), rect_of(h, &name_id(&node)));
+        let was = named(&h);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": LONG }));
+        h.run();
+        let is = named(&h);
+        assert!(is.1.height() > was.1.height() + 10.0 && is.0 != was.0, "{was:?} {is:?}");
+        undo(&mut h);
+        assert_eq!(named(&h), was, "taken back");
+        redo(&mut h);
+        assert_eq!(named(&h), is, "brought back");
+    }
+}
+
+/// Where a figure and its name are drawn, in light of what is worked out without a font ([`Outline`]), which a
+/// click and a link go by: the figure's box is the drawn figure's, the name is drawn within its box, on no more
+/// lines than the box has, and both lie in the node, for names short, long, broken within a word and at a hyphen, in
+/// Japanese and in letters whose widths are not known, in nodes wide, high, low and of the least size.
+///
+/// [`Outline`]: archforge_diagram::grid::Outline
+#[test]
+fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
+    let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+    with_japanese_and_chinese(&mut h);
+    let node = place(&mut h, &lending, &member, 300, 100);
+    let names = [
+        "I",
+        "Memher",
+        "Notification service",
+        "AVAVAV To. LTA Yo, VAVA",
+        "a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i",
+        "Member-of-the-reading-club",
+        "Bibliotheksbenutzungsordnungsbeauftragter",
+        "図書館の会員図書館の会員図書館",
+        "Клиент северного района",
+        LONG,
+        // Reckoned a little too wide for one line and for two, which the font would just do with.
+        "HR Verträge Warehouse",
+        "in provider External Regional System Library",
+        // Their letters are not known, and reckoned as wide as the widest: they may take fewer lines.
+        "Μέλος της λέσχης ανάγνωσης",
+        "Μέλος λέσχης αγορών",
+    ];
+    let mut wrong = Vec::new();
+    for name in names {
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        for (width, height) in [(172, 107), (172, 149), (20, 20), (400, 300), (60, 200), (400, 40), (30, 90)] {
+            agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+            for zoom in [1.0_f32, 0.7] {
+                h.state_mut().canvas.zoom = zoom;
+                h.run();
+                let s = h.state().session.as_ref().unwrap();
+                let (d, n) = (s.doc().by_uuid(id(&lending)).unwrap(), s.doc().by_uuid(id(&node)).unwrap());
+                let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), d);
+                let (at, outline) = (grid.rect(n).unwrap(), grid.outline(n).unwrap());
+                let card = rect_of(&h, &node_id(&node));
+                let on_screen = |r: archforge_diagram::Rect| {
+                    let min = card.min + egui::vec2((r.x - at.x) as f32, (r.y - at.y) as f32) * zoom;
+                    egui::Rect::from_min_size(min, egui::vec2(r.width as f32, r.height as f32) * zoom)
+                };
+                let (body, label) = (on_screen(outline.body), on_screen(outline.name.unwrap()));
+                let texts: Vec<egui::Rect> = text_boxes(&h).into_iter().map(|(_, r)| r).filter(|r| label.expand(4.0).contains(r.center())).collect();
+                let rows = texts.iter().filter(|r| r.width() > 0.0).count();
+                let text = texts.iter().copied().fold(egui::Rect::NOTHING, egui::Rect::union);
+                let head = head(&h, &node).0;
+                // The head's middle stands 12 of 74 down the figure's box, in its middle; half a unit is allowed.
+                let off = (head.center() - egui::pos2(body.center().x, body.top() + body.height() * 12.0 / 74.0)).length();
+                let lines = (label.height() / zoom / (21.0 * (0.4 * height as f32 / 21.0).min(width as f32 / 30.0).min(1.0))).round() as usize;
+                let half = 0.5 * zoom + 0.5;
+                let fits = |inner: egui::Rect, outer: egui::Rect| outer.expand(half).contains_rect(inner);
+                let text_across = egui::Rect::from_x_y_ranges(text.x_range(), label.y_range());
+                let fewer = rows < lines && !name.starts_with('Μ');
+                if off > half || rows == 0 || rows > lines || fewer || !fits(text_across, label) || !fits(body, card) || !fits(label, card) {
+                    wrong.push(format!(
+                        "{name} in {width} by {height} at {zoom}: head off {off}, {rows} rows of {lines}, {text:?} in {label:?}, {body:?} in {card:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The title and the lines of the open question before a removal, and whether it offers to take the figure off
 /// the diagram alone.
 fn asked(h: &Window) -> (String, Vec<String>, bool) {

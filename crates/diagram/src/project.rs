@@ -15,6 +15,7 @@ use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid};
 use serde_json::{Value as Json, json};
 
 use crate::figure::{Card, Line};
+use crate::grid::{Outline, Rect};
 use crate::{DiagramView, LineRole};
 
 /// A node's width and height when its notation names none.
@@ -211,6 +212,14 @@ pub trait Notation: Send + Sync + 'static {
     fn drawn_behind(&self, store: &Store, element: Obj) -> bool {
         let _ = (store, element);
         false
+    }
+    /// What the drawing of `element` in a node at `at` fills of it, when that is less than the node: a
+    /// figure without a card and the name under it. What draws it, what a point hits there and where a
+    /// note's link ends all go by it ([`crate::Grid::outline`]), so it is worked out without a font, and it
+    /// lies within `at`. None by default: the card fills its node.
+    fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        let _ = (store, element, at);
+        None
     }
     /// Whether a node of `element` holds a label drawn with the lines it names rather than a card
     /// of its own, which a press looks through where it draws nothing. None does by default.
@@ -572,6 +581,12 @@ impl ProjectView {
     /// shows none.
     pub fn node_drawn_behind(&self, store: &Store, node: Obj) -> bool {
         self.node_element(store, node).is_some_and(|(n, e)| n.drawn_behind(store, e))
+    }
+
+    /// What the drawing of diagram node `node` fills of `at`, where it is drawn, as the notation of the
+    /// live element it shows answers ([`Notation::outline`]); none where it fills all of it.
+    pub fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<Outline> {
+        self.node_element(store, node).and_then(|(n, e)| n.outline(store, e, at))
     }
 
     /// Whether diagram node `node` holds a label, as the notation of the live element it shows

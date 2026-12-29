@@ -2379,7 +2379,8 @@ the pointer on it to read it whole.
 
 Where a figure stands, its size and its colours in **Appearance** belong to that one diagram. A figure
 resized by its handles keeps its proportions, with the name below it. **Arrange diagram** lays the figures
-out so that none covers another. **Link note** joins a note to a figure as to a class's card.
+out so that none covers another. **Link note** joins a note to a figure as to a class's card. Click the
+dashed line to select it, up to the figure or its name; Delete then removes the line alone.
 
 Delete takes a figure off the diagram and leaves the actor in the model and on the other diagrams.
 Shift+Delete, or **Delete from the model…** in the figure's menu, deletes the actor from the model; the question

@@ -66,7 +66,7 @@ its own figures is let go, and whether a double click anywhere on a card opens i
 the hooks the canvas runs as it draws: before and after a diagram is drawn, where a line starts,
 where a line's ends move to and what goes over the line there, what goes with a line, what goes
 over its labels by its name, the links between nodes, the figures of no one node or line, a card
-it draws itself, where a figure smaller than its node stands (`outline`), what goes over a card and its ring, and the hint
+it draws itself, what goes over a card and its ring, and the hint
 bar, through which UML draws its association classes' ties and names, its generalization sets,
 its package cards with their tabs, owning paths and thumbnails, its qualifier boxes, line
 stereotypes and template signatures, its constraints' braces and notes with the notes' dashed
