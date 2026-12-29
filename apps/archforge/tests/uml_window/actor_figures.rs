@@ -984,10 +984,48 @@ fn a_notes_link_follows_a_drag_a_resize_and_a_rename() {
     }
 }
 
+/// The words of ordinary names.
+const WORDS: [&str; 26] = [
+    "Member",
+    "Loans",
+    "Operator",
+    "Desk",
+    "Notification",
+    "Coordinator",
+    "service",
+    "External",
+    "system",
+    "Library",
+    "of",
+    "the",
+    "Reading",
+    "club",
+    "Payment",
+    "Provider",
+    "Customer",
+    "Bank",
+    "Clerk",
+    "Regional",
+    "Administrator",
+    "Warehouse",
+    "Admin",
+    "HR",
+    "Audit",
+    "and",
+];
+
+/// `count` names of two to six of [`WORDS`], the same in every run.
+fn ordinary_names(count: usize) -> Vec<String> {
+    let mut n = super::beside_an_agent::Numbers(1073);
+    (0..count).map(|_| (0..2 + n.under(5)).map(|_| WORDS[n.under(WORDS.len())]).collect::<Vec<_>>().join(" ")).collect()
+}
+
 /// Where a figure and its name are drawn, in light of what is worked out without a font ([`Outline`]), which a
-/// click and a link go by: the figure's box is the drawn figure's, the name is drawn within its box, on no more
-/// lines than the box has, and both lie in the node, for names short, long, broken within a word and at a hyphen, in
-/// Japanese and in letters whose widths are not known, in nodes wide, high, low and of the least size.
+/// click and a link go by: the figure's box is the drawn figure's, each line of the name is drawn in the box of
+/// that line, which is hardly wider than it, and all lie in the node, for names short, long, broken within a word
+/// and at a hyphen, cut, in Japanese, with the signs of print, and of many ordinary words, in nodes wide, high,
+/// low and of the least size. Of a name with letters whose widths are not known the boxes may be wider and more
+/// than its lines, and never narrower or fewer.
 ///
 /// [`Outline`]: archforge_diagram::grid::Outline
 #[test]
@@ -995,16 +1033,20 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
     let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
     with_japanese_and_chinese(&mut h);
     let node = place(&mut h, &lending, &member, 300, 100);
+    let sizes = [(172, 107), (172, 149), (20, 20), (400, 300), (60, 200), (400, 40), (30, 90)];
     let names = [
         "I",
         "Memher",
         "Notification service",
-        "AVAVAV To. LTA Yo, VAVA",
+        "Notification Coordinator",
+        "Regional Administrator HR",
         "a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i",
+        "A          B",
         "Member-of-the-reading-club",
         "Bibliotheksbenutzungsordnungsbeauftragter",
         "図書館の会員図書館の会員図書館",
         "Клиент северного района",
+        "The reader’s “own” desk – for €5…",
         LONG,
         // Reckoned a little too wide for one line and for two, which the font would just do with.
         "HR Verträge Warehouse",
@@ -1013,44 +1055,107 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
         "Μέλος της λέσχης ανάγνωσης",
         "Μέλος λέσχης αγορών",
     ];
-    let mut wrong = Vec::new();
-    for name in names {
+    let all = names.iter().flat_map(|name| sizes.map(|size| (name.to_string(), size, vec![1.0_f32, 0.7])));
+    let ordinary = ordinary_names(300).into_iter().enumerate().map(|(i, name)| (name, [(172, 149), (172, 107), (120, 149)][i % 3], vec![1.0]));
+    let (mut wrong, mut widest) = (Vec::new(), 0.0_f32);
+    for (name, (width, height), zooms) in all.chain(ordinary) {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
-        for (width, height) in [(172, 107), (172, 149), (20, 20), (400, 300), (60, 200), (400, 40), (30, 90)] {
-            agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
-            for zoom in [1.0_f32, 0.7] {
-                h.state_mut().canvas.zoom = zoom;
-                h.run();
-                let s = h.state().session.as_ref().unwrap();
-                let (d, n) = (s.doc().by_uuid(id(&lending)).unwrap(), s.doc().by_uuid(id(&node)).unwrap());
-                let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), d);
-                let (at, outline) = (grid.rect(n).unwrap(), grid.outline(n).unwrap());
-                let card = rect_of(&h, &node_id(&node));
-                let on_screen = |r: archforge_diagram::Rect| {
-                    let min = card.min + egui::vec2((r.x - at.x) as f32, (r.y - at.y) as f32) * zoom;
-                    egui::Rect::from_min_size(min, egui::vec2(r.width as f32, r.height as f32) * zoom)
-                };
-                let (body, label) = (on_screen(outline.body), on_screen(outline.name.unwrap()));
-                let texts: Vec<egui::Rect> = text_boxes(&h).into_iter().map(|(_, r)| r).filter(|r| label.expand(4.0).contains(r.center())).collect();
-                let rows = texts.iter().filter(|r| r.width() > 0.0).count();
-                let text = texts.iter().copied().fold(egui::Rect::NOTHING, egui::Rect::union);
-                let head = head(&h, &node).0;
-                // The head's middle stands 12 of 74 down the figure's box, in its middle; half a unit is allowed.
-                let off = (head.center() - egui::pos2(body.center().x, body.top() + body.height() * 12.0 / 74.0)).length();
-                let lines = (label.height() / zoom / (21.0 * (0.4 * height as f32 / 21.0).min(width as f32 / 30.0).min(1.0))).round() as usize;
-                let half = 0.5 * zoom + 0.5;
-                let fits = |inner: egui::Rect, outer: egui::Rect| outer.expand(half).contains_rect(inner);
-                let text_across = egui::Rect::from_x_y_ranges(text.x_range(), label.y_range());
-                let fewer = rows < lines && !name.starts_with('Μ');
-                if off > half || rows == 0 || rows > lines || fewer || !fits(text_across, label) || !fits(body, card) || !fits(label, card) {
-                    wrong.push(format!(
-                        "{name} in {width} by {height} at {zoom}: head off {off}, {rows} rows of {lines}, {text:?} in {label:?}, {body:?} in {card:?}"
-                    ));
+        agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+        for zoom in zooms {
+            h.state_mut().canvas.zoom = zoom;
+            h.run();
+            let s = h.state().session.as_ref().unwrap();
+            let (d, n) = (s.doc().by_uuid(id(&lending)).unwrap(), s.doc().by_uuid(id(&node)).unwrap());
+            let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), d);
+            let (at, outline) = (grid.rect(n).unwrap(), grid.outline(n).unwrap());
+            let card = rect_of(&h, &node_id(&node));
+            let on_screen = |r: &archforge_diagram::Rect| {
+                let min = card.min + egui::vec2((r.x - at.x) as f32, (r.y - at.y) as f32) * zoom;
+                egui::Rect::from_min_size(min, egui::vec2(r.width as f32, r.height as f32) * zoom)
+            };
+            let (body, boxes) = (on_screen(&outline.body), outline.name.iter().map(on_screen).collect::<Vec<_>>());
+            let label = boxes.iter().copied().fold(egui::Rect::NOTHING, egui::Rect::union);
+            let mut texts: Vec<egui::Rect> =
+                text_boxes(&h).into_iter().map(|(_, r)| r).filter(|r| r.width() > 0.0 && label.expand(4.0).contains(r.center())).collect();
+            texts.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            let head = head(&h, &node).0;
+            // The head's middle stands 12 of 74 down the figure's box, in its middle; half a unit is allowed.
+            let off = (head.center() - egui::pos2(body.center().x, body.top() + body.height() * 12.0 / 74.0)).length();
+            let half = 0.5 * zoom + 0.5;
+            let fits = |inner: egui::Rect, outer: egui::Rect| outer.expand(half).contains_rect(inner);
+            let known = !name.starts_with('Μ');
+            let count = if known { texts.len() == boxes.len() } else { (1..=boxes.len()).contains(&texts.len()) };
+            let mut each = true;
+            for (text, of) in texts.iter().zip(&boxes) {
+                each &= fits(egui::Rect::from_x_y_ranges(text.x_range(), of.y_range()), *of) && of.y_range().contains(text.center().y);
+                let spare = (of.width() - text.width()) / 2.0 / zoom;
+                if known {
+                    widest = widest.max(spare);
+                    // A click takes a line from four units away: nothing more is kept from it beside the name.
+                    each &= spare <= 4.0;
                 }
+            }
+            if off > half || !count || !each || !fits(body, card) || !fits(label, card) {
+                wrong.push(format!("{name} in {width} by {height} at {zoom}: head off {off}, {texts:?} in {boxes:?}, {body:?} in {card:?}"));
             }
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} wrong, up to {widest} beside a line\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// `case:nothing-taken-beside-a-short-name` (AR-1073): the room beside a name, and beside a short line of it, is
+/// not the figure's. A note under it is taken there, and a note's link is drawn on through it to the name, for
+/// names on one line and on several, short in the last one, and cut.
+#[test]
+fn the_room_beside_a_name_is_not_the_figures() {
+    for (name, height) in [
+        ("HR", 107),
+        ("Notification Coordinator", 128),
+        ("Notification Manager", 128),
+        ("Regional Administrator HR", 128),
+        ("The reader’s “own” desk of", 128),
+        ("Administrator of the Warehouse Coordinator Notification", 107),
+    ] {
+        let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+        let under = note(&mut h, &lending, (300, 200));
+        agent(&mut h, "diagram.resize", json!({ "node": under, "width": 172, "height": 180 }));
+        let figure = place(&mut h, &lending, &member, 300, 200);
+        agent(&mut h, "diagram.resize", json!({ "node": figure, "width": 172, "height": height }));
+        h.run();
+        let card = rect_of(&h, &node_id(&figure));
+        let label = rect_of(&h, &name_id(&figure));
+        let lines: Vec<egui::Rect> =
+            text_boxes(&h).into_iter().map(|(_, r)| r).filter(|r| r.width() > 0.0 && label.expand(1.0).contains(r.center())).collect();
+        assert!(!lines.is_empty(), "{name}");
+        for line in &lines {
+            for (x, by) in [(line.left(), -6.0), (line.right(), 6.0)] {
+                let at = egui::pos2(x + by, line.center().y);
+                if card.shrink(1.0).contains(at) {
+                    let away = empty(&h);
+                    click(&mut h, away);
+                    click(&mut h, at);
+                    assert_eq!(selected(&h), std::slice::from_ref(&under), "{name}: at {at:?} beside {line:?}");
+                }
+                let on = egui::pos2(x - by, line.center().y);
+                click(&mut h, on);
+                assert_eq!(selected(&h), std::slice::from_ref(&member), "{name}: at {on:?} on {line:?}");
+            }
+        }
+        // Links from all around, near the level of each line: each ends at the figure or right at a line.
+        let zoom = h.state().canvas.zoom;
+        let aside = note(&mut h, &lending, (640, 400));
+        let link = linked(&mut h, &lending, [&aside, &figure]);
+        for (dx, dy) in [(0, 20), (0, -60), (0, -120), (-120, 60), (-560, 0), (-560, -60), (-500, 40)] {
+            agent(&mut h, "diagram.move", json!({ "nodes": [aside], "dx": dx, "dy": dy }));
+            h.run();
+            let end = link_drawn(&h, &lending, &link)[1];
+            let label = rect_of(&h, &name_id(&figure));
+            let near = lines.iter().map(|l| l.distance_to_pos(end)).fold(f32::MAX, f32::min);
+            assert!(end.y < label.top() || near < 5.0 * zoom, "{name}, a note moved by {dx}, {dy}: {end:?} is {near} from {lines:?}");
+            undo(&mut h);
+        }
+    }
 }
 
 /// The title and the lines of the open question before a removal, and whether it offers to take the figure off
@@ -1280,6 +1385,203 @@ fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
             tap(&mut h, Key::F2);
             assert!(has_id(&h, RENAME), "{what}, {start}: the canvas has the keys again");
         }
+    }
+}
+
+/// What is selected without a row in Models takes the keys it takes on the canvas, though Models was clicked last
+/// (AR-1073): a note, a note's link, a line, several nodes, and an actor and a class that the filter of Models
+/// hides, selected by an agent, or found and opened by the search. Each key does there what it does after a click
+/// on the canvas, and Delete and Backspace take what is selected off the diagram or out of the model.
+#[test]
+fn what_models_does_not_list_keeps_its_keys_on_the_canvas() {
+    let keys = [
+        (Key::Delete, Modifiers::NONE),
+        (Key::Backspace, Modifiers::NONE),
+        (Key::Delete, Modifiers::SHIFT),
+        (Key::F2, Modifiers::NONE),
+        (Key::Enter, Modifiers::COMMAND),
+        (Key::Enter, Modifiers::COMMAND | Modifiers::SHIFT),
+        (Key::G, Modifiers::COMMAND | Modifiers::ALT),
+    ];
+    let what = ["note", "found note", "link", "line", "two lines", "several", "hidden actor", "hidden class"];
+    for (what, (pressed, held)) in what.into_iter().flat_map(|what| keys.map(|k| (what, k))) {
+        let outcome = |models_last: bool| {
+            let (Actors { mut h, made, member, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
+            let classes = matches!(what, "line" | "two lines" | "hidden class");
+            let d = if classes {
+                let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+                run(&mut h, "diagram.add", of)
+            } else {
+                lending
+            };
+            let selection = if classes {
+                let mut kinds =
+                    ["Book", "Film", "Paper"].map(|n| run(&mut h, "uml.class.add", json!({ "name": n, "package": made["Services"] }))).to_vec();
+                kinds.insert(0, made["Loan"].clone());
+                for (i, class) in kinds.iter().enumerate() {
+                    place(&mut h, &d, class, 100 + 260 * (i as i32 % 2), 100 + 200 * (i as i32 / 2));
+                }
+                let mut line = |special: &str| {
+                    let g = run(&mut h, "uml.generalization.add", json!({ "specific": special, "general": kinds[0] }));
+                    agent(&mut h, "diagram.connect-all", json!({ "diagram": d }));
+                    g
+                };
+                match what {
+                    "line" => vec![line(&kinds[1])],
+                    "two lines" => vec![line(&kinds[1]), line(&kinds[2])],
+                    _ => vec![kinds[1].clone()],
+                }
+            } else {
+                let the_note = note(&mut h, &d, (560, 420));
+                match what {
+                    "link" => vec![linked(&mut h, &d, [&the_note, &figure])],
+                    "several" => vec![the_note, member.clone()],
+                    "hidden actor" => vec![member.clone()],
+                    _ => vec![the_note],
+                }
+            };
+            open(&mut h, &d);
+            let side = rect_of(&h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 260.0);
+            click(&mut h, side);
+            if models_last {
+                let at = rect_of(&h, &row(&made["Loan"])).center();
+                click(&mut h, at);
+                assert!(h.state().explorer.focused && h.state().canvas.focused, "{what}");
+            }
+            if what.starts_with("hidden") {
+                h.state_mut().explorer.filter = "Loan".into();
+                h.run_steps(2);
+            }
+            if what == "found note" {
+                key(&mut h, Key::K, Modifiers::COMMAND);
+                h.run_steps(2);
+                typed(&mut h, "Asks first");
+                h.run_steps(3);
+                tap(&mut h, Key::Enter);
+                h.run_steps(4);
+            } else {
+                select(&mut h, &selection.iter().map(String::as_str).collect::<Vec<_>>());
+                h.run_steps(2);
+            }
+            assert_eq!(selected(&h), selection, "{what}: selected");
+            assert_eq!(h.state().explorer.focused, models_last, "{what}: Models clicked last");
+            let was = revision(&h);
+            key(&mut h, pressed, held);
+            h.run_steps(3);
+            let after = agent(&mut h, "diagram.get", json!({ "diagram": d }));
+            let count = |key: &str| after[key].as_array().unwrap().len();
+            let open_now = (h.state().canvas.rename.is_some(), h.state().canvas.note_edit.is_some(), uml_of(h.state()).inline.is_some());
+            let asks = h.state().explorer.delete.is_some();
+            (revision(&h) - was, undo_label(&h), count("nodes"), count("edges"), selected(&h).len(), open_now, asks, notice(&h))
+        };
+        let (on_canvas, after_models) = (outcome(false), outcome(true));
+        assert_eq!(after_models, on_canvas, "{what}: {pressed:?} with {held:?}");
+        if held == Modifiers::NONE && pressed != Key::F2 {
+            assert_eq!(after_models.0, 1, "{what}: {pressed:?} does something: {after_models:?}");
+        }
+    }
+}
+
+/// An actor whose row was clicked and folded away in Models, then found by the search, has its row again there: the
+/// keys act on it, and the figure stays. With a filter that hides the row they are the canvas's, also when the filter
+/// was typed after a click on that very row.
+#[test]
+fn an_actor_found_by_the_search_has_its_keys_where_it_shows() {
+    for (filter, first) in [("", false), ("Loan", true), ("Loan", false)] {
+        let (Actors { mut h, made, member, lending, .. }, _) = figures(ThemeKind::Light);
+        let side = rect_of(&h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 260.0);
+        click(&mut h, side);
+        if first {
+            h.state_mut().explorer.filter = filter.into();
+            h.run_steps(2);
+        }
+        let clicked = if first { &made["Loan"] } else { &member };
+        let at = rect_of(&h, &row(clicked)).center();
+        click(&mut h, at);
+        h.state_mut().explorer.filter = filter.into();
+        h.run_steps(2);
+        if filter.is_empty() {
+            press(&mut h, "workspace.explorer.fold-all");
+            assert!(!has_id(&h, &row(&member)));
+        }
+        key(&mut h, Key::K, Modifiers::COMMAND);
+        h.run_steps(2);
+        typed(&mut h, "Member");
+        h.run_steps(3);
+        tap(&mut h, Key::Enter);
+        h.run_steps(4);
+        assert_eq!((selected(&h), h.state().explorer.focused), (vec![member.clone()], true), "{filter:?}");
+        assert_eq!(has_id(&h, &row(&member)), filter.is_empty(), "{filter:?}: its row");
+        tap(&mut h, Key::Delete);
+        h.run_steps(2);
+        let after = (h.state().explorer.delete.is_some(), read(&mut h, &lending).len());
+        assert_eq!(after, if filter.is_empty() { (true, 1) } else { (false, 0) }, "{filter:?}");
+    }
+}
+
+/// An n-ary association being drawn end by end gives its last end back with Backspace after a click on the empty
+/// part of Models, which leaves nothing selected there (AR-1073).
+#[test]
+fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
+    let ends = |h: &Window| match uml_of(h.state()).nary.as_ref() {
+        Some(uml_nary::Nary::Draft { ends, .. }) => ends.len(),
+        _ => 0,
+    };
+    for pressed in [Key::Backspace, Key::Delete] {
+        let Actors { mut h, made, .. } = actors(ThemeKind::Light);
+        let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+        let d = run(&mut h, "diagram.add", of);
+        let book = run(&mut h, "uml.class.add", json!({ "name": "Book", "package": made["Services"] }));
+        let cards = [(&made["Loan"], 100), (&book, 400)].map(|(class, x)| place(&mut h, &d, class, x, 100));
+        open(&mut h, &d);
+        uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
+        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+        h.run();
+        for card in &cards {
+            let at = rect_of(&h, &node_id(card)).center();
+            click(&mut h, at);
+        }
+        assert_eq!(ends(&h), 2);
+        let tree = rect_of(&h, &row(&made["Loan"]));
+        let below = egui::pos2(tree.center().x, rect_of(&h, "workspace.canvas").bottom() - 30.0);
+        click(&mut h, below);
+        assert!(h.state().explorer.focused && selected(&h).is_empty(), "the empty part of Models has the keys");
+        let was = revision(&h);
+        tap(&mut h, pressed);
+        assert_eq!((ends(&h), revision(&h), h.state().explorer.delete.is_some()), (1, was, false), "{pressed:?}");
+        let on_row = rect_of(&h, &row(&book)).center();
+        click(&mut h, on_row);
+        tap(&mut h, pressed);
+        assert_eq!((ends(&h), h.state().explorer.delete.is_some()), (1, true), "{pressed:?} on a row asks about it, and leaves the drawing");
+    }
+}
+
+/// A click on a row of Models and the key after it may come in one frame, as they do when the frame before was
+/// slow: the key is not the canvas's then, whatever was selected before, and the diagram stays as it was.
+#[test]
+fn a_key_right_behind_a_click_in_models_leaves_the_diagram_as_it_is() {
+    for (pressed, noted) in [Key::Delete, Key::Backspace, Key::F2].into_iter().flat_map(|k| [(k, false), (k, true)]) {
+        let (Actors { mut h, member, lending, .. }, _) = figures(ThemeKind::Light);
+        let the_note = note(&mut h, &lending, (560, 420));
+        let side = rect_of(&h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 260.0);
+        click(&mut h, side);
+        if noted {
+            select(&mut h, &[&the_note]);
+        }
+        let before = read(&mut h, &lending);
+        let at = rect_of(&h, &row(&member)).center();
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        // The harness gives each event it is handed a frame of its own; these three share one.
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let typed = egui::Event::Key { key: pressed, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        h.input_mut().events.extend([button(true), button(false), typed]);
+        h.step();
+        h.event(egui::Event::Key { key: pressed, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+        h.run_steps(3);
+        assert_eq!(selected(&h), std::slice::from_ref(&member), "{pressed:?}: the row is clicked");
+        assert_eq!(read(&mut h, &lending), before, "{pressed:?}, a note selected before: {noted}");
+        assert!(h.state().canvas.rename.is_none(), "{pressed:?}");
     }
 }
 

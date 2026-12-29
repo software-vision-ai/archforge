@@ -93,38 +93,50 @@ pub struct Visible {
 }
 
 /// What of a node's rectangle its drawing fills, worked out without a font: all of it for a card and a
-/// note; the figure and the name under it for a figure without a card, whose rectangle is empty around the
-/// two. What is drawn, what a point hits and where a note's link ends all go by it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// note; the figure and the lines of the name under it for a figure without a card, whose rectangle is empty
+/// around them. What is drawn, what a point hits and where a note's link ends all go by it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     /// The card, or the figure: the middle of it is what a link aims at.
     pub body: Rect,
-    /// The name under the figure; none where the body holds it.
-    pub name: Option<Rect>,
+    /// The lines of the name under the figure, each its own box, as a short one leaves room beside it; none
+    /// where the body holds the name.
+    pub name: Vec<Rect>,
 }
 
 impl Outline {
     /// The outline of a node that fills its rectangle.
     pub fn whole(rect: Rect) -> Outline {
-        Outline { body: rect, name: None }
+        Outline { body: rect, name: Vec::new() }
     }
 
     pub fn contains(&self, px: f64, py: f64) -> bool {
-        self.body.contains(px, py) || self.name.is_some_and(|name| name.contains(px, py))
+        self.body.contains(px, py) || self.name.iter().any(|line| line.contains(px, py))
     }
 
     /// Where the line from the body's middle to `toward` leaves the outline for the last time on its way:
-    /// the name where the way leads through it, else the body ([`exit_point`]).
+    /// the name where the way leads out of it, else the body ([`exit_point`]). Lines of the name right under
+    /// one another are left together, and one that holds `toward` is not left at all.
     pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
         let (x, y) = self.body.center();
         let (dx, dy) = (toward.0 - x, toward.1 - y);
-        let through_name = self.name.and_then(|name| {
-            let (left, right) = crossed(x, dx, name.x, name.x + name.width)?;
-            let (top, bottom) = crossed(y, dy, name.y, name.y + name.height)?;
+        let way = |line: &Rect| {
+            let (left, right) = crossed(x, dx, line.x, line.x + line.width)?;
+            let (top, bottom) = crossed(y, dy, line.y, line.y + line.height)?;
             let (enters, leaves) = (left.max(top), right.min(bottom));
-            (enters <= leaves && leaves > 0.0 && leaves <= 1.0).then_some((x + dx * leaves, y + dy * leaves))
-        });
-        through_name.unwrap_or_else(|| exit_point(&self.body, toward))
+            (enters <= leaves && leaves > 0.0 && enters <= 1.0).then_some((enters, leaves))
+        };
+        let mut ways: Vec<(f64, f64)> = self.name.iter().filter_map(way).collect();
+        ways.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut before, mut last) = (None, None);
+        for (enters, leaves) in ways {
+            if last.is_none_or(|left: f64| enters > left + 1e-9) {
+                before = last;
+            }
+            last = Some(last.map_or(leaves, |left| leaves.max(left)));
+        }
+        let left = last.filter(|share| *share <= 1.0).or(before);
+        left.map_or_else(|| exit_point(&self.body, toward), |share| (x + dx * share, y + dy * share))
     }
 }
 
@@ -455,8 +467,8 @@ impl Grid {
 
     /// What of its rectangle the drawing of the node `n` fills, as the build worked it out; none for a node
     /// the index does not hold.
-    pub fn outline(&self, n: Obj) -> Option<Outline> {
-        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.outline)
+    pub fn outline(&self, n: Obj) -> Option<&Outline> {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| &item.outline)
     }
 
     /// Where the ends of the line `e` sit along their boxes' sides, as the index routed it

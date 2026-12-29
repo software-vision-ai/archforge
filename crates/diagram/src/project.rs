@@ -26,15 +26,21 @@ pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
 pub fn of_class_problem<N: Notation + ?Sized>(notation: &N, store: &Store, kind: &str, element: Obj) -> Option<String> {
     let class = store.class_of(element).ok();
     let named = class.map(|c| store.universe().class_name(c).to_lowercase()).unwrap_or_default();
-    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("a {kind} diagram is not of {}", with_article(&named)))
+    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("{} is not of {}", a_diagram(kind), with_article(&named)))
 }
 
 /// A kind of element, in lower case, with its article, as a refusal names it: a class, an actor, a
 /// use case.
 pub fn with_article(what: &str) -> String {
-    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !what.starts_with("us");
+    // A u that is spoken as in use, or by its letter's name as in uml, takes no n.
+    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !["us", "uml"].iter().any(|u| what.starts_with(u));
     let article = if vowel { "an" } else { "a" };
     format!("{article} {what}")
+}
+
+/// A diagram of `kind` with its article, as a refusal names it by the kind's own word: an er diagram.
+pub fn a_diagram(kind: &str) -> String {
+    with_article(&format!("{kind} diagram"))
 }
 
 /// What a notation brings to a project's view: its diagram kinds and what they show, where its
@@ -920,4 +926,18 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             element_describe
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{a_diagram, with_article};
+
+    /// A refusal names a kind of element or of diagram with the article it is spoken with.
+    #[test]
+    fn a_kind_has_the_article_it_is_spoken_with() {
+        for (what, said) in [("class", "a class"), ("actor", "an actor"), ("interface", "an interface"), ("use case", "a use case")] {
+            assert_eq!(with_article(what), said);
+        }
+        assert_eq!(["entity", "uml.toy", "toy.class"].map(a_diagram), ["an entity diagram", "a uml.toy diagram", "a toy.class diagram"]);
+    }
 }

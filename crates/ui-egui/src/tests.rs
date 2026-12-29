@@ -12529,7 +12529,7 @@ fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
     let on_screen = |r: archforge_diagram::Rect| {
         egui::Rect::from_min_size(node.min + egui::vec2(r.x as f32, r.y as f32) * zoom, egui::vec2(r.width as f32, r.height as f32) * zoom)
     };
-    let (figure, name) = (on_screen(outline.body), on_screen(outline.name.unwrap()));
+    let (figure, name) = (on_screen(outline.body), on_screen(outline.name[0]));
     let ends = dash_ends(&h);
     let near = |r: egui::Rect| ends.iter().any(|p| r.expand(5.0).contains(*p) && !r.shrink(0.1).contains(*p));
     assert!(near(figure) && near(name) && near(body(&a)), "the body, the name and Party's card: {ends:?}");

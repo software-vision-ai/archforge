@@ -429,8 +429,8 @@ fn an_agent_moves_and_describes_an_actor() {
 
 /// AR-1073: an agent shows an actor on use case diagrams with the tools the MCP server lists. `diagram_place`
 /// puts it on each once, `diagram_get` gives the node with the actor's id and name, and `diagram_unplace` takes
-/// it off one of them alone. On a structure diagram and a second time it is refused, as a class is on a use case
-/// diagram, and the reason names the element's kind in whole words.
+/// it off one of them alone. On a structure and an ER diagram and a second time it is refused, as a class is on a
+/// use case diagram, and the reason names the kinds of the diagram and of the element, each with its article.
 #[test]
 fn an_agent_places_an_actor_on_use_case_diagrams() {
     let (session, sales, overview, ..) = sales_project();
@@ -454,11 +454,14 @@ fn an_agent_places_an_actor_on_use_case_diagrams() {
         assert_eq!((&shown[0]["id"], &shown[0]["element"], &shown[0]["title"]), (&node, &buyer, &json!("Buyer")), "{shown}");
         assert_eq!(shown.as_array().unwrap().len(), 1);
     }
+    let shop = id("er_schema_add", json!({ "name": "shop" }));
+    let tables = id("diagram_add", json!({ "kind": archforge_er::DIAGRAM_KIND, "element": shop, "name": "Tables" }));
     let before = agent.0.borrow().token();
     for (d, element, why) in [
-        (&json!(overview), &buyer, "does not show an actor"),
+        (&json!(overview), &buyer, "a uml.structure diagram does not show an actor"),
+        (&tables, &buyer, "an er diagram does not show an actor"),
         (&goals[0], &buyer, "the diagram shows this element already"),
-        (&goals[0], &class, "does not show a class"),
+        (&goals[0], &class, "a uml.use-case diagram does not show a class"),
     ] {
         let refused = asked("diagram_place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 })).unwrap_err();
         assert!(refused.contains(why), "{why}: {refused}");

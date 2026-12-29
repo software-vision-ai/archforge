@@ -1785,10 +1785,10 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
         + shell.notation_states.holding_keys()
 }
 
-/// The keys while the canvas has them, and Models does not: a drawing under way on the diagram's kind
-/// takes its own first, then a notation's chord on the selection; Escape back to Select, Delete
-/// removes a notation's selected element its own way or the selected nodes from the diagram (with
-/// Shift, asks before deleting from the model), F2 opens the name of the one selected card in place, the
+/// The keys while the canvas has them, and Models does not ([`crate::explorer::State::has_keys`]): a
+/// drawing under way on the diagram's kind takes its own first, then a notation's chord on the
+/// selection; Escape back to Select, Delete removes a notation's selected element its own way or the
+/// selected nodes from the diagram (with Shift, asks before deleting from the model), F2 opens the name of the one selected card in place, the
 /// arrows nudge (plain or with Shift, never as part of a chord), ⌘↩ opens a new row on a card that takes one and ⇧⌘↩ its second kind of row;
 /// the chords are matched exactly. While the tab shows Effective contents only Escape acts, and an
 /// arrow or a key that would edit is refused (399-B), the chords of the Edit menu's actions that
@@ -1825,10 +1825,11 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
-    // From a press in Models to one elsewhere, and while a menu of Models is open, the keys are Models'
-    // (AR-1073): here they would change what the canvas shows behind it. Escape alone comes through, as
-    // Models has no use for it and a tool armed on the canvas is put down with it.
-    if (shell.explorer.focused || shell.explorer.menu.is_some()) && !escape {
+    // Keys that act on a row of Models, and those pressed while a menu of Models is open, are Models' (AR-1073):
+    // here they would change what the canvas shows behind it. What is selected without a row there, as a note
+    // and a line, is the canvas's to act on, whatever was clicked last. Escape always comes through, as Models
+    // has no use for it and a tool armed on the canvas is put down with it.
+    if shell.explorer.has_keys() && !escape {
         return;
     }
     if shell.canvas.inspecting_effective() {

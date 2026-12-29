@@ -5,10 +5,10 @@
 //! its size and takes up to three lines, the last cut with an ellipsis, which the pointer and a screen
 //! reader read whole.
 
-use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_ROOM, STICK_NAME_SIZE, STICK_SIZE, stick};
+use archforge_diagram::figure::{STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, stick};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
-use egui::{Pos2, Rect, Stroke, pos2, vec2};
+use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 
 use crate::ux::{self, Type, types};
 use archforge_shell_api::canvas::{CardLabel, CardPart, DETAIL_ZOOM, Drawing, element_of, look_of};
@@ -24,36 +24,44 @@ pub(crate) fn is_actor(store: &Store, e: Obj) -> bool {
 struct Placed {
     /// The figure's box, in the design's proportions.
     figure: Rect,
-    /// The lines of the name as shown, and around them the box they stand in.
-    rows: Vec<String>,
+    /// The lines of the name as shown, each with its box, and the box around them all.
+    rows: Vec<(String, Rect)>,
     name: Rect,
-    /// The style of the name, and the height of one of its lines.
+    /// The style of the name.
     ty: Type,
     /// Whether the lines leave some of the name out.
     cut: bool,
 }
 
-/// Places the actor named `name` in its node's `rect` at zoom `z`, where the notation says the two stand
-/// ([`stick`]), which a press and a note's link go by too: only where the lines of the name break is the
-/// font's, and it is given a little less room than there is ([`STICK_NAME_ROOM`]), so that they break where
-/// they are reckoned to; all of it where the name does not take the lines reckoned then. All of it is
-/// worked out in diagram units and then zoomed, so neither a line of the name nor the figure jumps while
-/// the canvas zooms.
+/// Places the actor named `name` in its node's `rect` at zoom `z`, where the notation says the figure and each
+/// line of the name stand ([`stick`]), which a press and a note's link go by too. The font says how wide a line
+/// is, and where a name breaks that holds letters whose widths are not known there. All of it is worked out in
+/// diagram units and then zoomed, so neither a line of the name nor the figure jumps while the canvas zooms.
 fn place(paint: &egui::Painter, name: &str, rect: Rect, z: f32) -> Placed {
     let z = if z.is_finite() { z.max(0.001) } else { 1.0 };
     let node = archforge_diagram::Rect::new(0.0, 0.0, f64::from(rect.width() / z), f64::from(rect.height() / z));
     let at = stick(name, &node);
+    let ty = types::FIGURE_NAME.scaled(at.scale);
     let on_screen =
         |r: archforge_diagram::Rect| Rect::from_min_size(rect.min + vec2(r.x as f32, r.y as f32) * z, vec2(r.width as f32, r.height as f32) * z);
-    let laid = |width: f32| ux::galley_rows(paint, name, types::FIGURE_NAME.scaled(at.scale), ux::CLEAR, Some(width), at.lines);
-    let width = node.width.max(1.0) as f32;
-    let set = Some(laid(width * STICK_NAME_ROOM)).filter(|set| set.rows.len() == at.lines && !set.elided).unwrap_or_else(|| laid(width));
-    let rows: Vec<String> = set.rows.iter().map(|r| r.text().trim().to_string()).collect();
-    let (figure, room) = (on_screen(at.figure), on_screen(at.name));
-    let widest = set.rows.iter().map(|r| r.size.x).fold(0.0, f32::max) * z;
-    let height = STICK_NAME_LINE * at.scale * z * rows.len().max(1) as f32;
-    let name = Rect::from_min_size(pos2(room.center().x - widest / 2.0, room.top()), vec2(widest, height));
-    Placed { figure, rows, name, ty: types::FIGURE_NAME.scaled(at.scale * z), cut: set.elided }
+    let (rows, cut): (Vec<(String, f32)>, bool) = if at.sure {
+        let width = |text: &str| ux::galley(paint, text, ty, ux::CLEAR, None).size().x;
+        (at.name.iter().map(|line| (line.text.clone(), width(&line.text))).collect(), at.cut)
+    } else {
+        let set = ux::galley_rows(paint, name, ty, ux::CLEAR, Some(node.width.max(1.0) as f32), at.name.len());
+        (set.rows.iter().map(|r| (r.text().trim().to_string(), r.size.x)).collect(), set.elided)
+    };
+    let top = at.name.first().map_or(rect.center(), |line| on_screen(line.at).center_top());
+    let rows: Vec<(String, Rect)> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (text, width))| {
+            let size = vec2(width, ty.line) * z;
+            (text, Rect::from_min_size(pos2(top.x - size.x / 2.0, top.y + size.y * i as f32), size))
+        })
+        .collect();
+    let name = rows.iter().map(|(_, r)| *r).reduce(Rect::union).unwrap_or(Rect::from_min_size(top, Vec2::ZERO));
+    Placed { figure: on_screen(at.figure), rows, name, ty: types::FIGURE_NAME.scaled(at.scale * z), cut }
 }
 
 /// Draws the stick figure in its box `at`, its lines `stroke` wide and coloured, its head filled with
@@ -94,17 +102,17 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         return true;
     }
     let ink = look.text.unwrap_or(p.text);
-    for (i, row) in at.rows.iter().enumerate() {
+    for (row, r) in &at.rows {
         let g = ux::galley(paint, row, at.ty, ink, None);
-        paint.galley(pos2(at.name.center().x - g.size().x / 2.0, at.name.top() + at.ty.line * i as f32), g, ink.into());
+        paint.galley(pos2(r.center().x - g.size().x / 2.0, r.top()), g, ink.into());
     }
     let label = format!("workspace.canvas.node.{id}.name");
     widgets::record_visible(ui, registry, &label, "label", at.name);
     let unread = at.cut || z < DETAIL_ZOOM;
-    let shown = if at.cut { at.rows.join(" ") } else { name.to_string() };
-    // The two of them take a press, and not the empty margin around them.
-    let parts = [at.figure, at.name].map(|rect| CardPart { rect, node: id, hover: unread.then(|| name.to_string()) });
-    d.parts.borrow_mut().extend(parts);
+    let shown = if at.cut { at.rows.iter().map(|(row, _)| row.as_str()).collect::<Vec<_>>().join(" ") } else { name.to_string() };
+    // The figure and each line of the name take a press, and not the empty margin around them.
+    let parts = at.rows.iter().map(|(_, r)| *r).chain([at.figure]);
+    d.parts.borrow_mut().extend(parts.map(|rect| CardPart { rect, node: id, hover: unread.then(|| name.to_string()) }));
     d.labels.borrow_mut().push(CardLabel { rect: at.name, node: id, id: label, shown, whole: name.to_string(), hover: unread });
     true
 }

@@ -68,12 +68,25 @@ const KERNING: f32 = 1.02;
 
 /// The advance of `c`, in thousandths of the text's size, never under what is drawn.
 fn advance(c: char, semibold: bool) -> u16 {
+    let by_face = |regular: u16, bold: u16| if semibold { bold } else { regular };
     let table = if semibold { &SEMIBOLD } else { &REGULAR };
     match covered(c).and_then(|at| table.get(at)) {
         Some(a) => *a,
         None => match c {
             // An accent written after its letter is drawn over it.
             '\u{300}'..='\u{36f}' => 0,
+            // Signs of print, as the tables' letters by the face.
+            '‘' | '’' | '‛' => by_face(261, 294),
+            '‚' => by_face(242, 273),
+            '“' | '”' | '‟' => by_face(441, 507),
+            '„' => by_face(421, 480),
+            '‐' | '‑' => by_face(359, 422),
+            '‹' | '›' => by_face(385, 416),
+            '–' => 500,
+            '—' => 1000,
+            '•' => by_face(563, 504),
+            '…' => by_face(865, 957),
+            '€' => by_face(667, 679),
             '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}' => SQUARE,
             _ => WIDEST,
         },
@@ -89,6 +102,13 @@ pub(crate) fn known(c: char) -> bool {
 /// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {
     each(text.chars(), semibold).sum::<f32>() / 1000.0 * size * KERNING
+}
+
+/// How wide the box of a line of `text` is at `size`, regular or semibold: [`width`], but on a long line no more
+/// than `most` over its letters' own, as the pairs a font sets apart are few on it.
+pub(crate) fn boxed(text: &str, semibold: bool, size: f32, most: f32) -> f32 {
+    let wide = width(text, semibold, size);
+    wide.min(wide / KERNING + most)
 }
 
 /// How many of the first characters of `text` stand within `room` at `size`, regular or semibold, as

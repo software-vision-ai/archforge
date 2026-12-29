@@ -302,23 +302,33 @@ const STICK_NAME_SHARE: f32 = 0.72;
 /// width in diagram units under which the name shrinks with the node.
 const STICK_LINE_SHARE: f32 = 0.4;
 const STICK_NARROW: f32 = 30.0;
-/// The share of its room a stick figure's name is laid out in where a font is at hand, so that its lines
-/// break where they are reckoned to: words are reckoned two to five hundredths wider than they are drawn.
-pub const STICK_NAME_ROOM: f32 = 1.0 / 1.04;
-/// How much wider than its room a line of words may be reckoned and still be drawn in that share of it.
-const STICK_NAME_SLACK: f32 = 1.02;
+/// The most the box of a line of the name is reckoned wider than its letters are, in diagram units.
+const STICK_LINE_SPARE: f32 = 4.0;
 
 /// A stick figure and its name as they stand in a node, in diagram units ([`stick`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stick {
     /// The figure's box, in the design's proportions.
     pub figure: Rect,
-    /// The box the lines of the name stand in: as wide as the widest of them is drawn, or wider.
-    pub name: Rect,
+    /// The lines of the name from the top, one right under the other and each in the middle; one without
+    /// words for a name without a character.
+    pub name: Vec<StickLine>,
     /// How large the name is set, 1 for the design's size, which only a small node goes under.
     pub scale: f32,
-    /// How many lines the name has here; it is cut where it needs more.
-    pub lines: usize,
+    /// Whether the lines leave some of the name out.
+    pub cut: bool,
+    /// Whether the name is drawn on these lines, word for word. Else it holds letters whose widths are not
+    /// known here, and what draws it breaks it itself, into no more lines than these.
+    pub sure: bool,
+}
+
+/// A line of a stick figure's name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StickLine {
+    pub text: String,
+    /// Its box: as wide as the line is drawn or a little wider, and as wide as the node where the lines are not
+    /// [`Stick::sure`].
+    pub at: Rect,
 }
 
 /// Where a stick figure and its `name` stand in the node `at`, worked out without a font, so that what
@@ -331,15 +341,20 @@ pub fn stick(name: &str, at: &Rect) -> Stick {
     let line = STICK_NAME_LINE * small;
     let gap = STICK_NAME_GAP * (h / STICK_HEIGHT).min(1.0);
     let most = ((STICK_NAME_SHARE * h - gap) / line).floor().clamp(1.0, STICK_NAME_LINES as f32) as usize;
-    let (lines, widest) = stick_name(name, w / small, most);
-    let (wide, tall) = (widest * small, line * lines as f32);
+    let (lines, cut) = stick_name(name, w / small, most);
+    let sure = (lines.len() == 1 && !cut) || name.chars().all(crate::advances::known);
+    let tall = line * lines.len() as f32;
     let (fw, fh) = STICK_SIZE;
     let scale = (w / fw).min((h - gap - tall) / fh).max(STICK_LEAST / fh);
     let (fw, fh) = (fw * scale, fh * scale);
     let (x, y) = at.center();
     let top = y - f64::from(fh + gap + tall) / 2.0;
     let centred = |width: f32, top: f64, height: f32| Rect::new(x - f64::from(width) / 2.0, top, f64::from(width), f64::from(height));
-    Stick { figure: centred(fw, top, fh), name: centred(wide, top + f64::from(fh + gap), tall), scale: small, lines }
+    let boxed = |(i, text): (usize, String)| {
+        let width = if sure { (stick_line(&text) * small).min(w) } else { w };
+        StickLine { at: centred(width, top + f64::from(fh + gap) + f64::from(line) * i as f64, line), text }
+    };
+    Stick { figure: centred(fw, top, fh), name: lines.into_iter().enumerate().map(boxed).collect(), scale: small, cut, sure }
 }
 
 /// How many lines a stick figure's name takes, wrapped at `width` diagram units, [`STICK_NAME_LINES`]
@@ -347,31 +362,40 @@ pub fn stick(name: &str, at: &Rect) -> Stick {
 /// narrower than the letters are drawn and by the rule the window breaks a line by, so a node made this
 /// many lines tall has room for the name.
 pub fn stick_name_lines(name: &str, width: f32) -> usize {
-    stick_name(name, width, STICK_NAME_LINES).0
+    stick_name(name, width, STICK_NAME_LINES).0.len()
 }
 
-/// How many lines a stick figure's name takes, wrapped at `width` diagram units, `most` at most, and the
-/// width the widest of them is drawn within: `width` itself where the last is cut, and where a line may be
-/// drawn with more on it than is reckoned to fit, as one broken within a word always may.
-fn stick_name(name: &str, width: f32, most: usize) -> (usize, f32) {
+/// How wide the box of a line of a stick figure's name is at the design's size: as wide as the line is drawn or
+/// a little wider.
+fn stick_line(text: &str) -> f32 {
+    crate::advances::boxed(text, false, STICK_NAME_SIZE, STICK_LINE_SPARE)
+}
+
+/// The lines of a stick figure's name wrapped at `width` diagram units, `most` at most, and whether the last
+/// is cut: it ends in an ellipsis then.
+fn stick_name(name: &str, width: f32, most: usize) -> (Vec<String>, bool) {
     let chars: Vec<char> = name.chars().collect();
-    let mut rest = chars.as_slice();
-    let mut widest = 0.0_f32;
-    for line in 1..=most {
-        let fitting = |room: f32| crate::advances::fitting(rest, false, STICK_NAME_SIZE, room).max(1);
-        let reckoned = |part: &[char]| crate::advances::width(part.iter().collect::<String>().trim(), false, STICK_NAME_SIZE);
-        let fits = fitting(width);
-        if fits >= rest.len() {
-            return (line, widest.max(reckoned(rest)).min(width));
-        }
-        let end = line_end(rest, fits);
-        let at_most = fitting(width * STICK_NAME_SLACK);
-        let same = at_most < rest.len() && line_end(rest, at_most) == end && rest.iter().all(|c| crate::advances::known(*c));
+    let (mut rest, mut lines) = (chars.as_slice(), Vec::new());
+    loop {
+        let fits = crate::advances::fitting(rest, false, STICK_NAME_SIZE, width).max(1);
+        let ends = fits >= rest.len();
+        let end = if ends { rest.len() } else { line_end(rest, fits) };
         let (on_line, after) = rest.split_at_checked(end).unwrap_or((rest, &[]));
-        widest = if same { widest.max(reckoned(on_line)) } else { width };
+        let mut text = on_line.iter().collect::<String>().trim().to_string();
+        let last = lines.len().saturating_add(1) >= most;
+        if last && !ends {
+            while !text.is_empty() && crate::advances::width(&format!("{text}…"), false, STICK_NAME_SIZE) > width {
+                text.pop();
+                text.truncate(text.trim_end().len());
+            }
+            text.push('…');
+        }
+        lines.push(text);
+        if ends || last {
+            return (lines, !ends);
+        }
         rest = after;
     }
-    (most, width)
 }
 
 /// Where a line that has room for the first `fits` of `chars` ends, as the window's text layout ends it:
@@ -620,30 +644,51 @@ mod tests {
         for (name, lines) in [("Member", 1), ("Member of the reading club", 2), (long, 3)] {
             let at = node(172.0, f64::from(STICK_HEIGHT + STICK_NAME_LINE * (lines as f32 - 1.0)));
             let s = stick(name, &at);
-            assert_eq!((s.lines, s.scale), (lines, 1.0), "{name}");
+            assert_eq!((s.name.len(), s.scale, s.cut, s.sure), (lines, 1.0, name == long, true), "{name}");
             assert_eq!((s.figure.width as f32, s.figure.height as f32), STICK_SIZE, "{name}");
-            assert_eq!(s.name.height, f64::from(STICK_NAME_LINE) * lines as f64, "{name}");
         }
         for (width, height) in [(172.0, 107.0), (20.0, 20.0), (400.0, 40.0), (30.0, 900.0), (10_000.0, 10_000.0)] {
             for name in ["", "Member", long] {
                 let (at, s) = (node(width, height), stick(name, &node(width, height)));
-                let (figure, under) = (s.figure, s.name);
-                assert!((figure.center().0 - at.center().0).abs() < 1e-3 && (under.center().0 - at.center().0).abs() < 1e-3, "{name} {at:?}");
-                assert!(figure.y + figure.height < under.y && figure.height >= 5.0 && under.height > 0.0, "{name} {at:?}: {s:?}");
-                for r in [figure, under] {
+                assert!(s.figure.y + s.figure.height < s.name[0].at.y && s.figure.height >= 5.0, "{name} {at:?}: {s:?}");
+                for pair in s.name.windows(2) {
+                    assert!((pair[0].at.y + pair[0].at.height - pair[1].at.y).abs() < 1e-3, "one line right under the other: {s:?}");
+                }
+                for r in s.name.iter().map(|l| l.at).chain([s.figure]) {
+                    assert!((r.center().0 - at.center().0).abs() < 1e-3 && r.height > 0.0, "{name} {at:?}: {r:?}");
                     let (right, bottom) = (r.x + r.width, r.y + r.height);
                     let within = r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && right < at.x + at.width + 1e-3 && bottom < at.y + at.height + 1e-3;
                     assert!(within, "{name} {at:?}: {r:?}");
                 }
             }
         }
-        // As wide as its widest line where the lines are sure to break there, and as its node where they are not.
-        let wide = |name: &str| stick(name, &node(172.0, 149.0)).name.width;
-        let widths = ["I", "Member", "Member of the reading club"].map(wide);
-        assert!(widths[0] < 10.0 && widths[1] > widths[0] && widths[2] > widths[1] && widths[2] < 170.0, "{widths:?}");
-        for name in ["Bibliotheksbenutzungsordnungsbeauftragter", "Μέλος της λέσχης ανάγνωσης", long] {
-            assert_eq!(wide(name), 172.0, "{name}");
+    }
+
+    /// The lines of a stick figure's name word for word, each in a box as wide as its own words: also where the
+    /// next word misses its line by a hair, where a word is broken, and where the last line is cut. A name of
+    /// several lines with letters whose widths are not known has boxes as wide as its node.
+    #[test]
+    fn each_line_of_a_stick_figures_name_has_a_box_of_its_own() {
+        let node = Rect::new(0.0, 0.0, 172.0, 149.0);
+        let said = |name: &str| stick(name, &node).name.into_iter().map(|l| l.text).collect::<Vec<_>>();
+        assert_eq!(said("Notification Coordinator"), ["Notification", "Coordinator"]);
+        assert_eq!(said("The reader’s “own” desk"), ["The reader’s “own”", "desk"]);
+        assert_eq!(said("Member-of-the-reading-club"), ["Member-of-the-", "reading-club"]);
+        assert_eq!(said("図書館の会員図書館の会員図書館"), ["図書館の会員図書館の会", "員図書館"]);
+        assert_eq!(said("A  B"), ["A  B"]);
+        assert_eq!(said(""), [""]);
+        let cut = said("A member of the reading club for the children of the northern district");
+        assert_eq!(cut, ["A member of the", "reading club for the", "children of the…"]);
+        for name in ["Notification Coordinator", "Member-of-the-reading-club", "Bibliotheksbenutzungsordnungsbeauftragter", &"W".repeat(400)] {
+            let s = stick(name, &node);
+            for l in &s.name {
+                assert_eq!(l.at.width as f32, stick_line(&l.text).min(172.0), "{name}: {l:?}");
+            }
+            assert!(s.sure && s.name.len() > 1 && s.name.iter().all(|l| stick_line(&l.text) <= 172.0), "{name}: {s:?}");
         }
+        let greek = stick("Μέλος της λέσχης ανάγνωσης", &node);
+        assert!(!greek.sure && greek.name.iter().all(|l| l.at.width == 172.0), "{greek:?}");
+        assert!(stick("Μέλος", &node).sure, "on one line at any width its letters have");
     }
 
     /// A stick figure's name breaks at its spaces, a long word within it, Japanese at any character and

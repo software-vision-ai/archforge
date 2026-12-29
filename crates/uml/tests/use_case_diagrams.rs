@@ -568,40 +568,40 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
         let grid = Grid::build_drawn(&st, &view, d);
         let within = |o: &Outline, by: f64, (x, y): (f64, f64)| {
             let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
-            [Some(o.body), o.name].iter().flatten().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
+            o.name.iter().chain([&o.body]).any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
         };
         let of_note = grid.outline(note).unwrap();
-        assert_eq!(of_note, Outline::whole(grid.rect(note).unwrap()));
+        assert_eq!(*of_note, Outline::whole(grid.rect(note).unwrap()));
         for (n, [out, back]) in nodes.iter().zip(&links) {
             let (outline, at) = (grid.outline(*n).unwrap(), grid.rect(*n).unwrap());
-            for r in [Some(outline.body), outline.name].iter().flatten() {
+            for r in outline.name.iter().chain([&outline.body]) {
                 let inside =
                     r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && r.x + r.width < at.x + at.width + 1e-3 && r.y + r.height < at.y + at.height + 1e-3;
                 assert!(inside, "{round}: {r:?} in {at:?}");
             }
             let [from, to] = *grid.line(*out).unwrap() else { panic!("a straight line") };
             assert_eq!(grid.line(*back).unwrap(), [to, from], "{round}: the same line both ways");
-            if outline.name.is_none() {
+            if outline.name.is_empty() {
                 assert_eq!(
                     (from, to),
                     (exit_point(&of_note.body, at.center()), exit_point(&at, of_note.body.center())),
                     "{round}: between rectangles"
                 );
             }
-            for (o, end) in [(&of_note, from), (&outline, to)] {
+            for (o, end) in [(of_note, from), (outline, to)] {
                 assert!(within(o, 1e-6, end) && !within(o, -1e-6, end), "{round}: {end:?} on {o:?}");
             }
             let clear = !at.intersects(&of_note.body);
             if clear {
                 beside += 1;
-                through += usize::from(outline.name.is_some_and(|name| (to.1 - name.y - name.height).abs() < 1e-6));
+                through += usize::from(outline.name.iter().any(|line| (to.1 - line.y - line.height).abs() < 1e-6));
             }
             for i in 1..40 {
                 let share = f64::from(i) / 40.0;
                 let p = (from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share);
-                assert!(!clear || !within(&of_note, -1e-6, p) && !within(&outline, -1e-6, p), "{round}: {p:?} runs through an end of its own");
+                assert!(!clear || !within(of_note, -1e-6, p) && !within(outline, -1e-6, p), "{round}: {p:?} runs through an end of its own");
                 match grid.hit(p.0, p.1).unwrap() {
-                    Hit::Node(over) => assert!(within(&grid.outline(over).unwrap(), 0.0, p), "{round}: {p:?} taken by an empty margin"),
+                    Hit::Node(over) => assert!(within(grid.outline(over).unwrap(), 0.0, p), "{round}: {p:?} taken by an empty margin"),
                     Hit::Edge(e) => {
                         let line = grid.line(e).unwrap();
                         assert!(e == *out || e == *back || apart(p, [line[0], line[1]]) <= 1e-9, "{round}: {p:?} taken by another line");
@@ -626,9 +626,9 @@ fn an_actor_without_a_name_is_outlined_by_its_figure() {
     let outline = |st: &Store| UmlNotation.outline(st, actor, &Rect::new(0.0, 0.0, 172.0, 107.0)).unwrap();
     let below = Outline::whole(Rect::new(0.0, 400.0, 172.0, 80.0));
     let alone = outline(&st);
-    assert_eq!((alone.name, note_link(&below, &alone)[1]), (None, (86.0, alone.body.y + alone.body.height)));
+    assert_eq!((&alone.name, note_link(&below, &alone)[1]), (&vec![], (86.0, alone.body.y + alone.body.height)));
     st.set(actor, u::named_element::NAME, Value::str("Member")).unwrap();
     let named = outline(&st);
-    let name = named.name.unwrap();
+    let [name] = named.name[..] else { panic!("one line: {named:?}") };
     assert_eq!((named.body, note_link(&below, &named)[1]), (alone.body, (86.0, name.y + name.height)));
 }

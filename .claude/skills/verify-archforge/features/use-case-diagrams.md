@@ -124,15 +124,19 @@ the same actor stands on any number of them.
   figure is selected and brought into view, and the canvas says "Already on this diagram"; an agent's second
   placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
   actor's, so a rename shows on every diagram at once. A note's link ends at the figure or, from below, at
-  its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node; what
-  else shows through that margin, another figure or a note, is taken there too, and elsewhere in it the
-  figure. A double click on the figure's name, F2 on the one
+  its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node, which
+  begins right beside each line of the name; what else shows through that margin, another figure or a note, is
+  taken there too, and elsewhere in it the figure. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
   stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
   Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
-  diagram, and take it off all. Each of these is one undo step. Keys pressed in Models, with a menu open there
-  or not, never change the diagram behind it, though the canvas was clicked before. A structure diagram and an
-  ER diagram refuse an actor aloud.
+  diagram, and take it off all. Each of these is one undo step. After a click on a row of Models, and while a menu is
+  open there, the keys act there and never change the diagram behind it, though the canvas was clicked before.
+  What is selected without a row in Models, a note, a link or a line, by the search or an agent, takes Delete,
+  Backspace, F2 and the chords on the canvas whatever was clicked last; the arrows and Enter alone stay with
+  Models until the canvas is clicked. Collapse all, Expand all and a row's arrow take no keys: after a click
+  on a figure, Delete still takes it off the diagram. A structure diagram and an ER diagram refuse an actor
+  aloud.
 
 ## How to get to it (user POV)
 
@@ -337,13 +341,17 @@ package.
   another actor of `Services`: the reason stands under the field, and Escape leaves the name as it was. Type
   it again and click the other diagram's tab: no field stands there, the reason shows at the top left, and
   the name is as it was. Click the canvas, then the row of `Member` with the right button, and press F2 and
-  Delete: the menu stays, no name opens on the canvas and the figure stays.
+  Delete: the menu stays, no name opens on the canvas and the figure stays. With a note on the diagram, click the
+  row of `Member`, press the search's chord, type the note's text and press Enter, then Delete: the note goes and
+  the figure stays; undo.
   Press Delete on the figure: it is gone from this diagram, and `uml.actor.list` still has `Member`. Undo,
   press Shift+Delete and confirm: both diagrams are without it, and one undo brings both figures back where
   they stood. Drag the note's handle (`workspace.canvas.adorn.link`) onto the figure: a dashed line ends at
   the figure. Click the line right beside the figure, within the node (`workspace.canvas.node.<node>`), and
   press Delete: the link goes, the figure and the note stay; undo. Move the note under the figure: the line
-  ends at the name. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
+  ends at the name. Rename the actor `Notification Coordinator`, on two lines, and move the note down and to the
+  right: the line ends right at the name, not at the edge of the node, and a note under the room beside the name is
+  selected by a click there. With the note on a level with the figure, drag the line beside it: nothing moves. Place a second
   actor 100 units to the right of the first: a click on the first one's right hand selects the first. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.

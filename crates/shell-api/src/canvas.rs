@@ -875,7 +875,7 @@ impl Drawing<'_> {
     /// What the drawing of the node `n` fills of where it is drawn, in diagram coordinates: a note's link
     /// ends on it. The grid's, and worked out anew for a node a gesture previews.
     pub fn outline(&self, n: Obj) -> Outline {
-        self.grid.outline(n).filter(|_| !self.drawn.contains_key(&n)).unwrap_or_else(|| {
+        self.grid.outline(n).filter(|_| !self.drawn.contains_key(&n)).cloned().unwrap_or_else(|| {
             let at = self.model_rect(n);
             self.notations.node_outline(self.store, n, &at).unwrap_or(Outline::whole(at))
         })

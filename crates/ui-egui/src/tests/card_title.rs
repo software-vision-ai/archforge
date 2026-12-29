@@ -335,6 +335,7 @@ fn a_new_cards_width_shows_its_title_whole_in_the_real_font() {
         instance("façadeÉlève", &["Señorío", "Łódź", "Žluťoučký"]),
         instance("a_b_c_1_2_3", &["Order_Item_2", "X9"]),
         instance("the customer", &["Order line"]),
+        instance("the reader’s “own” desk", &["Café – bar…"]),
         street(),
         instance("", &["Integer"]).with_value(Some("-42".into())),
         instance("open", &["Boolean"]).with_value(Some("true".into())),
@@ -367,7 +368,9 @@ fn a_titles_letters_are_as_wide_as_the_real_fonts() {
     let h = harness(ThemeKind::Light);
     let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
         // The soft hyphen is drawn as nothing, and Inter has no ŉ of one glyph.
-        for c in ('!'..='~').chain('\u{a1}'..='\u{17f}').chain('\u{400}'..='\u{45f}').filter(|c| !matches!(c, '\u{ad}' | 'ŉ')) {
+        // A value of an ellipsis alone is taken for one cut away and is not drawn; a new card's title has one.
+        let signs = "‘’‚‛“”„‟‐‑‹›–—•€".chars();
+        for c in ('!'..='~').chain('\u{a1}'..='\u{17f}').chain('\u{400}'..='\u{45f}').chain(signs).filter(|c| !matches!(c, '\u{ad}' | 'ŉ')) {
             let value = instance("", &[]).with_value(Some(c.to_string()));
             for title in [instance(&c.to_string(), &[]), instance("", &[&c.to_string()]), value] {
                 let line = title_line(ui.painter(), &title, crate::ux::types::SECTION, palette(false), false, 1000.0);

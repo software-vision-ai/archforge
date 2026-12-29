@@ -47,7 +47,7 @@ pub const PART: &str = "Drawn in part";
 /// and as its name a bar as wide as the node at its bottom, with nothing between the two.
 pub fn part(at: &Rect) -> Outline {
     let (w, h) = (at.width, at.height);
-    Outline { body: Rect::new(at.x, at.y, w / 2.0, h / 2.0), name: Some(Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)) }
+    Outline { body: Rect::new(at.x, at.y, w / 2.0, h / 2.0), name: vec![Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)] }
 }
 
 /// The most characters a name of the fake notation's takes.
