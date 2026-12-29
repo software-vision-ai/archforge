@@ -108,7 +108,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let shown = if at.cut { at.rows.iter().map(|(line, _)| line.text()).collect::<Vec<_>>().join(" ") } else { name.to_string() };
     let parts = at.rows.iter().map(|(_, r)| *r).chain([at.figure]);
     d.parts.borrow_mut().extend(parts.map(|rect| CardPart { rect, node: id, hover: unread.then(|| name.to_string()) }));
-    d.labels.borrow_mut().push(CardLabel { rect: at.name, node: id, id: label, shown, whole: name.to_string(), hover: unread });
+    d.labels.borrow_mut().push(CardLabel { rect: at.name, node: id, id: label, shown, whole: name.to_string() });
     true
 }
 

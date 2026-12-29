@@ -671,11 +671,12 @@ mod tests {
     #[test]
     fn a_size_that_comes_back_from_the_screen_a_hair_off_is_the_same_size() {
         let name = "図書館の会員サービス担当者";
-        // A character is reckoned 15.3 wide, 0.8 and 0.6 of it in the two low nodes: each width but 172 holds a whole
-        // number of them.
+        // A character is reckoned 15.3 wide, 0.8 and 0.6 of it in the two low nodes: each width but 172 is a whole
+        // number of them. Read in steps of 1/64, 107.1 is a hair too narrow for the seventh and holds six.
         for (width, height) in [(76.5, 149.0), (107.1, 149.0), (122.4, 128.0), (153.0, 107.0), (172.0, 149.0), (122.4, 42.0), (45.9, 31.5)] {
             let on = stick(name, &Rect::new(0.0, 0.0, width, height));
             assert!((f64::from(on.width) - width).abs() <= 0.5 / STICK_STEPS, "{width}: {on:?}");
+            assert!(width != 107.1 || (on.name[0].width - 6.0 * 15.3).abs() < 0.001, "six characters: {on:?}");
             for (wider, higher) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, -1.0), (-1.0, 1.0)] {
                 for hair in [0.00002, 0.0001] {
                     let off = stick(name, &Rect::new(0.0, 0.0, width + wider * hair, height + higher * hair));

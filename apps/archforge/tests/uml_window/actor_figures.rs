@@ -12,7 +12,7 @@ use super::use_case_contexts::{SIZE, at as object, doc, library, reopened, run, 
 use super::*;
 use archforge_mof::Uuid;
 use archforge_shell_api::state::{Explorer, Panel};
-use archforge_ui_egui::testing::{said, unnamed};
+use archforge_ui_egui::testing::{description_now, said, unnamed};
 use archforge_ui_egui::ux::palette;
 use archforge_uml::{ACTOR_SIZE, USE_CASE_DIAGRAM};
 use egui::{Color32, Key, Modifiers};
@@ -81,21 +81,62 @@ pub(super) fn name_id(node: &str) -> String {
 }
 
 /// The figure drawn in the box of node `node`: the box of its head, its ink, the head's fill and the width
-/// of its lines.
+/// of its lines. The rest of it is drawn too: its arms, its body and its legs, where the design has them under
+/// such a head, in the same ink and width, with a round end at each hand and foot.
 fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
-    fn walk(s: &egui::Shape, out: &mut Vec<egui::epaint::CircleShape>) {
+    /// The circles under `s`, and its lines with their widths and colours.
+    fn walk(s: &egui::Shape, circles: &mut Vec<egui::epaint::CircleShape>, lines: &mut Vec<(Vec<egui::Pos2>, f32, Color32)>) {
         match s {
-            egui::Shape::Circle(c) if c.stroke.width > 0.0 => out.push(*c),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Circle(c) => circles.push(*c),
+            egui::Shape::LineSegment { points, stroke } => lines.push((points.to_vec(), stroke.width, stroke.color)),
+            egui::Shape::Path(p) if !p.closed => {
+                if let egui::epaint::ColorMode::Solid(ink) = p.stroke.color {
+                    lines.push((p.points.clone(), p.stroke.width, ink));
+                }
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, circles, lines)),
             _ => {}
         }
     }
-    let mut heads = Vec::new();
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut heads));
+    let (mut circles, mut lines) = (Vec::new(), Vec::new());
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut circles, &mut lines));
     let of = rect_of(h, &node_id(node));
-    let mine: Vec<_> = heads.iter().filter(|c| of.contains(c.center)).collect();
-    let [one] = mine[..] else { panic!("one head in {of:?}: {heads:?}") };
-    (egui::Rect::from_center_size(one.center, egui::Vec2::splat(2.0 * one.radius)), one.stroke.color, one.fill, one.stroke.width)
+    let mine: Vec<_> = circles.iter().filter(|c| c.stroke.width > 0.0 && of.contains(c.center)).collect();
+    let [one] = mine[..] else { panic!("one head in {of:?}: {circles:?}") };
+    let (ink, width) = (one.stroke.color, one.stroke.width);
+    // The design's figure is 44 by 74, its head 9 around 22, 12.
+    let at = |x: f32, y: f32| one.center + egui::vec2(x - 22.0, y - 12.0) * (one.radius / 9.0);
+    let (hands, hip, feet) = ([at(3.0, 32.0), at(41.0, 32.0)], at(22.0, 48.0), [at(6.0, 72.0), at(38.0, 72.0)]);
+    let near = |a: &egui::Pos2, b: &egui::Pos2| a.distance(*b) < 0.05;
+    for (what, points) in [("arms", hands.to_vec()), ("body", vec![at(22.0, 21.0), hip]), ("legs", vec![feet[0], hip, feet[1]])] {
+        let same = |line: &[egui::Pos2]| line.len() == points.len() && line.iter().zip(&points).all(|(a, b)| near(a, b));
+        assert!(lines.iter().any(|(line, w, of)| same(line) && (*w, *of) == (width, ink)), "no {what} at {points:?} in {of:?}");
+    }
+    for end in hands.iter().chain(&feet) {
+        assert!(circles.iter().any(|c| near(&c.center, end) && (c.radius, c.fill) == (width / 2.0, ink)), "no round end at {end:?} in {of:?}");
+    }
+    (egui::Rect::from_center_size(one.center, egui::Vec2::splat(2.0 * one.radius)), ink, one.fill, width)
+}
+
+/// The colour the name of the node `node` is drawn in, on each of its lines.
+fn name_ink(h: &Window, node: &str) -> Color32 {
+    /// The colours of the texts under `s` whose middle is in `at`.
+    fn walk(s: &egui::Shape, at: egui::Rect, out: &mut Vec<Color32>) {
+        match s {
+            egui::Shape::Text(t) if at.contains(egui::Rect::from_min_size(t.pos, t.galley.size()).center()) => {
+                let laid_out =
+                    t.galley.job.sections.iter().map(|s| if s.format.color == Color32::PLACEHOLDER { t.fallback_color } else { s.format.color });
+                out.extend(laid_out.map(|ink| t.override_text_color.unwrap_or(ink)));
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, at, out)),
+            _ => {}
+        }
+    }
+    let (at, mut inks) = (rect_of(h, &name_id(node)).expand(1.0), Vec::new());
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, at, &mut inks));
+    inks.dedup();
+    let [ink] = inks[..] else { panic!("one colour of the name in {at:?}: {inks:?}") };
+    ink
 }
 
 /// The names the diagram's nodes show on the open canvas, as drawn, by the node.
@@ -166,11 +207,10 @@ pub(super) fn retype(h: &mut Window, text: &str) {
     typed(h, text);
 }
 
-/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`, `case:place-other-element-on-use-case-diagram`:
-/// Member's row dragged onto a use case diagram draws its stick figure where it was let go, in one undo step, its
-/// name below it, both within the node, in the ink of the theme. On a second diagram it gets a second figure, also
-/// in the diagram of a class. The model keeps one actor and Models one row, and undo and redo take each back
-/// and bring it again.
+/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`: Member's row dragged onto a use case diagram
+/// draws its stick figure where it was let go, in one undo step, its name below it, both within the node, in the
+/// ink of the theme. On a second diagram it gets a second figure, also in the diagram of a class. The model keeps
+/// one actor and Models one row, and undo and redo take each back and bring it again.
 #[test]
 fn an_actor_dragged_onto_diagrams_is_drawn_on_each() {
     in_both_appearances(|theme| {
@@ -192,6 +232,7 @@ fn an_actor_dragged_onto_diagrams_is_drawn_on_each() {
             assert_eq!((card.width(), card.height()), (ACTOR_SIZE.0 as f32, ACTOR_SIZE.1 as f32), "{theme:?}: the design's size");
             let (head, ink, fill, width) = head(&h, &node);
             assert_eq!((ink, fill, width), (Color32::from(p.text), Color32::from(p.surface), 2.0), "{theme:?}");
+            assert_eq!(name_ink(&h, &node), Color32::from(p.text), "{theme:?}");
             assert!((head.width() - 18.0).abs() < 0.1 && head.bottom() < name.top() && card.contains_rect(name), "{theme:?}: {head:?}, {name:?}");
             assert!((head.center().x - name.center().x).abs() < 0.6, "{theme:?}: the name is under the figure");
             assert_eq!(shown(&h, &node), "Member", "{theme:?}");
@@ -529,6 +570,7 @@ fn a_figure_clicked_shows_its_actor_in_properties() {
         let [one] = &listed(&mut h)[..] else { panic!("one actor") };
         assert_eq!((one.0.as_str(), one.2.as_str()), (member.as_str(), "Reader"), "{theme:?}");
         assert_ne!(one.1, "Commerce platform › Services", "{theme:?}: moved");
+        assert_eq!(description_now(h.state(), object(doc(&h), &member)), "Borrows books.", "{theme:?}");
         assert_eq!(shown(&h, &node), "Reader", "{theme:?}");
         assert_eq!(read(&mut h, &lending).len(), 1, "{theme:?}: its figure stays");
     });
@@ -579,7 +621,7 @@ fn a_figure_is_moved_and_resized_on_its_own_diagram() {
 
 /// `case:actor-figure-appearance`: Appearance shows a figure's own colours, its lines in the text's colour and two
 /// wide, and picks others: the border's draw its lines, the fill its head and the text's its name, on this
-/// diagram alone. `diagram.style` does the same, and they hold after undo, redo and opening again.
+/// diagram alone. `diagram.style` does the same. Each is drawn so after undo, redo and opening again.
 #[test]
 fn a_figure_takes_colours_and_a_width_of_its_own() {
     in_both_appearances(|theme| {
@@ -592,23 +634,42 @@ fn a_figure_takes_colours_and_a_width_of_its_own() {
             let on = |i: &usize| filled(h, rect_of(h, &format!("workspace.appearance.border-width.{i}"))) == Some(tint);
             (0..4).filter(on).collect::<Vec<_>>()
         };
-        assert_eq!(marked(&h), [2], "{theme:?}: two wide until it is given a width");
-        for swatch in ["fill.2", "border.2", "text.1", "border-width.3"] {
+        // The colours of the figure's lines, of its head and of its name, and the lines' width.
+        let look = |h: &Window, node: &str| {
+            let (_, ink, fill, width) = head(h, node);
+            (ink, fill, name_ink(h, node), width)
+        };
+        let colour = |hex: &str| Color32::from_hex(hex).unwrap();
+        let (lines, fill, name) = (colour("#A9D3C2"), colour("#EBF0FE"), colour("#C25E0A"));
+        let p = palette(theme.is_dark());
+        let (text, surface) = (Color32::from(p.text), Color32::from(p.surface));
+        assert_eq!((marked(&h), look(&h, &nodes[0])), (vec![2], (text, surface, text, 2.0)), "{theme:?}: two wide until it is given a width");
+        let looks = [(text, fill, text, 2.0), (lines, fill, text, 2.0), (lines, fill, name, 2.0), (lines, fill, name, 3.0)];
+        for (swatch, is) in ["fill.2", "border.2", "text.1", "border-width.3"].into_iter().zip(looks) {
             press(&mut h, &format!("workspace.appearance.{swatch}"));
-            assert_eq!(notice(&h), None, "{theme:?}: {swatch}");
+            assert_eq!((notice(&h), look(&h, &nodes[0])), (None, is), "{theme:?}: {swatch}");
         }
         assert_eq!(marked(&h), [3], "{theme:?}");
-        let (at, ink, fill, width) = head(&h, &nodes[0]);
-        assert_eq!((ink, fill), (Color32::from_hex("#A9D3C2").unwrap(), Color32::from_hex("#EBF0FE").unwrap()), "{theme:?}");
-        assert!(width > 2.0 && width < at.width(), "{theme:?}: {width}");
-        let style = read(&mut h, &lending)[0]["style"].clone();
         assert_eq!(read(&mut h, &returns), other, "{theme:?}: the other diagram stays");
-        let node = json!({ "ids": [nodes[1]], "fill": "#EBF0FE", "stroke": "#A9D3C2" });
-        agent(&mut h, "diagram.style", node);
+        for was in [looks[2], looks[1], looks[0], (text, surface, text, 2.0)] {
+            undo(&mut h);
+            assert_eq!(look(&h, &nodes[0]), was, "{theme:?}: undone");
+        }
+        for is in looks {
+            redo(&mut h);
+            assert_eq!(look(&h, &nodes[0]), is, "{theme:?}: redone");
+        }
+        agent(&mut h, "diagram.style", json!({ "ids": [nodes[1]], "fill": "#EBF0FE", "stroke": "#A9D3C2", "text": "#C25E0A", "line": 3 }));
         open(&mut h, &returns);
-        assert_eq!((head(&h, &nodes[1]).1, head(&h, &nodes[1]).2), (ink, fill), "{theme:?}: by an agent");
+        assert_eq!(look(&h, &nodes[1]), looks[3], "{theme:?}: by an agent");
+        undo(&mut h);
+        assert_eq!(look(&h, &nodes[1]), (text, surface, text, 2.0), "{theme:?}: undone in one step");
+        redo(&mut h);
         let mut again = reopened(&h);
-        assert_eq!(read(&mut again, &lending)[0]["style"], style, "{theme:?}: opened again");
+        for (d, node) in [&lending, &returns].into_iter().zip(&nodes) {
+            open(&mut again, d);
+            assert_eq!(look(&again, node), looks[3], "{theme:?}: opened again");
+        }
     });
 }
 
@@ -752,10 +813,10 @@ fn appearance_says_whole_what_can_be_selected() {
 }
 
 /// A new figure is as large as the design's, whatever its actor is called: its node is made high enough for the
-/// lines of the name without a font, which are never fewer than the real fonts need, those of Japanese and
-/// Chinese among them where the fonts input has one.
+/// lines the name is reckoned to take, without a font. In the real fonts, those of Japanese and Chinese among
+/// them where the fonts input has one, the name is drawn on no more, so it stays within the node.
 #[test]
-fn a_new_figure_has_room_for_its_name_in_the_real_fonts() {
+fn a_new_figure_keeps_its_size_over_any_name_in_the_real_fonts() {
     let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
     with_japanese_and_chinese(&mut h);
     let words = [
@@ -785,8 +846,9 @@ fn a_new_figure_has_room_for_its_name_in_the_real_fonts() {
         let name = (0..1 + n.under(6)).map(|_| words[n.under(words.len())]).collect::<Vec<_>>().join([" ", "", " "][n.under(3)]);
         let actor = added(&mut h, &made["Services"], &format!("{name} {i}"));
         let node = place(&mut h, &lending, &actor, 200, 200);
-        let (drawn, at) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
+        let (drawn, at, card) = (head(&h, &node).0, rect_of(&h, &name_id(&node)), rect_of(&h, &node_id(&node)));
         assert!((drawn.width() - 18.0).abs() < 0.1, "{name} {i}: {drawn:?} over a name of {at:?}");
+        assert!(card.expand(0.1).contains_rect(at), "{name} {i}: {at:?} in {card:?}");
         agent(&mut h, "element.remove", json!({ "ids": [actor] }));
     }
 }
@@ -937,8 +999,8 @@ fn a_notes_link_is_taken_all_along_up_to_the_figure() {
 }
 
 /// `case:seen-through-a-margin`: what shows through the empty margin of a figure is taken there, not that figure:
-/// another figure's hand and the end of its name, a note, each by a click, a right click and a drag, and as the
-/// target of a note's link; and `case:figure-and-margin-still-select-actor`: where nothing else shows, a figure is
+/// another figure's hand and the end of its name, a note, each by a click, a right click and a drag, and the
+/// figure as the target of a note's link too; and `case:figure-and-margin-still-select-actor`: where nothing else shows, a figure is
 /// taken by its margin as by its body and its name, and dragged from there.
 #[test]
 fn what_shows_through_a_figures_margin_is_taken_there() {
@@ -1364,9 +1426,10 @@ fn a_name_that_just_fits_stays_on_its_lines() {
     let edge = format!("workspace.canvas.edge.{link}");
     for name in ["図書館の会員サービス担当者", "客户服务经理和仓库管理员"] {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
-        // A character takes 15 in the font and 15.3 in the reckoning, and each of these widths holds a whole number of
-        // one or the other. The last one, as a corner let go anywhere can leave it, lies between two of the steps a
-        // width is read in: it is zoomed, and not dragged.
+        // A character takes 15 in the font and 15.3 in the reckoning, and each of these widths is a whole number of
+        // one or the other. A width is read in steps of 1/64, so 107.1 is a hair too narrow for its seventh character
+        // of the reckoning and holds six. The last one, as a corner let go anywhere can leave it, lies between two of
+        // those steps: it is zoomed, and not dragged.
         for width in [76.5_f64, 90.0, 105.0, 107.1, 120.0, 122.4, 150.0, 153.0, 180.0, 119.992_187_5] {
             agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
             h.state_mut().canvas.zoom = 1.0;
@@ -1899,6 +1962,62 @@ fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
     }
 }
 
+/// Out of sight, Models has no keys (AR-1073): after a click on an actor's row, with its menu open or not, F2, an
+/// arrow, Delete and Backspace act on the figure selected on the canvas as soon as Models is folded away, Diagrams
+/// or Versions shows in its place, each by its icon or without a press by the View menu, or the window has no room
+/// for it. No press on the canvas is needed first.
+#[test]
+fn models_out_of_sight_leaves_its_keys_to_the_canvas() {
+    use archforge_ui_egui::{actions, view_menu};
+    let ways: [(&str, fn(&mut Window)); 7] = [
+        ("folded by its icon", |h| press(h, "workspace.explorers.models")),
+        ("the icon of Diagrams", |h| press(h, "workspace.explorers.diagrams")),
+        ("the icon of Versions", |h| press(h, "workspace.explorers.source-control")),
+        ("folded by the View menu", |h| actions::run(h.state_mut(), view_menu::MODELS)),
+        ("Diagrams by the View menu", |h| actions::run(h.state_mut(), view_menu::DIAGRAMS)),
+        ("Versions by the View menu", |h| actions::run(h.state_mut(), view_menu::VERSIONS)),
+        ("no room", |h| _ = h.set_size(egui::vec2(640.0, SIZE.y))),
+    ];
+    for (way, hide) in ways {
+        for menu in [false, true] {
+            let (Actors { mut h, member, lending, .. }, [node, _]) = figures(ThemeKind::Light);
+            for pressed in [Key::F2, Key::ArrowRight, Key::Delete, Key::Backspace] {
+                let at = format!("{way}, a menu open: {menu}, {pressed:?}");
+                let side = rect_of(&h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 260.0);
+                click(&mut h, side);
+                let on_row = rect_of(&h, &row(&member)).center();
+                click(&mut h, on_row);
+                if menu {
+                    key(&mut h, Key::F10, Modifiers::SHIFT);
+                }
+                let models = &h.state().explorer;
+                assert_eq!((models.focused, models.menu.is_some()), (true, menu), "{at}: Models has the keys");
+                hide(&mut h);
+                h.run_steps(2);
+                assert!(!has_id(&h, &row(&member)), "{at}: out of sight");
+                assert_eq!(selected(&h), std::slice::from_ref(&member), "{at}");
+                let was = (rows_now(&h), node_bounds(&h, &node).x);
+                tap(&mut h, pressed);
+                match pressed {
+                    Key::F2 => {
+                        assert!(has_id(&h, RENAME), "{at}: the name opens on the canvas");
+                        tap(&mut h, Key::Escape);
+                    }
+                    Key::ArrowRight => assert_eq!(node_bounds(&h, &node).x, was.1 + 1.0, "{at}: moved"),
+                    _ => assert!(read(&mut h, &lending).is_empty(), "{at}: off the diagram"),
+                }
+                if pressed != Key::F2 {
+                    undo(&mut h);
+                }
+                assert_eq!(rows_now(&h), was.0, "{at}: that alone");
+                h.set_size(SIZE);
+                h.state_mut().state.show_explorer(Explorer::Models);
+                h.run_steps(2);
+            }
+        }
+    }
+}
+
 /// What is selected without a row in Models takes the keys it takes on the canvas, though Models was clicked last
 /// (AR-1073): a note, a note's link, a line, several nodes, and an actor and a class that the filter of Models
 /// hides, selected by an agent, or found and opened by the search. Each key does there what it does after a click
@@ -2115,7 +2234,10 @@ fn arrange_lays_the_figures_out() {
     let (Actors { mut h, made, lending, returns, .. }, nodes) = figures(ThemeKind::Light);
     for name in [LONG, "Courier", "会員", "Notification service", "Guest"] {
         let actor = added(&mut h, &made["Services"], name);
-        place(&mut h, &lending, &actor, 310, 210);
+        let small = place(&mut h, &lending, &actor, 310, 210);
+        if name == "Guest" {
+            agent(&mut h, "diagram.resize", json!({ "node": small, "width": 30, "height": 40 }));
+        }
     }
     agent(&mut h, "diagram.resize", json!({ "node": nodes[0], "width": 420, "height": 300 }));
     let (before, other) = (rows_now(&h), read(&mut h, &returns));
@@ -2183,13 +2305,18 @@ fn an_older_version_shows_its_figures_to_look_at() {
 #[test]
 fn figures_speak_every_language() {
     for language in archforge_ui_egui::i18n::LANGUAGES.iter().map(|l| l.code) {
-        let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
+        let (Actors { mut h, made, member, .. }, _) = figures(ThemeKind::Light);
+        let courier = added(&mut h, &made["Services"], "Courier");
         h.state_mut().state.language = language.into();
         h.run();
         let (from, to) = (rect_of(&h, &row(&member)).center(), rect_of(&h, "workspace.canvas").center());
         drag(&mut h, from, to);
         let says = notice(&h).unwrap();
         assert_eq!(says == ALREADY, language == "en", "{language}: {says}");
+        let from = rect_of(&h, &row(&courier)).center();
+        drag(&mut h, from, to);
+        let step = undo_label(&h).unwrap();
+        assert_eq!((notice(&h), step == "Place actor"), (None, language == "en"), "{language}: {step}");
         assert_eq!(unnamed(&h), Vec::<String>::new(), "{language}");
     }
     archforge_ui_egui::i18n::set_language("en");

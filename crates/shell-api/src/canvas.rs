@@ -678,8 +678,7 @@ pub struct CardPart {
 /// A label that a diagram's kind drew with a card ([`crate::kinds::DiagramKind::draw_card`]):
 /// where it was on screen, its node, its automation id, the text shown, which may be cut to the
 /// room it has, and the whole sentence, which a screen reader says as the label's value and the
-/// pointer on it shows while no gesture runs, unless `hover` is false, as where the label is whole and
-/// large enough to read.
+/// pointer on it shows while no gesture runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardLabel {
     pub rect: Rect,
@@ -687,7 +686,6 @@ pub struct CardLabel {
     pub id: String,
     pub shown: String,
     pub whole: String,
-    pub hover: bool,
 }
 
 impl Default for State {

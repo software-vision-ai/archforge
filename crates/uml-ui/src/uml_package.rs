@@ -110,7 +110,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
             let preview = format!("workspace.canvas.node.{id}.preview");
             widgets::record_visible(ui, registry, &preview, "image", area);
             let whole = preview_said(d.store, &default, &card.owner_path, &title, || archforge_uml::defaults::has_eligible(d.store, c.element));
-            d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole, hover: true });
+            d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
         }
     }
     true
@@ -199,7 +199,7 @@ fn path_badge(paint: &egui::Painter, card: Rect, owners: &[String], z: f32, ink:
     let (shown, _) = ux::cut_front(owners, PATH_SEP, |t| ux::galley(paint, &say(t), ty, ink, None).size().x <= width);
     let shown = say(&shown);
     let rect = ux::text(paint, pos2(card.left(), card.bottom() + PATH_BADGE_GAP * z), &shown, ty, ink, Some(width));
-    CardLabel { rect, node, id: format!("workspace.canvas.node.{node}.path"), shown, whole: say(&owners.join(PATH_SEP)), hover: true }
+    CardLabel { rect, node, id: format!("workspace.canvas.node.{node}.path"), shown, whole: say(&owners.join(PATH_SEP)) }
 }
 
 /// How a card of a thumbnail is drawn: as the card it stands for is.

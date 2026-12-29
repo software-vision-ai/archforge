@@ -597,13 +597,12 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         }
         // The pointer shows the words of what is drawn on top under it, nothing that lies hidden:
         // a part of a card says them a gesture under way or not (the whole of a text the part shows
-        // cut), a label drawn with a card, where its kind says so, and a label of a line only while no
-        // gesture runs.
+        // cut), a label drawn with a card and a label of a line only while no gesture runs.
         let idle = shell.canvas.gesture.is_none();
         let words =
             ui.input(|i| i.pointer.hover_pos()).and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
                 Some(OnTop::Part(t)) => t.hover.clone(),
-                Some(OnTop::Label(b)) => (idle && b.hover).then(|| b.whole.clone()),
+                Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
                 Some(OnTop::Card) => None,
                 None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
             });

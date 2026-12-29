@@ -578,7 +578,7 @@ fn a_use_case_diagram_stands_in_its_own_group_and_opens_again_from_it() {
 /// tools, and none of UML's own; Appearance routes its lines. A note is added, moved, undone and
 /// redone. A class, a package and an object dragged in from Models are each refused in a short sentence on
 /// the canvas, and so is `diagram.place`, nothing being added. An object without a name is called what its
-/// row in Models says, and by its id to the command alone.
+/// row in Models says, and by its id to the command alone (`case:place-other-element-on-use-case-diagram`).
 #[test]
 fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -642,7 +642,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         assert_eq!(node_bounds(&h, &note), at, "{theme:?}: the move undone");
         history(&mut h, true);
         assert_eq!(node_bounds(&h, &note), moved, "{theme:?}: and redone");
-        // Nothing of the model goes on it.
+        // No class, no package and no object goes on it.
         for (id, name) in [(&order, "Order"), (&sales, "Sales"), (&first, "first"), (&unnamed, ": Order")] {
             let revision = h.state().session.as_ref().unwrap().revision();
             let empty = canvas.left_top() + egui::vec2(700.0, 500.0);

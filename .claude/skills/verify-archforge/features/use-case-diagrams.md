@@ -337,9 +337,9 @@ package.
 - Figures (UC-21), with the package `Services` holding the actor `Member` and the class `Desk`, and two use
   case diagrams of it, `Lending` and `Returns`: open `Lending` and drag the row of `Member`
   (`workspace.explorer.row.<Member>`) onto the canvas. `$V exec diagram.get '{"diagram":"<Lending>"}'` has
-  one node with `Member` as its `element` and `title`, and `$V shot figure` shows the figure with its name
-  under it. Do the same on `Returns`. Drag the figure on `Returns`: `x` and `y` change there alone. Drag the
-  row onto `Returns` again: "Already on this diagram", and it has one node still. Rename by a double click on
+  one node with the actor's id as its `element` and `Member` as its `title`, and `$V shot figure` shows the
+  figure with its name under it. Do the same on `Returns`. Drag the figure on `Returns`: `x` and `y` change
+  there alone. Drag the row onto `Returns` again: "Already on this diagram", and it has one node still. Rename by a double click on
   `workspace.canvas.node.<node>.name`, then by F2 on the figure selected, then by Properties: each shows in
   Models and on both diagrams, and `$V app engine.undo '{}'` takes back one at a time. Type the name of
   another actor of `Services`: the reason stands under the field, and Escape leaves the name as it was. Type

@@ -232,8 +232,8 @@ fn nothing_is_written_after_a_close_has_begun() {
 }
 
 /// F2 on the canvas opens the name of the one card selected in place, as a double click does, and brings a
-/// card out of sight to the middle first. Without a card, with two, with a chord, on a note and in an older
-/// version it opens nothing; pressed in Models it is the tree's alone (AR-1073).
+/// card out of sight to the middle first. Without a card, with two, with a chord and on a note it opens
+/// nothing; pressed in Models it is the tree's alone (AR-1073).
 #[test]
 fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
     let (mut h, customer, diagram) = diagram_harness();

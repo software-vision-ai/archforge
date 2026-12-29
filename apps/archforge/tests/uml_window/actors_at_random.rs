@@ -1,5 +1,5 @@
 //! Actors and their figures at random (AR-1073): a person at the window and an agent add, rename, move,
-//! describe, place, move, resize, arrange, take off and delete them, delete packages and diagrams with
+//! describe, place, move, resize, take off and delete them, delete packages and diagrams with
 //! them, and take steps back and again, in any order. A plain list kept beside the project ([`Plain`]) says
 //! what each step does. After each the project holds that and nothing else: every actor is in one package
 //! that is there, no two of one name in one package, no figure stands without its actor, a figure moved

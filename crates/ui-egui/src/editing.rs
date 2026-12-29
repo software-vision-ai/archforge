@@ -1821,8 +1821,9 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     });
     // Keys that act on a row of Models, and those pressed while a menu of Models is open, are Models' (AR-1073):
     // here they would change what the canvas shows behind it. What is selected without a row there, as a note
-    // and a line, is the canvas's to act on, whatever was clicked last. Escape always comes through, as Models
-    // has no use for it and a tool armed on the canvas is put down with it.
+    // and a line, is the canvas's to act on, whatever was clicked last. A Models out of sight has none:
+    // `workspace::show` takes them from it in every frame before it draws the canvas. Escape always comes
+    // through, as Models has no use for it and a tool armed on the canvas is put down with it.
     if shell.explorer.has_keys() && !escape {
         return;
     }
