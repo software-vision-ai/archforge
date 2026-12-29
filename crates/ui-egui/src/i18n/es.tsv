@@ -152,8 +152,8 @@ plural		{n} literal	{n} literal|{n} literales
 str		Complete	Completa
 str		Disjoint	Disjunta
 str		{key}: {problem}	{key}: {problem}
-str		Link to a table or a relationship	Enlazar con una tabla o una relación
-str		Drop the link on a table or a relationship's line	Suelta el enlace sobre una tabla o la línea de una relación
+str		Link to an element or a relationship	Enlazar con un elemento o una relación
+str		Drop the link on an element or a relationship's line	Suelta el enlace sobre un elemento o la línea de una relación
 str		Add skill	Añadir habilidad
 str		Kind	Tipo
 str		Type	Tipo de dato
@@ -888,7 +888,7 @@ str		Line routing	Trazado de líneas
 str		Straight	Recta
 str		Right-angled	En ángulo recto
 str		Curved	Curva
-str		Route around tables	Rodear las tablas
+str		Route around elements	Rodear los elementos
 str		Diagram · its lines	Diagrama · sus líneas
 str		Diagram default	Predeterminado del diagrama
 str		Your own colour	Tu propio color
@@ -899,7 +899,7 @@ str		Use diagram defaults	Usar los valores del diagrama
 str		Show line colours	Mostrar colores de línea
 str		Change appearance	Cambiar el aspecto
 str		Select a note on the diagram	Selecciona una nota del diagrama
-str		Select a table or a line on the diagram	Selecciona una tabla o una línea del diagrama
+str		Select an element or a line on the diagram	Selecciona un elemento o una línea del diagrama
 str		Selection · this diagram	Selección · este diagrama
 str		{kind} · this diagram	{kind} · este diagrama
 plural		{n} item	{n} elemento|{n} elementos

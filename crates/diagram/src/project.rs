@@ -25,7 +25,15 @@ pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
 pub fn of_class_problem<N: Notation + ?Sized>(notation: &N, store: &Store, kind: &str, element: Obj) -> Option<String> {
     let class = store.class_of(element).ok();
     let named = class.map(|c| store.universe().class_name(c).to_lowercase()).unwrap_or_default();
-    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("a {kind} diagram is not of a {named}"))
+    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("a {kind} diagram is not of {}", with_article(&named)))
+}
+
+/// A kind of element, in lower case, with its article, as a refusal names it: a class, an actor, a
+/// use case.
+pub fn with_article(what: &str) -> String {
+    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !what.starts_with("us");
+    let article = if vowel { "an" } else { "a" };
+    format!("{article} {what}")
 }
 
 /// What a notation brings to a project's view: its diagram kinds and what they show, where its

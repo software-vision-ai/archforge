@@ -9,6 +9,7 @@
 //! angles can go around the cards in the way. With nothing selected the panel sets the diagram's
 //! routing (owner decisions), or, on a diagram that can hold notes alone, says to select one (AR-991).
 
+use archforge_diagram::figure::{STICK_LINE, Tone};
 use archforge_diagram::{DIAGRAM, DiagramView, NODE, ProjectView, diagram, edge, node, style};
 use archforge_mof::{Obj, Store, Value};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -69,18 +70,23 @@ fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
     (nodes, edges)
 }
 
+/// The colours the card of node `n` is drawn in, as its notation describes it; none for a note and a
+/// card without a description.
+fn tone(view: &ProjectView, store: &Store, n: Obj) -> Option<Tone> {
+    let e = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref())?;
+    let d = archforge_diagram::diagram_of(store, n)?;
+    Some(view.of_element(store, e)?.card(store, e, d)?.tone)
+}
+
 /// The colour a node shows for `group` without a look of its own.
 fn default_colour(view: &ProjectView, store: &Store, n: Obj, group: Group, p: &Palette) -> Colour {
     let el = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref());
-    // A tinted card its notation draws takes the card's colours; a plain one the surface's.
-    let tinted = el.is_some_and(|e| {
-        let d = archforge_diagram::diagram_of(store, n);
-        let card = d.zip(view.of_element(store, e)).and_then(|(d, notation)| notation.card(store, e, d));
-        card.is_some_and(|c| c.tone == archforge_diagram::figure::Tone::Tinted)
-    });
-    match (group, el, tinted) {
-        (Group::Fill, _, true) => p.card,
-        (Group::Border, _, true) => p.card_edge,
+    // A tinted card its notation draws takes the card's colours, a stick figure's lines the text's, and
+    // a plain card the surface's.
+    match (group, el, tone(view, store, n)) {
+        (Group::Fill, _, Some(Tone::Tinted)) => p.card,
+        (Group::Border, _, Some(Tone::Tinted)) => p.card_edge,
+        (Group::Border, _, Some(Tone::Stick)) => p.text,
         (Group::Fill, None, _) => p.amber_tint,
         (Group::Border, None, _) => p.amber,
         (Group::Fill, ..) => p.surface,
@@ -112,11 +118,22 @@ fn diagram_colour(view: &ProjectView, store: &Store, targets: &[Obj], group: Gro
 }
 
 /// The width every target shows, or none when they differ.
-fn shown_width(store: &Store, targets: &[Obj]) -> Option<f32> {
+fn shown_width(view: &ProjectView, store: &Store, targets: &[Obj]) -> Option<f32> {
+    // Asked once of each class: its elements are drawn alike, and describing a card reads its rows.
+    let mut of_class: Vec<(Option<archforge_mof::ClassId>, f32)> = Vec::new();
+    let mut border = |n: Obj| {
+        let class = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()).and_then(|e| store.class_of(e).ok());
+        if let Some((_, width)) = of_class.iter().find(|(c, _)| *c == class) {
+            return *width;
+        }
+        let width = if tone(view, store, n) == Some(Tone::Stick) { STICK_LINE } else { 1.0 };
+        of_class.push((class, width));
+        width
+    };
     same(targets.iter().map(|o| {
         let is_node = store.class_of(*o).ok() == Some(NODE);
         let look: Look = look_of(store, *o, if is_node { node::STYLE } else { edge::STYLE });
-        look.width.unwrap_or(if is_node { 1.0 } else { 1.5 })
+        look.width.unwrap_or_else(|| if is_node { border(*o) } else { 1.5 })
     }))
 }
 
@@ -256,12 +273,12 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
     let mut y = at.y + 19.0 + FIELD + 14.0;
     // Around the cards in the way: only for right angles.
     if let Some((2, avoid)) = current {
-        let label = ux::text(&paint, pos2(at.x, y + 2.0), &tr("Route around tables"), types::UI, p.text, Some((width - 48.0).max(0.0)));
+        let label = ux::text(&paint, pos2(at.x, y + 2.0), &tr("Route around elements"), types::UI, p.text, Some((width - 48.0).max(0.0)));
         let sw = Rect::from_min_size(pos2(at.x + width - 36.0, label.center().y - 10.0), vec2(36.0, 20.0));
         paint.rect_filled(sw, 10.0, if avoid { p.accent_fill } else { p.border });
         let knob = if avoid { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
         paint.circle_filled(knob, 8.0, p.surface);
-        let resp = control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around tables"));
+        let resp = control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around elements"));
         crate::widgets::say_on(&resp, avoid);
         if resp.clicked() {
             restyle(shell, targets, |params| {
@@ -325,7 +342,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         shell.panels.picker = None;
         // The diagram's own look: how its lines run.
         let Some((store, d)) = shell.session.as_ref().map(|s| s.doc()).zip(open_diagram(shell)) else {
-            ux::text(&paint, r.min + vec2(PAD, y), &tr("Select a table or a line on the diagram"), types::UI, p.text_muted, Some(width));
+            ux::text(&paint, r.min + vec2(PAD, y), &tr("Select an element or a line on the diagram"), types::UI, p.text_muted, Some(width));
             return;
         };
         let name = store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -341,7 +358,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         ux::text(&paint, r.min + vec2(PAD, y + 26.0), &tr("Diagram · its lines"), types::CAPTION, p.text_secondary, Some(width));
         let at = section(shell, ui, p, r, r.top() + y + 51.0, &tr("Style"), None).unwrap_or(r.top() + y + 101.0) - 8.0;
         let at = routing_row(shell, ui, p, pos2(r.left() + PAD, at), width, Some(current), &[d]);
-        ux::text(&paint, pos2(r.left() + PAD, at + 4.0), &tr("Select a table or a line on the diagram"), types::UI, p.text_muted, Some(width));
+        ux::text(&paint, pos2(r.left() + PAD, at + 4.0), &tr("Select an element or a line on the diagram"), types::UI, p.text_muted, Some(width));
         return;
     }
     // What the targets show now, read before anything changes.
@@ -349,9 +366,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     let (store, view) = (session.doc(), session.view());
     let (name, kind) = heading(shell.notation_uis, store, &nodes, &edges);
     let node_colours = [Group::Fill, Group::Border, Group::Text].map(|g| (own(store, &nodes, g), diagram_colour(view, store, &nodes, g, p)));
-    let node_width = shown_width(store, &nodes);
+    let node_width = shown_width(view, store, &nodes);
     let line_colour = (own(store, &edges, Group::Line), diagram_colour(view, store, &edges, Group::Line, p));
-    let line_width = shown_width(store, &edges);
+    let line_width = shown_width(view, store, &edges);
     // What each line shows: its own routing, else its diagram's.
     let line_routing = same(edges.iter().map(|e| {
         own_routing(store, *e).unwrap_or_else(|| store.container(*e).ok().flatten().map_or((1, false), |(d, _)| diagram_routing(store, d)))

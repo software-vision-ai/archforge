@@ -1,5 +1,5 @@
-//! UML use case diagrams through the engine (AR-991): what one may be of (AR-992), that it shows no
-//! element and draws no line, that it is never a package's default diagram, that it keeps its own name
+//! UML use case diagrams through the engine (AR-991): what one may be of (AR-992), that it shows actors
+//! alone (AR-1073) and draws no line, that it is never a package's default diagram, that it keeps its own name
 //! when what it is of is renamed, and which go when an element is removed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -8,7 +8,7 @@ use archforge_engine::{EngineError, Options, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
 use archforge_uml as u;
 use archforge_uml::defaults::{DefaultDiagram, resolve};
-use archforge_uml::{ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, contexts, registry};
+use archforge_uml::{ACTOR, ALONE, PACKAGE, PROFILE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, contexts, registry};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
@@ -372,12 +372,12 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     }
 }
 
-/// A use case diagram shows no element and draws no line: a class, a package and an object placed
+/// A use case diagram shows actors alone and draws no line: a class, a package and an object placed
 /// on it and a relationship drawn between two of its notes, of every kind of line UML has, are each
 /// refused, saying the diagram does not show them, with nothing changed. A note is added, moved and
 /// taken back.
 #[test]
-fn a_use_case_diagram_holds_notes_alone() {
+fn a_use_case_diagram_shows_actors_and_notes_alone() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -401,7 +401,8 @@ fn a_use_case_diagram_holds_notes_alone() {
         assert!(matches!(reason, Some(Reason::NotShown { .. })), "{line}: {reason:?}");
     }
     for class in s.doc().universe().classes() {
-        assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class) && !UmlNotation.shows(USE_CASE_DIAGRAM, class), "{class:?}");
+        assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class), "{class:?}");
+        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR, "{class:?}");
     }
     s.undo().unwrap();
     run(&mut s, "diagram.move", json!({ "nodes": [note], "dx": 40, "dy": 0 }));

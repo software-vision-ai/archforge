@@ -427,6 +427,49 @@ fn an_agent_moves_and_describes_an_actor() {
     }
 }
 
+/// AR-1073: an agent shows an actor on use case diagrams with the tools the MCP server lists. `diagram_place`
+/// puts it on each once, `diagram_get` gives the node with the actor's id and name, and `diagram_unplace` takes
+/// it off one of them alone. On a structure diagram and a second time it is refused, as a class is on a use case
+/// diagram, and the reason names the element's kind in whole words.
+#[test]
+fn an_agent_places_an_actor_on_use_case_diagrams() {
+    let (session, sales, overview, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        let reply = archforge_mcp::handle(line.to_string().as_bytes(), &agent, &catalog).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
+    let buyer = id("uml_actor_add", json!({ "package": sales, "name": "Buyer" }));
+    let class = id("uml_class_add", json!({ "package": sales, "name": "Order" }));
+    let goals =
+        ["Goals", "Returns"].map(|name| id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": sales, "name": name })));
+    for d in &goals {
+        let node = id("diagram_place", json!({ "diagram": d, "element": buyer, "x": 40, "y": 60 }));
+        let shown = asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
+        assert_eq!((&shown[0]["id"], &shown[0]["element"], &shown[0]["title"]), (&node, &buyer, &json!("Buyer")), "{shown}");
+        assert_eq!(shown.as_array().unwrap().len(), 1);
+    }
+    let before = agent.0.borrow().token();
+    for (d, element, why) in [
+        (&json!(overview), &buyer, "does not show an actor"),
+        (&goals[0], &buyer, "the diagram shows this element already"),
+        (&goals[0], &class, "does not show a class"),
+    ] {
+        let refused = asked("diagram_place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 })).unwrap_err();
+        assert!(refused.contains(why), "{why}: {refused}");
+    }
+    assert_eq!(agent.0.borrow().token(), before, "nothing changed");
+    let node = |d: &Value| asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
+    asked("diagram_unplace", json!({ "nodes": [node(&goals[0])[0]["id"]] })).unwrap();
+    assert_eq!((node(&goals[0]), node(&goals[1])[0]["title"].clone()), (json!([]), json!("Buyer")), "off one diagram alone");
+    assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
+}
+
 /// The id a command gave back, as the store keys it.
 fn uuid(text: &str) -> archforge_mof::Uuid {
     archforge_mof::Uuid::parse(text).unwrap()

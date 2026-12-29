@@ -966,7 +966,7 @@ fn a_kind_that_shows_nothing_of_the_model_offers_no_link_and_no_routing() {
             let texts = painted(&h);
             assert_eq!(!under(&h, "workspace.appearance.routing.").is_empty(), shows, "{at}");
             assert_eq!(texts.iter().any(|t| t == "Line routing"), shows, "{at}: {texts:?}");
-            assert_eq!(texts.iter().any(|t| t == "Select a table or a line on the diagram"), shows, "{at}: {texts:?}");
+            assert_eq!(texts.iter().any(|t| t == "Select an element or a line on the diagram"), shows, "{at}: {texts:?}");
             assert_eq!(texts.iter().any(|t| t == "Select a note on the diagram"), !shows, "{at}: {texts:?}");
             h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [note.to_string()] })).unwrap();
             h.run();

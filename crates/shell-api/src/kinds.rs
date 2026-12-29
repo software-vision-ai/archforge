@@ -423,7 +423,8 @@ pub trait DiagramKind: Sync {
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
         let _ = (cx, element, source, to_node, at);
     }
-    /// Places an element dragged from the Models explorer on diagram `d`, centred on `at`.
+    /// Places an element dragged from the Models explorer on diagram `d`, centred on `at`: one of a class
+    /// the kind shows, as the canvas refuses any other itself.
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         let _ = (cx, d, element, at);
     }
@@ -576,6 +577,14 @@ pub trait DiagramKind: Sync {
     fn draw_card(&self, paint: &egui::Painter, d: &Drawing<'_>, card: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
         let _ = (paint, d, card, registry, ui);
         false
+    }
+    /// Where the figure of the node `node` stands on screen, where it is drawn smaller than its node's
+    /// rectangle and with no card around it (a figure with its name below), so that a note's link ends at
+    /// the figure and not beside it. The canvas asks the diagram's own kind first, then every other kind
+    /// it knows in turn. None, and by default: the figure fills its node.
+    fn outline(&self, paint: &egui::Painter, d: &Drawing<'_>, node: Obj) -> Option<Rect> {
+        let _ = (paint, d, node);
+        None
     }
     /// Draws what goes with the card `card` over it and its selection ring, recording each in
     /// `registry` (a box over its top-right corner). Asked for every card,

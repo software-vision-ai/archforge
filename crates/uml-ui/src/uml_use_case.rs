@@ -1,14 +1,18 @@
 //! The UML use case diagram's kind (UML 2.5.1, 18) as the shell shows it: its card, its group and
-//! its words, and how New diagram makes one. A use case diagram shows no element yet, so the kind
-//! brings no tool and no gesture of its own: the canvas offers select, pan, zoom, notes and undo.
+//! its words, how New diagram makes one, and what its actors do on the canvas (AR-1073): one dragged
+//! from Models is placed as a stick figure (`uml_actor_draw`), is renamed in place, has a menu and is
+//! deleted from the model with ⇧⌫. The kind brings no tool of its own yet.
 
 use archforge_mof::{Obj, Store, Uuid};
+use archforge_shell_api::canvas::Drawing;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone};
+use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone};
+use archforge_shell_api::widgets::Registry;
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
+use crate::uml_actor_draw;
 use crate::uml_classifier::Classifier;
 use crate::uml_ui::{UmlKind, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
@@ -141,16 +145,30 @@ impl DiagramKind for UmlUseCaseKind {
         home_name(store)
     }
 
-    fn takes_part(&self, _: &Store, _: Obj) -> bool {
-        false
+    /// An actor takes part in the gestures and deletes from the model with ⇧⌫.
+    fn takes_part(&self, store: &Store, element: Obj) -> bool {
+        uml_actor_draw::is_actor(store, element)
     }
 
-    /// Nothing from Models goes on a use case diagram: `diagram.place` refuses it, and the canvas
-    /// says why.
-    fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, (x, y): (f64, f64)) {
-        let Some(diagram) = cx.session.as_ref().and_then(|s| s.doc().uuid(d).ok()) else { return };
-        let params = json!({ "diagram": diagram.to_string(), "element": element.to_string(), "x": x.round(), "y": y.round() });
-        cx.canvas.notice = archforge_shell_api::panels::run_cx(cx, "diagram.place", params).err();
+    /// An actor renames with a double click anywhere on its figure or its name: it has no row to open.
+    fn renames_in_place(&self, store: &Store, element: Obj) -> bool {
+        uml_actor_draw::is_actor(store, element)
+    }
+
+    /// An actor from Models, its figure centred where it was let go. One the diagram shows already is said
+    /// so, selected and brought into view, and nothing is added.
+    fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
+        cx.canvas.notice = None;
+        let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+        let Some(actor) = store.by_uuid(element).filter(|e| uml_actor_draw::is_actor(store, *e)) else { return };
+        let there = archforge_diagram::commands::nodes_showing(store, d, actor).first().and_then(|n| store.uuid(*n).ok());
+        if there.is_some() {
+            archforge_shell_api::editing::select_cx(cx, vec![element]);
+            cx.canvas.centre_on = there;
+            cx.canvas.notice = Some(tr("Already on this diagram"));
+            return;
+        }
+        archforge_shell_api::editing::place_with_lines_cx(cx, d, actor, at, None, &[], &archforge_uml::UmlNotation, &tr("Place actor"));
     }
 
     fn place(&self, _: &mut Ctx, _: &'static str, _: Obj, _: f64, _: f64) {}
@@ -159,13 +177,28 @@ impl DiagramKind for UmlUseCaseKind {
 
     fn connect_to_new(&self, _: &mut Ctx, _: &'static str, _: Obj, _: Uuid, _: f64, _: f64) {}
 
-    fn rename(&self, _: &mut Ctx, _: Uuid, _: &str) -> Result<(), String> {
-        Ok(())
+    fn rename(&self, cx: &mut Ctx, element: Uuid, name: &str) -> Result<(), String> {
+        let params = json!({ "actor": element.to_string(), "name": name });
+        archforge_shell_api::panels::run_cx(cx, "uml.actor.rename", params).map(|_| ())
+    }
+
+    /// An actor's name is typed below its figure.
+    fn name_field(&self, paint: &Painter, store: &Store, node: Obj, rect: Rect, _: &str, z: f32) -> Option<(Rect, crate::ux::Type)> {
+        uml_actor_draw::name_field(paint, store, node, rect, z)
     }
 
     fn open(&self, _: &mut Ctx, _: Uuid, _: Option<usize>) {}
 
-    fn menu(&self, _: &Store, _: Obj, _: bool) -> Option<Vec<MenuRow>> {
-        None
+    /// An actor's menu holds the rows every element has.
+    fn menu(&self, store: &Store, element: Obj, _: bool) -> Option<Vec<MenuRow>> {
+        uml_actor_draw::is_actor(store, element).then(Vec::new)
+    }
+
+    fn draw_card(&self, paint: &Painter, d: &Drawing<'_>, card: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
+        uml_actor_draw::draw_card(paint, d, card, registry, ui)
+    }
+
+    fn outline(&self, paint: &Painter, d: &Drawing<'_>, node: Obj) -> Option<Rect> {
+        uml_actor_draw::outline(paint, d, node)
     }
 }

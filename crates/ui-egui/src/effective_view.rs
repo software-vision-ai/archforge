@@ -406,7 +406,7 @@ fn pick(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, clicked: Option<
 const EDITING: [&str; 2] = [crate::actions::CUT, crate::actions::PASTE];
 
 /// Whether a key that would change the model is pressed this frame: one that would delete what is
-/// selected or add a row to it, a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L),
+/// selected, open its name or add a row to it, a notation's own chord ([`archforge_shell_api::notation_ui::NotationUi::canvas_chord`], 399-L),
 /// or the chord of an Edit menu action that edits ([`EDITING`], AR-883), as its keys or as the
 /// clipboard event the system makes of them. The field that makes such an action available reads
 /// its keys itself, so a chord that comes here is one whose action is off. The canvas refuses such
@@ -418,6 +418,7 @@ pub(crate) fn editing_keys(shell: &Shell, ui: &egui::Ui) -> bool {
         let chord = |keys: &crate::actions::Keys| crate::actions::chord_press(i, keys.key, keys.modifiers);
         i.key_pressed(egui::Key::Delete)
             || i.key_pressed(egui::Key::Backspace)
+            || i.key_pressed(egui::Key::F2)
             || crate::actions::chord_press(i, egui::Key::Enter, command)
             || crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT)
             || EDITING.iter().filter_map(|id| crate::actions::keys(id)).any(chord)

@@ -595,6 +595,7 @@ str		Add package	添加包
 str		Place package	放置包
 str		Add object	添加对象
 str		Place object	放置对象
+str		Place actor	放置参与者
 str		Parent package	上级包
 str		Default diagram of {package}: {diagram}	{package}的默认图：{diagram}
 str		Choose…	选择…

@@ -153,6 +153,67 @@ fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
     });
 }
 
+/// `case:move-changes-one-view`: a figure moved since the last version is listed as a change of its diagram
+/// alone, neither the actor nor the other diagram, and that diagram's two sides draw the actor as the canvas
+/// does, each where it stood then (AR-1073).
+#[test]
+fn a_comparison_lists_a_moved_figure_under_its_diagram() {
+    use serde_json::json;
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+        let member = edit(&mut h, "uml.actor.add", json!({ "package": library, "name": "Member" }));
+        let guest = edit(&mut h, "uml.actor.add", json!({ "package": library, "name": "Guest" }));
+        let [lending, _] = ["Lending", "Returns"].map(|name| {
+            let d = edit(&mut h, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": library, "name": name }));
+            let nodes = [(&member, 100), (&guest, 500)]
+                .map(|(actor, x)| edit(&mut h, "diagram.place", json!({ "diagram": d, "element": actor, "x": x, "y": 100 })));
+            nodes[0].clone()
+        });
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        super::compared(&mut h);
+        edit(&mut h, "diagram.move", json!({ "nodes": [lending], "dx": 0, "dy": 300 }));
+        list_still(&mut h);
+        let all = archforge_ui_egui::testing::changes(h.state());
+        let [row] = all else { panic!("{theme:?}: one change: {all:?}") };
+        assert_eq!((row.id.to_string(), row.area), (lending.clone(), Area::Diagram), "{theme:?}");
+        assert!(row.path.iter().any(|p| p == "Lending"), "{theme:?}: {row:?}");
+        let row = format!("workspace.versions.change.{}.{}", row.id, row.class.0);
+        tap(&mut h, &row);
+        frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, BEFORE));
+        let sides = ["before", "after"].map(|side| rect_of(&h, &format!("workspace.change-view.{side}")));
+        for (side, at) in ["before", "after"].into_iter().zip(sides) {
+            let heads = heads_in(&h, at);
+            assert_eq!(heads.len(), 2, "{theme:?}: {side} draws both figures: {heads:?}");
+            let level = (heads[0].y - heads[1].y).abs() < 0.5;
+            assert_eq!(level, side == "before", "{theme:?}: {side}: {heads:?}");
+            for name in ["Member", "Guest"] {
+                let shown = text_boxes(&h).into_iter().filter(|(t, r)| t == name && at.contains(r.center())).count();
+                assert_eq!(shown, 1, "{theme:?}: {side}: {name} below its figure");
+            }
+        }
+    });
+}
+
+/// The middles of the heads of the stick figures drawn within `at`, from the left.
+fn heads_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<egui::Pos2> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+        match s {
+            egui::Shape::Circle(c) if c.stroke.width > 0.0 => out.push(c.center),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut heads = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut heads));
+    heads.retain(|c| at.contains(*c));
+    heads.sort_by(|a, b| a.x.total_cmp(&b.x));
+    heads
+}
+
 /// Adds a package import of `importing` to `imported`, `visibility` public or private, at the
 /// revision the session is at; gives its id.
 fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visibility: &str) -> String {

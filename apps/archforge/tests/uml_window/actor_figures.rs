@@ -1,0 +1,862 @@
+//! Actors on use case diagrams (AR-1073): one dragged from Models is drawn as a stick figure with its name
+//! below, on as many diagrams as needed; what is said of the actor shows on each of them, and a figure's
+//! place, size and look are its diagram's own; its name is typed below it; it is renamed, moved, resized,
+//! coloured, arranged, linked to a note, taken off and deleted by the pointer and by the keyboard, in sight or
+//! not; a structure and an ER diagram refuse one aloud; and an older version shows its figures to look at
+//! alone. Each test names the cases it covers, `case:…`.
+
+use super::actors::{added, agent, row};
+use super::effective::cut_short;
+use super::toolbars::press;
+use super::use_case_contexts::{SIZE, at as object, doc, library, reopened, run, select, tap, typed, undo};
+use super::*;
+use archforge_mof::Uuid;
+use archforge_shell_api::state::{Explorer, Panel};
+use archforge_ui_egui::testing::{said, unnamed};
+use archforge_ui_egui::ux::palette;
+use archforge_uml::{ACTOR_SIZE, USE_CASE_DIAGRAM};
+use egui::{Color32, Key, Modifiers};
+use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
+
+const NAME: &str = "workspace.properties.name";
+const RENAME: &str = "workspace.canvas.rename";
+const ALREADY: &str = "Already on this diagram";
+const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year";
+
+type Window = Harness<'static, Shell>;
+
+/// [`library`] with the actor Member in Services, and two use case diagrams of Services, Lending, open, and
+/// Returns. Models shows, with Services unfolded.
+struct Actors {
+    h: Window,
+    made: BTreeMap<&'static str, String>,
+    member: String,
+    lending: String,
+    returns: String,
+}
+
+fn actors(theme: ThemeKind) -> Actors {
+    let (mut h, made) = library(theme, SIZE);
+    // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
+    h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+    h.state_mut().state.show_explorer(Explorer::Models);
+    h.state_mut().state.show_panel(Panel::Properties);
+    h.state_mut().explorer.expanded.insert(id(&made["Services"]));
+    let member = added(&mut h, &made["Services"], "Member");
+    let [lending, returns] =
+        ["Lending", "Returns"].map(|name| run(&mut h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": made["Services"], "name": name })));
+    open(&mut h, &lending);
+    Actors { h, made, member, lending, returns }
+}
+
+/// [`actors`] with a figure of Member at 300, 200 on both diagrams: their nodes on Lending and Returns.
+fn figures(theme: ThemeKind) -> (Actors, [String; 2]) {
+    let mut a = actors(theme);
+    let nodes = [a.lending.clone(), a.returns.clone()].map(|d| place(&mut a.h, &d, &a.member, 300, 200));
+    a.h.run();
+    (a, nodes)
+}
+
+fn id(text: &str) -> Uuid {
+    Uuid::parse(text).unwrap()
+}
+
+fn open(h: &mut Window, d: &str) {
+    archforge_ui_egui::canvas::open(h.state_mut(), id(d));
+    h.run_steps(3);
+}
+
+/// The node an agent gets for `actor` placed on the diagram `d`.
+fn place(h: &mut Window, d: &str, actor: &str, x: i32, y: i32) -> String {
+    agent(h, "diagram.place", json!({ "diagram": d, "element": actor, "x": x, "y": y }))["id"].as_str().unwrap().to_string()
+}
+
+pub(super) fn node_id(node: &str) -> String {
+    format!("workspace.canvas.node.{node}")
+}
+
+pub(super) fn name_id(node: &str) -> String {
+    format!("workspace.canvas.node.{node}.name")
+}
+
+/// The figure drawn in the box of node `node`: the box of its head, its ink, the head's fill and the width
+/// of its lines.
+fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::epaint::CircleShape>) {
+        match s {
+            egui::Shape::Circle(c) if c.stroke.width > 0.0 => out.push(*c),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut heads = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut heads));
+    let of = rect_of(h, &node_id(node));
+    let mine: Vec<_> = heads.iter().filter(|c| of.contains(c.center)).collect();
+    let [one] = mine[..] else { panic!("one head in {of:?}: {heads:?}") };
+    (egui::Rect::from_center_size(one.center, egui::Vec2::splat(2.0 * one.radius)), one.stroke.color, one.fill, one.stroke.width)
+}
+
+/// The names the diagram's nodes show on the open canvas, as drawn, by the node.
+fn shown(h: &Window, node: &str) -> String {
+    let at = rect_of(h, &name_id(node)).expand(1.0);
+    let mut rows: Vec<(egui::Rect, String)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).map(|(t, r)| (r, t)).collect();
+    rows.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+    rows.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" ")
+}
+
+fn notice(h: &Window) -> Option<String> {
+    h.state().canvas.notice.clone()
+}
+
+fn revision(h: &Window) -> u64 {
+    h.state().session.as_ref().unwrap().revision()
+}
+
+fn redo(h: &mut Window) {
+    h.state_mut().session.as_mut().unwrap().redo().unwrap();
+    h.run();
+}
+
+fn undo_label(h: &Window) -> Option<String> {
+    h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
+}
+
+fn selected(h: &Window) -> Vec<String> {
+    let s = h.state().session.as_ref().unwrap();
+    s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect()
+}
+
+/// The actors as an agent reads them: the id, the path of the package and the name of each.
+fn listed(h: &mut Window) -> Vec<(String, String, String)> {
+    let all = agent(h, "uml.actor.list", json!({}));
+    let word = |a: &Json, key: &str| a[key].as_str().unwrap().to_string();
+    let path = |a: &Json| a["path"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect::<Vec<_>>().join(" › ");
+    all["actors"].as_array().unwrap().iter().map(|a| (word(a, "id"), path(a), word(a, "name"))).collect()
+}
+
+/// The nodes of the diagram `d` as an agent reads them.
+fn read(h: &mut Window, d: &str) -> Vec<Json> {
+    agent(h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone()
+}
+
+/// Turns the wheel over the canvas, by `by`.
+fn wheel(h: &mut Window, by: egui::Vec2) {
+    h.event(egui::Event::PointerMoved(rect_of(h, "workspace.canvas").center()));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: by,
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run();
+}
+
+/// Whether the canvas shows the control `id` whole.
+pub(super) fn in_sight(h: &Window, id: &str) -> bool {
+    has_id(h, id) && rect_of(h, "workspace.canvas").contains_rect(rect_of(h, id))
+}
+
+/// Replaces the text of the open field by `text`.
+pub(super) fn retype(h: &mut Window, text: &str) {
+    key(h, Key::A, Modifiers::COMMAND);
+    tap(h, Key::Backspace);
+    typed(h, text);
+}
+
+/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`, `case:place-other-element-on-use-case-diagram`:
+/// Member's row dragged onto a use case diagram draws its stick figure where it was let go, in one undo step, its
+/// name below it, both within the node, in the ink of the theme. On a second diagram it gets a second figure, also
+/// in the diagram of a class. The model keeps one actor and Models one row, and undo and redo take each back
+/// and bring it again.
+#[test]
+fn an_actor_dragged_onto_diagrams_is_drawn_on_each() {
+    in_both_appearances(|theme| {
+        let Actors { mut h, made, member, lending, returns } = actors(theme);
+        let of_class = run(&mut h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": made["Loan"], "name": "Of a class" }));
+        let one = listed(&mut h);
+        let p = palette(theme.is_dark());
+        for d in [&lending, &returns, &of_class] {
+            open(&mut h, d);
+            let to = rect_of(&h, "workspace.canvas").center() + egui::vec2(-90.0, 40.0);
+            let from = rect_of(&h, &row(&member)).center();
+            drag(&mut h, from, to);
+            assert_eq!((notice(&h), undo_label(&h).as_deref()), (None, Some("Place actor")), "{theme:?}");
+            let [node] = &read(&mut h, d)[..] else { panic!("one node") };
+            assert_eq!((node["element"].as_str(), node["title"].as_str()), (Some(member.as_str()), Some("Member")), "{theme:?}");
+            let node = node["id"].as_str().unwrap().to_string();
+            let (card, name) = (rect_of(&h, &node_id(&node)), rect_of(&h, &name_id(&node)));
+            assert!(card.center().distance(to) < 1.0, "{theme:?}: {card:?} where it was let go, {to:?}");
+            assert_eq!((card.width(), card.height()), (ACTOR_SIZE.0 as f32, ACTOR_SIZE.1 as f32), "{theme:?}: the design's size");
+            let (head, ink, fill, width) = head(&h, &node);
+            assert_eq!((ink, fill, width), (Color32::from(p.text), Color32::from(p.surface), 2.0), "{theme:?}");
+            assert!((head.width() - 18.0).abs() < 0.1 && head.bottom() < name.top() && card.contains_rect(name), "{theme:?}: {head:?}, {name:?}");
+            assert!((head.center().x - name.center().x).abs() < 0.6, "{theme:?}: the name is under the figure");
+            assert_eq!(shown(&h, &node), "Member", "{theme:?}");
+            assert_eq!(listed(&mut h), one, "{theme:?}: one actor, where it was");
+            assert_eq!(ids(&h).iter().filter(|i| **i == row(&member)).count(), 1, "{theme:?}: one row");
+            undo(&mut h);
+            assert!(read(&mut h, d).is_empty(), "{theme:?}: one undo step");
+            redo(&mut h);
+            assert_eq!(read(&mut h, d).len(), 1, "{theme:?}");
+        }
+        assert_eq!(unnamed(&h), Vec::<String>::new(), "{theme:?}");
+    });
+}
+
+/// `case:agent-adds-and-places`, `case:actor-placed-twice-by-agent`: an agent adds an actor and places it in one
+/// batch, which the open diagram and Models show at once and one undo takes back. On a structure diagram and a
+/// second time the placing is refused, saying why, and the actor of the same batch is not made either.
+#[test]
+fn an_agent_adds_and_places_an_actor_in_one_step() {
+    let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
+    let classes = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+    let classes = run(&mut h, "diagram.add", classes);
+    let place = |d: &str| json!({ "command": "diagram.place", "params": { "diagram": d, "element": "$0.id", "x": 300, "y": 200 } });
+    let batch = |h: &mut Window, places: &[Json]| {
+        let mut steps = vec![json!({ "command": "uml.actor.add", "params": { "package": made["Services"], "name": "Clerk" } })];
+        steps.extend_from_slice(places);
+        let answer = archforge_ui_egui::control::answer(h.state_mut(), "engine.batch", &json!({ "label": "Add a clerk", "steps": steps }));
+        h.run();
+        answer
+    };
+    let before = rows_now(&h);
+    for (places, why) in [(vec![place(&classes)], "does not show an actor"), (vec![place(&lending), place(&lending)], "shows this element already")] {
+        let refused = batch(&mut h, &places).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+        assert_eq!(rows_now(&h), before, "neither the actor nor a figure");
+    }
+    batch(&mut h, &[place(&lending)]).unwrap();
+    let [node] = &read(&mut h, &lending)[..] else { panic!("one figure") };
+    assert_eq!(shown(&h, node["id"].as_str().unwrap()), "Clerk");
+    assert!(has_id(&h, &row(node["element"].as_str().unwrap())), "its row in Models");
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before, "one undo step");
+}
+
+/// `case:actor-placed-twice-by-person`: dropped again, wherever its figure is, scrolled out of sight or beside
+/// another selection, nothing is added; the canvas says so, and the figure there is selected and in sight.
+#[test]
+fn an_actor_dropped_again_is_shown_where_it_is() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, .. }, [node, _]) = figures(theme);
+        for away in [egui::Vec2::ZERO, egui::vec2(0.0, -4000.0), egui::vec2(9000.0, 700.0)] {
+            select(&mut h, &[]);
+            wheel(&mut h, away);
+            assert_eq!(in_sight(&h, &name_id(&node)), away == egui::Vec2::ZERO, "{theme:?}: {away:?}");
+            let before = revision(&h);
+            let (from, to) = (rect_of(&h, &row(&member)).center(), rect_of(&h, "workspace.canvas").center() + egui::vec2(200.0, 150.0));
+            drag(&mut h, from, to);
+            h.run_steps(2);
+            assert_eq!((notice(&h).as_deref(), revision(&h)), (Some(ALREADY), before), "{theme:?}: {away:?}");
+            assert!(painted(&h).iter().any(|t| t == ALREADY), "{theme:?}: said on the canvas");
+            assert_eq!(selected(&h), std::slice::from_ref(&member), "{theme:?}: {away:?}");
+            assert!(in_sight(&h, &node_id(&node)), "{theme:?}: {away:?}");
+        }
+    });
+}
+
+/// `case:rename-shows-everywhere`: a name typed on the canvas, in Models, in Properties or by an agent shows at
+/// once on the open diagram, on the other, in Models, in Properties and in the search, one undo step each.
+#[test]
+fn a_new_name_shows_wherever_the_actor_does() {
+    let (Actors { mut h, member, lending, returns, .. }, nodes) = figures(ThemeKind::Light);
+    let by_canvas = |h: &mut Window, name: &str| {
+        let at = rect_of(h, &name_id(&nodes[0])).center();
+        double_click(h, at);
+        retype(h, name);
+        tap(h, Key::Enter);
+    };
+    let by_models = |h: &mut Window, name: &str| {
+        select(h, &[&member]);
+        press(h, &row(&member));
+        tap(h, Key::F2);
+        assert!(has_id(h, "workspace.explorer.rename") && !has_id(h, RENAME), "in Models alone");
+        retype(h, name);
+        tap(h, Key::Enter);
+    };
+    let by_properties = |h: &mut Window, name: &str| {
+        select(h, &[&member]);
+        press(h, NAME);
+        retype(h, name);
+        tap(h, Key::Enter);
+    };
+    let by_agent = |h: &mut Window, name: &str| _ = agent(h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+    let mut last = "Member".to_string();
+    type Way<'a> = (&'a str, &'a dyn Fn(&mut Window, &str));
+    let ways: [Way; 4] = [("Reader", &by_canvas), ("Borrower", &by_models), ("会員", &by_properties), ("Club member", &by_agent)];
+    for (name, way) in ways {
+        let at_first = rows_now(&h);
+        way(&mut h, name);
+        assert_eq!(undo_label(&h).as_deref(), Some("Rename actor"), "{name}");
+        for (d, node) in [(&returns, &nodes[1]), (&lending, &nodes[0])] {
+            open(&mut h, d);
+            assert_eq!(shown(&h, node), name);
+        }
+        select(&mut h, &[&member]);
+        let texts = painted(&h);
+        assert!(texts.iter().filter(|t| *t == name).count() >= 3, "{name} on the canvas, in Models and in Properties: {texts:?}");
+        assert!(!texts.contains(&last), "{last} is gone: {texts:?}");
+        assert!(super::models::search_found(&h, name).iter().any(|(label, _)| label == name), "{name} is found");
+        undo(&mut h);
+        assert_eq!(rows_now(&h), at_first, "{name}: one undo step");
+        redo(&mut h);
+        last = name.into();
+    }
+}
+
+/// `case:rename-in-place-blank`, `case:rename-in-place-taken`: a double click on the name or the figure opens the
+/// name below the figure. An empty name and another actor's are refused there in whole words, and the field stays
+/// open with the keyboard; Escape brings the old name back, a third name is taken. The search has nothing to say.
+#[test]
+fn a_name_typed_below_the_figure_is_refused_there() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, made, member, .. }, [node, _]) = figures(theme);
+        added(&mut h, &made["Services"], "Notification service of the municipal library");
+        for refused in ["", "   ", "Notification service of the municipal library"] {
+            let (on, name) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
+            let at = if refused.is_empty() { name.center() } else { on.center() };
+            double_click(&mut h, at);
+            let field = rect_of(&h, RENAME);
+            assert!(field.top() > on.bottom() && field.contains(name.center()), "{theme:?}: {field:?} below {on:?}");
+            let before = revision(&h);
+            retype(&mut h, refused);
+            tap(&mut h, Key::Enter);
+            let why = h.state().canvas.rename.as_ref().and_then(|r| r.refused.clone()).unwrap_or_else(|| panic!("{theme:?}: {refused:?} is taken"));
+            assert_eq!(revision(&h), before, "{theme:?}");
+            assert!(painted(&h).contains(&why) && !cut_short(&h).contains(&why), "{theme:?}: {why} is whole");
+            assert!(h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(RENAME))), "{theme:?}: to be corrected");
+            tap(&mut h, Key::Escape);
+            assert!(!has_id(&h, RENAME), "{theme:?}");
+            assert_eq!((shown(&h, &node).as_str(), revision(&h)), ("Member", before), "{theme:?}: the old name");
+        }
+        let at = rect_of(&h, &name_id(&node)).center();
+        double_click(&mut h, at);
+        retype(&mut h, "Notification service of the municipal library");
+        tap(&mut h, Key::Enter);
+        retype(&mut h, "Guest");
+        tap(&mut h, Key::Enter);
+        assert_eq!((shown(&h, &node).as_str(), listed(&mut h)[0].clone().0), ("Guest", member.clone()), "{theme:?}: corrected");
+    });
+}
+
+/// `case:name-open-and-actor-removed`: while its name is typed the figure or the actor goes, by an agent, or the
+/// diagram does: the field closes, and what is typed next is no element's name.
+#[test]
+fn a_name_open_when_the_figure_goes_closes() {
+    let ways: [fn(&Actors, &str) -> (&'static str, Json); 3] = [
+        |_, node| ("diagram.unplace", json!({ "nodes": [node] })),
+        |a, _| ("element.remove", json!({ "ids": [a.member] })),
+        |a, _| ("diagram.remove", json!({ "diagram": a.lending })),
+    ];
+    for way in ways {
+        let (mut a, [node, _]) = figures(ThemeKind::Light);
+        let other = added(&mut a.h, &a.made["Services"], "Courier");
+        let beside = place(&mut a.h, &a.lending, &other, 300, 420);
+        let at = rect_of(&a.h, &name_id(&node)).center();
+        double_click(&mut a.h, at);
+        retype(&mut a.h, "Reader");
+        let (cmd, p) = way(&a, &node);
+        agent(&mut a.h, cmd, p);
+        assert!(a.h.state().canvas.rename.is_none() && !has_id(&a.h, RENAME), "{cmd}");
+        let before = rows_now(&a.h);
+        typed(&mut a.h, "s");
+        tap(&mut a.h, Key::Enter);
+        a.h.run();
+        assert_eq!(rows_now(&a.h), before, "{cmd}: nothing else gets the name");
+        if cmd != "diagram.remove" {
+            assert_eq!(shown(&a.h, &beside), "Courier", "{cmd}");
+        }
+    }
+}
+
+/// `case:properties-from-the-canvas`: a figure clicked shows in Properties what its row in Models shows, and an
+/// edit there ends as from Models: the name, the owner and the description, each with every figure and the row
+/// following.
+#[test]
+fn a_figure_clicked_shows_its_actor_in_properties() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, lending, .. }, [node, _]) = figures(theme);
+        let panel = |h: &Window| -> Vec<String> {
+            let left = rect_of(h, NAME).left() - 40.0;
+            text_boxes(h).into_iter().filter(|(_, r)| r.left() >= left).map(|(t, _)| t).collect()
+        };
+        press(&mut h, &row(&member));
+        let from_models = panel(&h);
+        select(&mut h, &[]);
+        let on = head(&h, &node).0.center();
+        click(&mut h, on);
+        assert_eq!(selected(&h), std::slice::from_ref(&member), "{theme:?}");
+        assert_eq!(panel(&h), from_models, "{theme:?}");
+        press(&mut h, NAME);
+        retype(&mut h, "Reader");
+        tap(&mut h, Key::Enter);
+        press(&mut h, "workspace.properties.description");
+        typed(&mut h, "Borrows books.");
+        tap(&mut h, Key::Enter);
+        press(&mut h, "workspace.properties.actor.owner");
+        let there = rect_of(&h, "workspace.properties.actor.owner.0").center();
+        click(&mut h, there);
+        let [one] = &listed(&mut h)[..] else { panic!("one actor") };
+        assert_eq!((one.0.as_str(), one.2.as_str()), (member.as_str(), "Reader"), "{theme:?}");
+        assert_ne!(one.1, "Commerce platform › Services", "{theme:?}: moved");
+        assert_eq!(shown(&h, &node), "Reader", "{theme:?}");
+        assert_eq!(read(&mut h, &lending).len(), 1, "{theme:?}: its figure stays");
+    });
+}
+
+/// `case:move-changes-one-view`, `case:actor-figure-resized`: a figure dragged by its lines or its name, nudged,
+/// and dragged by a corner to a wide, a high and the least size changes its own diagram alone. It keeps its
+/// proportions, never vanishes, its name stays below it and within the node, and all of it is there after undo,
+/// redo and opening the project again.
+#[test]
+fn a_figure_is_moved_and_resized_on_its_own_diagram() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, lending, returns, .. }, nodes) = figures(theme);
+        let (one, other) = (listed(&mut h), read(&mut h, &returns));
+        for by_name in [false, true] {
+            let from = if by_name { rect_of(&h, &name_id(&nodes[0])).center() } else { head(&h, &nodes[0]).0.center() };
+            let before = node_bounds(&h, &nodes[0]);
+            drag(&mut h, from, from + egui::vec2(60.0, -30.0));
+            let after = node_bounds(&h, &nodes[0]);
+            assert_eq!((after.x - before.x, after.y - before.y), (60.0, -30.0), "{theme:?}: by its name: {by_name}");
+        }
+        assert_eq!(selected(&h), std::slice::from_ref(&member), "{theme:?}");
+        let before = node_bounds(&h, &nodes[0]);
+        tap(&mut h, Key::ArrowRight);
+        assert_eq!(node_bounds(&h, &nodes[0]).x, before.x + 1.0, "{theme:?}: nudged");
+        // By the corner at the bottom right, to a size and back over the opposite corner.
+        for to in [egui::vec2(330.0, 107.0), egui::vec2(90.0, 420.0), egui::vec2(2.0, 2.0), egui::vec2(300.0, 260.0)] {
+            let card = rect_of(&h, &node_id(&nodes[0]));
+            let was = node_bounds(&h, &nodes[0]);
+            drag(&mut h, card.right_bottom(), card.left_top() + to);
+            let card = rect_of(&h, &node_id(&nodes[0]));
+            assert!((card.width() - to.x.max(20.0)).abs() < 9.0 && (card.height() - to.y.max(20.0)).abs() < 9.0, "{theme:?}: {card:?} for {to:?}");
+            let (head, _, _, width) = head(&h, &nodes[0]);
+            let name = rect_of(&h, &name_id(&nodes[0]));
+            assert!(head.width() >= 1.5 && width >= 1.0, "{theme:?}: {head:?} for {to:?}");
+            assert!(name.top() >= head.bottom() && card.expand(0.6).contains_rect(name) && name.height() > 2.0, "{theme:?}: {name:?} in {card:?}");
+            let is = node_bounds(&h, &nodes[0]);
+            undo(&mut h);
+            assert_eq!(node_bounds(&h, &nodes[0]), was, "{theme:?}: one undo step");
+            redo(&mut h);
+            assert_eq!(node_bounds(&h, &nodes[0]), is, "{theme:?}");
+        }
+        assert_eq!((listed(&mut h), read(&mut h, &returns)), (one, other), "{theme:?}: neither the actor nor the other diagram");
+        let kept = read(&mut h, &lending);
+        assert_eq!(read(&mut reopened(&h), &lending), kept, "{theme:?}: opened again");
+    });
+}
+
+/// `case:actor-figure-appearance`: Appearance shows a figure's own colours, its lines in the text's colour and two
+/// wide, and picks others: the border's draw its lines, the fill its head and the text's its name, on this
+/// diagram alone. `diagram.style` does the same, and they hold after undo, redo and opening again.
+#[test]
+fn a_figure_takes_colours_and_a_width_of_its_own() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, lending, returns, .. }, nodes) = figures(theme);
+        let other = read(&mut h, &returns);
+        h.state_mut().state.show_panel(Panel::Appearance);
+        select(&mut h, &[&member]);
+        let marked = |h: &Window| {
+            let tint = Color32::from(palette(theme.is_dark()).accent_tint);
+            let on = |i: &usize| filled(h, rect_of(h, &format!("workspace.appearance.border-width.{i}"))) == Some(tint);
+            (0..4).filter(on).collect::<Vec<_>>()
+        };
+        assert_eq!(marked(&h), [2], "{theme:?}: two wide until it is given a width");
+        for swatch in ["fill.2", "border.2", "text.1", "border-width.3"] {
+            press(&mut h, &format!("workspace.appearance.{swatch}"));
+            assert_eq!(notice(&h), None, "{theme:?}: {swatch}");
+        }
+        assert_eq!(marked(&h), [3], "{theme:?}");
+        let (at, ink, fill, width) = head(&h, &nodes[0]);
+        assert_eq!((ink, fill), (Color32::from_hex("#A9D3C2").unwrap(), Color32::from_hex("#EBF0FE").unwrap()), "{theme:?}");
+        assert!(width > 2.0 && width < at.width(), "{theme:?}: {width}");
+        let style = read(&mut h, &lending)[0]["style"].clone();
+        assert_eq!(read(&mut h, &returns), other, "{theme:?}: the other diagram stays");
+        let node = json!({ "ids": [nodes[1]], "fill": "#EBF0FE", "stroke": "#A9D3C2" });
+        agent(&mut h, "diagram.style", node);
+        open(&mut h, &returns);
+        assert_eq!((head(&h, &nodes[1]).1, head(&h, &nodes[1]).2), (ink, fill), "{theme:?}: by an agent");
+        let mut again = reopened(&h);
+        assert_eq!(read(&mut again, &lending)[0]["style"], style, "{theme:?}: opened again");
+    });
+}
+
+/// The colour the box `at` is filled with.
+fn filled(h: &Window, at: egui::Rect) -> Option<Color32> {
+    rect_shapes(h)
+        .into_iter()
+        .find(|(r, fill, _)| r.min.distance(at.min) < 0.5 && r.max.distance(at.max) < 0.5 && fill.a() > 0)
+        .map(|(_, fill, _)| fill)
+}
+
+/// `case:actor-long-name`: a name of a hundred letters and one in Japanese stand below their figures on three
+/// lines within the node, the last ending in an ellipsis with no character cut; the pointer and a screen reader
+/// read each whole. A short name has no hover while it can be read, and has it from afar.
+#[test]
+fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
+    in_both_appearances(|theme| {
+        let Actors { mut h, made, member, lending, .. } = actors(theme);
+        let japanese = "図書館の読書会に登録している北地区の子どもたちとその保護者のうち今年の会費をすでに支払った会員とその家族、およびボランティアとして手伝っている高校生".to_string();
+        let long = [LONG.to_string(), japanese];
+        for (i, name) in long.iter().enumerate() {
+            let actor = added(&mut h, &made["Services"], name);
+            let node = place(&mut h, &lending, &actor, 200 + 300 * i as i32, 200);
+            let (card, at) = (rect_of(&h, &node_id(&node)), rect_of(&h, &name_id(&node)));
+            assert!((at.height() - 63.0).abs() < 0.1 && card.expand(0.1).contains_rect(at), "{theme:?}: three lines, {at:?} in {card:?}");
+            let (head, ..) = head(&h, &node);
+            assert!((head.width() - 18.0).abs() < 0.1, "{theme:?}: the figure keeps its size, {head:?}");
+            let drawn = shown(&h, &node);
+            let start = drawn.strip_suffix('…').unwrap_or_else(|| panic!("{theme:?}: {drawn} ends in no ellipsis"));
+            let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            assert!(bare(name).starts_with(&bare(start)) && bare(start).chars().count() > 15, "{theme:?}: {drawn}");
+            assert_eq!(said(&h, &name_id(&node)).map(|s| s.0), Some(name.clone()), "{theme:?}: a screen reader reads it whole");
+            assert!(hovered(&mut h, head.center()).contains(name), "{theme:?}: on the figure");
+            assert!(hovered(&mut h, at.center()).contains(name), "{theme:?}: on the name");
+        }
+        let node = place(&mut h, &lending, &member, 200, 500);
+        let on = rect_of(&h, &name_id(&node)).center();
+        assert_eq!(hovered(&mut h, on).iter().filter(|t| *t == "Member").count(), 2, "{theme:?}: Models and the figure, no hover");
+        h.state_mut().canvas.zoom = 0.3;
+        h.run_steps(3);
+        let on = rect_of(&h, &name_id(&node)).center();
+        assert_eq!(hovered(&mut h, on).iter().filter(|t| *t == "Member").count(), 3, "{theme:?}: from afar the hover says it");
+    });
+}
+
+/// A new figure is as large as the design's, whatever its actor is called: its node is made high enough for the
+/// lines of the name without a font, which are never fewer than the real fonts need, those of Japanese and
+/// Chinese among them where the fonts input has one.
+#[test]
+fn a_new_figure_has_room_for_its_name_in_the_real_fonts() {
+    let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
+    let cjk = std::env::var_os("CRAFT_FONTS_DIR")
+        .and_then(|dir| std::fs::read(std::path::Path::new(&dir).join("fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")).ok());
+    if let Some(face) = cjk {
+        let family = |family| egui::epaint::text::InsertFontFamily { family, priority: egui::epaint::text::FontPriority::Lowest };
+        let families = [egui::FontFamily::Proportional, archforge_shell_api::ux::regular(), archforge_shell_api::ux::semibold()].map(family);
+        h.ctx.add_font(egui::epaint::text::FontInsert::new("cjk", egui::FontData::from_owned(face), families.to_vec()));
+        h.run();
+    }
+    let words = [
+        "Member",
+        "of",
+        "the",
+        "Notification",
+        "service",
+        "WWWWMMMM",
+        "illicit",
+        "Bibliotheksbenutzungsordnung",
+        "Ärztin",
+        "read-only",
+        "a/b",
+        "図書館",
+        "会員",
+        "サービス",
+        "（図書館、北）",
+        "회원",
+        "Клиент",
+        "Γλώσσα",
+        "(external)",
+        "İSTANBUL",
+    ];
+    let mut n = super::beside_an_agent::Numbers(1073);
+    for i in 0..300 {
+        let name = (0..1 + n.under(6)).map(|_| words[n.under(words.len())]).collect::<Vec<_>>().join([" ", "", " "][n.under(3)]);
+        let actor = added(&mut h, &made["Services"], &format!("{name} {i}"));
+        let node = place(&mut h, &lending, &actor, 200, 200);
+        let (drawn, at) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
+        assert!((drawn.width() - 18.0).abs() < 0.1, "{name} {i}: {drawn:?} over a name of {at:?}");
+        agent(&mut h, "element.remove", json!({ "ids": [actor] }));
+    }
+}
+
+/// The texts painted while the pointer rests at `at`.
+fn hovered(h: &mut Window, at: egui::Pos2) -> Vec<String> {
+    h.event(egui::Event::PointerMoved(at));
+    (0..90).for_each(|_| h.step());
+    let texts = painted(h);
+    h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    h.run();
+    texts
+}
+
+/// `case:note-linked-to-actor`, `case:remove-from-diagram`: the toolbar and the Model menu of a use case diagram
+/// offer Link note. A note's handle dragged onto a figure links it, the link ends at the figure and its name and
+/// follows it, and the figure taken away leaves the note, the actor and its other figure.
+#[test]
+fn a_note_is_linked_to_a_figure() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, lending, returns, .. }, nodes) = figures(theme);
+        assert!(has_id(&h, "workspace.tools.link"), "{theme:?}");
+        assert!(archforge_ui_egui::model_menu::sections(h.state()).concat().contains(&"model.link"), "{theme:?}");
+        let note = agent(&mut h, "diagram.note", json!({ "diagram": lending, "text": "Asks first", "x": 600, "y": 60 }));
+        let note = note["id"].as_str().unwrap().to_string();
+        select(&mut h, &[&note]);
+        let (handle, on) = (rect_of(&h, "workspace.canvas.adorn.link").center(), head(&h, &nodes[0]).0.center());
+        drag(&mut h, handle, on);
+        assert_eq!(notice(&h), None, "{theme:?}");
+        let edges = |h: &mut Window| agent(h, "diagram.get", json!({ "diagram": lending }))["edges"].as_array().unwrap().clone();
+        let [link] = &edges(&mut h)[..] else { panic!("one link") };
+        assert_eq!(link["target"].as_str().or(link["source"].as_str()).map(|e| e == nodes[0] || e == note), Some(true), "{theme:?}");
+        let before = node_bounds(&h, &nodes[0]);
+        drag(&mut h, on, on + egui::vec2(0.0, 160.0));
+        assert_eq!(node_bounds(&h, &nodes[0]).y, before.y + 160.0, "{theme:?}: it moves with its link");
+        assert_eq!(edges(&mut h).len(), 1, "{theme:?}");
+        select(&mut h, &[&member]);
+        h.state_mut().canvas.focused = true;
+        h.state_mut().explorer.focused = false;
+        tap(&mut h, Key::Delete);
+        let left = read(&mut h, &lending);
+        assert_eq!((left.len(), left[0]["id"].as_str(), edges(&mut h).len()), (1, Some(note.as_str()), 0), "{theme:?}: the note stays");
+        assert_eq!((listed(&mut h).len(), read(&mut h, &returns).len()), (1, 1), "{theme:?}: and so do the actor and its other figure");
+        undo(&mut h);
+        assert_eq!((read(&mut h, &lending).len(), edges(&mut h).len()), (2, 1), "{theme:?}: one undo step");
+    });
+}
+
+/// The title and the lines of the open question before a removal, and whether it offers to take the figure off
+/// the diagram alone.
+fn asked(h: &Window) -> (String, Vec<String>, bool) {
+    let lines = painted(h).into_iter().filter(|t| t.contains("disappear")).collect();
+    (delete_title(h), lines, has_id(h, "workspace.explorer.delete.unplace"))
+}
+
+/// `case:delete-shown-actor`: the figure's menu, ⇧⌫ on the canvas, Delete in Models and the row's own menu each
+/// ask first and say that two diagrams show the actor. Cancelled nothing goes; confirmed the actor goes with both
+/// figures, in one undo step that brings them back to their places.
+#[test]
+fn deleting_an_actor_on_diagrams_asks_first() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, .. }, nodes) = figures(theme);
+        let by_menu = |h: &mut Window| {
+            let at = head(h, &nodes[0]).0.center();
+            right_click(h, at);
+            for (key, label) in
+                [("open", "Open in Models"), ("generate", "Generate…"), ("remove", "Remove from this diagram"), ("delete", "Delete from the model…")]
+            {
+                assert_eq!(said(h, &format!("workspace.canvas.menu.{key}")).map(|s| (s.0, s.1)), Some((label.into(), false)), "{theme:?}");
+            }
+            assert_eq!(ids(h).iter().filter(|i| i.starts_with("workspace.canvas.menu.")).count(), 4, "{theme:?}: no row of a class's own");
+            press(h, "workspace.canvas.menu.delete");
+        };
+        let by_keys = |h: &mut Window| {
+            let at = head(h, &nodes[0]).0.center();
+            click(h, at);
+            key(h, Key::Delete, Modifiers::SHIFT);
+        };
+        let by_models = |h: &mut Window| delete_in_models(h, id(&member));
+        let by_row = |h: &mut Window| {
+            let at = rect_of(h, &row(&member)).center();
+            right_click(h, at);
+            press(h, "workspace.explorer.contextMenu.delete");
+        };
+        let before = rows_now(&h);
+        let ways: [(&dyn Fn(&mut Window), bool); 4] = [(&by_menu, true), (&by_keys, true), (&by_models, false), (&by_row, false)];
+        for (i, (way, from_canvas)) in ways.into_iter().enumerate() {
+            way(&mut h);
+            let says = vec!["It disappears from 2 diagrams.".to_string()];
+            assert_eq!(asked(&h), ("Delete Member from the model?".into(), says, from_canvas), "{theme:?}: way {i}");
+            press(&mut h, "workspace.explorer.delete.cancel");
+            assert_eq!(rows_now(&h), before, "{theme:?}: way {i} called off");
+            way(&mut h);
+            press(&mut h, "workspace.explorer.delete.confirm");
+            assert!(listed(&mut h).is_empty() && node_ids(&h).is_empty() && !has_id(&h, &row(&member)), "{theme:?}: way {i}");
+            undo(&mut h);
+            assert_eq!(rows_now(&h), before, "{theme:?}: way {i} taken back in one step");
+        }
+    });
+}
+
+/// `case:delete-several-actors`: two figures and a note selected are asked about once with ⇧⌫, on the actors
+/// alone, and go in one undo step; the note stays, as it does beside a class. Delete takes all three off.
+#[test]
+fn several_figures_go_in_one_step() {
+    let (Actors { mut h, made, member, lending, .. }, _) = figures(ThemeKind::Light);
+    let courier = added(&mut h, &made["Services"], "Courier");
+    place(&mut h, &lending, &courier, 600, 200);
+    let note = agent(&mut h, "diagram.note", json!({ "diagram": lending, "text": "Ask", "x": 300, "y": 500 }))["id"].as_str().unwrap().to_string();
+    let before = rows_now(&h);
+    let on_canvas = |h: &mut Window| {
+        select(h, &[&member, &courier, &note]);
+        h.state_mut().canvas.focused = true;
+        h.state_mut().explorer.focused = false;
+        h.run();
+    };
+    on_canvas(&mut h);
+    key(&mut h, Key::Delete, Modifiers::SHIFT);
+    let (title, lines, _) = asked(&h);
+    assert_eq!((title.as_str(), lines), ("Delete 2 elements from the model?", vec!["They disappear from 2 diagrams.".to_string()]));
+    press(&mut h, "workspace.explorer.delete.confirm");
+    let left = read(&mut h, &lending);
+    assert_eq!((listed(&mut h).len(), left.len(), left[0]["id"].as_str()), (0, 1, Some(note.as_str())), "the note stays");
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before, "one undo step");
+    on_canvas(&mut h);
+    tap(&mut h, Key::Delete);
+    assert_eq!((read(&mut h, &lending).len(), listed(&mut h).len()), (0, 2), "taken off this diagram alone");
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before, "in one step too");
+}
+
+/// `case:diagram-removed-keeps-actor`: a diagram deleted in Diagrams takes its figures and no actor.
+#[test]
+fn a_diagram_deleted_keeps_its_actors() {
+    let (Actors { mut h, member, lending, returns, .. }, _) = figures(ThemeKind::Light);
+    let one = listed(&mut h);
+    let before = rows_now(&h);
+    h.state_mut().state.show_explorer(Explorer::Diagrams);
+    h.run();
+    let at = rect_of(&h, &format!("workspace.diagrams.row.{lending}")).center();
+    right_click(&mut h, at);
+    press(&mut h, "workspace.diagrams.contextMenu.delete");
+    h.run();
+    assert!(!doc(&h).by_uuid(id(&lending)).is_some_and(|d| doc(&h).is_alive(d)), "the diagram went");
+    assert_eq!((listed(&mut h), read(&mut h, &returns).len()), (one, 1));
+    h.state_mut().state.show_explorer(Explorer::Models);
+    h.run();
+    assert!(has_id(&h, &row(&member)));
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before);
+}
+
+/// `case:actor-out-of-sight-and-keys`: with its figure selected and scrolled away by the wheel, the arrows move it,
+/// F2 brings it back into sight with its name open, Delete takes it off the diagram and ⇧⌫ asks to delete the
+/// actor, and all of it is the same for a class on a structure diagram.
+#[test]
+fn the_keys_reach_a_figure_out_of_sight() {
+    for actor in [true, false] {
+        let (Actors { mut h, made, member, lending, .. }, [node, _]) = figures(ThemeKind::Light);
+        let (element, node, d) = if actor {
+            (member, node, lending)
+        } else {
+            let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" }));
+            let node = place(&mut h, &d, &made["Loan"], 300, 200);
+            open(&mut h, &d);
+            (made["Loan"].clone(), node, d)
+        };
+        let whole = node_id(&node);
+        for away in [egui::vec2(0.0, -5000.0), egui::vec2(0.0, 5000.0), egui::vec2(-5000.0, 0.0)] {
+            h.state_mut().canvas.pan = egui::Vec2::ZERO;
+            h.run();
+            let at = rect_of(&h, &whole);
+            click(&mut h, at.center_top() + egui::vec2(0.0, 20.0));
+            assert_eq!(selected(&h), std::slice::from_ref(&element), "actor: {actor}");
+            wheel(&mut h, away);
+            assert!(!has_id(&h, &whole), "actor: {actor}: out of sight");
+            let was = node_bounds(&h, &node);
+            tap(&mut h, Key::ArrowDown);
+            key(&mut h, Key::ArrowRight, Modifiers::SHIFT);
+            let is = node_bounds(&h, &node);
+            assert_eq!((is.x - was.x, is.y - was.y), (10.0, 1.0), "actor: {actor}");
+            assert!(!has_id(&h, &whole), "actor: {actor}: the arrows leave the view");
+            tap(&mut h, Key::F2);
+            h.run_steps(2);
+            assert!(in_sight(&h, RENAME) && in_sight(&h, &whole), "actor: {actor}: F2 brings it back");
+            typed(&mut h, "Reader");
+            tap(&mut h, Key::Enter);
+            assert_eq!(archforge_core::name_of(doc(&h), object(doc(&h), &element)), "Reader", "actor: {actor}");
+            undo(&mut h);
+            wheel(&mut h, away);
+            assert!(!has_id(&h, &whole), "actor: {actor}: away again");
+            key(&mut h, Key::Delete, Modifiers::SHIFT);
+            assert!(delete_title(&h).starts_with("Delete "), "actor: {actor}");
+            press(&mut h, "workspace.explorer.delete.cancel");
+            let before = rows_now(&h);
+            tap(&mut h, Key::Delete);
+            assert!(read(&mut h, &d).is_empty(), "actor: {actor}: off the diagram");
+            undo(&mut h);
+            assert_eq!(rows_now(&h), before, "actor: {actor}");
+        }
+    }
+}
+
+/// `case:actor-figures-arranged`: Arrange diagram lays the figures out, long names, a wide and a small one among
+/// them, so that none covers another, one undo step that changes no other diagram.
+#[test]
+fn arrange_lays_the_figures_out() {
+    let (Actors { mut h, made, lending, returns, .. }, nodes) = figures(ThemeKind::Light);
+    for name in [LONG, "Courier", "会員", "Notification service", "Guest"] {
+        let actor = added(&mut h, &made["Services"], name);
+        place(&mut h, &lending, &actor, 310, 210);
+    }
+    agent(&mut h, "diagram.resize", json!({ "node": nodes[0], "width": 420, "height": 300 }));
+    let (before, other) = (rows_now(&h), read(&mut h, &returns));
+    press(&mut h, "workspace.tools.arrange");
+    assert_eq!(undo_label(&h).as_deref(), Some("Arrange diagram"));
+    let laid = read(&mut h, &lending);
+    let boxes: Vec<archforge_diagram::Rect> = laid.iter().map(|n| node_bounds(&h, n["id"].as_str().unwrap())).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, "{a:?} and {b:?}");
+        }
+    }
+    assert_eq!(read(&mut h, &returns), other, "this diagram alone");
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before, "one undo step");
+}
+
+/// `case:actor-in-older-version`: an older version draws the figures as current work does, and a press, a drag, a
+/// corner, a double click, the menu, a key and Appearance change none of them.
+#[test]
+fn an_older_version_shows_its_figures_to_look_at() {
+    in_both_appearances(|theme| {
+        let (Actors { mut h, member, lending, .. }, [node, _]) = figures(theme);
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let (earlier, drawn) = (rows_now(&h), head(&h, &node));
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Reader" }));
+        agent(&mut h, "diagram.move", json!({ "nodes": [node], "dx": 50, "dy": 0 }));
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        assert_eq!(h.state().viewing(), Some("c1"), "{theme:?}");
+        open(&mut h, &lending);
+        let now = head(&h, &node);
+        assert_eq!((now.0.size(), now.1, now.2, now.3), (drawn.0.size(), drawn.1, drawn.2, drawn.3), "{theme:?}: drawn as current work is");
+        assert_eq!(shown(&h, &node), "Member", "{theme:?}: as it was then");
+        let held = rows_now(&h);
+        let card = rect_of(&h, &node_id(&node));
+        let on = now.0.center();
+        click(&mut h, on);
+        for pressed in [Key::ArrowLeft, Key::Delete, Key::F2] {
+            tap(&mut h, pressed);
+        }
+        key(&mut h, Key::Delete, Modifiers::SHIFT);
+        drag(&mut h, on, on + egui::vec2(40.0, 40.0));
+        drag(&mut h, card.right_bottom(), card.right_bottom() + egui::vec2(60.0, 60.0));
+        double_click(&mut h, on);
+        assert!(h.state().canvas.rename.is_none() && !has_id(&h, RENAME), "{theme:?}: no name opens");
+        right_click(&mut h, on);
+        for i in ids(&h).into_iter().filter(|i| i.starts_with("workspace.canvas.menu.") && !i.ends_with(".open")) {
+            press(&mut h, &i);
+        }
+        tap(&mut h, Key::Escape);
+        h.state_mut().state.show_panel(Panel::Appearance);
+        h.run();
+        for i in ids(&h).into_iter().filter(|i| i.starts_with("workspace.appearance.border.")) {
+            press(&mut h, &i);
+        }
+        assert_eq!((rows_now(&h), notice(&h)), (held, None), "{theme:?}");
+        assert!(h.state().explorer.delete.is_none(), "{theme:?}: nothing asks to delete");
+    });
+}
+
+/// In each language a drop that places nothing says why, the undo step is named, and nothing about a figure is
+/// without a name for a screen reader.
+#[test]
+fn figures_speak_every_language() {
+    for language in archforge_ui_egui::i18n::LANGUAGES.iter().map(|l| l.code) {
+        let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
+        h.state_mut().state.language = language.into();
+        h.run();
+        let (from, to) = (rect_of(&h, &row(&member)).center(), rect_of(&h, "workspace.canvas").center());
+        drag(&mut h, from, to);
+        let says = notice(&h).unwrap();
+        assert_eq!(says == ALREADY, language == "en", "{language}: {says}");
+        assert_eq!(unnamed(&h), Vec::<String>::new(), "{language}");
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}

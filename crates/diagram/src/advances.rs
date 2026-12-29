@@ -83,16 +83,31 @@ fn advance(c: char, semibold: bool) -> u16 {
 /// How wide `text` is at `size`, regular or semibold: as wide as it is drawn or a little wider,
 /// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {
-    let mut thousandths = 0.0;
+    each(text.chars(), semibold).sum::<f32>() / 1000.0 * size * KERNING
+}
+
+/// How many of the first characters of `text` stand within `room` at `size`, regular or semibold, as
+/// [`width`] measures them.
+pub(crate) fn fitting(text: &[char], semibold: bool, size: f32, room: f32) -> usize {
+    let mut taken = 0.0;
+    let fits = |wide: &f32| {
+        taken += wide;
+        taken / 1000.0 * size * KERNING <= room
+    };
+    each(text.iter().copied(), semibold).take_while(fits).count()
+}
+
+/// The width each character of `text` takes, in thousandths of the text's size, what sets it apart from the
+/// one before among it.
+fn each(text: impl Iterator<Item = char>, semibold: bool) -> impl Iterator<Item = f32> {
     let mut before = None;
-    for c in text.chars() {
+    text.map(move |c| {
         let apart = match (before, c) {
             (Some('_'), 'j') => UNDERSCORE_TO_J,
             (Some('_'), _) => AFTER_UNDERSCORE,
             _ => 0,
         };
-        thousandths += f32::from(advance(c, semibold)) + f32::from(apart);
         before = Some(c);
-    }
-    thousandths / 1000.0 * size * KERNING
+        f32::from(advance(c, semibold)) + f32::from(apart)
+    })
 }

@@ -299,6 +299,8 @@ pub mod types {
     pub const SECTION: Type = Type::semibold(20.0, 29.0);
     pub const SUBSECTION: Type = Type::semibold(18.0, 26.0);
     pub const CARD_TITLE: Type = Type::semibold(17.0, 25.0);
+    /// The name under a figure that has no card around it (FigCraft 128324).
+    pub const FIGURE_NAME: Type = Type::regular(15.0, 21.0);
     /// A small confirmation's title.
     pub const DIALOG_TITLE: Type = Type::semibold(15.0, 18.0);
     pub const LEAD: Type = Type::regular(16.0, 23.0);

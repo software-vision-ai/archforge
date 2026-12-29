@@ -2,7 +2,8 @@
 
 A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
 lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
-group in the Diagrams explorer. The diagram holds notes; it shows no element of the model yet.
+group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, and notes;
+the same actor stands on any number of them.
 
 ## Sub-features
 
@@ -21,10 +22,10 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
-  link a note by, and no line routing in Appearance, as it shows nothing a note could link to. Notes
-  are added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on
-  the canvas, which names it as Models does, an actor too, and `diagram.place` refuses it too.
+- UC-5: the canvas has Select, Pan, Note, Link note and the view tools: no UML tool yet, and no line
+  type of its own. Notes are added, moved, linked to an actor's figure, undone and redone. Anything but an
+  actor dragged in from Models is refused in a sentence on the canvas, which names it as Models does, and
+  `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -105,8 +106,8 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   package opening for it. A name blank or taken by another actor of the package, whatever its case, is
   refused under the field, which stays open. The filter and the search find an actor, the search with
   "Actor" and its whole path, its list as wide as the longest one needs; only a path that the window has
-  no room for is cut, at its front, and is whole on hover. No diagram shows an actor, and no list of
-  types, classifiers or owners offers one.
+  no room for is cut, at its front, and is whole on hover. No list of types, classifiers or owners offers
+  one.
 - UC-20: an actor in Properties and moved (AR-1072). Its panel shows its name, `Actor · ` with its
   package's whole path, then Description, Name and Owner. Owner lists every package by its whole path and
   moves the actor to the one picked. Its row in Models dragged onto a package does the same, and onto a
@@ -116,12 +117,24 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   the tree for a drag. An agent does the same with `uml.actor.move` and `element.describe`, and the open
   panel follows. An open Owner list goes with its actor. In an earlier version, and while a branch is
   switched to, all of it is only read.
+- UC-21: an actor on use case diagrams (AR-1073). Its row in Models dragged onto a use case diagram, or an
+  agent's `diagram.place`, shows it there as a stick figure with its name under it, whole on up to three
+  lines and then cut, and whole on hover. A new figure has room for its name, and all new figures are of
+  one size. The same actor goes on as many diagrams as wanted, once on each: dropped a second time, its
+  figure is selected and brought into view, and the canvas says "Already on this diagram"; an agent's second
+  placing is refused. Each figure has its own place, size and look; name, description, package and problems are the
+  actor's, so a rename shows on every diagram at once. A double click on the figure's name, F2 on the one
+  figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
+  stays open. Delete takes the figure off its diagram and leaves the actor in Models; Shift+Delete and
+  "Delete from model" ask first when the actor stands on a diagram, and take it off all. Each of these is
+  one undo step. A structure diagram and an ER diagram refuse an actor aloud.
 
 ## How to get to it (user POV)
 
 - The tab strip's **+** → New diagram → UML use case diagram → Continue.
 - Diagrams explorer (left rail, first icon) → **+** beside "UML use case diagrams".
-- Agents: `diagram_add`, `diagram_list` and `diagram_note` over MCP.
+- An actor on it: drag its row from Models onto the canvas.
+- Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP.
 
 ## Driving it with verify-archforge
 
@@ -164,9 +177,8 @@ package.
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
   is open again. Save, close and reopen (save-and-reopen.md): the row opens it again.
-- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note`, `.grid` and
-  `.arrange`, and no `.link`, `.classifier`, `.package`, `.relationship` or `.object`; with Appearance
-  open it lists no `workspace.appearance.routing.*`. Click `workspace.tools.note`, then the
+- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note`, `.link`, `.grid` and
+  `.arrange`, and no `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
   empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
   and `y` follow. Drag a class, a package, an object and an object without a name from Models onto the
   canvas: each says "A diagram of this kind does not show <name>." on the canvas, the last one by
@@ -309,10 +321,27 @@ package.
   ctrl+alt+Left pressed while typing, and the server left stopped for over 30 s: the text typed before
   is kept, and Description has the keyboard again. The offscreen screen
   `workspace-actor-properties` shows the open list.
+- Figures (UC-21), with the package `Services` holding the actor `Member` and the class `Desk`, and two use
+  case diagrams of it, `Lending` and `Returns`: open `Lending` and drag the row of `Member`
+  (`workspace.explorer.row.<Member>`) onto the canvas. `$V exec diagram.get '{"diagram":"<Lending>"}'` has
+  one node with `Member` as its `element` and `title`, and `$V shot figure` shows the figure with its name
+  under it. Do the same on `Returns`. Drag the figure on `Returns`: `x` and `y` change there alone. Drag the
+  row onto `Returns` again: "Already on this diagram", and it has one node still. Rename by a double click on
+  `workspace.canvas.node.<node>.name`, then by F2 on the figure selected, then by Properties: each shows in
+  Models and on both diagrams, and `$V app engine.undo '{}'` takes back one at a time. Type the name of
+  another actor of `Services`: the reason stands under the field, and Escape leaves the name as it was.
+  Press Delete on the figure: it is gone from this diagram, and `uml.actor.list` still has `Member`. Undo,
+  press Shift+Delete and confirm: both diagrams are without it, and one undo brings both figures back where
+  they stood. Drag the note's handle (`workspace.canvas.adorn.link`) onto the figure: a dashed line ends at
+  the figure. Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
+  not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
+  engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
+  Save, close and reopen: both diagrams show `Member` where it stood.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
-  for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
+  for the question, `--screen workspace-use-case-diagram`, and `--screen workspace-actor-figures` for the
+  figures, each in light and `dark`; the first with
   `--size 583x750` for the cards one above the other.
 
 ## Gotchas

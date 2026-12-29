@@ -5,14 +5,14 @@
 //! Here are their harnesses, samples, fake hosts and probes;
 //! the tests are in the module of their area: the canvas, its tools and tabs, and relationships in
 //! `canvas`; Properties in `properties` and its keys in `properties_keys`; Models in `models`, its actors
-//! in `actors` and `actor_properties`;
+//! in `actors` and `actor_properties` and their figures on use case diagrams in `actor_figures`;
 //! objects' cards in `objects`, links in `links`, a large snapshot arranged and fitted in `large_snapshot`; profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
 //! language in `words`; use case diagrams in `use_case_diagrams` and what they are of in `use_case_contexts`,
 //! with what Properties say of it in `use_case_properties`; New diagram itself in `new_diagram`, and used at
-//! random while an agent works in `beside_an_agent`.
+//! random while an agent works in `beside_an_agent`, as actors and their figures are in `actors_at_random`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use egui_kittest::Harness;
@@ -31,8 +31,10 @@ use archforge_uml_ui::snapshot::{
 static SCREENS: archforge_shell_api::screens::ScreensRegistry =
     archforge_shell_api::screens::ScreensRegistry::new(&[archforge_er_ui::ER, archforge_uml_ui::UML]);
 
+mod actor_figures;
 mod actor_properties;
 mod actors;
+mod actors_at_random;
 mod beside_an_agent;
 mod canvas;
 mod chat;

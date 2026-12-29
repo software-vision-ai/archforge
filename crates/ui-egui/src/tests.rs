@@ -10489,8 +10489,15 @@ impl crate::kinds::DiagramKind for SketchKind {
             id: label_id,
             shown: SKETCH_LABEL_SAYS.into(),
             whole: SKETCH_LABEL_SAYS.into(),
+            hover: true,
         });
         true
+    }
+    /// The figure of a card it draws itself stands where its part is ([`sketch_part`]); any other fills
+    /// its node.
+    fn outline(&self, _: &egui::Painter, d: &crate::canvas::Drawing<'_>, node: archforge_mof::Obj) -> Option<egui::Rect> {
+        let element = crate::canvas::element_of(d.store, node, archforge_diagram::node::ELEMENT)?;
+        (self.0 == SKETCH && archforge_core::name_of(d.store, element) == SKETCH_DRAWN).then(|| sketch_part(d.node_rect(node), d.view.zoom))
     }
     /// Draws [`SKETCH_LINKS`] under the first node's card, recorded under its own kind once each
     /// time it is asked.
@@ -10611,6 +10618,7 @@ const EVERY_KIND_ASKS: &[&str] = &[
     "menu_rows",
     "new_owner_in",
     "opens_on_double_click",
+    "outline",
     "owner_of",
     "owners",
     "popover_takes_keys",
@@ -11033,6 +11041,11 @@ impl crate::kinds::DiagramKind for OtherKind {
             crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.other-card"), "label", card.rect);
         }
         true
+    }
+    /// No figure of its own that is smaller than its node.
+    fn outline(&self, _: &egui::Painter, _: &crate::canvas::Drawing<'_>, _: archforge_mof::Obj) -> Option<egui::Rect> {
+        other_asked("outline");
+        None
     }
     /// Its own mark over the card of an element named [`OTHER_OWN`]; nothing over any other.
     fn card_extras(
@@ -12498,6 +12511,42 @@ fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_fir
         let field = rect_of(&h, "workspace.canvas.rename");
         assert!(party.contains_rect(field) && field.top() > party.top() + 20.0, "{theme:?}: in Party's header: {field:?} {party:?}");
     }
+}
+
+/// A note's link ends at the figure where its kind says it stands, and at the card of any other element: the
+/// last dash reaches the edge of the sketch's part over the card it draws itself, and Party's own card (AR-1073).
+#[test]
+fn a_notes_link_ends_at_the_figure_its_kind_outlines() {
+    let (mut h, d, a, b) = sketch_drawn_harness(ThemeKind::Light);
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let note = run("diagram.note", serde_json::json!({ "diagram": d, "text": "Why", "x": 300, "y": 500 }));
+    for target in [&a, &b] {
+        run("diagram.link-note", serde_json::json!({ "diagram": d, "note": note, "target": target }));
+    }
+    h.run();
+    let ends = dash_ends(&h);
+    let near = |r: egui::Rect| ends.iter().any(|p| r.expand(6.0).contains(*p) && !r.shrink(1.0).contains(*p));
+    let body = |id: &str| rect_of(&h, &format!("workspace.canvas.node.{id}"));
+    assert!(near(body(&a)), "Party's card: {ends:?}");
+    assert!(near(sketch_part(body(&b), h.state().canvas.zoom)), "the sketch's part: {ends:?}");
+    assert!(ends.iter().any(|p| body(&b).contains(*p)), "over the rest of the card, up to the part: {ends:?}");
+}
+
+/// Where each dash of the canvas's dashed lines begins and ends, as last painted.
+fn dash_ends(h: &Harness<'static, Shell>) -> Vec<egui::Pos2> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+        match s {
+            egui::Shape::LineSegment { points, .. } if points[0].distance(points[1]) < 5.5 => out.extend(points),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    let canvas = rect_of(h, "workspace.canvas");
+    out.retain(|p| canvas.contains(*p));
+    out
 }
 
 /// The colour a line is painted in, by its path's stroke.
@@ -20214,7 +20263,8 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     // Card a, then card b over its right half; a's part and label lie inside a, both across b too.
     let cards = [(a, r(0.0, 0.0, 200.0, 100.0)), (b, r(100.0, 0.0, 200.0, 100.0))];
     let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
-    let label = |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into() };
+    let label =
+        |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into(), hover: true };
     let labels = [label(r(10.0, 20.0, 180.0, 60.0), "label"), label(r(60.0, 60.0, 30.0, 15.0), "later")];
     let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
     assert_eq!(top(5.0, 5.0), Some(OnTop::Card), "a alone");

@@ -58,7 +58,7 @@ drawing reads (`canvas::Drawing`) and what a press asks for (`editing::Action`),
 their old paths, while the shell keeps the kinds of the screens parts it is given (`Shell::new`) and
 asks them through thin forwarders over the whole shell (`kinds::kind_of`, `kinds::active_kind`, `kinds::active_type`,
 `kinds::popover_takes_keys`): its tools, each placing or connecting, and the hooks the gestures run: place, connect, a line dropped
-on empty canvas, rename in place and where the name typed goes on a card it draws, open at a card's row, its adorner, the rows its element menu adds
+on empty canvas, a drop from Models of a class it shows (the canvas refuses any other itself, `diagram.place`'s reason on it, AR-1073), rename in place (a double click, or F2 on the one card selected) and where the name typed goes on a card it draws, open at a card's row, its adorner, the rows its element menu adds
 with what each does, the live line, a
 press and a right click it reads first, the keys a drawing under way takes, whether its popover's
 menu takes the keys, what Select all takes in beside the boxes and lines, and where a label of
@@ -66,7 +66,7 @@ its own figures is let go, and whether a double click anywhere on a card opens i
 the hooks the canvas runs as it draws: before and after a diagram is drawn, where a line starts,
 where a line's ends move to and what goes over the line there, what goes with a line, what goes
 over its labels by its name, the links between nodes, the figures of no one node or line, a card
-it draws itself, what goes over a card and its ring, and the hint
+it draws itself, where a figure smaller than its node stands (`outline`), what goes over a card and its ring, and the hint
 bar, through which UML draws its association classes' ties and names, its generalization sets,
 its package cards with their tabs, owning paths and thumbnails, its qualifier boxes, line
 stereotypes and template signatures, its constraints' braces and notes with the notes' dashed

@@ -528,13 +528,15 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     shell.canvas.zoom_intent = 0.0;
     let view = View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
     // An element dragged from the Models explorer lands where it was let go (slice S7), as the
-    // diagram's kind places it.
+    // diagram's kind places it, or is refused aloud.
     if let Some((element, at)) = shell.explorer.dropped.take()
         && r.contains(at)
         && let Some(kind) = kind
     {
         shell.cx(|cx| {
-            kind.drop(cx, d, element, view.to_canvas(at));
+            if !refuse_unshown(cx, kind.kind(), d, element, view.to_canvas(at)) {
+                kind.drop(cx, d, element, view.to_canvas(at));
+            }
             say_as_models(cx, element);
         });
     }
@@ -594,12 +596,13 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         }
         // The pointer shows the words of what is drawn on top under it, nothing that lies hidden:
         // a part of a card says them a gesture under way or not (the whole of a text the part shows
-        // cut), a label drawn with a card and a label of a line only while no gesture runs.
+        // cut), a label drawn with a card, where its kind says so, and a label of a line only while no
+        // gesture runs.
         let idle = shell.canvas.gesture.is_none();
         let words =
             ui.input(|i| i.pointer.hover_pos()).and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
                 Some(OnTop::Part(t)) => t.hover.clone(),
-                Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
+                Some(OnTop::Label(b)) => (idle && b.hover).then(|| b.whole.clone()),
                 Some(OnTop::Card) => None,
                 None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
             });
@@ -900,6 +903,22 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         badges,
         placed: draw.drawn,
     }
+}
+
+/// Refuses the element `dropped` at `(x, y)` on diagram `d` of `kind`, whose notation shows none of its
+/// class there, an actor on a structure diagram or a class on an ER diagram: `diagram.place` refuses it
+/// and the canvas says why, on every kind of diagram alike (AR-1073). False for an element the kind
+/// may place itself, and for one gone meanwhile, which nothing is said of.
+fn refuse_unshown(cx: &mut crate::cx::Ctx, kind: &str, d: Obj, dropped: Uuid, (x, y): (f64, f64)) -> bool {
+    let Some(session) = cx.session.as_ref() else { return false };
+    let class = session.doc().by_uuid(dropped).and_then(|e| session.doc().class_of(e).ok());
+    let (Some(class), Ok(diagram)) = (class, session.doc().uuid(d)) else { return false };
+    if archforge_diagram::DiagramView::shows(session.view(), kind, class) {
+        return false;
+    }
+    let params = serde_json::json!({ "diagram": diagram.to_string(), "element": dropped.to_string(), "x": x.round(), "y": y.round() });
+    cx.canvas.notice = crate::panels::run_cx(cx, "diagram.place", params).err();
+    true
 }
 
 /// Says the element `dropped`, in the notice its drop left, as Models shows it: a refusal calls an
@@ -1628,7 +1647,8 @@ fn halo(paint: &egui::Painter, points: &[Pos2], stroke: Stroke, p: &Palette) {
 }
 
 /// A note link (owner decision): dashed and straight, from the note's edge to the
-/// edge of the card it points at, or to the middle of the line.
+/// edge of the card it points at, of the figure a kind drew without one
+/// ([`crate::kinds::DiagramKind::outline`]), or to the middle of the line.
 fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widgets::Registry, ui: &egui::Ui) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return };
@@ -1638,7 +1658,7 @@ fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widg
         let middle = along(&line, 0.5);
         (exit_point(s_rect, middle), middle)
     } else {
-        let t_rect = d.node_rect(target);
+        let t_rect = d.kinds_asked().find_map(|k| k.outline(paint, d, target)).unwrap_or_else(|| d.node_rect(target));
         (exit_point(s_rect, t_rect.center()), exit_point(t_rect, s_rect.center()))
     };
     if !from.is_finite() || !to.is_finite() {

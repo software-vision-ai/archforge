@@ -151,8 +151,8 @@ plural		{n} literal	{n} literal|{n} literals
 str		Complete	Complete
 str		Disjoint	Disjoint
 str		{key}: {problem}	{key}: {problem}
-str		Link to a table or a relationship	Link to a table or a relationship
-str		Drop the link on a table or a relationship's line	Drop the link on a table or a relationship's line
+str		Link to an element or a relationship	Link to an element or a relationship
+str		Drop the link on an element or a relationship's line	Drop the link on an element or a relationship's line
 str		Add skill	Add skill
 str		Kind	Kind
 str		Type	Type
@@ -887,7 +887,7 @@ str		Line routing	Line routing
 str		Straight	Straight
 str		Right-angled	Right-angled
 str		Curved	Curved
-str		Route around tables	Route around tables
+str		Route around elements	Route around elements
 str		Diagram · its lines	Diagram · its lines
 str		Diagram default	Diagram default
 str		Your own colour	Your own colour
@@ -898,7 +898,7 @@ str		Use diagram defaults	Use diagram defaults
 str		Show line colours	Show line colours
 str		Change appearance	Change appearance
 str		Select a note on the diagram	Select a note on the diagram
-str		Select a table or a line on the diagram	Select a table or a line on the diagram
+str		Select an element or a line on the diagram	Select an element or a line on the diagram
 str		Selection · this diagram	Selection · this diagram
 str		{kind} · this diagram	{kind} · this diagram
 plural		{n} item	{n} item|{n} items

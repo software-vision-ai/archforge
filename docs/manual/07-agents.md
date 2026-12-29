@@ -634,8 +634,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   UML use case diagram is of a package, a model, a class, an association class, an interface, a
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it; a
   component and those after it come from projects another tool made, as Archforge does not make them
-  yet. `diagram_add` refuses anything else, saying what the element is. The diagram takes notes alone
-  for now: `diagram_place` refuses any element on it. It is never its package's default diagram. Any other kind, the `uml.class` of
+  yet. `diagram_add` refuses anything else, saying what the element is. The diagram shows
+  actors and notes for now: `diagram_place` puts an actor of any package on it and refuses any other
+  element. It is never its package's default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
   takes its `type`, `class`, `package` or `object`, and makes a class diagram when it is left out.
@@ -1318,8 +1319,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   model, each with its id, name, description, package and `path`: the names of the packages that hold
   it, from the root package down. `uml_package_list` counts each package's `actors`. An actor is no
   classifier here: given as a type, an object's classifier, an end of a relationship, an owner, a
-  constrained element or an element for a stereotype, it is refused, saying it is an actor. No diagram
-  shows one yet.
+  constrained element or an element for a stereotype, it is refused, saying it is an actor.
+  `diagram_place` shows it on a UML use case diagram as a stick figure with its name below, once on each
+  diagram and on as many of them as needed; `diagram_get` gives its node with the actor's id as `element`
+  and its name as `title`. `diagram_move`, `diagram_resize`, `diagram_style` and `diagram_arrange` change
+  that one diagram, `diagram_unplace` takes the figure off it and keeps the actor, and a batch of
+  `uml_actor_add` and `diagram_place` is one undo step. Every other kind of diagram refuses an actor.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

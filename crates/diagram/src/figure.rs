@@ -267,6 +267,73 @@ pub enum Tone {
     /// An n-ary association's diamond (AR-128): a hollow diamond the size of its node, its name
     /// above it, its legs running from it to the cards of its ends' classes.
     Diamond,
+    /// A stick figure with its name below it and no card around the two ([`STICK_SIZE`]): someone or
+    /// something outside the system, a UML actor (UML 2.5.1, 18.1.4).
+    Stick,
+}
+
+/// A stick figure's width and height in diagram units ([`Tone::Stick`]) at the size it is placed: the
+/// design's, whose lines are two units wide. On a node of another size it is drawn larger or smaller
+/// in these proportions.
+pub const STICK_SIZE: (f32, f32) = (44.0, 74.0);
+/// How wide a stick figure's lines are, in diagram units, on a node without a border width of its own.
+pub const STICK_LINE: f32 = 2.0;
+/// The gap between a stick figure and the first line of its name, in diagram units.
+pub const STICK_NAME_GAP: f32 = 12.0;
+/// The size a stick figure's name is set in, in diagram units.
+pub const STICK_NAME_SIZE: f32 = 15.0;
+/// The height of a line of a stick figure's name, in diagram units.
+pub const STICK_NAME_LINE: f32 = 21.0;
+/// The most lines a stick figure's name stands on; a longer one ends in an ellipsis there.
+pub const STICK_NAME_LINES: usize = 3;
+
+/// How many lines a stick figure's name takes, wrapped at `width` diagram units, [`STICK_NAME_LINES`]
+/// at most and one for a name without a character: worked out without a font, by widths no
+/// narrower than the letters are drawn and by the rule the window breaks a line by, so a node made this
+/// many lines tall has room for the name.
+pub fn stick_name_lines(name: &str, width: f32) -> usize {
+    let chars: Vec<char> = name.chars().collect();
+    let mut rest = chars.as_slice();
+    for line in 1..STICK_NAME_LINES {
+        let fits = crate::advances::fitting(rest, false, STICK_NAME_SIZE, width).max(1);
+        if fits >= rest.len() {
+            return line;
+        }
+        rest = rest.get(line_end(rest, fits)..).unwrap_or_default();
+    }
+    STICK_NAME_LINES
+}
+
+/// Where a line that has room for the first `fits` of `chars` ends, as the window's text layout ends it:
+/// after its last space, or beside its last ideograph or kana, whichever is later; without one after its
+/// last hyphen, then after its last other sign of ASCII, and else where the room does.
+fn line_end(chars: &[char], fits: usize) -> usize {
+    let (mut word, mut hyphen, mut sign) = (None, None, None);
+    for (i, c) in chars.iter().enumerate().take(fits) {
+        let end = Some(i.saturating_add(1));
+        let next = chars.get(i.saturating_add(1)).copied();
+        if (c.is_whitespace() && *c != '\u{a0}') || (stands_alone(*c) && !next.is_some_and(stays_with_the_one_before)) {
+            word = end;
+        } else if *c == '-' {
+            hyphen = end;
+        } else if c.is_ascii_punctuation() {
+            sign = end;
+        } else if next.is_some_and(stands_alone) {
+            word = end;
+        }
+    }
+    word.or(hyphen).or(sign).unwrap_or(fits)
+}
+
+/// Whether `c` is an ideograph or a kana, beside which a line may end.
+fn stands_alone(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{2b740}'..='\u{2b81f}')
+}
+
+/// Whether `c`, which does not stand alone, may not begin a line after an ideograph or a kana: a closing
+/// bracket, a stop, a mark of repetition and the like.
+fn stays_with_the_one_before(c: char) -> bool {
+    matches!(c, '\u{31f0}'..='\u{31ff}') || ")]｝〕〉》」』】〙〗〟'\"｠»々〻‐–〜?!‼⁇⁈⁉、:;,。.！％），．：；？］”’…".contains(c)
 }
 
 /// What a card's row keeps before its text.
@@ -471,5 +538,27 @@ mod tests {
         assert!(value > 0.0 && value < instance("", &[("= \"S. Crown Street\"", false)]).width(), "smaller than the title's text: {value}");
         assert_eq!(street.clone().with_value(None), bare);
         assert_eq!(CardTitle::Named("Order".into()).with_value(Some("1".into())), CardTitle::Named("Order".into()));
+    }
+
+    /// A stick figure's name breaks at its spaces, a long word within it, Japanese at any character and
+    /// a compound after its hyphen, on three lines at most; no name takes less than one.
+    #[test]
+    fn a_stick_figures_name_takes_one_to_three_lines() {
+        let lines = |name: &str| stick_name_lines(name, 172.0);
+        for name in ["", " ", "A", "Member", "図書館の会員"] {
+            assert_eq!(lines(name), 1, "{name}");
+        }
+        for name in [
+            "Member of the reading club",
+            "Bibliotheksbenutzungsordnungsbeauftragter",
+            "図書館の会員図書館の会員図書館",
+            "Member-of-the-reading-club",
+        ] {
+            assert_eq!(lines(name), 2, "{name}");
+        }
+        assert_eq!(lines("Member of the reading club for the children of the northern district"), 3);
+        assert_eq!(lines(&"W".repeat(400)), STICK_NAME_LINES);
+        assert_eq!(stick_name_lines("Member", 0.0), STICK_NAME_LINES, "a line holds one character at least");
+        assert_eq!(stick_name_lines("ab", 0.0), 2);
     }
 }

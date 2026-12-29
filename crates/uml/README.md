@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show no element yet, have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` (AR-1073), and nothing else yet, have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
@@ -48,7 +48,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
 `testing::{unchecked, cards_reached, objects_visited, cards_sized, measured}` (see *Testing feature*); `UmlNotation`, `ALONE`,
-`STRUCTURE_DIAGRAM`, `USE_CASE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `specs` (UML's own commands, the one list `registry` and the composed notations take), `registry`, `commands::{specs, packages, classes,
+`STRUCTURE_DIAGRAM`, `USE_CASE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `ACTOR_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `specs` (UML's own commands, the one list `registry` and the composed notations take), `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, is_a_relationship, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
 there, removed with its literals through `element.remove`; `uml.data-type.{add, rename, move,
@@ -68,7 +68,7 @@ element's id or a built-in type's name, Integer, String, Boolean, Real or Unlimi
 the package Types the first time it is used and never twice, a built-in name always meaning the one
 in Types; a multiplicity is typed, `0`, `1`, `0..1`, `*`, `1..*`,
 `2..5`, and one that does not read is a `MultiplicityError` naming why, its `fault` typed as `Reason::MultiplicityUnread` for an interface to say; members are removed through `element.remove`), `figures::{card, line, ends, text_slots, slot_text, attribute_text, member_text,
-operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, navigable, grow_cards, grow_node, object_size, fitted_size, link_title, link_object_reach, MAX_CARD_ROWS}` and
+operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, navigable, grow_cards, grow_node, object_size, actor_size, fitted_size, link_title, link_object_reach, MAX_CARD_ROWS}` and
 its value formatter `figures::{visibility_mark, bounds, multiplicity_text, modifier_text, stereotypes, stereotype_keywords, row_text,
 kind_keywords, Bounds, PropertyValues, OperationValues, MAX_PARAMETERS}` (AR-669: a member's row, an end's role and text, a
 multiplicity and a classifier's stereotype keywords written from plain values, which the cards fill from the model and effective

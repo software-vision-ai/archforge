@@ -1,5 +1,6 @@
 //! A name typed in place, in Models and on a card, and a note's text: what is written of it when an agent
-//! changes the model meanwhile, and that nothing else writes it (AR-994).
+//! changes the model meanwhile, and that nothing else writes it (AR-994), how F2 opens it, and what a drop from
+//! Models that shows nothing says (AR-1073).
 
 use super::*;
 use archforge_mof::Uuid;
@@ -228,4 +229,96 @@ fn nothing_is_written_after_a_close_has_begun() {
         let work = s.session.as_ref().or_else(|| s.tabs[0].parked.as_ref()?.session.as_ref()).unwrap();
         assert_eq!(work.revision(), revision, "quits {quits}");
     }
+}
+
+/// F2 on the canvas opens the name of the one card selected in place, as a double click does, and brings a
+/// card out of sight to the middle first. Without a card, with two, with a chord, on a note and in an older
+/// version it opens nothing; pressed in Models it is the tree's alone (AR-1073).
+#[test]
+fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
+    let (mut h, customer, diagram) = diagram_harness();
+    let select = |h: &mut Harness<'static, Shell>, ids: &[&String]| run_in(h, "view.select", serde_json::json!({ "ids": ids }));
+    let open = |h: &Harness<'static, Shell>| h.state().canvas.rename.as_ref().map(|r| (r.element.to_string(), r.text.clone()));
+    let note = serde_json::json!({ "diagram": diagram, "text": "Why", "x": 100, "y": 320 });
+    let note = h.state_mut().session.as_mut().unwrap().execute("diagram.note", &note).unwrap().value["id"].as_str().unwrap().to_string();
+    let store = h.state().session.as_ref().unwrap().doc();
+    let order = store.alive().find(|o| archforge_core::name_of(store, *o) == "Order").unwrap();
+    let order = store.uuid(order).unwrap().to_string();
+    let empty = egui::pos2(700.0, 900.0);
+    click(&mut h, empty);
+    for ids in [&[][..], &[&customer, &order], &[&note]] {
+        select(&mut h, ids);
+        key(&mut h, Key::F2, Modifiers::NONE);
+        assert_eq!(open(&h), None, "{ids:?}");
+    }
+    select(&mut h, &[&customer]);
+    for chord in [Modifiers::COMMAND, Modifiers::ALT] {
+        key(&mut h, Key::F2, chord);
+        assert_eq!(open(&h), None, "{chord:?}");
+    }
+    // Far out of sight: brought to the middle, typed over and written as one step.
+    h.state_mut().canvas.pan = egui::vec2(-9000.0, 4000.0);
+    h.run();
+    key(&mut h, Key::F2, Modifiers::NONE);
+    assert_eq!(open(&h), Some((customer.clone(), "Customer".into())));
+    let canvas = rect_of(&h, "workspace.canvas");
+    assert!(canvas.contains_rect(rect_of(&h, "workspace.canvas.rename")), "in sight");
+    type_over(&mut h, "Buyer");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let customer = Uuid::parse(&customer).unwrap();
+    assert_eq!((name_now(&h, customer).as_deref(), open(&h)), (Some("Buyer"), None));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    assert_eq!(name_now(&h, customer).as_deref(), Some("Customer"), "one step");
+    h.run();
+    // In Models the same key opens the row's name and no card's.
+    let store = h.state().session.as_ref().unwrap().doc();
+    let packages: Vec<Uuid> = sketch_packages(store).into_iter().map(|p| store.uuid(p).unwrap()).collect();
+    h.state_mut().explorer.expanded.extend(packages);
+    h.run();
+    click_id(&mut h, &format!("workspace.explorer.row.{customer}"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    assert_eq!((h.state().explorer.rename.as_ref().map(|r| r.target), open(&h)), (Some(customer), None));
+}
+
+/// The sketch kind of the diagram that shows classes and of the one that shows nothing.
+static SHOWING_OR_NOT: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &SketchKind(archforge_notations::fake::OUTLINE)];
+
+/// What a diagram does not show is refused aloud where a drag from Models lets it go, naming the element as
+/// Models shows it, and nothing is made. What it shows is the kind's to place, and one
+/// gone while it was held says nothing (AR-1073).
+#[test]
+fn a_drop_of_what_the_diagram_does_not_show_says_why() {
+    let (mut h, customer, shows) = diagram_harness();
+    h.state_mut().kinds = SHOWING_OR_NOT;
+    let store = h.state().session.as_ref().unwrap().doc();
+    let package = store.uuid(sketch_packages(store)[0]).unwrap();
+    let outline = serde_json::json!({ "kind": archforge_notations::fake::OUTLINE, "element": package.to_string(), "name": "Outline" });
+    let outline = h.state_mut().session.as_mut().unwrap().execute("diagram.add", &outline).unwrap().value["id"].as_str().unwrap().to_string();
+    let customer = Uuid::parse(&customer).unwrap();
+    h.state_mut().explorer.expanded.insert(package);
+    let revision = h.state().session.as_ref().unwrap().revision();
+    // `meanwhile` happens while the row is held over the canvas.
+    let drop_there = |h: &mut Harness<'static, Shell>, on: &str, meanwhile: fn(&mut Harness<'static, Shell>, Uuid)| {
+        crate::canvas::open(h.state_mut(), Uuid::parse(on).unwrap());
+        h.run();
+        h.state_mut().canvas.notice = None;
+        let (from, to) = (rect_of(h, &format!("workspace.explorer.row.{customer}")).center(), egui::pos2(700.0, 800.0));
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        for event in [egui::Event::PointerMoved(from), button(from, true), egui::Event::PointerMoved(to)] {
+            h.event(event);
+            h.run();
+        }
+        assert_eq!(h.state().explorer.dragging, Some(customer));
+        meanwhile(h, customer);
+        h.event(button(to, false));
+        h.run();
+        h.state().canvas.notice.clone()
+    };
+    let said = "A diagram of this kind does not show Customer.".to_string();
+    assert_eq!(drop_there(&mut h, &outline, |_, _| {}).as_ref(), Some(&said));
+    assert!(painted(&h).contains(&said), "at the canvas's top");
+    assert_eq!(drop_there(&mut h, &shows, |_, _| {}), None, "a class is the kind's to place there");
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), revision);
+    let gone = |h: &mut Harness<'static, Shell>, id: Uuid| run_in(h, "element.remove", serde_json::json!({ "ids": [id.to_string()] }));
+    assert_eq!((drop_there(&mut h, &outline, gone), name_now(&h, customer)), (None, None), "gone while held");
 }

@@ -536,25 +536,22 @@ fn an_actor_dropped_where_its_name_is_taken_stays() {
     });
 }
 
-/// No diagram shows an actor yet: dragged onto one of any kind it is not placed and stays in its package, and
-/// a use case diagram says so, as it does of every element.
+/// `case:actor-on-structure-diagram`: a structure and an ER diagram show no actor: dragged onto one it is not
+/// placed and stays in its package, and the canvas says so.
 #[test]
-fn an_actor_dropped_on_a_diagram_is_not_placed() {
+fn an_actor_dropped_on_a_diagram_that_shows_none_is_refused_aloud() {
     let (mut h, made, member) = member(ThemeKind::Light);
     let schema = run(&mut h, "er.schema.add", json!({ "name": "shop" }));
-    let kinds = [
-        (archforge_uml::STRUCTURE_DIAGRAM, &made["Services"], None),
-        (archforge_uml::USE_CASE_DIAGRAM, &made["Services"], Some("A diagram of this kind does not show Member.")),
-        (archforge_er::DIAGRAM_KIND, &schema, None),
-    ];
-    for (kind, of, says) in kinds {
+    for (kind, of) in [(archforge_uml::STRUCTURE_DIAGRAM, &made["Services"]), (archforge_er::DIAGRAM_KIND, &schema)] {
         let d = run(&mut h, "diagram.add", json!({ "kind": kind, "element": of, "name": format!("On {kind}") }));
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
         h.run_steps(3);
         let before = revision(&h);
         let (from, to) = (rect_of(&h, &row(&member)).center(), rect_of(&h, "workspace.canvas").center());
         drag(&mut h, from, to);
-        assert_eq!(h.state().canvas.notice.as_deref(), says, "{kind}");
+        let says = "A diagram of this kind does not show Member.";
+        assert_eq!(h.state().canvas.notice.as_deref(), Some(says), "{kind}");
+        assert!(painted(&h).iter().any(|t| t == says), "{kind}: on the canvas");
         assert_eq!((revision(&h), home(&mut h, &member).as_str()), (before, "Commerce platform › Services"), "{kind}");
     }
 }

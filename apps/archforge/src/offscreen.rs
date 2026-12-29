@@ -156,6 +156,9 @@ screens! {
     /// The same with Member described and its Owner's list open: two packages Counter told apart by
     /// their paths, which are longer than Properties is wide (AR-1072).
     "workspace-actor-properties" => WorkspaceActorProperties,
+    /// The same use case diagram with actors on it (AR-1073): Member, selected and linked to the note,
+    /// Student member, and one whose name takes more lines than there are, cut with an ellipsis.
+    "workspace-actor-figures" => WorkspaceActorFigures,
     /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
     /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
@@ -1332,13 +1335,16 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_use_case_diagram(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceActors | Screen::WorkspaceActorProperties) {
+    if matches!(screen, Screen::WorkspaceActors | Screen::WorkspaceActorProperties | Screen::WorkspaceActorFigures) {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
         let member = sample_actors(&mut shell, services)?;
         if screen == Screen::WorkspaceActorProperties {
             sample_owners(&mut shell, &member)?;
             open_list(&mut shell, menus::ACTOR_OWNER);
+        }
+        if screen == Screen::WorkspaceActorFigures {
+            sample_actor_figures(&mut shell, services, &member)?;
         }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {
@@ -3158,6 +3164,26 @@ fn sample_owners(shell: &mut Shell, member: &serde_json::Value) -> Result<(), St
         testing::run(shell, "uml.package.add", json!({ "name": "Counter", "parent": area }))?;
     }
     testing::run(shell, "element.describe", json!({ "element": member, "text": "A reader with a library account." }))?;
+    testing::run(shell, "view.select", json!({ "ids": [member] }))?;
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+/// The use case diagram open shows the actors of the package `services`, `member` selected and linked to
+/// the diagram's note, and one more with a name too long for its three lines.
+fn sample_actor_figures(shell: &mut Shell, services: archforge_mof::Uuid, member: &serde_json::Value) -> Result<(), String> {
+    use serde_json::json;
+    let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
+    let long = "Interlibrary loan coordinator for the partner libraries of the region and their reading rooms";
+    testing::run(shell, "uml.actor.add", json!({ "package": services.to_string(), "name": long }))?;
+    let actors = testing::run(shell, "uml.actor.list", json!({ "package": services.to_string() }))?;
+    let note = testing::run(shell, "diagram.get", json!({ "diagram": diagram }))?["nodes"][0]["id"].clone();
+    for (n, actor) in actors["actors"].as_array().ok_or("the actors")?.iter().enumerate() {
+        let node = testing::run(shell, "diagram.place", json!({ "diagram": diagram, "element": actor["id"], "x": 120 + 200 * n, "y": 300 }))?;
+        if &actor["id"] == member {
+            testing::run(shell, "diagram.link-note", json!({ "diagram": diagram, "note": note, "target": node["id"] }))?;
+        }
+    }
     testing::run(shell, "view.select", json!({ "ids": [member] }))?;
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
