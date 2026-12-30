@@ -250,6 +250,7 @@ pub const FIELD: f32 = 28.0;
 pub const ROW: f32 = 36.0;
 
 pub fn reveal_cx(cx: &mut Ctx, ui: &egui::Ui, editor: Editor, card: Rect) {
+    widgets::record_edit(ui, cx.registry, card);
     let Some(body) = cx.panels.body else { return };
     let Some(at) = cx.panels.reveal.iter().position(|(e, _)| *e == editor) else { return };
     let (_, refused) = cx.panels.reveal.remove(at);
@@ -1500,6 +1501,13 @@ pub fn name_field_as_cx(
         }
     } else if cx.panels.name.as_ref().is_some_and(|n| n.target == id) {
         cx.panels.name = None;
+    }
+    record_name_cx(cx, ui, at, width, id);
+}
+
+pub fn record_name_cx(cx: &mut Ctx, ui: &egui::Ui, at: egui::Pos2, width: f32, target: Uuid) {
+    if cx.panels.name.as_ref().is_some_and(|n| n.target == target) {
+        widgets::record_edit(ui, cx.registry, Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width, FIELD)));
     }
 }
 

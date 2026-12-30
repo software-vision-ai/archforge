@@ -489,6 +489,9 @@ pub trait NotationState: Any {
     fn editing(&self) -> bool {
         false
     }
+    fn drawing(&self) -> bool {
+        false
+    }
     fn unkept(&self, store: &Store) -> bool {
         let _ = store;
         false
@@ -551,6 +554,10 @@ impl NotationStates {
 
     pub fn editing(&self) -> bool {
         self.0.iter().any(|s| s.editing())
+    }
+
+    pub fn drawing(&self) -> bool {
+        self.0.iter().any(|s| s.drawing())
     }
 
     pub fn unkept(&self, store: &Store) -> bool {

@@ -155,11 +155,11 @@ impl NotationState for UmlState {
     }
 
     fn editing(&self) -> bool {
-        self.open_editors().iter().any(|(_, open)| open.is_some())
-            || !self.field_edits().is_empty()
-            || self.inline.is_some()
-            || self.nary.is_some()
-            || self.link.is_some()
+        self.open_editors().iter().any(|(_, open)| open.is_some()) || !self.field_edits().is_empty() || self.inline.is_some() || self.drawing()
+    }
+
+    fn drawing(&self) -> bool {
+        self.nary.is_some() || self.link.is_some()
     }
 
     fn unkept(&self, store: &Store) -> bool {

@@ -1000,6 +1000,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     paint.rect_stroke(field, 5.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     let id = widgets::egui_id("workspace.explorer.rename");
     widgets::record_visible(ui, &mut shell.registry, "workspace.explorer.rename", "field", field);
+    widgets::record_edit(ui, &mut shell.registry, field);
     let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target) else { return };
     let limit = crate::notation_ui::name_limit_of(shell, target);
     let Some(r) = shell.explorer.rename.as_mut() else { return };

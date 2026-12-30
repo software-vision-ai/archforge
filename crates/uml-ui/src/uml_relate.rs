@@ -1423,7 +1423,7 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         y += 28.0;
         let (next, asked) = if open { end_modifiers(cx, ui, p, r, y, &mut edit, ends[i], i) } else { (y, Asked::Nothing) };
         y = next;
-        if unwritten == Some(i) {
+        if unwritten == Some(i) && open && edit.modifiers[i] != edit.written_modifiers[i] {
             reveal_cx(cx, ui, ENDS, block(more.top(), y));
         }
         y = crate::uml_qualifiers::section_of(cx, ui, p, r, y, id, i, ends[i]);

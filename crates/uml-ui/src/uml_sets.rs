@@ -611,6 +611,7 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     } else if cx.panels.name.as_ref().is_some_and(|n| n.target == id) {
         cx.panels.name = None;
     }
+    archforge_shell_api::panels::record_name_cx(cx, ui, pos2(left, y), half, id);
     let paint = ui.painter().clone();
     let at = pos2(left + half + 8.0, y);
     ux::text(&paint, at, &tr("General class"), types::CAPTION, p.text_secondary, Some(half));
