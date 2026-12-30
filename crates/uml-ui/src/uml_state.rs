@@ -302,6 +302,10 @@ impl NotationState for UmlState {
         (self.line_menu, self.nary_menu) = (None, None);
     }
 
+    fn close_menus(&mut self) {
+        (self.line_menu, self.nary_menu, self.supplier) = (None, None, None);
+    }
+
     fn card_draft(&self, store: &Store) -> Option<(Obj, usize, Option<usize>)> {
         crate::uml_inline::draft(self.inline.as_ref()?, store)
     }

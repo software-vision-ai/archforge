@@ -517,6 +517,7 @@ pub trait NotationState: Any {
         let _ = diagram;
     }
     fn canvas_pressed(&mut self) {}
+    fn close_menus(&mut self) {}
     fn canvas_escape(&mut self) -> bool {
         false
     }
@@ -595,6 +596,10 @@ impl NotationStates {
 
     pub fn canvas_pressed(&mut self) {
         self.0.iter_mut().for_each(|s| s.canvas_pressed());
+    }
+
+    pub fn close_menus(&mut self) {
+        self.0.iter_mut().for_each(|s| s.close_menus());
     }
 
     pub fn canvas_escape(&mut self) -> bool {

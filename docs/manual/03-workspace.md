@@ -333,7 +333,8 @@ colour for its name.
   the arrow keys, Delete and F2 in **Models** until you click the canvas, and so does any element with a row
   there while a skill is open. While a menu of **Properties** or **Chat**, **More tools** or **More** (…)
   is open, none of these keys reaches the diagram or **Models**. Any other menu of the toolbar keeps them from
-  the rows of **Models**. Escape closes the menu.
+  the rows of **Models**. Escape closes the menu, and so does choosing a result in the search, creating a
+  diagram, or opening the menu bar with the keyboard.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is

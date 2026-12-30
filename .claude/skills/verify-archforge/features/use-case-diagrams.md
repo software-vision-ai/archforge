@@ -167,7 +167,9 @@ the same actor stands on any number of them.
   toolbar is open, such as the relationships, none reaches the rows.
   A menu that no longer shows holds no keys: with the colour picker left open and Properties opened by keyboard,
   Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects. Escape
-  closes the menu with the agent and model of Chat, as it closes More tools. Enter held down in the filter or the search selects the row and
+  closes the menu with the agent and model of Chat, as it closes More tools. A menu stays open behind the search, the
+  version list and a dialog, and closes once a result is chosen there or a diagram is created, so what is selected
+  then has the keys. F10 closes it. Enter held down in the filter or the search selects the row and
   does not open its name. A click on a dialog, on the dimmed window around it, on the list of the search or of the
   versions, or on the menu of a row of Models leaves the keys where they were.
 
@@ -461,6 +463,8 @@ package.
     Click the figure, fold its row away again and press Delete: the figure goes off the diagram; undo.
   - A menu of Properties: on `Classes` click the card of `Desk`, then `workspace.properties.class.visibility`. Down,
     Delete and F2 change nothing on the diagram, and the menu stays open. Escape, then Down: the card moves.
+  - A menu behind the search: click a card, open **More tools**, press ctrl+k, type the name of another card and
+    press Enter. The menu is gone, and Down moves that card. The same with the agent and model menu of Chat.
   - A drawing: on a class diagram with three classes choose **N-ary association**, click the three cards, click
     below the last row of Models and press Enter: `document.inspect` gives "Add n-ary association" as `undo`.
   - An element that no diagram shows: find it with ctrl+k and press Enter. F2 opens its name in Models, and after
