@@ -679,7 +679,6 @@ fn bring(shell: &mut Shell, id: Uuid, filtered: bool) -> bool {
 pub(crate) fn take_keys(shell: &mut Shell, ui: &egui::Ui, control: egui::Id) {
     ui.memory_mut(|m| m.surrender_focus(control));
     shell.explorer.focused = true;
-    shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
 }
 
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
@@ -893,9 +892,6 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     if resp.is_pointer_button_down_on() || resp.clicked() || resp.changed() {
         shell.explorer.focused = true;
     }
-    if resp.lost_focus() {
-        shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
-    }
 }
 
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_selected: bool) {
@@ -1045,13 +1041,17 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], at: Option<usize>, view: f32) {
     let focused = shell.explorer.focused;
     let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
+        let on_a_row = at.is_some() && focused;
+        let enter = on_a_row && anew(i, egui::Key::Enter);
+        if on_a_row {
+            crate::actions::take_alone(i, egui::Key::Enter);
+        }
         (
             crate::actions::take_plain(i, egui::Key::ArrowUp),
             crate::actions::take_plain(i, egui::Key::ArrowDown),
             crate::actions::take_plain(i, egui::Key::ArrowLeft),
             crate::actions::take_plain(i, egui::Key::ArrowRight),
-            at.is_some()
-                && (i.key_pressed(egui::Key::F2) || focused && (crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter))),
+            at.is_some() && (i.key_pressed(egui::Key::F2) || enter),
             at.is_some()
                 && (crate::actions::take_with_any_modifiers(i, egui::Key::Delete) | crate::actions::take_with_any_modifiers(i, egui::Key::Backspace)),
         )

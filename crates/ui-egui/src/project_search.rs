@@ -117,7 +117,6 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 
 pub(crate) fn go(shell: &mut Shell, found: Found) {
     crate::editing::close_menus(shell);
-    shell.explorer.pressed = crate::widgets::HeldPress::now(&shell.egui);
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
         Found::Element(id) => {
