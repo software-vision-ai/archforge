@@ -40,8 +40,8 @@ pub struct State {
     pub delete: Option<Delete>,
     asked: Option<Asked>,
     pub focused: bool,
-    pub(crate) last: bool,
-    left: BTreeSet<Uuid>,
+    pub(crate) used_last: bool,
+    taken_off_diagram: BTreeSet<Uuid>,
     pub(crate) pressed: widgets::HeldPress,
     pub notice: Option<String>,
     pub(crate) drawn: bool,
@@ -337,7 +337,7 @@ pub(crate) fn has_keys(shell: &Shell) -> bool {
 }
 
 fn claimed(shell: &Shell) -> bool {
-    let clicked = shell.canvas.focused && !shell.explorer.last;
+    let clicked = shell.canvas.focused && !shell.explorer.used_last;
     clicked || left_its_diagram(shell) || crate::canvas::shows_selected(shell)
 }
 
@@ -348,19 +348,19 @@ fn selected_ids(shell: &Shell) -> BTreeSet<Uuid> {
 
 fn left_its_diagram(shell: &Shell) -> bool {
     let selected = selected_ids(shell);
-    !selected.is_empty() && selected.is_subset(&shell.explorer.left)
+    !selected.is_empty() && selected.is_subset(&shell.explorer.taken_off_diagram)
 }
 
 pub(crate) fn leaves_its_diagram(shell: &mut Shell) {
-    shell.explorer.left = selected_ids(shell);
+    shell.explorer.taken_off_diagram = selected_ids(shell);
     shell.explorer.focused = false;
 }
 
 pub(crate) fn begin_frame(shell: &mut Shell) {
     let focused = shell.explorer.focused;
-    shell.explorer.last |= focused;
+    shell.explorer.used_last |= focused;
     if focused || !left_its_diagram(shell) || crate::canvas::shows_selected(shell) {
-        shell.explorer.left.clear();
+        shell.explorer.taken_off_diagram.clear();
     }
 }
 

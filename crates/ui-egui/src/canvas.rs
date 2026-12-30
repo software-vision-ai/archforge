@@ -1565,7 +1565,7 @@ pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
 
 pub(crate) fn used(shell: &mut Shell) {
     shell.canvas.focused = true;
-    (shell.explorer.focused, shell.explorer.last) = (false, false);
+    (shell.explorer.focused, shell.explorer.used_last) = (false, false);
 }
 
 pub(crate) fn has_keys(shell: &Shell) -> bool {
