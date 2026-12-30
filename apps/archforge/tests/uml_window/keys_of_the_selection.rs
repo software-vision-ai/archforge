@@ -6,7 +6,8 @@ use super::toolbars::press;
 use super::use_case_contexts::{click_holding, run, select, tap, typed, undo};
 use super::*;
 use archforge_shell_api::state::Panel;
-use archforge_ui_egui::{actions, testing::clear_to_leave};
+use archforge_ui_egui::actions;
+use archforge_ui_egui::testing::{ask_restore, clear_to_leave, open_new_diagram};
 use egui::{Key, Modifiers};
 use serde_json::json;
 
@@ -1008,4 +1009,202 @@ fn enter_applies_an_extension_with_the_colour_picker_left_open() {
     tap(&mut h, Key::Enter);
     h.run_steps(2);
     assert_eq!((uml_of(h.state()).profile_edit.is_none(), undo_label(&h).as_deref()), (true, Some("Change stereotype")));
+}
+
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+const QUESTION_OF_CHAT: &str = "Chat's question";
+
+type Opens = fn(&mut Window);
+
+const DIALOGS: [(&str, Opens, &str); 13] = [
+    ("the question before an element is deleted", |h| tap(h, Key::Delete), "workspace.explorer.delete.cancel"),
+    ("Settings", |h| key(h, Key::Comma, Modifiers::COMMAND), "settings.close"),
+    ("About", |h| chosen(h, actions::ABOUT), "about.done"),
+    ("Generate", |h| key(h, Key::G, CTRL_SHIFT), "generate.close"),
+    ("New project", |h| chosen(h, actions::NEW), "new-project.cancel"),
+    ("New diagram", |h| open_new_diagram(h.state_mut(), archforge_uml::USE_CASE_DIAGRAM), "workspace.new-diagram.cancel"),
+    ("Save version", |h| key(h, Key::S, CTRL_SHIFT), "workspace.versions.dialog.cancel"),
+    ("New branch", |h| chosen(h, actions::NEW_BRANCH), "branch-ask.cancel"),
+    ("the question before a switch of branch", |h| h.state_mut().ask_switch_branch("next".into()).unwrap(), "switch-ask.cancel"),
+    ("the question before a restore", |h| ask_restore(h.state_mut(), ("c1".into(), "First".into(), String::new())), "restore-ask.close"),
+    ("the question before the project closes", |h| key(h, Key::W, Modifiers::COMMAND), "close-ask.cancel"),
+    (QUESTION_OF_CHAT, asks_about_a_conversation, "workspace.chat.delete.cancel"),
+    ("Change relationship kind", changes_a_kind, "workspace.properties.relationship.convert.cancel"),
+];
+
+fn chosen(h: &mut Window, action: &str) {
+    assert!(actions::available(h.state(), action), "{action}");
+    actions::run(h.state_mut(), action);
+}
+
+fn asks_about_a_conversation(h: &mut Window) {
+    use archforge_ui_egui::chat_fixture::{history, rig};
+    let rig = rig(h.state_mut(), true);
+    let conversations = history(h.state_mut(), &rig).unwrap();
+    h.run_steps(2);
+    archforge_ui_egui::chat_delete::ask(h.state_mut(), conversations[0], 0);
+}
+
+fn changes_a_kind(h: &mut Window) {
+    let dependency = archforge_ui_egui::chat_fixture::element(h.state(), archforge_uml::DEPENDENCY, "Uses").unwrap();
+    uml_of_mut(h.state_mut()).convert = Some(archforge_uml_ui::snapshot::uml_convert::Review::new(dependency));
+}
+
+fn drawn_with_a_version_to_save() -> Drawn {
+    let mut drawn = drawn();
+    let h = &mut drawn.a.h;
+    let saved = rows_now(h);
+    let [client, supplier] = ["Sales", "Shared"].map(|name| run(h, "uml.package.add", json!({ "name": name })));
+    run(h, "uml.dependency.add", json!({ "client": client, "supplier": supplier, "name": "Uses" }));
+    let host = std::sync::Arc::new(SavingHost::default());
+    *host.branch_now.lock().unwrap() = Some("main".into());
+    h.state_mut().services.projects = Some(host.clone());
+    let versions = vec![version_row("c1", None, (None, false), "2026-11-06T15:05:00Z")];
+    versions_answer(h, &host, Ok(archforge_ui_egui::VersionsPage { versions, more: false }));
+    answer_read(h, &host, Ok(saved));
+    compared(h);
+    drawn
+}
+
+const PRESSES: [&str; 2] = ["its button", "its veil"];
+
+fn put_away(h: &mut Window, button: &str, press_on: &str, case: &str) {
+    h.run_steps(2);
+    assert!(has_id(h, button), "{case}: it shows");
+    if press_on == "its button" {
+        press(h, button);
+    } else {
+        let over_the_canvas = rect_of(h, "workspace.canvas").right_bottom() - egui::vec2(20.0, 20.0);
+        click(h, over_the_canvas);
+        if has_id(h, button) {
+            tap(h, Key::Escape);
+        }
+    }
+    h.run_steps(2);
+    assert!(!has_id(h, button), "{case}: it is gone");
+}
+
+#[test]
+fn a_press_on_a_dialog_leaves_the_row_of_models_its_keys() {
+    for (dialog, opens, button) in DIALOGS {
+        for press_on in PRESSES {
+            for pressed in [Key::F2, Key::Delete] {
+                let case = format!("{dialog}, {press_on}, {pressed:?}");
+                let Drawn { a: Actors { mut h, member, .. }, .. } = drawn_with_a_version_to_save();
+                press(&mut h, &row(&member));
+                opens(&mut h);
+                put_away(&mut h, button, press_on, &case);
+                if dialog == QUESTION_OF_CHAT {
+                    tap(&mut h, Key::Escape);
+                }
+                acts_on_the_row(&mut h, &member, pressed, &case);
+            }
+        }
+    }
+}
+
+#[test]
+fn cancel_in_the_question_of_models_leaves_the_keys_to_the_row_the_filter_found() {
+    for pressed in [Key::F2, Key::Delete, Key::Backspace, Key::Enter, Key::ArrowDown] {
+        let Drawn { a: Actors { mut h, lending, .. }, figure, .. } = drawn();
+        press(&mut h, &node_id(&figure));
+        press(&mut h, FILTER);
+        typed(&mut h, "Member");
+        tap(&mut h, Key::Enter);
+        for press_on in PRESSES {
+            tap(&mut h, Key::Delete);
+            put_away(&mut h, "workspace.explorer.delete.cancel", press_on, press_on);
+        }
+        let was = (bounds(&h, &figure), read(&mut h, &lending));
+        tap(&mut h, pressed);
+        h.run_steps(2);
+        assert_eq!((bounds(&h, &figure), read(&mut h, &lending)), was, "{pressed:?}: the figure stays where it is");
+        let opens_the_name = [Key::F2, Key::Enter].contains(&pressed);
+        let asked = [Key::Delete, Key::Backspace].contains(&pressed);
+        assert_eq!((asks(&h), has_id(&h, NAME_IN_MODELS), has_id(&h, RENAME)), (asked, opens_the_name, false), "{pressed:?}");
+    }
+}
+
+#[test]
+fn a_press_on_the_search_or_the_version_list_leaves_the_row_of_models_its_keys() {
+    let (first, versions) = ("workspace.header.search.result.0", "workspace.header.version.filter");
+    for (list, press_on) in [(first, "a heading"), (first, "a result"), (versions, "its filter")] {
+        for pressed in [Key::F2, Key::Delete] {
+            let case = format!("{press_on}, {pressed:?}");
+            let Drawn { a: Actors { mut h, member, .. }, .. } = drawn_with_a_version_to_save();
+            press(&mut h, &row(&member));
+            if list == versions {
+                key(&mut h, Key::H, CTRL_SHIFT);
+            } else {
+                key(&mut h, Key::K, Modifiers::COMMAND);
+                h.run_steps(2);
+                typed(&mut h, "Member");
+            }
+            h.run_steps(3);
+            let on = rect_of(&h, list);
+            click(&mut h, if press_on == "a heading" { on.center_top() - egui::vec2(0.0, 10.0) } else { on.center() });
+            assert_eq!(has_id(&h, list), press_on != "a result", "{case}");
+            if press_on != "a result" {
+                tap(&mut h, Key::Escape);
+            }
+            h.run_steps(2);
+            assert!(!has_id(&h, list), "{case}: it is gone");
+            acts_on_the_row(&mut h, &member, pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn a_press_on_the_menu_of_a_row_leaves_it_the_keys_where_the_menu_lies_over_the_canvas() {
+    for pressed in [Key::F2, Key::Delete] {
+        let case = format!("{pressed:?}");
+        let Drawn { a: Actors { mut h, member, .. }, .. } = drawn();
+        press(&mut h, &row(&member));
+        opens_the_menu_of(&mut h, &row(&member));
+        let on = rect_of(&h, "workspace.explorer.contextMenu.rename").right_center() - egui::vec2(10.0, 0.0);
+        assert!(rect_of(&h, "workspace.canvas").contains(on), "the menu reaches over the canvas");
+        click(&mut h, on);
+        h.run_steps(2);
+        assert!(has_id(&h, NAME_IN_MODELS), "{case}");
+        tap(&mut h, Key::Escape);
+        acts_on_the_row(&mut h, &member, pressed, &case);
+    }
+}
+
+#[test]
+fn a_question_asked_from_the_canvas_leaves_it_the_keys() {
+    for press_on in PRESSES {
+        for pressed in [Key::F2, Key::Delete, Key::ArrowDown] {
+            let case = format!("{press_on}, {pressed:?}");
+            let Drawn { a: Actors { mut h, member, lending, .. }, figure, .. } = drawn();
+            press(&mut h, &row(&member));
+            press(&mut h, &node_id(&figure));
+            key(&mut h, Key::Delete, Modifiers::SHIFT);
+            put_away(&mut h, "workspace.explorer.delete.cancel", press_on, &case);
+            acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn a_press_beside_models_takes_the_keys_from_its_row_once_no_dialog_shows() {
+    for asked_before in [false, true] {
+        for press_on in ["an empty part of Properties", "its figure"] {
+            for pressed in [Key::F2, Key::Delete, Key::ArrowDown] {
+                let case = format!("{press_on}, asked before: {asked_before}, {pressed:?}");
+                let Drawn { a: Actors { mut h, member, lending, .. }, figure, .. } = drawn();
+                press(&mut h, &row(&member));
+                if asked_before {
+                    tap(&mut h, Key::Delete);
+                    put_away(&mut h, "workspace.explorer.delete.cancel", "its button", &case);
+                }
+                if press_on == "its figure" {
+                    press(&mut h, &node_id(&figure));
+                } else {
+                    empty_part_of_properties(&mut h);
+                }
+                acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &case);
+            }
+        }
+    }
 }
