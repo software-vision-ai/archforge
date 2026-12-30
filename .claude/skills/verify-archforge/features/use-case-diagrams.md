@@ -144,7 +144,8 @@ the same actor stands on any number of them.
   details takes the diagram's place, when its tab is closed, the last one too, and on the way to Home or another
   project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it.
   Refused text is dropped, and the reason stands at the top left of what shows then, after Home or another project
-  once the project shows again. A skill's tab starts lower while the reason needs more than one line. The field does
+  once the project shows again. A double click on what shows next leaves the reason there, and opening another tab
+  clears it. A skill's tab starts lower while the reason needs more than one line. The field does
   not open again with its diagram. An n-ary association or a link still being drawn ends too. A member's type menu
   closes with its field. When an agent removes the diagram or takes the figure off it, the text is taken as well, and
   with the element it goes unsaid. While another version loads, the text waits and is taken into current work; after a
@@ -425,7 +426,9 @@ package.
   - The other ways: type the refused name again and leave by the tab of `Result`, by
     `workspace.tabs.<Lending>.close`, by the same with no other tab open, by a version under History
     (`workspace.explorers.source-control`, `workspace.versions.row.<hash>`) and by `workspace.header.home`. The
-    field is gone each time and the reason shows, after Home once the project's tab is clicked.
+    field is gone each time and the reason shows, after Home once the project's tab is clicked. With `--double` on
+    the tab of `Rules`, of `Result` or of another diagram, on a diagram's row under `workspace.explorers.diagrams`
+    or on a row of Working changes, the reason still shows.
   - A member: on `Classes` click the card of `Desk`, press ctrl+Return, type `rating` and click the tab of
     `Rules`: `$V exec uml.class.get '{"class":"<Desk>"}'` lists `rating`. Again with `fee`, Tab and `Currency`, a
     type that does not exist: no `fee`, and the reason shows.

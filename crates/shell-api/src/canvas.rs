@@ -687,7 +687,9 @@ pub fn open_cx(cx: &mut Ctx, id: Uuid) {
         crate::skill_tab::open_cx(cx, id);
         return;
     }
-    cx.canvas.notice = None;
+    if cx.canvas.active != Some(id) {
+        cx.canvas.notice = None;
+    }
     if let Err(e) = crate::panels::run_cx(cx, "view.open-diagram", json!({ "diagram": id.to_string() })) {
         cx.canvas.notice = Some(e);
         return;

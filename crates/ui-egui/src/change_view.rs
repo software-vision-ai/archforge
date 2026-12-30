@@ -43,12 +43,15 @@ pub(crate) struct ElementReading {
 }
 
 pub(crate) fn open(shell: &mut Shell, row: Difference) {
-    (shell.versions.details, shell.versions.selected, shell.canvas.notice) = (None, None, None);
+    (shell.versions.details, shell.versions.selected) = (None, None);
     let about = about(shell);
     let v = &mut shell.versions;
     match v.element.as_mut() {
         Some(o) if o.row.id == row.id => o.nav = None,
-        _ => v.element = Some(OpenedElement { about, row, read_of: None, found: None, scroll: TreeScroll::default(), nav: None }),
+        _ => {
+            shell.canvas.notice = None;
+            v.element = Some(OpenedElement { about, row, read_of: None, found: None, scroll: TreeScroll::default(), nav: None });
+        }
     }
 }
 

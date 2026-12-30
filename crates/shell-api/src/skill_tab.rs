@@ -54,7 +54,9 @@ pub fn open_cx(cx: &mut Ctx, id: Uuid) {
     if !cx.canvas.tabs.contains(&id) {
         cx.canvas.tabs.push(id);
     }
+    if cx.canvas.active != Some(id) {
+        cx.canvas.notice = None;
+    }
     cx.canvas.active = Some(id);
-    cx.canvas.notice = None;
     cx.canvas.focused = false;
 }
