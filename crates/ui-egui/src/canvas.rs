@@ -1576,7 +1576,7 @@ pub(crate) fn shows_selected(shell: &Shell) -> bool {
     active_diagram(shell).is_some_and(|d| crate::editing::selects_here(shell, d))
 }
 
-const MORE: &str = "toolbar.more";
+pub(crate) const MORE: &str = "toolbar.more";
 
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
 

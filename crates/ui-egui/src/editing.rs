@@ -1572,11 +1572,11 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
 }
 
 pub(crate) fn menu_open(shell: &Shell) -> bool {
-    menu_beside_the_canvas(shell) || shell.canvas.popover.is_some() || shell.chat_panel.menu
+    menu_beside_the_canvas(shell) || shell.canvas.popover.is_some()
 }
 
 fn menu_beside_the_canvas(shell: &Shell) -> bool {
-    shell.panels.menu_open() || shell.chat_panel.row_menu.is_some() || shell.diagrams.menu.is_some()
+    shell.panels.menu_open() || shell.chat_panel.row_menu.is_some() || shell.chat_panel.menu || shell.diagrams.menu.is_some()
 }
 
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {

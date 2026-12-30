@@ -162,8 +162,9 @@ the same actor stands on any number of them.
   diagram does not show has the arrows, Delete and F2 in Models once the search finds it, also after a click in
   Properties, and once an agent selects it unless the canvas was clicked last: then they do nothing. While a skill
   shows, the element selected has them in Models. What Delete took off its diagram stays in the model when Delete is
-  pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open, no key
-  reaches the diagram or the rows. While a menu of the toolbar is open, such as More tools, none reaches the rows.
+  pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open, Chat's
+  included, or More tools or More of the toolbar, no key reaches the diagram or the rows. While another menu of the
+  toolbar is open, such as the relationships, none reaches the rows.
   A menu that no longer shows holds no keys: with the colour picker left open and Properties opened by keyboard,
   Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects. Escape
   closes the menu with the agent and model of Chat, as it closes More tools. Enter held down in the filter or the search selects the row and

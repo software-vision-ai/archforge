@@ -331,8 +331,9 @@ colour for its name.
   diagram shows the same element. While several things are selected, or a note, a line or anything else
   without a row in **Models**, the diagram gets them. An element that the open diagram does not show keeps
   the arrow keys, Delete and F2 in **Models** until you click the canvas, and so does any element with a row
-  there while a skill is open. While a menu of **Properties** is open, the keys stay with the menu. A menu
-  of the toolbar or of **Chat** keeps them from the rows of **Models** too.
+  there while a skill is open. While a menu of **Properties** or **Chat**, **More tools** or **More** (…)
+  is open, none of these keys reaches the diagram or **Models**. Any other menu of the toolbar keeps them from
+  the rows of **Models**. Escape closes the menu.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is
