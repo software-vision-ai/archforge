@@ -41,6 +41,7 @@ mod removals;
 mod spoken;
 mod toolbars;
 mod typing_ends;
+mod undo_in_names;
 mod unkept;
 mod use_case_contexts;
 mod use_case_diagrams;
