@@ -70,7 +70,8 @@ has, or a greyed-out row's, does nothing. A letter typed without Alt in a text f
 open, stays text, as does AltGr with a letter. A name, a
 note's text or a class's member you are typing in place stays open for the **Edit** menu's rows to
 act on; it is finished before another menu's row runs, and by a click elsewhere, as it would be with
-no menu.
+no menu. It ends as well when its diagram stops being shown, see
+[Selecting and the canvas](#selecting-and-the-canvas).
 
 **View** holds **Find…** (⌘K, `Ctrl+K`), which opens the search in the bar; **Zoom in**, **Zoom
 out** and **Whole diagram**, as the minimap's +, − and Whole diagram do; **Minimap**, while the canvas is large enough to show it; then **Diagrams**, **Models** and **Versions**, the explorers, and **Chat**,
@@ -266,7 +267,10 @@ follows, so every row can be reached; while a row has the keyboard, Page Up and 
 by a page, and Home and End to the first row and the last. After you click a row of **Models**, ↑
 and ↓ move the selection a row, Page Up and Page Down a page, and Home and End to the first and the
 last; the list follows the selection. With nothing selected, End selects the last row and the other
-three keys the first, as ↑ and ↓ do. Delete and F2 act on the selected row. When **Models** is folded
+three keys the first, as ↑ and ↓ do. Delete acts on the selected row, and F2 and Enter rename it. After
+you type in the filter field and press Enter or Escape, all these keys act on the selected row too,
+without a click on it. When what is selected has no row in **Models**, or the filter hides its row, the
+diagram has the keys, see [Selecting and the canvas](#selecting-and-the-canvas). When **Models** is folded
 away, the window is too narrow for it or another explorer shows, it lets these keys go to what shows;
 click a row of **Models** again to take them back.
 
@@ -314,16 +318,25 @@ colour for its name.
 ## Selecting and the canvas
 
 - Click a box or a line to select it; Shift-click adds to the selection; drag on empty canvas to
-  select everything in a rectangle. **Edit ▸ Select all** (⌘A, or Ctrl A) after a click on the
-  canvas selects every box and line the diagram draws, also while you look at a saved version.
+  select everything in a rectangle. **Edit ▸ Select all** (⌘A, or Ctrl A) selects every box and
+  line the diagram draws, also while you look at a saved version.
   In current work, Delete then takes the boxes off the diagram and deletes nothing from the model.
-  A saved version is read only, so there Delete does nothing.
+  A saved version is read only, so there Delete does nothing. Select all needs a click on the canvas, or
+  something selected on the diagram, and it is off while **Models** has the keys.
+- What is selected decides whether the diagram or **Models** gets the arrow keys, Enter, Delete, F2 and
+  Select all. What the search or an agent selects on the open diagram needs no click on the canvas first.
+  After you click in **Models** or use its filter field, the row selected there gets them, also when the
+  diagram shows the same element. While a note, a line or anything else without a row in **Models** is
+  selected, the diagram gets them.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is
-  refused stays open, with the reason under it; Escape brings the old name back. Opening
-  another diagram ends the typing too: a name that fits is taken, a refused one is not, and the reason
-  shows there.
+  refused stays open, with the reason under it; Escape brings the old name back.
+- A name, a note's text or a class's member that you are still typing on a diagram ends when the diagram
+  stops being shown. That happens when another diagram, a skill, a tab with **Effective contents** or a
+  version's details takes its place, when you close its tab, and when you go to Home or another project.
+  Text that fits is taken, as one undo step. Refused text is dropped, and the reason shows at the top left
+  of what you see then. After Home or another project, it shows when you come back.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
@@ -354,8 +367,8 @@ and bring it to the centre of a diagram that shows it: its card on the diagram y
 its line there, else its card on another diagram, else its line there, that diagram opening. A link
 comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
 that no diagram draws. What you typed in the filter field of Models stays, though it may hide the
-row there. For an element that no diagram shows, Models opens on its row, and a filter that hides
-the row is cleared.
+row there. For an element that no diagram shows, Models opens on its row, which then has the keys, and
+a filter that hides the row is cleared.
 A line that a damaged file or a merge left without a card at one of its ends is not drawn, so the
 search passes over it.
 
@@ -366,7 +379,8 @@ search passes over it.
 Every change is one step you can undo with ⌘Z (Ctrl Z) and redo with ⇧⌘Z (Ctrl Shift Z or Ctrl Y), however it was
 made: on the canvas, in Properties, or by an agent. A drag, an Apply and an Arrange diagram are each
 one step. **Edit ▸ Undo** and **Edit ▸ Redo** do the same, and while you are typing in a field they
-act on that field's text instead of the model. **Cut**, **Copy** and **Paste** work on the text of
+act on that field's text instead of the model. In an open name field, Undo takes back only what was
+typed since the field was opened for this element. **Cut**, **Copy** and **Paste** work on the text of
 the field you are typing in, as their keys do; Copy also copies text you have selected in a skill's
 preview, with its keys or with **Edit ▸ Copy**: the words stay selected while you open the menu,
 with the pointer or with F10, and a click anywhere else ends the selection. Undo is not the same
