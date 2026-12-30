@@ -88,3 +88,48 @@ fn undo_in_a_mapping_tables_name_knows_nothing_of_the_line_before() {
     }
     assert!(astray.is_empty(), "{astray:#?}");
 }
+
+#[test]
+fn undo_in_a_row_of_a_type_knows_nothing_of_the_row_that_was_there() {
+    let mut astray = Vec::new();
+    for (kind, rows, texts) in [(1, "enum.literal", ["Red", "Green"]), (0, "domain.check", ["VALUE > 0", "VALUE < 9"])] {
+        for after in ["one removed above", "one added", "the type opened again", "the next type opened"] {
+            let row = |i: usize| format!("workspace.properties.{rows}.{i}");
+            let (add, new) = (format!("workspace.properties.{rows}.add"), format!("workspace.properties.types.add.{kind}"));
+            let clicks = ["workspace.properties.types.add", &new];
+            let mut h = opened_by(true, &clicks);
+            typed(&mut h, "Colour");
+            for (i, text) in texts.into_iter().enumerate() {
+                press(&mut h, &add);
+                press(&mut h, &row(i));
+                typed(&mut h, text);
+            }
+            let (field, opened) = match after {
+                "one removed above" => {
+                    press(&mut h, &format!("{}.remove", row(0)));
+                    (row(0), texts[1])
+                }
+                "one added" => {
+                    press(&mut h, &format!("{}.remove", row(1)));
+                    press(&mut h, &add);
+                    (row(1), "")
+                }
+                "the next type opened" => {
+                    for id in ["workspace.properties.type.cancel"].iter().chain(&clicks).chain(&[add.as_str()]) {
+                        press(&mut h, id);
+                    }
+                    (row(0), "")
+                }
+                _ => {
+                    press(&mut h, "workspace.properties.type.apply");
+                    let edit = ids(&h).into_iter().find(|id| id.starts_with("workspace.properties.type.row.") && id.ends_with(".edit")).unwrap();
+                    press(&mut h, &edit);
+                    (row(1), texts[1])
+                }
+            };
+            press(&mut h, &field);
+            astray.extend(goes_astray(&mut h, &field, opened).map(|why| format!("{after}: {why}")));
+        }
+    }
+    assert!(astray.is_empty(), "{astray:#?}");
+}

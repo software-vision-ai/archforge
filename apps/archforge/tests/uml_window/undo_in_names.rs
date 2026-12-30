@@ -17,6 +17,9 @@ const PARAMETER: &str = "workspace.properties.member.parameter.0.name";
 const NEXT_PARAMETER: &str = "workspace.properties.member.parameter.1.name";
 const MULTIPLICITY: &str = "workspace.properties.member.parameter.0.multiplicity";
 const NEXT_MULTIPLICITY: &str = "workspace.properties.member.parameter.1.multiplicity";
+const ATTRIBUTE_MULTIPLICITY: &str = "workspace.properties.member.multiplicity";
+const DEFAULT: &str = "workspace.properties.member.default";
+const ROLE: &str = "workspace.properties.end.0.role";
 const SKILL: &str = "workspace.skill.name";
 
 pub(super) fn shown(h: &Window, field: &str) -> String {
@@ -270,6 +273,44 @@ fn undo_in_a_parameters_fields_knows_nothing_of_the_parameter_that_was_there() {
         astray.extend(goes_astray(&mut w.h, next, "").map(|why| format!("{next}, one added: {why}")));
     }
     assert!(astray.is_empty(), "{astray:#?}");
+}
+
+#[test]
+fn undo_in_an_attributes_fields_knows_nothing_of_the_attribute_before() {
+    let mut astray = Vec::new();
+    for (field, opened) in [(ATTRIBUTE_MULTIPLICITY, ""), (DEFAULT, "")] {
+        let mut w = world();
+        let [due, fee] = w.attributes.clone();
+        in_properties(&mut w, uml_panel::MemberKind::Attribute, due);
+        press(&mut w.h, field);
+        retyped(&mut w.h, field, "0..1");
+        enter(&mut w.h, field);
+        in_properties(&mut w, uml_panel::MemberKind::Attribute, fee);
+        press(&mut w.h, field);
+        astray.extend(goes_astray(&mut w.h, field, opened).map(|why| format!("{field}: {why}")));
+    }
+    assert!(astray.is_empty(), "{astray:#?}");
+}
+
+#[test]
+fn undo_in_a_role_knows_nothing_of_the_association_of_three_shown_between() {
+    let mut w = world();
+    let loan = w.loan.clone();
+    let line = run(&mut w.h, "uml.association.add", json!({ "from": loan, "to": loan }));
+    let three = run(&mut w.h, "uml.association.add-nary", json!({ "classes": [loan, loan, loan] }));
+    select(&mut w.h, &[&line]);
+    w.h.run_steps(3);
+    assert_eq!(shown(&w.h, ROLE), "");
+    select(&mut w.h, &[&three]);
+    w.h.run_steps(3);
+    archforge_ui_egui::testing::cx(w.h.state_mut(), |cx| uml_nary::open(cx, id(&three), 0));
+    w.h.run_steps(3);
+    retyped(&mut w.h, ROLE, "Boolean");
+    tap(&mut w.h, Key::Escape);
+    select(&mut w.h, &[&line]);
+    w.h.run_steps(3);
+    press(&mut w.h, ROLE);
+    assert_eq!(goes_astray(&mut w.h, ROLE, ""), None);
 }
 
 #[test]
