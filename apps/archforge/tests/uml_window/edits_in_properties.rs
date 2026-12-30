@@ -388,6 +388,25 @@ fn a_refused_step_says_so_beside_the_edit_it_means() {
     assert!(open.seen() && open.edits() == was, "with the attribute in sight");
 }
 
+const EDIT_OPEN: &str = "Finish or cancel your edit first.";
+
+#[test]
+fn a_refusal_in_a_window_with_no_room_shows_the_edit_it_means_once_there_is_room() {
+    let mut wrong = Vec::new();
+    for what in EDITS {
+        let mut open = opened(what);
+        open.h.set_size(egui::vec2(640.0, 640.0));
+        open.h.run_steps(3);
+        archforge_ui_egui::testing::view_version(open.h.state_mut(), "c1".into(), "yesterday".into());
+        open.h.run_steps(30);
+        assert!(!open.seen() && painted_has(&open.h, EDIT_OPEN), "{what}: said, with no room for its field");
+        open.h.set_size(egui::vec2(800.0, 640.0));
+        open.h.run_steps(5);
+        wrong.extend((!open.seen() || !painted_has(&open.h, EDIT_OPEN)).then_some(what));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn what_a_refused_step_says_ends_with_the_edit_it_means() {
     const EDIT_OPEN: &str = "Finish or cancel your edit first.";
