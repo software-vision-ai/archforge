@@ -357,7 +357,12 @@ pub(crate) fn has_keys(shell: &Shell) -> bool {
 
 fn claimed(shell: &Shell) -> bool {
     let clicked = shell.canvas.focused && !shell.explorer.used_last;
-    clicked || left_its_diagram(shell) || crate::canvas::shows_selected(shell)
+    clicked || left_its_diagram(shell) || crate::canvas::shows_selected(shell) || crate::editing::waits_on_the_diagram(shell)
+}
+
+pub(crate) fn chosen_in(shell: &mut Shell) {
+    shell.explorer.used_last = true;
+    shell.explorer.focused |= !crate::editing::waits_on_the_diagram(shell);
 }
 
 fn selected_ids(shell: &Shell) -> BTreeSet<Uuid> {
@@ -889,8 +894,10 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         .desired_width(inner.width());
     let resp = ui.put(inner, edit);
     let _ = resp.clone().accessible_name(tr("Filter models…"));
-    if resp.is_pointer_button_down_on() || resp.clicked() || resp.changed() {
+    if resp.is_pointer_button_down_on() || resp.clicked() {
         shell.explorer.focused = true;
+    } else if resp.changed() {
+        chosen_in(shell);
     }
 }
 

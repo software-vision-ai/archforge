@@ -175,11 +175,11 @@ the same actor stands on any number of them.
   closes only More tools. A menu stays open behind the search, the version list and a dialog, and closes once a result
   is chosen in the search or a diagram is created, so what is selected then has the keys. A dependency that asks for
   its new supplier, or a link that asks for its association, keeps its question and the keys through a choice in the
-  search. F10 and Escape after it leave an open menu open, and Backspace then still deletes in the code of the colour
-  picker. Tab that only passes the filter of Models leaves the keys where they were. Enter held down on another
-  control, such as the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on
-  a dialog, on the dimmed window around it, on the list of the search or of the versions, on the menu of a row of
-  Models, or on the
+  search or by an agent: Delete, F2 and the arrows then do nothing until it is answered or put away with Escape. F10
+  and Escape after it leave an open menu open, and Backspace then still deletes in the code of the colour picker. Tab
+  that only passes the filter of Models leaves the keys where they were. Enter held down on another control, such as
+  the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on a dialog, on the
+  dimmed window around it, on the list of the search or of the versions, on the menu of a row of Models, or on the
   title strip and the header with its search, version and Settings leaves the keys where they were.
 
 ## How to get to it (user POV)
@@ -486,6 +486,9 @@ package.
     Delete and F2 change nothing on the diagram, and the menu stays open. Escape, then Down: the card moves.
   - A menu behind the search: click a card, open **More tools**, press ctrl+k, type the name of another card and
     press Enter. The menu is gone, and Down moves that card. The same with the agent and model menu of Chat.
+  - A question: on a package diagram draw a dependency from a package to an empty spot, press ctrl+k, type the name
+    of a package that no diagram shows and press Enter. Delete, F2 and Down change nothing, and "Create supplier"
+    stays. Escape, then F2: the name opens in Models.
   - A drawing: on a class diagram with three classes choose **N-ary association**, click the three cards, click
     below the last row of Models and press Enter: `document.inspect` gives "Add n-ary association" as `undo`.
   - An element that no diagram shows: find it with ctrl+k and press Enter. F2 opens its name in Models, and after

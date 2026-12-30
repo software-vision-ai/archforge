@@ -338,7 +338,8 @@ colour for its name.
   the rows of **Models**. While **More**, the colour picker or the menu with the agent and model in
   **Chat** is open, **Edit ▸ Select all** still selects everything on the diagram. Escape closes the
   menu, and so does choosing a result in the search or creating a diagram. A line you just drew that
-  asks what it shall join keeps its question through a choice in the search.
+  asks what it shall join keeps its question, and the keys, while the search or an agent selects something
+  else: answer it or press Escape first.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is

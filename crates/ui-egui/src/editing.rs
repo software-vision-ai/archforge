@@ -1649,6 +1649,10 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || (shell.panels.menu_open() && shell.notation_states.menu_takes_keys(shell.panels.menu))
 }
 
+pub(crate) fn waits_on_the_diagram(shell: &Shell) -> bool {
+    shell.canvas.source_choice.is_some() || (crate::canvas::drawn_diagram(shell).is_some() && canvas_busy(shell))
+}
+
 pub(crate) fn open_before_properties(shell: &Shell) -> usize {
     let c = &shell.canvas;
     let e = &shell.explorer;
