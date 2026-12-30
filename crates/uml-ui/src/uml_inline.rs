@@ -92,7 +92,7 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.member = None;
     }
-    cx.panels.menu = None;
+    (cx.panels.menu, cx.canvas.notice) = (None, None);
     if let Err(e) = archforge_shell_api::panels::run_cx(cx, "view.select", json!({ "ids": [class.to_string()] })) {
         cx.canvas.notice = Some(e);
     }

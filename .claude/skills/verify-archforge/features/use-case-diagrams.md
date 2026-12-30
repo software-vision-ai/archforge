@@ -142,18 +142,18 @@ the same actor stands on any number of them.
 - UC-22: what is typed on a diagram ends when the diagram stops being shown (AR-1083), a name, a note's text and a
   class's member alike. That is when another diagram, a skill's tab, a tab with Effective contents or a version's
   details takes the diagram's place, when its tab is closed, the last one too, and on the way to Home or another
-  project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it.
-  Refused text is dropped, and the reason stands at the top left of what shows then, after Home or another project
-  once the project shows again. A double click on what shows next leaves the reason there, and opening another tab
-  clears it. A skill's tab starts lower while the reason needs more than one line. The field does
-  not open again with its diagram. An n-ary association or a link still being drawn ends too. A member's type menu
-  closes with its field. When an agent removes the diagram or takes the figure off it, the text is taken as well, and
-  with the element it goes unsaid. While another version loads, the text waits and is taken into current work; after a
-  switch to another branch or a Restore it is not written, and the notice quotes it. While a field is open, another
-  version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a member or an editor of
-  Properties that is out of sight is shown again: the diagram moves to it, or Models or Properties opens. A field
-  behind the minimap, the toolbar or the message is brought clear of them, as far as there is room. Ctrl+Z in an
-  open name field undoes only what was typed since it was opened for this element.
+  project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it. Refused
+  text is dropped, and the reason stands at the top left of what shows then, after Home or another project once the
+  project shows again. A double click on what shows next leaves the reason there. It goes when another tab opens or
+  when the next name, note or member is opened for typing. A skill's tab starts lower while the reason needs more than
+  one line. The field does not open again with its diagram. An n-ary association or a link still being drawn ends too.
+  A member's type menu closes with its field. When an agent removes the diagram or takes the figure off it, the text
+  is taken as well, and with the element it goes unsaid. While another version loads, the text waits and is taken into
+  current work; after a switch to another branch or a Restore it is not written, and the notice quotes it. While a
+  field is open, another version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a
+  member or an editor of Properties that is out of sight is shown again: the diagram moves to it, or Models or
+  Properties opens. A field behind the minimap, the toolbar or the message is brought clear of them, as far as there
+  is room. Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
   when the diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
@@ -426,7 +426,8 @@ package.
   - The other ways: type the refused name again and leave by the tab of `Result`, by
     `workspace.tabs.<Lending>.close`, by the same with no other tab open, by a version under History
     (`workspace.explorers.source-control`, `workspace.versions.row.<hash>`) and by `workspace.header.home`. The
-    field is gone each time and the reason shows, after Home once the project's tab is clicked. With `--double` on
+    field is gone each time and the reason shows, after Home once the project's tab is clicked. Double click the note
+    then, type a text that fits, go Home and come back: the note has it, and no reason shows. With `--double` on
     the tab of `Rules`, of `Result` or of another diagram, on a diagram's row under `workspace.explorers.diagrams`
     or on a row of Working changes, the reason still shows. On the tab of `Result` no label of a result shows
     through it.

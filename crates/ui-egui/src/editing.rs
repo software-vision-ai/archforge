@@ -578,6 +578,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
                 s.doc().by_uuid(node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
             });
             if let Some(text) = text {
+                shell.canvas.notice = None;
                 shell.canvas.note_edit = Some(NoteEdit::new(node, text));
             }
         }
@@ -954,6 +955,7 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(element) else { return };
     let text = archforge_core::name_of(store, e);
+    shell.canvas.notice = None;
     shell.canvas.rename = Some(NodeRename::new(node, element, text));
 }
 
