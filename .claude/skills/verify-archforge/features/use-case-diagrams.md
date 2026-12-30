@@ -152,8 +152,9 @@ the same actor stands on any number of them.
   current work; after a switch to another branch or a Restore it is not written, and the notice quotes it. While a
   field is open, another version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a
   member or an editor of Properties that is out of sight is shown again: the diagram moves to it, or Models or
-  Properties opens. A field behind the minimap, the toolbar or the message is brought clear of them, as far as there
-  is room. Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
+  Properties opens. While a mouse button is down, it waits until the button is up, so a card dragged then stays under
+  the mouse. A field behind the minimap, the toolbar or the message is brought clear of them, as far as there is room.
+  Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
   when the diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do

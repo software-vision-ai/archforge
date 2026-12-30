@@ -1461,6 +1461,15 @@ fn beside(room: Rect, over: Rect) -> Vec<Rect> {
 }
 
 pub(crate) fn show_field(shell: &mut Shell) {
+    if shell.egui.input(|i| i.pointer.any_down()) {
+        shell.edit_to_show |= shell.field_to_show.take().is_some();
+        return;
+    }
+    if std::mem::take(&mut shell.edit_to_show) && shell.canvas.notice_is_refused_step() {
+        shell.show_open_field();
+        shell.egui.request_repaint();
+        return;
+    }
     let Some(node) = shell.field_to_show.take() else { return };
     let drawn = |id: &str| shell.egui.read_response(widgets::egui_id(id)).map(|field| field.rect);
     let Some(canvas) = drawn("workspace.canvas") else { return };

@@ -24,6 +24,10 @@ impl Shell {
     }
 
     pub(crate) fn show_open_field(&mut self) {
+        self.edit_to_show = self.egui.input(|i| i.pointer.any_down());
+        if self.edit_to_show {
+            return;
+        }
         let on_card = || {
             let store = self.session.as_ref()?.doc();
             let (element, ..) = self.notation_states.card_draft(store)?;
