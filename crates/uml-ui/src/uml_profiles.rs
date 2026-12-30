@@ -847,7 +847,7 @@ fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
         let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
         i.events.iter().any(enter)
     });
-    let open = cx.panels.menu.is_some() || cx.panels.menu_at_start || cx.panels.open_elsewhere;
+    let open = cx.panels.menu_open_this_frame() || cx.panels.open_elsewhere;
     pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
 }
 

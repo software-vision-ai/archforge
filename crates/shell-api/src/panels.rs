@@ -42,7 +42,7 @@ pub struct MenuKept {
 pub struct State {
     pub name: Option<NameEdit>,
     pub menu: Option<MenuId>,
-    pub menu_at_start: bool,
+    menu_at_start: bool,
     menu_out_of_sight: bool,
     pub menu_unanswered: Option<MenuId>,
     pub escape_elsewhere: bool,
@@ -333,6 +333,10 @@ impl State {
         !self.menu_out_of_sight && (self.menu.is_some() || self.picker.is_some())
     }
 
+    pub fn menu_open_this_frame(&self) -> bool {
+        self.menu_open() || (self.menu_at_start && !self.menu_out_of_sight)
+    }
+
     pub fn close_menu(&mut self) {
         self.menu = None;
         self.menu_reached = None;
@@ -365,7 +369,7 @@ pub fn escape_gives_up(cx: &mut Ctx, ui: &egui::Ui, own: usize) -> bool {
     if pressed.iter().any(|held| held.is_none()) {
         cx.panels.menu_unanswered = cx.panels.menu;
     }
-    let free = !cx.panels.escape_elsewhere && cx.panels.menu.is_none() && !cx.panels.menu_at_start;
+    let free = !cx.panels.escape_elsewhere && !cx.panels.menu_open_this_frame();
     free && held.is_none_or(|id| cx.registry.drew_since(own, id)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
