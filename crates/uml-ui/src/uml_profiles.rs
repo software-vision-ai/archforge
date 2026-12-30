@@ -559,6 +559,7 @@ fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, w
         "Unapply profile",
     );
     let cancel = icon_button_cx(cx, ui, p, at(inner - FIELD), &format!("{APPLIED_EDIT_ID}.cancel"), &icons::CLOSE, p.text_secondary, None, "Cancel");
+    archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::PROFILE, card);
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.profile_edit.as_mut()) {
         e.opened = false;
     }
@@ -806,6 +807,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
     let card = Rect::from_min_size(pos2(left, y + 4.0), vec2(width, foot + FIELD + 12.0));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
+    archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::PROFILE, card);
     if cx.panels.menu == Some(menus::EXTENSION_METACLASS) {
         let rows = extends_rows(extended, edit.target.as_deref());
         let picks: Vec<Pick> = rows.iter().map(|(_, pick)| pick.clone()).collect();

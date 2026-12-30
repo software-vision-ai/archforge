@@ -4,7 +4,7 @@ use egui::{Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_state::menus;
-use crate::uml_state::{uml, uml_mut};
+use crate::uml_state::{ENDS, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::canvas::{Drawing, along, exit_point};
 use archforge_shell_api::cx::{Ctx, CtxRef};
@@ -12,7 +12,8 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::{KindTool, LineDrawn};
 use archforge_shell_api::notation_ui::{NotationUi, Subject};
 use archforge_shell_api::panels::{
-    Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
+    Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, reveal_cx, run_cx, section_cx, select_field_cx,
+    text_field_cx,
 };
 use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End};
 use archforge_shell_api::widgets;
@@ -1006,8 +1007,12 @@ impl EndsEdit {
         self.modifiers_last.filter(|i| pending(*i)).or_else(|| (0..2).find(|i| pending(*i)))
     }
 
-    pub(crate) fn unwritten(&self) -> bool {
-        self.role != self.written_role || self.multiplicity != self.written || self.modifiers != self.written_modifiers
+    pub(crate) fn unwritten(&self) -> Option<usize> {
+        (0..2).find(|i| self.unwritten_text(*i) || self.modifiers[*i] != self.written_modifiers[*i])
+    }
+
+    fn unwritten_text(&self, i: usize) -> bool {
+        self.role[i] != self.written_role[i] || self.multiplicity[i] != self.written[i]
     }
 }
 
@@ -1276,6 +1281,7 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         }
     }
     let words = aggregation_words();
+    let unwritten = edit.unwritten();
     for i in 0..2 {
         let title = fmt(&tr("End at {class}"), &[("class", &classes[i])]);
         y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
@@ -1366,6 +1372,10 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
             paint.galley(pos2(r.left() + PAD, y - 4.0), said, p.text_muted.into());
             y += height + 8.0;
         }
+        let block = |top: f32, bottom: f32| Rect::from_min_max(pos2(at.x, top), pos2(at.x + width, bottom));
+        if unwritten == Some(i) && edit.unwritten_text(i) {
+            reveal_cx(cx, ui, ENDS, block(at.y, y));
+        }
         let whole = aggregations[1 - i] != 0;
         let mut nav = navigable[i] && !whole;
         if !whole {
@@ -1390,6 +1400,7 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         {
             agg = k;
         }
+        edit.modifiers_open[i] |= unwritten == Some(i) && cx.panels.reveal.iter().any(|(field, _)| *field == ENDS);
         let open = edit.modifiers_open[i];
         let more = Rect::from_min_size(pos2(r.left() + PAD, y - 6.0), vec2(width, 24.0));
         ux::icon_in(
@@ -1412,6 +1423,9 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         y += 28.0;
         let (next, asked) = if open { end_modifiers(cx, ui, p, r, y, &mut edit, ends[i], i) } else { (y, Asked::Nothing) };
         y = next;
+        if unwritten == Some(i) {
+            reveal_cx(cx, ui, ENDS, block(more.top(), y));
+        }
         y = crate::uml_qualifiers::section_of(cx, ui, p, r, y, id, i, ends[i]);
         y = crate::uml_stereotypes::end_section(cx, ui, p, r, y, ends[i], i);
         if let Some(uml) = uml_mut(cx.notation_states) {

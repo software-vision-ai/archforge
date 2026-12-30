@@ -480,6 +480,9 @@ fn value_line(
             let look =
                 Field { id: &id, at: field, right: inner_right, hint, refused: refused.as_deref(), said, most: archforge_uml::values::MAX_TEXT };
             let left = crate::uml_values::field(cx, ui, p, look, &mut text);
+            if editing.is_some() {
+                archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::STEREOTYPE_VALUE, field);
+            }
             if left == Typed::Cancelled {
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.stereotypes.value = None;

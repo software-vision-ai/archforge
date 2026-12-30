@@ -33,11 +33,11 @@ impl Shell {
         };
         let (name, note) = (self.canvas.rename.as_ref().map(|r| r.node), self.canvas.note_edit.as_ref().map(|n| n.node));
         if let Some(node) = name.or(note).or_else(on_card) {
-            crate::editing::bring_into_view(self, node, None);
+            crate::editing::show_field(self, node);
         } else if self.explorer.rename.is_some() {
             crate::explorer::show_rename(self);
-        } else if self.panels.name.is_some() || self.notation_states.open_editors().iter().any(|(_, open)| open.is_some()) {
-            self.state.show_panel(crate::state::Panel::Properties);
+        } else {
+            panels::show_edit(self);
         }
     }
 

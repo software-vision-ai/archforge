@@ -1,6 +1,6 @@
 use archforge_mof::{Store, Uuid};
 
-use archforge_shell_api::notation_ui::{Editor, MenuId, OpenEditor};
+use archforge_shell_api::notation_ui::{Editor, FieldEdit, MenuId, OpenEditor, Over};
 use archforge_shell_api::notation_ui::{NotationState, NotationStates};
 
 pub(crate) const COLUMN: Editor = Editor { notation: archforge_er::INDEX, card: "column" };
@@ -9,6 +9,7 @@ pub(crate) const CHECK: Editor = Editor { notation: archforge_er::INDEX, card: "
 pub(crate) const INDEX: Editor = Editor { notation: archforge_er::INDEX, card: "index" };
 pub(crate) const TYPE: Editor = Editor { notation: archforge_er::INDEX, card: "type" };
 pub(crate) const OBJECT: Editor = Editor { notation: archforge_er::INDEX, card: "object" };
+pub(crate) const ROLE: Editor = Editor { notation: archforge_er::INDEX, card: "role" };
 
 pub mod menus {
     use archforge_shell_api::notation_ui::MenuId;
@@ -114,6 +115,12 @@ impl NotationState for ErState {
             (TYPE, self.type_edit.as_ref().map(|e| ((e.target, e.kind as usize), e.refused.clone()))),
             (OBJECT, self.object_edit.as_ref().map(|e| ((e.target, e.kind as usize), e.refused.clone()))),
         ]
+    }
+
+    fn field_edits(&self) -> Vec<FieldEdit> {
+        let alone = self.open_editors().iter().all(|(_, open)| open.is_none());
+        let over = |target| alone.then_some(Over { diagram: None, selected: Some(target) });
+        self.role.iter().map(|e| FieldEdit { field: ROLE, over: over(e.target) }).collect()
     }
 
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {

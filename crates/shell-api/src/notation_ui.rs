@@ -229,6 +229,18 @@ pub type Place = (Option<Uuid>, usize);
 pub type OpenEditor = Option<(Place, Option<String>)>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldEdit {
+    pub field: Editor,
+    pub over: Option<Over>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Over {
+    pub diagram: Option<Uuid>,
+    pub selected: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Shell,
     Notation(u16),
@@ -478,6 +490,9 @@ pub trait NotationState: Any {
     fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {
         Vec::new()
     }
+    fn field_edits(&self) -> Vec<FieldEdit> {
+        Vec::new()
+    }
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {
         let _ = menu;
     }
@@ -538,6 +553,10 @@ impl NotationStates {
 
     pub fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {
         self.0.iter().flat_map(|s| s.open_editors()).collect()
+    }
+
+    pub fn field_edits(&self) -> Vec<FieldEdit> {
+        self.0.iter().flat_map(|s| s.field_edits()).collect()
     }
 
     pub fn close_editors(&mut self, menu: &mut Option<MenuId>) {

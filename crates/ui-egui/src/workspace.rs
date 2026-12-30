@@ -95,6 +95,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        let fits = |explorer| columns(body, explorer, Some(shell.state.panel_width)).panel.is_some();
+        shell.panel_needs_room = !fits(explorer_w) && fits(None);
         shell.explorer.pressed.drop_repeats(ui.ctx());
         let takers = shell.explorer.takers();
         shell.panels.begin_frame();

@@ -203,10 +203,12 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
 }
 
 fn role_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width: f32, rel: &Rel, end: usize) {
-    let mut text = match er(cx.notation_states).and_then(|er| er.role.as_ref()) {
-        Some(e) if e.target == rel.id && e.end == end => e.text.clone(),
-        _ => rel.roles[end].clone(),
-    };
+    let typed = er(cx.notation_states).and_then(|er| er.role.as_ref()).filter(|e| e.target == rel.id && e.end == end).map(|e| e.text.clone());
+    if typed.is_some() {
+        let field = Rect::from_min_size(at, vec2(width, 17.0 + FIELD));
+        archforge_shell_api::panels::reveal_cx(cx, ui, crate::er_state::ROLE, field);
+    }
+    let mut text = typed.unwrap_or_else(|| rel.roles[end].clone());
     let id = format!("workspace.properties.role.{}", if end == 0 { "from" } else { "to" });
     let out = edit_field_cx(cx, ui, p, at, width, &id, &tr("Role"), &mut text, archforge_er::rules::MAX_NAME, false, true);
     if out == FieldOut::Cancel {

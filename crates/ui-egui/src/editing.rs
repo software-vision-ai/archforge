@@ -991,9 +991,12 @@ pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
             shell.canvas.notice = Some(refused);
         }
     }
+    let shown = shown.and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
+    if std::mem::replace(&mut shell.drawn_diagram, shown) != shown {
+        (shell.canvas.gesture, shell.canvas.minimap_drag) = (None, None);
+    }
     let uis = shell.notation_uis;
     shell.cx(|cx| {
-        let shown = shown.and_then(|d| cx.session.as_ref()?.doc().uuid(d).ok());
         uis.iter().for_each(|ui| ui.end_away_from(cx, shown));
     });
 }
@@ -1396,6 +1399,19 @@ pub(crate) fn bring_into_view(shell: &mut Shell, node: Uuid, field: Option<Rect>
     let by = room.center() - shown.center();
     if !room.contains_rect(shown) && by.is_finite() {
         shell.canvas.pan += by;
+    }
+}
+
+const FIELDS: [&str; 4] = ["workspace.canvas.rename", "workspace.canvas.note", "workspace.canvas.member.name", "workspace.canvas.member.type"];
+
+pub(crate) fn show_field(shell: &mut Shell, node: Uuid) {
+    let drawn = |id: &str| shell.egui.read_response(widgets::egui_id(id)).map(|field| field.rect);
+    let Some(canvas) = drawn("workspace.canvas") else { return };
+    let whole = |row: Rect, field: Rect| if row.union(field).width() <= canvas.width() { row.union(field) } else { row };
+    let Some(field) = FIELDS.iter().filter_map(|id| drawn(id)).reduce(whole) else { return };
+    let (seen, most) = (field.intersect(canvas).size() + Vec2::splat(0.5), field.size().min(canvas.size()));
+    if seen.x < most.x || seen.y < most.y {
+        bring_into_view(shell, node, Some(field.translate(-canvas.min.to_vec2())));
     }
 }
 

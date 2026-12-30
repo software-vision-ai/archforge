@@ -1229,6 +1229,7 @@ fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj,
     cy += FIELD + 14.0;
     let card = Rect::from_min_max(pos2(left, y), pos2(left + width, cy));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.amber_tint));
+    archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::NARY_REMOVE, card);
     let after = if name.is_empty() {
         fmt(&tr(BINARY_UNNAMED), &[("first", &first), ("second", &second)])
     } else {

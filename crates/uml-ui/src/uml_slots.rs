@@ -1043,6 +1043,9 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     if line.quoted && (left == Typed::Within || refused.is_some()) {
         under = words(ui, p, (at.left(), at.width()), under - 2.0, &tr(QUOTES)) + 2.0;
     }
+    if edit.is_some() {
+        archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::SLOT, Rect::from_min_max(at.min, pos2(at.right(), under)));
+    }
     if edit.is_none() && text == current && left != (Typed::Left { enter: true }) {
         return under;
     }

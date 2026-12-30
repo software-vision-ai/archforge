@@ -86,6 +86,9 @@ fn value_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, o:
         most: archforge_uml::values::MAX_TEXT,
     };
     let typed = crate::uml_values::field(cx, ui, p, look, &mut text);
+    if editing.is_some() {
+        archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::OBJECT_VALUE, at.with_min_y(y));
+    }
     let changed = editing.as_ref().is_none_or(|v| v.text != text);
     let kept = match typed {
         Typed::Cancelled => None,
