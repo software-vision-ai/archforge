@@ -1,7 +1,9 @@
-use super::actor_figures::{Actors, RENAME, Window, drawing, empty, ends, figures, linked, node_id, note, open, place, read, selected, undo_label};
+use super::actor_figures::{
+    Actors, RENAME, Window, drawing, empty, ends, figures, linked, node_id, note, open, place, read, selected, structure, undo_label,
+};
 use super::actors::{agent, row};
 use super::toolbars::press;
-use super::use_case_contexts::{run, select, tap, typed, undo};
+use super::use_case_contexts::{click_holding, run, select, tap, typed, undo};
 use super::*;
 use archforge_shell_api::state::Panel;
 use archforge_ui_egui::{actions, testing::clear_to_leave};
@@ -47,9 +49,11 @@ fn the_arrows_move_what_the_diagram_shows_selected_after_a_click_in_models() {
         for beside in [false, true] {
             let Drawn { a: Actors { mut h, made, member, .. }, figure, note, link } = drawn();
             canvas_click(&mut h);
-            let on = rect_of(&h, &row(&made["Loan"])).center();
-            let below = egui::pos2(on.x, rect_of(&h, "workspace.canvas").bottom() - 30.0);
-            click(&mut h, if beside { below } else { on });
+            if beside {
+                beside_the_rows(&mut h);
+            } else {
+                press(&mut h, &row(&made["Loan"]));
+            }
             let (id, moved) = match what {
                 "note" => (&note, Some(&note)),
                 "link" => (&link, None),
@@ -86,8 +90,7 @@ fn a_row_of_models_keeps_the_arrows_and_enter() {
     tap(&mut h, Key::Escape);
     tap(&mut h, Key::ArrowDown);
     assert!(bounds(&h, &figure) == was && selected(&h) != [member.clone()] && selected(&h).len() == 1);
-    let below = egui::pos2(rect_of(&h, &row(&member)).center().x, rect_of(&h, "workspace.canvas").bottom() - 30.0);
-    click(&mut h, below);
+    beside_the_rows(&mut h);
     assert!(selected(&h).is_empty());
     tap(&mut h, Key::ArrowDown);
     assert_eq!(selected(&h).len(), 1, "with nothing selected anywhere the arrows still enter the tree");
@@ -95,9 +98,8 @@ fn a_row_of_models_keeps_the_arrows_and_enter() {
 
 #[test]
 fn enter_finishes_a_drawing_after_a_click_beside_the_rows_of_models() {
-    let (mut h, made, _) = drawing(3);
-    let below = egui::pos2(rect_of(&h, &row(&made["Loan"])).center().x, rect_of(&h, "workspace.canvas").bottom() - 30.0);
-    click(&mut h, below);
+    let (mut h, ..) = drawing(3);
+    beside_the_rows(&mut h);
     assert_eq!(ends(&h), 3);
     tap(&mut h, Key::Enter);
     assert_eq!((ends(&h), undo_label(&h).as_deref()), (0, Some("Add n-ary association")));
@@ -143,7 +145,7 @@ fn delete_and_f2_after_the_filter_act_on_the_row_selected() {
                 let Drawn { a: Actors { mut h, member, lending, .. }, figure, .. } = drawn();
                 canvas_click(&mut h);
                 press(&mut h, &if from == "row" { row(&member) } else { node_id(&figure) });
-                press(&mut h, "workspace.explorer.filter");
+                press(&mut h, FILTER);
                 typed(&mut h, "Member");
                 tap(&mut h, done);
                 assert!(has_id(&h, &row(&member)) && selected(&h) == [member.clone()], "{case}");
@@ -162,7 +164,7 @@ fn a_row_the_filter_hides_leaves_the_keys_to_the_diagram() {
     let Drawn { a: Actors { mut h, member, lending, .. }, .. } = drawn();
     canvas_click(&mut h);
     press(&mut h, &row(&member));
-    press(&mut h, "workspace.explorer.filter");
+    press(&mut h, FILTER);
     typed(&mut h, "Loan");
     tap(&mut h, Key::Escape);
     assert!(!has_id(&h, &row(&member)) && selected(&h) == [member.clone()]);
@@ -192,12 +194,7 @@ fn what_the_search_or_an_agent_selects_has_the_keys_without_a_click_on_the_canva
                     }
                     let (id, node, words) = if what == "note" { (&note, &note, "Asks first") } else { (&member, &figure, "Member") };
                     if by == "search" {
-                        key(&mut h, Key::K, Modifiers::COMMAND);
-                        h.run_steps(2);
-                        typed(&mut h, words);
-                        h.run_steps(3);
-                        tap(&mut h, Key::Enter);
-                        h.run_steps(4);
+                        found(&mut h, words);
                     } else {
                         select(&mut h, &[id]);
                     }
@@ -228,12 +225,7 @@ fn what_only_models_shows_has_the_keys_there_once_the_search_or_an_agent_selects
                 canvas_click(&mut h);
             }
             if by == "search" {
-                key(&mut h, Key::K, Modifiers::COMMAND);
-                h.run_steps(2);
-                typed(&mut h, "Loan");
-                h.run_steps(3);
-                tap(&mut h, Key::Enter);
-                h.run_steps(4);
+                found(&mut h, "Loan");
             } else {
                 select(&mut h, &[&loan]);
                 h.run_steps(2);
@@ -291,8 +283,7 @@ fn the_tool_in_hand_keeps_the_keys_as_an_agent_selects_a_row() {
 #[test]
 fn a_card_of_a_structure_diagram_found_first_takes_the_keys() {
     let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
-    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
-    let d = run(&mut h, "diagram.add", p);
+    let d = structure(&mut h, &made["Services"], "Classes");
     let card = place(&mut h, &d, &made["Loan"], 300, 200);
     open(&mut h, &d);
     select(&mut h, &[&made["Loan"]]);
@@ -311,15 +302,6 @@ fn empty_part_of_properties(h: &mut Window) {
     let chosen = selected(h);
     click(h, egui::pos2(canvas.right() + 120.0, canvas.bottom() - 10.0));
     assert_eq!(selected(h), chosen, "nothing there takes the click");
-}
-
-fn shift_click(h: &mut Window, pos: egui::Pos2) {
-    h.event_modifiers(egui::Event::PointerMoved(pos), Modifiers::SHIFT);
-    for pressed in [true, false] {
-        let button = egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT };
-        h.event_modifiers(button, Modifiers::SHIFT);
-    }
-    h.run();
 }
 
 fn found(h: &mut Window, name: &str) {
@@ -406,7 +388,7 @@ fn several_things_selected_that_the_diagram_shows_have_the_keys_after_models_was
             } else {
                 press(&mut h, &node_id(&figure));
                 let on = rect_of(&h, &node_id(&note)).center();
-                shift_click(&mut h, on);
+                click_holding(&mut h, on, Modifiers::SHIFT);
                 press(&mut h, FILTER);
                 typed(&mut h, "Member");
                 tap(&mut h, Key::Enter);
@@ -496,7 +478,7 @@ fn a_line_without_a_row_leaves_the_keys_to_the_diagram_though_its_package_is_fol
     for by in FOLDS {
         let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
         let (loan, services) = (&made["Loan"], &made["Services"]);
-        let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": services, "name": "Classes" }));
+        let d = structure(&mut h, services, "Classes");
         let book = run(&mut h, "uml.class.add", json!({ "name": "Book", "package": services }));
         for (class, x) in [(loan, 100), (&book, 500)] {
             place(&mut h, &d, class, x, 200);
@@ -541,8 +523,7 @@ fn a_class_on_its_diagram(panel: Panel) -> (Window, [String; 4]) {
     let profile = run(&mut h, "uml.profile.add", json!({ "name": "Web" }));
     run(&mut h, "uml.stereotype.add", json!({ "profile": profile, "name": "page", "extends": ["Class"] }));
     run(&mut h, "uml.profile.apply", json!({ "package": made["Services"], "profile": profile }));
-    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
-    let d = run(&mut h, "diagram.add", p);
+    let d = structure(&mut h, &made["Services"], "Classes");
     let loan = made["Loan"].clone();
     let card = place(&mut h, &d, &loan, 300, 200);
     let beside = note(&mut h, &d, (600, 500));
@@ -601,10 +582,7 @@ fn the_keys_of_an_open_menu_reach_neither_the_diagram_nor_the_rows_of_models() {
 fn a_package_stays_closed_while_a_menu_of_properties_is_open() {
     let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
     let inner = run(&mut h, "uml.package.add", json!({ "name": "Inner", "parent": made["Services"] }));
-    let [d, _] = [&made["Services"], &inner].map(|of| {
-        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": "Classes" });
-        run(&mut h, "diagram.add", p)
-    });
+    let [d, _] = [&made["Services"], &inner].map(|of| structure(&mut h, of, "Classes"));
     place(&mut h, &d, &inner, 300, 200);
     open(&mut h, &d);
     h.state_mut().state.show_panel(Panel::Properties);
@@ -773,7 +751,7 @@ fn what_delete_took_off_its_diagram_stays_in_the_model_whatever_shows_next() {
                 "several, then the filter" => {
                     press(&mut h, &node_id(&figure));
                     let on = rect_of(&h, &node_id(&note)).center();
-                    shift_click(&mut h, on);
+                    click_holding(&mut h, on, Modifiers::SHIFT);
                     press(&mut h, FILTER);
                     typed(&mut h, "Member");
                     tap(&mut h, Key::Enter);

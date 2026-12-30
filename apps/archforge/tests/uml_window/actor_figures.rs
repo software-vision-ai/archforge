@@ -1968,20 +1968,26 @@ pub(super) fn ends(h: &Window) -> usize {
 
 pub(super) fn drawing(clicked: usize) -> (Window, BTreeMap<&'static str, String>, String) {
     let Actors { mut h, made, .. } = actors(ThemeKind::Light);
-    let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
-    let d = run(&mut h, "diagram.add", of);
+    let d = structure(&mut h, &made["Services"], "Classes");
     let [book, film] = ["Book", "Film"].map(|name| run(&mut h, "uml.class.add", json!({ "name": name, "package": made["Services"] })));
     let cards = [(&made["Loan"], 100, 100), (&book, 400, 100), (&film, 100, 400)].map(|(class, x, y)| place(&mut h, &d, class, x, y));
     open(&mut h, &d);
+    draws(&mut h, &cards[..clicked]);
+    (h, made, book)
+}
+
+pub(super) fn draws(h: &mut Window, cards: &[String]) {
     uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
     h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
     h.run();
-    for card in &cards[..clicked] {
-        let at = rect_of(&h, &node_id(card)).center();
-        click(&mut h, at);
+    for card in cards {
+        press(h, &node_id(card));
     }
-    assert_eq!(ends(&h), clicked);
-    (h, made, book)
+    assert_eq!(ends(h), cards.len());
+}
+
+pub(super) fn structure(h: &mut Window, element: &str, name: &str) -> String {
+    run(h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": element, "name": name }))
 }
 
 #[test]

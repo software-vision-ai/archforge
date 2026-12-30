@@ -1,5 +1,5 @@
 use super::actor_figures::{
-    Actors, RENAME, Window, empty, ends, figures, id, node_id, note, notice, open, place, read, retype, revision, undo_label,
+    Actors, RENAME, Window, draws, empty, ends, figures, id, node_id, note, notice, open, place, read, retype, revision, structure, undo_label,
 };
 use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold, other_branch};
 use super::toolbars::press;
@@ -26,11 +26,7 @@ struct Typing {
 
 fn typing(what: &str) -> Typing {
     let (Actors { mut h, made, member, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
-    let structure = |h: &mut Window, name: &str| {
-        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": name });
-        run(h, "diagram.add", p)
-    };
-    let result = structure(&mut h, "Result");
+    let result = structure(&mut h, &made["Services"], "Result");
     let skill = run(&mut h, "skill.add", json!({ "name": "Lending rules", "body": "Be kind." }));
     open(&mut h, &result);
     press(&mut h, "workspace.canvas.effective.toggle");
@@ -45,7 +41,7 @@ fn typing(what: &str) -> Typing {
             (lending, node.clone(), node)
         }
         _ => {
-            let d = structure(&mut h, "Classes");
+            let d = structure(&mut h, &made["Services"], "Classes");
             let node = place(&mut h, &d, &made["Loan"], 300, 200);
             (d, node, made["Loan"].clone())
         }
@@ -118,6 +114,13 @@ fn details(h: &mut Window) {
     assert!(has_id(h, "workspace.version-details.view"));
 }
 
+fn close_others(t: &mut Typing) {
+    let here = id(&t.here);
+    for other in t.h.state().canvas.tabs.clone().into_iter().filter(|tab| *tab != here) {
+        archforge_ui_egui::canvas::close_tab(t.h.state_mut(), other);
+    }
+}
+
 type Way = fn(&mut Typing);
 
 const WAYS: [(&str, Way); 5] = [
@@ -125,14 +128,7 @@ const WAYS: [(&str, Way); 5] = [
     ("a tab with Effective contents", |t| press(&mut t.h, &format!("workspace.tabs.{}", t.result))),
     ("its tab closed", |t| press(&mut t.h, &format!("workspace.tabs.{}.close", t.here))),
     ("the last tab closed", |t| {
-        for other in [t.skill.clone(), t.result.clone()] {
-            archforge_ui_egui::canvas::close_tab(t.h.state_mut(), id(&other));
-        }
-        for left in t.h.state().canvas.tabs.clone() {
-            if left != id(&t.here) {
-                archforge_ui_egui::canvas::close_tab(t.h.state_mut(), left);
-            }
-        }
+        close_others(t);
         t.h.step();
         press(&mut t.h, &format!("workspace.tabs.{}.close", t.here));
         assert_eq!(t.h.state().canvas.active, None);
@@ -337,9 +333,7 @@ fn refused_on_cards() -> Vec<(String, Window, &'static str)> {
             run(&mut t.h, "uml.attribute.add", json!({ "class": t.element, "name": format!("field{n:02}") }));
         }
         t.h.state_mut().canvas.zoom = zoom;
-        let class = id(&t.element);
-        assert!(archforge_ui_egui::testing::cx(t.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, None)));
-        t.h.run_steps(2);
+        open_field(&mut t, "member");
         refuse(&mut t.h, "member");
         cases.push((format!("the last of 20 attributes at {zoom}"), t.h, MEMBER));
     }
@@ -403,7 +397,7 @@ fn a_drag_ends_as_its_diagram_is_no_longer_drawn() {
         for away in ["a skill", "Effective contents", "another diagram"] {
             let mut t = typing("class");
             tap(&mut t.h, Key::Escape);
-            let other = run(&mut t.h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": t.package, "name": "Other" }));
+            let other = structure(&mut t.h, &t.package, "Other");
             let from = match what {
                 "a figure" => rect_of(&t.h, &node_id(&t.node)).center(),
                 "a selection box" => empty(&t.h),
@@ -452,14 +446,7 @@ fn a_drawing_ends_as_a_version_s_details_cover_it() {
 
 fn drawn_with_enter(h: &mut Window, cards: &[String]) -> bool {
     tap(h, Key::Escape);
-    uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
-    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
-    h.run();
-    for card in cards {
-        let at = rect_of(h, &node_id(card)).center();
-        click(h, at);
-    }
-    assert_eq!(ends(h), cards.len());
+    draws(h, cards);
     tap(h, Key::Enter);
     ends(h) == 0
 }
@@ -698,10 +685,7 @@ fn a_text_typed_on_what_an_agent_takes_away_is_taken() {
                 let case = format!("{what}, {gone}, the only tab {alone}, refused {refused}, entered {entered}");
                 let mut t = typing(what);
                 if alone {
-                    let here = id(&t.here);
-                    for other in t.h.state().canvas.tabs.clone().into_iter().filter(|tab| *tab != here) {
-                        archforge_ui_egui::canvas::close_tab(t.h.state_mut(), other);
-                    }
+                    close_others(&mut t);
                     t.h.run();
                 }
                 let was = text(&mut t, what);

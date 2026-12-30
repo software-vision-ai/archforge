@@ -1,16 +1,10 @@
+use super::edits_in_properties::{EDITORS, Window, press};
 use super::escape::opened_by;
 use super::*;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::NodeT as _;
 
-type Window = Harness<'static, Shell>;
-
 const MAPPING: &str = "workspace.mapping.name";
-
-fn press(h: &mut Window, id: &str) {
-    let at = rect_of(h, id).center();
-    click(h, at);
-}
 
 const STEPS_TO_AN_UNDO_POINT: usize = 70;
 
@@ -51,17 +45,9 @@ fn goes_astray(h: &mut Window, field: &str, opened: &str) -> Option<String> {
 
 #[test]
 fn undo_in_the_next_new_editor_knows_nothing_of_the_one_before() {
-    let editors: [(&str, bool, &[&str]); 6] = [
-        ("workspace.properties.column.name", false, &["workspace.properties.columns.add"]),
-        ("workspace.properties.key.name", false, &["workspace.properties.keys.add"]),
-        ("workspace.properties.index.name", false, &["workspace.properties.indexes.add"]),
-        ("workspace.properties.check.name", false, &["workspace.properties.checks.add"]),
-        ("workspace.properties.type.name", true, &["workspace.properties.types.add", "workspace.properties.types.add.0"]),
-        ("workspace.properties.object.name", true, &["workspace.properties.sequences.add"]),
-    ];
     let mut astray = Vec::new();
-    for (field, schema, clicks) in editors {
-        let mut h = opened_by(schema, clicks);
+    for (_, of, clicks, field) in EDITORS {
+        let mut h = opened_by(of == 0, clicks);
         let opened = shown(&h, field);
         typed(&mut h, "before");
         assert_eq!(shown(&h, field), format!("{opened}before"));

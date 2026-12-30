@@ -647,13 +647,17 @@ pub(super) fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, S
 pub(super) fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, names: &[&str]) {
     for (i, name) in names.iter().enumerate() {
         let (pos, modifiers) = (spot(h, cards, name), if i == 0 { Modifiers::NONE } else { Modifiers::SHIFT });
-        h.event_modifiers(Event::PointerMoved(pos), modifiers);
-        for pressed in [true, false] {
-            h.event_modifiers(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers }, modifiers);
-        }
-        h.run();
+        click_holding(h, pos, modifiers);
     }
     assert_eq!(h.state().session.as_ref().unwrap().view().selection.len(), names.len(), "{names:?} selected");
+}
+
+pub(super) fn click_holding(h: &mut Harness<'static, Shell>, pos: egui::Pos2, modifiers: Modifiers) {
+    h.event_modifiers(Event::PointerMoved(pos), modifiers);
+    for pressed in [true, false] {
+        h.event_modifiers(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers }, modifiers);
+    }
+    h.run();
 }
 
 pub(super) fn by_the_lines_menu(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>) {

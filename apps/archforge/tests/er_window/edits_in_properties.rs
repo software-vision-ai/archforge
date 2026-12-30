@@ -2,9 +2,9 @@ use super::*;
 use archforge_shell_api::state::{Explorer, Panel};
 use archforge_ui_egui::testing::clear_to_leave;
 
-type Window = Harness<'static, Shell>;
+pub(super) type Window = Harness<'static, Shell>;
 
-fn press(h: &mut Window, id: &str) {
+pub(super) fn press(h: &mut Window, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
@@ -53,7 +53,7 @@ const NAMES: [(&str, usize, &[&str], &str); 3] = [
     ("a role", 3, &["workspace.properties.role.to"], "workspace.properties.role.to"),
 ];
 
-const EDITORS: [(&str, usize, &[&str], &str); 6] = [
+pub(super) const EDITORS: [(&str, usize, &[&str], &str); 6] = [
     ("a column", 1, &["workspace.properties.columns.add"], "workspace.properties.column.name"),
     ("a key", 1, &["workspace.properties.keys.add"], "workspace.properties.key.name"),
     ("an index", 1, &["workspace.properties.indexes.add"], "workspace.properties.index.name"),

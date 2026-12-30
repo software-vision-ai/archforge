@@ -1,4 +1,4 @@
-use super::actor_figures::Window;
+use super::actor_figures::{Window, id, open};
 use super::actors::row;
 use super::toolbars::press;
 use super::use_case_contexts::{run, select, tap, typed};
@@ -59,17 +59,13 @@ fn shop() -> (Window, Made) {
     select(&mut h, &[]);
     h.state_mut().state.show_explorer(Explorer::Models);
     h.state_mut().explorer.expanded.insert(id(&shop));
-    super::actor_figures::open(&mut h, &made["Result"]);
+    open(&mut h, &made["Result"]);
     press(&mut h, "workspace.canvas.effective.toggle");
     h.run_steps(3);
     assert!(h.state().canvas.effective.contains_key(&id(&made["Result"])));
-    super::actor_figures::open(&mut h, &made["Classes"]);
+    open(&mut h, &made["Classes"]);
     h.run();
     (h, made)
-}
-
-fn id(text: &str) -> archforge_mof::Uuid {
-    archforge_mof::Uuid::parse(text).unwrap()
 }
 
 fn shown(h: &mut Window, element: &str) {
@@ -269,11 +265,6 @@ fn all_back(cases: impl IntoIterator<Item = (String, Open)>) {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-fn agent_selects(h: &mut Window, id: &str) {
-    h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [id] })).unwrap();
-    h.run();
-}
-
 fn shows_skill(h: &mut Window, made: &Made) {
     archforge_ui_egui::skill_tab::open(h.state_mut(), id(&made["skill"]));
     h.run_steps(3);
@@ -333,17 +324,17 @@ fn a_refusal_goes_back_to_the_element_of_the_edit_it_means() {
             press(h, &row(&made["Pair"]));
         }),
         ("another selected", vec!["a dependency's name"], |h, made| press(h, &row(&made["Pair"]))),
-        ("an agent selects another", NAMES.to_vec(), |h, made| agent_selects(h, &made["Pair"])),
+        ("an agent selects another", NAMES.to_vec(), |h, made| select(h, &[&made["Pair"]])),
     ]);
 }
 
 #[test]
 fn a_refusal_goes_back_from_another_tab_to_the_edit_it_means() {
     after([
-        ("Effective contents", except(&[VALUES, BINDINGS]), |h, made| super::actor_figures::open(h, &made["Result"])),
+        ("Effective contents", except(&[VALUES, BINDINGS]), |h, made| open(h, &made["Result"])),
         ("folded, Effective contents", except(&[NAMES]), |h, made| {
             press(h, PROPERTIES);
-            super::actor_figures::open(h, &made["Result"]);
+            open(h, &made["Result"]);
         }),
         ("Skills open, a skill's tab", except(&[NAMES]), |h, made| {
             press(h, SKILLS);

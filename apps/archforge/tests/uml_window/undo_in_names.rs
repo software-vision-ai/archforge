@@ -1,4 +1,4 @@
-use super::actor_figures::{Actors, RENAME, Window, figures, id, node_id, open, place, revision};
+use super::actor_figures::{Actors, RENAME, Window, figures, id, node_id, open, place, revision, structure};
 use super::actors::{added, agent, row};
 use super::toolbars::press;
 use super::use_case_contexts::{run, select, tap, typed};
@@ -19,7 +19,7 @@ const MULTIPLICITY: &str = "workspace.properties.member.parameter.0.multiplicity
 const NEXT_MULTIPLICITY: &str = "workspace.properties.member.parameter.1.multiplicity";
 const SKILL: &str = "workspace.skill.name";
 
-fn shown(h: &Window, field: &str) -> String {
+pub(super) fn shown(h: &Window, field: &str) -> String {
     let id = archforge_ui_egui::widgets::egui_id(field).accesskit_id();
     let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).unwrap_or_else(|| panic!("no field {field}"));
     node.accesskit_node().value().unwrap_or_default()
@@ -100,7 +100,7 @@ fn world() -> World {
         run(&mut h, "uml.operation.add", json!({ "class": loan, "name": name, "parameters": of }))
     });
     let skills = ["Lending rules", "Paying rules"].map(|name| run(&mut h, "skill.add", json!({ "name": name, "body": "Be kind." })));
-    let classes = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" }));
+    let classes = structure(&mut h, &made["Services"], "Classes");
     place(&mut h, &classes, &loan, 300, 200);
     open(&mut h, &lending);
     World { h, actors: [member, guest], figures: [figure, beside], notes, loan, attributes, pay, skills, classes }
@@ -130,11 +130,11 @@ const FIELDS: [(&str, &str, Opens); 9] = [
         ["Member", "Guest"][n]
     }),
     ("a member's name on a card", ON_CARD, |w, n| {
-        on_card(w, n);
+        on_card(w, Some(n));
         ["due", "fee"][n]
     }),
     ("a member's type on a card", TYPE_ON_CARD, |w, n| {
-        on_card(w, n);
+        on_card(w, Some(n));
         tap(&mut w.h, Key::Tab);
         ""
     }),
@@ -154,10 +154,10 @@ const FIELDS: [(&str, &str, Opens); 9] = [
     }),
 ];
 
-fn on_card(w: &mut World, n: usize) {
+fn on_card(w: &mut World, n: Option<usize>) {
     open(&mut w.h, &w.classes.clone());
-    let (class, member) = (id(&w.loan), id(&w.attributes[n]));
-    assert!(archforge_ui_egui::testing::cx(w.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, Some(member))));
+    let (class, member) = (id(&w.loan), n.map(|n| id(&w.attributes[n])));
+    assert!(archforge_ui_egui::testing::cx(w.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, member)));
     w.h.run_steps(3);
 }
 
@@ -238,10 +238,7 @@ fn undo_in_the_next_new_member_knows_nothing_of_the_one_before() {
     let mut astray = Vec::new();
     for field in [ON_CARD, TYPE_ON_CARD] {
         let mut w = world();
-        open(&mut w.h, &w.classes.clone());
-        let class = id(&w.loan);
-        assert!(archforge_ui_egui::testing::cx(w.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, None)));
-        w.h.run_steps(3);
+        on_card(&mut w, None);
         retyped(&mut w.h, ON_CARD, "rating");
         tap(&mut w.h, Key::Tab);
         retyped(&mut w.h, TYPE_ON_CARD, "Integer");
