@@ -892,6 +892,9 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     if resp.gained_focus() {
         shell.explorer.focused = true;
     }
+    if resp.lost_focus() {
+        shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
+    }
 }
 
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_selected: bool) {
