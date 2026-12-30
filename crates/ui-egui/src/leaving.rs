@@ -23,6 +23,17 @@ impl Shell {
             || version_chip::dialog_open(self)
     }
 
+    pub(crate) fn end_refusal_with_its_edit(&mut self) {
+        if !self.canvas.refused_by_edit || self.editing() {
+            return;
+        }
+        self.canvas.refused_by_edit = false;
+        if self.canvas.notice_is_refused_step() {
+            self.canvas.say_refused_step(None);
+            self.egui.request_repaint();
+        }
+    }
+
     pub(crate) fn show_open_field(&mut self) {
         self.edit_to_show = self.egui.input(|i| i.pointer.any_down());
         if self.edit_to_show {
@@ -82,8 +93,7 @@ impl Shell {
             Leaving::Switch(branch) => self.switch_branch(branch),
             Leaving::AskSwitch(branch) => self.ask_switch_branch(branch),
         };
-        let words = done.err().and_then(|why| version_chip::refused_words(self, why));
-        self.canvas.say_refused_step(words);
+        version_chip::say_refused(self, done.err());
         if done.is_ok() {
             self.versions.details = None;
         }

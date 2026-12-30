@@ -1964,6 +1964,7 @@ impl Shell {
         support::show(self, ui);
         generate::show(self, ui);
         close_ask::show(self, ui);
+        self.end_refusal_with_its_edit();
         widgets::unveiled(ui.ctx(), self.session.as_ref().map(|s| s.token()));
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());

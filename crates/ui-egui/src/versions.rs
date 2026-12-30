@@ -568,8 +568,7 @@ fn branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (area, i): (Rect, u
 
 pub(crate) fn switch_to(shell: &mut Shell, name: String) -> bool {
     if let Err(why) = shell.ask_switch_branch(name) {
-        let words = crate::version_chip::refused_words(shell, why);
-        shell.canvas.say_refused_step(words);
+        crate::version_chip::say_refused(shell, Some(why));
         return false;
     }
     true
@@ -820,8 +819,7 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) {
 
 fn retry_load(shell: &mut Shell, failed: LoadFailed) {
     let done = shell.move_to_version(&failed.commit, failed.label);
-    let words = done.err().and_then(|why| crate::version_chip::refused_words(shell, why));
-    shell.canvas.say_refused_step(words);
+    crate::version_chip::say_refused(shell, done.err());
 }
 
 fn banner(

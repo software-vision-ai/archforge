@@ -139,6 +139,7 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     if active_diagram(shell).is_none() {
         toast(shell, ui, p, canvas_rect);
     }
+    shell.end_refusal_with_its_edit();
     if canvas_rect.width() > 0.0 && canvas_rect.height() > 0.0 {
         if shell.canvas.notice_is_refused_step() {
             refused_toast(shell, ui, p, canvas_rect);

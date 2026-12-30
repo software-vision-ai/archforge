@@ -65,10 +65,7 @@ fn go(shell: &mut Shell, confirm: Confirm) {
                 shell.versions.restoring = Some(Restoring { path, confirm: Confirm { failure: None, ..confirm }, ended_on: None });
             }
         }
-        Err(why) => {
-            let words = version_chip::refused_words(shell, why);
-            shell.canvas.say_refused_step(words);
-        }
+        Err(why) => version_chip::say_refused(shell, Some(why)),
     }
 }
 

@@ -386,7 +386,7 @@ fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     let (Some((by, context)), Some((revision, changes))) = (contents(shell, d), shown(shell)) else { return };
     if shell.editing() {
         shell.show_open_field();
-        shell.canvas.say_refused_step(Some(tr("Finish or cancel your edit first.")));
+        crate::version_chip::say_refused(shell, Some(crate::hold::HoldRefused::Editing));
         return;
     }
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: authored_selection(shell) };

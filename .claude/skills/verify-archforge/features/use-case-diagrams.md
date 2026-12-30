@@ -153,8 +153,10 @@ the same actor stands on any number of them.
   field is open, another version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a
   member or an editor of Properties that is out of sight is shown again: the diagram moves to it, or Models or
   Properties opens. While a mouse button is down, it waits until the button is up, so a card dragged then stays under
-  the mouse. A field behind the minimap, the toolbar or the message is brought clear of them, as far as there is room.
-  Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
+  the mouse. The message goes as soon as nothing is being edited, dragged or drawn and no dialog is open, however it
+  ended, over a skill and a version's details too, and does not come back with the next edit. A field behind the
+  minimap, the toolbar or the message is brought clear of them, as far as there is room. Ctrl+Z in an open name field
+  undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
   when the diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
@@ -441,8 +443,9 @@ package.
     version under History. **View this version** shows it, and back on `Classes` nothing is being drawn.
   - A field out of sight: on `Lending` type the refused name once more, press Enter and scroll the canvas until
     the figure is gone. Pick the saved version: "Finish or cancel your edit first.", the version does not show,
-    and the field is in sight again. Escape ends it. The same with the refused name on the row in Models and a
-    click on `workspace.explorers.diagrams`: Models opens with its field. The same with
+    and the field is in sight again. Escape ends it, and the message goes with it. The same with a name that fits
+    in place of Escape. The same with the refused name on the row in Models and a click on
+    `workspace.explorers.diagrams`: Models opens with its field. The same with
     `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.skills`: Properties opens
     with the editor.
   - A field covered: on `Lending` double click the note, empty it and scroll the canvas until its field lies inside

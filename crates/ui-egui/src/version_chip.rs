@@ -251,9 +251,14 @@ fn step(shell: &mut Shell, older: bool) {
 
 pub(crate) fn view(shell: &mut Shell, hash: String, label: String) -> bool {
     let done = shell.move_to_version(&hash, Some(label));
-    let words = done.err().and_then(|why| refused_words(shell, why));
-    shell.canvas.say_refused_step(words);
+    say_refused(shell, done.err());
     done.is_ok()
+}
+
+pub(crate) fn say_refused(shell: &mut Shell, why: Option<HoldRefused>) {
+    let words = why.and_then(|why| refused_words(shell, why));
+    shell.canvas.say_refused_step(words);
+    shell.canvas.refused_by_edit = why == Some(HoldRefused::Editing);
 }
 
 pub(crate) fn refused_words(shell: &Shell, why: HoldRefused) -> Option<String> {

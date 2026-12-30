@@ -125,8 +125,7 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     if let Some(save_first) = answer
         && let Err(why) = go(shell, confirm, save_first)
     {
-        let words = version_chip::refused_words(shell, why);
-        shell.canvas.say_refused_step(words);
+        version_chip::say_refused(shell, Some(why));
     }
 }
 

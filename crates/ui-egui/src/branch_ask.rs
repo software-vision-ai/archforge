@@ -161,8 +161,7 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
                 return shell.branch_renamed(&about.0, &from, &name);
             }
             if let Err(why) = crate::switch_ask::to_new_branch(shell, name) {
-                let words = crate::version_chip::refused_words(shell, why);
-                shell.canvas.say_refused_step(words);
+                crate::version_chip::say_refused(shell, Some(why));
             }
         }
         Err(refused) => {

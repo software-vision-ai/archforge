@@ -370,6 +370,7 @@ fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut
     let r = crate::invalid_model::banner(shell, ui, p, r);
     let shown = crate::canvas::drawn_diagram(shell);
     crate::editing::end_away_from(shell, shown);
+    shell.end_refusal_with_its_edit();
     let own = shell.registry.drawn();
     if !crate::version_details::draw(shell, ui, p, r) && !crate::change_view::draw(shell, ui, p, r) {
         crate::canvas::centre(shell, ui, p, r, held);
