@@ -13,21 +13,21 @@ use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
 const NAME: &str = "workspace.properties.name";
-const RENAME: &str = "workspace.canvas.rename";
+pub(super) const RENAME: &str = "workspace.canvas.rename";
 const ALREADY: &str = "Already on this diagram";
 const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year";
 
-type Window = Harness<'static, Shell>;
+pub(super) type Window = Harness<'static, Shell>;
 
-struct Actors {
-    h: Window,
-    made: BTreeMap<&'static str, String>,
-    member: String,
-    lending: String,
-    returns: String,
+pub(super) struct Actors {
+    pub(super) h: Window,
+    pub(super) made: BTreeMap<&'static str, String>,
+    pub(super) member: String,
+    pub(super) lending: String,
+    pub(super) returns: String,
 }
 
-fn actors(theme: ThemeKind) -> Actors {
+pub(super) fn actors(theme: ThemeKind) -> Actors {
     let (mut h, made) = library(theme, SIZE);
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.state_mut().state.show_explorer(Explorer::Models);
@@ -40,23 +40,23 @@ fn actors(theme: ThemeKind) -> Actors {
     Actors { h, made, member, lending, returns }
 }
 
-fn figures(theme: ThemeKind) -> (Actors, [String; 2]) {
+pub(super) fn figures(theme: ThemeKind) -> (Actors, [String; 2]) {
     let mut a = actors(theme);
     let nodes = [a.lending.clone(), a.returns.clone()].map(|d| place(&mut a.h, &d, &a.member, 300, 200));
     a.h.run();
     (a, nodes)
 }
 
-fn id(text: &str) -> Uuid {
+pub(super) fn id(text: &str) -> Uuid {
     Uuid::parse(text).unwrap()
 }
 
-fn open(h: &mut Window, d: &str) {
+pub(super) fn open(h: &mut Window, d: &str) {
     archforge_ui_egui::canvas::open(h.state_mut(), id(d));
     h.run_steps(3);
 }
 
-fn place(h: &mut Window, d: &str, actor: &str, x: i32, y: i32) -> String {
+pub(super) fn place(h: &mut Window, d: &str, actor: &str, x: i32, y: i32) -> String {
     agent(h, "diagram.place", json!({ "diagram": d, "element": actor, "x": x, "y": y }))["id"].as_str().unwrap().to_string()
 }
 
@@ -127,11 +127,11 @@ fn shown(h: &Window, node: &str) -> String {
     rows.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" ")
 }
 
-fn notice(h: &Window) -> Option<String> {
+pub(super) fn notice(h: &Window) -> Option<String> {
     h.state().canvas.notice.clone()
 }
 
-fn revision(h: &Window) -> u64 {
+pub(super) fn revision(h: &Window) -> u64 {
     h.state().session.as_ref().unwrap().revision()
 }
 
@@ -140,11 +140,11 @@ fn redo(h: &mut Window) {
     h.run();
 }
 
-fn undo_label(h: &Window) -> Option<String> {
+pub(super) fn undo_label(h: &Window) -> Option<String> {
     h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
 }
 
-fn selected(h: &Window) -> Vec<String> {
+pub(super) fn selected(h: &Window) -> Vec<String> {
     let s = h.state().session.as_ref().unwrap();
     s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect()
 }
@@ -156,7 +156,7 @@ fn listed(h: &mut Window) -> Vec<(String, String, String)> {
     all["actors"].as_array().unwrap().iter().map(|a| (word(a, "id"), path(a), word(a, "name"))).collect()
 }
 
-fn read(h: &mut Window, d: &str) -> Vec<Json> {
+pub(super) fn read(h: &mut Window, d: &str) -> Vec<Json> {
     agent(h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone()
 }
 
@@ -842,11 +842,11 @@ fn along(ends: [egui::Pos2; 2], share: f32) -> egui::Pos2 {
     ends[0] + (ends[1] - ends[0]) * share
 }
 
-fn note(h: &mut Window, d: &str, at: (i32, i32)) -> String {
+pub(super) fn note(h: &mut Window, d: &str, at: (i32, i32)) -> String {
     agent(h, "diagram.note", json!({ "diagram": d, "text": "Asks first", "x": at.0, "y": at.1 }))["id"].as_str().unwrap().to_string()
 }
 
-fn linked(h: &mut Window, d: &str, ends: [&str; 2]) -> String {
+pub(super) fn linked(h: &mut Window, d: &str, ends: [&str; 2]) -> String {
     agent(h, "diagram.connect", json!({ "diagram": d, "source": ends[0], "target": ends[1] }))["id"].as_str().unwrap().to_string()
 }
 
@@ -855,7 +855,7 @@ fn lines(h: &mut Window, d: &str) -> Vec<String> {
     edges.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
 }
 
-fn empty(h: &Window) -> egui::Pos2 {
+pub(super) fn empty(h: &Window) -> egui::Pos2 {
     rect_of(h, "workspace.canvas").max - egui::vec2(30.0, 220.0)
 }
 

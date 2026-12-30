@@ -39,6 +39,7 @@ mod read_only;
 mod removals;
 mod spoken;
 mod toolbars;
+mod typing_ends;
 mod unkept;
 mod use_case_contexts;
 mod use_case_diagrams;

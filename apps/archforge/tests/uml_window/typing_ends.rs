@@ -1,0 +1,189 @@
+use super::actor_figures::{Actors, RENAME, Window, empty, figures, id, node_id, note, notice, open, place, read, retype, revision, undo_label};
+use super::toolbars::press;
+use super::use_case_contexts::{at as object, doc, run, tap, typed, undo};
+use super::*;
+use archforge_shell_api::state::Explorer;
+use archforge_ui_egui::testing::clear_to_leave;
+use egui::{Key, Modifiers};
+use serde_json::json;
+
+const NOTE: &str = "workspace.canvas.note";
+const MEMBER: &str = "workspace.canvas.member.name";
+
+struct Typing {
+    h: Window,
+    here: String,
+    node: String,
+    element: String,
+    skill: String,
+    result: String,
+}
+
+fn typing(what: &str) -> Typing {
+    let (Actors { mut h, made, member, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
+    let structure = |h: &mut Window, name: &str| {
+        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": name });
+        run(h, "diagram.add", p)
+    };
+    let result = structure(&mut h, "Result");
+    let skill = run(&mut h, "skill.add", json!({ "name": "Lending rules", "body": "Be kind." }));
+    open(&mut h, &result);
+    press(&mut h, "workspace.canvas.effective.toggle");
+    h.run_steps(3);
+    assert!(h.state().canvas.effective.contains_key(&id(&result)));
+    archforge_ui_egui::skill_tab::open(h.state_mut(), id(&skill));
+    h.run_steps(3);
+    let (here, node, element) = match what {
+        "actor" => (lending, figure, member),
+        "note" => {
+            let node = note(&mut h, &lending, (560, 420));
+            (lending, node.clone(), node)
+        }
+        _ => {
+            let d = structure(&mut h, "Classes");
+            let node = place(&mut h, &d, &made["Loan"], 300, 200);
+            (d, node, made["Loan"].clone())
+        }
+    };
+    open(&mut h, &here);
+    if what == "member" {
+        assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, id(&element), uml_panel::MemberKind::Attribute, None)));
+        h.run_steps(2);
+    } else {
+        let at = rect_of(&h, &node_id(&node)).center();
+        if what == "note" {
+            double_click(&mut h, at);
+        } else {
+            click(&mut h, at);
+            tap(&mut h, Key::F2);
+        }
+    }
+    let t = Typing { h, here, node, element, skill, result };
+    assert!(fields(&t.h), "{what}: open");
+    t
+}
+
+fn fields(h: &Window) -> bool {
+    let open = h.state().canvas.rename.is_some() || h.state().canvas.note_edit.is_some() || uml_of(h.state()).inline.is_some();
+    assert!(open || ![RENAME, NOTE, MEMBER].iter().any(|field| has_id(h, field)));
+    open
+}
+
+fn text(t: &mut Typing, what: &str) -> String {
+    match what {
+        "note" => {
+            let nodes = read(&mut t.h, &t.here);
+            nodes.iter().find(|n| n["id"] == json!(t.node)).unwrap()["text"].as_str().unwrap().to_string()
+        }
+        "member" => {
+            let class = object(doc(&t.h), &t.element);
+            let names = archforge_uml::members::attributes(doc(&t.h), class).into_iter().map(|a| archforge_core::name_of(doc(&t.h), a));
+            names.collect::<Vec<_>>().join(", ")
+        }
+        _ => archforge_core::name_of(doc(&t.h), object(doc(&t.h), &t.element)),
+    }
+}
+
+fn details(h: &mut Window) {
+    h.state_mut().state.show_explorer(Explorer::SourceControl);
+    archforge_ui_egui::testing::open_version_details(h.state_mut(), version_row("c1", None, (None, false), "2026-11-06T15:05:00Z"));
+    h.run_steps(3);
+    assert!(has_id(h, "workspace.version-details.view"));
+}
+
+type Way = fn(&mut Typing);
+
+const WAYS: [(&str, Way); 5] = [
+    ("a skill's tab", |t| press(&mut t.h, &format!("workspace.tabs.{}", t.skill))),
+    ("a tab with Effective contents", |t| press(&mut t.h, &format!("workspace.tabs.{}", t.result))),
+    ("its tab closed", |t| press(&mut t.h, &format!("workspace.tabs.{}.close", t.here))),
+    ("the last tab closed", |t| {
+        for other in [t.skill.clone(), t.result.clone()] {
+            archforge_ui_egui::canvas::close_tab(t.h.state_mut(), id(&other));
+        }
+        for left in t.h.state().canvas.tabs.clone() {
+            if left != id(&t.here) {
+                archforge_ui_egui::canvas::close_tab(t.h.state_mut(), left);
+            }
+        }
+        t.h.step();
+        press(&mut t.h, &format!("workspace.tabs.{}.close", t.here));
+        assert_eq!(t.h.state().canvas.active, None);
+    }),
+    ("a version's details", |t| details(&mut t.h)),
+];
+
+#[test]
+fn a_text_still_typed_ends_whatever_takes_the_place_of_its_diagram() {
+    for (what, (way, go)) in ["actor", "class", "note", "member"].into_iter().flat_map(|what| WAYS.map(|way| (what, way))) {
+        for refused in [false, true] {
+            for entered in [false, true] {
+                let mut t = typing(what);
+                let case = format!("{what}, {way}, refused {refused}, entered {entered}");
+                let was = text(&mut t, what);
+                if what == "member" {
+                    typed(&mut t.h, "rating");
+                    if refused {
+                        tap(&mut t.h, Key::Tab);
+                        typed(&mut t.h, "Currency");
+                    }
+                } else {
+                    retype(&mut t.h, if refused { " " } else { "rating" });
+                }
+                if entered {
+                    key(&mut t.h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+                }
+                go(&mut t);
+                t.h.run_steps(3);
+                assert!(!fields(&t.h), "{case}: ended");
+                let now = text(&mut t, what);
+                assert_eq!(now, if refused { was.as_str() } else { "rating" }, "{case}");
+                assert_eq!(notice(&t.h).is_some(), refused, "{case}: {:?}", notice(&t.h));
+                if let Some(why) = notice(&t.h) {
+                    assert!(has_id(&t.h, "workspace.canvas.notice") && painted(&t.h).contains(&why), "{case}: {why} can be read");
+                }
+                assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{case}: another version can be picked");
+                let after = revision(&t.h);
+                open(&mut t.h, &t.here.clone());
+                t.h.state_mut().state.show_explorer(Explorer::Models);
+                t.h.run_steps(3);
+                assert!(!fields(&t.h) && revision(&t.h) == after, "{case}: nor opens again");
+                if !refused {
+                    let step = undo_label(&t.h);
+                    undo(&mut t.h);
+                    assert_eq!(text(&mut t, what), was, "{case}: one undo step, {step:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_taken_as_a_skill_shows_is_unsaved_work() {
+    for what in ["actor", "class", "note", "member"] {
+        let mut t = typing(what);
+        t.h.state_mut().session.as_mut().unwrap().mark_saved().unwrap();
+        retype(&mut t.h, "rating");
+        press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+        let first = t.h.state().active.unwrap();
+        assert!(t.h.state().tab_unsaved(first), "{what}");
+        t.h.state_mut().close_project();
+        t.h.run_steps(2);
+        assert!(matches!(t.h.state().ask, Some(archforge_ui_egui::close_ask::Ask::Unsaved { .. })), "{what}: closing asks");
+    }
+}
+
+#[test]
+fn a_refused_name_ends_as_its_project_is_left() {
+    let mut t = typing("actor");
+    retype(&mut t.h, " ");
+    tap(&mut t.h, Key::Enter);
+    t.h.state_mut().go_home();
+    t.h.run_steps(2);
+    t.h.state_mut().activate(0);
+    t.h.run_steps(3);
+    assert!(!fields(&t.h), "ended");
+    assert!(notice(&t.h).is_some_and(|why| painted(&t.h).contains(&why)), "{:?}", notice(&t.h));
+    let at = empty(&t.h);
+    click(&mut t.h, at);
+}
