@@ -6645,6 +6645,28 @@ fn models_works_out_its_rows_once_a_change_and_lays_out_what_shows() {
     assert!(holds(&h, &far) && laid_out(&h).contains(&far), "row 250 brought into view with the keyboard");
 }
 
+#[test]
+fn a_row_folded_away_asks_for_no_rows_until_the_model_changes() {
+    let (mut h, customer) = table_harness();
+    let row = format!("workspace.explorer.row.{customer}");
+    assert!(ids(&h).contains(&row));
+    h.state_mut().explorer.expanded.clear();
+    h.run();
+    let folded = |h: &Harness<'static, Shell>| !ids(h).contains(&row) && crate::explorer::has_keys(h.state());
+    let asked = |h: &mut Harness<'static, Shell>| {
+        SKETCH_TREES.set(0);
+        h.run_steps(3);
+        SKETCH_TREES.get()
+    };
+    assert!(folded(&h), "its row is out of sight and Models has the keys");
+    assert_eq!(asked(&mut h), 0, "frames over the model as it was");
+    crate::panels::run(h.state_mut(), "element.describe", serde_json::json!({ "element": customer, "text": "Who buys" })).unwrap();
+    assert_eq!(asked(&mut h), 2, "a change asks once for the rows and once for the row folded away");
+    assert!(folded(&h));
+    crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+    assert!(!crate::explorer::has_keys(h.state()), "nothing selected");
+}
+
 fn table_harness() -> (Harness<'static, Shell>, String) {
     table_harness_in(ThemeKind::Light)
 }
