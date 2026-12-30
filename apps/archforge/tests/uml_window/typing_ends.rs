@@ -390,6 +390,148 @@ fn a_refusal_brings_a_field_on_a_card_into_sight_whole() {
     assert!(cut.is_empty(), "{cut:#?}");
 }
 
+const MESSAGE: &str = "workspace.canvas.notice";
+const FIELDS: [(&str, &str); 4] = [("actor", RENAME), ("class", RENAME), ("note", NOTE), ("member", MEMBER)];
+
+fn picks_a_version(h: &mut Window) {
+    assert!(!archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), "yesterday".into()));
+    h.run_steps(4);
+    assert!(painted_has(h, "Finish or cancel your edit first."), "{:?}", notice(h));
+}
+
+fn lies_on_the_canvas(h: &Window) -> Vec<(&'static str, egui::Rect)> {
+    let around = |what, parts: &str, by| {
+        let parts = h.state().widgets().iter().filter(|w| w.id.starts_with(parts)).map(|w| rect_of(h, &w.id));
+        Some((what, parts.reduce(egui::Rect::union)?.expand2(by)))
+    };
+    let toolbar = around("the toolbar", "workspace.tools.", egui::vec2(7.0, 9.0));
+    let list = around("the version list", "workspace.header.version.", egui::Vec2::splat(6.0));
+    let all = [
+        ("the minimap", "workspace.minimap"),
+        ("the message", MESSAGE),
+        ("the toast", "workspace.toast"),
+        ("the path", "workspace.canvas.path"),
+        ("the switch to Effective contents", "workspace.canvas.effective.toggle"),
+        ("the way back to Effective contents", "workspace.canvas.effective.return"),
+        ("the toast of a conversation", "workspace.chat.toast"),
+        ("the hint of a drawing", "workspace.canvas.gestureHint"),
+    ];
+    all.into_iter().filter(|(_, id)| has_id(h, id)).map(|(what, id)| (what, rect_of(h, id))).chain(toolbar).chain(list).collect()
+}
+
+fn covers(h: &Window, part: egui::Rect) -> Vec<&'static str> {
+    let outside = (!rect_of(h, "workspace.canvas").expand(2.0).contains_rect(part)).then_some("the edge of the canvas");
+    let over = lies_on_the_canvas(h).into_iter().filter(|(_, at)| at.shrink(2.0).intersects(part)).map(|(what, _)| what);
+    over.chain(outside).collect()
+}
+
+const ALSO: [Way; 6] = [
+    |_| {},
+    |t| {
+        let undo_label = undo_label(&t.h);
+        t.h.state_mut().canvas.toast = Some(archforge_shell_api::canvas::Toast { text: "Moved".into(), until: u64::MAX, undo_label });
+    },
+    |t| super::keys_of_the_selection::deletes_a_conversation(&mut t.h),
+    |t| {
+        uml_of_mut(t.h.state_mut()).relation = uml_relate::Relate::NAry;
+        t.h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+    },
+    |t| _ = t.h.state_mut().canvas.returns.insert(id(&t.here), id(&t.result)),
+    |t| {
+        t.h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
+        press(&mut t.h, "workspace.header.version");
+    },
+];
+
+#[test]
+fn a_message_that_an_edit_is_open_comes_with_its_field_clear_of_all_that_lies_over_the_canvas() {
+    let (mut covered, mut tried) = (Vec::new(), std::collections::BTreeSet::new());
+    for (what, field) in FIELDS {
+        for also in ALSO {
+            let mut t = refused(what);
+            also(&mut t);
+            let mut h = t.h;
+            h.run_steps(2);
+            picks_a_version(&mut h);
+            for (over, at) in lies_on_the_canvas(&h) {
+                puts(&mut h, field, at.center());
+                assert!(covers(&h, row_of(&h, field)).contains(&over), "{what}: behind {over}");
+                tried.insert(over);
+                picks_a_version(&mut h);
+                let still = covers(&h, row_of(&h, field));
+                if !still.is_empty() {
+                    covered.push(format!("{what}, put behind {over}: {still:?}"));
+                }
+            }
+        }
+    }
+    assert_eq!(tried.len(), 10, "{tried:?}");
+    assert!(covered.is_empty(), "{covered:#?}");
+}
+
+#[test]
+fn a_message_that_an_edit_is_open_leaves_a_diagram_whose_field_is_clear_where_it_is() {
+    let mut moved = Vec::new();
+    for (what, field) in FIELDS {
+        let mut h = refused(what).h;
+        picks_a_version(&mut h);
+        let (canvas, half) = (rect_of(&h, "workspace.canvas"), row_of(&h, field).size() / 2.0 + egui::Vec2::splat(3.0));
+        let beside = lies_on_the_canvas(&h).into_iter().flat_map(|(over, at)| {
+            [
+                (over, at.center_top() - egui::vec2(0.0, half.y)),
+                (over, at.center_bottom() + egui::vec2(0.0, half.y)),
+                (over, at.left_center() - egui::vec2(half.x, 0.0)),
+                (over, at.right_center() + egui::vec2(half.x, 0.0)),
+            ]
+        });
+        let mut clear = 0;
+        for (over, at) in beside.chain([("the middle", canvas.center())]).collect::<Vec<_>>() {
+            puts(&mut h, field, at);
+            let before = row_of(&h, field);
+            if !covers(&h, before).is_empty() {
+                continue;
+            }
+            clear += 1;
+            picks_a_version(&mut h);
+            if row_of(&h, field) != before {
+                moved.push(format!("{what}, beside {over} at {at:?}"));
+            }
+        }
+        assert!(clear > 4, "{what}: {clear} places");
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
+}
+
+#[test]
+fn a_field_with_no_room_beside_what_lies_over_the_canvas_shows_where_typing_goes() {
+    let mut covered = Vec::new();
+    for size in [egui::vec2(640.0, 400.0), egui::vec2(800.0, 600.0)] {
+        for (what, field, zoom, text) in [
+            ("note", NOTE, 1.0, "one more line\n".repeat(60)),
+            ("note", NOTE, 3.0, " ".to_string()),
+            ("actor", RENAME, 4.0, "Member of the reading club for the children of the northern district".to_string()),
+        ] {
+            let mut t = typing(what);
+            t.h.state_mut().canvas.zoom = zoom;
+            t.h.set_size(size);
+            t.h.run_steps(3);
+            retype(&mut t.h, &text);
+            for by in [egui::Vec2::ZERO, egui::vec2(120.0, 90.0), egui::vec2(-120.0, -90.0)] {
+                t.h.state_mut().canvas.pan += by;
+                t.h.run_steps(2);
+                picks_a_version(&mut t.h);
+                let caret = t.h.output().platform_output.ime.as_ref().expect("the field has the keyboard").cursor_rect;
+                assert!(row_of(&t.h, field).expand(3.0).contains_rect(caret), "{what}: {caret:?}");
+                let still = covers(&t.h, caret);
+                if !still.is_empty() {
+                    covered.push(format!("{what} at {zoom} in {size:?}, moved by {by:?}: {still:?}"));
+                }
+            }
+        }
+    }
+    assert!(covered.is_empty(), "{covered:#?}");
+}
+
 #[test]
 fn a_drag_ends_as_its_diagram_is_no_longer_drawn() {
     let mut left = Vec::new();

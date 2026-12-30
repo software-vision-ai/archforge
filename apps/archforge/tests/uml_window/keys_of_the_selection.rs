@@ -614,7 +614,7 @@ fn delete_on_a_row_of_models_takes_no_end_off_a_drawing() {
     }
 }
 
-fn deletes_a_conversation(h: &mut Window) {
+pub(super) fn deletes_a_conversation(h: &mut Window) {
     use archforge_ui_egui::chat_fixture::{history, rig};
     let rig = rig(h.state_mut(), true);
     history(h.state_mut(), &rig).unwrap();
