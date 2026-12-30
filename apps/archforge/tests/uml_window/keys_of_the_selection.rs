@@ -1,7 +1,7 @@
 use super::actor_figures::{
     Actors, RENAME, Window, drawing, empty, ends, figures, linked, node_id, note, open, place, read, selected, structure, undo_label,
 };
-use super::actors::{agent, row};
+use super::actors::{agent, hold_down, let_go, row};
 use super::toolbars::press;
 use super::use_case_contexts::{click_holding, run, select, tap, typed, undo};
 use super::*;
@@ -782,5 +782,79 @@ fn what_delete_took_off_its_diagram_stays_in_the_model_whatever_shows_next() {
             }
             acts_on_the_row(&mut h, &member, Key::Delete, &format!("{case}, Models used since"));
         }
+    }
+}
+
+fn opens_the_menu_of(h: &mut Window, id: &str) {
+    let on = rect_of(h, id).center();
+    h.event(egui::Event::PointerMoved(on));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: on, button: egui::PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+}
+
+#[test]
+fn a_menu_put_away_with_its_list_by_the_keyboard_holds_no_keys() {
+    use archforge_ui_egui::chat_fixture::{history, rig};
+    let (conversation, diagram) = ("workspace.chat.history.menu.open", "workspace.diagrams.contextMenu.delete");
+    for (menu, put_away) in [(conversation, Key::C), (conversation, Key::P), (diagram, Key::M)] {
+        for on_the_row in [true, false] {
+            for pressed in [Key::ArrowDown, Key::F2, Key::Delete] {
+                let case = format!("{menu}, {put_away:?}, on the row: {on_the_row}, {pressed:?}");
+                let Drawn { a: Actors { mut h, made, member, lending, .. }, figure, .. } = drawn();
+                h.state_mut().in_window_menu = true;
+                if menu == diagram {
+                    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+                    h.run_steps(2);
+                    opens_the_menu_of(&mut h, &format!("workspace.diagrams.row.{lending}"));
+                } else {
+                    let rig = rig(h.state_mut(), true);
+                    history(h.state_mut(), &rig).unwrap();
+                    h.run_steps(2);
+                    opens_the_menu_of(&mut h, "workspace.chat.history.0");
+                }
+                assert!(has_id(&h, menu), "{case}");
+                key(&mut h, Key::V, Modifiers::ALT);
+                h.run_steps(2);
+                key(&mut h, put_away, Modifiers::NONE);
+                h.run_steps(3);
+                assert!(!has_id(&h, menu), "{case}");
+                if on_the_row {
+                    press(&mut h, &row(&made["Loan"]));
+                    acts_on_the_row(&mut h, &made["Loan"], pressed, &case);
+                } else {
+                    press(&mut h, &node_id(&figure));
+                    assert_eq!(selected(&h), std::slice::from_ref(&member), "{case}");
+                    acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &case);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn enter_held_down_in_the_filter_or_the_search_opens_no_name() {
+    for from in ["the filter", "the search"] {
+        let Drawn { a: Actors { mut h, made, member, .. }, .. } = drawn();
+        canvas_click(&mut h);
+        let led_to = if from == "the filter" {
+            press(&mut h, &row(&member));
+            press(&mut h, FILTER);
+            typed(&mut h, "Member");
+            &member
+        } else {
+            key(&mut h, Key::K, Modifiers::COMMAND);
+            h.run_steps(2);
+            typed(&mut h, "Shop");
+            h.run_steps(3);
+            &made["Shop"]
+        };
+        hold_down(&mut h, Key::Enter, |h| assert!(!has_id(h, NAME_IN_MODELS), "{from}"));
+        let_go(&mut h, Key::Enter);
+        assert!(has_id(&h, &row(led_to)) && selected(&h) == std::slice::from_ref(led_to), "{from}: its row shows");
+        tap(&mut h, Key::Enter);
+        assert!(has_id(&h, NAME_IN_MODELS), "{from}: pressed anew, Enter opens the name");
     }
 }
