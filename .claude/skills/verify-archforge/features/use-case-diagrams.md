@@ -145,18 +145,18 @@ the same actor stands on any number of them.
   project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it. Refused
   text is dropped, and the reason stands at the top left of what shows then, after Home or another project once the
   project shows again. A double click on what shows next leaves the reason there. It goes when another tab opens or
-  when the next name, note or member is opened for typing. A skill's tab starts lower while the reason needs more than
-  one line. The field does not open again with its diagram. An n-ary association or a link still being drawn ends too.
-  A member's type menu closes with its field. When an agent removes the diagram or takes the figure off it, the text
-  is taken as well, and with the element it goes unsaid. While another version loads, the text waits and is taken into
-  current work; after a switch to another branch or a Restore it is not written, and the notice quotes it. While a
-  field is open, another version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a
-  member or an editor of Properties that is out of sight is shown again: the diagram moves to it, or Models or
-  Properties opens. While a mouse button is down, it waits until the button is up, so a card dragged then stays under
-  the mouse. The message goes as soon as nothing is being edited, dragged or drawn and no dialog is open, however it
-  ended, over a skill and a version's details too, and does not come back with the next edit. A field behind the
-  minimap, the toolbar or the message is brought clear of them, as far as there is room. Ctrl+Z in an open name field
-  undoes only what was typed since it was opened for this element.
+  when the next name, note or member is opened for typing, a name in Models too, or as Name in Properties is typed. A
+  skill's tab starts lower while the reason needs more than one line. The field does not open again with its diagram.
+  An n-ary association or a link still being drawn ends too. A member's type menu closes with its field. When an agent
+  removes the diagram or takes the figure off it, the text is taken as well, and with the element it goes unsaid. While
+  another version loads, the text waits and is taken into current work; after a switch to another branch or a Restore
+  it is not written, and the notice quotes it. While a field is open, another version cannot be picked, "Finish or
+  cancel your edit first.", and a name, a note's text, a member or an editor of Properties that is out of sight is
+  shown again: the diagram moves to it, or Models or Properties opens. While a mouse button is down, it waits until the
+  button is up, so a card dragged then stays under the mouse. The message goes as soon as nothing is being edited,
+  dragged or drawn and no dialog is open, however it ended, over a skill and a version's details too, and does not come
+  back with the next edit. A field behind the minimap, the toolbar or the message is brought clear of them, as far as
+  there is room. Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
   when the diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do

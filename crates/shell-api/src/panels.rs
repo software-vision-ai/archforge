@@ -1495,7 +1495,9 @@ pub fn name_field_as_cx(
             }
         }
     } else if text != subject.name {
-        cx.panels.name = Some(NameEdit { target: id, text });
+        if cx.panels.name.replace(NameEdit { target: id, text }).is_none() {
+            cx.canvas.notice = None;
+        }
     } else if cx.panels.name.as_ref().is_some_and(|n| n.target == id) {
         cx.panels.name = None;
     }

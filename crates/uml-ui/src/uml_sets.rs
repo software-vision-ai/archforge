@@ -605,7 +605,9 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
             }
         }
     } else if text != subject.name {
-        cx.panels.name = Some(archforge_shell_api::panels::NameEdit { target: id, text });
+        if cx.panels.name.replace(archforge_shell_api::panels::NameEdit { target: id, text }).is_none() {
+            cx.canvas.notice = None;
+        }
     } else if cx.panels.name.as_ref().is_some_and(|n| n.target == id) {
         cx.panels.name = None;
     }

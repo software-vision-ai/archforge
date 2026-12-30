@@ -349,7 +349,8 @@ colour for its name.
   version's details takes its place, when you close its tab, and when you go to Home or another project.
   Text that fits is taken, as one undo step. Refused text is dropped, and the reason shows at the top left
   of what you see then. After Home or another project, it shows when you come back. It goes when you open
-  another tab or start to type the next name, note or member.
+  another tab or start to type the next name, note or member on a diagram, a name in **Models** or **Name** in
+  **Properties**.
 - The same goes when an agent removes the diagram, or takes the box off it. When the element itself is
   removed, the text goes with it.
 - While Archforge loads another version, such text waits, and the diagram keeps the old name until the loading

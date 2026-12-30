@@ -1005,6 +1005,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     let Some(r) = shell.explorer.rename.as_mut() else { return };
     let fresh = r.fresh;
     if std::mem::take(&mut r.opened) {
+        shell.canvas.notice = None;
         widgets::forget_typing(ui.ctx(), id);
     }
     let inner = crate::panels::field_inner(ui, field.expand2(vec2(2.0, 0.0)));

@@ -1098,6 +1098,21 @@ fn an_old_reason_goes_as_a_name_is_typed_in_models_or_in_properties() {
     assert!(stay.is_empty(), "{stay:#?}");
 }
 
+#[test]
+fn an_old_reason_goes_as_a_generalization_set_is_named() {
+    let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    let (kinds, _) = archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::put_payment_kinds).unwrap();
+    let set = run(&mut h, "uml.generalization-set.add", json!({ "generalizations": kinds, "name": "method" }));
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [set] })).unwrap();
+    h.state_mut().state.show_panel(Panel::Properties);
+    h.state_mut().canvas.notice = Some("A name can't be empty.".into());
+    h.run_steps(3);
+    press(&mut h, "workspace.properties.name");
+    assert!(reads(&h), "a click types nothing yet");
+    typed(&mut h, "s");
+    assert_eq!(notice(&h), None);
+}
+
 const EDIT_OPEN: &str = "Finish or cancel your edit first.";
 const NAME: &str = "workspace.properties.name";
 const NEW_ATTRIBUTE: &str = "workspace.properties.member.name";
