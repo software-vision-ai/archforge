@@ -173,7 +173,6 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) {
             ctx.input_mut(|i| take_letter(i, false)).and_then(|c| GROUPS.iter().find(|g| letter(&format!("menu.{}", g.id)) == Some(c)))
         };
         if let Some(group) = opens {
-            crate::editing::close_menus(shell);
             shell.menu_bar.open = Some(group.id);
             shell.menu_bar.row = first(shell, group);
         }

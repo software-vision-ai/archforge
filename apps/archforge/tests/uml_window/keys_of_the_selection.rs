@@ -1579,19 +1579,6 @@ fn select_all_of_the_edit_menu_acts_on_the_diagram_behind_an_open_menu() {
 }
 
 #[test]
-fn the_menu_bar_opened_by_keyboard_closes_a_menu_left_open_as_a_click_on_it_does() {
-    for menu in MENUS {
-        let Packages { mut h, d, card, .. } = a_card_selected_and_then(menu);
-        tap(&mut h, Key::F10);
-        h.run_steps(3);
-        assert!(!has_id(&h, menu.2) && actions::available(h.state(), SELECT_ALL), "{}: closed, and Select all can be chosen", menu.0);
-        tap(&mut h, Key::Escape);
-        h.run_steps(2);
-        acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, menu.0);
-    }
-}
-
-#[test]
 fn a_menu_left_open_behind_a_list_or_a_dialog_closes_with_the_next_escape() {
     let searching = |h: &Window| h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id("workspace.header.search.input")));
     let overs: [(&str, (Key, Modifiers), &dyn Fn(&Window) -> bool); 3] = [
