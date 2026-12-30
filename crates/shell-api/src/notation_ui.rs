@@ -508,6 +508,10 @@ pub trait NotationState: Any {
     fn dialog_open(&self) -> bool {
         false
     }
+    fn menu_takes_keys(&self, menu: MenuId) -> bool {
+        let _ = menu;
+        false
+    }
     fn set_aside(&mut self) {}
     fn history_replaced(&mut self) {}
     fn hand_over(&mut self, next: &mut dyn NotationState) {
@@ -576,6 +580,10 @@ impl NotationStates {
 
     pub fn dialog_open(&self) -> bool {
         self.0.iter().any(|s| s.dialog_open())
+    }
+
+    pub fn menu_takes_keys(&self, menu: Option<MenuId>) -> bool {
+        menu.is_some_and(|m| self.0.iter().any(|s| s.menu_takes_keys(m)))
     }
 
     pub fn set_aside(&mut self) {

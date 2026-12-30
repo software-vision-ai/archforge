@@ -1598,7 +1598,7 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.reuse.is_some()
         || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
-        || menu_beside_the_canvas(shell)
+        || (shell.panels.menu_open() && shell.notation_states.menu_takes_keys(shell.panels.menu))
 }
 
 pub(crate) fn open_before_properties(shell: &Shell) -> usize {
@@ -1622,7 +1622,7 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
 
 pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     let here = selects_here(shell, d);
-    if !(shell.canvas.focused || here) || !crate::actions::free(shell) || canvas_busy(shell) {
+    if !(shell.canvas.focused || here) || !crate::actions::free(shell) || canvas_busy(shell) || menu_beside_the_canvas(shell) {
         return;
     }
     if ui.memory(|m| m.focused().is_some()) {
@@ -1643,7 +1643,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
-    let walked = crate::kinds::popover_takes_keys(shell);
+    let walked = shell.canvas.popover == Some(crate::canvas::MORE) || crate::kinds::popover_takes_keys(shell);
     if !escape && (walked || crate::explorer::has_keys(shell)) {
         return;
     }

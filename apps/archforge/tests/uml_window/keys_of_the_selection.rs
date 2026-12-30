@@ -1215,7 +1215,11 @@ const VERSIONS: &str = "workspace.header.version";
 
 #[test]
 fn select_all_of_the_edit_menu_takes_everything_with_a_menu_left_open_out_of_sight() {
-    for (menu, panel, next) in [(OWN_COLOUR, Panel::Appearance, Panel::Properties), (VISIBILITY, Panel::Properties, Panel::Appearance)] {
+    for (menu, panel, next) in [
+        (OWN_COLOUR, Panel::Appearance, Panel::Properties),
+        (VISIBILITY, Panel::Properties, Panel::Appearance),
+        ("workspace.properties.stereotypes.add", Panel::Properties, Panel::Appearance),
+    ] {
         let (mut h, [_, _, card, _]) = a_class_on_its_diagram(panel);
         h.state_mut().in_window_menu = true;
         press(&mut h, &node_id(&card));
@@ -1661,6 +1665,18 @@ fn escape_closes_the_agent_and_model_menu_of_chat_alone() {
     h.run_steps(2);
     let on_its_button = h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(AGENT_AND_MODEL)));
     assert!(!shows(&h, AGENT_AND_MODEL) && on_its_button, "from one of its rows the keyboard goes back to its button");
+}
+
+#[test]
+fn select_all_stays_off_while_a_list_of_properties_takes_what_is_typed() {
+    let (mut h, [loan, ..]) = a_class_on_its_diagram(Panel::Properties);
+    select(&mut h, &[&loan]);
+    press(&mut h, "workspace.properties.stereotypes.add");
+    typed(&mut h, "pa");
+    assert!(!actions::available(h.state(), SELECT_ALL));
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(menu_open(&h) && selected(&h) == [loan], "the list stays open, and nothing else is selected");
 }
 
 #[test]

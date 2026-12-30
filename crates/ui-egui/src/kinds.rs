@@ -14,8 +14,7 @@ pub(crate) fn diagram_word(kinds: &[&'static dyn DiagramKind], store: &Store, d:
 }
 
 pub(crate) fn popover_takes_keys(shell: &Shell) -> bool {
-    let of_the_shell = shell.canvas.popover.is_some_and(|key| [crate::canvas::MORE, crate::canvas::MORE_TOOLS].contains(&key));
-    of_the_shell || archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
+    shell.canvas.popover == Some(crate::canvas::MORE_TOOLS) || archforge_shell_api::kinds::popover_takes_keys(shell.kinds, &shell.canvas)
 }
 
 pub(crate) fn active_kind(shell: &Shell) -> Option<&'static dyn DiagramKind> {
