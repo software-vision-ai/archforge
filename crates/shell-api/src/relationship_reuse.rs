@@ -205,7 +205,7 @@ fn end(cx: &mut Ctx) {
     }
 }
 
-pub fn close(cx: &mut Ctx) {
+fn close(cx: &mut Ctx) {
     let Some(c) = cx.canvas.reuse.clone() else { return };
     end(cx);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };

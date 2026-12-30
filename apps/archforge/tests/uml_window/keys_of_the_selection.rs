@@ -1348,21 +1348,18 @@ fn what_the_search_selects_has_the_keys_though_a_menu_was_open() {
 }
 
 #[test]
-fn what_the_search_selects_has_the_keys_though_the_menu_of_a_line_was_open() {
-    let Packages { mut h, d, card, loan, .. } = a_package_diagram();
+fn what_the_search_selects_has_the_keys_though_the_menu_of_an_association_was_open() {
+    let Packages { mut h, d, card, .. } = a_package_diagram();
     let package = the_package(&h);
-    let contract = run(&mut h, "uml.class.add", json!({ "name": "Contract", "package": package }));
-    let other = place(&mut h, &d, &contract, 700, 200);
-    let line = run(&mut h, "uml.generalization.add", json!({ "general": contract, "specific": loan }));
-    agent(&mut h, "diagram.connect", json!({ "diagram": d, "element": line, "source": card, "target": other }));
-    h.run_steps(3);
-    let edge = ids(&h).into_iter().find(|id| id.starts_with("workspace.canvas.edge.")).unwrap();
-    opens_the_menu_of(&mut h, &edge);
-    let row = "workspace.canvas.contextMenu.generalizationSet.create";
+    let class = run(&mut h, "uml.class.add", json!({ "name": "Contract", "package": package }));
+    let association = run(&mut h, "uml.association.add-nary", json!({ "classes": [class, class, class] }));
+    let diamond = place(&mut h, &d, &association, 700, 200);
+    opens_the_menu_of(&mut h, &node_id(&diamond));
+    let row = "workspace.canvas.menu.add-end";
     assert!(has_id(&h, row), "its menu shows");
     found(&mut h, "Loan");
     assert!(!has_id(&h, row), "closed");
-    acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, "the menu of a line");
+    acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, "the menu of an association");
 }
 
 fn leaves_a_dependency_without_its_supplier(h: &mut Window) {

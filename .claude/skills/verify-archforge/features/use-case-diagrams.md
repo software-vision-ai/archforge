@@ -170,12 +170,13 @@ the same actor stands on any number of them.
   keyboard, Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects. Escape
   closes the menu with the agent and model of Chat, as it closes More tools. With both open, the first Escape closes
   only More tools. A menu stays open behind the search, the version list and a dialog, and closes once a result is
-  chosen in the search or a diagram is created, so what is selected then has the keys. F10 and Escape after it leave
-  it open, and Backspace then still deletes in the code of the colour picker. Tab that only passes the filter of
-  Models leaves the keys where they were. Enter held down on another control, such as the filter, the search, Name in
-  Properties or a row of a menu, opens no name in Models. A click on a dialog, on the dimmed window around it, on the
-  list of the search or of the versions, on the menu of a row of Models, or on the title strip and the header with its
-  search, version and Settings leaves the keys where they were.
+  chosen in the search or a diagram is created, so what is selected then has the keys. A dependency that asks for its
+  new supplier, or a link that asks for its association, keeps its question and the keys through a choice in the
+  search. F10 and Escape after it leave it open, and Backspace then still deletes in the code of the colour picker.
+  Tab that only passes the filter of Models leaves the keys where they were. Enter held down on another control, such
+  as the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on a dialog, on
+  the dimmed window around it, on the list of the search or of the versions, on the menu of a row of Models, or on the
+  title strip and the header with its search, version and Settings leaves the keys where they were.
 
 ## How to get to it (user POV)
 

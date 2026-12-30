@@ -1580,14 +1580,15 @@ fn menu_beside_the_canvas(shell: &Shell) -> bool {
 }
 
 pub(crate) fn close_menus(shell: &mut Shell) {
-    shell.panels.close_menu();
+    shell.notation_states.canvas_pressed();
+    if !shell.notation_states.holds_keys() {
+        shell.panels.close_menu();
+    }
     shell.panels.picker = None;
     (shell.explorer.menu, shell.diagrams.menu) = (None, None);
     (shell.chat_panel.row_menu, shell.chat_panel.menu) = (None, false);
     let c = &mut shell.canvas;
     (c.popover, c.menu_focus, c.menu, c.source_choice) = (None, None, None, None);
-    shell.cx(archforge_shell_api::relationship_reuse::close);
-    shell.notation_states.close_menus();
 }
 
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {
