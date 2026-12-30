@@ -135,6 +135,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             ui.input_mut(|i| i.smooth_scroll_delta = wheel);
         }
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
+        crate::editing::show_field(shell);
         shell.panels.escape_elsewhere |= crate::editing::open_before_properties(shell) < open;
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);

@@ -1590,6 +1590,21 @@ fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
 
 const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
 
+fn toolbar_place(shell: &Shell, r: Rect) -> (Layout, bool, Option<Rect>) {
+    let at = layout(shell);
+    let fits = 16.0 + at.width + 16.0 <= r.width();
+    let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
+    let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
+    let centred = r.center().x - size.x / 2.0;
+    let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
+    let t = Rect::from_min_size(pos2(x, r.bottom() - TOOLBAR_GAP - size.y), size);
+    (at, fits, (t.top() >= r.top()).then_some(t))
+}
+
+pub(crate) fn toolbar_box(shell: &Shell, r: Rect) -> Option<Rect> {
+    toolbar_place(shell, r).2
+}
+
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
     let read_only = shell.looking_only() || shell.canvas.inspecting_effective();
@@ -1611,23 +1626,15 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
     }
-    let at = layout(shell);
+    let (at, fits, t) = toolbar_place(shell, r);
     if shell.canvas.popover == Some(MORE_TOOLS) && at.more.is_none() {
         shell.canvas.popover = None;
     }
-    let fits = 16.0 + at.width + 16.0 <= r.width();
     if fits && shell.canvas.popover == Some(MORE) {
         shell.canvas.popover = None;
     }
-    let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
     let paint = ui.painter().with_clip_rect(r);
-    let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
-    let centred = r.center().x - size.x / 2.0;
-    let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
-    let t = Rect::from_min_size(pos2(x, r.bottom() - TOOLBAR_GAP - size.y), size);
-    if t.top() < r.top() {
-        return;
-    }
+    let Some(t) = t else { return };
     let pill = |t: Rect| {
         ux::shadow(&paint, t, 12.0, p.shadow);
         paint.rect_filled(t, 12.0, p.surface);

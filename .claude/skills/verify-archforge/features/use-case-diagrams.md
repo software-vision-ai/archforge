@@ -150,7 +150,8 @@ the same actor stands on any number of them.
   with the element it goes unsaid. While another version loads, the text waits and is taken into current work; after a
   switch to another branch or a Restore it is not written, and the notice quotes it. While a field is open, another
   version cannot be picked, "Finish or cancel your edit first.", and a name, a note's text, a member or an editor of
-  Properties that is out of sight is shown again: the diagram moves to it, or Models or Properties opens. Ctrl+Z in an
+  Properties that is out of sight is shown again: the diagram moves to it, or Models or Properties opens. A field
+  behind the minimap, the toolbar or the message is brought clear of them, as far as there is room. Ctrl+Z in an
   open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
@@ -436,6 +437,11 @@ package.
     click on `workspace.explorers.diagrams`: Models opens with its field. The same with
     `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.skills`: Properties opens
     with the editor.
+  - A field covered: on `Lending` double click the note, empty it and scroll the canvas until its field lies inside
+    `workspace.minimap`. Pick the saved version and close the list with Escape: the message shows
+    (`workspace.canvas.notice`), and in `ui.inspect` the rect of `workspace.canvas.note` meets neither that nor
+    `workspace.minimap` nor the buttons `workspace.tools.*`. Pick the version again: the note stays where it is.
+    Escape ends it.
   - Undo in the field: rename `Member` to `Reader` on the canvas and press Enter, select the figure of
     `Librarian`, press F2 and ctrl+z: the field still says `Librarian`. Type `X` and press ctrl+z: `Librarian`
     again, and never `Reader` or `Member`. Escape, and undo the rename.

@@ -33,7 +33,7 @@ impl Shell {
         };
         let (name, note) = (self.canvas.rename.as_ref().map(|r| r.node), self.canvas.note_edit.as_ref().map(|n| n.node));
         if let Some(node) = name.or(note).or_else(on_card) {
-            crate::editing::show_field(self, node);
+            self.field_to_show = Some(node);
         } else if self.explorer.rename.is_some() {
             crate::explorer::show_rename(self);
         } else {

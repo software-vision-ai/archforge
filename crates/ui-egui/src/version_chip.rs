@@ -593,6 +593,11 @@ fn new_branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> boo
     resp.clicked()
 }
 
+pub(crate) fn list_box(shell: &Shell) -> Option<Rect> {
+    shell.version_list.project.as_ref()?;
+    shell.egui.memory(|m| m.area_rect(widgets::egui_id(&format!("{ID}.list"))))
+}
+
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, chip: Rect) {
     let rows = rows(shell);
     let new = crate::branch_ask::offered(shell);
