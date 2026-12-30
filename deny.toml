@@ -24,10 +24,9 @@ allow = ["OFL-1.1", "Ubuntu-font-1.0"]
 [advisories]
 ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25.1, through ab_glyph and sctk-adwaita for winit's Linux window decorations" },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.1, through atspi and accesskit_unix for egui-winit's Linux accessibility bridge, and secret-service for the Linux credential store" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.2, through atspi and accesskit_unix for egui-winit's Linux accessibility bridge, and secret-service for the Linux credential store" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5, through atspi and accesskit_unix for egui-winit's Linux accessibility bridge, and secret-service for the Linux credential store" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1, through zvariant for egui-winit's Linux accessibility bridge and the Linux credential store" },
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1, fixed in that release, but the advisory lists only >= 6.9.0 as patched; through accesskit_unix and atspi, secret-service, and craft-dialogs; comes out when the advisory lists 5.19.1 (owner, 2026-12-27)" },
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45, unmaintained, reached only through craft-i18n's dates (the local time zone and calendar dates); comes out when craft-i18n drops it (owner, 2026-12-04)" },
 ]
 
