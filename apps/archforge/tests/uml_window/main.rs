@@ -26,6 +26,7 @@ mod edit_menu;
 mod effective;
 mod escape;
 mod large_snapshot;
+mod keys_of_the_selection;
 mod links;
 mod model_menu;
 mod models;
