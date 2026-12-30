@@ -86,6 +86,32 @@ fn a_refused_step_stays_the_caption_on_the_pages_over_the_canvas() {
 }
 
 #[test]
+fn what_an_open_edit_refuses_is_said_on_the_pages_over_the_canvas_until_the_edit_ends() {
+    const WORDS: &str = "Finish or cancel your edit first.";
+    let ends = |h: &mut Harness<'static, Shell>, page: &'static str| {
+        h.state_mut().explorer.dragging = Some(archforge_mof::Uuid([7; 16]));
+        assert!(!crate::version_chip::view(h.state_mut(), "c1".into(), "yesterday".into()));
+        h.run_steps(30);
+        let said = |h: &Harness<'static, Shell>| painted(h).iter().filter(|t| *t == WORDS).count();
+        assert_eq!(said(h), 1, "{page}: while the edit is open");
+        h.state_mut().explorer.dragging = None;
+        h.run_steps(1);
+        assert_eq!(said(h), 0, "{page}: once it ended");
+    };
+    in_both(|h, _| {
+        opened(h, "c2");
+        ends(h, "details");
+        tap(h, COMPARE);
+        h.run_steps(1);
+        ends(h, "Compare");
+    });
+    in_both(|h, host| {
+        element_open(h, host);
+        ends(h, "change");
+    });
+}
+
+#[test]
 fn a_long_notice_is_wrapped_and_read_whole() {
     const NOTICE: &str = "workspace.canvas.notice";
     let long = "This reason takes several rows to say in the centre of the window. ".repeat(5);

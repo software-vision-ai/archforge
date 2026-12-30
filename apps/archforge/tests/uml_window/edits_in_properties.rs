@@ -387,3 +387,28 @@ fn a_refused_step_says_so_beside_the_edit_it_means() {
     assert!(painted_has(&open.h, "Finish or cancel your edit first."), "refused");
     assert!(open.seen() && open.edits() == was, "with the attribute in sight");
 }
+
+#[test]
+fn what_a_refused_step_says_ends_with_the_edit_it_means() {
+    const EDIT_OPEN: &str = "Finish or cancel your edit first.";
+    let mut stays = Vec::new();
+    for what in EDITS {
+        let mut open = opened(what);
+        archforge_ui_egui::testing::view_version(open.h.state_mut(), "c1".into(), "yesterday".into());
+        open.h.run_steps(30);
+        assert!(painted_has(&open.h, EDIT_OPEN) && open.refused(), "{what}: said while it is open");
+        for _ in 0..4 {
+            if open.refused() {
+                tap(&mut open.h, Key::Escape);
+            }
+            if open.refused() {
+                let field = open.field.clone();
+                press(&mut open.h, &field);
+            }
+        }
+        assert!(!open.refused(), "{what}: ended");
+        open.h.run_steps(2);
+        stays.extend(painted_has(&open.h, EDIT_OPEN).then_some(what));
+    }
+    assert!(stays.is_empty(), "{stays:#?}");
+}

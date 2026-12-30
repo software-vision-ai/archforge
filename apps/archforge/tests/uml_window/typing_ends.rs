@@ -1098,6 +1098,212 @@ fn an_old_reason_goes_as_a_name_is_typed_in_models_or_in_properties() {
     assert!(stay.is_empty(), "{stay:#?}");
 }
 
+const EDIT_OPEN: &str = "Finish or cancel your edit first.";
+const NAME: &str = "workspace.properties.name";
+const NEW_ATTRIBUTE: &str = "workspace.properties.member.name";
+const EDITS: [(&str, &str); 7] = [
+    ("actor", RENAME),
+    ("class", RENAME),
+    ("note", NOTE),
+    ("member", MEMBER),
+    ("a name in Models", "workspace.explorer.rename"),
+    ("a name in Properties", NAME),
+    ("a new attribute in Properties", NEW_ATTRIBUTE),
+];
+
+fn editing(what: &str) -> Typing {
+    if KINDS.contains(&what) {
+        return refused(what);
+    }
+    let mut t = typing("class");
+    tap(&mut t.h, Key::Escape);
+    t.h.state_mut().state.show_panel(Panel::Properties);
+    press(&mut t.h, &super::actors::row(&t.element));
+    match what {
+        "a name in Models" => tap(&mut t.h, Key::F2),
+        "a name in Properties" => press(&mut t.h, NAME),
+        _ => press(&mut t.h, "workspace.properties.attributes.add"),
+    }
+    if what == "a name in Properties" {
+        retype(&mut t.h, "rat");
+    } else {
+        retype(&mut t.h, " ");
+        tap(&mut t.h, Key::Enter);
+    }
+    t
+}
+
+type Ends = fn(&mut Window, &str);
+
+const ENDS: [(&str, Ends); 2] = [
+    ("Escape", |h, _| tap(h, Key::Escape)),
+    ("a text that fits", |h, what| {
+        if what == "a new attribute in Properties" {
+            press(h, NEW_ATTRIBUTE);
+        }
+        retype(h, if what == "member" { "Loan" } else { "rating" });
+        match what {
+            "a new attribute in Properties" => press(h, "workspace.properties.member.apply"),
+            _ => enter(h, what),
+        }
+        if what == "member" {
+            enter(h, what);
+        }
+    }),
+];
+
+const PAGES: [(&str, Way); 4] = [
+    ("the diagram", |_| {}),
+    ("a skill", |t| open(&mut t.h, &t.skill.clone())),
+    ("a version's details", |t| details(&mut t.h)),
+    ("Compare", |t| {
+        details(&mut t.h);
+        archforge_ui_egui::testing::compare_from_menu(t.h.state_mut());
+        t.h.run_steps(2);
+        assert!(archforge_ui_egui::testing::compare_open(t.h.state()));
+    }),
+];
+
+fn refuses_a_step(t: &mut Typing, case: &str) {
+    older_version(&mut t.h);
+    t.h.run_steps(30);
+    assert!(painted_has(&t.h, EDIT_OPEN) && clear_to_leave(t.h.state_mut(), None).is_err(), "{case}: said while the edit is open");
+}
+
+fn still_said(t: &mut Typing) -> Option<&'static str> {
+    if painted_has(&t.h, EDIT_OPEN) {
+        return Some("stays");
+    }
+    home_and_back(&mut t.h);
+    if painted_has(&t.h, EDIT_OPEN) {
+        return Some("comes back after Home");
+    }
+    t.h.state_mut().services.projects = None;
+    t.h.state_mut().versions = Default::default();
+    open(&mut t.h, &t.here.clone());
+    let at = rect_of(&t.h, &node_id(&t.node)).center();
+    click(&mut t.h, at);
+    tap(&mut t.h, Key::F2);
+    t.h.run_steps(3);
+    painted_has(&t.h, EDIT_OPEN).then_some("comes back with the next edit")
+}
+
+#[test]
+fn the_message_that_an_edit_is_open_ends_with_the_edit() {
+    let mut stays = Vec::new();
+    for (what, field) in EDITS {
+        for (page, goes) in PAGES.into_iter().filter(|(page, _)| *page == "the diagram" || !KINDS.contains(&what)) {
+            for (how, ends) in ENDS {
+                let case = format!("{what}, over {page}, {how}");
+                let mut t = editing(what);
+                goes(&mut t);
+                refuses_a_step(&mut t, &case);
+                assert!(has_id(&t.h, field), "{case}: in sight");
+                ends(&mut t.h, what);
+                assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{case}: ended");
+                stays.extend(still_said(&mut t).map(|how| format!("{case}: {how}")));
+            }
+        }
+    }
+    for what in KINDS {
+        for (way, leaves) in WAYS {
+            let mut t = editing(what);
+            refuses_a_step(&mut t, what);
+            leaves(&mut t);
+            t.h.run_steps(3);
+            assert!(!fields(&t.h) && notice(&t.h).is_some(), "{what}, {way}: a reason why the text is gone");
+            stays.extend(still_said(&mut t).map(|how| format!("{what}, {way}: {how}")));
+        }
+    }
+    assert!(stays.is_empty(), "{stays:#?}");
+}
+
+#[test]
+fn the_message_that_an_edit_is_open_goes_in_the_frame_the_edit_ends() {
+    let mut late = Vec::new();
+    for (what, field) in EDITS.into_iter().chain([("Settings", "settings.close")]) {
+        let mut t = if what == "Settings" { typing("class") } else { editing(what) };
+        if what == "Settings" {
+            tap(&mut t.h, Key::Escape);
+            key(&mut t.h, Key::Comma, Modifiers::COMMAND);
+        }
+        refuses_a_step(&mut t, what);
+        t.h.key_down(Key::Escape);
+        t.h.step();
+        assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{what}: ended");
+        let drawn_before_it = !field.starts_with("workspace.properties.") && !field.starts_with("settings.");
+        if notice(&t.h).is_some() || (drawn_before_it && painted_has(&t.h, EDIT_OPEN)) {
+            late.push(format!("{what}: the frame of the key"));
+        }
+        t.h.step();
+        if painted_has(&t.h, EDIT_OPEN) {
+            late.push(format!("{what}: the next frame"));
+        }
+    }
+    assert!(late.is_empty(), "{late:#?}");
+}
+
+#[test]
+fn the_message_that_an_edit_is_open_ends_with_a_drag_a_drawing_or_a_dialog() {
+    let mut stays = Vec::new();
+    for drags in ["a card", "a selection box", "the minimap", "a row of Models"] {
+        for ends in ["let go", "Escape"] {
+            let mut t = typing("class");
+            tap(&mut t.h, Key::Escape);
+            let from = match drags {
+                "a card" => rect_of(&t.h, &node_id(&t.node)).center(),
+                "a selection box" => empty(&t.h),
+                "the minimap" => rect_of(&t.h, "workspace.minimap.view").center(),
+                _ => rect_of(&t.h, &super::actors::row(&t.element)).center(),
+            };
+            let to = from + egui::vec2(24.0, 0.0);
+            pointer(&mut t.h, from, None);
+            pointer(&mut t.h, from, Some((egui::PointerButton::Primary, true)));
+            pointer(&mut t.h, from + egui::vec2(12.0, 0.0), None);
+            pointer(&mut t.h, to, None);
+            refuses_a_step(&mut t, drags);
+            if ends == "Escape" {
+                tap(&mut t.h, Key::Escape);
+            }
+            pointer(&mut t.h, to, Some((egui::PointerButton::Primary, false)));
+            assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{drags}, {ends}: ended");
+            stays.extend(still_said(&mut t).map(|how| format!("{drags}, {ends}: {how}")));
+        }
+    }
+    for ends in [Key::Escape, Key::Enter] {
+        let (mut h, ..) = super::actor_figures::drawing(3);
+        older_version(&mut h);
+        h.run_steps(30);
+        assert!(painted_has(&h, EDIT_OPEN), "a drawing");
+        tap(&mut h, ends);
+        assert_eq!(super::actor_figures::ends(&h), 0, "{ends:?} ends the drawing");
+        stays.extend(painted_has(&h, EDIT_OPEN).then(|| format!("a drawing, {ends:?}")));
+    }
+    let mut t = typing("class");
+    tap(&mut t.h, Key::Escape);
+    key(&mut t.h, Key::Comma, Modifiers::COMMAND);
+    refuses_a_step(&mut t, "Settings");
+    tap(&mut t.h, Key::Escape);
+    assert!(t.h.state().settings.is_none(), "Escape closes Settings");
+    stays.extend(still_said(&mut t).map(|how| format!("Settings: {how}")));
+    assert!(stays.is_empty(), "{stays:#?}");
+}
+
+#[test]
+fn another_reason_a_step_is_refused_for_is_read_after_the_edit_ended() {
+    for (what, _) in EDITS {
+        for said in ["Wait for the change under way to finish.", "An earlier version is read only."] {
+            let mut t = editing(what);
+            refuses_a_step(&mut t, what);
+            t.h.state_mut().canvas.say_refused_step(Some(said.to_string()));
+            tap(&mut t.h, Key::Escape);
+            t.h.run_steps(3);
+            assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{what}: ended");
+            assert!(painted_has(&t.h, said), "{what}: {said}");
+        }
+    }
+}
+
 fn home_and_back(h: &mut Window) {
     h.state_mut().go_home();
     h.run_steps(2);
