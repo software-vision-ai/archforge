@@ -25,8 +25,10 @@ fn shown(h: &Window, field: &str) -> String {
     node.accesskit_node().value().unwrap_or_default()
 }
 
+const STEPS_TO_AN_UNDO_POINT: usize = 70;
+
 fn a_while(h: &mut Window) {
-    for _ in 0..70 {
+    for _ in 0..STEPS_TO_AN_UNDO_POINT {
         h.step();
     }
 }
