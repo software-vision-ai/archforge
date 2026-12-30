@@ -1,4 +1,5 @@
 use archforge_engine::Revision;
+use archforge_mof::Uuid;
 use egui::{Rect, Response, Ui};
 use serde::Serialize;
 
@@ -313,6 +314,20 @@ pub fn unveiled(ctx: &egui::Context, shown: Option<Revision>) {
     if let Some(id) = back.filter(|id| !kept && drawn(*id)) {
         ctx.memory_mut(|m| m.request_focus(id));
         ctx.request_repaint();
+    }
+}
+
+pub fn forget_typing(ctx: &egui::Context, field: egui::Id) {
+    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field) {
+        state.clear_undoer();
+        state.store(ctx, field);
+    }
+}
+
+pub fn typing_for(ctx: &egui::Context, field: egui::Id, of: Option<Uuid>) {
+    let was = ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or(field.with("typing-for"), of), of));
+    if was != of {
+        forget_typing(ctx, field);
     }
 }
 

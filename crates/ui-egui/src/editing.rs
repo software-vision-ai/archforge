@@ -913,6 +913,9 @@ fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: 
     let Some(ne) = shell.canvas.note_edit.as_mut() else { return };
     let fresh = std::mem::take(&mut ne.opened);
     let id = widgets::egui_id("workspace.canvas.note");
+    if fresh && ne.refused.is_none() {
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let edit = egui::TextEdit::multiline(&mut ne.text)
         .id(id)
         .frame(egui::Frame::NONE)
@@ -1416,6 +1419,9 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
         pos2((field.right() - 4.0 * z).max(field.left() + 4.0 * z), field.bottom() - 2.0 * z),
     );
     let id = widgets::egui_id("workspace.canvas.rename");
+    if fresh && rn.refused.is_none() {
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let edit = egui::TextEdit::singleline(&mut rn.text)
         .id(id)
         .frame(egui::Frame::NONE)

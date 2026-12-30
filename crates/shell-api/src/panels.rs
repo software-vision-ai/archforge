@@ -389,6 +389,12 @@ pub fn edit_field_cx(
         ui.memory_mut(|m| m.surrender_focus(eid));
         ui.data_mut(|d| d.insert_temp(eid.with("cancelled"), true));
     }
+    if commit_on_blur {
+        widgets::typing_for(ui.ctx(), eid, cx.panels.notice_for);
+    }
+    if take_focus {
+        widgets::forget_typing(ui.ctx(), eid);
+    }
     let filter = egui::EventFilter { escape: commit_on_blur, horizontal_arrows: true, vertical_arrows: true, tab: false };
     let edit = egui::TextEdit::singleline(text)
         .id(eid)

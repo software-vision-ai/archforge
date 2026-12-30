@@ -252,11 +252,12 @@ pub struct Rename {
     pub fresh: bool,
     pub refused: Option<String>,
     pub opened: bool,
+    pub focus: bool,
 }
 
 impl Rename {
     fn new(target: Uuid, text: String, fresh: bool) -> Self {
-        Self { target, was: text.clone(), text, fresh, refused: None, opened: true }
+        Self { target, was: text.clone(), text, fresh, refused: None, opened: true, focus: true }
     }
 
     pub(crate) fn fresh(target: Uuid, text: String) -> Self {
@@ -594,7 +595,7 @@ pub(crate) fn show_rename(shell: &mut Shell) {
     if bring(shell, target, true)
         && let Some(r) = shell.explorer.rename.as_mut()
     {
-        r.opened = true;
+        r.focus = true;
     }
 }
 
@@ -953,6 +954,9 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     let limit = crate::notation_ui::name_limit_of(shell, target);
     let Some(r) = shell.explorer.rename.as_mut() else { return };
     let fresh = r.fresh;
+    if std::mem::take(&mut r.opened) {
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let inner = crate::panels::field_inner(ui, field.expand2(vec2(2.0, 0.0)));
     let edit = egui::TextEdit::singleline(&mut r.text)
         .id(id)
@@ -964,7 +968,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let _ = (*out.response).clone().accessible_name(tr("Name"));
-    if r.opened {
+    if std::mem::take(&mut r.focus) {
         out.response.request_focus();
         if fresh {
             let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(r.text.chars().count()));
@@ -972,7 +976,6 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
             state.cursor.set_char_range(Some(range));
             state.store(ui.ctx(), id);
         }
-        r.opened = false;
         r.fresh = false;
     }
     if let Some(why) = &r.refused {

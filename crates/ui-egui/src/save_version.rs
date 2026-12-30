@@ -173,7 +173,10 @@ fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool
         y += h + gap;
     }
     let field = "workspace.versions.dialog.description";
-    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Description"), &mut text, MOST, !focused, false);
+    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Description"), &mut text, MOST, false, false);
+    if !focused {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(field)));
+    }
     y += 49.0;
     ux::text(&paint, pos2(left, y), &hint, types::CAPTION, p.text_muted, Some(inner));
     y += 8.0 + hint_gap;

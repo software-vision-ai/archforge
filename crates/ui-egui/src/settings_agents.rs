@@ -580,10 +580,7 @@ fn key_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page,
             .char_limit(agents::MAX_KEY_BYTES)
             .desired_width(text_rect.width());
         let resp = ui.put(text_rect, edit);
-        if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), widgets::egui_id(&id)) {
-            state.clear_undoer();
-            state.store(ui.ctx(), widgets::egui_id(&id));
-        }
+        widgets::forget_typing(ui.ctx(), widgets::egui_id(&id));
         let _ = resp.clone().accessible_name(fmt(&tr("{agent} API key"), &[("agent", agent.name())]));
         widgets::record_visible(ui, &mut shell.registry, &id, "field", field);
         if page.focus_key == Some(agent) {

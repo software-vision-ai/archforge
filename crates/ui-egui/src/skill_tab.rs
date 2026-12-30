@@ -151,6 +151,7 @@ fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f
     let id = shell.canvas.skills[i].skill;
 
     let name_id = widgets::egui_id("workspace.skill.name");
+    widgets::typing_for(&ctx, name_id, Some(id));
     let typing = ctx.memory(|m| m.has_focus(name_id));
     if !typing && !shell.canvas.skills[i].focus_name {
         shell.canvas.skills[i].name = stored.clone();

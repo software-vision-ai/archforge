@@ -1117,15 +1117,20 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 edit.params[i] = param;
                 cy += FIELD + 12.0;
             }
+            let mut anew = if take { 0 } else { edit.params.len() };
             if let Some(i) = gone {
                 edit.params.remove(i);
                 cx.panels.menu = None;
+                anew = i;
             }
             let add_id = "workspace.properties.member.parameter.add";
             if edit.params.len() < archforge_uml::members::MAX_PARAMETERS
                 && archforge_shell_api::panels::ghost_button_cx(cx, ui, p, at(-6.0, cy), add_id, &icons::PLUS, &tr("Add parameter"))
             {
                 edit.params.push(ParamEdit { name: String::new(), ty: String::new(), multiplicity: String::new() });
+            }
+            for i in anew..edit.params.len() {
+                widgets::forget_typing(ui.ctx(), widgets::egui_id(&format!("workspace.properties.member.parameter.{i}.name")));
             }
             cy += 24.0 + 12.0;
         }

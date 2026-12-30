@@ -183,6 +183,11 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
         paint.rect_filled(type_rect, 3.0 * z, p.surface);
     }
     let (name_eid, type_eid) = (widgets::egui_id(NAME_ID), widgets::egui_id(TYPE_ID));
+    if std::mem::take(&mut inline.edit.opened) {
+        for field in [name_eid, type_eid] {
+            widgets::forget_typing(ui.ctx(), field);
+        }
+    }
     let focused = ui.memory(|m| m.focused());
     let mut switched = false;
     if literal {

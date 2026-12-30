@@ -9117,6 +9117,25 @@ fn a_failed_save_keeps_the_description_and_offers_retry() {
 }
 
 #[test]
+fn an_enter_that_does_nothing_leaves_a_dialogs_typing_to_undo() {
+    let (mut h, _host) = save_dialog(ThemeKind::Light);
+    h.event(egui::Event::Text(" ".into()));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let text = |h: &Harness<'static, Shell>| h.state().versions.dialog.as_ref().unwrap().text.clone();
+    assert_eq!(text(&h), " ");
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    assert_eq!(text(&h), "");
+
+    let (mut h, _host) = branches::naming(ThemeKind::Light, "TRY Cancellations");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(painted_has(&h, "TRY Cancellations"));
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    assert!(!painted_has(&h, "TRY Cancellations"), "{:?}", painted(&h));
+}
+
+#[test]
 fn the_save_dialog_goes_with_what_it_reviews() {
     let goes: [(&str, fn(&mut Shell)); 3] = [
         ("project", |s| s.project.as_mut().unwrap().path = "/tmp/Other.archforge".into()),

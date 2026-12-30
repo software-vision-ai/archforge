@@ -337,7 +337,10 @@ fn card(
         y += h + gap;
     }
     let field = "branch-ask.name";
-    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, !n.focused, false);
+    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, false, false);
+    if !n.focused {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(field)));
+    }
     n.focused = !enter;
     y += 49.0;
     let at = Rect::from_min_size(pos2(left, y), vec2(inner.min(hint.size().x), hint_height));

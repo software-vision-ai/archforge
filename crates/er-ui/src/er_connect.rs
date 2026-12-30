@@ -274,7 +274,10 @@ pub fn offer_mapping(cx: &mut Ctx, relationship: Uuid) {
 }
 
 pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect) {
-    let Some(offer) = er(cx.notation_states).and_then(|er| er.mapping.clone()) else { return };
+    let offer = er(cx.notation_states).and_then(|er| er.mapping.clone());
+    let name_id = widgets::egui_id("workspace.mapping.name");
+    widgets::typing_for(ui.ctx(), name_id, offer.as_ref().map(|offer| offer.relationship));
+    let Some(offer) = offer else { return };
     let (from, to, chips) = match cx.session.as_ref().and_then(|s| s.doc().by_uuid(offer.relationship).map(|rel| (s.doc(), rel))) {
         Some((store, rel)) => {
             let end = |p| store.get(rel, p).ok().and_then(|v| v.as_ref());
@@ -312,7 +315,7 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         archforge_shell_api::panels::field_inner(ui, Rect::from_min_max(pos2(field.left(), field.top()), pos2(field.right(), field.bottom())));
     if let Some(o) = er_mut(cx.notation_states).and_then(|er| er.mapping.as_mut()) {
         let edit = egui::TextEdit::singleline(&mut o.name)
-            .id(widgets::egui_id("workspace.mapping.name"))
+            .id(name_id)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(types::SMALL.font())
