@@ -442,9 +442,13 @@ pub fn overlaid(ctx: &egui::Context) -> bool {
 }
 
 pub fn overlay<R>(ui: &egui::Ui, id: egui::Id, r: Rect, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.ctx().data_mut(|d| d.insert_temp(overlaid_id(), pass));
+    floating(ui, id, r, add)
+}
+
+pub fn floating<R>(ui: &egui::Ui, id: egui::Id, r: Rect, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let ctx = ui.ctx().clone();
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(overlaid_id(), pass));
     let layer = egui::LayerId::new(egui::Order::Foreground, id);
     let state = egui::AreaState {
         pivot_pos: Some(r.min),
