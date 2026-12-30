@@ -749,28 +749,44 @@ fn the_type_menu_goes_with_its_field() {
 }
 
 const ANOTHER: [&str; 2] = ["another version", "another branch"];
+const RESTORED: &str = "a version restored";
 
 fn held(what: &str, ending: &str) -> (Typing, std::sync::Arc<SavingHost>) {
     let mut t = typing(what);
+    let host = hold(&mut t, what, ending);
+    (t, host)
+}
+
+fn hold(t: &mut Typing, what: &str, ending: &str) -> std::sync::Arc<SavingHost> {
     tap(&mut t.h, Key::Escape);
     let host = std::sync::Arc::new(SavingHost::default());
     t.h.state_mut().services.projects = Some(host.clone());
-    begin_hold(
-        &mut t.h,
-        match ending {
-            "another version" => "a version not read",
-            "another branch" => "a switch refused",
-            same => same,
-        },
-    );
-    open_field(&mut t, what);
-    (t, host)
+    if ending == RESTORED {
+        t.h.state_mut().restore_version("c1", "2026-11-06T15:05:00Z").unwrap();
+        t.h.run_steps(3);
+    } else {
+        begin_hold(
+            &mut t.h,
+            match ending {
+                "another version" => "a version not read",
+                "another branch" => "a switch refused",
+                same => same,
+            },
+        );
+    }
+    open_field(t, what);
+    host
 }
 
 fn over(t: &mut Typing, host: &SavingHost, ending: &str, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
     match ending {
         "another version" => answer_read(&mut t.h, host, Ok(rows)),
         "another branch" => other_branch(&mut t.h, host, rows),
+        RESTORED => {
+            answer_read(&mut t.h, host, Ok(rows));
+            host.restores.lock().unwrap().remove(0).0.send(Ok(())).unwrap();
+            t.h.steps(8);
+        }
         same => end_hold(&mut t.h, host, same),
     }
     assert!(!t.h.state().is_held(), "{ending}");
@@ -892,6 +908,71 @@ fn a_text_typed_while_the_project_is_held_is_kept_as_the_project_is_left() {
         }
     }
     assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_reason_given_as_the_project_is_left_reads_once_it_shows_again() {
+    let every: &[&str] = &["another version", "a version not read", "a switch refused", "another branch", RESTORED];
+    let away: [(&str, Way, &[&str]); 4] = [
+        ("Home", |t| press(&mut t.h, "workspace.header.home"), every),
+        ("another project", |t| press(&mut t.h, "workspace.header.project.1"), every),
+        ("a close given up", |t| press(&mut t.h, "workspace.header.project.0.close"), &every[..1]),
+        ("a quit given up", |t| t.h.state_mut().request_quit(), &every[..1]),
+    ];
+    let mut lost = Vec::new();
+    for (what, (way, leave, endings)) in KINDS.into_iter().flat_map(|what| away.into_iter().map(move |away| (what, away))) {
+        for (ending, stays) in endings.iter().flat_map(|ending| [(*ending, true), (*ending, false)]) {
+            let case = format!("{what}, {ending}, {way}, its diagram in sight {stays}");
+            let mut t = typing(what);
+            let library = archforge_ui_egui::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() };
+            t.h.state_mut().open_project(library);
+            t.h.state_mut().activate(0);
+            t.h.run_steps(3);
+            let host = hold(&mut t, what, ending);
+            let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+            fill(&mut t.h, what, stays || !["another branch", RESTORED].contains(&ending));
+            if !stays {
+                press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+            }
+            leave(&mut t);
+            t.h.run_steps(2);
+            assert!(t.h.state().active == Some(0) && t.h.state().is_held(), "{case}: leaving waits for the hold");
+            over(&mut t, &host, ending, rows);
+            t.h.run_steps(3);
+            t.h.state_mut().ask = None;
+            t.h.run_steps(2);
+            if t.h.state().active != Some(0) {
+                press(&mut t.h, "workspace.header.project.0");
+                t.h.run_steps(3);
+            }
+            assert!(t.h.state().active == Some(0) && t.h.state().viewing().is_none(), "{case}: back in current work");
+            assert_eq!(text(&mut t, what), was, "{case}");
+            if fields(&t.h) || !reads(&t.h) {
+                lost.push(case);
+            }
+        }
+    }
+    assert!(lost.is_empty(), "nothing says why the text is gone: {lost:#?}");
+}
+
+#[test]
+fn a_reason_said_on_a_version_goes_back_with_the_person_unless_it_was_put_away() {
+    for what in KINDS {
+        for put_away in [false, true] {
+            let (mut t, host) = held(what, "another version");
+            let rows = rows_now(&t.h);
+            fill(&mut t.h, what, true);
+            over(&mut t, &host, "another version", rows);
+            assert!(reads(&t.h) && t.h.state().viewing().is_some(), "{what}: said on the version");
+            if put_away {
+                open(&mut t.h, &t.result.clone());
+                assert_eq!(notice(&t.h), None, "{what}: another tab puts it away");
+            }
+            assert!(t.h.state_mut().back_to_current_work());
+            t.h.run_steps(3);
+            assert_eq!(reads(&t.h), !put_away, "{what}, put away {put_away}: {:?}", notice(&t.h));
+        }
+    }
 }
 
 #[test]

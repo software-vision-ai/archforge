@@ -11,6 +11,7 @@ pub(crate) struct Viewing {
     session: Session,
     written: Option<u64>,
     save_error: Option<String>,
+    refused: Option<String>,
     explorer: explorer::State,
     diagrams: diagrams::State,
     canvas: canvas::State,
@@ -116,6 +117,7 @@ impl Shell {
             session,
             written: self.written.take(),
             save_error: self.save_error.take(),
+            refused: refused.clone(),
             explorer: std::mem::take(&mut self.explorer),
             diagrams: std::mem::take(&mut self.diagrams),
             canvas: std::mem::take(&mut self.canvas),
@@ -156,7 +158,11 @@ impl Shell {
         self.save_error = v.save_error;
         self.explorer = v.explorer;
         self.diagrams = v.diagrams;
+        let refused = v.refused.filter(|why| self.canvas.notice.as_ref() == Some(why));
         self.canvas = v.canvas;
+        if refused.is_some() {
+            self.canvas.notice = refused;
+        }
         self.panels = v.panels;
         let mut returning = v.notation_states;
         self.notation_states.hand_over(&mut returning);
