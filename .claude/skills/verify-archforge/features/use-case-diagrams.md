@@ -428,7 +428,8 @@ package.
     (`workspace.explorers.source-control`, `workspace.versions.row.<hash>`) and by `workspace.header.home`. The
     field is gone each time and the reason shows, after Home once the project's tab is clicked. With `--double` on
     the tab of `Rules`, of `Result` or of another diagram, on a diagram's row under `workspace.explorers.diagrams`
-    or on a row of Working changes, the reason still shows.
+    or on a row of Working changes, the reason still shows. On the tab of `Result` no label of a result shows
+    through it.
   - A member: on `Classes` click the card of `Desk`, press ctrl+Return, type `rating` and click the tab of
     `Rules`: `$V exec uml.class.get '{"class":"<Desk>"}'` lists `rating`. Again with `fee`, Tab and `Currency`, a
     type that does not exist: no `fee`, and the reason shows.

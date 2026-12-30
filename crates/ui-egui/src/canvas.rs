@@ -143,7 +143,11 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
         if shell.canvas.notice_is_refused_step() {
             refused_toast(shell, ui, p, canvas_rect);
         } else {
-            notice(shell, ui, p, canvas_rect.min + vec2(16.0, 12.0 + below_path), notice_width);
+            let at = canvas_rect.min + vec2(16.0, 12.0 + below_path);
+            if let Some(g) = notice_text(shell, ui, p, notice_width).filter(|_| active_diagram(shell).is_some()) {
+                ui.painter().rect_filled(Rect::from_min_size(at, g.size()).expand(4.0), 4.0, p.canvas);
+            }
+            notice(shell, ui, p, at, notice_width);
         }
     }
 }
