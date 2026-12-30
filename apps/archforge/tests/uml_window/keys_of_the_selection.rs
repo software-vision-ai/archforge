@@ -636,6 +636,38 @@ fn delete_on_a_row_of_models_takes_no_end_off_a_drawing() {
     }
 }
 
+fn deletes_a_conversation(h: &mut Window) {
+    use archforge_ui_egui::chat_fixture::{history, rig};
+    let rig = rig(h.state_mut(), true);
+    history(h.state_mut(), &rig).unwrap();
+    h.run_steps(2);
+    let on = rect_of(h, "workspace.chat.history.0").center();
+    h.event(egui::Event::PointerMoved(on));
+    h.run();
+    press(h, "workspace.chat.history.0.delete");
+    press(h, "workspace.chat.delete.confirm");
+    h.run_steps(2);
+}
+
+#[test]
+fn a_menu_no_longer_drawn_holds_no_keys_while_a_deleted_conversation_can_be_brought_back() {
+    for pressed in [Key::ArrowDown, Key::Delete] {
+        let (mut h, [loan, d, card, _]) = a_class_on_its_diagram(Panel::Properties);
+        deletes_a_conversation(&mut h);
+        h.state_mut().state.show_panel(Panel::Properties);
+        select(&mut h, &[&loan]);
+        press(&mut h, "workspace.properties.class.visibility");
+        h.run_steps(2);
+        let case = format!("{pressed:?}");
+        does_nothing(&mut h, pressed, &case);
+        assert!(menu_open(&h) && has_id(&h, "workspace.chat.toast"), "{case}: the menu keeps its keys");
+        h.state_mut().state.show_panel(Panel::Appearance);
+        h.run_steps(3);
+        assert!(has_id(&h, "workspace.chat.toast"), "{case}");
+        acts_on_the_diagram(&mut h, &d, &[card], pressed, &case);
+    }
+}
+
 #[test]
 fn a_menu_no_longer_drawn_holds_no_keys() {
     let (visibility, other_panel) = ("workspace.properties.class.visibility", "another panel");
