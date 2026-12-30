@@ -455,7 +455,7 @@ fn a_message_that_an_edit_is_open_comes_with_its_field_clear_of_all_that_lies_ov
             picks_a_version(&mut h);
             for (over, at) in lies_on_the_canvas(&h) {
                 puts(&mut h, field, at.center());
-                assert!(covers(&h, row_of(&h, field)).contains(&over), "{what}: behind {over}");
+                assert!(at.shrink(2.0).intersects(row_of(&h, field)), "{what}: behind {over}");
                 tried.insert(over);
                 picks_a_version(&mut h);
                 let still = covers(&h, row_of(&h, field));
@@ -646,6 +646,8 @@ fn a_field_with_no_room_beside_what_lies_over_the_canvas_shows_where_typing_goes
                 if !still.is_empty() {
                     covered.push(format!("{what} at {zoom} in {size:?}, moved by {by:?}: {still:?}"));
                 }
+                t.h.run_steps(5);
+                assert!(painted_has(&t.h, EDIT_OPEN), "{what} at {zoom} in {size:?}, moved by {by:?}: said while the caret is in sight");
             }
         }
     }
@@ -1302,6 +1304,182 @@ fn the_message_that_an_edit_is_open_ends_with_a_drag_a_drawing_or_a_dialog() {
     assert!(t.h.state().settings.is_none(), "Escape closes Settings");
     stays.extend(still_said(&mut t).map(|how| format!("Settings: {how}")));
     assert!(stays.is_empty(), "{stays:#?}");
+}
+
+fn open_edits(h: &Window) -> String {
+    let (canvas, uml) = (&h.state().canvas, uml_of(h.state()));
+    let typed = (&canvas.rename, &canvas.note_edit, &uml.inline, &h.state().explorer.rename);
+    format!("{typed:?}")
+}
+
+fn minimap_to(h: &mut Window, corner: egui::Align2) {
+    let (view, map) = (rect_of(h, "workspace.minimap.view").center(), rect_of(h, "workspace.minimap"));
+    drag(h, view, corner.pos_in_rect(&map));
+}
+
+const HIDES: [(&str, &[&str], Way); 11] = [
+    ("the diagram scrolled down", &KINDS, |t| super::actor_figures::wheel(&mut t.h, egui::vec2(0.0, 5000.0))),
+    ("the diagram scrolled aside", &KINDS, |t| super::actor_figures::wheel(&mut t.h, egui::vec2(-5000.0, 0.0))),
+    ("the diagram zoomed", &KINDS, |t| {
+        let far = rect_of(&t.h, "workspace.canvas").left_bottom() + egui::vec2(20.0, -20.0);
+        t.h.event(egui::Event::PointerMoved(far));
+        for _ in 0..12 {
+            t.h.event(egui::Event::Zoom(1.25));
+            t.h.run_steps(2);
+        }
+    }),
+    ("the diagram moved with the minimap", &KINDS, |t| {
+        t.h.state_mut().canvas.zoom = 3.0;
+        t.h.run_steps(2);
+        minimap_to(&mut t.h, egui::Align2::RIGHT_BOTTOM);
+    }),
+    ("the diagram dragged with the middle button", &KINDS, |t| {
+        for _ in 0..3 {
+            let canvas = rect_of(&t.h, "workspace.canvas");
+            let from = canvas.center_top() + egui::vec2(0.0, 80.0);
+            pointer(&mut t.h, from, None);
+            pointer(&mut t.h, from, Some((egui::PointerButton::Middle, true)));
+            pointer(&mut t.h, from + egui::vec2(0.0, 400.0), None);
+            pointer(&mut t.h, from + egui::vec2(0.0, 400.0), Some((egui::PointerButton::Middle, false)));
+        }
+    }),
+    ("a narrow window", &KINDS, |t| {
+        let field = open_canvas_field(&t.h);
+        let canvas = rect_of(&t.h, "workspace.canvas");
+        let right = canvas.right() - row_of(&t.h, field).width() / 2.0 - 4.0;
+        puts(&mut t.h, field, egui::pos2(right, canvas.center().y));
+        assert!(painted_has(&t.h, EDIT_OPEN), "said while it is in sight");
+        t.h.set_size(egui::vec2(700.0, 900.0));
+    }),
+    ("Models folded", &["a name in Models"], |t| press(&mut t.h, "workspace.explorers.models")),
+    ("Diagrams in place of Models", &["a name in Models"], |t| press(&mut t.h, "workspace.explorers.diagrams")),
+    ("Versions in place of Models", &["a name in Models"], |t| press(&mut t.h, "workspace.explorers.source-control")),
+    ("Models scrolled", &["a name in Models"], |t| {
+        for n in 0..60 {
+            run(&mut t.h, "uml.class.add", json!({ "package": t.package, "name": format!("Zone {n:02}") }));
+        }
+        refuses_a_step(t, "Models scrolled");
+        t.h.run_steps(3);
+        let over = rect_of(&t.h, "workspace.explorer.filter").center() + egui::vec2(0.0, 300.0);
+        super::actor_figures::wheel_at(&mut t.h, over, egui::vec2(0.0, -1900.0));
+    }),
+    ("no room for Models", &["a name in Models"], |t| _ = t.h.set_size(egui::vec2(640.0, 900.0))),
+];
+
+fn open_canvas_field(h: &Window) -> &'static str {
+    [RENAME, NOTE, MEMBER].into_iter().find(|field| has_id(h, field)).expect("a field on the diagram")
+}
+
+#[test]
+fn the_message_that_an_edit_is_open_goes_as_its_field_goes_out_of_sight() {
+    let mut wrong = Vec::new();
+    for (how, whats, hides) in HIDES {
+        for what in whats {
+            let (case, field) = (format!("{what}, {how}"), EDITS.iter().find(|(edit, _)| edit == what).unwrap().1);
+            let mut t = editing(what);
+            let size = t.h.ctx.content_rect().size();
+            refuses_a_step(&mut t, &case);
+            t.h.run_steps(3);
+            assert!(has_id(&t.h, field), "{case}: in sight");
+            let was = open_edits(&t.h);
+            hides(&mut t);
+            t.h.run_steps(3);
+            assert!(!has_id(&t.h, field), "{case}: out of sight");
+            if painted_has(&t.h, EDIT_OPEN) {
+                wrong.push(format!("{case}: stays"));
+            }
+            if open_edits(&t.h) != was {
+                wrong.push(format!("{case}: the edit changed"));
+            }
+            t.h.set_size(size);
+            t.h.run_steps(3);
+            archforge_ui_egui::testing::view_version(t.h.state_mut(), "c1".into(), "yesterday".into());
+            let frames = std::array::from_fn::<bool, 12, _>(|_| {
+                t.h.step();
+                painted_has(&t.h, EDIT_OPEN)
+            });
+            if frames.contains(&false) || !has_id(&t.h, field) {
+                wrong.push(format!("{case}: not said in every frame until its field shows, {frames:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_message_that_an_edit_is_open_goes_as_what_lies_over_the_canvas_hides_its_field_whole() {
+    let (mut wrong, mut hidden, mut in_part) = (Vec::new(), 0, 0);
+    for (what, field) in FIELDS {
+        for zoom in [1.0, 0.4] {
+            let mut h = refused(what).h;
+            h.state_mut().canvas.zoom = zoom;
+            h.run_steps(2);
+            picks_a_version(&mut h);
+            for (over, at) in lies_on_the_canvas(&h).into_iter().filter(|(over, _)| *over != "the message") {
+                for to in [at.center(), at.center_top(), at.left_center()] {
+                    picks_a_version(&mut h);
+                    puts(&mut h, field, to);
+                    let mut parts = [field, "workspace.canvas.member.type"].into_iter().filter(|part| has_id(&h, part));
+                    let covered = parts.all(|part| at.contains_rect(rect_of(&h, part)));
+                    if covered == painted_has(&h, EDIT_OPEN) {
+                        wrong.push(format!("{what} at {zoom}, behind {over} at {to:?}: hidden {covered}"));
+                    }
+                    (hidden, in_part) = (hidden + usize::from(covered), in_part + usize::from(!covered));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(hidden > 5 && in_part > 5, "{hidden} hidden, {in_part} in part");
+}
+
+#[test]
+fn a_long_note_keeps_the_message_that_an_edit_is_open_while_its_last_lines_are_in_sight() {
+    let mut t = typing("note");
+    retype(&mut t.h, &"one more line\n".repeat(20));
+    refuses_a_step(&mut t, "a long note");
+    t.h.run_steps(3);
+    assert!(has_id(&t.h, NOTE), "the note's card is in sight");
+    let text = t.h.ctx.read_response(archforge_ui_egui::widgets::egui_id(NOTE)).unwrap().rect;
+    let canvas = rect_of(&t.h, "workspace.canvas");
+    for (last_lines, said) in [(60.0, true), (-10.0, false)] {
+        t.h.state_mut().canvas.pan.y += canvas.top() + last_lines - text.bottom();
+        t.h.run_steps(3);
+        assert!(!has_id(&t.h, NOTE) || !rect_of(&t.h, NOTE).intersects(canvas), "the note's card is out of sight");
+        assert_eq!(painted_has(&t.h, EDIT_OPEN), said, "{last_lines} below the edge");
+        t.h.state_mut().canvas.pan.y -= canvas.top() + last_lines - text.bottom();
+    }
+}
+
+#[test]
+fn a_drawing_keeps_the_message_that_an_edit_is_open_while_an_editor_is_hidden() {
+    let (mut h, made, _) = super::actor_figures::drawing(0);
+    tap(&mut h, Key::Escape);
+    press(&mut h, &super::actors::row(&made["Loan"]));
+    h.state_mut().state.show_panel(Panel::Properties);
+    h.run_steps(3);
+    press(&mut h, "workspace.properties.attributes.add");
+    retype(&mut h, "rating");
+    press(&mut h, "workspace.panels.properties");
+    let cards = read_cards(&mut h);
+    draws(&mut h, &cards);
+    older_version(&mut h);
+    h.run_steps(30);
+    if !h.state().state.panel_collapsed {
+        press(&mut h, "workspace.panels.properties");
+    }
+    h.run_steps(3);
+    assert!(ends(&h) == cards.len() && uml_of(h.state()).member.is_some(), "a drawing, and an attribute out of sight");
+    assert!(painted_has(&h, EDIT_OPEN), "said while the drawing lasts");
+    tap(&mut h, Key::Escape);
+    h.run_steps(3);
+    assert!(ends(&h) == 0 && uml_of(h.state()).member.is_some() && !has_id(&h, NEW_ATTRIBUTE), "the attribute is open and out of sight");
+    assert!(!painted_has(&h, EDIT_OPEN), "nothing in sight is meant");
+}
+
+fn read_cards(h: &mut Window) -> Vec<String> {
+    let here = h.state().canvas.active.unwrap().to_string();
+    read(h, &here).iter().take(2).map(|n| n["id"].as_str().unwrap().to_string()).collect()
 }
 
 #[test]

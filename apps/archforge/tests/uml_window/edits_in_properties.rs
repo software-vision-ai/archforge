@@ -281,8 +281,9 @@ fn except(ended: &[&[&str]]) -> Vec<&'static str> {
 }
 
 type Way = fn(&mut Window, &Made);
+type Ways = Vec<(&'static str, Vec<&'static str>, Way)>;
 
-fn after<const N: usize>(ways: [(&'static str, Vec<&'static str>, Way); N]) {
+fn after(ways: Ways) {
     all_back(ways.into_iter().flat_map(|(way, edits, go)| {
         edits.into_iter().map(move |what| {
             let mut open = opened(what);
@@ -293,28 +294,36 @@ fn after<const N: usize>(ways: [(&'static str, Vec<&'static str>, Way); N]) {
     }));
 }
 
+fn closed() -> Ways {
+    vec![("Properties folded", except(&[NAMES]), |h, _| press(h, PROPERTIES)), ("Skills open", except(&[NAMES]), |h, _| press(h, SKILLS))]
+}
+
 #[test]
 fn a_refusal_opens_properties_on_the_edit_it_means() {
-    after([("Properties folded", except(&[NAMES]), |h, _| press(h, PROPERTIES)), ("Skills open", except(&[NAMES]), |h, _| press(h, SKILLS))]);
+    after(closed());
+}
+
+const NEVER_SCROLLED: &[&str] = &["a dependency's name", "a refused value of a slot", "a refused value of an object"];
+
+fn scrolled_away(open: &mut Open) {
+    for by in [-5000.0, 5000.0] {
+        if open.seen() {
+            wheel_properties(&mut open.h, by);
+        }
+    }
 }
 
 #[test]
 fn a_refusal_scrolls_properties_back_to_the_edit_it_means() {
-    let never_scrolled: &[&str] = &["a dependency's name", "a refused value of a slot", "a refused value of an object"];
-    all_back(except(&[never_scrolled, BINDINGS]).into_iter().map(|what| {
+    all_back(except(&[NEVER_SCROLLED, BINDINGS]).into_iter().map(|what| {
         let mut open = opened(what);
-        for by in [-5000.0, 5000.0] {
-            if open.seen() {
-                wheel_properties(&mut open.h, by);
-            }
-        }
+        scrolled_away(&mut open);
         (what.to_string(), open)
     }));
 }
 
-#[test]
-fn a_refusal_goes_back_to_the_element_of_the_edit_it_means() {
-    after([
+fn on_another_element() -> Ways {
+    vec![
         ("folded, another selected", except(&[NAMES]), |h, made| {
             press(h, PROPERTIES);
             press(h, &row(&made["Pair"]));
@@ -325,12 +334,16 @@ fn a_refusal_goes_back_to_the_element_of_the_edit_it_means() {
         }),
         ("another selected", vec!["a dependency's name"], |h, made| press(h, &row(&made["Pair"]))),
         ("an agent selects another", NAMES.to_vec(), |h, made| select(h, &[&made["Pair"]])),
-    ]);
+    ]
 }
 
 #[test]
-fn a_refusal_goes_back_from_another_tab_to_the_edit_it_means() {
-    after([
+fn a_refusal_goes_back_to_the_element_of_the_edit_it_means() {
+    after(on_another_element());
+}
+
+fn on_another_tab() -> Ways {
+    vec![
         ("Effective contents", except(&[VALUES, BINDINGS]), |h, made| open(h, &made["Result"])),
         ("folded, Effective contents", except(&[NAMES]), |h, made| {
             press(h, PROPERTIES);
@@ -340,20 +353,33 @@ fn a_refusal_goes_back_from_another_tab_to_the_edit_it_means() {
             press(h, SKILLS);
             shows_skill(h, made);
         }),
-    ]);
+    ]
+}
+
+#[test]
+fn a_refusal_goes_back_from_another_tab_to_the_edit_it_means() {
+    after(on_another_tab());
+}
+
+fn with_modifiers_closed() -> Ways {
+    vec![("closed", vec!["the modifiers of an end"], |h, _| press(h, "workspace.properties.end.1.modifiers"))]
 }
 
 #[test]
 fn a_refusal_opens_the_modifiers_it_means() {
-    after([("closed", vec!["the modifiers of an end"], |h, _| press(h, "workspace.properties.end.1.modifiers"))]);
+    after(with_modifiers_closed());
+}
+
+fn no_room() -> Ways {
+    vec![("a narrow window", EDITS.to_vec(), |h, _| {
+        h.set_size(egui::vec2(800.0, 640.0));
+        h.run();
+    })]
 }
 
 #[test]
 fn a_refusal_makes_room_for_the_edit_it_means() {
-    after([("a narrow window", EDITS.to_vec(), |h, _| {
-        h.set_size(egui::vec2(800.0, 640.0));
-        h.run();
-    })]);
+    after(no_room());
 }
 
 #[test]
@@ -390,6 +416,49 @@ fn a_refused_step_says_so_beside_the_edit_it_means() {
 
 const EDIT_OPEN: &str = "Finish or cancel your edit first.";
 
+fn refuses_a_step(open: &mut Open) -> bool {
+    archforge_ui_egui::testing::view_version(open.h.state_mut(), "c1".into(), "yesterday".into());
+    open.h.run_steps(30);
+    painted_has(&open.h, EDIT_OPEN) && open.seen()
+}
+
+fn as_it_goes_out_of_sight(mut open: Open, hides: impl FnOnce(&mut Open)) -> Option<&'static str> {
+    if !refuses_a_step(&mut open) {
+        return Some("not said beside its field");
+    }
+    let was = open.edits();
+    hides(&mut open);
+    open.h.run_steps(3);
+    match () {
+        () if open.seen() => Some("never out of sight"),
+        () if painted_has(&open.h, EDIT_OPEN) => Some("stays"),
+        () if open.edits() != was => Some("the edit changed"),
+        () if !refuses_a_step(&mut open) => Some("not shown and said again"),
+        () => None,
+    }
+}
+
+#[test]
+fn what_a_refused_step_says_goes_as_its_edit_goes_out_of_sight() {
+    let other_panels: Ways = vec![
+        ("Chat open", except(&[NAMES]), |h, _| press(h, "workspace.panels.agent")),
+        ("Appearance open", except(&[NAMES]), |h, _| press(h, "workspace.panels.appearance")),
+    ];
+    let mut wrong = Vec::new();
+    for (way, edits, go) in [closed(), other_panels, on_another_element(), on_another_tab(), with_modifiers_closed(), no_room()].concat() {
+        for what in edits {
+            wrong.extend(as_it_goes_out_of_sight(opened(what), |open| go(&mut open.h, &open.made)).map(|why| format!("{way}, {what}: {why}")));
+        }
+    }
+    for what in except(&[NEVER_SCROLLED, BINDINGS]) {
+        let mut open = opened(what);
+        let tall = ["the question on removing such an end", "the modifiers of an end"].contains(&what);
+        open.h.set_size(egui::vec2(1600.0, if tall { 500.0 } else { 420.0 }));
+        wrong.extend(as_it_goes_out_of_sight(open, scrolled_away).map(|why| format!("scrolled, {what}: {why}")));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn a_refusal_in_a_window_with_no_room_shows_the_edit_it_means_once_there_is_room() {
     let mut wrong = Vec::new();
@@ -409,7 +478,6 @@ fn a_refusal_in_a_window_with_no_room_shows_the_edit_it_means_once_there_is_room
 
 #[test]
 fn what_a_refused_step_says_ends_with_the_edit_it_means() {
-    const EDIT_OPEN: &str = "Finish or cancel your edit first.";
     let mut stays = Vec::new();
     for what in EDITS {
         let mut open = opened(what);

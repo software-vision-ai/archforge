@@ -47,13 +47,13 @@ fn edits(h: &Window) -> String {
     format!("{:?} {:?}", h.state().panels.name, er_of(h.state()))
 }
 
-const NAMES: [(&str, usize, &[&str], &str); 3] = [
+const NAMES: [Edit; 3] = [
     ("a name", 1, &["workspace.properties.name"], "workspace.properties.name"),
     ("a relationship's name", 3, &["workspace.properties.name"], "workspace.properties.name"),
     ("a role", 3, &["workspace.properties.role.to"], "workspace.properties.role.to"),
 ];
 
-pub(super) const EDITORS: [(&str, usize, &[&str], &str); 6] = [
+pub(super) const EDITORS: [Edit; 6] = [
     ("a column", 1, &["workspace.properties.columns.add"], "workspace.properties.column.name"),
     ("a key", 1, &["workspace.properties.keys.add"], "workspace.properties.key.name"),
     ("an index", 1, &["workspace.properties.indexes.add"], "workspace.properties.index.name"),
@@ -63,19 +63,25 @@ pub(super) const EDITORS: [(&str, usize, &[&str], &str); 6] = [
 ];
 
 type Way = fn(&mut Window, &[String; 4], &str);
+type Edit = (&'static str, usize, &'static [&'static str], &'static str);
 
-fn all_back(cases: &[(&str, usize, &[&str], &str)], ways: &[(&str, Way)]) {
+fn opened((what, of, clicks, field): &Edit) -> (Window, [String; 4]) {
+    let (mut h, made) = shop();
+    agent_selects(&mut h, &made[*of]);
+    for id in *clicks {
+        let at = reached_in_properties(&mut h, id);
+        click(&mut h, at);
+    }
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    typed(&mut h, "typed");
+    assert!(seen(&h, field), "{what}: open");
+    (h, made)
+}
+
+fn all_back(cases: &[Edit], ways: &[(&str, Way)]) {
     let mut failed = Vec::new();
-    for ((what, of, clicks, field), (way, go)) in cases.iter().flat_map(|edit| ways.iter().map(move |way| (edit, way))) {
-        let (mut h, made) = shop();
-        agent_selects(&mut h, &made[*of]);
-        for id in *clicks {
-            let at = reached_in_properties(&mut h, id);
-            click(&mut h, at);
-        }
-        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
-        typed(&mut h, "typed");
-        assert!(seen(&h, field), "{what}: open");
+    for (edit, (way, go)) in cases.iter().flat_map(|edit| ways.iter().map(move |way| (edit, way))) {
+        let ((mut h, made), (what, _, _, field)) = (opened(edit), edit);
         go(&mut h, &made, field);
         h.run_steps(3);
         assert!(!seen(&h, field), "{way}, {what}: out of sight");
@@ -138,4 +144,24 @@ fn a_refusal_goes_back_to_the_element_of_the_edit_it_means() {
         }),
     ];
     all_back(&EDITORS, &ways);
+}
+
+#[test]
+fn what_a_refused_step_says_goes_as_its_edit_goes_out_of_sight() {
+    let folds: Way = |h, _, _| press(h, "workspace.panels.properties");
+    let selects: Way = |h, made, _| agent_selects(h, &made[2]);
+    let said = |h: &Window| painted(h).iter().any(|t| t == "Finish or cancel your edit first.");
+    let cases = EDITORS.map(|edit| (edit, folds)).into_iter().chain(NAMES.map(|edit| (edit, selects)));
+    let mut stays = Vec::new();
+    for (edit, hides) in cases {
+        let ((mut h, made), (what, _, _, field)) = (opened(&edit), edit);
+        archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), "yesterday".into());
+        h.run_steps(5);
+        assert!(said(&h) && seen(&h, field), "{what}: said beside its field");
+        hides(&mut h, &made, field);
+        h.run_steps(3);
+        assert!(!seen(&h, field), "{what}: out of sight");
+        stays.extend(said(&h).then_some(what));
+    }
+    assert!(stays.is_empty(), "{stays:#?}");
 }
