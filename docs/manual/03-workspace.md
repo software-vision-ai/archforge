@@ -269,10 +269,12 @@ and ↓ move the selection a row, Page Up and Page Down a page, and Home and End
 last; the list follows the selection. With nothing selected, End selects the last row and the other
 three keys the first, as ↑ and ↓ do. Delete acts on the selected row, and F2 and Enter rename it. After
 you type in the filter field and press Enter or Escape, all these keys act on the selected row too,
-without a click on it. When what is selected has no row in **Models**, or the filter hides its row, the
-diagram has the keys, see [Selecting and the canvas](#selecting-and-the-canvas). When **Models** is folded
-away, the window is too narrow for it or another explorer shows, it lets these keys go to what shows;
-click a row of **Models** again to take them back.
+without a click on it. When you then fold the selected row away, the keys stay with **Models**: Delete,
+F2 and Enter do nothing until the row shows again, and the others go to the first or the last row. When
+what is selected has no row in **Models**, or the filter hides its row, the diagram has the keys, see
+[Selecting and the canvas](#selecting-and-the-canvas). When **Models** is folded away, the window is too
+narrow for it or another explorer shows, it lets these keys go to what shows; click a row of **Models**
+again to take them back.
 
 An element exists once in the model and can appear on many diagrams. Drag an element from Models
 onto a diagram to show it there.
@@ -326,8 +328,10 @@ colour for its name.
 - What is selected decides whether the diagram or **Models** gets the arrow keys, Enter, Delete, F2 and
   Select all. What the search or an agent selects on the open diagram needs no click on the canvas first.
   After you click in **Models** or use its filter field, the row selected there gets them, also when the
-  diagram shows the same element. While a note, a line or anything else without a row in **Models** is
-  selected, the diagram gets them.
+  diagram shows the same element. While several things are selected, or a note, a line or anything else
+  without a row in **Models**, the diagram gets them. An element that the open diagram does not show keeps
+  the arrow keys, Delete and F2 in **Models** until you click the canvas, and so does any element with a row
+  there while a skill is open. While a menu of **Properties** is open, the keys stay with the menu.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place, or select the box and press F2. A name that is

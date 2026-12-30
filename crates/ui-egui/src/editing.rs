@@ -538,7 +538,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
         None => Action::Nothing,
     };
     if resp.clicked() || resp.drag_started() || resp.secondary_clicked() {
-        (shell.canvas.focused, shell.canvas.lent) = (true, false);
+        crate::canvas::used(shell);
         shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
@@ -1571,6 +1571,10 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
     }
 }
 
+pub(crate) fn menu_open(shell: &Shell) -> bool {
+    shell.panels.menu_open() || shell.chat_panel.row_menu.is_some() || shell.diagrams.menu.is_some()
+}
+
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {
     let c = &shell.canvas;
     c.rename.is_some()
@@ -1579,7 +1583,7 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.reuse.is_some()
         || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
-        || shell.notation_states.menu_takes_keys(shell.panels.menu)
+        || menu_open(shell)
 }
 
 pub(crate) fn open_before_properties(shell: &Shell) -> usize {
@@ -1602,35 +1606,34 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
 }
 
 pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
-    if !shell.canvas.focused
-        || !crate::actions::free(shell)
-        || canvas_busy(shell)
-        || shell.chat_panel.row_menu.is_some()
-        || shell.diagrams.menu.is_some()
-    {
+    let here = selects_here(shell, d);
+    if !(shell.canvas.focused || here) || !crate::actions::free(shell) || canvas_busy(shell) {
         return;
     }
     if ui.memory(|m| m.focused().is_some()) {
         return;
     }
-    let menu = crate::kinds::popover_takes_keys(shell);
     let (escape, delete, rename, shift, add_row, add_second, left, right, up, down) = ui.input(|i| {
         let command = egui::Modifiers::COMMAND;
         (
             i.key_pressed(egui::Key::Escape),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
-            !menu && crate::actions::plain_press(i, egui::Key::F2),
+            crate::actions::plain_press(i, egui::Key::F2),
             i.modifiers.shift,
-            !menu && crate::actions::chord_press(i, egui::Key::Enter, command),
-            !menu && crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowLeft),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowRight),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowUp),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
+            crate::actions::chord_press(i, egui::Key::Enter, command),
+            crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT),
+            crate::actions::plain_press(i, egui::Key::ArrowLeft),
+            crate::actions::plain_press(i, egui::Key::ArrowRight),
+            crate::actions::plain_press(i, egui::Key::ArrowUp),
+            crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
-    if shell.explorer.has_keys() && !escape {
+    let walked = crate::kinds::popover_takes_keys(shell);
+    if !escape && (walked || crate::explorer::has_keys(shell)) {
         return;
+    }
+    if delete && here {
+        crate::explorer::leaves_its_diagram(shell);
     }
     if shell.canvas.inspecting_effective() {
         if escape {
@@ -1643,8 +1646,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         }
     }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    let list = !escape && shell.panels.menu.is_some() && ui.input(|i| crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::NONE));
-    if !list && kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
         shell.panels.escape_elsewhere |= escape;
         ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
         return;
@@ -1652,7 +1654,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if shell.looking_only() && !escape {
         return;
     }
-    if escape && menu {
+    if escape && walked {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
         return;

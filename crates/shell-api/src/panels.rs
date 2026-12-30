@@ -43,6 +43,7 @@ pub struct State {
     pub name: Option<NameEdit>,
     pub menu: Option<MenuId>,
     pub menu_at_start: bool,
+    menu_out_of_sight: bool,
     pub menu_unanswered: Option<MenuId>,
     pub escape_elsewhere: bool,
     pub open_elsewhere: bool,
@@ -318,13 +319,18 @@ pub fn keys_at_start(ui: &egui::Ui) -> Option<egui::Id> {
 }
 
 impl State {
-    pub fn begin_frame(&mut self) {
+    pub fn begin_frame(&mut self, menu_drawn: bool) {
         if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
             self.close_menu();
         }
-        self.menu_at_start = self.menu.is_some();
+        self.menu_out_of_sight = self.menu_at_start && !menu_drawn;
+        self.menu_at_start = self.menu.is_some() || self.picker.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
+    }
+
+    pub fn menu_open(&self) -> bool {
+        !self.menu_out_of_sight && (self.menu.is_some() || self.picker.is_some())
     }
 
     pub fn close_menu(&mut self) {

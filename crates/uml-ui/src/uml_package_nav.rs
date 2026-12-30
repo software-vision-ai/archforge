@@ -343,7 +343,9 @@ fn stay(cx: &mut Ctx, why: String, now: f64) {
 }
 
 fn keys(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj, here: Obj, now: f64) {
-    if !cx.canvas.focused
+    let selected = cx.session.as_ref().and_then(|s| selected_package(cx, s.doc(), d));
+    if !(cx.canvas.focused || selected.is_some())
+        || cx.panels.menu_open()
         || cx.canvas.rename.is_some()
         || uml(cx.notation_states).is_some_and(|uml| uml.inline.is_some())
         || cx.canvas.note_edit.is_some()
@@ -360,7 +362,7 @@ fn keys(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj, here: Obj, now: f64) {
         );
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    if down && let Some(package) = selected_package(cx, store, d) {
+    if down && let Some(package) = selected {
         enter(cx, package, now);
     } else if up && let Some(parent) = archforge_uml::commands::package_of(store, here).and_then(|p| store.uuid(p).ok()) {
         leave(cx, parent, now);

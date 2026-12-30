@@ -426,21 +426,10 @@ fn a_shell_keeps_no_state_for_a_notation_whose_screens_part_it_is_not_given() {
 }
 
 #[test]
-fn only_a_notation_s_typed_menu_takes_the_keys() {
-    use archforge_shell_api::notation_ui::NotationStates;
-    let uis = SCREENS.notation_uis();
-    use archforge_shell_api::notation_ui::MenuId;
-    let states = NotationStates::new(uis);
-    let pick = uml_state::menus::STEREOTYPE_PICK;
-    assert!(states.menu_takes_keys(Some(pick)), "the Stereotypes picker takes the keys");
-    assert!(!states.menu_takes_keys(None), "no menu open takes nothing");
-    assert!(!states.menu_takes_keys(Some(uml_state::menus::STEREOTYPE_PROFILE)), "a select of UML's leaves the keys");
-    assert!(!states.menu_takes_keys(Some(MenuId::of(archforge_er::INDEX, pick.key))), "ER's menu under the picker's key is not the picker");
-    assert!(!states.menu_takes_keys(Some(MenuId::shell(pick.key))), "nor is the shell's");
-    assert!(!states.menu_takes_keys(Some(pick.at(1))), "the picker is shown once");
-
+fn a_notation_closes_only_the_menus_of_its_own_editors() {
+    use archforge_shell_api::notation_ui::{MenuId, NotationStates};
     let mut binding = Some(uml_state::menus::BINDING_ARGUMENT.at(2));
-    let mut states = NotationStates::new(uis);
+    let mut states = NotationStates::new(SCREENS.notation_uis());
     states.close_editors(&mut binding);
     assert_eq!(binding, None, "a binding's argument menu closes with the editors, whichever parameter it is on");
     let theirs = MenuId::of(archforge_er::INDEX, uml_state::menus::BINDING_TEMPLATE.key);

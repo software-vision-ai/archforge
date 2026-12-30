@@ -154,12 +154,16 @@ the same actor stands on any number of them.
   open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
   Select all (AR-1083). After a click in Models or in its filter, its selected row gets them, also when the
-  diagram shows the element. A note, a note's link, a line without a row there, and an element whose row the filter
-  hides leave them to the diagram. With nothing selected, Enter still finishes a drawing after a click beside the
-  rows, and Select all needs a click on the canvas first. What the search or an agent selects on the diagram needs
-  no such click, also after a skill's tab. An element that no diagram shows has the keys in Models once the search
-  finds it, and once an agent selects it unless the canvas was clicked last: then Delete, F2 and the arrows do
-  nothing.
+  diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
+  nothing then, and an arrow selects the first row. Several figures, a note, a note's link, a line without a row
+  there, and an element whose row the filter hides leave them to the diagram. With nothing selected, Enter still
+  finishes a drawing after a click beside the rows, and Select all needs a click on the canvas first. What the
+  search or an agent selects on the diagram needs no such click, also after a skill's tab. An element that the open
+  diagram does not show has the arrows, Delete and F2 in Models once the search finds it, also after a click in
+  Properties, and once an agent selects it unless the canvas was clicked last: then they do nothing. While a skill
+  shows, the element selected has them in Models. What Delete took off its diagram stays in the model when Delete is
+  pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open, no key
+  reaches the diagram or the rows.
 
 ## How to get to it (user POV)
 
@@ -439,11 +443,18 @@ package.
     question comes (`workspace.explorer.delete.cancel`). Cancel: the figure is still there. F2 opens the name in
     Models; Escape. The same with Escape in place of Enter after the filter's text. Then type `Desk` as the filter
     with `Member` still selected, press Escape and Delete: the figure goes off the diagram and `uml.actor.list`
-    still has `Member`; undo.
+    still has `Member`; undo. Click the figure, click the note with Shift, type `Member` as the filter and press
+    Enter, then Delete: both go off the diagram; undo.
+  - A row folded away: click the canvas, then the row of `Member`, then `workspace.explorer.fold-all` until the row
+    is gone. Delete, F2 and Enter: the figure stays, no name opens and no question comes. Down selects the first row.
+    Click the figure, fold its row away again and press Delete: the figure goes off the diagram; undo.
+  - A menu of Properties: on `Classes` click the card of `Desk`, then `workspace.properties.class.visibility`. Down,
+    Delete and F2 change nothing on the diagram, and the menu stays open. Escape, then Down: the card moves.
   - A drawing: on a class diagram with three classes choose **N-ary association**, click the three cards, click
     below the last row of Models and press Enter: `document.inspect` gives "Add n-ary association" as `undo`.
   - An element that no diagram shows: find it with ctrl+k and press Enter. F2 opens its name in Models, and after
-    Escape, Down selects another row.
+    Escape, Down selects another row. The same after a click on an empty part of Properties, and with `Member`
+    selected while the tab of `Rules` shows.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

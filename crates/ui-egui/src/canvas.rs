@@ -427,12 +427,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         shell.canvas.pan = Vec2::ZERO;
     }
     shell.canvas.shown = shell.canvas.active;
-    let here = crate::editing::selects_here(shell, d);
-    if here && !shell.canvas.focused && !shell.explorer.has_keys() {
-        (shell.canvas.focused, shell.canvas.lent) = (true, true);
-    } else if shell.canvas.lent && !here {
-        (shell.canvas.focused, shell.canvas.lent) = (false, false);
-    }
     if effective {
         shell.canvas.zoom_intent = 0.0;
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
@@ -1566,8 +1560,20 @@ pub(crate) fn minimap_box(shell: &Shell, r: Rect) -> Option<Rect> {
 
 pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
     shell.canvas.tool = tool;
-    (shell.canvas.focused, shell.canvas.lent) = (true, false);
-    shell.explorer.focused = false;
+    used(shell);
+}
+
+pub(crate) fn used(shell: &mut Shell) {
+    shell.canvas.focused = true;
+    (shell.explorer.focused, shell.explorer.last) = (false, false);
+}
+
+pub(crate) fn has_keys(shell: &Shell) -> bool {
+    (shell.canvas.focused || shows_selected(shell)) && !crate::explorer::has_keys(shell)
+}
+
+pub(crate) fn shows_selected(shell: &Shell) -> bool {
+    active_diagram(shell).is_some_and(|d| crate::editing::selects_here(shell, d))
 }
 
 const MORE: &str = "toolbar.more";

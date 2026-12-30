@@ -262,10 +262,6 @@ impl NotationState for UmlState {
         self.convert.is_some()
     }
 
-    fn menu_takes_keys(&self, menu: MenuId) -> bool {
-        menu == menus::STEREOTYPE_PICK || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
-    }
-
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;

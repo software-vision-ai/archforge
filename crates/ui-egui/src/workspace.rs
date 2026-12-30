@@ -99,7 +99,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         shell.panel_needs_room = !fits(explorer_w) && fits(None);
         shell.explorer.pressed.drop_repeats(ui.ctx());
         let takers = shell.explorer.takers();
-        shell.panels.begin_frame();
+        crate::explorer::begin_frame(shell);
+        shell.panels.begin_frame(ux::overlaid(ui.ctx()));
         let open = crate::editing::open_before_properties(shell);
         shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
