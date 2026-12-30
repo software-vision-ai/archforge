@@ -1495,6 +1495,10 @@ impl NotationUi for UmlUi {
         crate::uml_sets::chord_pressed(cx, ui)
     }
 
+    fn end_typing(&self, cx: &mut Ctx) -> Option<EndedText> {
+        crate::uml_inline::end(cx, true)
+    }
+
     fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
         if shown.is_none()
             && let Some(uml) = uml_mut(cx.notation_states)

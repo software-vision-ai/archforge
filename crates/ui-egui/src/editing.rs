@@ -1001,13 +1001,15 @@ pub(crate) fn not_written(ended: &[EndedText]) -> Option<String> {
     (!lost.is_empty()).then(|| lost.join("\n"))
 }
 
-pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
-    let away = |node: Uuid| {
-        let store = shell.session.as_ref().map(|s| s.doc());
-        store.is_some_and(|s| shown.is_none() || s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != shown)
-    };
-    let name = shell.canvas.rename.take_if(|r| away(r.node));
-    let note = shell.canvas.note_edit.take_if(|n| away(n.node));
+pub(crate) fn end_typing(shell: &mut Shell) -> Vec<EndedText> {
+    let (name, note, uis) = (shell.canvas.rename.take(), shell.canvas.note_edit.take(), shell.notation_uis);
+    let mut ended = ended(shell, name, note);
+    shell.cx(|cx| ended.extend(uis.iter().filter_map(|ui| ui.end_typing(cx))));
+    ended.extend(crate::explorer::end_typing(shell));
+    ended
+}
+
+fn ended(shell: &Shell, name: Option<NodeRename>, note: Option<NoteEdit>) -> Vec<EndedText> {
     let mut ended = Vec::new();
     if let Some(name) = name.filter(|r| name_retyped(shell, r)) {
         let kinds = shell.kinds;
@@ -1016,6 +1018,17 @@ pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
     if let Some(note) = note.filter(|n| note_retyped(shell, n)) {
         ended.push(EndedText { text: note.text.trim().to_string(), take: Box::new(move |cx| take_note(cx, &note)) });
     }
+    ended
+}
+
+pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
+    let away = |node: Uuid| {
+        let store = shell.session.as_ref().map(|s| s.doc());
+        store.is_some_and(|s| shown.is_none() || s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != shown)
+    };
+    let name = shell.canvas.rename.take_if(|r| away(r.node));
+    let note = shell.canvas.note_edit.take_if(|n| away(n.node));
+    let mut ended = ended(shell, name, note);
     let shown = shown.and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
     if std::mem::replace(&mut shell.drawn_diagram, shown) != shown {
         (shell.canvas.gesture, shell.canvas.minimap_drag) = (None, None);

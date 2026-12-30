@@ -356,7 +356,11 @@ fn on_its_card(cx: &Ctx, inline: &InlineMember, shown: Option<Uuid>) -> bool {
 
 pub(crate) fn end_away_from(cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
     let away = uml(cx.notation_states).and_then(|uml| uml.inline.as_ref()).is_some_and(|inline| !on_its_card(cx, inline, shown));
-    let ended = uml_mut(cx.notation_states).and_then(|uml| uml.inline.take_if(|_| away));
+    end(cx, away)
+}
+
+pub(crate) fn end(cx: &mut Ctx, ends: bool) -> Option<EndedText> {
+    let ended = uml_mut(cx.notation_states).and_then(|uml| uml.inline.take_if(|_| ends));
     if cx.panels.menu == Some(menus::INLINE_TYPE) && uml(cx.notation_states).is_none_or(|uml| uml.inline.is_none()) {
         cx.panels.menu = None;
     }

@@ -1028,6 +1028,190 @@ fn a_reason_is_read_beside_the_word_that_a_version_was_skipped() {
     assert!(lost.is_empty(), "{lost:#?}");
 }
 
+const REPLACED: [&str; 2] = ["another branch", RESTORED];
+
+fn held_beside_another_project(what: &str, ending: &str) -> (Typing, std::sync::Arc<SavingHost>) {
+    let mut t = typing(what);
+    let library = archforge_ui_egui::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() };
+    t.h.state_mut().open_project(library);
+    t.h.state_mut().activate(0);
+    t.h.run_steps(3);
+    let (package, here) = (t.package.clone(), t.here.clone());
+    let another = structure(&mut t.h, &package, "Another");
+    open(&mut t.h, &another);
+    open(&mut t.h, &here);
+    let host = hold(&mut t, what, ending);
+    (t, host)
+}
+
+#[test]
+fn a_text_typed_over_what_a_switch_or_a_restore_replaces_is_quoted_and_never_written() {
+    let ways: [(&str, Way); 7] = [
+        ("it stays in sight", |_| {}),
+        ("Home", |t| press(&mut t.h, "workspace.header.home")),
+        ("another project", |t| press(&mut t.h, "workspace.header.project.1")),
+        ("another diagram", |t| {
+            let known = [&t.here, &t.result, &t.skill].map(|tab| id(tab));
+            let other = *t.h.state().canvas.tabs.iter().find(|tab| !known.contains(tab)).unwrap();
+            press(&mut t.h, &format!("workspace.tabs.{other}"));
+        }),
+        WAYS[0],
+        WAYS[1],
+        WAYS[3],
+    ];
+    let mut wrong = Vec::new();
+    for (what, (way, go)) in KINDS.into_iter().flat_map(|what| ways.map(|way| (what, way))) {
+        for (ending, entered) in REPLACED.into_iter().flat_map(|ending| [false, true].map(|entered| (ending, entered))) {
+            let case = format!("{what}, {way}, {ending}, entered {entered}");
+            let (mut t, host) = held_beside_another_project(what, ending);
+            let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+            fill(&mut t.h, what, false);
+            if entered {
+                enter(&mut t.h, what);
+            }
+            go(&mut t);
+            t.h.run_steps(2);
+            over(&mut t, &host, ending, rows);
+            if t.h.state().active != Some(0) {
+                press(&mut t.h, "workspace.header.project.0");
+            }
+            t.h.run_steps(3);
+            let quoted = |h: &Window| reads(h) && notice(h).is_some_and(|why| why.contains("“rating”"));
+            let first = (fields(&t.h), quoted(&t.h), text(&mut t, what) == was);
+            home_and_back(&mut t.h);
+            let again = (fields(&t.h), quoted(&t.h), text(&mut t, what) == was);
+            enter(&mut t.h, what);
+            t.h.run_steps(2);
+            let after = (undo_label(&t.h), text(&mut t, what) == was);
+            if (first, again) != ((false, true, true), (false, true, true)) || after != (None, true) {
+                wrong.push(format!(
+                    "{case}: open, quoted, as it was {first:?}, after Home and back {again:?}, after Enter {after:?}: {:?}",
+                    notice(&t.h)
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_name_typed_in_models_as_a_switch_or_a_restore_ends_is_quoted_and_never_written() {
+    for (ending, home) in REPLACED.into_iter().flat_map(|ending| [false, true].map(|home| (ending, home))) {
+        let case = format!("{ending}, Home {home}");
+        let (mut t, host) = held_beside_another_project("class", ending);
+        tap(&mut t.h, Key::Escape);
+        let (rows, was) = (rows_now(&t.h), text(&mut t, "class"));
+        t.h.state_mut().state.show_explorer(Explorer::Models);
+        press(&mut t.h, &super::actors::row(&t.element));
+        tap(&mut t.h, Key::F2);
+        assert!(has_id(&t.h, "workspace.explorer.rename"), "{case}: open");
+        retype(&mut t.h, "rating");
+        if home {
+            press(&mut t.h, "workspace.header.home");
+        }
+        over(&mut t, &host, ending, rows);
+        if home {
+            press(&mut t.h, "workspace.header.project.0");
+        }
+        t.h.run_steps(3);
+        tap(&mut t.h, Key::Enter);
+        let quoted = reads(&t.h) && notice(&t.h).is_some_and(|why| why.contains("“rating”"));
+        assert_eq!((has_id(&t.h, "workspace.explorer.rename"), quoted, text(&mut t, "class")), (false, true, was), "{case}");
+    }
+}
+
+#[test]
+fn keys_pressed_on_as_a_switch_ends_the_field_change_nothing() {
+    for what in KINDS {
+        let (mut t, host) = held(what, "another branch");
+        let rows = rows_now(&t.h);
+        fill(&mut t.h, what, false);
+        over(&mut t, &host, "another branch", rows.clone());
+        typed(&mut t.h, "n");
+        for pressed in [Key::Backspace, Key::Delete, Key::ArrowLeft, Key::Enter] {
+            tap(&mut t.h, pressed);
+        }
+        assert_eq!((fields(&t.h), rows_now(&t.h) == rows, undo_label(&t.h)), (false, true, None), "{what}");
+    }
+}
+
+#[test]
+fn a_drag_and_a_drawing_go_on_as_a_switch_ends() {
+    let mut t = typing("class");
+    let card = run(&mut t.h, "uml.class.add", json!({ "name": "Book", "package": t.package }));
+    let card = place(&mut t.h, &t.here, &card, 600, 200);
+    let host = hold(&mut t, "class", "another branch");
+    tap(&mut t.h, Key::Escape);
+    let rows = rows_now(&t.h);
+    draws(&mut t.h, &[t.node.clone(), card.clone()]);
+    over(&mut t, &host, "another branch", rows);
+    assert_eq!(ends(&t.h), 2, "the line is still being drawn");
+
+    let mut t = typing("class");
+    let host = hold(&mut t, "class", "another branch");
+    tap(&mut t.h, Key::Escape);
+    let (rows, was) = (rows_now(&t.h), node_bounds(&t.h, &t.node));
+    let from = rect_of(&t.h, &node_id(&t.node)).center();
+    pointer(&mut t.h, from, None);
+    pointer(&mut t.h, from, Some((egui::PointerButton::Primary, true)));
+    pointer(&mut t.h, from + egui::vec2(60.0, 0.0), None);
+    over(&mut t, &host, "another branch", rows);
+    pointer(&mut t.h, from + egui::vec2(60.0, 0.0), Some((egui::PointerButton::Primary, false)));
+    assert!((node_bounds(&t.h, &t.node).x - was.x - 60.0).abs() < 1.0, "the card stays under the mouse");
+}
+
+#[test]
+fn a_refused_text_in_sight_keeps_its_reason_as_a_switch_or_a_restore_ends() {
+    let mut wrong = Vec::new();
+    for (what, ending) in KINDS.into_iter().flat_map(|what| REPLACED.map(|ending| (what, ending))) {
+        let why = reason(what);
+        for home in [false, true] {
+            let (mut t, host) = held_beside_another_project(what, ending);
+            let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+            fill(&mut t.h, what, true);
+            if home {
+                press(&mut t.h, "workspace.header.home");
+            }
+            over(&mut t, &host, ending, rows);
+            if home {
+                press(&mut t.h, "workspace.header.project.0");
+            }
+            t.h.run_steps(3);
+            let said = notice(&t.h).unwrap_or_default();
+            let quoted = said.contains("“rating: Currency”") == (what == "member");
+            if !reads(&t.h) || !said.starts_with(&why) || !quoted || fields(&t.h) || text(&mut t, what) != was {
+                wrong.push(format!("{what}, {ending}, Home {home}: open {}, said {said:?}, not {why:?}", fields(&t.h)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_field_in_sight_stays_open_only_over_the_document_it_was_opened_on() {
+    let mut wrong = Vec::new();
+    for (what, ending) in KINDS.into_iter().flat_map(|what| ENDS_AS_IT_WAS.into_iter().chain(REPLACED).map(move |ending| (what, ending))) {
+        for typed in [false, true] {
+            let (mut t, host) = held(what, ending);
+            let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+            if typed {
+                fill(&mut t.h, what, false);
+            }
+            over(&mut t, &host, ending, rows);
+            let (open, said) = (fields(&t.h), notice(&t.h));
+            if open {
+                enter(&mut t.h, what);
+                t.h.run_steps(2);
+            }
+            let (same, now) = (!REPLACED.contains(&ending), text(&mut t, what));
+            if open != same || said.is_some() != (typed && !same) || now != if typed && same { "rating" } else { was.as_str() } {
+                wrong.push(format!("{what}, {ending}, typed {typed}: open {open}, said {said:?}, {now:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn a_text_typed_in_a_hold_that_only_closing_ends_is_dropped_with_a_word() {
     let mut lost = Vec::new();

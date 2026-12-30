@@ -444,6 +444,10 @@ pub trait NotationUi: Sync {
         let _ = (cx, ui);
         false
     }
+    fn end_typing(&self, cx: &mut Ctx) -> Option<EndedText> {
+        let _ = cx;
+        None
+    }
     fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
         let _ = (cx, shown);
         None

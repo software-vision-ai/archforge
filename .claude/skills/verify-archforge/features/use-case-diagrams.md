@@ -152,7 +152,8 @@ the same actor stands on any number of them.
   An n-ary association or a link still being drawn ends too. A member's type menu closes with its field. When an agent
   removes the diagram or takes the figure off it, the text is taken as well, and with the element it goes unsaid. While
   another version loads, the text waits and is taken into current work; after a switch to another branch or a Restore
-  it is not written, and the notice quotes it. While a field is open, another version cannot be picked, "Finish or
+  it is not written, and the notice quotes it, also when its field, on the diagram or in Models, is still open as
+  the switch or the Restore ends, which closes it. While a field is open, another version cannot be picked, "Finish or
   cancel your edit first.", and a name, a note's text, a member or an editor of Properties that is out of sight is
   shown again: the diagram moves to it, or Models or Properties opens. While a mouse button is down, it waits until the
   button is up, so a card dragged then stays under the mouse. The message goes as soon as nothing is being edited,

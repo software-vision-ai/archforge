@@ -13,7 +13,7 @@ pub(crate) use archforge_shell_api::notation_ui::Tree;
 use crate::home::control;
 use crate::home_search::Typed;
 use crate::i18n::{fmt, tr, trn};
-use crate::notation_ui::{Added, NotationUi, Offer};
+use crate::notation_ui::{Added, EndedText, NotationUi, Offer};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -493,6 +493,14 @@ fn commit_rename(shell: &mut Shell) {
             }
         }
     }
+}
+
+pub(crate) fn end_typing(shell: &mut Shell) -> Option<EndedText> {
+    let name = shell.explorer.rename.take()?;
+    let store = shell.session.as_ref()?.doc();
+    let now = name_of(store, store.by_uuid(name.target)?);
+    let typed = archforge_shell_api::editing::retyped(&name.was, &name.text, &now);
+    typed.then(|| EndedText { text: name.text.trim().to_string(), take: Box::new(|_| Ok(())) })
 }
 
 fn renames(shell: &Shell, obj: Obj) -> bool {

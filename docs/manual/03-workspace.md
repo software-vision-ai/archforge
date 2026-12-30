@@ -355,7 +355,8 @@ colour for its name.
   removed, the text goes with it.
 - While Archforge loads another version, such text waits, and the diagram keeps the old name until the loading
   is over. Then the text goes into your current work. When you switched to another branch or restored a version,
-  it isn't written, and Archforge shows you what you had typed.
+  it isn't written, and Archforge shows you what you had typed. A field that is still open then, on the diagram or in
+  **Models**, closes.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
