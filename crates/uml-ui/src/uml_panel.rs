@@ -1130,7 +1130,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 edit.params.push(ParamEdit { name: String::new(), ty: String::new(), multiplicity: String::new() });
             }
             for i in anew..edit.params.len() {
-                widgets::forget_typing(ui.ctx(), widgets::egui_id(&format!("workspace.properties.member.parameter.{i}.name")));
+                for part in ["name", "multiplicity"] {
+                    widgets::forget_typing(ui.ctx(), widgets::egui_id(&format!("workspace.properties.member.parameter.{i}.{part}")));
+                }
             }
             cy += 24.0 + 12.0;
         }
