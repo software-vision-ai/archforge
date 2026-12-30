@@ -104,6 +104,7 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     let body = Rect::from_min_max(pos2(r.left(), r.top() + y - 14.0), r.max);
     let mut panel = std::mem::take(&mut shell.chat_panel);
     let mut acts = Vec::new();
+    let own = shell.registry.drawn();
     match panel.view {
         View::History => history(shell, ui, p, body, &mut panel, &mut acts),
         View::Conversation => {
@@ -116,6 +117,7 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
             }
         }
     }
+    panel.menu &= shell.registry.drew_since(own, widgets::egui_id("workspace.chat.badge"));
     if let Some(url) = panel.link.clone()
         && let Some(open) = crate::skill_tab::link_card(shell, ui, p, body, "workspace.chat.link.layer", "workspace.chat.link", &url)
     {
@@ -408,10 +410,8 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     paint.galley(pos2(badge.left() + 25.0, badge.center().y - label_g.size().y / 2.0), label_g, p.text_secondary.into());
     ux::icon_mid(&paint, pos2(badge.right() - 12.0, badge.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     crate::settings::focus_ring(&paint, p, badge, 6.0, &resp);
-    if resp.clicked() && !busy {
-        panel.menu = !panel.menu;
-    }
-    if panel.menu && !busy {
+    panel.menu = !busy && panel.menu != resp.clicked();
+    if panel.menu {
         badge_menu(shell, ui, p, badge, panel, acts);
     }
     let Some(chat) = panel.chat.as_ref() else { return };

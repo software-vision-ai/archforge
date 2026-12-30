@@ -1572,6 +1572,10 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
 }
 
 pub(crate) fn menu_open(shell: &Shell) -> bool {
+    menu_beside_the_canvas(shell) || shell.canvas.popover.is_some() || shell.chat_panel.menu
+}
+
+fn menu_beside_the_canvas(shell: &Shell) -> bool {
     shell.panels.menu_open() || shell.chat_panel.row_menu.is_some() || shell.diagrams.menu.is_some()
 }
 
@@ -1583,7 +1587,7 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.reuse.is_some()
         || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
-        || menu_open(shell)
+        || menu_beside_the_canvas(shell)
 }
 
 pub(crate) fn open_before_properties(shell: &Shell) -> usize {
