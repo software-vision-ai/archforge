@@ -125,10 +125,13 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     if !crate::actions::free(shell) {
         held.extend(crate::hold_keys(ui.ctx()));
     }
+    let notice_width = (canvas_rect.width() - 32.0).max(0.0);
     let below_path = match shell.canvas.active.filter(|id| shell.session.as_ref().is_some_and(|s| crate::skill_tab::is_skill(s.doc(), *id))) {
         Some(skill) => {
+            let said = notice_text(shell, ui, p, notice_width).filter(|_| !shell.canvas.notice_is_refused_step());
+            let below = said.map_or(0.0, |g| (g.size().y - types::CAPTION.line).max(0.0));
             ui.scope(|ui| {
-                ui.add_enabled_ui(!shell.looking_only(), |ui| crate::skill_tab::draw(shell, ui, p, canvas_rect, skill));
+                ui.add_enabled_ui(!shell.looking_only(), |ui| crate::skill_tab::draw(shell, ui, p, canvas_rect, below, skill));
             });
             0.0
         }
@@ -142,14 +145,17 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
         if shell.canvas.notice_is_refused_step() {
             refused_toast(shell, ui, p, canvas_rect);
         } else {
-            notice(shell, ui, p, canvas_rect.min + vec2(16.0, 12.0 + below_path), (canvas_rect.width() - 32.0).max(0.0));
+            notice(shell, ui, p, canvas_rect.min + vec2(16.0, 12.0 + below_path), notice_width);
         }
     }
 }
 
+fn notice_text(shell: &Shell, ui: &egui::Ui, p: &Palette, width: f32) -> Option<std::sync::Arc<egui::Galley>> {
+    Some(ux::galley_rows(ui.painter(), shell.canvas.notice.as_ref()?, types::CAPTION, p.amber, Some(width), 8))
+}
+
 pub(crate) fn notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32) -> f32 {
-    let Some(notice) = shell.canvas.notice.clone() else { return 0.0 };
-    let g = ux::galley_rows(ui.painter(), &notice, types::CAPTION, p.amber, Some(width), 8);
+    let (Some(notice), Some(g)) = (shell.canvas.notice.clone(), notice_text(shell, ui, p, width)) else { return 0.0 };
     let area = Rect::from_min_size(at, g.size());
     ui.painter().galley(at, g, p.amber.into());
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", area, &notice);

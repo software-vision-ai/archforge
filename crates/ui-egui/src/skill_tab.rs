@@ -219,7 +219,7 @@ fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f
     y + 4.0
 }
 
-pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid) {
+pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, below: f32, id: Uuid) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.surface);
     shell.canvas.focused = false;
@@ -228,7 +228,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
     let Some(i) = shell.canvas.skills.iter().position(|d| d.skill == id) else { return };
     let left = r.left() + MARGIN;
     let width = (r.width() - 2.0 * MARGIN).clamp(0.0, COLUMN);
-    let mut y = header(shell, ui, p, left, width, r.top() + 28.0, i, s) + 6.0;
+    let mut y = header(shell, ui, p, left, width, r.top() + 28.0 + below, i, s) + 6.0;
     if shell.session.as_ref().is_none_or(|x| skill_obj(x.doc(), id).is_none()) {
         return;
     }
