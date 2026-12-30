@@ -23,7 +23,7 @@ operating system, so the shell never depends on it and it is never built for the
 | `SERVICE`, `MAX_SECRET_BYTES`, `MAX_NAME_BYTES`, `MAX_DETAIL_BYTES`, `REDACTED` | `Archforge`, 1 KiB (within every platform's limit), 64, 1 KiB, `Secret(<redacted>)` |
 
 **A secret cannot be logged by accident.** `Secret`'s `Debug` prints `Secret(<redacted>)` whatever
-its value; it has no `Display`, no `Clone` and no serialisation (two `compile_fail` doc tests hold
+its value; it has no `Display`, no `Clone` and no serialisation (two tests hold
 that), and its bytes are overwritten with `zeroize` when it is dropped. No error carries a secret:
 the store's errors that hold the stored bytes are overwritten and reduced to a name, a platform
 message is scrubbed of the value a `set` gave it and only then capped at 1 KiB (so no cut leaves part

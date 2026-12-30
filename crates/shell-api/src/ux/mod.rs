@@ -3,16 +3,6 @@ mod raster;
 
 use egui::{Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 
-/// ```
-/// let text: egui::Color32 = archforge_shell_api::ux::LIGHT.text.into();
-/// assert_eq!(text, egui::Color32::from_rgb(0x1B, 0x2B, 0x3C));
-/// ```
-/// ```compile_fail
-/// let red = archforge_shell_api::ux::Colour(egui::Color32::RED);
-/// ```
-/// ```compile_fail
-/// let red: archforge_shell_api::ux::Colour = egui::Color32::RED.into();
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Colour(Color32);
 

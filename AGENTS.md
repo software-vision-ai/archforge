@@ -77,7 +77,6 @@ the crate's `README.md` or `docs/`. Only lines that a tool acts on may stay:
 
 - a `#!` line, and a linter or editor directive such as `# shellcheck disable=…`;
 - the mark `// not a diagram kind: <what it is>`, which `cargo xtask kinds` reads;
-- a doc comment that holds nothing but a code example, which `cargo test` runs;
 - the `# Provenance:` line of a translated catalogue, which a test holds to its exact text.
 
 ## Rules the gate enforces

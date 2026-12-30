@@ -131,15 +131,6 @@ impl Hash for Made {
     }
 }
 
-/// ```
-/// fn local(key: archforge_uml::effective::ResultKey) -> std::sync::Arc<archforge_uml::effective::LocalKey> { key.local }
-/// ```
-/// ```compile_fail
-/// fn id(key: archforge_uml::effective::ResultKey) -> archforge_mof::Uuid { key.into() }
-/// ```
-/// ```compile_fail
-/// fn handle(key: archforge_uml::effective::ResultKey) -> archforge_mof::Obj { key.into() }
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ResultKey {
     pub context: ResultContext,

@@ -3,6 +3,27 @@ use super::*;
 
 const CANARY: &str = "sk-canary-5f0e2b7d91c4a3";
 
+macro_rules! implements {
+    ($kind:ty: $($wanted:tt)+) => {{
+        #[allow(dead_code)]
+        struct Asked<T>(std::marker::PhantomData<T>);
+        #[allow(dead_code)]
+        trait Otherwise {
+            fn answer() -> bool {
+                false
+            }
+        }
+        impl<T> Otherwise for Asked<T> {}
+        #[allow(dead_code)]
+        impl<T: $($wanted)+> Asked<T> {
+            fn answer() -> bool {
+                true
+            }
+        }
+        Asked::<$kind>::answer()
+    }};
+}
+
 fn canary() -> Secret {
     Secret::new(CANARY.to_owned()).unwrap()
 }
@@ -233,4 +254,16 @@ fn a_kept_key_in_a_text_is_found_and_named_never_shown() {
     let locked = held_key_in(&LockedStore, &pasted).unwrap_err();
     assert!(matches!(locked, SecretError::Denied { .. }));
     assert!(!shown(&locked).contains(CANARY));
+}
+
+#[test]
+fn a_secret_cannot_be_displayed() {
+    assert!(implements!(String: std::fmt::Display));
+    assert!(!implements!(Secret: std::fmt::Display));
+}
+
+#[test]
+fn a_secret_cannot_be_cloned() {
+    assert!(implements!(String: Clone));
+    assert!(!implements!(Secret: Clone));
 }
