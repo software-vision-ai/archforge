@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -49,11 +50,14 @@ pub struct State {
     pub dropped: Option<(Uuid, egui::Pos2)>,
     pub scroll: TreeScroll,
     listed: Option<Arc<Listed>>,
+    row_known: Cell<Option<(At, Obj, bool)>>,
 }
+
+type At = ((usize, usize), archforge_engine::Revision, u64, &'static str);
 
 #[derive(Debug, PartialEq)]
 struct Listed {
-    at: ((usize, usize), archforge_engine::Revision, u64, &'static str),
+    at: At,
     expanded: BTreeSet<Uuid>,
     filter: String,
     rows: Vec<Row>,
@@ -78,10 +82,14 @@ impl State {
     }
 }
 
+fn at(uis: &[&'static dyn NotationUi], s: &archforge_notations::Session) -> At {
+    ((uis.as_ptr().addr(), uis.len()), s.token(), s.doc().changes(), crate::i18n::language())
+}
+
 fn listed(shell: &mut Shell) -> Option<Arc<Listed>> {
     let s = shell.session.as_ref()?;
     let (state, uis) = (&shell.explorer, shell.notation_uis);
-    let at = ((uis.as_ptr().addr(), uis.len()), s.token(), s.doc().changes(), crate::i18n::language());
+    let at = at(uis, s);
     if let Some(kept) = state.listed.as_ref().filter(|l| l.at == at && l.expanded == state.expanded && l.filter == state.filter) {
         return Some(Arc::clone(kept));
     }
@@ -320,16 +328,27 @@ fn row_selected(shell: &Shell) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let [one] = session.view().selection.as_slice() else { return None };
     let listed = |id: &Uuid| listed.rows.iter().any(|row| row.id == *id);
-    uuid_of(session.doc(), *one).filter(|id| listed(id) || folded_away(shell, session.doc(), *one))
+    uuid_of(session.doc(), *one).filter(|id| listed(id) || folded_away(shell, session, *one))
 }
 
-fn folded_away(shell: &Shell, store: &Store, o: Obj) -> bool {
-    let (state, uis) = (&shell.explorer, shell.notation_uis);
+fn folded_away(shell: &Shell, session: &archforge_notations::Session, o: Obj) -> bool {
+    let (state, uis, store) = (&shell.explorer, shell.notation_uis, session.doc());
     let subject = archforge_core::skills::subject_of(store, o);
     let row = subject.unwrap_or(o);
     let above = crate::notation_ui::of(uis, store, row).map(|ui| ui.parents(store, row)).unwrap_or_default();
     let closed = |p: Obj| uuid_of(store, p).is_some_and(|id| !state.expanded.contains(&id));
-    Typed::trimmed(&state.filter).is_empty() && above.into_iter().chain(subject).any(closed) && way_to(uis, store, row).is_some()
+    Typed::trimmed(&state.filter).is_empty() && above.into_iter().chain(subject).any(closed) && has_row(shell, session, row)
+}
+
+fn has_row(shell: &Shell, session: &archforge_notations::Session, o: Obj) -> bool {
+    let (known, uis) = (&shell.explorer.row_known, shell.notation_uis);
+    let at = at(uis, session);
+    if let Some((.., has)) = known.get().filter(|(then, of, _)| (*then, *of) == (at, o)) {
+        return has;
+    }
+    let has = way_to(uis, session.doc(), o).is_some();
+    known.set(Some((at, o, has)));
+    has
 }
 
 pub(crate) fn has_keys(shell: &Shell) -> bool {
