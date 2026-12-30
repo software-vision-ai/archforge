@@ -1028,6 +1028,11 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     let at = |x: f32, dy: f32| pos2(left + 12.0 + x, y + dy);
     let row = 17.0 + FIELD + 10.0;
     let take = std::mem::take(&mut edit.opened);
+    if take {
+        for part in ["multiplicity", "default"] {
+            widgets::forget_typing(ui.ctx(), widgets::egui_id(&format!("workspace.properties.member.{part}")));
+        }
+    }
     let mut cy = 12.0;
     let mut enter = false;
     let literal = edit.kind == MemberKind::Literal;

@@ -276,6 +276,7 @@ fn content(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, origin: Pos2, inne
         start(shell, dialog);
     }
     if !dialog.focused {
+        widgets::forget_typing(ui.ctx(), resp.id);
         resp.request_focus();
         dialog.focused = true;
     }

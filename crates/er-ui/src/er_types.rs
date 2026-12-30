@@ -347,6 +347,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 }
                 cy += 32.0;
             }
+            let mut anew = if take { 0 } else { edit.checks.len() };
             if ghost_button_cx(cx, ui, p, at(0.0, cy), "workspace.properties.domain.check.add", &icons::PLUS, &tr("Add a check"))
                 && edit.checks.len() < archforge_er::rules::MAX_KEY_COLUMNS
             {
@@ -357,7 +358,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 && i < edit.checks.len()
             {
                 edit.checks.remove(i);
+                anew = i;
             }
+            forget_rows(ui, "workspace.properties.domain.check", anew..edit.checks.len());
         }
         TypeKind::Enum => {
             ux::text(&paint, at(0.0, cy), &tr("Literals, in order"), types::CAPTION, p.text_secondary, Some(inner));
@@ -392,6 +395,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 }
                 cy += 32.0;
             }
+            let mut anew = if take { 0 } else { edit.literals.len() };
             if ghost_button_cx(cx, ui, p, at(0.0, cy), "workspace.properties.enum.literal.add", &icons::PLUS, &tr("Add a literal"))
                 && edit.literals.len() < archforge_er::rules::MAX_LITERALS
             {
@@ -402,7 +406,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 && i < edit.literals.len()
             {
                 edit.literals.remove(i);
+                anew = i;
             }
+            forget_rows(ui, "workspace.properties.enum.literal", anew..edit.literals.len());
         }
     }
     let mut remove = false;
@@ -459,6 +465,12 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         commit(cx, &edit);
     }
     card.bottom() + 8.0
+}
+
+fn forget_rows(ui: &egui::Ui, id: &str, rows: std::ops::Range<usize>) {
+    for i in rows {
+        widgets::forget_typing(ui.ctx(), widgets::egui_id(&format!("{id}.{i}")));
+    }
 }
 
 fn refuse(cx: &mut Ctx, why: String) {

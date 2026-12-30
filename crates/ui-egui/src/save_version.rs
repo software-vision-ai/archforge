@@ -20,6 +20,7 @@ pub struct Dialog {
     ticket: Option<u64>,
     error: Option<String>,
     focused: bool,
+    opened: bool,
 }
 
 fn about(shell: &Shell) -> Option<(PathBuf, u64)> {
@@ -50,7 +51,8 @@ pub(crate) fn off_because(shell: &Shell) -> Option<String> {
 
 pub(crate) fn open(shell: &mut Shell) {
     let (None, Some(about), Some(session)) = (off_because(shell), about(shell), shell.session.as_ref()) else { return };
-    let dialog = Dialog { about, text: String::new(), reviewed: session.revision(), moved: false, ticket: None, error: None, focused: false };
+    let dialog =
+        Dialog { about, text: String::new(), reviewed: session.revision(), moved: false, ticket: None, error: None, focused: false, opened: true };
     shell.versions.dialog = Some(dialog);
 }
 
@@ -173,6 +175,9 @@ fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool
         y += h + gap;
     }
     let field = "workspace.versions.dialog.description";
+    if shell.versions.dialog.as_mut().is_some_and(|d| std::mem::take(&mut d.opened)) {
+        widgets::forget_typing(ui.ctx(), widgets::egui_id(field));
+    }
     let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Description"), &mut text, MOST, false, false);
     if !focused {
         ui.memory_mut(|m| m.request_focus(widgets::egui_id(field)));

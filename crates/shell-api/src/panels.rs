@@ -399,9 +399,7 @@ pub fn edit_field_cx(
         ui.memory_mut(|m| m.surrender_focus(eid));
         ui.data_mut(|d| d.insert_temp(eid.with("cancelled"), true));
     }
-    if commit_on_blur {
-        widgets::typing_for(ui.ctx(), eid, cx.panels.notice_for);
-    }
+    widgets::typing_for(ui.ctx(), eid, cx.panels.notice_for.filter(|_| commit_on_blur));
     if take_focus {
         widgets::forget_typing(ui.ctx(), eid);
     }

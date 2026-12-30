@@ -337,6 +337,9 @@ fn card(
         y += h + gap;
     }
     let field = "branch-ask.name";
+    if !n.focused && !n.edited {
+        widgets::forget_typing(ui.ctx(), widgets::egui_id(field));
+    }
     let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, false, false);
     if !n.focused {
         ui.memory_mut(|m| m.request_focus(widgets::egui_id(field)));
