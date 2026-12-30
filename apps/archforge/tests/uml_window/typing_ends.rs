@@ -178,6 +178,57 @@ fn a_text_still_typed_ends_whatever_takes_the_place_of_its_diagram() {
     }
 }
 
+fn lies_over(h: &Window, why: &str) -> Vec<String> {
+    let Some(area) = super::models::painted_whole(h, why) else { return vec!["it is cut short".into()] };
+    let controls = h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.skill.") && rect_of(h, &w.id).intersects(area));
+    let mut over: Vec<String> = controls.map(|w| w.id.clone()).collect();
+    let mut later = false;
+    for c in &h.output().shapes {
+        let words = if let egui::Shape::Text(t) = &c.shape { Some(t.galley.text()) } else { None };
+        let seen = c.clip_rect.intersect(c.shape.visual_bounding_rect());
+        if words == Some(why) {
+            later = true;
+        } else if (later || words.is_some()) && seen.is_positive() && seen.intersects(area) {
+            over.push(words.unwrap_or("a shape").into());
+        }
+    }
+    over
+}
+
+#[test]
+fn a_reason_of_several_lines_reads_whole_above_a_skill() {
+    const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year and for the next one";
+    let mut wrong = Vec::new();
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        for (size, name, several) in [
+            ([1440.0, 900.0], "Guest", false),
+            ([1440.0, 900.0], LONG, true),
+            ([1100.0, 720.0], "Volunteer of the northern reading club", true),
+            ([800.0, 600.0], LONG, true),
+        ] {
+            let mut t = typing("actor");
+            t.h.state_mut().state.theme = theme;
+            super::actors::added(&mut t.h, &t.package, name);
+            retype(&mut t.h, name);
+            tap(&mut t.h, Key::Enter);
+            archforge_ui_egui::canvas::close_tab(t.h.state_mut(), id(&t.result));
+            t.h.set_size(size.into());
+            t.h.run_steps(3);
+            press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+            t.h.run_steps(3);
+            let over = lies_over(&t.h, &notice(&t.h).expect("refused"));
+            let below = rect_of(&t.h, "workspace.skill.name");
+            t.h.state_mut().canvas.notice = None;
+            t.h.run_steps(3);
+            let moved = below.top() - rect_of(&t.h, "workspace.skill.name").top();
+            if !over.is_empty() || (moved > 0.0) != several {
+                wrong.push(format!("{theme:?}, {size:?}, {name}: the tab is {moved} lower, over the reason: {}", over.join(", ")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn a_text_taken_as_a_skill_shows_is_unsaved_work() {
     for what in KINDS {
