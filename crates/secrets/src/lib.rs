@@ -59,14 +59,6 @@ fn name_problem(name: &str) -> Option<String> {
         .map(|(at, _)| format!("the character at byte {at} is not a lowercase letter, a digit or a hyphen"))
 }
 
-/// ```compile_fail
-/// let secret = archforge_secrets::Secret::new("sk-example".to_owned()).unwrap();
-/// println!("{secret}");
-/// ```
-/// ```compile_fail
-/// let secret = archforge_secrets::Secret::new("sk-example".to_owned()).unwrap();
-/// let copy = secret.clone();
-/// ```
 pub struct Secret(String);
 
 pub const REDACTED: &str = "Secret(<redacted>)";

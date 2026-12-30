@@ -10,6 +10,27 @@ use archforge_uml::effective::{
 use archforge_uml::findings::{Finding, FindingStatus, Site};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
 
+macro_rules! implements {
+    ($kind:ty: $($wanted:tt)+) => {{
+        #[allow(dead_code)]
+        struct Asked<T>(std::marker::PhantomData<T>);
+        #[allow(dead_code)]
+        trait Otherwise {
+            fn answer() -> bool {
+                false
+            }
+        }
+        impl<T> Otherwise for Asked<T> {}
+        #[allow(dead_code)]
+        impl<T: $($wanted)+> Asked<T> {
+            fn answer() -> bool {
+                true
+            }
+        }
+        Asked::<$kind>::answer()
+    }};
+}
+
 fn at(shown: &str) -> Path {
     shown.split("::").collect()
 }
@@ -150,4 +171,23 @@ fn a_key_table_makes_each_key_once() {
     assert_ne!(*line, *elsewhere);
     assert!(!Arc::ptr_eq(&order, &keys.key(Role::Relationship, CLASS, None, [id(1), id(2)])));
     assert_eq!(*line, LocalKey::new(Role::Member, PROPERTY, Some(class(&[1, 2])), [id(3)]));
+}
+
+#[test]
+fn a_result_key_gives_its_local_key() {
+    let key = ResultKey { context: working(1, 5), local: class(&[10]) };
+    let local: Arc<LocalKey> = key.local;
+    assert_eq!(local, class(&[10]));
+}
+
+#[test]
+fn a_result_key_does_not_become_an_id() {
+    assert!(implements!(ResultKey: Into<ResultKey>));
+    assert!(!implements!(ResultKey: Into<Uuid>));
+}
+
+#[test]
+fn a_result_key_does_not_become_an_object() {
+    assert!(implements!(ResultKey: Into<ResultKey>));
+    assert!(!implements!(ResultKey: Into<archforge_mof::Obj>));
 }
