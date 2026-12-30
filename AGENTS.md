@@ -15,14 +15,17 @@ cargo xtask ci
 ```
 
 The gate runs format, lint, docs, test, assets, layers, portable, generated, kinds, and deny, in
-that order, and stops at the first failure. `.github/workflows/gate.yml` runs the same command on
-every pull request. `cargo xtask help` lists every verb.
+that order, and stops at the first failure. GitHub does not run it on a pull request, so your run is
+the one that counts. `cargo xtask help` lists every verb.
 
 - The gate needs `dolt` 2.9 or a later 2.x on the PATH or its absolute path in `ARCHFORGE_DOLT`,
   `cargo-deny` 0.20.2, and the network.
 - For a short loop, run one crate's tests with `cargo test --locked -p archforge-<crate> <test>`,
   or one check with `cargo xtask layers`, `cargo xtask kinds`, or `cargo xtask generated`.
 - Run the whole gate before you report a change as done. Name every step you did not run.
+- Run the whole gate before you open a pull request, and again after every repair and every merge of
+  `main`, always before you push. First bring in the newest `main`, bring craft-fonts up to date, and
+  commit everything, so that the gate sees what gets merged.
 
 ## Traps of an agent's checkout
 
