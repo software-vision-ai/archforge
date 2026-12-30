@@ -3,11 +3,13 @@ use super::actors::{agent, row};
 use super::toolbars::press;
 use super::use_case_contexts::{run, select, tap, typed, undo};
 use super::*;
+use archforge_shell_api::state::Panel;
 use archforge_ui_egui::{actions, testing::clear_to_leave};
 use egui::{Key, Modifiers};
 use serde_json::json;
 
 const SELECT_ALL: &str = "edit.select-all";
+const FILTER: &str = "workspace.explorer.filter";
 const NAME_IN_MODELS: &str = "workspace.explorer.rename";
 
 struct Drawn {
@@ -297,4 +299,479 @@ fn a_card_of_a_structure_diagram_found_first_takes_the_keys() {
     let was = bounds(&h, &card);
     tap(&mut h, Key::ArrowRight);
     assert_eq!(bounds(&h, &card), (was.0 + 1.0, was.1));
+}
+
+fn beside_the_rows(h: &mut Window) {
+    let below = egui::pos2(rect_of(h, FILTER).center().x, rect_of(h, "workspace.canvas").bottom() - 30.0);
+    click(h, below);
+}
+
+fn empty_part_of_properties(h: &mut Window) {
+    let canvas = rect_of(h, "workspace.canvas");
+    let chosen = selected(h);
+    click(h, egui::pos2(canvas.right() + 120.0, canvas.bottom() - 10.0));
+    assert_eq!(selected(h), chosen, "nothing there takes the click");
+}
+
+fn shift_click(h: &mut Window, pos: egui::Pos2) {
+    h.event_modifiers(egui::Event::PointerMoved(pos), Modifiers::SHIFT);
+    for pressed in [true, false] {
+        let button = egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT };
+        h.event_modifiers(button, Modifiers::SHIFT);
+    }
+    h.run();
+}
+
+fn found(h: &mut Window, name: &str) {
+    key(h, Key::K, Modifiers::COMMAND);
+    h.run_steps(2);
+    typed(h, name);
+    h.run_steps(3);
+    tap(h, Key::Enter);
+    h.run_steps(4);
+}
+
+fn acts_on_the_diagram(h: &mut Window, d: &str, nodes: &[String], pressed: Key, case: &str) {
+    let places = |h: &Window| nodes.iter().map(|n| bounds(h, n)).collect::<Vec<_>>();
+    let (was, there, chosen) = (places(h), read(h, d).len(), selected(h));
+    tap(h, pressed);
+    h.run_steps(2);
+    assert!(!asks(h) && !has_id(h, NAME_IN_MODELS), "{case}: Models takes the key");
+    assert_eq!(selected(h), chosen.iter().filter(|id| pressed != Key::Delete || !nodes.contains(id)).cloned().collect::<Vec<_>>(), "{case}");
+    match pressed {
+        Key::Delete => assert_eq!(read(h, d).len(), there - nodes.len(), "{case}: off the diagram"),
+        Key::F2 => assert!(has_id(h, RENAME), "{case}: the name opens on the canvas"),
+        _ => assert_eq!(places(h), was.iter().map(|(x, y)| (*x, y + 1.0)).collect::<Vec<_>>(), "{case}: moved"),
+    }
+}
+
+fn acts_on_the_row(h: &mut Window, element: &str, pressed: Key, case: &str) {
+    assert!(has_id(h, &row(element)) && selected(h) == [element], "{case}: its row shows");
+    tap(h, pressed);
+    h.run_steps(2);
+    match pressed {
+        Key::Delete => assert!(asks(h) || !has_id(h, &row(element)), "{case}: out of the model"),
+        Key::F2 => assert!(has_id(h, NAME_IN_MODELS) && !has_id(h, RENAME), "{case}: the name opens in Models"),
+        _ => assert!(selected(h).len() == 1 && selected(h) != [element], "{case}: another row"),
+    }
+}
+
+fn does_nothing(h: &mut Window, pressed: Key, case: &str) {
+    let now = |h: &Window| (h.state().session.as_ref().unwrap().revision(), selected(h));
+    let was = now(h);
+    tap(h, pressed);
+    h.run_steps(2);
+    assert_eq!(now(h), was, "{case}");
+    assert!(!asks(h) && !has_id(h, NAME_IN_MODELS) && !has_id(h, RENAME), "{case}");
+}
+
+#[test]
+fn what_select_all_takes_in_has_the_keys_after_a_click_beside_the_rows_of_models() {
+    for (alone, by_mouse) in [(false, false), (false, true), (true, false), (true, true)] {
+        for pressed in [Key::Delete, Key::ArrowDown] {
+            let case = format!("one figure: {alone}, by the menu: {by_mouse}, {pressed:?}");
+            let (Actors { mut h, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
+            let mut nodes = vec![figure];
+            if !alone {
+                nodes.push(note(&mut h, &lending, (560, 420)));
+            }
+            h.state_mut().in_window_menu = by_mouse;
+            h.run();
+            canvas_click(&mut h);
+            beside_the_rows(&mut h);
+            assert!(selected(&h).is_empty(), "{case}");
+            if by_mouse {
+                press(&mut h, "strip.menu.edit");
+                press(&mut h, "strip.menu.row.edit.select-all");
+            } else {
+                key(&mut h, Key::A, Modifiers::COMMAND);
+            }
+            h.run_steps(2);
+            assert_eq!(selected(&h).len(), nodes.len(), "{case}");
+            acts_on_the_diagram(&mut h, &lending, &nodes, pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn several_things_selected_that_the_diagram_shows_have_the_keys_after_models_was_used() {
+    for by in ["an agent", "Shift and a click"] {
+        for pressed in [Key::Delete, Key::ArrowDown] {
+            let case = format!("{by}, {pressed:?}");
+            let Drawn { a: Actors { mut h, made, member, lending, .. }, figure, note, .. } = drawn();
+            canvas_click(&mut h);
+            if by == "an agent" {
+                press(&mut h, &row(&made["Loan"]));
+                select(&mut h, &[&member, &note]);
+            } else {
+                press(&mut h, &node_id(&figure));
+                let on = rect_of(&h, &node_id(&note)).center();
+                shift_click(&mut h, on);
+                press(&mut h, FILTER);
+                typed(&mut h, "Member");
+                tap(&mut h, Key::Enter);
+            }
+            assert_eq!(selected(&h), [member, note.clone()], "{case}");
+            acts_on_the_diagram(&mut h, &lending, &[figure, note], pressed, &case);
+        }
+    }
+}
+
+const FOLDS: [&str; 2] = ["its package's arrow", "Collapse all"];
+
+fn fold(h: &mut Window, by: &str, package: &str) {
+    if by == "Collapse all" {
+        press(h, "workspace.explorer.fold-all");
+    } else {
+        let on = rect_of(h, &row(package));
+        click(h, egui::pos2(on.left() + 26.0, on.center().y));
+    }
+}
+
+#[test]
+fn a_row_folded_away_keeps_its_keys_in_models() {
+    for by in FOLDS {
+        for pressed in [Key::Delete, Key::Backspace, Key::F2, Key::Enter, Key::ArrowDown, Key::ArrowRight] {
+            let case = format!("{by}, {pressed:?}");
+            let Drawn { a: Actors { mut h, made, member, lending, .. }, .. } = drawn();
+            canvas_click(&mut h);
+            press(&mut h, &row(&member));
+            fold(&mut h, by, &made["Services"]);
+            assert!(!has_id(&h, &row(&member)) && selected(&h) == [member.clone()], "{case}");
+            assert!(!actions::available(h.state(), SELECT_ALL), "{case}");
+            if pressed == Key::ArrowDown {
+                let was = read(&mut h, &lending);
+                tap(&mut h, pressed);
+                assert_eq!(read(&mut h, &lending), was, "{case}: the figure stays where it is");
+                assert!(selected(&h).len() == 1 && selected(&h) != [member], "{case}: a row that shows is selected");
+                continue;
+            }
+            does_nothing(&mut h, pressed, &case);
+            fold(&mut h, by, &made["Services"]);
+            acts_on_the_row(&mut h, &member, Key::Delete, &format!("{case}, its row back"));
+        }
+    }
+}
+
+#[test]
+fn a_row_folded_away_and_then_hidden_by_the_filter_leaves_the_keys_to_the_diagram() {
+    for by in FOLDS {
+        for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+            let case = format!("{by}, {pressed:?}");
+            let Drawn { a: Actors { mut h, made, member, lending, .. }, figure, .. } = drawn();
+            canvas_click(&mut h);
+            press(&mut h, &row(&member));
+            fold(&mut h, by, &made["Services"]);
+            press(&mut h, FILTER);
+            typed(&mut h, "Loan");
+            tap(&mut h, Key::Enter);
+            assert!(!has_id(&h, &row(&member)) && selected(&h) == [member], "{case}");
+            acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn a_fold_leaves_the_diagram_the_keys_of_what_was_selected_there() {
+    for by in FOLDS {
+        for start in ["its figure clicked", "an agent"] {
+            for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+                let case = format!("{by}, {start}, {pressed:?}");
+                let Drawn { a: Actors { mut h, made, member, lending, .. }, figure, .. } = drawn();
+                if start == "an agent" {
+                    select(&mut h, &[&member]);
+                } else {
+                    press(&mut h, &node_id(&figure));
+                }
+                fold(&mut h, by, &made["Services"]);
+                assert!(!has_id(&h, &row(&member)) && selected(&h) == [member], "{case}");
+                acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &case);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_without_a_row_leaves_the_keys_to_the_diagram_though_its_package_is_folded() {
+    for by in FOLDS {
+        let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+        let (loan, services) = (&made["Loan"], &made["Services"]);
+        let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": services, "name": "Classes" }));
+        let book = run(&mut h, "uml.class.add", json!({ "name": "Book", "package": services }));
+        for (class, x) in [(loan, 100), (&book, 500)] {
+            place(&mut h, &d, class, x, 200);
+        }
+        let line = run(&mut h, "uml.association.add", json!({ "from": book, "to": loan }));
+        agent(&mut h, "diagram.connect-all", json!({ "diagram": d }));
+        open(&mut h, &d);
+        canvas_click(&mut h);
+        press(&mut h, &row(loan));
+        select(&mut h, &[&line]);
+        h.run_steps(2);
+        fold(&mut h, by, services);
+        assert!(!has_id(&h, &row(loan)) && selected(&h) == [line], "{by}");
+        does_nothing(&mut h, Key::ArrowDown, by);
+        tap(&mut h, Key::Delete);
+        assert!(selected(&h).is_empty(), "{by}: the line goes");
+    }
+}
+
+#[test]
+fn a_skill_folded_away_in_models_takes_no_end_off_a_drawing() {
+    for by in FOLDS {
+        for pressed in [Key::Delete, Key::Backspace, Key::Enter] {
+            let case = format!("{by}, {pressed:?}");
+            let (mut h, made, _) = drawing(3);
+            let skill = run(&mut h, "skill.add", json!({ "subject": made["Services"], "name": "Rules", "body": "Be kind." }));
+            press(&mut h, &row(&skill));
+            assert_eq!((ends(&h), selected(&h)), (3, vec![skill.clone()]), "{case}");
+            fold(&mut h, by, &made["Services"]);
+            assert!(!has_id(&h, &row(&skill)), "{case}");
+            does_nothing(&mut h, pressed, &case);
+            assert_eq!(ends(&h), 3, "{case}");
+        }
+    }
+}
+
+const CLASSIFIERS: &str = "workspace.tools.classifier-kinds";
+const OWN_COLOUR: &str = "workspace.appearance.fill.own";
+
+fn a_class_on_its_diagram(panel: Panel) -> (Window, [String; 4]) {
+    let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+    let profile = run(&mut h, "uml.profile.add", json!({ "name": "Web" }));
+    run(&mut h, "uml.stereotype.add", json!({ "profile": profile, "name": "page", "extends": ["Class"] }));
+    run(&mut h, "uml.profile.apply", json!({ "package": made["Services"], "profile": profile }));
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+    let d = run(&mut h, "diagram.add", p);
+    let loan = made["Loan"].clone();
+    let card = place(&mut h, &d, &loan, 300, 200);
+    let beside = note(&mut h, &d, (600, 500));
+    open(&mut h, &d);
+    h.state_mut().state.show_panel(panel);
+    h.run_steps(2);
+    (h, [loan, d, card, beside])
+}
+
+fn menu_open(h: &Window) -> bool {
+    let shell = h.state();
+    shell.panels.menu.is_some() || shell.panels.picker.is_some() || shell.canvas.popover.is_some()
+}
+
+#[test]
+fn the_keys_of_an_open_menu_reach_neither_the_diagram_nor_the_rows_of_models() {
+    let properties = ["class.owner", "class.visibility", "class.nested.add", "stereotypes.add"].map(|id| format!("workspace.properties.{id}"));
+    for menu in properties.iter().map(String::as_str).chain([OWN_COLOUR, CLASSIFIERS]) {
+        for start in ["the card clicked", "selected by an agent", "its row clicked", "a row alone"] {
+            if (menu, start) == (OWN_COLOUR, "a row alone") {
+                continue;
+            }
+            let panel = if menu == OWN_COLOUR { Panel::Appearance } else { Panel::Properties };
+            let (mut h, [loan, d, card, _]) = a_class_on_its_diagram(panel);
+            match start {
+                "the card clicked" => press(&mut h, &node_id(&card)),
+                "its row clicked" => press(&mut h, &row(&loan)),
+                "a row alone" => {
+                    run(&mut h, "diagram.unplace", json!({ "nodes": [card] }));
+                    select(&mut h, &[&loan]);
+                }
+                _ => select(&mut h, &[&loan]),
+            }
+            h.run_steps(2);
+            press(&mut h, menu);
+            h.run_steps(2);
+            assert!(menu_open(&h), "{menu}, {start}");
+            for pressed in [Key::ArrowDown, Key::ArrowUp, Key::ArrowRight, Key::Delete, Key::Backspace, Key::F2] {
+                let case = format!("{menu}, {start}, {pressed:?}");
+                does_nothing(&mut h, pressed, &case);
+                assert!(menu_open(&h), "{case}: still open");
+            }
+            tap(&mut h, Key::Escape);
+            let case = format!("{menu}, {start}, closed");
+            assert!(!menu_open(&h), "{case}");
+            match (start, menu) {
+                ("a row alone", CLASSIFIERS) => does_nothing(&mut h, Key::ArrowDown, &case),
+                ("a row alone", _) => acts_on_the_row(&mut h, &loan, Key::ArrowDown, &case),
+                _ => acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, &case),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_package_stays_closed_while_a_menu_of_properties_is_open() {
+    let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+    let inner = run(&mut h, "uml.package.add", json!({ "name": "Inner", "parent": made["Services"] }));
+    let [d, _] = [&made["Services"], &inner].map(|of| {
+        let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": of, "name": "Classes" });
+        run(&mut h, "diagram.add", p)
+    });
+    place(&mut h, &d, &inner, 300, 200);
+    open(&mut h, &d);
+    h.state_mut().state.show_panel(Panel::Properties);
+    select(&mut h, &[&inner]);
+    h.run_steps(2);
+    press(&mut h, "workspace.properties.package.visibility");
+    h.run_steps(2);
+    let shown = h.state().canvas.active;
+    key(&mut h, Key::ArrowDown, Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(menu_open(&h) && h.state().canvas.active == shown, "the menu open");
+    tap(&mut h, Key::Escape);
+    key(&mut h, Key::ArrowDown, Modifiers::COMMAND);
+    h.run_steps(2);
+    assert!(!menu_open(&h) && h.state().canvas.active != shown, "the menu closed");
+}
+
+#[test]
+fn delete_on_a_row_of_models_takes_no_end_off_a_drawing() {
+    for pressed in [Key::Delete, Key::Backspace] {
+        let (mut h, made, _) = drawing(3);
+        let unplaced = run(&mut h, "uml.class.add", json!({ "name": "Unplaced", "package": made["Services"] }));
+        press(&mut h, &row(&made["Loan"]));
+        press(&mut h, &row(&unplaced));
+        assert_eq!((ends(&h), selected(&h)), (3, vec![unplaced.clone()]), "{pressed:?}");
+        tap(&mut h, pressed);
+        h.run_steps(2);
+        assert_eq!((ends(&h), has_id(&h, &row(&unplaced))), (3, false), "{pressed:?}: the row alone goes");
+    }
+}
+
+#[test]
+fn a_menu_no_longer_drawn_holds_no_keys() {
+    let (visibility, other_panel) = ("workspace.properties.class.visibility", "another panel");
+    let ways = [
+        (visibility, Panel::Properties, Panel::Appearance, other_panel),
+        (visibility, Panel::Properties, Panel::Properties, "something else selected"),
+        (OWN_COLOUR, Panel::Appearance, Panel::Properties, other_panel),
+    ];
+    for (menu, panel, next, away) in ways {
+        for pressed in [Key::ArrowDown, Key::Delete] {
+            let case = format!("{menu}, {away}, {pressed:?}");
+            let (mut h, [loan, d, card, beside]) = a_class_on_its_diagram(panel);
+            select(&mut h, &[&loan]);
+            press(&mut h, menu);
+            h.run_steps(2);
+            assert!(menu_open(&h), "{case}");
+            h.state_mut().state.show_panel(next);
+            if away != other_panel {
+                select(&mut h, &[&beside]);
+            }
+            h.run_steps(3);
+            let on = if away == other_panel { card } else { beside };
+            acts_on_the_diagram(&mut h, &d, &[on], pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn a_row_the_diagram_does_not_show_keeps_the_keys_until_the_canvas_is_used() {
+    for by in ["an agent", "the search", "the search after the canvas", "its row after the canvas"] {
+        for pressed in [Key::Delete, Key::ArrowDown, Key::F2] {
+            let case = format!("{by}, {pressed:?}");
+            let chosen = || {
+                let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+                let shop = made["Shop"].clone();
+                if by.ends_with("the canvas") {
+                    canvas_click(&mut h);
+                }
+                match by {
+                    "an agent" => select(&mut h, &[&shop]),
+                    "its row after the canvas" => press(&mut h, &row(&shop)),
+                    _ => found(&mut h, "Shop"),
+                }
+                h.run_steps(2);
+                empty_part_of_properties(&mut h);
+                (h, shop)
+            };
+            let (mut h, shop) = chosen();
+            acts_on_the_row(&mut h, &shop, pressed, &case);
+            let (mut h, shop) = chosen();
+            h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Pan;
+            let from = empty(&h);
+            drag(&mut h, from, from - egui::vec2(40.0, 0.0));
+            assert_eq!(selected(&h), [shop], "{case}: a pan selects nothing");
+            does_nothing(&mut h, pressed, &format!("{case}, the canvas dragged since"));
+        }
+    }
+}
+
+#[test]
+fn what_is_selected_has_the_keys_in_models_while_a_skill_shows() {
+    for by in ["an agent", "a click on its figure", "its row"] {
+        for selected_first in [true, false] {
+            for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+                let case = format!("{by}, selected first: {selected_first}, {pressed:?}");
+                let Drawn { a: Actors { mut h, member, .. }, figure, .. } = drawn();
+                let skill = run(&mut h, "skill.add", json!({ "name": "Rules", "body": "Be kind." }));
+                let choose = |h: &mut Window| match by {
+                    "an agent" => select(h, &[&member]),
+                    "its row" => press(h, &row(&member)),
+                    _ => press(h, &node_id(&figure)),
+                };
+                if selected_first {
+                    choose(&mut h);
+                    open(&mut h, &skill);
+                } else if by == "a click on its figure" {
+                    continue;
+                } else {
+                    open(&mut h, &skill);
+                    choose(&mut h);
+                }
+                h.run_steps(2);
+                acts_on_the_row(&mut h, &member, pressed, &case);
+            }
+        }
+    }
+}
+
+#[test]
+fn what_delete_took_off_its_diagram_stays_in_the_model_whatever_shows_next() {
+    for by in ["its figure clicked", "an agent", "several by an agent after its row", "several, then the filter", "its figure clicked, folded away"] {
+        for next in ["nothing", "Properties clicked", "a skill"] {
+            let case = format!("{by}, {next}");
+            let Drawn { a: Actors { mut h, member, lending, .. }, figure, note, .. } = drawn();
+            let skill = run(&mut h, "skill.add", json!({ "name": "Rules", "body": "Be kind." }));
+            match by {
+                "its figure clicked" => press(&mut h, &node_id(&figure)),
+                "an agent" => select(&mut h, &[&member]),
+                "several by an agent after its row" => {
+                    press(&mut h, &row(&member));
+                    select(&mut h, &[&member, &note]);
+                }
+                "several, then the filter" => {
+                    press(&mut h, &node_id(&figure));
+                    let on = rect_of(&h, &node_id(&note)).center();
+                    shift_click(&mut h, on);
+                    press(&mut h, FILTER);
+                    typed(&mut h, "Member");
+                    tap(&mut h, Key::Enter);
+                }
+                _ => {
+                    press(&mut h, &node_id(&figure));
+                    press(&mut h, "workspace.explorer.fold-all");
+                }
+            }
+            tap(&mut h, Key::Delete);
+            h.run_steps(2);
+            let left = if by.starts_with("several") { 0 } else { 1 };
+            assert_eq!((read(&mut h, &lending).len(), selected(&h)), (left, vec![member.clone()]), "{case}: off the diagram");
+            if by.ends_with("folded away") {
+                press(&mut h, "workspace.explorer.fold-all");
+            }
+            match next {
+                "Properties clicked" => empty_part_of_properties(&mut h),
+                "a skill" => open(&mut h, &skill),
+                _ => {}
+            }
+            h.run_steps(2);
+            assert!(has_id(&h, &row(&member)), "{case}: its row shows");
+            does_nothing(&mut h, Key::Delete, &case);
+            press(&mut h, FILTER);
+            tap(&mut h, Key::Escape);
+            if next != "a skill" {
+                empty_part_of_properties(&mut h);
+            }
+            acts_on_the_row(&mut h, &member, Key::Delete, &format!("{case}, Models used since"));
+        }
+    }
 }
