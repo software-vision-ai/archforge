@@ -1,6 +1,3 @@
-//! New diagram's keys, its refusals, its buttons and what a screen reader says of it, for every kind
-//! of diagram the app has (AR-1048).
-
 use super::effective::cut_short;
 use super::toolbars::press;
 use super::*;
@@ -14,15 +11,12 @@ const CREATE: &str = "workspace.new-diagram.create";
 const CONTINUE: &str = "workspace.new-diagram.continue";
 const CANCEL: &str = "workspace.new-diagram.cancel";
 
-/// Shift alone.
 const SHIFT: Modifiers = Modifiers::SHIFT;
 
-/// The kinds of diagram the app has.
 fn kinds() -> impl Iterator<Item = &'static str> {
     SCREENS.kinds().iter().map(|k| k.kind())
 }
 
-/// A workspace with two packages under the root and two ER schemas, nothing selected.
 fn workspace(size: egui::Vec2) -> Harness<'static, Shell> {
     let mut h = workspace_harness(ThemeKind::Light, size);
     for name in ["Sales", "Billing"] {
@@ -35,13 +29,11 @@ fn workspace(size: egui::Vec2) -> Harness<'static, Shell> {
     h
 }
 
-/// Opens New diagram on the card of `kind`.
 fn open(h: &mut Harness<'static, Shell>, kind: &str) {
     press(h, "workspace.tabs.add");
     press(h, &format!("workspace.new-diagram.type.{kind}"));
 }
 
-/// Opens New diagram and goes on to the details of `kind`, past its types.
 fn open_details(h: &mut Harness<'static, Shell>, kind: &str) {
     open(h, kind);
     while step(h) != Some(Step::Details) {
@@ -49,54 +41,44 @@ fn open_details(h: &mut Harness<'static, Shell>, kind: &str) {
     }
 }
 
-/// A workspace with New diagram at the details of `kind`.
 fn details(kind: &str) -> Harness<'static, Shell> {
     let mut h = workspace(egui::vec2(1440.0, 900.0));
     open_details(&mut h, kind);
     h
 }
 
-/// The id of the package `name`.
 fn package_named(h: &Harness<'static, Shell>, name: &str) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let package = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == name;
     st.uuid(st.alive().find(package).unwrap()).unwrap().to_string()
 }
 
-/// The step the dialog is at; none when it is closed.
 fn step(h: &Harness<'static, Shell>) -> Option<Step> {
     h.state().diagrams.new.as_ref().map(|n| n.step)
 }
 
-/// The name in the open dialog.
 fn name(h: &Harness<'static, Shell>) -> String {
     h.state().diagrams.new.as_ref().expect("the dialog is open").name.clone()
 }
 
-/// The refusal the open dialog shows.
 fn refused(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string))
 }
 
-/// How many diagrams the model holds.
 fn made(h: &Harness<'static, Shell>) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM)).count()
 }
 
-/// The control that has the keyboard, by its automation id.
 pub(super) fn keyboard(h: &Harness<'static, Shell>) -> Option<String> {
     let focused = h.ctx.memory(|m| m.focused())?;
     Some(ids(h).into_iter().find(|id| archforge_ui_egui::widgets::egui_id(id) == focused).unwrap_or_else(|| format!("{focused:?}")))
 }
 
-/// Gives the control `id` the keyboard, as a screen reader may.
 fn focus(h: &mut Harness<'static, Shell>, id: &str) {
     h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(id)));
 }
 
-/// `keys` pressed, and what they type with them, as the frames of `frames` read them: those of one
-/// entry in one frame, which no window settles between.
 pub(super) fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
     for keys in frames {
         for (key, modifiers) in *keys {
@@ -112,15 +94,10 @@ pub(super) fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers
     h.run();
 }
 
-/// The row of the open list the keys have reached.
 pub(super) fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
     h.state().diagrams.new.as_ref()?.owners.menu.reached.as_ref().filter(|(of, _)| of == OF).map(|(_, row)| *row)
 }
 
-/// While the list of what the diagram is of is open, opened by the mouse or by a key, its field keeps
-/// the keyboard: Tab, Shift+Tab and the arrows go round its rows from the one chosen, however often they
-/// are pressed, and never reach a control behind it; Tab and Enter pick the second row and make
-/// nothing. A control behind it that is given the keyboard in some other way answers no key.
 #[test]
 fn no_key_reaches_a_control_behind_the_open_list() {
     let presses: [(Key, Modifiers); 6] = [
@@ -158,7 +135,6 @@ fn no_key_reaches_a_control_behind_the_open_list() {
                 let all = if matches!(pressed, Key::ArrowLeft | Key::ArrowRight) { 1 } else { rows };
                 assert_eq!(went.len(), all, "{kind}: {modifiers:?} {pressed:?} reaches each row: {went:?}");
             }
-            // The steps of the ticket.
             let mut h = opened();
             for pressed in [Key::Tab, Key::Enter] {
                 key(&mut h, pressed, Modifiers::NONE);
@@ -183,8 +159,6 @@ fn no_key_reaches_a_control_behind_the_open_list() {
     }
 }
 
-/// Opened by a screen reader's click while the name has the keyboard, the list keeps the row it opens at, the
-/// one chosen, as its field takes the keyboard over: the arrows go on from there, and Enter picks.
 #[test]
 fn a_list_opened_by_a_screen_reader_keeps_its_row() {
     for kind in kinds() {
@@ -208,9 +182,6 @@ fn a_list_opened_by_a_screen_reader_keeps_its_row() {
     }
 }
 
-/// A list or a chooser that stays open behind the dialog, as the dialog was opened from the keyboard, takes
-/// nothing from the dialog's own list: its row is marked, the arrows go on from it and bring the row they
-/// reach into sight, and Enter picks it. And the pick leaves what is behind as it was.
 #[test]
 fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
     use archforge_mof::Uuid;
@@ -239,7 +210,6 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
             assert_eq!((was.0.is_some(), was.1), (behind != supplier, behind == supplier), "{behind}: open");
             let add = group_add(&mut h, kind);
             press_by_key(&mut h, &add, Key::Space);
-            // Past the kind's types, where it has some.
             if step(&h) != Some(Step::Details) {
                 press_by_key(&mut h, CONTINUE, Key::Enter);
             }
@@ -261,8 +231,6 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
     }
 }
 
-/// An agent works on the model, or takes a step back, while the list is open: the row reached stays marked
-/// and where it is, and Enter picks it.
 #[test]
 fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
     for kind in kinds() {
@@ -275,7 +243,6 @@ fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
         let last = package_named(&h, "Area 39");
         open_details(&mut h, kind);
         press(&mut h, OF);
-        // Round to the last row, and up from there.
         for _ in 0..reached(&h).unwrap_or_else(|| panic!("{kind}: open at the row chosen")) + 6 {
             key(&mut h, Key::ArrowUp, Modifiers::NONE);
         }
@@ -297,13 +264,11 @@ fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
     }
 }
 
-/// What a screen reader says of the row of the open list the keys have reached, which is in sight.
 fn marked(h: &Harness<'static, Shell>) -> Option<String> {
     let row = format!("{OF}.{}", reached(h)?);
     owner_rows(h).into_iter().find(|(id, _)| *id == row).map(|(_, said)| said)
 }
 
-/// Goes by the arrows to the row of the open list that says `words`, with its path and its kind or without.
 fn go_to(h: &mut Harness<'static, Shell>, words: &str) {
     for _ in 0..60 {
         if marked(h).is_some_and(|said| said == words || said.starts_with(&format!("{words} · ")) || said.contains(&format!(" › {words} · "))) {
@@ -314,19 +279,15 @@ fn go_to(h: &mut Harness<'static, Shell>, words: &str) {
     panic!("no row says {words}: {:?}", owner_rows(h));
 }
 
-/// The id of the element the dialog's diagram is of; none for a new one.
 fn chosen(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().diagrams.new.as_ref().expect("the dialog is open").of.element().map(|id| id.to_string())
 }
 
-/// Runs an agent's command, which the window shows in its next frame.
 fn agent(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) -> String {
     let made = archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
     made["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// A workspace with nothing selected and what `kind` may be of in it: eight packages or schemas, Area 0 to
-/// Area 7, given by their ids.
 fn areas(kind: &str) -> (Harness<'static, Shell>, Vec<String>) {
     let mut h = workspace(egui::vec2(1440.0, 900.0));
     let add = if kind == archforge_er::DIAGRAM_KIND { "er.schema.add" } else { "uml.package.add" };
@@ -336,15 +297,12 @@ fn areas(kind: &str) -> (Harness<'static, Shell>, Vec<String>) {
     (h, made)
 }
 
-/// An agent renames the element of the row reached, or what is above it, while the list is open: the row
-/// stays marked, whatever it says by now, and Enter picks its element.
 #[test]
 fn a_rename_leaves_the_row_reached_marked() {
     for kind in kinds() {
         let context = kind == archforge_uml::USE_CASE_DIAGRAM;
         for renamed in ["the element", "what holds it", "the project"] {
             let (mut h, areas) = areas(kind);
-            // A class of a package for Context, whose rows say the path.
             let of =
                 if context { agent(&mut h, "uml.class.add", serde_json::json!({ "package": areas[3], "name": "Desk" })) } else { areas[3].clone() };
             let st = h.state().session.as_ref().unwrap().doc();
@@ -370,15 +328,11 @@ fn a_rename_leaves_the_row_reached_marked() {
     }
 }
 
-/// Of rows that say the same, or say it by a number that goes on to another one, the one reached stays
-/// marked when an agent removes the one before it, and Enter picks its element. Removed itself, it leaves
-/// no row marked and Enter picks nothing.
 #[test]
 fn the_row_reached_is_its_elements_among_ones_called_alike() {
     for kind in [archforge_uml::USE_CASE_DIAGRAM, archforge_uml::STRUCTURE_DIAGRAM] {
         for removed in [0, 1] {
             let (mut h, areas) = areas(kind);
-            // Three association classes without a name between two classes, or three packages of one name.
             let mut class = |name: &str| agent(&mut h, "uml.class.add", serde_json::json!({ "package": areas[0], "name": name }));
             let (desk, loan) = (class("Desk"), class("Loan"));
             let alike: Vec<String> = (1..4)
@@ -408,8 +362,6 @@ fn the_row_reached_is_its_elements_among_ones_called_alike() {
     }
 }
 
-/// An arrow pressed in the frame an agent's change comes in goes on from the element marked, not from where
-/// its row was: to the one after it or before it.
 #[test]
 fn an_arrow_in_the_frame_of_a_change_goes_on_from_the_element_marked() {
     for kind in kinds() {
@@ -423,7 +375,6 @@ fn an_arrow_in_the_frame_of_a_change_goes_on_from_the_element_marked() {
                 if !added {
                     agent(&mut h, "element.remove", serde_json::json!({ "ids": [areas[0]] }));
                 } else if kind == archforge_er::DIAGRAM_KIND {
-                    // A schema comes after those there are.
                     continue;
                 } else {
                     agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Stock", "parent": areas[0] }));
@@ -438,10 +389,6 @@ fn an_arrow_in_the_frame_of_a_change_goes_on_from_the_element_marked() {
     }
 }
 
-/// In a project without a package the list offers the project's own, still to be made. An agent makes it, by
-/// adding another package, while the dialog is open: for the person it is the same package, so it stays
-/// marked, a press held on it picks it, and the diagram is of it whether the list was open or not and at
-/// whichever step the dialog was; taken back and made again, it still is. No other package is made.
 #[test]
 fn the_projects_package_stays_chosen_as_an_agent_makes_it() {
     for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
@@ -507,10 +454,6 @@ fn the_projects_package_stays_chosen_as_an_agent_makes_it() {
     }
 }
 
-/// The project's own package is the same thing to the person in every version of the project. It is chosen,
-/// made or still to be made, and the project is replaced by one that made its own separately, as a switch to
-/// another branch replaces it: nothing is asked, the field shows the package there, and the diagram is of it.
-/// No other package is made.
 #[test]
 fn the_projects_package_stays_chosen_as_a_project_with_its_own_replaces_it() {
     let size = egui::vec2(1440.0, 900.0);
@@ -522,7 +465,6 @@ fn the_projects_package_stays_chosen_as_a_project_with_its_own_replaces_it() {
     for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
         for is_made in [false, true] {
             let mut h = workspace_harness(ThemeKind::Light, size);
-            // The other version starts from the same project, without a package yet, and gives ids of its own.
             let mut other = workspace_of(Some(rows_now(&h)), ThemeKind::Light, size);
             agent(&mut other, "uml.package.add", serde_json::json!({ "name": "Billing" }));
             let theirs = project(&other).0.expect("the other project made its own");
@@ -552,8 +494,6 @@ fn the_projects_package_stays_chosen_as_a_project_with_its_own_replaces_it() {
     }
 }
 
-/// A new package or schema is another than any an agent makes: chosen, it stays chosen, and marked, it stays
-/// marked, also where the first schema of a project comes in over it.
 #[test]
 fn a_new_one_stays_a_new_one_as_an_agent_makes_another() {
     for kind in kinds() {
@@ -580,9 +520,6 @@ fn a_new_one_stays_a_new_one_as_an_agent_makes_another() {
     }
 }
 
-/// Two packages of one name stand one under the other. The mouse is held on the first while an agent moves
-/// it away, and the other one comes to stand there: let go, the mouse picks the one it was pressed on, and
-/// none once that is gone.
 #[test]
 fn a_press_held_over_a_change_picks_no_other_package_of_that_name() {
     for goes in [false, true] {
@@ -617,8 +554,6 @@ fn a_press_held_over_a_change_picks_no_other_package_of_that_name() {
     }
 }
 
-/// A refusal and the ring around the name go as soon as the name is corrected, whichever the refusal
-/// is, and stay while it is not: a space typed into an empty name names nothing.
 #[test]
 fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
     for kind in kinds() {
@@ -637,7 +572,6 @@ fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
             key(&mut h, Key::Enter, Modifiers::NONE);
             assert!(refused(&h).is_some_and(|r| r.contains(why)), "{kind}, {typed:?}: {:?}", refused(&h));
             assert!(ids(&h).iter().any(|id| id == "workspace.new-diagram.notice"), "{kind}, {typed:?}");
-            // A key that changes nothing corrects nothing.
             key(&mut h, Key::End, Modifiers::NONE);
             if typed.is_empty() {
                 h.event(Event::Text(" ".into()));
@@ -652,8 +586,6 @@ fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
     }
 }
 
-/// A new schema or package of a name that is taken is refused. The one of that name is chosen instead, and an
-/// agent removes it: a new one of that name, wanted again, is refused no more, and nothing says it is.
 #[test]
 fn a_refusal_does_not_come_back_once_what_it_names_is_gone() {
     for kind in kinds() {
@@ -685,8 +617,6 @@ fn a_refusal_does_not_come_back_once_what_it_names_is_gone() {
     }
 }
 
-/// The project's package is one thing before it is made and after, so a name asked for stays asked for as
-/// an agent makes the package.
 #[test]
 fn a_refusal_stays_as_an_agent_makes_the_projects_package() {
     for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
@@ -704,13 +634,8 @@ fn a_refusal_stays_as_an_agent_makes_the_projects_package() {
     }
 }
 
-/// What a press leaves of the dialog: the step it is at with its open list, none when it is closed, and
-/// how many diagrams are made.
 type Left = (Option<(Step, Option<Field>)>, usize);
 
-/// Enter or Space right after Tab or Shift+Tab is the press of the control reached, in the same frame
-/// or in the next: on the details and on the cards, for every control. In the name, Enter creates and
-/// Space types.
 #[test]
 fn a_press_right_after_tab_or_shift_tab_is_the_control_reached_ones() {
     let on_details = [NAME, OF, BACK, CREATE, CANCEL];
@@ -751,18 +676,15 @@ fn a_press_right_after_tab_or_shift_tab_is_the_control_reached_ones() {
                 }
             }
         }
-        // What is typed before Tab in the same frame is the name's, and what follows is not.
         let mut h = details(kind);
         key(&mut h, Key::End, Modifiers::NONE);
         let before = name(&h);
         h.input_mut().events.push(Event::Text("x".into()));
         quick(&mut h, &[&[(Key::Tab, Modifiers::NONE), (Key::Space, Modifiers::NONE)]]);
         assert_eq!((name(&h), left(&h)), (format!("{before}x"), left_by(OF, Key::Space)), "{kind}");
-        // Enter in the name, then Tab: the name's Enter.
         let mut h = details(kind);
         quick(&mut h, &[&[(Key::Enter, Modifiers::NONE), (Key::Tab, Modifiers::NONE)]]);
         assert_eq!(left(&h), left_by(CREATE, Key::Enter), "{kind}");
-        // On the cards, back from Cancel to Continue and from Continue to Back or the last card.
         for on_types in [false, true] {
             if on_types && !typed {
                 continue;
@@ -791,7 +713,6 @@ fn a_press_right_after_tab_or_shift_tab_is_the_control_reached_ones() {
     }
 }
 
-/// Presses Tab until the control `id` of the open dialog has the keyboard.
 fn tab_to(h: &mut Harness<'static, Shell>, id: &str) {
     for _ in 0..20 {
         if keyboard(h).as_deref() == Some(id) {
@@ -802,24 +723,20 @@ fn tab_to(h: &mut Harness<'static, Shell>, id: &str) {
     panic!("Tab never comes to {id}");
 }
 
-/// A way to the details of a kind of diagram: how it is said, and the way.
 type WayIn = (&'static str, fn(&mut Harness<'static, Shell>, &str));
 
-/// The + of the group of `kind`, with the Diagrams explorer that has it shown.
 fn group_add(h: &mut Harness<'static, Shell>, kind: &str) -> String {
     h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
     h.run();
     format!("workspace.diagrams.group.{kind}.add")
 }
 
-/// Presses `pressed` on the control `id` of the window behind, which Tab comes to in time.
 fn press_by_key(h: &mut Harness<'static, Shell>, id: &str, pressed: Key) {
     focus(h, id);
     h.run();
     key(h, pressed, Modifiers::NONE);
 }
 
-/// The card marked on the step the dialog is at.
 fn chosen_card(h: &Harness<'static, Shell>) -> String {
     let n = h.state().diagrams.new.as_ref().expect("the dialog is open");
     if n.step == Step::Kind {
@@ -829,7 +746,6 @@ fn chosen_card(h: &Harness<'static, Shell>) -> String {
     }
 }
 
-/// A double click on the card `id`, later than one that would count with the click before.
 fn double_click_card(h: &mut Harness<'static, Shell>, id: &str) {
     for _ in 0..60 {
         h.step();
@@ -838,7 +754,6 @@ fn double_click_card(h: &mut Harness<'static, Shell>, id: &str) {
     double_click(h, at);
 }
 
-/// Every way to the details, each by the mouse or the keyboard alone.
 const WAYS_IN: [WayIn; 8] = [
     ("a click on the group's +, and Continue", |h, kind| {
         let add = group_add(h, kind);
@@ -903,9 +818,6 @@ const WAYS_IN: [WayIn; 8] = [
     }),
 ];
 
-/// The name has the keyboard as soon as the details show, by whichever way somebody comes to them,
-/// the first time the dialog opens after the start and every time after: what is typed then is the
-/// name's, letter by letter, and Enter makes the diagram.
 #[test]
 fn the_name_has_the_keyboard_whichever_way_the_details_open() {
     for kind in kinds() {
@@ -934,9 +846,6 @@ fn the_name_has_the_keyboard_whichever_way_the_details_open() {
     }
 }
 
-/// What is typed goes on at the end of the name, whatever put that name there: another package, a new
-/// one, longer or shorter, chosen by the mouse or by keys, with the name emptied or refused before;
-/// Back and Continue; another kind; and another opening of the dialog.
 #[test]
 fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
     let start = |kind: &str| {
@@ -1022,16 +931,12 @@ fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
     }
 }
 
-/// Undo in the name of a dialog brings back only what was typed in that dialog: not a name of one
-/// cancelled before it, by Cancel or by Escape, nor of one that made its diagram. Back and Continue
-/// keep the name's undo.
 #[test]
 fn undo_in_the_name_knows_nothing_of_the_dialog_before() {
     let undo = |h: &mut Harness<'static, Shell>| key(h, Key::Z, Modifiers::COMMAND);
     let retype = |h: &mut Harness<'static, Shell>, text: &str| {
         key(h, Key::A, Modifiers::COMMAND);
         h.event(Event::Text(text.into()));
-        // Long enough for the field to keep what was typed as a step of its undo.
         for _ in 0..90 {
             h.step();
         }
@@ -1057,7 +962,6 @@ fn undo_in_the_name_knows_nothing_of_the_dialog_before() {
                 assert_eq!(name(&h), start, "{kind}: after {closing}");
             }
             assert_eq!(start, given, "{kind}: the name it opens with");
-            // Over Back and Continue it is the same dialog.
             retype(&mut h, "Kept");
             press(&mut h, BACK);
             press(&mut h, CONTINUE);
@@ -1067,8 +971,6 @@ fn undo_in_the_name_knows_nothing_of_the_dialog_before() {
     }
 }
 
-/// What a screen reader is given of the control or text `id`: its role, its name or text, and what it
-/// adds to it.
 fn heard(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::Role, String, Option<String>)> {
     use egui_kittest::kittest::NodeT;
     let node = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
@@ -1077,9 +979,6 @@ fn heard(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::Role
     Some((node.role(), node.label().or_else(|| node.value()).unwrap_or_default(), node.description()))
 }
 
-/// A screen reader hears of every step what the window shows of it: the title, the line that says
-/// which step it is, and of each card its name and the sentence of what its diagrams show, in every
-/// language.
 #[test]
 fn a_screen_reader_hears_the_step_and_what_each_card_shows() {
     use egui::accesskit::Role;
@@ -1087,7 +986,6 @@ fn a_screen_reader_hears_the_step_and_what_each_card_shows() {
         for kind in SCREENS.kinds() {
             archforge_ui_egui::i18n::set_language(lang.code);
             let mut h = workspace(egui::vec2(1440.0, 900.0));
-            // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
             h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
             h.state_mut().state.language = lang.code.into();
             h.run();
@@ -1116,8 +1014,6 @@ fn a_screen_reader_hears_the_step_and_what_each_card_shows() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// Every button of every step shows its whole word inside it, and none stands on another, in every
-/// language, in a large window and in the smallest the app allows.
 #[test]
 fn every_button_shows_its_whole_word_in_every_language() {
     use archforge_ui_egui::i18n::tr;
@@ -1126,7 +1022,6 @@ fn every_button_shows_its_whole_word_in_every_language() {
             for kind in kinds() {
                 archforge_ui_egui::i18n::set_language(lang.code);
                 let mut h = workspace(size);
-                // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
                 h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
                 h.state_mut().state.language = lang.code.into();
                 archforge_ui_egui::diagrams::open_new(h.state_mut());
@@ -1158,8 +1053,6 @@ fn every_button_shows_its_whole_word_in_every_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A refusal is shown whole in every language, on as many lines as it needs, above the buttons and in
-/// the dialog; one that fits on a line takes one.
 #[test]
 fn a_refusal_shows_whole_in_every_language() {
     use archforge_ui_egui::i18n::{LANGUAGES, set_language};
@@ -1196,13 +1089,9 @@ fn a_refusal_shows_whole_in_every_language() {
     set_language("en");
 }
 
-/// A refusal longer than the window has room for, in a small window drawn large, leaves the buttons in
-/// it: it is cut, and a screen reader and its tooltip say it whole.
 #[test]
 fn a_refusal_leaves_the_buttons_in_a_small_window() {
-    // The longest name an element takes.
     let long: String = "Order management and fulfilment of every branch ".chars().cycle().take(127).chain(['s']).collect();
-    // The smallest window at a zoom of 100, 150 and 200 percent.
     for size in [egui::vec2(640.0, 400.0), egui::vec2(427.0, 267.0), egui::vec2(320.0, 200.0)] {
         for kind in kinds() {
             let mut h = workspace(egui::vec2(1440.0, 900.0));
@@ -1237,7 +1126,6 @@ fn a_refusal_leaves_the_buttons_in_a_small_window() {
     }
 }
 
-/// No card of New diagram cuts a word of its name, its sentence or its sketch short, in any language.
 #[test]
 fn no_card_cuts_a_word_short_in_any_language() {
     use archforge_ui_egui::i18n::{LANGUAGES, set_language};

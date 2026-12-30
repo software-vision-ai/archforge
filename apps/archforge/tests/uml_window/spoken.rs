@@ -1,11 +1,6 @@
-//! What a screen reader finds in the UML window's states no offscreen screen shows (AR-899): every
-//! control it reaches has the name the interface shows, and one that is off says so.
-
 use super::*;
 use archforge_ui_egui::testing::{said, unnamed};
 
-/// Nothing a screen reader reaches is without a name, and each control whose id starts with `stem`,
-/// of which there is one at least, is called by words the window shows.
 fn called_as_shown(h: &Harness<'static, Shell>, stem: &str) {
     let unnamed = unnamed(h);
     assert!(unnamed.is_empty(), "{stem}: a screen reader finds these controls with no name: {unnamed:?}");
@@ -18,8 +13,6 @@ fn called_as_shown(h: &Harness<'static, Shell>, stem: &str) {
     }
 }
 
-/// A class's menu on the canvas and the question before it is deleted from the model, whose third
-/// button keeps it there, are called by their words. In light and dark.
 #[test]
 fn a_class_s_menu_and_its_delete_question_are_called_by_their_words() {
     in_both_appearances(|theme| {
@@ -37,7 +30,6 @@ fn a_class_s_menu_and_its_delete_question_are_called_by_their_words() {
     });
 }
 
-/// The packages New diagram offers are called by the words of their rows. In light and dark.
 #[test]
 fn new_diagram_s_packages_are_called_by_their_words() {
     in_both_appearances(|theme| {
@@ -57,7 +49,6 @@ fn new_diagram_s_packages_are_called_by_their_words() {
     });
 }
 
-/// A parameter's multiplicity is called Multiplicity, not by the 1 its empty field shows.
 #[test]
 fn a_parameter_s_multiplicity_is_called_so() {
     let (mut h, _) = class_properties("Payment");
@@ -70,8 +61,6 @@ fn a_parameter_s_multiplicity_is_called_so() {
     assert_eq!(unnamed(&h), Vec::<String>::new());
 }
 
-/// A relationship's ends in Properties, which are only read there, are said by their role and element
-/// and as off; the package its panel names above them too. In light and dark.
 #[test]
 fn a_relationship_s_ends_are_said_with_their_elements_and_as_off() {
     in_both_appearances(|theme| {

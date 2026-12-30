@@ -1,17 +1,3 @@
-//! Generalization sets on a UML structure diagram (AR-129, design page 08, frames B1 to B4). There
-//! is no tool: selected generalizations (Shift-click) are grouped from their context menu, Create
-//! generalization set… (⌥⌘G, Ctrl Alt G elsewhere) or Add to set ▸ a set of their general class,
-//! and from the same actions in Properties for the keyboard. A selection whose generalizations
-//! specialise different classes, or that holds anything else, shows both actions disabled with the
-//! reason, on hover, for screen readers and under the menu.
-//!
-//! A set's Properties hold its name and general class, Completeness (Complete | Incomplete) and
-//! Disjointness (Disjoint | Overlapping), segmented and moved with the arrow keys, and its members,
-//! `+` offering only generalizations to its general class. A generalization's Properties list the
-//! sets it is in, each with its braces, `+` joining another or starting one. Every change is one
-//! undo step through the `uml.generalization-set.*` commands; a reconnection of a member is refused
-//! with the reason in Properties and at the canvas's top.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::generalization_sets as sets;
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -29,7 +15,6 @@ use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{FIELD, FieldOut, PAD, ROW, control_cx, edit_field_cx, menu_cx, run_cx, section_cx};
 use archforge_shell_api::state::Panel;
 
-/// The automation ids the design gives.
 pub const CREATE_ID: &str = "workspace.canvas.contextMenu.generalizationSet.create";
 pub const PANEL_CREATE_ID: &str = "workspace.properties.selection.createGeneralizationSet";
 const MENU_WIDTH: f32 = 288.0;
@@ -39,9 +24,6 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// What a selection stands for, each once and in its order, which the menu, the shortcut and Properties
-/// all ask about forming a set: a line or a box selected by itself counts as the element it shows, a note,
-/// which shows none, as itself, and a note's link as nothing.
 fn elements(store: &Store, selection: &[Obj]) -> Vec<Obj> {
     let mut out: Vec<Obj> = Vec::new();
     for o in selection.iter().copied().filter(|o| store.is_alive(*o)) {
@@ -58,15 +40,11 @@ fn elements(store: &Store, selection: &[Obj]) -> Vec<Obj> {
     out
 }
 
-/// What a selection of `elements` may do with sets: its general class and its generalizations, or
-/// why it may not form a set, in the user's words: the short reason a menu row gives and the whole
-/// sentence.
 pub(crate) enum Grouping {
     Shared { general: Obj, gens: Vec<Obj> },
     Refused { short: String, short_add: String, why: String },
 }
 
-/// How `elements` group, as the menu, the shortcut and Properties say it.
 pub(crate) fn grouping(store: &Store, elements: &[Obj]) -> Grouping {
     match sets::shared_general(store, elements) {
         Ok(general) => Grouping::Shared { general, gens: elements.to_vec() },
@@ -94,15 +72,12 @@ pub(crate) fn grouping(store: &Store, elements: &[Obj]) -> Grouping {
     }
 }
 
-/// Why generalizations to different classifiers form no set, each given by its specific and its
-/// general classifier's names: `A specialises B and C specialises D. A set groups ...`.
 pub(crate) fn parents_differ(ends: &[(String, String)]) -> String {
     let said: Vec<String> =
         ends.iter().map(|(s, g)| fmt(&tr("{specific} specialises {general}"), &[("specific", s.as_str()), ("general", g.as_str())])).collect();
     format!("{}. {}", and_list(&said), tr("A set groups generalizations of one class."))
 }
 
-/// `a`, `a and b`, `a, b and c`.
 pub(crate) fn and_list(items: &[String]) -> String {
     match items.split_last() {
         Some((last, rest)) if !rest.is_empty() => fmt(&tr("{names} and {last}"), &[("names", &rest.join(", ")), ("last", last)]),
@@ -110,8 +85,6 @@ pub(crate) fn and_list(items: &[String]) -> String {
     }
 }
 
-/// What the selection stands for ([`elements`]), when it holds a generalization: what Properties'
-/// selection panel lists and acts on, whatever the open diagram shows of it.
 pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
     let s = cx.session.as_ref()?;
     let store = s.doc();
@@ -119,22 +92,16 @@ pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
     all.iter().any(|o| sets::is_generalization(store, *o)).then_some(all)
 }
 
-/// What of `selection` diagram `d` shows ([`archforge_shell_api::editing::selected_here`]), the sets of
-/// its lines among it.
 fn shown_on(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, selection: &[Obj]) -> Here {
     archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines))
 }
 
-/// What is selected on the open diagram: what its keys and its lines' menu act on, a command on the model
-/// on its elements alone.
 fn selected_here(cx: &CtxRef) -> Here {
     let Some(s) = cx.session.as_ref() else { return Here::default() };
     let Some(d) = cx.canvas.active.and_then(|d| s.doc().by_uuid(d)) else { return Here::default() };
     shown_on(s.doc(), s.view(), d, &s.view().selection)
 }
 
-/// What Properties lists ([`selected`]) as far as the open diagram shows it, when a generalization is
-/// among that: what the menu and the shortcut group, or say why not.
 fn grouped_here(cx: &CtxRef) -> Option<Vec<Obj>> {
     let store = cx.session.as_ref()?.doc();
     let mut all = selected(cx)?;
@@ -148,8 +115,6 @@ fn ids(store: &Store, objs: &[Obj]) -> Vec<String> {
     objs.iter().filter_map(|o| store.uuid(*o).ok()).map(|u| u.to_string()).collect()
 }
 
-/// Groups `gens`, generalizations to one class, into a new set with a fresh name, as one undo step;
-/// the set is selected and Properties opens with its name ready for typing.
 pub(crate) fn create(cx: &mut Ctx, gens: &[Obj], general: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let taken: Vec<String> = archforge_uml::nesting::home_package(store, general)
@@ -178,7 +143,6 @@ pub(crate) fn create(cx: &mut Ctx, gens: &[Obj], general: Obj) {
     }
 }
 
-/// Adds `gens` to the set `set`, as one undo step.
 pub(crate) fn add_to(cx: &mut Ctx, set: Obj, gens: &[Obj]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let (Ok(id), gens) = (store.uuid(set), ids(store, gens)) else { return };
@@ -187,7 +151,6 @@ pub(crate) fn add_to(cx: &mut Ctx, set: Obj, gens: &[Obj]) {
     }
 }
 
-/// Takes `g` out of the set `set`, as one undo step; a set left with no member goes with it.
 fn remove_from(cx: &mut Ctx, set: Obj, g: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let (Ok(s), Ok(g)) = (store.uuid(set), store.uuid(g)) else { return };
@@ -196,8 +159,6 @@ fn remove_from(cx: &mut Ctx, set: Obj, g: Obj) {
     }
 }
 
-/// ⌥⌘G (Ctrl Alt G): the generalizations selected on the open diagram into a new set, or why not at the
-/// canvas's top.
 pub fn shortcut(cx: &mut Ctx) -> bool {
     let Some(all) = grouped_here(&cx.cx_ref()) else { return false };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
@@ -208,21 +169,14 @@ pub fn shortcut(cx: &mut Ctx) -> bool {
     true
 }
 
-/// ⌥⌘G (Ctrl Alt G elsewhere): the selected generalizations into a new set, or why they cannot
-/// form one at the canvas's top; true when pressed with a generalization selected, which takes the
-/// keys this frame.
 pub(crate) fn chord_pressed(cx: &mut Ctx, ui: &egui::Ui) -> bool {
     chord_down(ui) && shortcut(cx)
 }
 
-/// Whether ⌥⌘G (Ctrl Alt G elsewhere) is pressed this frame, whatever is selected.
 pub(crate) fn chord_down(ui: &egui::Ui) -> bool {
     ui.input(|i| archforge_shell_api::actions::chord_press(i, egui::Key::G, egui::Modifiers::COMMAND | egui::Modifiers::ALT))
 }
 
-/// A right click on a generalization's line, away from any card: the set actions' menu opened
-/// there, the line selected first when what is selected there did not hold its generalization (AR-129);
-/// none for anything else.
 pub(crate) fn secondary_click(press: &archforge_shell_api::kinds::Press<'_>) -> Option<archforge_shell_api::editing::Action> {
     let (store, at) = (press.store, press.at?);
     if (press.node_at)(at).is_some() {
@@ -243,19 +197,14 @@ pub(crate) fn secondary_click(press: &archforge_shell_api::kinds::Press<'_>) -> 
     })))
 }
 
-/// The generalization sets the generalizations among `lines` belong to: what Select all takes in
-/// beside a diagram's lines, as a set's label is drawn whether a node holds it or not (AR-129).
 pub(crate) fn sets_of_lines(store: &Store, lines: &[Obj]) -> Vec<Obj> {
     lines.iter().filter(|g| sets::is_generalization(store, **g)).flat_map(|g| sets::sets_of(store, *g)).collect()
 }
 
-/// The shortcut as the menu writes it.
 pub(crate) fn chord(ui: &egui::Ui) -> &'static str {
     if ui.ctx().os() == egui::os::OperatingSystem::Mac { "⌥⌘G" } else { "Ctrl Alt G" }
 }
 
-/// The set selected on the open diagram, removed from the model with Delete, its generalizations kept,
-/// with a toast offering Undo; false when none is selected there. Nothing goes with a set.
 pub(crate) fn remove_selected_set(cx: &mut Ctx) -> bool {
     let here = selected_here(&cx.cx_ref()).elements;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
@@ -276,8 +225,6 @@ pub(crate) fn remove_selected_set(cx: &mut Ctx) -> bool {
     true
 }
 
-/// Why a reconnection of generalization `g` onto `target` is refused while it is in sets, in the
-/// user's words (B4), when it is.
 pub(crate) fn reconnect_refusal(store: &Store, g: Obj, target: Obj) -> Option<String> {
     let in_sets = sets::sets_of(store, g);
     if in_sets.is_empty() {
@@ -302,10 +249,6 @@ pub(crate) fn reconnect_refusal(store: &Store, g: Obj, target: Obj) -> Option<St
     ))
 }
 
-// The context menu.
-
-/// One row of the line menu: its key, label, the detail at its right (a shortcut or why it is
-/// disabled), whether it can be picked, and what it does.
 struct Item {
     id: String,
     label: String,
@@ -323,10 +266,6 @@ enum Act {
     Nothing,
 }
 
-/// The context menu of selected generalization lines, open at `at` (B1, B3): its heading, Create
-/// generalization set…, Add to set ▸ each set of their class, Remove from this diagram and Delete
-/// from the model. A mixed selection shows the set actions disabled with the reason, and the
-/// reason in full on the danger tint under the menu.
 pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, d: Obj) {
     let Some(all) = grouped_here(&cx.cx_ref()) else {
         if let Some(uml) = uml_mut(cx.notation_states) {
@@ -429,7 +368,6 @@ pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: P
         let resp = if item.live {
             control_cx(cx, ui, &item.id, "menu-item", row, true).accessible_name(item.label.as_str())
         } else {
-            // Disabled, it says why on hover and to a screen reader.
             archforge_shell_api::widgets::record_visible(ui, cx.registry, &item.id, "menu-item", row);
             let resp = ui.interact(row, archforge_shell_api::widgets::egui_id(&item.id), Sense::hover());
             let why = if item.detail.is_empty() { item.label.clone() } else { format!("{}: {}", item.label, item.detail) };
@@ -458,7 +396,6 @@ pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: P
         }
         ry += MENU_ROW;
     }
-    // The reason in full under the menu, on the danger tint (B3).
     let mut area = m;
     if let Some(why) = &reason {
         let text = ux::galley_rows(&paint, why, types::SMALL, p.text, Some(MENU_WIDTH - 42.0), 6);
@@ -492,7 +429,6 @@ pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: P
     }
 }
 
-/// Removes the lines of `elements` from diagram `d`, as one undo step, the model untouched.
 fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let edges: Vec<String> = elements
@@ -513,12 +449,6 @@ fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
     }
 }
 
-/// Deletes the elements selected on the open diagram from the model, as one undo step, with a toast
-/// offering Undo that names the sets left empty, which went with them, and what changed of the
-/// constraints; the delete dialog asks first when they are more than lines nothing goes with
-/// ([`archforge_shell_api::editing::remove_or_ask_cx`]). A slot's value drawn as a path is passed over
-/// ([`crate::uml_slot_paths::is_value`]): it stays in the model and on the diagram. The Delete key takes the
-/// path off the diagram first, the value kept, and the next press is for the rest.
 fn delete(cx: &mut Ctx) {
     let mut elements = selected_here(&cx.cx_ref()).elements;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -547,7 +477,6 @@ fn delete(cx: &mut Ctx) {
     }
 }
 
-/// The toast's text for `what` removed, naming the sets that went with it, left with no member.
 pub(crate) fn removed_text(what: &str, gone: &[String]) -> String {
     let removed = fmt(&tr("{what} removed"), &[("what", what)]);
     if gone.is_empty() {
@@ -558,11 +487,6 @@ pub(crate) fn removed_text(what: &str, gone: &[String]) -> String {
     format!("{removed} · {sets}")
 }
 
-// Properties.
-
-/// A segmented pair of choices (Complete | Incomplete), its ids `{id}.{first key}` and
-/// `{id}.{second key}`; a click or the arrow keys while it has the keyboard flip it. Gives the new
-/// value when it changed.
 #[allow(clippy::too_many_arguments, reason = "a segmented control is drawn with its label, choices and ids")]
 fn segmented(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, id: &str, label: &str, choices: [(&str, String); 2], first: bool) -> Option<bool> {
     let paint = ui.painter().clone();
@@ -598,7 +522,6 @@ fn segmented(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, id: &str, label
     out
 }
 
-/// What `complete` and `disjoint` mean for the general class, said under the choices.
 fn meaning(braces: &str, general: &str, complete: bool, disjoint: bool) -> String {
     let text = match (complete, disjoint) {
         (true, true) => tr("Shown beside the lines as {braces}: every {general} is exactly one of these kinds."),
@@ -609,7 +532,6 @@ fn meaning(braces: &str, general: &str, complete: bool, disjoint: bool) -> Strin
     fmt(&text, &[("braces", braces), ("general", general)])
 }
 
-/// Muted help text at `at`, wrapped to `width`; gives the y under it.
 fn help(ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, text: &str) -> f32 {
     let paint = ui.painter();
     let g = ux::galley_rows(paint, text, types::CAPTION, p.text_muted, Some(width), 6);
@@ -618,8 +540,6 @@ fn help(ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, text: &str) -> f32 {
     at.y + h
 }
 
-/// A row of a list in Properties with its text, its edit button and a remove button; gives what was
-/// pressed: (edit, remove).
 pub(crate) fn list_row(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, row: Rect, id: &str, text: &str, remove_hint: &str) -> (bool, bool) {
     let paint = ui.painter().clone();
     let resp = control_cx(cx, ui, id, "row", row, true).accessible_name(text);
@@ -638,8 +558,6 @@ pub(crate) fn list_row(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, row: Rect, id: 
     (edit, r.clicked())
 }
 
-/// A set's Properties (B2): Name and its General class, Completeness and Disjointness with what they
-/// mean, then its members with `+` and, per member, edit (its generalization) and remove.
 pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(s), Some(id)) = (subject.obj, subject.id) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -657,8 +575,6 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     let candidate_names: Vec<String> = candidates.iter().map(|g| sets::generalization_name(store, *g)).collect();
     let member_rows: Vec<(Obj, Uuid, String)> =
         members.iter().filter_map(|g| Some((*g, store.uuid(*g).ok()?, sets::generalization_name(store, *g)))).collect();
-    // Name, written on Enter or leaving the field, given up on Escape, never sent empty; the name
-    // field takes the keyboard when the set was just made.
     let focus = uml_mut(cx.notation_states).and_then(|uml| uml.set_name_focus.take()) == Some(id);
     let mut text = match &cx.panels.name {
         Some(n) if n.target == id => n.text.clone(),
@@ -693,7 +609,6 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     } else if cx.panels.name.as_ref().is_some_and(|n| n.target == id) {
         cx.panels.name = None;
     }
-    // Its general class, read only: it follows the members.
     let paint = ui.painter().clone();
     let at = pos2(left + half + 8.0, y);
     ux::text(&paint, at, &tr("General class"), types::CAPTION, p.text_secondary, Some(half));
@@ -719,7 +634,6 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     }
     y += 17.0 + FIELD + 12.0;
     y = help(ui, p, pos2(left, y), width, &meaning(&braces, &general_name, complete, disjoint)) + 18.0;
-    // Members · n, `+` offering the generalizations to the general class not in it yet.
     let title = fmt(&tr("Members · {n}"), &[("n", &member_rows.len().to_string())]);
     let add_id = "workspace.properties.generalizationSet.members.add";
     let plus = Rect::from_min_size(pos2(r.right() - PAD - 28.0, y + 11.0), vec2(28.0, 28.0));
@@ -768,10 +682,6 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     );
 }
 
-/// A generalization's sets in its Properties (B4): `Generalization sets · n` with `+` (a new set of
-/// this generalization, or another set of its general class to join), a row per set with its
-/// braces, edit (the set) and remove (out of the set); a refused reconnection on the danger tint.
-/// Gives the y under it.
 pub(crate) fn generalization_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, mut y: f32, g: Obj, gid: Uuid) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -846,8 +756,6 @@ pub(crate) fn generalization_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r
     y
 }
 
-/// Properties for a selection holding generalizations (B1): its heading, how they relate, and the
-/// set actions as buttons, reachable from the keyboard, disabled with the reason for a mixed one.
 pub(crate) fn selection_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, all: &[Obj]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let paint = ui.painter().clone();
@@ -866,7 +774,6 @@ pub(crate) fn selection_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
         Grouping::Shared { general, gens } => (true, None, Some(*general), gens.clone()),
         Grouping::Refused { why, .. } => (false, Some(why.clone()), None, Vec::new()),
     };
-    // Each set of their class, with whether they are all in it already.
     let own: Vec<(Obj, String, bool)> = general
         .map(|g| sets::sets_for(store, g))
         .unwrap_or_default()
@@ -932,19 +839,12 @@ pub(crate) fn selection_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
     help(ui, p, pos2(left, y), width, &said);
 }
 
-/// Where a generalization set shows on screen: its dashed line across its members' lines and its
-/// label's rectangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SetPlace {
     pub line: [Pos2; 2],
     pub label: Rect,
 }
 
-/// Where a set shows (AR-129), from its members' routes on screen, each from the specific class
-/// to the general one: the set line runs square across them at a level along their common
-/// direction, `nth` steps of 26 px towards the general class for the `nth` set of the same lines,
-/// and the label of `size` sits on the general's side of it, beside the middle member. A label
-/// moved there (`placed`) sets the level instead: the line runs just past its edge.
 pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Option<Rect>, z: f32) -> Option<SetPlace> {
     let routes: Vec<&Vec<Pos2>> = routes.iter().filter(|r| r.len() >= 2 && r.iter().all(|p| p.is_finite())).collect();
     if routes.is_empty() {
@@ -954,7 +854,6 @@ pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Op
         (Some(a), Some(b)) => acc + (*b - *a),
         _ => acc,
     });
-    // Square to the axis the lines mostly run along, as their right-angled routes are.
     let dir = match (sum.x.abs() > sum.y.abs(), sum.x < 0.0, sum.y > 0.0) {
         (true, true, _) => vec2(-1.0, 0.0),
         (true, false, _) => vec2(1.0, 0.0),
@@ -964,7 +863,6 @@ pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Op
     let side = vec2(-dir.y, dir.x);
     let along = |p: Pos2| p.to_vec2().dot(dir);
     let across = |p: Pos2| p.to_vec2().dot(side);
-    // The extents of the label along the line's direction and across it.
     let ext_d = dir.y.abs() * size.y + dir.x.abs() * size.x;
     let ext_n = side.x.abs() * size.x + side.y.abs() * size.y;
     let gap = 4.0 * z;
@@ -984,7 +882,6 @@ pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Op
             base + nth.min(16) as f32 * 26.0 * z
         }
     };
-    // Where each member's route crosses the level, or its point nearest it.
     let mut crossings: Vec<f32> = routes
         .iter()
         .map(|r| {
@@ -1019,11 +916,6 @@ pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Op
     (line.iter().all(|p| p.is_finite()) && label.is_finite()).then_some(SetPlace { line, label })
 }
 
-/// The generalization sets of the diagram's lines (AR-129): for each set with a member line drawn here,
-/// a dashed line across its members' lines and its label, `name {complete, disjoint}`, beside it,
-/// worked out from the model each frame; muted, the accent while the set is selected. A label moved
-/// on this diagram sits where its node holds it. Gives the labels drawn, for the next frame's press,
-/// each saying "Generalization set" and its whole text on hover.
 pub(crate) fn draw_sets(
     paint: &egui::Painter,
     d: &Drawing<'_>,
@@ -1042,7 +934,6 @@ pub(crate) fn draw_sets(
         }
     }
     let mut out = Vec::new();
-    // The sets of one general classifier's lines take a level each.
     let mut nth_of: std::collections::BTreeMap<Option<Obj>, usize> = std::collections::BTreeMap::new();
     for (s, edges) in by_set {
         let routes: Vec<Vec<Pos2>> = edges.iter().filter_map(|e| edge_points(d, *e)).collect();
@@ -1097,9 +988,6 @@ pub(crate) fn draw_sets(
     out
 }
 
-/// A set's label that no node holds yet, let go on diagram `d` with its top left corner at
-/// `(x, y)`: placed there on this diagram alone, a node made to hold it, as one undo step
-/// (`uml.generalization-set.place`); a refusal is said at the canvas's top.
 pub(crate) fn place_label(cx: &mut Ctx, d: Obj, set: Uuid, x: f64, y: f64) {
     let Some(diagram) = cx.session.as_ref().and_then(|s| s.doc().uuid(d).ok()) else { return };
     let params = json!({ "diagram": diagram.to_string(), "set": set.to_string(), "x": x.round(), "y": y.round() });
@@ -1108,7 +996,6 @@ pub(crate) fn place_label(cx: &mut Ctx, d: Obj, set: Uuid, x: f64, y: f64) {
     }
 }
 
-/// Every text that reaches `tr` through a variable, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add member", "Remove from set", "Add to a generalization set"].into_iter()

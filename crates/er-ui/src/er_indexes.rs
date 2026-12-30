@@ -1,12 +1,3 @@
-//! A table's indexes in Properties (from the design's panel state
-//! "Editing an index"): the Indexes section lists them with an `IX` badge, the name (or the
-//! generated one) and the columns; `+` starts one, a click on a row opens the editor in its place
-//! (name, Unique, the columns in index order each with a grip, a direction button and a remove, an
-//! expression typed in place, Add a column with "An expression" last, More for Where and Method;
-//! remove, cancel and apply as icons). A right click on a column row offers its nulls order (owner
-//! decision). Apply is one command, `er.index.add` or `er.index.set`; the bin
-//! runs `er.index.remove`.
-
 use archforge_er::{NullsOrder, SortDirection};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -23,7 +14,6 @@ use archforge_shell_api::panels::{
 };
 use archforge_shell_api::widgets;
 
-/// One column of an index as edited: a column of the table, or an expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnSpec {
     pub attribute: Option<Uuid>,
@@ -32,7 +22,6 @@ pub struct ColumnSpec {
     pub nulls: NullsOrder,
 }
 
-/// An index being edited: the index, or none for one about to be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexEdit {
     pub target: Option<Uuid>,
@@ -42,21 +31,17 @@ pub struct IndexEdit {
     pub columns: Vec<ColumnSpec>,
     pub where_: String,
     pub method: String,
-    /// Whether More (Where and Method) is open.
     pub more: bool,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once.
     pub opened: bool,
 }
 
-/// One index as the panel lists it.
 pub struct IndexRow {
     pub id: Uuid,
     pub name: String,
     pub label: String,
     pub unique: bool,
     pub columns: Vec<ColumnSpec>,
-    /// The columns as a sentence: names and expressions, in order.
     pub summary: String,
     pub where_: String,
     pub method: String,
@@ -66,7 +51,6 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The indexes of a table, in order.
 pub fn rows(store: &Store, e: Obj) -> Vec<IndexRow> {
     archforge_er::rules::indexes_of(store, e)
         .into_iter()
@@ -96,7 +80,6 @@ pub fn rows(store: &Store, e: Obj) -> Vec<IndexRow> {
         .collect()
 }
 
-/// Opens the editor on an index, or on one to add to `entity`.
 pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&IndexRow>) {
     if let Some(er) = er_mut(cx.notation_states) {
         er.index = Some(match target {
@@ -129,7 +112,6 @@ pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&IndexRow>) {
     cx.panels.menu = None;
 }
 
-/// The Indexes section with its rows and the editor; gives the y under it.
 pub(crate) fn indexes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, entity: Obj, entity_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -169,13 +151,11 @@ pub(crate) fn indexes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
     y
 }
 
-/// The index editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.index.clone()) else { return y };
-    // The table's columns, named, for the rows and the menu.
     let all_columns: Vec<(Uuid, String, String)> = match cx.session.as_ref().and_then(|s| s.doc().by_uuid(edit.entity).map(|e| (s.doc(), e))) {
         Some((store, e)) => store
             .list(e, archforge_er::entity::ATTRIBUTE)
@@ -224,7 +204,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         ux::icon_mid(&paint, pos2(row.left() + 14.0, row.center().y), &icons::GRIP, p.text_muted);
         let spec = &mut edit.columns[i];
         let text_right = row.right() - 24.0 - 24.0 - 8.0;
-        // A screen reader names the row by the column, with its type, or by the expression.
         let said = match spec.attribute {
             Some(id) => {
                 let (n, ty) = all_columns.iter().find(|(c, _, _)| *c == id).map(|(_, n, t)| (n.clone(), t.clone())).unwrap_or_default();
@@ -241,7 +220,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 widgets::row_name([n.as_str(), &ty])
             }
             None => {
-                // An expression, typed in place.
                 let field = Rect::from_min_max(pos2(row.left() + 24.0, row.top() + 2.0), pos2(text_right, row.bottom() - 2.0));
                 let id = format!("workspace.properties.index.column.{i}.expression");
                 widgets::record_visible(ui, cx.registry, &id, "field", field);
@@ -262,7 +240,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 if spec.expression.trim().is_empty() { tr("An expression") } else { spec.expression.clone() }
             }
         };
-        // The direction, toggled by its button; the nulls order from the row's menu.
         let dir = Rect::from_min_size(pos2(row.right() - 24.0 - 24.0 - 4.0, row.top() + 2.0), Vec2::splat(24.0));
         let (icon, hint) = match spec.direction {
             SortDirection::Ascending => (&icons::SORT_ASCENDING, "Ascending"),
@@ -292,8 +269,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         }
         cy += 32.0;
     }
-    // Add a column: the table's columns not in the index yet, then an expression; none past the
-    // rules' limit.
     let full = edit.columns.len() >= archforge_er::rules::MAX_KEY_COLUMNS;
     let add = Rect::from_min_size(at(0.0, cy), vec2(inner, FIELD));
     paint.rect_filled(add, 6.0, p.field);
@@ -307,7 +282,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         cx.panels.menu = if cx.panels.menu == Some(menus::INDEX_COLUMN) { None } else { Some(menus::INDEX_COLUMN) };
     }
     cy += FIELD + 12.0;
-    // More: Where and Method.
     let more = Rect::from_min_size(at(0.0, cy), vec2(inner, 24.0));
     ux::icon_in(
         &paint,
@@ -385,7 +359,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     {
         edit.columns.remove(i);
     }
-    // The menus, over the card.
     if cx.panels.menu == Some(menus::INDEX_COLUMN) {
         let used: Vec<Uuid> = edit.columns.iter().filter_map(|c| c.attribute).collect();
         let free: Vec<&(Uuid, String, String)> = all_columns.iter().filter(|(c, _, _)| !used.contains(c)).collect();
@@ -430,14 +403,12 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open index editor's card, which stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String) {
     if let Some(i) = er_mut(cx.notation_states).and_then(|er| er.index.as_mut()) {
         i.refused = Some(why);
     }
 }
 
-/// Writes the index through its command; the table stays selected.
 fn commit(cx: &mut Ctx, edit: &IndexEdit) {
     let columns: Vec<serde_json::Value> = edit
         .columns
@@ -483,7 +454,6 @@ fn commit(cx: &mut Ctx, edit: &IndexEdit) {
     }
 }
 
-/// Every hover text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add index", "Ascending", "Descending"].into_iter()

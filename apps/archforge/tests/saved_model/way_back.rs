@@ -1,28 +1,18 @@
-//! The way back after a merge that is not taken: the commands of the message, followed as they stand,
-//! leave the branch as it was before the merge and every good version on some branch, whoever
-//! follows them, in whatever order. And going on from there ends in a model with the work of both.
-
 use super::beside::{ask, talk, talk_on};
 use super::crossed::{BY, Crossed, cross, edited, save, takes};
 use super::judging::{dolt, merge, typed};
 use super::merging::{crowd, sorted};
 use super::*;
 
-/// What a message tells the person to do.
 struct Told {
-    /// The versions that get a branch, each with that branch's name.
     kept: Vec<(String, String)>,
-    /// The versions that are on a branch already, each with that branch's name.
     there: Vec<(String, String)>,
     branch: String,
     back: String,
-    /// The merge that is taken back.
     merge: String,
-    /// The commands as they stand.
     lines: Vec<String>,
 }
 
-/// Reads `said`, whose commands must be the branches first and then the reset.
 fn told(said: &str) -> Told {
     let of = |line: &str, between: &str| line.split_once(between).map(|(a, b)| (a.to_string(), b.to_string()));
     let lines: Vec<String> = said.lines().filter(|line| line.starts_with("dolt ")).map(String::from).collect();
@@ -34,7 +24,6 @@ fn told(said: &str) -> Told {
 }
 
 impl Crossed {
-    /// Does what `told` says, without the branches when not `whole`.
     fn follow(&self, told: &Told, whole: bool) {
         for (version, name) in told.kept.iter().filter(|_| whole) {
             self.on("main", &format!("CALL DOLT_BRANCH('{name}', '{version}')"));
@@ -42,13 +31,11 @@ impl Crossed {
         self.on(&told.branch, &format!("CALL DOLT_RESET('--hard', '{}')", told.back));
     }
 
-    /// Asserts that `branch` is taken and what is on it opens.
     fn opens(&self, branch: &str, what: &str) {
         self.judged(branch).unwrap_or_else(|e| panic!("{what}: {branch} is not taken: {e}"));
         archforge_notations::NOTATIONS.session_from_rows(&rows_on(&self.project, &self.schema, branch), ids(1 << 50)).unwrap();
     }
 
-    /// Every version `branch` comes from with those before it.
     fn log(&self, branch: &str) -> BTreeMap<String, Vec<String>> {
         let query = format!("SELECT commit_hash, parents FROM DOLT_LOG('{}', '--parents')", self.head(branch));
         let all: Vec<(String, Option<String>)> = working(&self.project).query(query).unwrap();
@@ -60,7 +47,6 @@ impl Crossed {
         working(&self.project).query("SELECT name FROM dolt_branches ORDER BY name").unwrap()
     }
 
-    /// Adds a class called `name` on `branch` and saves.
     pub(super) fn adds(&self, branch: &str, name: &str, from: u64) {
         let rows = rows_on(&self.project, &self.schema, branch);
         self.save(branch, &edited(&self.schema, &rows, &[("uml.class.add", json!({ "package": self.o["Q"], "name": name }))], from));
@@ -74,21 +60,15 @@ impl Crossed {
 
 type Edits = Vec<Edit>;
 
-/// A kind of element two branches cross over.
 struct Kind {
     name: &'static str,
     before: Edits,
-    /// The two versions that clash, and what the two branches have at the end.
     clash: [Edits; 2],
     ends: [Edits; 2],
-    /// What makes in the first what only the second has, and the other way round.
     again: [Edits; 2],
-    /// What then has the same answer in both.
     asks: String,
 }
 
-/// The kinds: those both have changed, and those one has put back and the other removed or changed
-/// further. Dolt refuses the first, and takes some of the others, which Archforge then refuses.
 fn all_kinds(o: &Named) -> Vec<Kind> {
     let e = |command: &'static str, p: Json| vec![(command, p)];
     let gone = |what: &str| e("element.remove", json!({ "ids": [o[what]] }));
@@ -113,12 +93,10 @@ fn all_kinds(o: &Named) -> Vec<Kind> {
     let owner = |table: &str, id: &str| of(table, "HEX(owner)", id);
     let marks = "SELECT GROUP_CONCAT(value ORDER BY value) FROM uml_literal_integer".to_string();
     let columns = "SELECT CAST(GROUP_CONCAT(name ORDER BY name) AS CHAR) FROM er_attribute WHERE name LIKE 'c_'".to_string();
-    // As the table lists them: a place is the owner, the list and the rank in it.
     let order = "SELECT CAST(GROUP_CONCAT(name ORDER BY place, id) AS CHAR) FROM er_attribute JOIN model_part USING (id) WHERE name LIKE 'c_'";
     let shown =
         format!("SELECT t.name FROM core_tag t JOIN core_tag_element e ON e.owner = t.id WHERE e.value = UNHEX('{}')", o["Typed"].replace('-', ""));
     let drawn = "SELECT CAST(COUNT(*) AS CHAR) FROM diagram_node".to_string();
-    // Both have changed it: each has what it had saved in the clash.
     let both = |name, before, [one, other]: [Edits; 2], again, asks| Kind {
         name,
         before,
@@ -127,7 +105,6 @@ fn all_kinds(o: &Named) -> Vec<Kind> {
         again,
         asks,
     };
-    // The first has it as it was, the second has not.
     let put_back = |name, before, removed: Edits, changed, again, asks| Kind {
         name,
         before,
@@ -178,10 +155,6 @@ fn all_kinds(o: &Named) -> Vec<Kind> {
     ]
 }
 
-/// For every kind of element and in both directions: after the message is followed, the branch opens
-/// with the rows it had before the merge, and the kept one with those of the other. Then the person
-/// makes in one what only the other has, saves and opens, and a branch from there merges cleanly
-/// with it, both ways, with the work of both.
 #[test]
 fn after_the_way_back_the_work_goes_on_for_every_kind_of_element() {
     let (s, o) = crowd();
@@ -226,13 +199,11 @@ fn after_the_way_back_the_work_goes_on_for_every_kind_of_element() {
             }
             x.has(&goes_on, &was, &what);
             x.opens(&goes_on, &what);
-            // What only the other has, made here: the question tells the two apart until it is.
             let ask = |branch: &str| x.project.first_on_branch(branch, &kind.asks).unwrap();
             assert_ne!(ask(&goes_on), ask(from), "{what}: {}", kind.asks);
             x.save(&goes_on, &edited(&x.schema, &rows(&goes_on), &kind.again[side], 1 << 52));
             x.opens(&goes_on, &what);
             assert_eq!(ask(&goes_on), ask(from), "{what}: {}", kind.asks);
-            // A branch from it, with work on both.
             let next = format!("{into}-next");
             x.branch(&next, &goes_on);
             for (i, (branch, class)) in [(&goes_on, "A"), (&next, "B")].into_iter().enumerate() {
@@ -256,9 +227,6 @@ fn after_the_way_back_the_work_goes_on_for_every_kind_of_element() {
     x.project.close().unwrap();
 }
 
-/// One person merges the other's branch, badly, and the other then only moves forward to it. Each
-/// follows the message, in either order: both have their own branch back or a branch with it, and
-/// it is still there after Dolt has collected what no branch has.
 #[test]
 fn both_people_follow_the_message_and_neither_loses_a_version() {
     for (n, (ben, ana, ana_first)) in
@@ -276,7 +244,6 @@ fn both_people_follow_the_message_and_neither_loses_a_version() {
         for (turn, branch) in order.into_iter().enumerate() {
             let told = told(&x.refused(branch));
             assert_eq!((&told.branch[..], &told.back), (branch, &bens), "{what}");
-            // The second is told that Ana's version is on a branch by now.
             let on_a_branch = if turn == 0 { &told.kept } else { &told.there };
             assert_eq!(on_a_branch, &[(anas.clone(), format!("kept-{}", &anas[..8]))], "{what}");
             assert_eq!(told.kept.len() + told.there.len(), 1, "{what}");
@@ -293,8 +260,6 @@ fn both_people_follow_the_message_and_neither_loses_a_version() {
     }
 }
 
-/// The branch for a version is one that has it and opens, if there is one of its name; else a name
-/// that is free, whatever stands at the first.
 #[test]
 fn a_kept_branch_is_looked_at_before_it_is_named() {
     let x = Crossed::new("Kept");
@@ -315,33 +280,24 @@ fn a_kept_branch_is_looked_at_before_it_is_named() {
             .collect::<Vec<_>>()
     };
     assert_eq!(names("bad", false), [kept(1)]);
-    // It is there, at the version itself, and then gone on from it.
     x.branch(&kept(1), "other");
     assert_eq!(names("bad", true), [kept(1)]);
     x.adds(&kept(1), "More", 1 << 44);
     assert_eq!(names("bad", true), [kept(1)]);
-    // It moved forward to the bad merge, or took it: it has the version and does not open.
     x.on(&kept(1), "CALL DOLT_RESET('--hard', 'bad')");
     assert_eq!(names("bad", false), [kept(2)]);
-    // Its own way back names another as well.
     assert_eq!(names(&kept(1), false), [kept(2)]);
-    // The first name is another version's, and the second is there with this one.
     x.on(&kept(1), "CALL DOLT_RESET('--hard', 'main')");
     assert_eq!(names("bad", false), [kept(2)]);
     x.branch(&kept(2), "other");
     assert_eq!(names("bad", true), [kept(2)]);
-    // A merge on it that is not finished: it does not open.
     x.on(&kept(2), "CALL DOLT_MERGE('--no-commit', '--no-ff', 'one')");
     assert_eq!(names("bad", false), [kept(3)]);
-    // The name in another case is the same branch to Dolt.
     x.branch(&kept(3).to_uppercase(), "main");
     assert_eq!(names("bad", false), [kept(4)]);
     x.project.close().unwrap();
 }
 
-/// The first person follows the message; then the kept branch moves forward to the bad merge, as the
-/// second person's branch still has it; then both of these are opened and their messages followed. The
-/// first person's version is still on a branch that opens.
 #[test]
 fn a_kept_branch_that_moved_forward_to_the_bad_merge_loses_nothing() {
     for (n, (into, from)) in [("one", "other"), ("other", "one")].into_iter().enumerate() {
@@ -374,24 +330,17 @@ fn a_kept_branch_that_moved_forward_to_the_bad_merge_loses_nothing() {
     }
 }
 
-/// Merges at random between three people's branches and the kept ones, some only moving forward, some
-/// with saves on top, until several are bad and one stands inside another. Everyone then follows the
-/// message, in some order. Each branch opens at the version it is told, and every good version is on
-/// some branch; without the branches the message has made first, some are not. Two rounds run in the
-/// gate, whose seeds have all of this; `BACK_ROUNDS` and `BACK_SEED` run others.
 #[test]
 fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
     let seeds = given("BACK_ROUNDS").map_or(vec![1, 3], |rounds| (0..rounds).map(|n| given("BACK_SEED").unwrap_or(0) + n).collect());
     every_case(everyone_follows(&seeds));
 }
 
-/// Fails if a case that [`everyone_follows`] is there for was not met.
 fn every_case([several, inside, lost_without]: [usize; 3]) {
     assert!(several > 0 && inside > 0, "{several} {inside}");
     assert!(lost_without > 0, "nothing is lost without the branches the message has made");
 }
 
-/// The same with other merges each time. What a few rounds meet is up to their seeds, so only many are asked for it.
 #[test]
 #[ignore = "a long run"]
 fn long_run_once_everyone_followed() {
@@ -402,8 +351,6 @@ fn long_run_once_everyone_followed() {
     }
 }
 
-/// One round for each of `seeds`. Gives how many branches had several bad merges, how many had one inside another,
-/// and how many rounds lost a version without the branches the message has made first.
 fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
     let (mut lost_without, mut several, mut inside, mut most) = (0, 0, 0, 0);
     for &seed in seeds {
@@ -422,7 +369,6 @@ fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
             let rows = [&x.first, &x.later, &x.gone];
             let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for step in 0..16 {
-                // Half way one follows the message, and the kept branches are then worked on as well.
                 let branches: Vec<String> = x.branches().into_iter().filter(|b| people.contains(&&b[..]) || b.starts_with("kept-")).collect();
                 let branch = &branches[roll(branches.len())];
                 match roll(10) {
@@ -436,8 +382,6 @@ fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
                 }
                 all.extend(x.branches().iter().flat_map(|b| x.log(b)));
             }
-            // Every merge is judged as the branch it is made on is: a version is good when a branch
-            // that is at it would open. One whose merges cannot be checked is neither.
             let opens = |branch: &str| match x.judged(branch) {
                 Ok(_) => Ok(()),
                 Err(archforge_project::Error::BadMerge { why }) => Err(why),
@@ -461,12 +405,10 @@ fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
                 inside +=
                     usize::from(log.iter().any(|(v, before)| !good.contains(v) && before.len() > 1 && before.iter().any(|b| !good.contains(b))));
                 most = most.max(told.kept.len() + told.there.len());
-                // Every good version right before one that is not, and no other.
                 let not_good = log.iter().filter(|(v, _)| !good.contains(*v));
                 let before: BTreeSet<&String> = not_good.flat_map(|(_, before)| before).filter(|b| good.contains(*b)).collect();
                 let named: BTreeSet<&String> = told.kept.iter().chain(&told.there).map(|(v, _)| v).chain([&told.back]).collect();
                 assert_eq!(named, before, "seed {seed}: {branch}: {why}");
-                // The merge named is one, and the first on the branch's line that is not good.
                 assert!(log[&told.merge].len() > 1 && log[&told.merge][0] == told.back && !good.contains(&told.merge), "seed {seed}: {why}");
                 x.follow(&told, whole);
                 assert_eq!(x.head(&branch), told.back, "seed {seed}");
@@ -490,7 +432,6 @@ fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
     [several, inside, lost_without]
 }
 
-/// A branch with five bad merges on it: the message names each of the versions they brought in.
 #[test]
 fn a_message_names_every_version_that_would_be_lost() {
     let x = Crossed::new("Five");
@@ -515,10 +456,6 @@ fn a_message_names_every_version_that_would_be_lost() {
     x.project.close().unwrap();
 }
 
-/// The commands typed as the message gives them, with the project closed and the command line on
-/// another branch that has unsaved work, which stays. The branch is one whose name Dolt stores in
-/// another way than the person typed it. What stood on top of the bad merge, saved and not, is on
-/// the branch `later` when the person has followed the manual first.
 #[test]
 fn the_commands_typed_as_they_stand_take_the_merge_back() {
     let x = Crossed::new("Typed");
@@ -545,11 +482,9 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
     let Crossed { project, schema, o, first, later, gone, env } = x;
     project.close().unwrap();
     let folder = path.join("project");
-    // Whoever types is known to Dolt.
     dolt(&env, &folder, &["config", "--global", "--add", "user.name", "Me"]);
     dolt(&env, &folder, &["config", "--global", "--add", "user.email", "me@example.invalid"]);
     dolt(&env, &folder, &["checkout", "aside"]);
-    // As the manual says, before the way back.
     dolt(&env, &folder, &[&format!("--branch={bad}"), "commit", "-A", "-m", "Kept"]);
     dolt(&env, &folder, &["branch", "later", &bad]);
     for line in &told.lines {
@@ -571,23 +506,15 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
     x.project.close().unwrap();
 }
 
-/// The commands of the manual's section on the command line, as they stand in it.
 pub(super) struct Manual {
     pub(super) merge: Vec<String>,
     pub(super) abort: Vec<String>,
-    /// What brings the work kept in the branch `my-work` to `main`, which was changed while it was open.
     pub(super) both: Vec<String>,
-    /// What gives a person's own table another name.
     rename: Vec<String>,
-    /// What keeps all that stands on a branch: a version of the unsaved work, and a branch.
     keep: [Vec<String>; 2],
-    /// What shows one version, and what shows the work that was unsaved.
     pub(super) diffs: [Vec<String>; 2],
-    /// What lists the versions that only the kept branch has.
     older: Vec<String>,
-    /// The same as `keep`, for a branch whose work refers to something that is gone.
     pub(super) keep_first: [Vec<String>; 2],
-    /// What finds the last merge there, and what goes back to before it.
     pub(super) last_merge: Vec<String>,
     pub(super) reset: Vec<String>,
 }
@@ -597,7 +524,6 @@ pub(super) fn of_the_manual() -> Manual {
     let section = manual.split_once("\n## Bring branches together on the command line\n").unwrap().1;
     let blocks = section.split("```sh\n").skip(1).map(|block| block.split_once("```").unwrap().0);
     let commands = blocks.flat_map(str::lines).filter_map(|line| line.trim().strip_prefix("dolt "));
-    // Every second part between quotation marks is one word, whatever is in it.
     let words = |command: &str| -> Vec<String> {
         let parts = command.split('"').enumerate();
         parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
@@ -609,15 +535,12 @@ pub(super) fn of_the_manual() -> Manual {
     Manual { merge, abort, both, rename, keep, diffs: [version, work], older, keep_first, last_merge, reset }
 }
 
-/// The command `words` with `version` in place of the one the manual has as an example.
 pub(super) fn with_version(words: &[String], version: &str) -> Vec<String> {
     let example = words.last().unwrap();
     assert_eq!(example.len(), version.len(), "a whole version: {words:?}");
     words.iter().map(|word| word.replace(example.as_str(), version)).collect()
 }
 
-/// The manual's way to a project's folder in a terminal goes there whatever the project is called, with an
-/// apostrophe typed as the manual says.
 #[cfg(unix)]
 #[test]
 fn the_manuals_way_to_a_projects_folder_takes_every_name() {
@@ -635,12 +558,9 @@ fn the_manuals_way_to_a_projects_folder_takes_every_name() {
     }
 }
 
-/// A person in a terminal in the folder of a closed project, which has the branches `main`,
-/// `contact-details` and `aside`.
 struct Terminal<'a> {
     env: &'a Env,
     schema: &'a ModelSchema,
-    /// The project's own folder.
     path: PathBuf,
 }
 
@@ -661,13 +581,11 @@ impl Terminal<'_> {
         self.goes(&[&format!("--branch={branch}"), "sql", "-r", "csv", "-q", query]).lines().skip(1).collect::<Vec<_>>().join("\n")
     }
 
-    /// All of what `branch` holds, saved, staged and not saved, and whether a merge on it is open.
     fn state(&self, branch: &str) -> String {
         let one = "SELECT DOLT_HASHOF_DB('WORKING'), DOLT_HASHOF_DB('STAGED'), HASHOF('HEAD'), is_merging FROM dolt_merge_status";
         [one, "SELECT * FROM dolt_status ORDER BY table_name"].map(|query| self.asks(branch, query)).join("\n")
     }
 
-    /// Opens the project, does `then`, and closes it.
     fn in_archforge<T>(&self, then: impl FnOnce(&Project) -> T) -> T {
         let project = Project::open(&self.env.dolt, &self.env.opts(), &self.path).unwrap();
         let done = then(&project);
@@ -675,12 +593,10 @@ impl Terminal<'_> {
         done
     }
 
-    /// What Archforge says of `main` when it opens the project; nothing when it is taken.
     fn opening(&self) -> String {
         self.in_archforge(|p| p.check_branch(&SafeBranch::default(), self.schema).map_or_else(|e| e.to_string(), |_| String::new()))
     }
 
-    /// Makes `edit` on `branch` in Archforge and leaves it unsaved.
     fn works(&self, p: &Project, branch: &str, edit: Edit, from: u64) {
         let rows = edited(self.schema, &rows_on(p, self.schema, branch), &[edit], from);
         goes_to(p, SafeBranch::found(branch).unwrap());
@@ -689,7 +605,6 @@ impl Terminal<'_> {
         p.set_current_branch(SafeBranch::default());
     }
 
-    /// The unsaved work [`in_a_terminal`] made that is in what `branch` holds.
     fn unsaved(&self, branch: &str) -> String {
         self.asks(branch, "SELECT name FROM er_entity WHERE name LIKE 'Unsaved%'")
     }
@@ -699,9 +614,6 @@ impl Terminal<'_> {
     }
 }
 
-/// Does `then` in a terminal on each of the three branches, over a project whose `main` and
-/// `contact-details` have what `made` leaves, with other unsaved work, made in Archforge, on each branch
-/// of `working`. Gives `then` the terminal and the branch it is on.
 fn in_a_terminal(name: &str, made: impl Fn(&Crossed), working: &[&str], then: impl Fn(&Terminal, &str, &Named)) {
     let x = Crossed::new(name);
     made(&x);
@@ -710,7 +622,6 @@ fn in_a_terminal(name: &str, made: impl Fn(&Crossed), working: &[&str], then: im
     let Crossed { project, schema, env, o, .. } = x;
     let terminal = Terminal { env: &env, schema: &schema, path: project.path().to_path_buf() };
     project.close().unwrap();
-    // Whoever types is known to Dolt.
     terminal.goes(&["config", "--global", "--add", "user.name", "Me"]);
     terminal.goes(&["config", "--global", "--add", "user.email", "me@example.invalid"]);
     for on in ALL {
@@ -731,10 +642,6 @@ fn in_a_terminal(name: &str, made: impl Fn(&Crossed), working: &[&str], then: im
     }
 }
 
-/// The manual's `dolt merge` as it stands, with unsaved work on every branch and the command line on
-/// each of them: Dolt refuses it with the words the manual has, and no branch changes. Once the work on
-/// `main` is saved in Archforge, the merge goes through, with the work of both, and the unsaved work of
-/// the other branches stays where it is.
 #[test]
 fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
     let manual = of_the_manual();
@@ -765,9 +672,6 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
     });
 }
 
-/// The manual's `dolt merge` where both changed the same, and then its `dolt merge --abort`: every
-/// branch is as it was, its unsaved work and a question that is not committed included, in a conversation
-/// both branches have. Until then the message has that command, on a line of its own.
 #[test]
 fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
     let manual = of_the_manual();
@@ -797,9 +701,6 @@ fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
     });
 }
 
-/// Where somebody committed a table of their own under a name Archforge uses, the branch stays closed with
-/// the words the manual has. The manual's command as it stands opens it again, from whichever branch it is
-/// typed: the table has its rows, and the unsaved work is there, on every branch.
 #[test]
 fn a_persons_own_table_gets_another_name_as_the_manual_has_it() {
     let manual = of_the_manual();
@@ -817,24 +718,16 @@ fn a_persons_own_table_gets_another_name_as_the_manual_has_it() {
         assert_eq!(t.asks("main", "SELECT note FROM my_table"), "keep", "on {on}");
         assert_eq!(ALL.map(|branch| t.unsaved(branch)), ALL.map(|branch| format!("Unsaved {branch}")), "on {on}");
         assert_eq!([ALL[1], ALL[2]].map(|branch| t.state(branch)), others, "on {on}: the other branches");
-        // The next branch starts anew, and a reset leaves a table no version has.
         t.goes(&["--branch=main", "sql", "-q", "DROP TABLE my_table"]);
     });
 }
 
-/// A bad merge with a save on top is merged into `main`, as the manual's `dolt merge` does, and more is
-/// saved there; a conversation was started, and its question is not committed yet (case 112). The message
-/// names each of the versions that go, newest first, and says that conversations and unsaved work do.
-/// The manual's steps are followed with its own commands: all of it can be read on `later` afterwards,
-/// and `main` opens as it was before. A comparison with the merge the message names would show none of
-/// what the second merge brought.
 #[test]
 fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
     let manual = of_the_manual();
     let made = |x: &Crossed| {
         x.branch("contact-details", "one");
         x.takes("contact-details", "other");
-        // The whole model again, as the bad merge is not.
         let on_top = ("uml.class.add", json!({ "package": x.o["Q"], "name": "OnTop" }));
         x.save("contact-details", &edited(&x.schema, &x.first, &[on_top], 1 << 44));
         x.adds("main", "Before", 1 << 45);
@@ -880,7 +773,6 @@ fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
         assert!(shows(&after).contains("After") && shows(&second).contains("OnTop") && shows(&on_top).contains("OnTop"), "on {on}");
         assert!(t.goes(&manual.diffs[1]).contains("My question"), "on {on}: {}", t.goes(&manual.diffs[1]));
         assert!(!t.goes(&["diff", &told.merge, "later"]).contains("OnTop"), "on {on}: it is in the merge already");
-        // A message names only so many. The list has them all, those it names in its order.
         let listed = t.goes(&manual.older);
         let at = [&after, &second, &on_top].map(|version| listed.find(&format!("commit {version}")).unwrap_or_else(|| panic!("on {on}: {listed}")));
         assert!(at.is_sorted() && !listed.contains(&format!("commit {head}")), "on {on}: {listed}");

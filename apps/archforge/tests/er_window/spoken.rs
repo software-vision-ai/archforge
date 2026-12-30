@@ -1,10 +1,6 @@
-//! What a screen reader finds in the ER window's states no offscreen screen shows (AR-899): every
-//! control it reaches has the name the interface shows, and one that is off says so.
-
 use super::*;
 use archforge_ui_egui::testing::{said, unnamed};
 
-/// Nothing a screen reader reaches is without a name, and the controls `named` are called so.
 fn called(h: &Harness<'static, Shell>, named: &[(&str, &str)]) {
     let unnamed = unnamed(h);
     assert!(unnamed.is_empty(), "a screen reader finds these controls with no name: {unnamed:?}");
@@ -13,7 +9,6 @@ fn called(h: &Harness<'static, Shell>, named: &[(&str, &str)]) {
     }
 }
 
-/// The menus of a foreign key's actions are called by the words of their rows.
 #[test]
 fn a_foreign_key_s_actions_are_called_by_their_words() {
     let (mut h, _) = relationship_harness();
@@ -29,7 +24,6 @@ fn a_foreign_key_s_actions_are_called_by_their_words() {
     }
 }
 
-/// The card for a parent without a primary key: its two offers are called by their words.
 #[test]
 fn the_offers_for_a_parent_without_a_key_are_called_by_their_words() {
     let (mut h, _customer, order) = two_tables_harness();
@@ -47,8 +41,6 @@ fn the_offers_for_a_parent_without_a_key_are_called_by_their_words() {
     called(&h, &[("workspace.properties.add-id", "Add id column"), ("workspace.properties.choose-keys", "Choose key columns")]);
 }
 
-/// The card offering a mapping table: its field and its two answers are called by their words. In
-/// light and dark.
 #[test]
 fn the_mapping_table_offer_is_called_by_its_words() {
     in_both_appearances(|theme| {
@@ -68,8 +60,6 @@ fn the_mapping_table_offer_is_called_by_its_words() {
     });
 }
 
-/// A table's menu on the canvas: what it does not offer yet is off and says so, by its own words. In
-/// light and dark.
 #[test]
 fn a_table_s_menu_says_what_is_not_offered_yet() {
     in_both_appearances(|theme| {

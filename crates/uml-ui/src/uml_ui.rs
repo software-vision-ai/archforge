@@ -1,12 +1,3 @@
-//! What UML brings to the shell: the UML structure diagram's tools and gestures (the
-//! classifier tool places a class, an interface, an enumeration, a data type or a primitive type
-//! named in place, its card renames in place; the Model menu's rows arm its tools with each kind
-//! they make), and its packages and classifiers in the Models tree,
-//! the search and Properties. An enumeration's literals are typed on its card and edited in
-//! Properties and Models, as a class's members are (AR-122); a data type's attributes and
-//! operations as a class's (AR-123); a primitive type has none (AR-124). The built-in types in the
-//! package Types stay out of Models and the search, as they did before primitive types were a kind.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::screens::ScreensPart;
 use archforge_uml::commands::{classifiers, package_of, packages};
@@ -33,33 +24,26 @@ fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
     store.class_of(o).ok()
 }
 
-/// The name of `o`, empty when it has none.
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// Whether `o` is a class, an interface, an enumeration, a data type or a primitive type.
 fn classifier(store: &Store, o: Obj) -> bool {
     class(store, o).is_some_and(archforge_uml::is_classifier)
 }
 
-/// Whether `o` has members to add on its card: a primitive type has none.
 fn has_member_kinds(store: &Store, o: Obj) -> bool {
     Classifier::of(store, o).is_none_or(|k| k.has_members())
 }
 
-/// A package's classifiers as Models and the search show them: every one but the built-in types,
-/// which stay out of sight in Types as they always have.
 fn shown_classifiers(store: &Store, package: Obj) -> Vec<Obj> {
     classifiers(store, package).into_iter().filter(|c| !archforge_uml::members::is_built_in(store, *c)).collect()
 }
 
-/// Whether `o` is an enumeration.
 fn is_enumeration(store: &Store, o: Obj) -> bool {
     class(store, o) == Some(archforge_uml::ENUMERATION)
 }
 
-/// The enumeration `o` is, or the one whose literal it is: where Models' `+` adds a literal.
 fn enumeration_at(store: &Store, o: Obj) -> Option<Obj> {
     if is_enumeration(store, o) {
         return Some(o);
@@ -67,20 +51,16 @@ fn enumeration_at(store: &Store, o: Obj) -> Option<Obj> {
     member_of(store, o).filter(|(_, kind)| *kind == MemberKind::Literal).map(|(e, _)| e)
 }
 
-/// The classifier a member or a literal belongs to: what Properties shows for it.
 fn owner_of(store: &Store, o: Obj) -> Option<Obj> {
     member_of(store, o).map(|(c, _)| c)
 }
 
-/// The context of `o` when it is a constraint: the classifier or package whose panel shows it.
 fn constraint_context(store: &Store, o: Obj) -> Option<Obj> {
     archforge_uml::constraints::is_constraint(store, o).then(|| archforge_uml::constraints::context_of(store, o)).flatten()
 }
 
-/// The UML structure diagram in the shell.
 pub struct UmlKind;
 
-/// The classifier tool: a class, or the kind its chevron's menu chose.
 const CLASSIFIER_TOOL: KindTool = KindTool {
     key: crate::uml_classifier::TOOL,
     icon: &icons::TOOL_CLASS,
@@ -108,21 +88,12 @@ const OBJECT_TOOL: KindTool =
 const LINK_TOOL: KindTool =
     KindTool { key: crate::uml_link_draw::TOOL, icon: &icons::LINK, hint: "Link", use_: ToolUse::Connect, chevron: None, also: &[], wide: false };
 
-/// Every tool of a UML structure diagram.
 const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL, OBJECT_TOOL, LINK_TOOL];
-/// A class diagram's toolbar, Object in the classifier tool's menu and Link in the Relationship
-/// tool's: a button for either, or More, would leave the minimap no room in a 1440 × 900 window with
-/// Models and Properties open (AR-945).
 const CLASS_TOOLS: &[KindTool] =
     &[KindTool { also: &[OBJECT_TOOL], ..CLASSIFIER_TOOL }, PACKAGE_TOOL, KindTool { also: &[LINK_TOOL], ..RELATIONSHIP_TOOL }];
-/// A package diagram's toolbar: packages and the relationships between them; its More opens the
-/// classifier tool's kinds, Object and Link.
 const PACKAGE_TOOLS: &[KindTool] = &[PACKAGE_TOOL, RELATIONSHIP_TOOL];
-/// An object diagram's toolbar: objects, the links between them and the classifiers they are
-/// instances of; its More opens Package and the Relationship tool's kinds.
 const OBJECT_TOOLS: &[KindTool] = &[OBJECT_TOOL, LINK_TOOL, CLASSIFIER_TOOL];
 
-/// A row of the Model menu that arms the classifier tool with `$kind`, as the tool's own menu does.
 macro_rules! classifier_row {
     ($id:literal, $kind:ident) => {
         ModelRow {
@@ -138,7 +109,6 @@ macro_rules! classifier_row {
     };
 }
 
-/// A row of the Model menu that arms the Relationship tool with `$kind`, as the tool's own menu does.
 macro_rules! relation_row {
     ($id:literal, $kind:ident) => {
         ModelRow {
@@ -154,8 +124,6 @@ macro_rules! relation_row {
     };
 }
 
-/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds, Package, Object
-/// and Link, then the Relationship tool's sections.
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -185,12 +153,10 @@ static MENU_ROWS: &[&[ModelRow]] = &[
 ];
 
 impl DiagramKind for UmlKind {
-    /// The diagram kind this shell part draws: the UML structure diagram.
     fn kind(&self) -> &'static str {
         archforge_uml::STRUCTURE_DIAGRAM
     }
 
-    /// A class, package or object diagram, a class diagram unless said otherwise (AR-957).
     fn types(&self) -> &'static [archforge_shell_api::kinds::DiagramType] {
         &crate::uml_diagram_types::TYPES
     }
@@ -207,8 +173,6 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// The face of a Model menu row in the toolbar's More: the kind of classifier it places, a
-    /// package, an object, a link, or the kind of relationship it draws, as their tools show them.
     fn row_face(&self, paint: &egui::Painter, p: &Palette, key: &str, at: egui::Pos2, ink: crate::ux::Colour) -> Option<f32> {
         let icon = |icon: &crate::ux::Icon| {
             crate::ux::icon_mid(paint, at + egui::vec2(8.0, 0.0), icon, ink);
@@ -235,34 +199,27 @@ impl DiagramKind for UmlKind {
         MENU_ROWS
     }
 
-    /// Its card's name in the New diagram dialog: "UML structure diagram".
     fn word(&self) -> String {
         tr("UML structure diagram")
     }
 
-    /// Its group's name in the Diagrams explorer: "UML structure diagrams".
     fn group_word(&self) -> String {
         tr("UML structure diagrams")
     }
 
-    /// Its card's sentence: what a UML structure diagram holds.
     fn description(&self) -> String {
         tr("Classes, packages and the relationships between them.")
     }
 
-    /// The New diagram dialog's title once it is chosen: "New UML structure diagram".
     fn new_word(&self) -> String {
         tr("New UML structure diagram")
     }
 
-    /// Two class cards joined by an association: Order with its compartments, and Customer; 148 px
-    /// wide, so the picture shows them whole with a card for each kind beside it.
     fn sketch(&self, paint: &egui::Painter, p: &crate::ux::Palette, r: egui::Rect) {
         use egui::{Stroke, StrokeKind, pos2, vec2};
         let at = |x: f32, y: f32| r.center() + vec2(x - 74.0, y - 50.0);
         let order = egui::Rect::from_min_size(at(0.0, 14.0), vec2(64.0, 70.0));
         let customer = egui::Rect::from_min_size(at(84.0, 26.0), vec2(64.0, 46.0));
-        // The sample classes' names, in the user's language, as the rest of the card is.
         for (card, name, rule) in [(order, tr("Order"), 22.0), (customer, tr("Customer"), 20.0)] {
             paint.rect_filled(card, 5.0, p.surface);
             paint.rect_stroke(card, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -288,14 +245,10 @@ impl DiagramKind for UmlKind {
         tr("New package")
     }
 
-    /// Before the model has its root package, a new UML structure diagram goes into the root, named
-    /// after the project and made on Create (owner, 2026-11-04); after, "New package" makes a
-    /// package in it.
     fn new_owner_in(&self, store: &Store) -> String {
         home_name(store).unwrap_or_else(|| self.new_owner())
     }
 
-    /// The root package, for a use case diagram too.
     fn home(&self, store: &Store) -> Option<Home> {
         Some(archforge_uml::commands::root_package(store).map_or(Home::ToMake, Home::Made))
     }
@@ -308,9 +261,6 @@ impl DiagramKind for UmlKind {
         if class(store, selected) == Some(archforge_uml::PACKAGE) { Some(selected) } else { package_of(store, selected) }
     }
 
-    /// A package named `name` for a new UML structure diagram to be of, or the root package while
-    /// the model has none yet. A refusal comes back in plain words
-    /// ([`archforge_shell_api::panels::refusal`]).
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String> {
         let Some((command, params)) = cx.session.as_ref().map(|s| new_package(s.doc(), name)) else {
             return Err(tr("The model could not be opened"));
@@ -319,16 +269,10 @@ impl DiagramKind for UmlKind {
         made.map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
-    /// A classifier takes part in the UML structure diagram's gestures, and so do a package, which
-    /// a dependency joins, and an object, which a link joins. Neither of those has a row to add, so
-    /// no second adorner and no menu.
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element) || class(store, element) == Some(archforge_uml::PACKAGE) || crate::uml_objects::is_object(store, element)
     }
 
-    /// A class, an interface, an enumeration, a data type or a primitive type, as the classifier
-    /// tool's kind says, in the diagram's package, its card (a primitive type's a header's height)
-    /// centred under the click, as one undo step; then its name is open for typing.
     fn place(&self, cx: &mut Ctx, tool: &'static str, d: Obj, x: f64, y: f64) {
         if tool == "package" {
             place_package(cx, d, x, y);
@@ -377,7 +321,6 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// The classifier tool shows the kind it places, the Relationship tool the kind it draws.
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {
         match key {
             crate::uml_classifier::TOOL => crate::uml_classifier::tool_face(cx, paint, b, ink),
@@ -387,8 +330,6 @@ impl DiagramKind for UmlKind {
         true
     }
 
-    /// The classifier tool's tooltip names the kind it places; the Relationship tool's says which
-    /// way a realization runs.
     fn tool_hint(&self, cx: &CtxRef, key: &str) -> Option<String> {
         match key {
             crate::uml_classifier::TOOL => Some(uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().word()),
@@ -397,8 +338,6 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// A link starts only at an object, a relationship never at one, and a realization only at a
-    /// class: from anything else the tool starts no line.
     fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Obj) -> Option<String> {
         match tool {
             crate::uml_relate::TOOL => crate::uml_relate::start_problem(cx, store, element),
@@ -407,8 +346,6 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// The classifier tool's menu or the Relationship tool's, as the toolbar of the diagram shown has
-    /// it.
     fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, key: &str) {
         let ty = archforge_shell_api::kinds::active_type(&[&UmlKind], cx.canvas, cx.session.as_ref());
         let tool = self.tools_for(ty).iter().find(|t| t.chevron.is_some_and(|(opens, _)| opens == key));
@@ -420,8 +357,6 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// The chosen kind of relationship drawn between the classes of two nodes, or a link between
-    /// their objects.
     fn connect(&self, cx: &mut Ctx, tool: &'static str, d: Obj, from_node: Uuid, to_node: Uuid) {
         if tool == crate::uml_link_draw::TOOL {
             crate::uml_link_draw::connect(cx, d, from_node, to_node);
@@ -430,19 +365,14 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// A dependency or an import chosen among those of its kind that join the two ends of a line
-    /// drawn again (402-J2).
     fn reuse(&self, cx: &mut Ctx, chooser: archforge_shell_api::relationship_reuse::Chooser, chosen: Uuid) {
         crate::uml_relate::choose(cx, chooser, chosen);
     }
 
-    /// An import's visibility in the chooser's row, as the model has it now (400-13).
     fn reuse_detail(&self, store: &Store, kind: &'static str, id: Uuid) -> Option<Vec<String>> {
         crate::uml_relate::detail_now(store, kind, id)
     }
 
-    /// The chosen kind of relationship dropped on empty canvas: a new classifier there, related to
-    /// the node's. A link makes no object there, and says so.
     fn connect_to_new(&self, cx: &mut Ctx, tool: &'static str, d: Obj, from_node: Uuid, x: f64, y: f64) {
         if tool == crate::uml_link_draw::TOOL {
             crate::uml_link_draw::dropped_on_nothing(cx);
@@ -451,20 +381,14 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// A relationship's ends drag onto another class, a link's onto another object.
     fn reconnects(&self, store: &Store, element: Obj) -> Option<String> {
         Some(moves_end(store, element))
     }
 
-    /// Moves an end of a selected line onto the classifier of `to_node`, a dependency's onto a
-    /// package as well, and an import's onto a package alone, the Relationship tool's rules kept, on
-    /// the revision `at` the drag began on.
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {
         crate::uml_relate::reconnect(cx, element, source, to_node, at);
     }
 
-    /// Renames a card's element in place: a package, a classifier or an object, through its own
-    /// command. An object's name alone is typed, never its classifiers, and none makes it anonymous.
     fn rename(&self, cx: &mut Ctx, element: Uuid, name: &str) -> Result<(), String> {
         let store = cx.session.as_ref().map(|s| s.doc());
         let (cmd, key) = match store.and_then(|st| st.by_uuid(element).map(|o| (st, o))) {
@@ -476,14 +400,10 @@ impl DiagramKind for UmlKind {
         archforge_shell_api::panels::run_cx(cx, cmd, json!({ key: element.to_string(), "name": name })).map(|_| ())
     }
 
-    /// A package's name is typed in its tab, which grows with it (AR-113).
     fn name_field(&self, paint: &egui::Painter, store: &Store, node: Obj, rect: Rect, text: &str, z: f32) -> Option<(Rect, crate::ux::Type)> {
         crate::uml_package::name_field(paint, store, node, rect, text, z)
     }
 
-    /// A class, an interface, an enumeration, a data type, a package or an object on the diagram goes
-    /// from the model with ⇧⌫ (AR-95), and so does what a diamond shows: an n-ary association
-    /// (AR-128) or a link of one (AR-965).
     fn deletes(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element)
             || matches!(class(store, element), Some(c) if c == archforge_uml::PACKAGE || c == archforge_uml::CONSTRAINT)
@@ -491,22 +411,15 @@ impl DiagramKind for UmlKind {
             || crate::uml_objects::is_object(store, element)
     }
 
-    /// A package or an object on a UML structure diagram renames in place with a double click, as a
-    /// class does.
     fn renames_in_place(&self, store: &Store, element: Obj) -> bool {
         class(store, element) == Some(archforge_uml::PACKAGE) || crate::uml_objects::is_object(store, element)
     }
 
-    /// A double click anywhere on a constraint's braces or note opens its editor (AR-133).
     fn opens_on_double_click(&self, store: &Store, element: Obj) -> bool {
         crate::uml_constraint_draw::opens_on_double_click(store, element)
     }
 
-    /// The member at `row` of the classifier's card (its attributes, then its operations; an
-    /// enumeration's literals), or a new attribute (a new literal), typed in place on the card, or
-    /// in Properties' editor where the card cannot hold it. A primitive type has no member to open.
     fn open(&self, cx: &mut Ctx, element: Uuid, row: Option<usize>) {
-        // A constraint's braces or note open its editor in its context's Properties (AR-133).
         let context = cx.session.as_ref().and_then(|s| {
             let store = s.doc();
             let c = store.by_uuid(element).filter(|c| archforge_uml::constraints::is_constraint(store, *c))?;
@@ -537,7 +450,6 @@ impl DiagramKind for UmlKind {
         });
         let new = if enumeration { MemberKind::Literal } else { MemberKind::Attribute };
         let (kind, target) = member.map_or((new, None), |(kind, id)| (kind, Some(id)));
-        // Typed in place on the card; Properties' editor where the card cannot hold it.
         if crate::uml_inline::open(cx, element, kind, target) {
             return;
         }
@@ -546,9 +458,6 @@ impl DiagramKind for UmlKind {
         crate::uml_panel::open(cx, element, kind, target);
     }
 
-    /// A selected card's second adorner adds an attribute, or an enumeration's a literal; a
-    /// primitive type's card has none, nor the menu's row or ⌘↩ that go with it, and a package's
-    /// none either.
     fn adorner(&self, store: &Store, element: Obj) -> Option<(&'static str, &'static str)> {
         if !classifier(store, element) || !has_member_kinds(store, element) {
             return None;
@@ -556,8 +465,6 @@ impl DiagramKind for UmlKind {
         Some(if is_enumeration(store, element) { ("add-literal", "Add literal") } else { ("add-attribute", "Add attribute") })
     }
 
-    /// A class's operation, typed in place as its attribute is; an enumeration takes no operation,
-    /// so ⇧⌘↩ adds nothing to it.
     fn open_second(&self, cx: &mut Ctx, element: Uuid) {
         if cx.session.as_ref().is_some_and(|s| s.doc().by_uuid(element).is_some_and(|e| is_enumeration(s.doc(), e))) {
             return;
@@ -569,15 +476,10 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// The + of each compartment: a class's attributes and operations, an enumeration's literals; a
-    /// primitive type's card has no compartment.
     fn card_controls(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, rect: Rect, element: Uuid) {
         crate::uml_inline::add_buttons(cx, ui, p, clip, rect, element);
     }
 
-    /// A class's menu adds its new row after Open in Models, as its second adorner names it (an
-    /// attribute, an enumeration's literal), typed in place as ⌘↩ opens it; a primitive type's adds
-    /// none. A package's card opens no menu.
     fn menu(&self, store: &Store, element: Obj, mac: bool) -> Option<Vec<MenuRow>> {
         if !classifier(store, element) {
             return None;
@@ -593,37 +495,26 @@ impl DiagramKind for UmlKind {
         Some(row.into_iter().collect())
     }
 
-    /// An n-ary association drawn class by class, Add end waiting on a class (AR-128), and a link
-    /// drawn object by object (AR-965).
     fn pointer(&self, cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
         crate::uml_nary::pointer(cx, press).or_else(|| crate::uml_link_draw::pointer(cx, press))
     }
 
-    /// The menu of an n-ary association from its diamond or a leg (AR-128), and the set actions
-    /// from a generalization's line (AR-129).
     fn secondary_click(&self, _cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
         crate::uml_nary::secondary_click(press).or_else(|| crate::uml_sets::secondary_click(press))
     }
 
-    /// An n-ary association's drawing, or Add end (AR-128), and a link's drawing (AR-965): Enter,
-    /// Backspace and Escape.
     fn keys(&self, cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
         crate::uml_nary::keys(cx, ui, d) || crate::uml_link_draw::keys(cx, ui)
     }
 
-    /// The classifier tool's menu of kinds.
     fn popover_takes_keys(&self, key: &str) -> bool {
         crate::uml_classifier::takes_keys(key)
     }
 
-    /// The generalization sets of the diagram's generalizations (AR-129).
     fn also_selects(&self, store: &Store, lines: &[Obj]) -> Vec<Obj> {
         crate::uml_sets::sets_of_lines(store, lines)
     }
 
-    /// A classifier from the tree (a primitive type a header's height), with its lines to the classifiers the
-    /// diagram shows; one already there is said so and left. An association class's card comes
-    /// with its own line too, where the diagram shows both its classes.
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         cx.canvas.notice = None;
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -635,7 +526,6 @@ impl DiagramKind for UmlKind {
             crate::uml_objects::drop_object(cx, d, o, at);
             return;
         }
-        // A stereotype goes onto its profile's diagram with the metaclasses it extends (AR-134).
         if let Some(s) = store.by_uuid(element).filter(|o| archforge_uml::profiles::is_stereotype(store, *o)) {
             crate::uml_profiles::drop_stereotype(cx, d, s, at);
             return;
@@ -650,10 +540,7 @@ impl DiagramKind for UmlKind {
             .alive()
             .filter(|l| class(store, *l).is_some_and(archforge_uml::is_relationship))
             .filter(|l| *l == c || archforge_diagram::Notation::ends(&notation, store, *l).is_some_and(|(a, b)| a == c || b == c))
-            // A line the diagram draws already (an association class's, its card not yet placed) stays as it is.
             .filter(|l| archforge_diagram::views_of(store, *l).1.iter().all(|e| archforge_diagram::diagram_of(store, *e) != Some(d)))
-            // The legs of n-ary associations whose diamond this diagram shows, from their ends at
-            // the classifier (AR-128).
             .chain(store.alive().filter(|e| {
                 archforge_uml::nary::leg_ends(store, *e).is_some_and(|(a, t)| t == c && archforge_shell_api::editing::on_diagram(store, d, a))
                     && archforge_diagram::views_of(store, *e).1.iter().all(|l| archforge_diagram::diagram_of(store, *l) != Some(d))
@@ -672,29 +559,22 @@ impl DiagramKind for UmlKind {
         );
     }
 
-    /// A diagram a package owns shows that package's effective contents (399-A).
     fn effective(&self) -> Option<&'static dyn archforge_shell_api::effective::EffectiveContents> {
         Some(&crate::effective::VIEW)
     }
 
-    /// On a package's diagram, package navigation: a landing after a switch, ⌘↓ and ⌘↑, the zoom
-    /// keys, and a zoom across a package's threshold (AR-95).
     fn before_draw(&self, cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
         crate::uml_package_nav::before_draw(cx, ui, r, d);
     }
 
-    /// On a package's diagram, the path bar and a selected package's Open (AR-95).
     fn after_draw(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, corner: Option<Rect>) -> f32 {
         crate::uml_package_nav::after_draw(cx, ui, p, r, d, corner)
     }
 
-    /// An n-ary association's leg starts at its diamond's outline (AR-128).
     fn line_start(&self, d: &archforge_shell_api::canvas::Drawing<'_>, source: Obj, tip: egui::Pos2, next: egui::Pos2) -> Option<egui::Pos2> {
         crate::uml_nary::leg_start(d.store, source, || d.node_rect(source), tip, next)
     }
 
-    /// An association end's qualifier box against its class, the line starting from its outer side
-    /// (AR-127).
     fn line_ends(
         &self,
         paint: &egui::Painter,
@@ -718,7 +598,6 @@ impl DiagramKind for UmlKind {
         crate::uml_relate::line_with_card_extras(paint, d, line, registry, ui)
     }
 
-    /// A line's stereotypes, above its name (AR-135).
     fn line_caption(
         &self,
         paint: &egui::Painter,
@@ -731,7 +610,6 @@ impl DiagramKind for UmlKind {
         crate::uml_adornments::stereotypes(paint, d, line, name, registry, ui);
     }
 
-    /// A constraint note's dashed links to the nodes of the elements it constrains (AR-133).
     fn draw_links(
         &self,
         paint: &egui::Painter,
@@ -742,7 +620,6 @@ impl DiagramKind for UmlKind {
         crate::uml_constraint_draw::draw_links(paint, d);
     }
 
-    /// The generalization sets across their members' lines (AR-129).
     fn draw_extras(
         &self,
         paint: &egui::Painter,
@@ -753,9 +630,6 @@ impl DiagramKind for UmlKind {
         crate::uml_sets::draw_sets(paint, d, registry, ui)
     }
 
-    /// A package's card: its tab, the path of its owners and its own diagram's thumbnail (AR-113,
-    /// AR-565); an n-ary association's, its diamond (AR-128); a constraint's, its braces or its note
-    /// (AR-133).
     fn draw_card(
         &self,
         paint: &egui::Painter,
@@ -769,7 +643,6 @@ impl DiagramKind for UmlKind {
             || crate::uml_constraint_draw::draw_card(paint, d, card)
     }
 
-    /// A template's signature over its card's top-right corner (AR-130).
     fn card_extras(
         &self,
         paint: &egui::Painter,
@@ -781,21 +654,16 @@ impl DiagramKind for UmlKind {
         crate::uml_adornments::signature(paint, d, card, registry, ui);
     }
 
-    /// A generalization set's label gets a node where it is let go, on this diagram alone (AR-129).
     fn place_label(&self, cx: &mut Ctx, d: Obj, element: Uuid, x: f64, y: f64) {
         crate::uml_sets::place_label(cx, d, element, x, y);
     }
 
-    /// What an n-ary association's drawing has so far, or what Add end waits for (AR-128); what a
-    /// link's has (AR-965).
     fn hint_bar(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
         crate::uml_nary::hint_bar(cx, ui, p, r, below);
         crate::uml_link_draw::hint_bar(cx, ui, p, r, below);
     }
 }
 
-/// The name the model's root package takes, while the model has none yet: the project's. None once
-/// the root is made.
 pub(crate) fn home_name(store: &Store) -> Option<String> {
     if archforge_uml::commands::root_package(store).is_some() {
         return None;
@@ -804,13 +672,10 @@ pub(crate) fn home_name(store: &Store) -> Option<String> {
     Some(project.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tr("Model")))
 }
 
-/// The command that makes a package for a new UML diagram to be of, with its params: one named
-/// `name`, or the root package while the model has none yet.
 pub(crate) fn new_package(store: &Store, name: &str) -> (&'static str, serde_json::Value) {
     if archforge_uml::commands::root_package(store).is_some() { ("uml.package.add", json!({ "name": name })) } else { ("uml.model.root", json!({})) }
 }
 
-/// What the handle at an end of the line of `element` says on hover.
 pub(crate) fn moves_end(store: &Store, element: Obj) -> String {
     if crate::uml_link_draw::link_shown(store, element).is_some() {
         tr("Drag onto another object to move this end")
@@ -819,9 +684,6 @@ pub(crate) fn moves_end(store: &Store, element: Obj) -> String {
     }
 }
 
-/// The Package tool: a package in the diagram's package, its card centred under the click, and the
-/// package's own diagram named like it, made by `diagram.add` and so its default from the start, as
-/// one undo step (AR-95, AR-581); then its name is open for typing.
 fn place_package(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
     cx.canvas.notice = None;
     let Some(session) = cx.session.as_mut() else { return };
@@ -860,11 +722,6 @@ fn place_package(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
     }
 }
 
-/// A package dragged from Models onto a UML structure diagram, wherever the model owns it: another
-/// branch, the root or the diagram's own package (AR-569). It is placed where it was let go, keeping its
-/// owner, and, when it has no structure diagram yet, given one named like it by `diagram.add`, its
-/// default from the start, as one undo step (AR-581). One the diagram shows already is said so and
-/// left; one the diagram may not show, as on a profile's, is refused with the reason.
 fn drop_package(cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
@@ -898,9 +755,6 @@ fn drop_package(cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
     }
 }
 
-/// How tall a class's, an interface's or a data type's card is to show its members: its attributes, the dividing line and its
-/// operations, an empty compartment a row; an enumeration's its literals; never less than a new
-/// class nor more than a node may be. A primitive type's is its header alone.
 fn content_height(store: &Store, c: Obj) -> f64 {
     if class(store, c) == Some(archforge_uml::PRIMITIVE_TYPE) {
         return archforge_uml::PRIMITIVE_TYPE_SIZE.1;
@@ -911,7 +765,6 @@ fn content_height(store: &Store, c: Obj) -> f64 {
     members_height(archforge_uml::members::attributes(store, c).len(), archforge_uml::members::operations(store, c).len())
 }
 
-/// How tall an enumeration's card is to show `literals` rows in its one compartment, none a row.
 pub fn literals_height(literals: usize) -> f64 {
     use archforge_shell_api::canvas::{CARD_FIRST_ROW, CARD_ROW};
     let slots = literals.max(1) as f64;
@@ -919,8 +772,6 @@ pub fn literals_height(literals: usize) -> f64 {
         .clamp(archforge_uml::CLASS_SIZE.1, archforge_diagram::rules::MAX_SIZE)
 }
 
-/// How tall a card is to show `attributes` and `operations` rows, each compartment padded at its
-/// foot and the next at its head.
 pub fn members_height(attributes: usize, operations: usize) -> f64 {
     use archforge_shell_api::canvas::{CARD_FIRST_ROW, CARD_ROW, COMPARTMENT_GAP};
     let rows = |n: usize| n.max(1) as f64;
@@ -929,23 +780,14 @@ pub fn members_height(attributes: usize, operations: usize) -> f64 {
         .clamp(archforge_uml::CLASS_SIZE.1, archforge_diagram::rules::MAX_SIZE)
 }
 
-/// UML's screens part, as the app registers it (`archforge_shell_api::screens`): UML in the shell,
-/// its structure diagram and its use case diagram. A package selected starts New diagram with the
-/// first of them, the structure diagram.
 pub const UML: ScreensPart = ScreensPart { ui: &UmlUi, kinds: &[&UmlKind, &UmlUseCaseKind] };
 
-/// UML in the shell's explorers, search and panels.
 pub struct UmlUi;
 
-/// The findings of UML's one source in `store` at `at` (its session's `token()`), the thread's one
-/// source the agents' listings read too, kept for that state, so a frame at the same revision
-/// collects none again (the AR-400 judge's item 3).
 pub(crate) fn findings_at(store: &Store, at: archforge_engine::Revision) -> std::sync::Arc<[archforge_uml::findings::Finding]> {
     archforge_uml::findings::shared(store, at)
 }
 
-/// UML's own catalogue of each language, in the order of `LANGUAGES`, embedded: the rows only
-/// UML's screens name ([`NotationUi::catalogues`]).
 static CATALOGUES: &[Rows] = &[
     Rows { code: "en", catalogue: "uml/en.tsv", text: include_str!("i18n/uml/en.tsv") },
     Rows { code: "de", catalogue: "uml/de.tsv", text: include_str!("i18n/uml/de.tsv") },
@@ -961,24 +803,16 @@ impl NotationUi for UmlUi {
         archforge_uml::INDEX
     }
 
-    /// A package is the top of its rows in Models.
     fn is_top(&self, store: &Store, member: Obj) -> bool {
         class(store, member) == Some(archforge_uml::PACKAGE)
     }
 
-    /// A package with the packages and actors it holds, its classifiers but the built-in types, and each
-    /// one's attributes and operations or literals, every level folded until opened.
     fn tree(&self, store: &Store, package: Obj, t: &Tree<'_>) -> Vec<Row> {
         package_rows(store, package, 0, t)
     }
 
-    /// What Models' `+` offers at the selection: a literal first at an enumeration or one of its
-    /// literals, then a class, an interface, an enumeration, a data type, an actor, an object and a
-    /// package in its package, else a package.
     fn offers(&self, store: &Store, selection: Option<Obj>) -> Vec<Offer> {
         let offer = |key, word: String| Offer { key, word };
-        // A classifier of each kind or a package goes into the selected package, or the package of
-        // what is selected.
         match selection.and_then(|o| home_of(store, o)) {
             Some(_) => {
                 let literal = selection.and_then(|o| enumeration_at(store, o)).map(|_| offer("literal", tr("Literal")));
@@ -992,17 +826,13 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// Adds what the offer `key` names at the selection, with a fresh name free among its siblings.
     fn add(&self, cx: &mut Ctx, key: &str, sel: Option<Obj>) -> Option<Result<Added, String>> {
         let store = cx.session.as_ref()?.doc();
         let no_name = || Some(Err(tr("No free name is left")));
         let home = sel.and_then(|o| home_of(store, o));
-        // The packages it sits under open, so its row shows.
         let mut parents: Vec<Uuid> = home.map(|h| chain(store, h)).unwrap_or_default().into_iter().filter_map(|p| store.uuid(p).ok()).collect();
         let out = match key {
             "literal" => {
-                // At the end of the selected enumeration, or of the selected literal's, its card
-                // growing to show it.
                 let e = sel.and_then(|o| enumeration_at(store, o))?;
                 let taken = archforge_uml::commands::literals(store, e).into_iter().map(|l| name(store, l));
                 let Some(name) = fresh_name("Literal", taken, false) else { return no_name() };
@@ -1013,8 +843,6 @@ impl NotationUi for UmlUi {
                 crate::uml_panel::write_in_sight(cx, &edit, cmd, params)
             }
             "package" => {
-                // With nothing selected it goes into the root package, so its name is free there;
-                // without a root yet, the packages at the top are the ones the root takes in.
                 let home = home.or_else(|| {
                     let root = archforge_uml::commands::root_package(store)?;
                     parents.extend(store.uuid(root).ok());
@@ -1033,7 +861,6 @@ impl NotationUi for UmlUi {
                 parents.push(package_id);
                 archforge_shell_api::panels::run_cx(cx, "uml.actor.add", json!({ "package": package_id.to_string(), "name": name }))
             }
-            // Anonymous and unclassified, its name typed in place (AR-969).
             "object" => {
                 let package_id = store.uuid(home?).ok()?;
                 parents.push(package_id);
@@ -1056,25 +883,19 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// The command that renames `obj`, and the key that names it: a package, a classifier, an
-    /// actor, a literal or an object renames in place.
     fn rename(&self, store: &Store, obj: Obj) -> Option<(&'static str, &'static str)> {
         match class(store, obj)? {
             c if c == archforge_uml::PACKAGE => Some(("uml.package.rename", "package")),
             c if c == archforge_uml::ACTOR => Some(("uml.actor.rename", "actor")),
             c if c == archforge_uml::ENUMERATION_LITERAL => Some(("uml.literal.rename", "literal")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(("uml.generalization-set.set", "set")),
-            // A profile and a stereotype rename in place (AR-134).
             c if c == archforge_uml::PROFILE => Some(("uml.profile.rename", "profile")),
             c if c == archforge_uml::STEREOTYPE => Some(("uml.stereotype.set", "stereotype")),
-            // An object, an empty name making it anonymous (AR-969).
             c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, obj) => Some(("uml.object.rename", "object")),
             _ => Classifier::of(store, obj).map(Classifier::rename_command),
         }
     }
 
-    /// A literal's name another literal of its enumeration has, whatever the case, said as the
-    /// card and Properties say it.
     fn rename_refusal(&self, store: &Store, obj: Obj, name: &str) -> Option<String> {
         let (e, kind) = member_of(store, obj).filter(|(_, k)| *k == MemberKind::Literal)?;
         let (Ok(class), Ok(target)) = (store.uuid(e), store.uuid(obj)) else { return None };
@@ -1082,18 +903,13 @@ impl NotationUi for UmlUi {
         crate::uml_panel::literal_refusal(store, &edit)
     }
 
-    /// The model's root package stays, the package Types while it keeps the built-in types, which
-    /// Models does not show, and a slot with its object, each said in words of its own.
     fn remove_refusal(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
-        // A profile, a stereotype or a package whose profiles its elements use stays (AR-134).
         if let Some(why) = crate::uml_profiles::removal_refusal(uis, store, obj) {
             return Some(why);
         }
-        // A slot goes with its object alone (AR-969).
         if let Some(why) = crate::uml_objects::slot_refusal(store, obj) {
             return Some(why);
         }
-        // The root holds Types too, so that it is the root is said first (AR-1052).
         if archforge_uml::commands::root_package(store) == Some(obj) {
             return crate::uml_said::said(uis, &archforge_engine::Reason::RootPackageKept);
         }
@@ -1107,14 +923,10 @@ impl NotationUi for UmlUi {
         crate::uml_removal::consequences(uis, store, taken)
     }
 
-    /// New inside ▸ on a classifier: the kinds it may nest (AR-132).
     fn inside(&self, store: &Store, obj: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
-        // New ▸ on a package or a profile (AR-134, F2).
         crate::uml_profiles::inside(store, obj).or_else(|| crate::uml_nesting::inside(store, obj))
     }
 
-    /// New ▸ on a package or a profile makes the kind `key` names there, New inside ▸ on a
-    /// classifier a nested classifier; either is named in place in Models.
     fn add_inside(&self, cx: &mut Ctx, key: &str, obj: Obj) -> Option<Result<Uuid, String>> {
         let store = cx.session.as_ref()?.doc();
         if class(store, obj) == Some(archforge_uml::PACKAGE) || archforge_uml::profiles::is_profile(store, obj) {
@@ -1123,9 +935,6 @@ impl NotationUi for UmlUi {
         crate::uml_nesting::add_inside(cx, key, obj)
     }
 
-    /// Whether `obj` has rows under it: a package what it holds (the built-in types in Types, which
-    /// Models does not show, aside), its actors, objects and links among it, a classifier its members (an
-    /// enumeration its literals), an object its slots.
     fn has_children(&self, store: &Store, obj: Obj) -> bool {
         match class(store, obj) {
             Some(c) if c == archforge_uml::PACKAGE => {
@@ -1136,7 +945,6 @@ impl NotationUi for UmlUi {
                     || !archforge_uml::objects::objects(store, obj).is_empty()
                     || !archforge_uml::links::links(store, obj).is_empty()
             }
-            // An object its slots (AR-969).
             Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION => {
                 crate::uml_objects::is_object(store, obj) && crate::uml_objects::has_slots(store, obj)
             }
@@ -1147,8 +955,6 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// The package and every package, classifier with members or literals, and object with slots
-    /// under it.
     fn foldable(&self, store: &Store, package: Obj) -> Vec<Obj> {
         let mut out = vec![package];
         for c in classifiers(store, package) {
@@ -1164,18 +970,13 @@ impl NotationUi for UmlUi {
         out
     }
 
-    /// The packages above, the classifiers a nested one sits in, a member's class or a literal's
-    /// enumeration, and a slot's object.
     fn parents(&self, store: &Store, obj: Obj) -> Vec<Obj> {
-        // A slot sits under its object, in its package (AR-969).
         if let Some(object) = archforge_uml::objects::object_of(store, obj) {
             let mut out = vec![object];
             out.extend(package_of(store, object).map(|p| chain(store, p)).unwrap_or_default());
             return out;
         }
         let mut out: Vec<Obj> = owner_of(store, obj).into_iter().collect();
-        // A stereotype's property, a stereotype and a profile sit under their profile's package
-        // (AR-134).
         let first = out.first().copied().unwrap_or(obj);
         let profile = if archforge_uml::profiles::is_stereotype(store, first) {
             archforge_uml::profiles::profile_of(store, first)
@@ -1189,7 +990,6 @@ impl NotationUi for UmlUi {
             out.extend(archforge_uml::profiles::package_of(store, p).map(|pk| chain(store, pk)).unwrap_or_default());
             return out;
         }
-        // The classifiers that nest it, or its member's classifier, innermost first (AR-132).
         let start = out.first().copied().unwrap_or(obj);
         out.extend(archforge_uml::nesting::owner_chain(store, start).into_iter().rev());
         let home = if classifier(store, start) { archforge_uml::nesting::home_package(store, start) } else { package_of(store, start) };
@@ -1197,7 +997,6 @@ impl NotationUi for UmlUi {
         out
     }
 
-    /// A nested package hands what it holds to its parent when it is removed.
     fn hands_up(&self, store: &Store, obj: Obj) -> bool {
         crate::uml_removal::hands_up(store, obj)
     }
@@ -1206,16 +1005,10 @@ impl NotationUi for UmlUi {
         crate::uml_removal::before_removal(store, taken)
     }
 
-    /// `{what} removed`, naming the generalization sets that went with it, left with no member.
     fn removed_text(&self, what: &str, removal: &Removal) -> String {
         crate::uml_sets::removed_text(what, &removal.went)
     }
 
-    /// A classifier dragged onto a package moves there, a nested one out of its owner too; dragged
-    /// onto a classifier of another package, it moves into that package, and onto one of its own
-    /// package (its owner's row among them) it stays where it is (AR-132). A package dragged onto
-    /// another package moves into it, and an object (AR-945) or an actor (AR-1072) onto a package moves
-    /// there, or onto a classifier into that classifier's package.
     fn drop_on(&self, store: &Store, dragged: Obj, target: Obj) -> Option<(&'static str, serde_json::Value)> {
         let on_classifier = class(store, target).is_some_and(archforge_uml::is_classifier);
         let to = match class(store, target)? {
@@ -1224,15 +1017,12 @@ impl NotationUi for UmlUi {
             _ => return None,
         };
         let id = |o: Obj| store.uuid(o).ok().map(|u| u.to_string());
-        // Where the dragged classifier is now: its own package on a package's row, its home package
-        // on a classifier's, so a drop within its own package changes nothing.
         let here = |o: Obj| if on_classifier { archforge_uml::nesting::home_package(store, o) } else { package_of(store, o) };
         match class(store, dragged)? {
             c if archforge_uml::is_classifier(c) && here(dragged) != Some(to) => {
                 let (cmd, key) = Classifier::of(store, dragged)?.move_command();
                 Some((cmd, json!({ key: id(dragged)?, "package": id(to)? })))
             }
-            // Into itself or a package it holds too: the engine refuses it and says why (AR-102).
             c if c == archforge_uml::PACKAGE && package_of(store, dragged) != Some(to) => {
                 Some(("uml.package.move", json!({ "package": id(dragged)?, "to": id(to)? })))
             }
@@ -1246,9 +1036,6 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// A package dropped into another goes as Properties' Parent package moves it: one step with a
-    /// toast offering Undo, its cards kept where they are and none added to its new owner's diagram
-    /// (AR-568). Any other drop runs its command.
     fn run_drop(&self, cx: &mut Ctx, cmd: &'static str, params: serde_json::Value) -> Result<(), String> {
         let moved = cx.session.as_ref().filter(|_| cmd == "uml.package.move").and_then(|s| {
             let store = s.doc();
@@ -1261,7 +1048,6 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// A package held over itself or a package it holds: a drop there is refused.
     fn drop_refused(&self, store: &Store, dragged: Obj, target: Obj) -> bool {
         let to = match class(store, target) {
             Some(c) if c == archforge_uml::PACKAGE => target,
@@ -1274,10 +1060,6 @@ impl NotationUi for UmlUi {
         class(store, dragged) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::is_within(store, to, dragged)
     }
 
-    /// A package, a classifier, an actor, an object or a link as the search lists it: its icon, its
-    /// name, an object's header and a link's ends as their rows say them (AR-936, AR-934), and its
-    /// kind with its package, an actor's with the path that tells it from another package's actor of
-    /// its name (AR-1071). A stereotype application is never listed.
     fn entry(&self, store: &Store, o: Obj) -> Option<Entry> {
         match class(store, o)? {
             c if c == archforge_uml::PACKAGE => {
@@ -1285,15 +1067,12 @@ impl NotationUi for UmlUi {
                 let detail = Detail::new(tr("Package"), at);
                 Some(Entry { icon: &icons::PACKAGE, order: 1, label: name(store, o), detail })
             }
-            // A template parameter's classifier is its template's own, never found on its own
-            // (AR-130); UML's own metaclasses stay out of the search (AR-134).
             c if archforge_uml::is_classifier(c)
                 && !archforge_uml::members::is_built_in(store, o)
                 && !archforge_uml::templates::is_parameter_element(store, o)
                 && !archforge_uml::profiles::in_library(store, o) =>
             {
                 let kind = Classifier::of(store, o)?;
-                // A nested classifier is found where it lives: its owners' path (AR-132).
                 let owners = archforge_uml::nesting::owner_chain(store, o);
                 let detail = if owners.is_empty() {
                     Detail::new(kind.word(), package_of(store, o).map(|p| name(store, p)).unwrap_or_default())
@@ -1302,7 +1081,6 @@ impl NotationUi for UmlUi {
                 };
                 Some(Entry { icon: kind.icon(), order: 2, label: name(store, o), detail })
             }
-            // Beside the classifiers, whose names an actor may share.
             c if c == archforge_uml::ACTOR => {
                 Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail: crate::uml_actors::detail(store, o) })
             }
@@ -1321,13 +1099,11 @@ impl NotationUi for UmlUi {
                 let detail = Detail::new(tr("Generalization set"), at);
                 Some(Entry { icon: &icons::GENERALIZATION_SET, order: 3, label: name(store, o), detail })
             }
-            // After the classifiers, so a class's name finds the class before its objects.
             c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
                 let detail = Detail::new(tr("Object"), at);
                 Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
-            // After the objects, so an object's name finds the object before its links.
             c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_plain_link(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
                 let detail = Detail::new(tr_ctx("uml", "Link"), at);
@@ -1337,12 +1113,6 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// A member's class, a literal's enumeration, a slot's object or the object a link's first end
-    /// names (AR-934), which the canvas brings into view for it: of its ends, the first whose object
-    /// a diagram has a card of, else the first that names an object, past an end a merge left naming
-    /// none (AR-946). A link object is itself where a diagram draws it, its card or else its line
-    /// alone, and an end's object as a link's where none does, a line the canvas cannot draw
-    /// ([`archforge_diagram::drawable`]) drawing it nowhere (AR-946).
     fn shown(&self, store: &Store, o: Obj) -> Option<Obj> {
         if archforge_uml::generalization_sets::is_set(store, o) {
             return archforge_uml::generalization_sets::general_of(store, o);
@@ -1362,19 +1132,8 @@ impl NotationUi for UmlUi {
         Some(owner_of(store, o).unwrap_or(o))
     }
 
-    /// The findings of UML's one source at `at` ([`findings_at`]), each on the element it concerns
-    /// first, in the user's words, as its rule says it ([`crate::uml_findings::said`]): a
-    /// default-diagram binding's on its package, named, as its Diagram preview says it (396-K), an
-    /// import's on its line, a packaged element's visibility on the element, an imported member
-    /// left out or unsettled on its namespace (400-10b), a package merge rule's on what it concerns
-    /// first, C5's on the merge's line (401-20), and what a snapshot has wrong on its object, a data
-    /// value's on what holds it, or on its link's line for the type of what the link joins (AR-939).
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
-            // A binding that names no live owner comes first itself, which nothing selects or mends;
-            // no session holds one: opening refuses an owner that is no row or none
-            // (`check_bindings_in_rows`, `first_problem_by`), and `ownerElement` is required, so no
-            // removal leaves one behind (`Store::destroy`). The model's finding stays; none is shown.
             let element =
                 f.subjects.first().and_then(|u| store.by_uuid(*u)).filter(|o| class(store, *o) != Some(archforge_diagram::DEFAULT_DIAGRAM_BINDING));
             if let Some(element) = element
@@ -1385,19 +1144,14 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// The stored merges that break a merge rule about their two packages alone, each on the merge
-    /// itself ([`crate::uml_said::invalid_stored`]).
     fn invalid_stored(&self, store: &Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
         crate::uml_said::invalid_stored(store)
     }
 
-    /// A member's problems show on its classifier, a literal's on its enumeration.
     fn problem_holder(&self, store: &Store, o: Obj) -> Obj {
         owner_of(store, o).unwrap_or(o)
     }
 
-    /// A literal, a relationship, an actor and a built-in type carry no skills: the Skills panel says
-    /// so in their words.
     fn no_skills(&self, store: &Store, o: Obj) -> Option<String> {
         if archforge_uml::members::is_built_in(store, o) {
             return Some(tr("Built-in types carry no skills"));
@@ -1407,7 +1161,6 @@ impl NotationUi for UmlUi {
         }
         match class(store, o)? {
             c if c == archforge_uml::ENUMERATION_LITERAL => Some(tr("Literals carry no skills")),
-            // An association class carries skills as the class it is.
             c if c == archforge_uml::ASSOCIATION_CLASS => None,
             c if archforge_uml::is_relationship(c) => Some(tr("Relationships carry no skills")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(tr("Generalization sets carry no skills")),
@@ -1416,8 +1169,6 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// A skill for every one of its kinds says so: every class, every attribute and the rest, a
-    /// property being an attribute. None of them takes a type pattern.
     fn skill_target(&self, kind: archforge_mof::ClassId, _: &str) -> Option<String> {
         Some(match kind {
             c if c == archforge_uml::CLASS => tr("every class"),
@@ -1433,9 +1184,7 @@ impl NotationUi for UmlUi {
         })
     }
 
-    /// How Properties names `o`: its kind line, its word, This …, and On this … · {n}.
     fn words(&self, store: &Store, o: Obj) -> Option<Words> {
-        // An n-ary association's kind line counts its ends (AR-128, A4).
         if archforge_uml::nary::is_nary(store, o) {
             let n = u64::try_from(archforge_uml::nary::ends(store, o).len()).unwrap_or(u64::MAX);
             let mut w = words_of(store, o)?;
@@ -1443,7 +1192,6 @@ impl NotationUi for UmlUi {
             w.word = tr("N-ary association");
             return Some(w);
         }
-        // A nested classifier's kind line names its owner (AR-132, D2).
         if let Some(owner) = archforge_uml::nesting::classifier_owner(store, o)
             && let Some(kind) = Classifier::of(store, o)
         {
@@ -1451,7 +1199,6 @@ impl NotationUi for UmlUi {
             w.kind = fmt(&tr("{kind} · nested in {owner} · model, in every diagram"), &[("kind", &kind.word()), ("owner", &name(store, owner))]);
             return Some(w);
         }
-        // A template's kind line counts its parameters (AR-130, C1).
         let n = archforge_uml::templates::parameters(store, o).len();
         if n > 0
             && let Some(kind) = Classifier::of(store, o)
@@ -1463,18 +1210,10 @@ impl NotationUi for UmlUi {
         words_of(store, o)
     }
 
-    /// [`words`](NotationUi::words), but a slot's value that the diagram `open` draws as a path is
-    /// said to be one there (AR-951).
     fn words_on(&self, store: &Store, o: Obj, open: Option<Obj>) -> Option<Words> {
         crate::uml_slot_paths::words_on(store, o, open).or_else(|| self.words(store, o))
     }
 
-    /// An unnamed relationship by its ends as its line runs (AR-216): a generalization from its
-    /// specific classifier to its general one, `CardPayment → Payment`, as a set's members read; a
-    /// realization, a dependency, a template binding and a binary association alike. An n-ary
-    /// association, which has no one direction, by its kind; a constraint by its braces, as its
-    /// row reads; an anonymous object by its header, `: Person`; a link by its ends, `don
-    /// —father/son— jim`, as its row reads.
     fn unnamed(&self, store: &Store, o: Obj) -> Option<String> {
         if archforge_uml::nary::is_nary(store, o) {
             return Some(tr("this n-ary association"));
@@ -1482,11 +1221,9 @@ impl NotationUi for UmlUi {
         if class(store, o) == Some(archforge_uml::CONSTRAINT) {
             return Some(crate::uml_constraints::row_text(store, o));
         }
-        // An anonymous object by its header, `: Person` (AR-969).
         if crate::uml_objects::is_object(store, o) {
             return Some(archforge_uml::objects::header(store, o));
         }
-        // A link by its ends (AR-968).
         if crate::uml_links::is_plain_link(store, o) {
             return Some(archforge_uml::links::row_text(store, o));
         }
@@ -1494,10 +1231,7 @@ impl NotationUi for UmlUi {
         Some(archforge_shell_api::notation_ui::ends_label(&name(store, from), &name(store, to)))
     }
 
-    /// A relationship by its ends with the packages and the classifiers that hold them, the Model's own
-    /// aside: `Services::Desk → Shop::Loan`.
     fn unnamed_in_full(&self, store: &Store, o: Obj) -> Option<String> {
-        /// How far packages are followed up, as a damaged file may hold one in itself.
         const DEEPEST: usize = 64;
         let (from, to) = archforge_uml::figures::ends(store, o)?;
         let full = |end: Obj| {
@@ -1511,21 +1245,17 @@ impl NotationUi for UmlUi {
         Some(archforge_shell_api::notation_ui::ends_label(&full(from), &full(to)))
     }
 
-    /// An actor's says the path of its package, as the search does beside it (AR-1072).
     fn place_line(&self, store: &Store, o: Obj) -> Option<Detail> {
         (class(store, o) == Some(archforge_uml::ACTOR)).then(|| crate::uml_actors::detail(store, o))
     }
 
-    /// A member's panel is its classifier's, a literal's its enumeration's, a slot's its object's.
     fn heading(&self, store: &Store, o: Obj) -> Option<String> {
-        // An n-ary association's first section is Association, as a binary one's (AR-128, A4).
         if archforge_uml::nary::is_nary(store, o) {
             return Some(tr("Association"));
         }
         if archforge_uml::generalization_sets::is_set(store, o) {
             return Some(tr("Set"));
         }
-        // A slot's panel is its object's (AR-969).
         if archforge_uml::objects::object_of(store, o).is_some() {
             return Some(tr("Object"));
         }
@@ -1535,53 +1265,38 @@ impl NotationUi for UmlUi {
         if crate::uml_links::shown_by(store, o).is_some() {
             return Some(tr("Association"));
         }
-        // A template binding's first section is the Binding (AR-131, C2).
         if class(store, o) == Some(archforge_uml::TEMPLATE_BINDING) {
             return Some(tr("Binding"));
         }
         if let Some(context) = constraint_context(store, o) {
             return Some(Classifier::of(store, context).map_or_else(|| tr("Package"), Classifier::word));
         }
-        // A qualifier's panel is its association's (AR-127).
         if let Some((a, _)) = archforge_uml::qualifiers::association_of(store, o) {
             return Some(if class(store, a) == Some(archforge_uml::ASSOCIATION_CLASS) { tr("Association class") } else { tr("Association") });
         }
         owner_of(store, o).and_then(|c| Classifier::of(store, c)).map(Classifier::word)
     }
 
-    /// Writes what was typed for an element that is no longer the selection: an association's ends
-    /// ([`crate::uml_relate::finish_ends`]), an object's values ([`crate::uml_slots::finish`]) and
-    /// its own value ([`crate::uml_objects::finish_value`], AR-926).
     fn selection_moved(&self, cx: &mut Ctx, subject: Option<Uuid>) {
         crate::uml_relate::finish_ends(cx, subject);
         crate::uml_slots::finish(cx, subject);
         crate::uml_objects::finish_value(cx, subject);
     }
 
-    /// A template binding being drawn (AR-131), then a selection of several elements holding a
-    /// generalization (AR-129), then an n-ary association being drawn (AR-128): the first of them
-    /// takes the panel.
     fn properties_in_place(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> bool {
-        // A template binding being drawn: its draft, nothing in the model yet.
         if crate::uml_bindings::draft_panel(cx, ui, p, r, y) {
             return true;
         }
-        // Several elements, generalizations among them: what a set may be made of them.
         if let Some(all) = crate::uml_sets::selected(&cx.cx_ref()).filter(|all| all.len() >= 2) {
             crate::uml_sets::selection_body(cx, ui, p, r, y, &all);
             return true;
         }
-        // An n-ary association being drawn: its draft, not yet in the model.
         crate::uml_nary::draft_body(cx, ui, p, r, y)
     }
 
-    /// A package's name; a classifier's panel, which a member's or a literal's selection shows too;
-    /// a relationship's, a package import's and a package merge's among them; an actor's.
     fn body(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         let Some(o) = subject.obj else { return };
-        // A metaclass on a profile's diagram is UML's own: its panel says so, and nothing changes it
-        // (AR-134).
         if archforge_uml::profiles::is_metaclass(store, o) {
             let width = (r.width() - 2.0 * archforge_shell_api::panels::PAD).max(0.0);
             let said = tr("A UML metaclass, which stereotypes extend. It is UML's own, kept out of Models and the type menus, and never changes.");
@@ -1598,18 +1313,14 @@ impl NotationUi for UmlUi {
         }
         match class(store, o) {
             Some(c) if archforge_uml::is_classifier(c) => return crate::uml_panel::class_body(cx, ui, p, r, y, subject),
-            // A profile's and a stereotype's panels (AR-134, F1).
             Some(c) if c == archforge_uml::PROFILE => return crate::uml_profiles::profile_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::STEREOTYPE => return crate::uml_profiles::stereotype_body(cx, ui, p, r, y, subject),
-            // A template binding's own panel (AR-131, C2).
             Some(c) if c == archforge_uml::TEMPLATE_BINDING => return crate::uml_bindings::body(cx, ui, p, r, y, subject),
             Some(c) if archforge_uml::is_relationship(c) => {
                 return crate::uml_relate::body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
-            // An actor's: its name and the package it is in (AR-1072).
             Some(c) if c == archforge_uml::ACTOR => return crate::uml_actors::body(cx, ui, p, r, y, subject),
-            // An object's own panel, and a slot's its object's (AR-969).
             Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 return crate::uml_objects::body(cx, ui, p, r, y, subject);
             }
@@ -1619,20 +1330,16 @@ impl NotationUi for UmlUi {
                 let (Ok(id), Ok(metaclass)) = (store.uuid(object), store.class_of(object)) else { return };
                 return crate::uml_objects::body(cx, ui, p, r, y, &Subject::of(object, id, metaclass, words));
             }
-            // A package import's own panel: its packages, its visibility and its findings (400-14).
             Some(c) if c == archforge_uml::PACKAGE_IMPORT => return crate::uml_imports::body(cx, ui, p, r, y, subject),
-            // A package merge's: its packages, its validation and its findings (401-20).
             Some(c) if c == archforge_uml::PACKAGE_MERGE => return crate::uml_merges::body(cx, ui, p, r, y, subject),
             _ => {}
         }
-        // A qualifier shows its association's panel, its row marked (AR-127).
         if let Some((a, _)) = archforge_uml::qualifiers::association_of(store, o) {
             let Some(words) = self.words(store, a) else { return };
             let (Ok(id), Ok(metaclass)) = (store.uuid(a), store.class_of(a)) else { return };
             let of = Subject::of(a, id, metaclass, words);
             return crate::uml_relate::body(cx, ui, p, r, y, &of);
         }
-        // A constraint shows its context's panel, its row marked (AR-133).
         if let Some(c) = constraint_context(store, o) {
             let Some(words) = self.words(store, c) else { return };
             let (Ok(id), Ok(metaclass)) = (store.uuid(c), store.class_of(c)) else { return };
@@ -1643,7 +1350,6 @@ impl NotationUi for UmlUi {
             let Some(words) = self.words(store, c) else { return };
             let (Ok(id), Ok(metaclass)) = (store.uuid(c), store.class_of(c)) else { return };
             let of = Subject::of(c, id, metaclass, words);
-            // A stereotype's property shows its stereotype's panel, its row marked (AR-134).
             if archforge_uml::profiles::is_stereotype(store, c) {
                 return crate::uml_profiles::stereotype_body(cx, ui, p, r, y, &of);
             }
@@ -1658,14 +1364,11 @@ impl NotationUi for UmlUi {
         let is_package = class(store, o) == Some(archforge_uml::PACKAGE);
         archforge_shell_api::panels::name_field_cx(cx, ui, p, egui::pos2(r.left() + archforge_shell_api::panels::PAD, y), width, subject, cmd, key);
         let mut below = y + 17.0 + archforge_shell_api::panels::FIELD + 16.0;
-        // The root package has its default diagram (AR-584), applies profiles as any package does
-        // (AR-134, F5), and carries stereotypes (AR-135).
         if is_package && let Some(id) = subject.id {
             below = crate::uml_panel::default_diagram_field(cx, ui, p, r, below - 4.0, o, id) + 4.0;
             below = crate::uml_stereotypes::section_for(cx, ui, p, r, below, o);
             below = crate::uml_profiles::applied_section(cx, ui, p, r, below, o, id);
         }
-        // The root package's constraints hold for the whole model (AR-133); then its problems (396-K).
         if let Some(id) = root {
             below = crate::uml_constraints::section_of(cx, ui, p, r, below, o, id);
         }
@@ -1674,37 +1377,26 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// UML's own refusals: those its commands alone give, and a diagram the diagrams' commands keep
-    /// as a package's default, in its editors' and the canvas's words.
     fn said(&self, uis: &[&'static dyn NotationUi], reason: &archforge_engine::Reason) -> Option<String> {
         crate::uml_said::said(uis, reason)
     }
 
-    /// No element yet of the kind a UML command needs: a package, a classifier, a relationship, a
-    /// template or its binding, a constraint, a profile, a stereotype or its application.
     fn disabled(&self, reason: &str) -> Option<String> {
         crate::uml_said::disabled(reason)
     }
 
-    /// A relationship may lose its name, which leaves it unnamed, and an object, which leaves it
-    /// anonymous.
     fn may_be_unnamed(&self, cmd: &str) -> bool {
         cmd == "uml.relationship.rename" || cmd == "uml.object.rename"
     }
 
-    /// UML's own catalogues ([`CATALOGUES`]).
     fn catalogues(&self) -> &'static [Rows] {
         CATALOGUES
     }
 
-    /// Every class it creates, those its classifier tool and defaults pick through a variable
-    /// among them.
     fn created_classes(&self) -> &'static [archforge_mof::ClassId] {
         CREATED
     }
 
-    /// A property is an attribute, an enumeration literal a literal, and a profile the modeller's
-    /// word, not a person's profile.
     fn kind_word(&self, class: archforge_mof::ClassId) -> Option<String> {
         Some(match class {
             c if c == archforge_uml::PROPERTY => tr("Attribute"),
@@ -1714,8 +1406,6 @@ impl NotationUi for UmlUi {
         })
     }
 
-    /// A package import whose visibility is private is a Package access, a public one a Package
-    /// import (AR-593), as a comparison's card and row word it.
     fn kind_word_by(&self, class: archforge_mof::ClassId, prop: archforge_mof::PropId, literal: u32) -> Option<String> {
         if class != archforge_uml::PACKAGE_IMPORT || prop != archforge_uml::package_import::VISIBILITY {
             return None;
@@ -1723,8 +1413,6 @@ impl NotationUi for UmlUi {
         Some(if is_private(literal) { tr("Package access") } else { tr("Package import") })
     }
 
-    /// A classifier's properties are its Attributes, then its Operations, and an enumeration's
-    /// literals its Literals.
     fn list_heading(&self, class: archforge_mof::ClassId) -> Option<String> {
         Some(match class {
             c if c == archforge_uml::PROPERTY => tr("Attributes"),
@@ -1734,21 +1422,14 @@ impl NotationUi for UmlUi {
         })
     }
 
-    /// The UML kinds only its commands name in a refusal: a class, an interface, a package and
-    /// the rest.
     fn a_kind(&self, kind: &str) -> Option<String> {
         crate::uml_said::a_kind(kind)
     }
 
-    /// A class, as the agent reads it for documentation.
     fn scope_word(&self, store: &Store, obj: Obj) -> Option<String> {
         (class(store, obj)? == archforge_uml::CLASS).then(|| tr("Class"))
     }
 
-    /// Every relationship, a package import and a package merge among them, counts as a line, a
-    /// primitive type as a data type and a description's comment as a part of its element; a
-    /// class, an interface, an enumeration, a data type, an actor, a package, an attribute, an
-    /// operation and a literal as kinds of their own.
     fn chat_kind(&self, table: &str) -> Option<ChatKind> {
         Some(match table {
             "uml_association"
@@ -1775,7 +1456,6 @@ impl NotationUi for UmlUi {
         })
     }
 
-    /// "8 classes", "2 attributes", "1 literal".
     fn chat_count(&self, kind: &str, n: u64) -> Option<String> {
         Some(match kind {
             "uml_class" => trn("{n} class", "{n} classes", n),
@@ -1791,47 +1471,34 @@ impl NotationUi for UmlUi {
         })
     }
 
-    /// The longest name its commands take.
     fn name_limit(&self) -> usize {
         archforge_uml::commands::MAX_NAME
     }
 
-    /// The longest description Comment its commands write.
     fn description_limit(&self) -> usize {
         archforge_uml::descriptions::MAX_DESCRIPTION
     }
 
-    /// Its editors and menus closed, nothing drawn, the Relationship tool at Association and the
-    /// classifier tool at Class.
     fn new_state(&self) -> Box<dyn NotationState> {
         Box::new(crate::uml_state::UmlState::default())
     }
 
-    /// A selected generalization set goes from the model, its generalizations kept, Shift held or
-    /// not (AR-129); the selected slots' paths go from the diagram, their values kept (AR-951).
     fn canvas_delete(&self, cx: &mut Ctx, _shift: bool) -> bool {
         crate::uml_sets::remove_selected_set(cx) || crate::uml_slot_paths::remove_selected(cx)
     }
 
-    /// A slot's value, drawn as a path or listed on its object's card (AR-951).
     fn line_is_layout(&self, store: &Store, obj: Obj) -> bool {
         crate::uml_slot_paths::is_value(store, obj)
     }
 
-    /// ⌥⌘G: the selected generalizations into a new set (AR-129).
     fn canvas_keys(&self, cx: &mut Ctx, ui: &egui::Ui) -> bool {
         crate::uml_sets::chord_pressed(cx, ui)
     }
 
-    /// ⌥⌘G, which groups generalizations into a set.
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {
         crate::uml_sets::chord_down(ui)
     }
 
-    /// A template binding's draft (AR-131); the member typed in place on its card (AR-122); the
-    /// menu of generalization lines (AR-129), then an n-ary association's draft, its legs' end
-    /// handles and its menu (AR-128), the chooser of a new dependency's supplier, and a link being
-    /// drawn (AR-965). Each closes itself on a diagram it does not belong to.
     fn canvas_overlay(&self, cx: &mut Ctx, ui: &mut egui::Ui, layer: Layer, on: &Overlaid<'_>) {
         match layer {
             Layer::Drafts => crate::uml_bindings::draw_draft(&cx.cx_ref(), ui, on),
@@ -1848,26 +1515,20 @@ impl NotationUi for UmlUi {
         }
     }
 
-    /// UML's control methods: a package's effective contents asked for, how a request stands, and
-    /// its cancel; each frame, the request pending looked after (`effective::agent`).
     fn agent(&self, cx: &mut Ctx, egui: &egui::Context, agent: Agent<'_>) -> Option<Result<serde_json::Value, archforge_engine::CommandError>> {
         crate::effective::agent::answer(cx, egui, agent)
     }
 
-    /// The conversion review opened from a relationship's Properties (402-N1).
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
     }
 }
 
-/// The words of UML's figures, which reach `tr` through the figures' descriptions, for the
-/// catalogue tests.
 #[cfg(feature = "snapshot")]
 pub fn texts() -> impl Iterator<Item = &'static str> {
     archforge_uml::WORDS.iter().copied()
 }
 
-/// The UML classes `archforge_uml`'s commands create, each with a kind word of its own.
 const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::ACTOR,
     archforge_uml::ASSOCIATION,
@@ -1912,20 +1573,17 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::TEMPLATE_PARAMETER_SUBSTITUTION,
 ];
 
-/// How Properties names `o`, whatever owns it.
 fn words_of(store: &Store, o: Obj) -> Option<Words> {
     let words = |kind: String, word: String, this: String, on_this: String| Words { kind, word, this, on_this, name: name(store, o) };
     if archforge_uml::profiles::is_metaclass(store, o) {
         return Some(words(tr("Metaclass · UML"), tr("Metaclass"), tr("This metaclass"), tr("On this metaclass · {n}")));
     }
-    // An object titled by its header, and its slot by its text (AR-969).
     if crate::uml_objects::is_object(store, o) {
         return Some(crate::uml_objects::words(store, o));
     }
     if archforge_uml::objects::object_of(store, o).is_some() {
         return Some(crate::uml_objects::slot_words(store, o));
     }
-    // A link titled by its ends (AR-968), and its slot as its link (AR-966).
     if let Some(l) = crate::uml_links::shown_by(store, o) {
         return Some(crate::uml_links::words(store, l));
     }
@@ -1963,7 +1621,6 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
         c if c == archforge_uml::DEPENDENCY => {
             words(tr("Dependency · model"), tr("Dependency"), tr("This dependency"), tr("On this dependency · {n}"))
         }
-        // A private import is a package access, a public one a package import (AR-593).
         c if c == archforge_uml::PACKAGE_IMPORT && is_access(store, o) => {
             words(tr("Package access · model"), tr("Package access"), tr("This package access"), tr("On this package access · {n}"))
         }
@@ -1979,7 +1636,6 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
             tr("This interface realization"),
             tr("On this interface realization · {n}"),
         ),
-        // Named by its kind, which it has in place of a name; its kind line says what binds what (AR-131).
         c if c == archforge_uml::TEMPLATE_BINDING => Words {
             kind: crate::uml_bindings::kind_line(store, o),
             word: tr("Template binding"),
@@ -1996,7 +1652,6 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
         c if c == archforge_uml::CONSTRAINT => {
             words(tr("Constraint · model, not evaluated"), tr("Constraint"), tr("This constraint"), tr("On this constraint · {n}"))
         }
-        // A profile and a stereotype (AR-134, F1).
         c if c == archforge_uml::PROFILE => words(tr("Profile · model"), tr_ctx("uml", "Profile"), tr("This profile"), tr("On this profile · {n}")),
         c if c == archforge_uml::STEREOTYPE => {
             let profile = archforge_uml::profiles::profile_of(store, o).map(|p| name(store, p)).unwrap_or_default();
@@ -2007,7 +1662,6 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
                 tr("On this stereotype · {n}"),
             )
         }
-        // A qualifier of an association's end (AR-127).
         c if c == archforge_uml::PROPERTY && archforge_uml::qualifiers::is_qualifier(store, o) => {
             words(tr("Qualifier · model"), tr("Qualifier"), tr("This qualifier"), tr("On this qualifier · {n}"))
         }
@@ -2019,20 +1673,14 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
     })
 }
 
-/// Whether the package import `i` is private, a package access, which keeps the imported members
-/// to the importing package; a public one, and a visibility no import takes, which only a project
-/// edited by hand holds, is a package import, as its line's keyword says (AR-591).
 fn is_access(store: &Store, i: Obj) -> bool {
     matches!(store.get(i, archforge_uml::package_import::VISIBILITY), Ok(archforge_mof::Value::Enum(v)) if is_private(v))
 }
 
-/// Whether `literal` is the index of UML's private visibility.
 fn is_private(literal: u32) -> bool {
     archforge_uml::VisibilityKind::from_index(literal) == Some(archforge_uml::VisibilityKind::Private)
 }
 
-/// The package an element belongs in: a package itself, a classifier's, an actor's, an object's, a
-/// link's, or a member's, a literal's or a slot's owner's.
 fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     match class(store, o)? {
         c if c == archforge_uml::PACKAGE => Some(o),
@@ -2044,7 +1692,6 @@ fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     }
 }
 
-/// A package and every package above it, innermost first.
 fn chain(store: &Store, package: Obj) -> Vec<Obj> {
     let mut out = Vec::new();
     let mut at = Some(package);
@@ -2055,8 +1702,6 @@ fn chain(store: &Store, package: Obj) -> Vec<Obj> {
     out
 }
 
-/// Whether a class, an interface or a data type has a nested classifier (AR-132), an attribute or
-/// an operation, or an enumeration a literal.
 fn has_members(store: &Store, c: Obj) -> bool {
     !archforge_uml::nesting::nested(store, c).is_empty()
         || !archforge_uml::members::attributes(store, c).is_empty()
@@ -2064,34 +1709,23 @@ fn has_members(store: &Store, c: Obj) -> bool {
         || !archforge_uml::commands::literals(store, c).is_empty()
 }
 
-/// A package's rows at `depth`: the package, then, when open, its skills, the packages it holds, its
-/// actors, in its order (AR-1071), its classifiers, in its order, and their members, its
-/// generalization sets, then its objects, in its order, each opening onto its slots (AR-969), and last
-/// its links, in its order, each by its ends (AR-968); a primitive type has none, and the built-in types in Types stay out of sight. A
-/// row whose name holds the filter shows with the rows above it.
 fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let held_profiles = archforge_uml::profiles::profiles(store, package);
     let actors = archforge_uml::actors::actors(store, package);
     let shown = shown_classifiers(store, package);
     let sets = sets_in(store, package);
-    // The rows under it are built only when they can show, the row open or a filter that may match some, as a
-    // class's members are: a folded package builds none, however many it holds.
     let mut under = Vec::new();
     if t.open(package) {
         under.extend(t.skill_rows(package, depth.saturating_add(1)));
         for sub in archforge_uml::commands::subpackages(store, package) {
             under.extend(package_rows(store, sub, depth.saturating_add(1), t));
         }
-        // Its profiles beside its packages (AR-134, F1).
         for profile in &held_profiles {
             under.extend(crate::uml_profiles::profile_rows(store, *profile, depth.saturating_add(1), t));
         }
-        // Its actors after its packages and before its classes (design page 11, UC1).
         for actor in &actors {
             under.extend(actor_row(store, *actor, depth.saturating_add(1), t));
         }
-        // A generalization set sits after its general classifier when the package holds that, else
-        // after the classifiers (AR-129).
         for c in &shown {
             under.extend(class_rows(store, *c, depth.saturating_add(1), t));
             for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s) == Some(*c)) {
@@ -2101,7 +1735,6 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
         for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s).is_none_or(|g| !shown.contains(&g))) {
             under.extend(set_row(store, *s, depth.saturating_add(1), t));
         }
-        // Its objects, then its links, each in its order (AR-969, AR-968).
         under.extend(crate::uml_objects::rows(store, package, depth.saturating_add(1), t));
         under.extend(crate::uml_links::rows(store, package, depth.saturating_add(1), t));
     }
@@ -2121,7 +1754,6 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
     let expanded = expandable && t.open(package);
     let mut out: Vec<Row> = t
         .row(package, depth, "package", &icons::PACKAGE, label)
-        // The profiles it applies, muted after its name (AR-134, F1).
         .map(|row| Row {
             expandable,
             expanded,
@@ -2137,8 +1769,6 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
     out
 }
 
-/// An actor's row: its name, renamed in place, dragged onto a package to move it there and removed
-/// with Delete.
 fn actor_row(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
     let label = name(store, actor);
     if !t.matches(&label) {
@@ -2147,7 +1777,6 @@ fn actor_row(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> 
     t.row(actor, depth, "actor", &icons::ACTOR, label).map(|row| Row { draggable: true, ..row })
 }
 
-/// The generalization sets `package` holds, in its order (AR-129).
 fn sets_in(store: &Store, package: Obj) -> Vec<Obj> {
     store
         .list(package, archforge_uml::package::PACKAGED_ELEMENT)
@@ -2158,8 +1787,6 @@ fn sets_in(store: &Store, package: Obj) -> Vec<Obj> {
         .collect()
 }
 
-/// A generalization set's row: its name, `generalization set` after it, renamed in place and
-/// removed with Delete, its generalizations kept.
 fn set_row(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
     let label = name(store, s);
     if !t.matches(&label) {
@@ -2168,17 +1795,10 @@ fn set_row(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
     t.row(s, depth, "generalization-set", &icons::GENERALIZATION_SET, label).map(|row| Row { note: Some(tr("generalization set")), ..row })
 }
 
-/// A classifier's rows: itself, draggable onto a diagram or a package, then, when open, its
-/// skills, its attributes and operations, each with its type, or an enumeration's literals in
-/// their order, each renamed in place and removed with Delete. A folded row without a filter
-/// builds none of them.
 fn class_rows(store: &Store, c: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    // Its members' rows are built only when they can show: the row open, or a filter that may
-    // match one; a folded row builds none, however many it holds.
     let mut members = Vec::new();
     if t.filtering() || t.open(c) {
         members.extend(t.skill_rows(c, depth.saturating_add(1)));
-        // Its nested classifiers come first, each `nested` after its name (AR-132, D2).
         for n in archforge_uml::nesting::nested(store, c) {
             members.extend(
                 class_rows(store, n, depth.saturating_add(1), t)
@@ -2217,8 +1837,6 @@ fn class_rows(store: &Store, c: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let expandable = if t.filtering() { !members.is_empty() } else { !t.skills(c).is_empty() || has_members(store, c) };
     let expanded = expandable && t.open(c);
     let kind = Classifier::of(store, c).unwrap_or_default();
-    // Its stereotypes after its name (AR-135, F3), then a template says so (AR-130, C1), and a
-    // class that binds one names it (AR-131, C2).
     let note = notes([
         archforge_uml::applications::keywords(store, c),
         archforge_uml::templates::is_template(store, c).then(|| tr("template")).or_else(|| crate::uml_bindings::binds_note(store, c)),
@@ -2234,17 +1852,11 @@ fn class_rows(store: &Store, c: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     out
 }
 
-/// What a row says muted after its name, its notes joined: `«Entity» · template`; none for none.
 fn notes<const N: usize>(parts: [Option<String>; N]) -> Option<String> {
     let parts: Vec<String> = parts.into_iter().flatten().filter(|p| !p.is_empty()).collect();
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// In the sample class model, the enumeration Priority nested in Order with the literals Standard
-/// and Express, Order's attribute `priority : Priority` (design D2), and Priority's card placed above Order's on
-/// the open diagram, tied to it by the ⊕ line, as one step, for the snapshot screens
-/// and the tests (AR-132); the project is then marked saved as it stands. Gives Priority's id and
-/// Order's.
 #[cfg(feature = "snapshot")]
 pub fn put_nested_priority(cx: &mut Ctx) -> Result<(String, String), String> {
     let d = cx.canvas.active.ok_or("the sample's diagram")?;
@@ -2270,10 +1882,7 @@ pub fn put_nested_priority(cx: &mut Ctx) -> Result<(String, String), String> {
             for l in ["Standard", "Express"] {
                 b2.execute("uml.literal.add", &json!({ "enumeration": priority, "name": l }))?;
             }
-            // An attribute and a nested classifier are different kinds and share a name (AR-208).
-            // The command grows Order's card to show it (AR-241).
             b2.execute("uml.attribute.add", &json!({ "class": order, "name": "priority", "type": priority }))?;
-            // Above Order, where the sample has room, so the ⊕ line runs straight up to it.
             let (x, y) = (b.x + 60.0, b.y - literals_height(2) - 90.0);
             b2.execute(
                 "diagram.place",
@@ -2286,13 +1895,6 @@ pub fn put_nested_priority(cx: &mut Ctx) -> Result<(String, String), String> {
     Ok((priority, order))
 }
 
-/// In the sample class model, the class Repository made a template (AR-130, page 08 C1): its
-/// parameters `T : Class` and `Key : DataType = Integer`, its attribute `- items : T [*]` and its
-/// operations `find(key : Key) : T [0..1]` and `save(item : T)`, its card placed on the open
-/// diagram below Order's line and selected. With `bound`, OrderRepository, a class of the sample's
-/// package placed left of it, binds it, T to Order and Key to Integer (AR-131, C2), its line drawn
-/// with its label. All as one step; the project is then marked saved as it stands. Gives
-/// Repository's id and the parameters' ids.
 #[cfg(feature = "snapshot")]
 pub fn put_repository(cx: &mut Ctx, bound: bool) -> Result<(Uuid, [Uuid; 2]), String> {
     let d = cx.canvas.active.ok_or("the sample's diagram")?;
@@ -2347,10 +1949,6 @@ pub fn put_repository(cx: &mut Ctx, bound: bool) -> Result<(Uuid, [Uuid; 2]), St
     Ok((parse(&repo)?, [parse(&t)?, parse(&key)?]))
 }
 
-/// In the sample class model, BankTransfer and WalletPayment beside CardPayment, each specializing
-/// Payment, placed in a row under it with their lines, as one step, for the snapshot screens and
-/// the tests (AR-129); the project is then marked saved as it stands. Gives the generalizations
-/// from CardPayment, BankTransfer and WalletPayment to Payment, and Payment, by id.
 #[cfg(feature = "snapshot")]
 pub fn put_payment_kinds(cx: &mut Ctx) -> Result<([String; 3], String), String> {
     let d = cx.canvas.active.ok_or("the sample's diagram")?.to_string();
@@ -2393,9 +1991,6 @@ pub fn put_payment_kinds(cx: &mut Ctx) -> Result<([String; 3], String), String> 
     Ok((gens, payment))
 }
 
-/// Adds literals named `names` at the end of the enumeration `enumeration` through
-/// `uml.literal.add`, as one step, for the snapshot screens and the tests; the project is then
-/// marked saved as it stands.
 #[cfg(any(test, feature = "snapshot"))]
 pub fn put_literals(cx: &mut Ctx, enumeration: Uuid, names: &[&str]) -> Result<(), String> {
     let session = cx.session.as_mut().ok_or("the literals need a session")?;
@@ -2410,17 +2005,10 @@ pub fn put_literals(cx: &mut Ctx, enumeration: Uuid, names: &[&str]) -> Result<(
     session.mark_saved().map_err(|e| e.to_string())
 }
 
-/// A class model to read, for the snapshot screens and the tests: in a package,
-/// Commerce, classes with typed attributes and operations, their types in the package Types (the
-/// built-in Integer, String and Boolean, and the model's own Date and Money), an abstract Payment, associations that
-/// navigate one way and both, a composition and a shared aggregation, a generalization and a
-/// dependency. Built on the store, since commands for members and relationships come with their
-/// own journeys. Gives the package.
 #[cfg(any(test, feature = "snapshot"))]
 pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_mof::Invalid> {
     use archforge_mof::Value;
     use archforge_uml as u;
-    // An element without a name keeps none, as the commands store it.
     let named = |st: &mut Store, class, name: &str| -> Result<Obj, archforge_mof::Invalid> {
         let o = st.create(class)?;
         if !name.is_empty() {
@@ -2430,8 +2018,6 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
     };
     let pkg = named(st, u::PACKAGE, "Commerce")?;
     st.push(model, archforge_core::model::MEMBER, Value::Ref(pkg))?;
-    // The types sit in the package Types: Integer, String and Boolean the built-in ones, as the
-    // commands make them, and Date and Money primitive types of the model's own beside them.
     let held = named(st, u::PACKAGE, u::members::TYPES)?;
     st.push(model, archforge_core::model::MEMBER, Value::Ref(held))?;
     let mut types = std::collections::BTreeMap::new();
@@ -2442,7 +2028,6 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
     }
     let public = Value::Enum(0);
     let private = Value::Enum(1);
-    // Multiplicity bounds: a lower bound and an upper one, None for many.
     let bounds = |st: &mut Store, o: Obj, lower: i64, upper: Option<u64>| -> Result<(), archforge_mof::Invalid> {
         let l = st.create(u::LITERAL_INTEGER)?;
         st.set(l, u::literal_integer::VALUE, Value::Int(lower))?;
@@ -2509,8 +2094,6 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
     attribute(st, card, "cardNumber", t("String"), &private)?;
     let pricing = class(st, "PricingService", false)?;
     operation(st, pricing, "price", &[("product", product)], Some(t("Money")), false)?;
-    // An association from `a` to `b`: each end typed by its class with its bounds, its role and its
-    // aggregation; an end a class owns is navigable, the others the association owns.
     type EndSpec<'a> = (Obj, &'a str, i64, Option<u64>, u32, Option<Obj>);
     let associate = |st: &mut Store, name: &str, ends: [EndSpec<'_>; 2]| -> Result<Obj, archforge_mof::Invalid> {
         let a = named(st, u::ASSOCIATION, name)?;
@@ -2520,7 +2103,6 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
             st.set(end, u::typed_element::TYPE, Value::Ref(ty))?;
             st.set(end, u::property::AGGREGATION, Value::Enum(aggregation))?;
             bounds(st, end, lower, upper)?;
-            // A member end first, which tells the end its association, then its owner.
             st.push(a, u::association::MEMBER_END, Value::Ref(end))?;
             match owner {
                 Some(c) => {
@@ -2549,9 +2131,6 @@ pub(crate) fn sample_model(st: &mut Store, model: Obj) -> Result<Obj, archforge_
     Ok(pkg)
 }
 
-/// Opens the sample class model (`sample_model`) on a UML structure diagram in the context's
-/// project: its classes laid out in three rows, every association, generalization and dependency
-/// drawn, the named ones labelled. Gives the diagram's id.
 #[cfg(any(test, feature = "snapshot"))]
 pub fn open_sample(cx: &mut Ctx) -> Result<Uuid, String> {
     use archforge_mof::rows;
@@ -2637,8 +2216,6 @@ mod tests {
     use archforge_shell_api::i18n::{LANGUAGES, register};
     use archforge_shell_api::notation_ui::NotationUi;
 
-    /// Adds the catalogue files under `dir` to `out`, each by its path from the catalogues' folder
-    /// (`uml/de.tsv`), as the build script walks them; a listing that fails part way fails the test.
     fn catalogue_files(dir: &Path, under: &str, out: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -2650,9 +2227,6 @@ mod tests {
         }
     }
 
-    /// Every catalogue file under the folder, which the build script checks, is one of UML's
-    /// registered catalogues ([`NotationUi::catalogues`]), and every one of them is a file there;
-    /// they are one for each language, in the languages' order, so the machinery takes them.
     #[test]
     fn every_catalogue_in_the_folder_is_registered() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("i18n");

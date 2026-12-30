@@ -1,13 +1,3 @@
-//! Markdown as a skill's text is written in: the styled source the editor draws (the Markdown
-//! itself, its markers dimmed, headings larger, strong text semibold, emphasis slanted, code in
-//! the monospace face, quotes and links in their colours) and the toolbar's edits, which wrap the
-//! selection or mark its lines. The text is never rewritten by the styling: what is typed is what
-//! is kept. pulldown-cmark reads it, giving every element's place in the text.
-//!
-//! A text read from a project may be far longer than one typed here, or nested a level per
-//! character; styling and the rendered page walk every level, so a text over the budget
-//! (`within_budget`) is shown plain instead.
-
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -16,7 +6,6 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
 
 use crate::ux::{Colour, Palette, types};
 
-/// How one byte of the source is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Look {
     heading: u8,
@@ -26,20 +15,15 @@ struct Look {
     dim: bool,
     quote: bool,
     link: bool,
-    /// The header between `---` lines at the top: the skill's name and description.
     meta: bool,
 }
 
-/// The deepest nesting styled or rendered: quotes, lists and spans inside one another.
 pub const MAX_DEPTH: usize = 32;
 
-/// The extensions a skill's Markdown may use besides CommonMark.
 fn options() -> Options {
     Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
 }
 
-/// Where the text after the header starts: the header is a first line `---`, the lines after it,
-/// and the next line `---`. Zero when the text has no header.
 pub fn body_start(text: &str) -> usize {
     let mut lines = text.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
@@ -55,13 +39,11 @@ pub fn body_start(text: &str) -> usize {
     0
 }
 
-/// The header's value for `key` (`name`, `description`), without the quotes around it.
 pub fn header_value(text: &str, key: &str) -> Option<String> {
     let header = text.get(..body_start(text))?;
     header.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).map(|v| v.trim().trim_matches('"').to_string())
 }
 
-/// A name as a header's `name`: lower case, words joined by hyphens.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars().flat_map(char::to_lowercase) {
@@ -75,15 +57,10 @@ pub fn slug(name: &str) -> String {
     if out.is_empty() { "skill".to_string() } else { out }
 }
 
-/// The extensions the rendered page reads with (the viewer's own set): footnotes and definition
-/// lists are containers too, so the depth is counted as the viewer will meet it.
 fn viewer_options() -> Options {
     options() | Options::ENABLE_FOOTNOTES | Options::ENABLE_DEFINITION_LIST
 }
 
-/// Whether `text` is short enough and shallow enough to style and to render: no longer than a
-/// skill's text may be, and nested no deeper than `MAX_DEPTH` as the styling or the rendered page
-/// reads it.
 pub fn within_budget(text: &str) -> bool {
     if text.chars().count() > archforge_core::skills::MAX_BODY {
         return false;
@@ -104,16 +81,13 @@ pub fn within_budget(text: &str) -> bool {
     true
 }
 
-/// How many bytes of `range` from its start satisfy `f`; none when the range is not in `bytes`.
 fn lead(bytes: &[u8], range: Range<usize>, f: impl Fn(u8) -> bool) -> usize {
     bytes.get(range).map_or(0, |b| b.iter().take_while(|b| f(**b)).count())
 }
 
-/// Every byte's look, from the parser's elements and their places.
 fn looks(text: &str) -> Vec<Look> {
     let mut out = vec![Look::default(); text.len()];
     let bytes = text.as_bytes();
-    // The header: its fences and keys dimmed, its values in the header's face.
     let header = body_start(text);
     let mut at = 0;
     for line in text.get(..header).unwrap_or_default().split_inclusive('\n') {
@@ -129,7 +103,6 @@ fn looks(text: &str) -> Vec<Look> {
             f(look);
         }
     };
-    // The marker bytes at an element's ends: `n` from its start and `m` before its end.
     let ends = |range: &Range<usize>, n: usize, m: usize| {
         [range.start..(range.start + n).min(range.end), range.end.saturating_sub(m).max(range.start)..range.end]
     };
@@ -143,7 +116,6 @@ fn looks(text: &str) -> Vec<Look> {
                     _ => 4,
                 };
                 set(range.clone(), &|l| l.heading = n);
-                // The leading hashes and the space after them.
                 let hashes = lead(bytes, range.clone(), |b| b == b'#');
                 let spaces = lead(bytes, range.start + hashes..range.end, |b| b == b' ');
                 set(range.start..range.start + hashes + spaces, &|l| l.dim = true);
@@ -174,7 +146,6 @@ fn looks(text: &str) -> Vec<Look> {
             }
             Event::Start(Tag::CodeBlock(_)) => {
                 set(range.clone(), &|l| l.code = true);
-                // A fenced block's fence lines.
                 for line in line_ranges(text, range.clone()) {
                     let trimmed = text.get(line.clone()).unwrap_or_default().trim_start();
                     if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
@@ -205,7 +176,6 @@ fn looks(text: &str) -> Vec<Look> {
             }
             Event::Start(Tag::Link { .. }) => {
                 set(range.clone(), &|l| l.link = true);
-                // `[label](target)`: the brackets and the target are the link's markup.
                 if bytes.get(range.start) == Some(&b'[') {
                     set(range.start..range.start + 1, &|l| l.dim = true);
                     if let Some(close) = text.get(range.clone()).and_then(|t| t.find("](")) {
@@ -219,7 +189,6 @@ fn looks(text: &str) -> Vec<Look> {
     out
 }
 
-/// The lines of `text` within `range`, without their line breaks.
 fn line_ranges(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut start = range.start;
@@ -235,7 +204,6 @@ fn line_ranges(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     out
 }
 
-/// The format one look is drawn in.
 fn format(look: Look, p: &Palette) -> TextFormat {
     let (size, line, semibold) = match look.heading {
         1 => (22.0, 32.0, true),
@@ -265,7 +233,6 @@ fn format(look: Look, p: &Palette) -> TextFormat {
     TextFormat { font_id: font, color: color.into(), italics: look.italic && !look.code, line_height: Some(line), ..TextFormat::default() }
 }
 
-/// The styled source of `text`, wrapped at `wrap` points; plain when it is over the budget.
 pub fn layout_job(text: &str, p: &Palette, wrap: f32) -> LayoutJob {
     let looks = if within_budget(text) { looks(text) } else { vec![Look::default(); text.len()] };
     let mut job = LayoutJob::default();
@@ -286,7 +253,6 @@ pub fn layout_job(text: &str, p: &Palette, wrap: f32) -> LayoutJob {
     job
 }
 
-/// What a toolbar button does to the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Bold,
@@ -300,7 +266,6 @@ pub enum Format {
 }
 
 impl Format {
-    /// Every button, in the toolbar's order, with its automation key and hover text.
     pub const ALL: [(Format, &'static str, &'static str); 8] = [
         (Format::Bold, "bold", "Bold"),
         (Format::Italic, "italic", "Italic"),
@@ -313,21 +278,15 @@ impl Format {
     ];
 }
 
-/// The byte offset of char index `c` in `text`.
 fn byte_at(text: &str, c: usize) -> usize {
     text.char_indices().nth(c).map_or(text.len(), |(b, _)| b)
 }
 
-/// The char index of byte offset `b` in `text`.
 fn char_at(text: &str, b: usize) -> usize {
     text[..b.min(text.len())].chars().count()
 }
 
-/// Applies `f` to `text` around the selection `sel` (char indices, start not after end), and gives
-/// the selection after it, in char indices: the wrapped words stay selected, a link's target is
-/// selected for typing, marked lines keep their place.
 pub fn apply(text: &mut String, sel: Range<usize>, f: Format) -> Range<usize> {
-    // A selection given end first, or past the end, is taken in order and within the text.
     let len = text.chars().count();
     let sel = sel.start.min(sel.end).min(len)..sel.start.max(sel.end).min(len);
     let (a, b) = (byte_at(text, sel.start), byte_at(text, sel.end));
@@ -335,7 +294,6 @@ pub fn apply(text: &mut String, sel: Range<usize>, f: Format) -> Range<usize> {
         let before = &text[..a];
         let after = &text[b..];
         if before.ends_with(mark) && after.starts_with(mark) && !(mark == "*" && before.ends_with("**") && after.starts_with("**")) {
-            // Marked already: the marks go.
             text.replace_range(b..b + mark.len(), "");
             text.replace_range(a - mark.len()..a, "");
             let start = char_at(text, a - mark.len());
@@ -366,12 +324,10 @@ pub fn apply(text: &mut String, sel: Range<usize>, f: Format) -> Range<usize> {
     }
 }
 
-/// A count as a signed number; no text is long enough to reach the limit.
 fn signed(n: usize) -> isize {
     isize::try_from(n).unwrap_or(isize::MAX)
 }
 
-/// Marks, or unmarks, every line the selection touches.
 fn lines(text: &mut String, a: usize, b: usize, sel: Range<usize>, f: Format) -> Range<usize> {
     let first = text[..a].rfind('\n').map_or(0, |i| i + 1);
     let last = text[b..].find('\n').map_or(text.len(), |i| b + i);
@@ -397,7 +353,6 @@ fn lines(text: &mut String, a: usize, b: usize, sel: Range<usize>, f: Format) ->
     let mut moved_first: isize = 0;
     for (i, line) in block.iter().enumerate() {
         let next = if f == Format::Heading {
-            // A heading goes one level deeper on each press, up to three, then back to text.
             match marked(line) {
                 Some(n) if n - 1 < 3 => format!("#{line}"),
                 Some(n) => line[n..].to_string(),
@@ -475,7 +430,6 @@ mod tests {
         let p = crate::ux::palette(false);
         let deep = ">".repeat(4000);
         assert!(!within_budget(&deep));
-        // Containers the rendered page reads besides CommonMark's.
         assert!(!within_budget(&format!("[^a]: {}", ">".repeat(3990))));
         assert!(!within_budget(&format!("t\n: {}", ">".repeat(3990))));
         assert!(!within_budget(&"a".repeat(archforge_core::skills::MAX_BODY + 1)));

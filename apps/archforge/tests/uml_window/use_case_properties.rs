@@ -1,6 +1,3 @@
-//! What Properties say of a UML use case diagram (AR-994): its kind, its name and its context, the element
-//! it is of, by path and kind as New diagram lists it; and Show in Models, which goes there.
-
 use super::effective::cut_short;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, doc, drawn_library, library, prepared, reopened, run, select, spot, undo};
@@ -13,20 +10,17 @@ const CONTEXT: &str = "workspace.properties.context";
 const SHOW: &str = "workspace.properties.context.show";
 const NAME: &str = "workspace.properties.name";
 
-/// Makes a use case diagram of `of` and selects it.
 fn diagram_of(h: &mut Harness<'static, Shell>, of: &str, name: &str) -> String {
     let d = run(h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": name }));
     select(h, &[&d]);
     d
 }
 
-/// What a screen reader says of the context in Properties, after its label.
 fn context(h: &Harness<'static, Shell>) -> String {
     let (said, ..) = archforge_ui_egui::testing::said(h, CONTEXT).unwrap_or_else(|| panic!("no context in {:?}", ids(h)));
     said.strip_prefix("Context: ").unwrap_or_else(|| panic!("{said:?}")).to_string()
 }
 
-/// The name in Properties.
 fn name_of_diagram(h: &Harness<'static, Shell>) -> String {
     use egui_kittest::kittest::NodeT as _;
     let id = archforge_shell_api::widgets::egui_id(NAME).accesskit_id();
@@ -39,15 +33,11 @@ fn redo(h: &mut Harness<'static, Shell>) {
     h.run();
 }
 
-/// The element selected, the row of it drawn in Models, and whether Models has the keys.
 fn shown_in_models(h: &Harness<'static, Shell>, id: &str) -> bool {
     let selected = h.state().session.as_ref().unwrap().view().selection == [at(doc(h), id)];
     selected && ids(h).contains(&format!("workspace.explorer.row.{id}")) && h.state().explorer.focused
 }
 
-/// A diagram made in New diagram of a package, a class, a nested class, an association class or an interface
-/// says at once what it is of, and so when the project is opened again and the diagram from Diagrams.
-/// Show in Models goes there.
 #[test]
 fn properties_say_what_a_use_case_diagram_is_of() {
     for (picked, row, path, word) in [
@@ -73,7 +63,6 @@ fn properties_say_what_a_use_case_diagram_is_of() {
             for text in ["UML use case diagram", "Context", word, "Show in Models"] {
                 assert!(shown.iter().any(|t| t == text), "{picked}: {text} in {shown:?}");
             }
-            // A long one is cut from its front.
             let field = texts_in(h, rect_of(h, CONTEXT));
             assert!(matches!(&field[..], [(t, _)] if path.ends_with(t.trim_start_matches("… › ")) && t.ends_with(picked)), "{picked}: {field:?}");
             assert!(!ids(h).contains(&"workspace.properties.schema".to_string()), "{picked}: said once");
@@ -83,7 +72,6 @@ fn properties_say_what_a_use_case_diagram_is_of() {
     }
 }
 
-/// Two classes of one name are told apart by their paths, and what is of the project's own package says so.
 #[test]
 fn contexts_of_one_name_are_told_apart() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -109,8 +97,6 @@ fn contexts_of_one_name_are_told_apart() {
     );
 }
 
-/// The context follows every change made elsewhere: its own name, its package's
-/// name, a move to another package, and each undone and redone. The diagram's name stays.
 #[test]
 fn the_context_follows_the_model_and_the_diagrams_name_stays() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -129,7 +115,6 @@ fn the_context_follows_the_model_and_the_diagrams_name_stays() {
         ("uml.package.move", json!({ "package": made["Rooms"], "to": made["Shop"] }), "Commerce platform › Shop › Rooms › Counter › Tray · Class"),
     ] {
         run(&mut h, cmd, params);
-        // A move selects what it moved.
         select(&mut h, &[&d]);
         assert_eq!((context(&h).as_str(), name_of_diagram(&h).as_str()), (now, "Goals"), "{cmd}");
         undo(&mut h);
@@ -142,8 +127,6 @@ fn the_context_follows_the_model_and_the_diagrams_name_stays() {
     }
 }
 
-/// The name typed in Properties is the diagram's alone, undone and redone in one step. The context takes no
-/// press and no key: the keyboard goes from the name to Show in Models, past it.
 #[test]
 fn the_diagram_is_renamed_and_its_context_is_not() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -171,8 +154,6 @@ fn the_diagram_is_renamed_and_its_context_is_not() {
     assert!(h.ctx.memory(|m| m.has_focus(archforge_shell_api::widgets::egui_id(SHOW))));
 }
 
-/// The context removed takes its diagram along, and a package removed hands its diagram up: Properties
-/// say what is there then, and what was there once it is undone.
 #[test]
 fn a_context_removed_leaves_nothing_of_it_in_properties() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -189,8 +170,6 @@ fn a_context_removed_leaves_nothing_of_it_in_properties() {
     assert_eq!(context(&h), "Commerce platform › Services › Rooms · Package");
 }
 
-/// What Archforge cannot create yet has its path and kind too. Show in Models is there only where Models
-/// has a row to go to, and goes there.
 #[test]
 fn only_a_context_with_a_row_in_models_is_shown_there() {
     let (mut h, made) = prepared(ThemeKind::Light, SIZE);
@@ -204,7 +183,6 @@ fn only_a_context_with_a_row_in_models_is_shown_there() {
         diagram_of(&mut h, &made[of], "Goals");
         assert_eq!(context(&h), format!("Commerce platform › {said}"));
         assert_eq!(ids(&h).contains(&SHOW.to_string()), of == "Desk", "{of}");
-        // As the tree itself has it, with every row open.
         if h.state().explorer.expanded.is_empty() {
             press(&mut h, "workspace.explorer.fold-all");
         }
@@ -213,9 +191,6 @@ fn only_a_context_with_a_row_in_models_is_shown_there() {
     }
 }
 
-/// A path too long for Properties is cut from its front, so that the element's own name shows, and is
-/// whole on hover and for a screen reader; the kind's word and the button read whole, in both
-/// appearances, in every language the test fonts have the letters of.
 #[test]
 fn a_long_path_is_cut_from_its_front_and_whole_on_hover() {
     for (theme, lang) in ["en", "de", "es", "fr", "pt-PT"].into_iter().flat_map(|lang| [(ThemeKind::Light, lang), (ThemeKind::Dark, lang)]) {
@@ -240,8 +215,6 @@ fn a_long_path_is_cut_from_its_front_and_whole_on_hover() {
     }
 }
 
-/// A card's Open in Models brings the row into sight in the same way, though it is the one Models showed
-/// last and its package was folded since.
 #[test]
 fn open_in_models_opens_the_rows_folded_since() {
     let (mut h, made, cards) = drawn_library();
@@ -259,8 +232,6 @@ fn open_in_models_opens_the_rows_folded_since() {
     assert!(ids(&h).contains(&row));
 }
 
-/// What the context `o` of a diagram reads as, worked out here from who holds whom: its path and its kind's
-/// word. Two that would read the same are told apart by words in brackets, which this leaves out.
 fn reads(st: &archforge_mof::Store, o: archforge_mof::Obj) -> (Vec<String>, &'static str) {
     let mut path: Vec<String> = std::iter::successors(Some(o), |o| st.container(*o).ok().flatten().map(|(c, _)| c))
         .filter(|o| st.class_of(*o) != Ok(archforge_core::MODEL))
@@ -275,10 +246,6 @@ fn reads(st: &archforge_mof::Store, o: archforge_mof::Obj) -> (Vec<String>, &'st
     (path, word)
 }
 
-/// `rounds` models, a seed for each from `first` on: with a use case diagram each, packages, classes and an
-/// interface are renamed, moved, removed, undone and redone, and Models is folded, filtered, left and
-/// scrolled, in any order. Each diagram looked at says what it is of as the model has it then, Show in Models
-/// goes to that, and in the end no two say the same.
 fn contexts_at_random(first: u64, rounds: u64) {
     const NAMES: [&str; 5] = ["Desk", "Services", "Rooms", "Till", "Shop"];
     for seed in first..first + rounds {
@@ -301,7 +268,6 @@ fn contexts_at_random(first: u64, rounds: u64) {
             let step = under(12);
             did.push((step, package, to, element, name));
             let (package, to, element) = (&made[package], &made[to], &made[element]);
-            // Refused or not, there is a model to say something of.
             let mut may = |cmd: &str, params| drop(archforge_ui_egui::testing::run(h.state_mut(), cmd, params));
             match step {
                 0 | 1 => may("uml.package.rename", json!({ "package": package, "name": name })),
@@ -335,7 +301,6 @@ fn contexts_at_random(first: u64, rounds: u64) {
                 assert!(shown_in_models(&h, &id), "{again}");
             }
         }
-        // Each context says something else, whatever the names have become.
         let mut said = std::collections::BTreeMap::new();
         for d in &diagrams {
             let Some(o) = doc(&h).by_uuid(archforge_mof::Uuid::parse(d).unwrap()) else { continue };
@@ -347,13 +312,11 @@ fn contexts_at_random(first: u64, rounds: u64) {
     }
 }
 
-/// Whatever is done to the model and to Models, in any order, the context is right and found.
 #[test]
 fn the_context_is_right_after_any_changes() {
     contexts_at_random(994, 6);
 }
 
-/// The changes of [`the_context_is_right_after_any_changes`], many more of them and others every day.
 #[test]
 #[ignore = "a long run"]
 fn long_run_the_context_after_any_changes() {
@@ -361,9 +324,6 @@ fn long_run_the_context_after_any_changes() {
     contexts_at_random(given("LONG_SEED", 994), given("LONG_ROUNDS", 400));
 }
 
-/// `rounds` models, a seed for each from `first` on, of packages, classes, nested classes and association
-/// classes with names that read like others, that are what others are told apart by, or none. The context of a
-/// diagram of each is word for word its row in New diagram, which is read among all of them.
 fn lookalikes_at_random(first: u64, rounds: u64) {
     const NAMES: [&str; 12] = [
         "Rooms",
@@ -387,7 +347,6 @@ fn lookalikes_at_random(first: u64, rounds: u64) {
             next ^= next >> 27;
             usize::try_from(next.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33).unwrap() % n
         };
-        // Tall enough for the list to show every row.
         let mut h = workspace_harness(ThemeKind::Light, egui::vec2(SIZE.x, 2400.0));
         let services = run(&mut h, "uml.package.add", json!({ "name": "Services" }));
         let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop" }));
@@ -400,7 +359,6 @@ fn lookalikes_at_random(first: u64, rounds: u64) {
             let (package, class, name) = (&packages[under(packages.len())], &classes[under(classes.len())], NAMES[under(NAMES.len())]);
             let [from, _] = &ends[under(2)];
             let [_, to] = &ends[under(2)];
-            // A name taken there, or none where one is needed, is refused.
             let mut may = |cmd: &str, params| archforge_ui_egui::testing::run(h.state_mut(), cmd, params).ok()?["id"].as_str().map(str::to_string);
             match under(6) {
                 0 => packages.extend(may("uml.package.add", json!({ "parent": package, "name": name }))),
@@ -427,13 +385,11 @@ fn lookalikes_at_random(first: u64, rounds: u64) {
     }
 }
 
-/// A context reads as its row in New diagram does, whatever else reads almost the same.
 #[test]
 fn a_context_reads_as_its_row_among_lookalikes() {
     lookalikes_at_random(994, 6);
 }
 
-/// [`a_context_reads_as_its_row_among_lookalikes`] for many more models, and others every day.
 #[test]
 #[ignore = "a long run"]
 fn long_run_a_context_reads_as_its_row_among_lookalikes() {
@@ -441,13 +397,6 @@ fn long_run_a_context_reads_as_its_row_among_lookalikes() {
     lookalikes_at_random(given("LONG_SEED", 994), given("LONG_ROUNDS", 300));
 }
 
-/// A probe in release: how much longer the window takes for a change to the model with a use case diagram
-/// selected, whose Properties are read anew for it, than with nothing selected. The model has 10,000 elements
-/// that can all have one, 100 packages of 99 classes each; the diagram's own class is renamed. Whole frames
-/// are timed, drawn without a screen, so without the graphics card's part, the slowest of the three after
-/// each change, 60 of each in turn, so that whatever else the machine does weighs on both. The bar is a
-/// quarter of one screen refresh, 4 ms, for the difference of the medians. Run with `cargo test --release
-/// -p archforge --test uml_window -- --ignored --nocapture a_change_with_a_use_case_diagram_selected`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn a_change_with_a_use_case_diagram_selected_takes_little_longer() {

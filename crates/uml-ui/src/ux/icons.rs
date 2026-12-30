@@ -1,18 +1,12 @@
-//! The design's icons as UML's screens draw them: the icons the shell and both notations draw,
-//! from the shell's interfaces (`archforge_shell_api::ux::icons`), and the icons only UML draws.
-
 pub use archforge_shell_api::ux::icons::*;
 
 use super::{Icon, Seg::C, Seg::L};
 
-/// A chevron pointing up and one pointing down: move a row up or down its list.
 pub const MOVE_UP: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.5, standard_size: None, segments: &[L([3.0, 10.5], [8.0, 5.5]), L([8.0, 5.5], [13.0, 10.5])] };
 pub const MOVE_DOWN: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.5, standard_size: None, segments: &[L([3.0, 5.5], [8.0, 10.5]), L([8.0, 10.5], [13.0, 5.5])] };
 
-/// The UML structure diagram's Class tool: a class box in its three compartments (name, attributes,
-/// operations), drawn at the Entity tool's size.
 pub const TOOL_CLASS: Icon = Icon {
     size: [14.0, 11.0],
     stroke: 1.1,
@@ -26,8 +20,6 @@ pub const TOOL_CLASS: Icon = Icon {
         L([0.0, 7.25], [14.0, 7.25]),
     ],
 };
-/// The classifier tool's face while it places an interface: a lollipop, a ring on a stem that
-/// stands on a short foot.
 pub const TOOL_INTERFACE: Icon = Icon {
     size: [10.0, 14.0],
     stroke: 1.1,
@@ -41,8 +33,6 @@ pub const TOOL_INTERFACE: Icon = Icon {
         L([1.5, 13.0], [8.5, 13.0]),
     ],
 };
-/// The classifier tool's face while it places an enumeration (the design's Tool · Enumeration): a
-/// list of three rows, each a short mark before a longer line.
 pub const TOOL_ENUMERATION: Icon = Icon {
     size: [14.0, 10.0],
     stroke: 1.2,
@@ -56,8 +46,6 @@ pub const TOOL_ENUMERATION: Icon = Icon {
         L([5.0, 10.0], [14.0, 10.0]),
     ],
 };
-/// The classifier tool's face while it places a data type (the design's Tool · Data type): a pair
-/// of braces, a value's fields between them.
 pub const TOOL_DATA_TYPE: Icon = Icon {
     size: [14.0, 13.0],
     stroke: 1.2,
@@ -77,8 +65,6 @@ pub const TOOL_DATA_TYPE: Icon = Icon {
         C([12.0, 10.5], [12.0, 12.0], [11.5, 13.0], [10.0, 13.0]),
     ],
 };
-/// The classifier tool's face while it places a primitive type (the design's Tool · Primitive type):
-/// a plain box with a small ring at its middle, one value and nothing inside it.
 pub const TOOL_PRIMITIVE_TYPE: Icon = Icon {
     size: [13.0, 13.0],
     stroke: 1.2,
@@ -94,14 +80,12 @@ pub const TOOL_PRIMITIVE_TYPE: Icon = Icon {
         C([6.5, 4.5], [5.395, 4.5], [4.5, 5.395], [4.5, 6.5]),
     ],
 };
-/// A class's attribute in the Models tree: a small field.
 pub const ATTRIBUTE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
     standard_size: None,
     segments: &[L([4.0, 5.0], [12.0, 5.0]), L([12.0, 5.0], [12.0, 11.0]), L([12.0, 11.0], [4.0, 11.0]), L([4.0, 11.0], [4.0, 5.0])],
 };
-/// A class's operation in the Models tree: a pair of brackets.
 pub const OPERATION: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -115,7 +99,6 @@ pub const OPERATION: Icon = Icon {
         L([12.0, 10.0], [10.0, 13.0]),
     ],
 };
-/// A class in the Models tree and the search: its box in three compartments.
 pub const CLASS: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -129,8 +112,6 @@ pub const CLASS: Icon = Icon {
         L([1.0, 10.0], [15.0, 10.0]),
     ],
 };
-/// A UML interface in the Models tree and the classifier kinds: the lollipop, a ring on a stem
-/// that stands on a short foot.
 pub const INTERFACE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -144,8 +125,6 @@ pub const INTERFACE: Icon = Icon {
         L([4.0, 14.0], [12.0, 14.0]),
     ],
 };
-/// A UML enumeration in the Models tree and the classifier kinds: the tool's list of three rows,
-/// drawn at the tree's size.
 pub const ENUMERATION: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -159,8 +138,6 @@ pub const ENUMERATION: Icon = Icon {
         L([6.5, 12.0], [14.0, 12.0]),
     ],
 };
-/// A UML data type in the Models tree and the classifier kinds: the tool's braces, drawn at the
-/// tree's size.
 pub const DATA_TYPE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -180,8 +157,6 @@ pub const DATA_TYPE: Icon = Icon {
         C([13.0, 12.0], [13.0, 13.5], [12.5, 14.5], [11.0, 14.5]),
     ],
 };
-/// A UML primitive type in the Models tree and the classifier kinds: the tool's box with its ring,
-/// drawn at the tree's size.
 pub const PRIMITIVE_TYPE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -197,8 +172,6 @@ pub const PRIMITIVE_TYPE: Icon = Icon {
         C([8.0, 6.0], [6.895, 6.0], [6.0, 6.895], [6.0, 8.0]),
     ],
 };
-/// A UML association class in the Models tree and the search: a small class box over the middle of
-/// a line, joined to it by a short tie, as the Relationship menu's row draws it.
 pub const ASSOCIATION_CLASS: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -214,8 +187,6 @@ pub const ASSOCIATION_CLASS: Icon = Icon {
         L([1.0, 13.5], [15.0, 13.5]),
     ],
 };
-/// A UML profile (AR-134, the design's Icon / Profile): a folder with guillemets on it, in the
-/// Models tree, the New menu and the search.
 pub const PROFILE: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.1,
@@ -234,8 +205,6 @@ pub const PROFILE: Icon = Icon {
     ],
 };
 
-/// A UML stereotype (AR-134, the design's Icon / Stereotype): a pair of guillemets, «», the
-/// design's glyph centred in its box with the 1.5 margin the profile's icon keeps.
 pub const STEREOTYPE: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.1,
@@ -252,8 +221,6 @@ pub const STEREOTYPE: Icon = Icon {
     ],
 };
 
-/// A UML generalization set (AR-129, the design's Icon / Generalization set): a hollow triangle
-/// over a dashed set line, in the Models tree, the menu and Properties.
 pub const GENERALIZATION_SET: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.1,
@@ -268,8 +235,6 @@ pub const GENERALIZATION_SET: Icon = Icon {
         L([11.5, 11.5], [13.0, 11.5]),
     ],
 };
-/// An object, UML's instance specification, in the Models tree and the menus (AR-969): a card
-/// whose name is underlined, as its header is.
 pub const OBJECT: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -282,8 +247,6 @@ pub const OBJECT: Icon = Icon {
         L([4.0, 7.0], [12.0, 7.0]),
     ],
 };
-/// A link between objects in the Models tree (AR-968): two small cards joined by a line, as a link
-/// joins its objects' cards.
 pub const LINK: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -300,10 +263,8 @@ pub const LINK: Icon = Icon {
         L([5.0, 8.0], [11.0, 8.0]),
     ],
 };
-/// An enumeration's literal in the Models tree: one row of the enumeration's list.
 pub const LITERAL: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.3, standard_size: None, segments: &[L([3.0, 8.0], [5.0, 8.0]), L([7.5, 8.0], [13.0, 8.0])] };
-/// A UML package: a box with its tab at the top left.
 pub const PACKAGE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -317,7 +278,6 @@ pub const PACKAGE: Icon = Icon {
         L([15.0, 5.0], [1.0, 5.0]),
     ],
 };
-/// A UML use case diagram, and a use case: the ellipse a use case is drawn as.
 pub const USE_CASE_DIAGRAM: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -330,7 +290,6 @@ pub const USE_CASE_DIAGRAM: Icon = Icon {
     ],
 };
 
-/// An actor: UML's stick figure (design page 11, UC1).
 pub const ACTOR: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -347,7 +306,6 @@ pub const ACTOR: Icon = Icon {
     ],
 };
 
-/// A UML component: a box with its two lugs (FigCraft UC5).
 pub const COMPONENT: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -369,7 +327,6 @@ pub const COMPONENT: Icon = Icon {
         L([1.5, 12.0], [1.5, 9.5]),
     ],
 };
-/// A UML activity: an action that a flow leads to and from.
 pub const ACTIVITY: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -387,7 +344,6 @@ pub const ACTIVITY: Icon = Icon {
         L([8.0, 15.0], [10.2, 12.8]),
     ],
 };
-/// A UML interaction: a message from one lifeline to another.
 pub const INTERACTION: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -400,7 +356,6 @@ pub const INTERACTION: Icon = Icon {
         L([11.5, 8.0], [9.0, 10.5]),
     ],
 };
-/// A UML state machine: a transition from one state to another.
 pub const STATE_MACHINE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -421,8 +376,6 @@ pub const STATE_MACHINE: Icon = Icon {
     ],
 };
 
-/// A UML structure diagram: two class boxes, the lower one generalizing the upper, as the ER
-/// diagram's icon joins two tables.
 pub const CLASS_DIAGRAM: Icon = Icon {
     size: [13.0, 12.0],
     stroke: 1.5,
@@ -446,7 +399,6 @@ pub const CLASS_DIAGRAM: Icon = Icon {
     ],
 };
 
-/// An issue: a ring with a tick, beside the refusal an editor's card shows.
 pub const ISSUE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.5,
@@ -461,7 +413,6 @@ pub const ISSUE: Icon = Icon {
     ],
 };
 
-/// Open: an arrow out to the top right, into what it opens.
 pub const OPEN_IN: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.5,
@@ -473,9 +424,6 @@ pub const OPEN_IN: Icon = Icon {
 mod tests {
     use super::*;
 
-    /// Each icon here keeps the standard size it had where it was before: none for those the shell
-    /// kept, as the table of sizes in `ux` named none of them before each icon carried its own
-    /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
         let icons: [(&str, Icon); 29] = [

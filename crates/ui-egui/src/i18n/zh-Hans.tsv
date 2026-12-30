@@ -1,6 +1,4 @@
-# 简体中文目录。列：kind、context、key、text（参见 i18n/mod.rs）。各行与相关条目放在一起。
 # Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.
-# 应用程序菜单
 str		Services	服务
 str		Hide Archforge	隐藏 Archforge
 str		Hide Others	隐藏其他
@@ -14,7 +12,6 @@ str	menu	View	视图
 str	menu	Window	窗口
 str		Minimise	最小化
 str	window	Zoom	缩放
-# Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	menu.file	F
 str	access	menu.edit	E
 str	access	menu.view	V
@@ -73,7 +70,6 @@ str		Already showing	已在显示
 str		Open project…	打开项目…
 str		Find…	查找…
 str		Save	存储
-# 生成
 str		Generate…	生成…
 str		Generate	生成
 str		An agent connected to Archforge writes it from the model and its skills.	连接到 Archforge 的代理会根据模型及其技能来编写。
@@ -103,7 +99,6 @@ str		Copied. Paste the request to your agent; it reads the model through MCP.	�
 str		The model changed after the request was copied; copy it again so the agent reads this revision.	复制请求后模型已更改；请重新复制，以便代理读取此修订版本。
 str		Copy request	复制请求
 str		{name} — Archforge	{name} — Archforge
-# 主页
 str		Recent projects	最近的项目
 str		Close project	关闭项目
 str		Close	关闭
@@ -119,7 +114,6 @@ str		Show recent projects as a gallery	以图库显示最近的项目
 str		Show recent projects as a list	以列表显示最近的项目
 str		Sort recent projects by name	按名称排序最近的项目
 str		Sort recent projects by last opened	按上次打开时间排序最近的项目
-# 工作区
 str		Find an element, view, or action	查找元素、视图或操作
 str		Nothing in the model yet	模型中还没有内容
 str		Add	添加
@@ -221,7 +215,6 @@ str		On {branch} · {status}	在 {branch} 上 · {status}
 str		{branch} · {status}	{branch} · {status}
 str		Chat is using the model	聊天正在使用模型
 str		Agent access off	代理访问已关闭
-# 聊天面板
 str		Conversation	对话
 str		Conversations	对话
 str		New conversation	新对话
@@ -922,7 +915,6 @@ str		New project	新建项目
 str		New project…	新建项目…
 str		A clean start for your next idea.	从零开始，实现你的下一个想法。
 str		Create project	创建项目
-# 新建项目对话框
 str		Your models and every view of them, in one project.	你的模型及其所有视图，都在一个项目中。
 str		Project name	项目名称
 str		Name your project	为项目命名
@@ -962,7 +954,6 @@ str		Install Dolt	安装 Dolt
 str		Look again	重新查找
 str		The project could not be created.	无法创建项目。
 str		The work stopped without an answer.	处理在没有应答的情况下停止了。
-# 主页（续）
 str		Open a project	打开项目
 str		Continue from a project on this device.	继续处理此设备上的项目。
 str		Browse files	浏览文件
@@ -1010,23 +1001,16 @@ str		On this diagram · {n}	此图上 · {n}
 str		Role	角色
 str		More	更多
 str		No	否
-# 类图
-# 属性面板中的类成员
 str		{list}, {next}	{list}、{next}
 str		{first} and {second}	{first} 和 {second}
 str		{first}, {second} and {third}	{first}、{second} 和 {third}
-# Stereotypes applied (AR-135)
 str		Type an expression. A constraint without one states no rule.	请输入表达式。没有表达式的约束不陈述任何规则。
 str		Give the elements as a list of ids.	请以 ID 列表的形式给出元素。
 str		An element is named twice. Name each element once.	有元素被指定了两次。每个元素只指定一次。
 str		{name} deleted	已删除 {name}
 str		Read only	只读
-# 关联类
-# Templates (AR-130)
 str		Value	值
-# Template bindings (AR-131)
 str		From	从
-# 泛化集 (AR-129)
 str		Rename	重命名
 str		Show in diagram	在图中显示
 str		No diagram shows it yet	尚无图显示它
@@ -1057,11 +1041,9 @@ str		{name} was already deleted.	{name} 已被删除。
 str		A skill is removed from its tab	技能在其标签页中删除
 plural		{n} element	{n} 个元素
 str		{what} removed	已移除{what}
-# 包
 str		{name} removed; what it held moved to {parent}	已移除 {name}；其内容已移至 {parent}
 plural		{n} diagram moved to {parent}	已将 {n} 个图移至 {parent}
 plural		{n} relationship removed	已删除 {n} 个关系
-# 元模型所命名之物的词语
 str		Applies to	适用于
 str		Body	正文
 str		Derivation	派生
@@ -1078,7 +1060,6 @@ str		Tag	标签
 str		Trace	跟踪
 str		Type pattern	类型模式
 str		Unknown	未知
-# 关闭时未保存的更改
 str		Close and lose changes	关闭并丢弃更改
 str		Close without writing	不写入就关闭
 str		Close {name}?	关闭 {name}？
@@ -1092,7 +1073,6 @@ str		Keep open	保持打开
 str		Save the changes to {name}?	保存对 {name} 的更改？
 str		Changes that are not in the project are lost.	不在项目中的更改将丢失。
 str		The changes to {name} cannot be written	无法写入对 {name} 的更改
-# Linux 文件夹选择器
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	无法打开文件夹选择器：请为你的桌面安装 xdg-desktop-portal 和一个后端。
 str		No folder picker could open; Archforge's log says why.	无法打开文件夹选择器；原因见 Archforge 的日志。
 str		{day} {month} {time}	{month}{day}日 {time}

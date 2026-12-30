@@ -1,16 +1,9 @@
-//! The identifier every object carries: a UUID, version 7 (a millisecond timestamp, then random
-//! bits), so ids sort by creation and two branches never collide. The core makes one from the
-//! parts the host supplies, since it has no clock and no randomness of its own.
-
 use std::fmt;
 
-/// Sixteen bytes; canonical text is the hyphenated lower-case form.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Uuid(pub [u8; 16]);
 
 impl Uuid {
-    /// A version-7 UUID from a Unix time in milliseconds and 74 random bits (the low bits of
-    /// `random` are used).
     pub fn v7(unix_ms: u64, random: [u8; 10]) -> Uuid {
         let mut b = [0u8; 16];
         let ms = unix_ms.min((1 << 48) - 1);
@@ -21,8 +14,6 @@ impl Uuid {
         Uuid(b)
     }
 
-    /// The canonical text, or None for anything else: 36 characters, lower-case hex, hyphens at
-    /// 8, 13, 18 and 23.
     pub fn parse(text: &str) -> Option<Uuid> {
         let bytes = text.as_bytes();
         if bytes.len() != 36 {

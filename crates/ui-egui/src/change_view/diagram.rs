@@ -1,7 +1,3 @@
-//! A changed diagram's Before and After (frame V3.4 of page 09): what differs in the model and in
-//! the layout, said apart, then each side drawn from its own state in one shared framing, so a box
-//! that stayed is in the same place on both, with what differs marked.
-
 use std::collections::{BTreeMap, HashMap};
 
 use archforge_diagram::grid::{drawn_bounds, middle_of};
@@ -21,20 +17,14 @@ use crate::version_details::MARGIN;
 use crate::versions::kind_look;
 use crate::widgets::{Registry, egui_id, record_visible};
 
-/// A mark's width around a box or along a line.
 const MARK: f32 = 2.0;
-/// A mark's label's room around its word.
 const LABEL_PAD: Vec2 = vec2(6.0, 2.0);
-/// The Model and Layout cards' height, the gap between them and the room under them.
 const APART: f32 = 92.0;
 const APART_GAP: f32 = 16.0;
 const UNDER_APART: f32 = 18.0;
-/// How far an arrow key moves both sides, and how much + and − zoom them.
 const STEP: f32 = 40.0;
 const ZOOM_STEP: f32 = 1.25;
 
-/// Draws the two sides side by side from `top` to the end of `r`. Everything comes from the sides
-/// already held: nothing here asks the host or touches the session.
 pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, top: f32, sides: &DiagramSides) {
     let area = Rect::from_min_max(pos2(r.left(), top), pos2(r.right(), r.bottom().max(top)));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -60,11 +50,6 @@ pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, t
     }
 }
 
-/// The zoom and pan both sides are drawn with, and the pane of each side in `panes` the diagram is
-/// on as a control. Both start at `fitted` and keep what the person makes of them until the diagram
-/// closes: a drag or the wheel over either pane moves both, a pinch or the wheel with the command key
-/// zooms both about the pointer, and a pane with the keys moves both by the arrows, zooms by + and −
-/// and fits both again by 0. Each pane is read before either is drawn, so the two never differ.
 fn navigate(shell: &mut Shell, ui: &egui::Ui, panes: [(&str, Rect, bool); 2], fitted: (f32, Vec2)) -> ((f32, Vec2), [Option<Response>; 2]) {
     let shown = shell.versions.element.as_ref().and_then(|o| o.nav);
     let (mut zoom, mut pan) = shown.unwrap_or(fitted);
@@ -104,8 +89,6 @@ fn navigate(shell: &mut Shell, ui: &egui::Ui, panes: [(&str, Rect, bool); 2], fi
     (now.unwrap_or(fitted), panes)
 }
 
-/// `(zoom, pan)` zoomed by `factor` about `at`, a point of a pane, so what is under it stays there:
-/// out no further than `least` or the canvas's least zoom, whichever is less, and in no further than the canvas's most.
 fn zoomed((zoom, pan): (f32, Vec2), factor: f32, at: Vec2, least: f32) -> (f32, Vec2) {
     if !factor.is_finite() || factor <= 0.0 || factor == 1.0 {
         return (zoom, pan);
@@ -114,9 +97,6 @@ fn zoomed((zoom, pan): (f32, Vec2), factor: f32, at: Vec2, least: f32) -> (f32, 
     (new, at - (at - pan) * (new / zoom))
 }
 
-/// What the keys pressed this frame ask of a pane that has them: how far to move both sides, by how
-/// much to zoom them, and whether to fit them again. Only without the command, control or option
-/// key, so the window's chords on the same keys stay the window's.
 fn keys(ui: &egui::Ui) -> (Vec2, f32, bool) {
     ui.input(|i| {
         let (mut by, mut factor, mut fit) = (Vec2::ZERO, 1.0, false);
@@ -140,13 +120,10 @@ fn keys(ui: &egui::Ui) -> (Vec2, f32, bool) {
     })
 }
 
-/// The part of a side's pane `card` the diagram is drawn in, under its band.
 fn body_of(card: Rect) -> Rect {
     Rect::from_min_max(pos2(card.left(), (card.top() + BAND).min(card.bottom())), card.max)
 }
 
-/// One of the cards above the sides in `at`, registered under `area`: what it is about, its headline
-/// and the names or sentence under it, read whole on hover. Names are in the accent colour, a sentence is not.
 fn said_apart(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (area, at): (&str, Rect), (what, head, detail, names): &(String, String, String, bool)) {
     let paint = ui.painter();
     paint.rect_filled(at, 10.0, p.surface);
@@ -159,8 +136,6 @@ fn said_apart(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (area, at): (&str, 
     let _ = control(shell, ui, &format!("workspace.change-view.{area}"), "status", at, false).on_hover_text(&whole).accessible_name(whole);
 }
 
-/// `items` one after another in one buffer, the empty ones left out, with what `template` puts
-/// between its `{first}` and `{then}` between each two; that is worked out once for the whole list.
 fn listed<'a>(template: &str, items: impl Iterator<Item = &'a str>) -> String {
     let between = fmt(template, &[("first", ""), ("then", "")]);
     let mut all = String::new();
@@ -173,8 +148,6 @@ fn listed<'a>(template: &str, items: impl Iterator<Item = &'a str>) -> String {
     all
 }
 
-/// The Model card's words, then the Layout card's: what it is about, its headline, the names or
-/// sentence under it, and whether those are names. A side with nothing says so, and says the other alone changed.
 pub(super) fn apart_words(apart: &Apart) -> [(String, String, String, bool); 2] {
     let model = |k: ChangeKind| apart.model.iter().filter(|e| e.kind == k).count() as u64;
     let (added, changed, removed) = (model(ChangeKind::Added), model(ChangeKind::Changed), model(ChangeKind::Removed));
@@ -219,20 +192,13 @@ pub(super) fn apart_words(apart: &Apart) -> [(String, String, String, bool); 2] 
     [(tr("Model"), model.0, model.1, model.2), (tr("Layout"), layout.0, layout.1, layout.2)]
 }
 
-/// The one zoom and pan both sides are drawn with: what fits all either side draws into `size`.
-/// Neither comes from the project or the canvas, so how someone last looked at it is never a difference.
 fn framing(sides: &DiagramSides, size: Vec2) -> (f32, Vec2) {
     let mut fitted = State::default();
-    // Below the canvas's least zoom too, so both sides start with all of either in view.
     let all = [&sides.before, &sides.after].into_iter().flatten().filter_map(extent).reduce(Rect::union);
     fit(&mut fitted, size, all, [], f32::MIN_POSITIVE);
     (fitted.zoom, fitted.pan)
 }
 
-/// The rectangle around what `side` draws: every box, nested ones too, as nothing keeps them inside
-/// their parent, every line, whose bends can reach past the boxes, and where each line's labels were
-/// put, however far from it. A label's own size is left to the margin. Each box is read where the
-/// side's index holds it, where it is drawn, measuring none again each frame (AR-946).
 fn extent(side: &DiagramSide) -> Option<Rect> {
     let (store, point) = (&side.store, |(x, y): (f64, f64)| Rect::from_min_size(pos2(x as f32, y as f32), Vec2::ZERO));
     let boxes = side.grid.nodes().map(|(_, b)| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
@@ -250,10 +216,6 @@ fn extent(side: &DiagramSide) -> Option<Rect> {
     boxes.chain(bends.chain(labels).map(point)).filter(Rect::is_finite).reduce(Rect::union)
 }
 
-/// One side's pane in `card` under its eyebrow; `before` says which, and `moving` is the pane as a
-/// control when the diagram is on this side. A side the diagram is not on is a tinted pane saying so:
-/// nothing yet on an added diagram's Before, Removed on a removed one's After. A mark that links to
-/// its element's change and is followed puts that change in `go`.
 fn pane(
     shell: &mut Shell,
     ui: &mut egui::Ui,
@@ -291,8 +253,6 @@ fn pane(
     marks(shell, &clip, p, (side, &view), (on_it, sides), &rows, go);
 }
 
-/// Draws the side's diagram read-only: no selection, gesture or problem. It records under the side's
-/// own ids, as both sides hold the same boxes and lines.
 fn scene(shell: &mut Shell, clip: &egui::Ui, p: &Palette, (side, area, view): (&str, Rect, &View), on_it: &DiagramSide) {
     let (notations, none, clean) = (shell.notations.view(), BTreeMap::new(), BTreeMap::new());
     let kind = crate::kinds::kind_of(shell, &on_it.store, on_it.diagram);
@@ -321,8 +281,6 @@ fn scene(shell: &mut Shell, clip: &egui::Ui, p: &Palette, (side, area, view): (&
     }
 }
 
-/// Marks what differs on this side: an outline round a box, the line drawn over in the change's
-/// colour, and the change in words on each, linked through `rows`, the comparison's changes by element.
 fn marks(
     shell: &mut Shell,
     clip: &egui::Ui,
@@ -346,7 +304,6 @@ fn marks(
     for n in refs(store, on_it.diagram, diagram::NODE).into_iter().flat_map(|top| node_tree(store, top)) {
         let Some((id, kind)) = kind_of(n) else { continue };
         let area = view.rect(&on_it.grid.rect(n).unwrap_or_else(|| drawn_bounds(store, &notations, n)));
-        // As the canvas draws no such box.
         if !area.is_finite() || area.width() <= 0.0 || area.height() <= 0.0 {
             continue;
         }
@@ -355,9 +312,6 @@ fn marks(
     }
 }
 
-/// The change in words, placed by its `corner` at `at` in `view`, naming `o`, whose id is `id`, to
-/// whoever reads it out or hovers. When `rows` holds a change of the element `o` draws, the words
-/// link to its row: a click or Enter puts it in `go`, and the keys reaching it out of sight move both sides to it.
 fn label(
     shell: &mut Shell,
     clip: &egui::Ui,
@@ -371,8 +325,6 @@ fn label(
     let (word, ink, tint) = kind_look(kind, p);
     let g = ux::galley(clip.painter(), &word, types::CAPTION, ink, None);
     let area = corner.anchor_size(at, g.size() + 2.0 * LABEL_PAD);
-    // The framing's margin holds a label above the topmost box or half one past a line's middle,
-    // but not one running right from a box narrowed at the right edge; one whose box was moved past it goes with it.
     let room = if at.x <= clip.max_rect().right() { (clip.max_rect().right() - area.right()).min(0.0) } else { 0.0 };
     let area = area.translate(vec2(room, 0.0));
     let said = format!("{}, {word}", shown_name(&on_it.store, o).unwrap_or_else(|| tr("Unnamed")));

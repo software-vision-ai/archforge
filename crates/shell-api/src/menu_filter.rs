@@ -1,19 +1,10 @@
-//! What a person types into an open menu that has no field for it: the New diagram dialog's Context
-//! list, an object picker, the stereotypes to apply. It reads what a text field reads, in the order it
-//! came: letters, what an input method composes and puts in, such as Japanese or Chinese, a paste, and
-//! Backspace.
-
 use egui::{Event, IMEPurpose, ImeEvent, Key, Modifiers, Rect, output::IMEOutput};
 
-/// The most characters a filter takes: room for a pasted path of several long names.
 const MAX_TYPED: usize = 1024;
 
-/// The filter of an open menu, with what an input method is composing at its end, which filters as it
-/// is composed. It never starts with a space, and holds no line break.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MenuFilter {
     text: String,
-    /// How many bytes at its end are still being composed.
     composing: usize,
 }
 
@@ -30,7 +21,6 @@ impl MenuFilter {
         *self = MenuFilter::default();
     }
 
-    /// Takes what this frame types out of its events and into the filter. Gives whether there was any.
     pub fn take(&mut self, ui: &egui::Ui) -> bool {
         ui.input_mut(|i| {
             let there = i.events.len();
@@ -39,11 +29,7 @@ impl MenuFilter {
         })
     }
 
-    /// Whether `e` types into the filter, which has it then. What comes while something is composed
-    /// takes the place of that, as in a text field.
     fn read(&mut self, e: &Event) -> bool {
-        // Some systems say that nothing is composed as the input method goes on, and that a composition
-        // ended with a line break; neither types anything, and what was being composed goes.
         let nothing = |t: &str| t.chars().all(|c| matches!(c, '\n' | '\r'));
         match e {
             Event::Text(text) | Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) if nothing(text) => {
@@ -66,7 +52,6 @@ impl MenuFilter {
         true
     }
 
-    /// Puts `typed` at the end in place of what was being composed. Gives how many bytes it took.
     fn put(&mut self, typed: &str) -> usize {
         self.text.truncate(self.text.len().saturating_sub(std::mem::take(&mut self.composing)));
         let at = self.text.len();
@@ -77,7 +62,6 @@ impl MenuFilter {
         self.text.len() - at
     }
 
-    /// Takes the last `chars` characters back, but for what is being composed after them.
     fn take_back(&mut self, chars: usize) {
         let composed = self.text.split_off(self.text.len().saturating_sub(self.composing));
         for _ in 0..chars {
@@ -95,8 +79,6 @@ impl From<&str> for MenuFilter {
     }
 }
 
-/// Has the window's input method on while a menu is typed into, its window by the end of what is typed,
-/// `end`, in the line `at`. Called in every frame that draws the menu.
 pub fn input_method_at(ui: &egui::Ui, at: Rect, end: f32) {
     let cursor_rect = Rect::from_min_max(egui::pos2(end, at.top()), egui::pos2(end, at.bottom()));
     let ime = IMEOutput { purpose: IMEPurpose::Normal, rect: at, cursor_rect, should_interrupt_composition: false };
@@ -123,7 +105,6 @@ mod tests {
         Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
     }
 
-    /// The filter after `events`, and whether each was typed into it.
     fn after(events: &[Event]) -> (String, Vec<bool>) {
         let mut filter = MenuFilter::default();
         let took = events.iter().map(|e| filter.read(e)).collect();

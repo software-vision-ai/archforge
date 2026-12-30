@@ -1,15 +1,9 @@
-//! What ER draws: a table as a card with its columns, a relationship as a line
-//! with crow's foot ends, its cardinalities and roles, dashed when it does not identify its child,
-//! and a generalization as a slate line to a hollow triangle at the supertype, with the set's facts
-//! beside the first subtype's triangle. The canvas draws these descriptions.
-
 use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Lead, Line, Row, Text};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{self, name_of};
 use crate::{Cardinality, ENTITY, GENERALIZATION, RELATIONSHIP, entity, foreign_key, relationship};
 
-/// A cardinality as the design writes it beside an end.
 pub fn cardinality_text(c: Cardinality) -> &'static str {
     match c {
         Cardinality::ZeroOrOne => "0..1",
@@ -19,7 +13,6 @@ pub fn cardinality_text(c: Cardinality) -> &'static str {
     }
 }
 
-/// The crow's foot mark of a cardinality.
 pub fn end_mark(c: Option<Cardinality>) -> EndMark {
     match c {
         Some(Cardinality::ExactlyOne) => EndMark::ExactlyOne,
@@ -30,7 +23,6 @@ pub fn end_mark(c: Option<Cardinality>) -> EndMark {
     }
 }
 
-/// Whether a foreign key carries the relationship.
 pub fn has_foreign_key(store: &Store, rel: Obj) -> bool {
     store.referrers(rel).into_iter().any(|(_, p)| p == foreign_key::RELATIONSHIP)
 }
@@ -39,7 +31,6 @@ fn refs(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-/// The mark of a column: PK when it is in the primary key, FK when a foreign key holds it.
 fn mark(store: &Store, table: Obj, column: Obj) -> Option<&'static str> {
     if rules::in_primary_key(store, column) {
         return Some("PK");
@@ -48,8 +39,6 @@ fn mark(store: &Store, table: Obj, column: Obj) -> Option<&'static str> {
     foreign.then_some("FK")
 }
 
-/// A table's card on `diagram`: its columns with their types and marks; a table of another schema
-/// than the diagram's is drawn dimmed, its schema named in the eyebrow (slice S7).
 pub fn card(store: &Store, table: Obj, diagram: Obj) -> Option<Card> {
     if store.class_of(table).ok()? != ENTITY {
         return None;
@@ -87,7 +76,6 @@ pub fn card(store: &Store, table: Obj, diagram: Obj) -> Option<Card> {
     })
 }
 
-/// A relationship's or a generalization's line.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
     match store.class_of(element).ok()? {
         c if c == RELATIONSHIP => {
@@ -116,7 +104,6 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
             })
         }
         c if c == GENERALIZATION => {
-            // The set's facts, once per supertype, beside its first subtype's triangle.
             let supertype = rules::generalization_parts(store, element).0;
             let note = supertype.filter(|s| rules::subtype_links(store, *s).first() == Some(&element)).and_then(|s| set_note(store, s));
             Some(Line {
@@ -135,8 +122,6 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
     }
 }
 
-/// What a supertype's set says on the canvas: complete, disjoint or overlapping, and the
-/// discriminator, when any of them says more than the defaults.
 pub fn set_note(store: &Store, supertype: Obj) -> Option<Vec<Text>> {
     let (complete, disjoint) = rules::subtyping_flags(store, supertype);
     let discriminator = rules::discriminator_of(store, supertype).map(|a| name_of(store, a));
@@ -152,7 +137,6 @@ pub fn set_note(store: &Store, supertype: Obj) -> Option<Vec<Text>> {
     Some(parts)
 }
 
-/// The text of a relationship's slot a label shows.
 pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
     if store.class_of(element).ok() != Some(RELATIONSHIP) {
         return String::new();
@@ -168,6 +152,5 @@ pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
     }
 }
 
-/// The words the descriptions say, for the catalogues: the texts, and the plural.
 pub const WORDS: &[&str] = &["Entity", "Entity · {schema}", "complete", "disjoint", "overlapping"];
 pub const PLURALS: &[&str] = &["+ {n} more column"];

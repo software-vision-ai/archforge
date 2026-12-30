@@ -1,5 +1,3 @@
-//! What a run that is to be cut off ([`super::cut_off`]) notes of its project: what that may hold before anything
-//! can come of it, and what is written for certain.
 #![cfg_attr(not(unix), allow(dead_code, reason = "only the runs that are cut off make notes, and those need Unix"))]
 
 use std::collections::BTreeMap;
@@ -14,10 +12,8 @@ use serde_json::{Value as Json, json};
 
 use super::Held;
 
-/// What the branches hold, by their names.
 pub(super) type Branches = BTreeMap<String, Held>;
 
-/// `rows` in words, a line for each row, for a person to compare and to tell two models apart.
 pub(super) fn words(rows: &Rows) -> String {
     let (tables, lists) = archforge_notations::NOTATIONS.storage();
     let mut out = String::new();
@@ -32,15 +28,11 @@ pub(super) fn words(rows: &Rows) -> String {
     out + &format!("the tree {:?}\n", rows.order.tree)
 }
 
-/// The notes of a run that is cut off.
 pub(super) struct Notes(Mutex<Page>);
 
-/// The file with the notes, and the texts they mean beside it. Whoever has it keeps the cut waiting, and the cut
-/// keeps it.
 pub(super) struct Page {
     file: File,
     texts: PathBuf,
-    /// Whether the window has handed the last work noted over to the project and does nothing else.
     pub(super) handed_over: bool,
 }
 
@@ -71,7 +63,6 @@ impl Page {
         name
     }
 
-    /// From now on the project may hold `held`, or still what it held before; `branch` is the one shown.
     pub(super) fn may_be(&mut self, branch: &str, held: &Branches) {
         let held: Json = held
             .iter()
@@ -89,13 +80,11 @@ impl Page {
         self.handed_over = true;
     }
 
-    /// What was noted last is written: nothing from before it may come back.
     pub(super) fn stands(&mut self) {
         self.line(&json!("stands"));
     }
 }
 
-/// The name of a text.
 pub(super) fn named(words: &str) -> String {
     let mut hasher = DefaultHasher::new();
     words.hash(&mut hasher);

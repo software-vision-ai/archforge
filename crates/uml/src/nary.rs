@@ -1,21 +1,3 @@
-//! N-ary associations (AR-128): an association with three ends or more, UML's Association with as
-//! many memberEnds, each a Property the association owns, typed by the classifier at that end. It
-//! is one element however many legs it has: on a UML structure diagram it is a diamond, a node of the
-//! association itself, with a leg from the diamond to the card of each end's classifier, an edge of
-//! that end's Property. The diamond's place is the diagram's own, kept in the diagram's existing
-//! node rows; the legs are worked out of the ends wherever the diagram shows the diamond and the
-//! end's classifier (`diagram.connect`, `diagram.connect-all`), so nothing new is stored.
-//!
-//! A classifier may sit at several ends of one association, each end then with a role of its own:
-//! the ends are properties of the association, told apart by name whatever the case
-//! ([`crate::names`]). An n-ary association's ends are never aggregations (UML 2.5.1, 11.8.1.8:
-//! only binary associations may be aggregations), so none takes one; each is navigable, ordered
-//! and unique as an attribute is. Ends are added, removed and moved onto another classifier by
-//! the commands here, each one undo step that keeps every diagram's legs in step. An n-ary
-//! association keeps at least [`MIN_ENDS`] ends: removing one of three is refused unless the call
-//! says to make it binary, which turns it into a plain association between the two classifiers
-//! left, its diamond giving way to a line on every diagram that shows both, never silently.
-
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
@@ -29,14 +11,9 @@ use crate::{ASSOCIATION, PROPERTY, association, package, property, typed_element
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The fewest ends an n-ary association has: two make a binary one.
 pub const MIN_ENDS: usize = 3;
-/// The most ends one association takes: its legs are drawn every frame, so they never grow with
-/// what a call asks for.
 pub const MAX_ENDS: usize = 32;
-/// The diamond's width and height as it is placed, the design's N-ary diamond.
 pub const DIAMOND_SIZE: (f64, f64) = (44.0, 28.0);
-/// The multiplicity a new end starts at: none to many, until it is changed.
 pub const NEW_MULTIPLICITY: &str = "*";
 
 fn list<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
@@ -47,17 +24,14 @@ fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-/// Every end of association `a`, in its member order, however many it has.
 pub fn ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> Vec<Obj> {
     list(store, a, association::MEMBER_END)
 }
 
-/// Whether `a` is an n-ary association: a plain association with [`MIN_ENDS`] ends or more.
 pub fn is_nary<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> bool {
     store.class_of(a).ok() == Some(ASSOCIATION) && ends(store, a).len() >= MIN_ENDS
 }
 
-/// The n-ary association whose end `end` is, when it is one's.
 pub fn association_of_end<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Option<Obj> {
     if store.class_of(end).ok() != Some(PROPERTY) {
         return None;
@@ -65,25 +39,18 @@ pub fn association_of_end<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) 
     one(store, end, property::ASSOCIATION).filter(|a| is_nary(store, *a))
 }
 
-/// The classifier at end `end`: its type.
 pub fn end_type<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Option<Obj> {
     one(store, end, typed_element::TYPE)
 }
 
-/// What a leg joins, as a diagram's edge of end `end` runs: from its association's diamond to the
-/// classifier at the end. None for anything but an n-ary association's end with a type.
 pub fn leg_ends(store: &Store, end: Obj) -> Option<(Obj, Obj)> {
     Some((association_of_end(store, end)?, end_type(store, end)?))
 }
 
-/// The role a new end at classifier `c` takes: the classifier's name with its first letter in
-/// lower case (`Customer` gives `customer`), or `end` where that is no name, then a number after
-/// it (`customer2`) until no other end's role, `taken`, is alike whatever the case.
 pub fn default_role(store: &Store, c: Obj, taken: &[String]) -> String {
     let own = name_of(store, c);
     let mut chars = own.chars();
     let lowered: String = chars.next().map(|f| f.to_lowercase().chain(chars).collect()).unwrap_or_default();
-    // A role leaves room for the number after it.
     let stem = if lowered.is_empty() || archforge_core::skills::name_problem(&lowered, crate::commands::MAX_NAME.saturating_sub(4)).is_some() {
         "end".to_string()
     } else {
@@ -93,18 +60,14 @@ pub fn default_role(store: &Store, c: Obj, taken: &[String]) -> String {
     if !taken.contains(&name_key(&stem)) {
         return stem;
     }
-    // At most MAX_ENDS roles are taken, so a free number is among the next few.
     (2..=MAX_ENDS.saturating_add(2)).map(|n| format!("{stem}{n}")).find(|r| !taken.contains(&name_key(r))).unwrap_or(stem)
 }
 
-/// The diamonds of `a`, an n-ary association or a link of one: each node that shows it, with its
-/// diagram.
 pub fn diamonds(store: &Store, a: Obj) -> Vec<(Obj, Obj)> {
     let (_, _, nodes) = archforge_diagram::views_of(store, a);
     nodes.into_iter().filter_map(|n| archforge_diagram::diagram_of(store, n).map(|d| (d, n))).collect()
 }
 
-/// The first node of diagram `d`, at any depth, that shows `element`.
 pub fn node_in(store: &Store, d: Obj, element: Obj) -> Option<Obj> {
     let (_, _, nodes) = archforge_diagram::views_of(store, element);
     let mut on: Vec<Obj> = nodes.into_iter().filter(|n| archforge_diagram::diagram_of(store, *n) == Some(d)).collect();
@@ -112,7 +75,6 @@ pub fn node_in(store: &Store, d: Obj, element: Obj) -> Option<Obj> {
     on.first().copied()
 }
 
-/// A new edge of `element` on diagram `d`, from `source` to `target`.
 pub(crate) fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Result<Obj, CommandError> {
     use archforge_diagram::{EDGE, diagram, edge};
     let e = store.create(EDGE).map_err(fail)?;
@@ -123,8 +85,6 @@ pub(crate) fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, tar
     Ok(e)
 }
 
-/// Draws the leg of `end`, an end of the n-ary association `of` or a slot of the link `of`, to `at`
-/// on every diagram that shows both `of` and `at` and has no leg of it yet.
 pub(crate) fn draw_legs(store: &mut Store, of: Obj, end: Obj, at: Obj) -> Result<(), CommandError> {
     let (_, shown, _) = archforge_diagram::views_of(store, end);
     for (d, diamond) in diamonds(store, of) {
@@ -138,8 +98,6 @@ pub(crate) fn draw_legs(store: &mut Store, of: Obj, end: Obj, at: Obj) -> Result
     Ok(())
 }
 
-/// Moves the legs of association `a`'s ends onto the cards of the classifiers now at those ends,
-/// on each diagram.
 pub fn follow_legs(store: &mut Store, a: Obj) -> Result<(), CommandError> {
     for end in ends(store, a) {
         let ty = end_type(store, end);
@@ -148,8 +106,6 @@ pub fn follow_legs(store: &mut Store, a: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// Moves the legs of `end`, an n-ary association's end or an n-ary link's slot, onto the cards of
-/// `at`, their bends dropped; a leg goes where its diagram does not show `at`.
 pub(crate) fn follow_leg(store: &mut Store, end: Obj, at: Option<Obj>) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let (_, legs, _) = archforge_diagram::views_of(store, end);
@@ -172,12 +128,9 @@ pub(crate) fn follow_leg(store: &mut Store, end: Obj, at: Option<Obj>) -> Result
     Ok(())
 }
 
-/// Makes a new end of association `a` at classifier `c` with `role`, starting at
-/// [`NEW_MULTIPLICITY`]: owned by the association, navigable from none, no aggregation.
 fn new_end(store: &mut Store, a: Obj, c: Obj, role: &str) -> Result<Obj, CommandError> {
     let end = store.create(PROPERTY).map_err(fail)?;
     store.set(end, typed_element::TYPE, Value::Ref(c)).map_err(fail)?;
-    // A member end first, which tells the end its association, then owned by it.
     store.push(a, association::MEMBER_END, Value::Ref(end)).map_err(fail)?;
     if !store.list(a, association::OWNED_END).map_err(fail)?.contains(&Value::Ref(end)) {
         store.push(a, association::OWNED_END, Value::Ref(end)).map_err(fail)?;
@@ -187,9 +140,6 @@ fn new_end(store: &mut Store, a: Obj, c: Obj, role: &str) -> Result<Obj, Command
     Ok(end)
 }
 
-/// Why `role` may not be the role of an end of association `a` (other than `except`), as a refusal
-/// of the parameter `role` with its reason typed: a name that does not read, or one another end
-/// has, whatever the case.
 pub fn role_problem(store: &Store, a: Obj, role: &str, except: Option<Obj>) -> Option<CommandError> {
     if role.is_empty() {
         return None;
@@ -206,8 +156,6 @@ pub fn role_problem(store: &Store, a: Obj, role: &str, except: Option<Obj>) -> O
     Some(refuse("role", message).because(Reason::NameTaken { kind: "association end", name: name_of(store, other) }))
 }
 
-/// The classifiers the ids under `key` name, in order, repeats kept: an association may have
-/// several ends at one classifier.
 fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, CommandError> {
     let items = p.get(key).and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default();
     if items.len() < MIN_ENDS || items.len() > MAX_ENDS {
@@ -229,7 +177,6 @@ fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, Comm
         if !store.class_of(c).is_ok_and(crate::is_classifier) {
             return Err(refuse_unseen(key, format!("{} is {}; an association's ends are classes and interfaces", short(id), a_what(store, c))));
         }
-        // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
         if let Some(refused) = crate::profiles::library_refusal(store, key, c) {
             return Err(refused);
         }
@@ -238,7 +185,6 @@ fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, Comm
     Ok(out)
 }
 
-/// The n-ary association under `key`.
 fn nary_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let a = id_of(store, p, key, ASSOCIATION, "an association")?;
     let n = ends(store, a).len();
@@ -251,7 +197,6 @@ fn nary_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     Ok(a)
 }
 
-/// The end of `a` whose place among its ends is under `key`.
 fn end_at(store: &Store, a: Obj, p: &Params, key: &str) -> Result<(usize, Obj), CommandError> {
     let all = ends(store, a);
     let last = all.len().saturating_sub(1);
@@ -260,16 +205,12 @@ fn end_at(store: &Store, a: Obj, p: &Params, key: &str) -> Result<(usize, Obj), 
     all.get(i).map(|e| (i, *e)).ok_or_else(|| refuse_unseen(key, format!("the end is one of 0 to {last}")))
 }
 
-/// Why the end commands are not available.
 pub const NO_NARY: &str = "There is no n-ary association yet.";
 
 fn has_nary(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_nary(f.doc, o)) { Ok(()) } else { Err(NO_NARY) }
 }
 
-/// `uml.association.add-nary`: one association with an end at each classifier given, three or
-/// more, in the first one's package; a classifier given twice has two ends. Each end is named
-/// after its classifier and starts at `*`, navigable from none, no aggregation.
 fn add_nary(ctx: &mut C<'_>, p: &Params) -> R {
     let classes = classifiers_of(ctx.doc, p, "classes")?;
     for c in &classes {
@@ -301,8 +242,6 @@ fn add_nary(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)?, "ends": ids }))
 }
 
-/// `uml.association.add-end`: one more end of an n-ary association, at a classifier, its leg drawn
-/// on every diagram that shows the diamond and the classifier.
 fn add_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = nary_of(ctx.doc, p, "association")?;
     let c = classifier_of(ctx.doc, p, "class")?;
@@ -328,7 +267,6 @@ fn add_end(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, end)?, "association": uuid_of(ctx.doc, a)? }))
 }
 
-/// Gives the name label at its middle to binary line `e`, as drawing one does.
 fn name_label(store: &mut Store, e: Obj) -> Result<(), CommandError> {
     use archforge_diagram::{LABEL, LabelPlace, edge, label};
     let l = store.create(LABEL).map_err(fail)?;
@@ -340,12 +278,6 @@ fn name_label(store: &mut Store, e: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `uml.association.remove-end`: one end of an n-ary association goes with its legs. Of three
-/// ends, two would remain: refused unless `binary` says to make it a binary association, whose
-/// diamond then gives way, on every diagram that shows both classifiers left, to a line with its
-/// name. What the ends left subset or redefine that the rules no longer allow goes too, listed. An
-/// end an object or a literal sets stays, refused naming them, and an empty slot of it goes with it
-/// (AR-948, [`crate::objects::removal_refusal`]).
 fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = nary_of(ctx.doc, p, "association")?;
     let (_, end) = end_at(ctx.doc, a, p, "end")?;
@@ -370,14 +302,11 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let taken = archforge_diagram::within(ctx.doc, end).unwrap_or_default().into_iter().collect();
     let empty = crate::objects::removal_refusal(ctx.doc, "end", end, &taken)?;
-    // A constraint left constraining nothing goes with the end, as with any element that goes.
     let orphans = crate::constraints::orphans(&crate::constraints::dropped_by(ctx.doc, &[end]));
     let diamonds = diamonds(ctx.doc, a);
     for s in empty {
         crate::data_values::destroy(ctx.doc, s).map_err(fail)?;
     }
-    // The end and each constraint left naming nothing go with their views, and with the links and
-    // skills on them, as every removal does (`archforge_core::destroy_with_links`).
     archforge_diagram::remove_views_of(ctx.doc, end).map_err(fail)?;
     archforge_core::destroy_with_links(ctx.doc, end).map_err(fail)?;
     for o in orphans {
@@ -412,11 +341,6 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": id, "ends": left.len(), "binary": binary, "lines": lines, "dropped": dropped }))
 }
 
-/// `uml.association.reconnect-end`: one end of an n-ary association moved onto another
-/// classifier, its legs following on every diagram; what the ends subset or redefine that the
-/// rules no longer allow goes, listed. A classifier another end has already is fine: the ends'
-/// roles tell them apart. An end an object or a literal sets keeps its classifier, refused naming
-/// them (AR-948, [`crate::objects::retype_refusal`]).
 fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision_if_given(ctx, p)?;
     let a = nary_of(ctx.doc, p, "association")?;
@@ -443,7 +367,6 @@ fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, end)?, "class": uuid_of(ctx.doc, c)?, "kind": a_what(ctx.doc, c), "dropped": dropped }))
 }
 
-/// The n-ary associations' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

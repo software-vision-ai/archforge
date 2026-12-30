@@ -1,25 +1,3 @@
-//! Generalization sets (AR-129): a UML GeneralizationSet groups generalizations that specialize one
-//! general classifier, saying whether its specific classifiers cover every instance of the general
-//! one (`isCovering`, written `complete` or `incomplete`) and whether an instance may be of several
-//! of them (`isDisjoint`, written `disjoint` or `overlapping`). No table or column of its own: the
-//! metamodel's GeneralizationSet holds it, owned by the package of its general classifier
-//! (`packagedElement`), its members named by `GeneralizationSet::generalization`, whose opposite
-//! `Generalization::generalizationSet` the store keeps in step. A generalization may belong to
-//! several sets; each membership is explicit.
-//!
-//! The rules, kept here before anything changes: every member is a generalization of the model,
-//! named once, and all members specialize the same general classifier; a set's name is told apart
-//! from its package's other sets' whatever the case. A generalization in a set keeps its ends: a
-//! reconnection of it is refused, naming its sets ([`reconnect_problem`]). Removing a set keeps its
-//! generalizations; removing generalizations takes them out of their sets, and a set left with no
-//! member goes too, in the same step ([`emptied_by`], [`crate::commands::remove_elements`]), as a
-//! set left empty by `uml.generalization-set.set` does.
-//!
-//! How a diagram shows a set is the diagram's own: the canvas draws a dashed line across the
-//! member lines it shows, with `name {complete, disjoint}` beside it, worked out from the model.
-//! Where the label sits, once moved, is a node of the kind [`LABEL`] showing the set, nested in
-//! the node of its general classifier so it moves with it ([`place`]). No view record is new.
-
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, diagram, node};
@@ -33,18 +11,13 @@ use crate::{GENERALIZATION, GENERALIZATION_SET, generalization, generalization_s
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The kind of a node that holds where a diagram shows a set's label.
 pub const LABEL: &str = "uml.generalization-set.label";
-/// The most generalizations one set groups.
 pub const MAX_MEMBERS: usize = 256;
-/// A label's height, and how wide one character of it is taken to be, for its node.
 const LABEL_HEIGHT: f64 = 20.0;
 const LABEL_CHAR: f64 = 6.5;
 const LABEL_MAX_WIDTH: f64 = 480.0;
 
-/// Why a command is not available.
 pub const NO_GENERALIZATIONS: &str = "There is no generalization yet.";
-/// Why a command that changes a generalization set is not available.
 pub const NO_SETS: &str = "There is no generalization set yet.";
 
 fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
@@ -55,43 +28,34 @@ fn refs(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-/// Whether `o` is a generalization set.
 pub fn is_set(store: &Store, o: Obj) -> bool {
     store.is_alive(o) && store.class_of(o).ok() == Some(GENERALIZATION_SET)
 }
 
-/// Whether `o` is a generalization.
 pub fn is_generalization(store: &Store, o: Obj) -> bool {
     store.is_alive(o) && store.class_of(o).ok() == Some(GENERALIZATION)
 }
 
-/// The generalizations set `s` groups, in its order.
 pub fn members(store: &Store, s: Obj) -> Vec<Obj> {
     refs(store, s, generalization_set::GENERALIZATION)
 }
 
-/// The sets generalization `g` belongs to, in the order it joined them.
 pub fn sets_of(store: &Store, g: Obj) -> Vec<Obj> {
     refs(store, g, generalization::GENERALIZATION_SET).into_iter().filter(|s| is_set(store, *s)).collect()
 }
 
-/// The classifier a generalization specializes.
 pub fn general(store: &Store, g: Obj) -> Option<Obj> {
     one(store, g, generalization::GENERAL)
 }
 
-/// The classifier that specializes in generalization `g`: the one that owns it.
 pub fn specific(store: &Store, g: Obj) -> Option<Obj> {
     store.container(g).ok().flatten().map(|(c, _)| c).filter(|c| store.is_alive(*c))
 }
 
-/// The general classifier set `s`'s members specialize: its first member's.
 pub fn general_of(store: &Store, s: Obj) -> Option<Obj> {
     members(store, s).first().and_then(|g| general(store, *g))
 }
 
-/// The live sets of the model whose members specialize `general`, in a stable order: found
-/// through the generalizations to it, from the store's index of referrers, not a scan of the store.
 pub fn sets_for(store: &Store, general: Obj) -> Vec<Obj> {
     let mut out: Vec<Obj> = store
         .referrers(general)
@@ -105,38 +69,28 @@ pub fn sets_for(store: &Store, general: Obj) -> Vec<Obj> {
     out
 }
 
-/// Whether set `s` is complete (UML's `isCovering`) and disjoint (`isDisjoint`).
 pub fn flags(store: &Store, s: Obj) -> (bool, bool) {
     let flag = |p| store.get(s, p).ok().and_then(|v| v.as_bool()).unwrap_or(false);
     (flag(generalization_set::IS_COVERING), flag(generalization_set::IS_DISJOINT))
 }
 
-/// The set's constraint as the canvas writes it: `{complete, disjoint}`, `{incomplete, overlapping}`.
 pub fn braces(store: &Store, s: Obj) -> String {
     let (complete, disjoint) = flags(store, s);
     format!("{{{}, {}}}", if complete { "complete" } else { "incomplete" }, if disjoint { "disjoint" } else { "overlapping" })
 }
 
-/// The set's label as a diagram shows it: its name, then its braces.
 pub fn label(store: &Store, s: Obj) -> String {
     let name = name_of(store, s);
     if name.is_empty() { braces(store, s) } else { format!("{name} {}", braces(store, s)) }
 }
 
-/// Why a selection of elements may not form one set, when it may not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Grouping {
-    /// Nothing was given.
     Empty,
-    /// The element is no generalization.
     NotAGeneralization(Obj),
-    /// The generalizations specialize different classifiers: one generalization for each general
-    /// classifier met, in the order they were given.
     ParentsDiffer(Vec<Obj>),
 }
 
-/// The general classifier `gens` all specialize, which a set of them groups; or why they may not
-/// form one set.
 pub fn shared_general(store: &Store, gens: &[Obj]) -> Result<Obj, Grouping> {
     let mut seen: Vec<(Obj, Obj)> = Vec::new();
     for g in gens {
@@ -155,20 +109,16 @@ pub fn shared_general(store: &Store, gens: &[Obj]) -> Result<Obj, Grouping> {
     }
 }
 
-/// A generalization as a refusal names it: `CardPayment → Payment`.
 pub fn generalization_name(store: &Store, g: Obj) -> String {
     let (specific, general) = generalization_ends(store, g);
     format!("{specific} → {general}")
 }
 
-/// The names of a generalization's specific and general classifiers, each empty when it has none.
 pub fn generalization_ends(store: &Store, g: Obj) -> (String, String) {
     let n = |o: Option<Obj>| o.map(|o| name_of(store, o)).unwrap_or_default();
     (n(specific(store, g)), n(general(store, g)))
 }
 
-/// Why generalization `g` may not be reconnected, when it may not: it is in a set, which groups
-/// the specializations of its general classifier; the refusal names its sets.
 pub fn reconnect_problem(store: &Store, g: Obj) -> Option<String> {
     let sets = sets_of(store, g);
     if sets.is_empty() {
@@ -186,8 +136,6 @@ pub fn reconnect_problem(store: &Store, g: Obj) -> Option<String> {
     ))
 }
 
-/// The sets removing `going` (generalizations, and whatever holds them) leaves with no member:
-/// they go with them. `going` is every element that goes, the generalizations among them.
 pub fn emptied_by(store: &Store, going: &[Obj]) -> Vec<Obj> {
     let gone: BTreeSet<Obj> = going.iter().copied().filter(|o| is_generalization(store, *o)).collect();
     let mut out: Vec<Obj> = Vec::new();
@@ -202,27 +150,21 @@ pub fn emptied_by(store: &Store, going: &[Obj]) -> Vec<Obj> {
     out
 }
 
-/// The label's node width for set `s`'s label.
 fn label_width(store: &Store, s: Obj) -> f64 {
     let chars = label(store, s).chars().count().min(1000) as f64;
     (chars * LABEL_CHAR + 12.0).clamp(archforge_diagram::rules::MIN_SIZE, LABEL_MAX_WIDTH)
 }
 
-/// The node of diagram `d` showing classifier `c`, a card, not a label.
 fn card_node(store: &Store, d: Obj, c: Obj) -> Option<Obj> {
     let (_, _, nodes) = archforge_diagram::views_of(store, c);
     nodes.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))
 }
 
-/// The node of diagram `d` that holds where set `s`'s label sits, when it was moved there.
 pub fn label_node(store: &Store, d: Obj, s: Obj) -> Option<Obj> {
     let (_, _, nodes) = archforge_diagram::views_of(store, s);
     nodes.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))
 }
 
-/// Puts set `s`'s label on UML structure diagram `d` with its top left at `(x, y)`: its node moved there,
-/// or made, nested in the node of the set's general classifier (or else of a member's specific
-/// one) so it moves with it. Refused when the diagram shows none of those classifiers.
 pub fn place(store: &mut Store, d: Obj, s: Obj, x: f64, y: f64) -> Result<Obj, CommandError> {
     for (key, v) in [("x", x), ("y", y)] {
         if let Some(why) = archforge_diagram::rules::coord_problem(v) {
@@ -260,7 +202,6 @@ pub fn place(store: &mut Store, d: Obj, s: Obj, x: f64, y: f64) -> Result<Obj, C
         .map_err(fail)
 }
 
-/// Fits every node of set `s`'s label to its text, on every diagram.
 fn fit_labels(st: &mut Store, s: Obj) -> Result<(), archforge_mof::Invalid> {
     let width = label_width(st, s);
     let (_, _, nodes) = archforge_diagram::views_of(st, s);
@@ -269,8 +210,6 @@ fn fit_labels(st: &mut Store, s: Obj) -> Result<(), archforge_mof::Invalid> {
     }
     Ok(())
 }
-
-// Commands.
 
 fn has_generalizations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_generalization(f.doc, o)) { Ok(()) } else { Err(NO_GENERALIZATIONS) }
@@ -288,7 +227,6 @@ fn object(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
         .ok_or_else(|| refuse(key, format!("there is no element {} in this model", short(id))).because(Reason::NoElement { id: short(id) }))
 }
 
-/// The set under `key`.
 fn set_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key))?;
     if !is_set(store, o) {
@@ -297,8 +235,6 @@ fn set_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> 
     Ok(o)
 }
 
-/// The generalizations under `key`, an array of ids, each a generalization, none twice, at most
-/// [`MAX_MEMBERS`]; none when the key is left out.
 fn generalizations_param(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, CommandError> {
     let Some(items) = p.get(key) else { return Ok(Vec::new()) };
     let items = items.as_array().ok_or_else(|| refuse_unseen(key, "give the generalizations as an array of ids"))?;
@@ -321,7 +257,6 @@ fn generalizations_param(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj
     Ok(out)
 }
 
-/// Why `gens` may not be grouped, as a refusal under `key` says it.
 fn grouping_refusal(store: &Store, key: &str, problem: Grouping) -> CommandError {
     match problem {
         Grouping::Empty => refuse(key, "a set groups at least one generalization").because(Reason::TooFew { kind: "generalization", min: 1 }),
@@ -336,7 +271,6 @@ fn grouping_refusal(store: &Store, key: &str, problem: Grouping) -> CommandError
     }
 }
 
-/// The set's name, checked: not empty, a plain name, free among `package`'s other sets.
 fn check_set_name(store: &Store, name: &str, package: Obj, except: Option<Obj>) -> Result<(), CommandError> {
     if name.trim().is_empty() {
         return Err(refuse("name", "a generalization set needs a name").because(Reason::NameEmpty));
@@ -344,7 +278,6 @@ fn check_set_name(store: &Store, name: &str, package: Obj, except: Option<Obj>) 
     if let Some(why) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
         return Err(refuse("name", format!("the name {why}")).because(why.reason));
     }
-    // Sets are a kind of their own among the package's elements (`crate::names`).
     if let Some(other) = crate::names::clash(store, package, GENERALIZATION_SET, name, except) {
         let existing = name_of(store, other);
         let message = format!("there is a generalization set named {existing} already");
@@ -353,8 +286,6 @@ fn check_set_name(store: &Store, name: &str, package: Obj, except: Option<Obj>) 
     Ok(())
 }
 
-/// `uml.generalization-set.add`: a set of generalizations to one general classifier, in that
-/// classifier's package.
 fn set_add(ctx: &mut C<'_>, p: &Params) -> R {
     let gens = generalizations_param(ctx.doc, p, "generalizations")?;
     let general = shared_general(ctx.doc, &gens).map_err(|e| grouping_refusal(ctx.doc, "generalizations", e))?;
@@ -382,9 +313,6 @@ fn set_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, s)? }))
 }
 
-/// `uml.generalization-set.set`: a set renamed, made complete or disjoint, given members or losing
-/// some; a field left out keeps what the set has. Every member keeps the one general classifier;
-/// a set left with no member goes, in the same step.
 fn set_set(ctx: &mut C<'_>, p: &Params) -> R {
     let s = set_param(ctx.doc, p, "set")?;
     let add = generalizations_param(ctx.doc, p, "add")?;
@@ -404,9 +332,7 @@ fn set_set(ctx: &mut C<'_>, p: &Params) -> R {
     }
     if !after.is_empty() {
         let next = shared_general(ctx.doc, &after).map_err(|e| grouping_refusal(ctx.doc, "add", e))?;
-        // A set keeps its general classifier, whose package holds it and tells its name apart.
         if let Some(now) = general_of(ctx.doc, s).filter(|now| *now != next) {
-            // Typed as the set's first member, to `now`, beside the first of those it would hold.
             let pair = members(ctx.doc, s).first().into_iter().chain(after.first()).map(|g| generalization_ends(ctx.doc, *g)).collect();
             return Err(refuse(
                 "add",
@@ -425,7 +351,6 @@ fn set_set(ctx: &mut C<'_>, p: &Params) -> R {
         check_set_name(ctx.doc, name, pkg, Some(s))?;
     }
     if after.is_empty() {
-        // Left with no member, the set goes with its last one.
         let id = uuid_of(ctx.doc, s)?;
         ctx.doc
             .transaction(|st| {
@@ -462,7 +387,6 @@ fn set_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, s)?, "removed": false }))
 }
 
-/// `uml.generalization-set.place`: where a UML structure diagram shows a set's label.
 fn set_place(ctx: &mut C<'_>, p: &Params) -> R {
     let d = object(ctx.doc, "diagram", text(p, "diagram"))?;
     let kind = ctx.doc.get(d, diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -475,7 +399,6 @@ fn set_place(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, n)? }))
 }
 
-/// A set as the reads give it.
 pub fn set_json(store: &Store, s: Obj) -> Json {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let (complete, disjoint) = flags(store, s);
@@ -502,8 +425,6 @@ pub fn set_json(store: &Store, s: Obj) -> Json {
     })
 }
 
-/// `uml.generalization-set.list`: the sets of the model, of one general classifier, or of one
-/// generalization.
 fn set_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let of = text(p, "of");
@@ -529,8 +450,6 @@ fn set_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "sets": sets.into_iter().map(|s| set_json(store, s)).collect::<Vec<_>>() }))
 }
 
-/// The generalization set commands; a set is removed through `element.remove`, which keeps its
-/// generalizations.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

@@ -1,7 +1,3 @@
-//! An object's Slots in its Properties (AR-954), each screen the same object, rex : Dog on the
-//! object diagram of the package Kennel, [`sample`], taken to what it shows by the steps a person
-//! takes ([`reach`]).
-
 use archforge_mof::{Obj, Store, Uuid, Value};
 use archforge_uml::expression;
 use archforge_uml::values::{Value as Said, make};
@@ -13,7 +9,6 @@ use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_ui_egui::testing;
 use archforge_uml_ui::snapshot::uml_slots::SLOT_ID;
 
-/// The screens built here.
 pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceSlotEditor,
     Screen::WorkspaceSlotEditorTyping,
@@ -23,16 +18,8 @@ pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceSlotEditorNestedTyping,
 ];
 
-/// The narrowest Properties may be.
 pub(super) const NARROWEST: f32 = 240.0;
 
-/// The package Kennel with the enumeration Status, the class Being with alive : Boolean, Dog that
-/// specializes it, and rex : Dog on its object diagram at 100 %, Models folded and rex selected.
-/// rex's name and status have a value, tags two, one with a comma in it; its nickname is null; its
-/// risk holds an Expression and its chip is a slot left over for an attribute of Tagged, both as a
-/// file may give them; its age, owner and alive are left out. The diagram shows the type of its name. On
-/// the nested screens Dog has a home too, an Address of the data type with street and city, set field by
-/// field (AR-949).
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let kennel = sample_run(shell, "uml.package.add", json!({ "name": "Kennel" }))?;
     let status = sample_run(shell, "uml.enumeration.add", json!({ "package": kennel, "name": "Status" }))?;
@@ -58,7 +45,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     ] {
         features.push(sample_run(shell, "uml.attribute.add", json!({ "class": class, "name": name, "type": ty, "multiplicity": multiplicity }))?);
     }
-    // The narrow screen's own: names and values no line of it holds whole.
     let long = screen == Screen::WorkspaceSlotEditorNarrow;
     if long {
         for (name, ty) in [("emergencyContactAddress", "String"), ("lastVeterinaryExaminationOutcome", status.as_str())] {
@@ -95,7 +81,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     if nested {
         values.push(("home", json!([{ "fields": { "street": "Crown Street 14", "city": "Springfield" } }])));
     }
-    // The last slot's row is the one selected in Models on the narrow screen.
     let mut last = String::new();
     for (feature, values) in values {
         let session = shell.session.as_mut().ok_or("the sample needs a session")?;
@@ -127,7 +112,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// The automation id of `part` of the line of the attribute named `name`, in the Slots `h` shows.
 pub(super) fn control(h: &egui_kittest::Harness<'static, Shell>, name: &str, part: &str) -> Result<String, String> {
     let store = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
     let named = |f: &Obj| store.class_of(*f).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(store, *f) == name;
@@ -135,8 +119,6 @@ pub(super) fn control(h: &egui_kittest::Harness<'static, Shell>, name: &str, par
     Ok(format!("{SLOT_ID}.{feature}.{part}"))
 }
 
-/// The automation id of `part` of the line of the field named `field` of the data value the attribute
-/// named `name` holds, in the Slots `h` shows (AR-949).
 pub(super) fn nested_control(h: &egui_kittest::Harness<'static, Shell>, name: &str, field: &str, part: &str) -> Result<String, String> {
     let store = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
     let named = |f: &Obj, name: &str| store.class_of(*f).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(store, *f) == name;
@@ -148,8 +130,6 @@ pub(super) fn nested_control(h: &egui_kittest::Harness<'static, Shell>, name: &s
     Ok(format!("{SLOT_ID}.{}.{f}.{part}", store.uuid(n).map_err(|e| e.to_string())?))
 }
 
-/// Takes the drawn sample to what `screen` shows: `old` typed for age and refused, then a third tag
-/// being typed; or `Replace…` pressed on risk, its field open.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     let types = |h: &mut egui_kittest::Harness<'static, Shell>, text: &str| {
         h.event(egui::Event::Text(text.into()));
@@ -186,10 +166,6 @@ mod tests {
     use super::*;
     use archforge_ui_egui::theme::ThemeKind;
 
-    /// Every word of the panel stays within its margins in each language the bundled faces can
-    /// write, at the width Properties opens with and at its narrowest, where a field or a select cuts
-    /// a value too long for it, and so does every word of an open list of objects (AR-963). Japanese
-    /// and Chinese, whose faces the system gives, say the same in fewer columns.
     #[test]
     fn the_editors_words_fit_the_panel_in_every_language() {
         for (screen, least) in [

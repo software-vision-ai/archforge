@@ -96,10 +96,6 @@ fn another_session_shown_is_drawn_from_an_index_of_its_own() {
     assert_ne!(lines[0], lines[1]);
 }
 
-/// What reads the diagram's lines over the canvas each frame, a selected line's handles or the card
-/// under the pointer, reads the index the frame drew from while the diagram is as it was then; once a
-/// command changed it, before a frame draws it again, an index of its own, which the canvas does not
-/// keep.
 #[test]
 fn the_overlays_read_the_index_the_canvas_drew_from_while_the_diagram_is_as_it_was() {
     let (mut h, d, a, _, _) = sketch_harness();
@@ -118,9 +114,6 @@ fn the_overlays_read_the_index_the_canvas_drew_from_while_the_diagram_is_as_it_w
     assert!(!Arc::ptr_eq(&drawn, &redrawn) && Arc::ptr_eq(&redrawn, &current(&h)), "drawn again: the new index it keeps");
 }
 
-/// A frame reads where each card is drawn from the index it draws from, measuring no card again
-/// (AR-946): drawn from an index that holds each card 40 units lower and 30 taller than the store
-/// does, it paints each there; a card a drag previews is painted at its preview.
 #[test]
 fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
     let (mut h, d, a, b, _) = sketch_harness();
@@ -187,10 +180,6 @@ fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
     assert_ne!(card(&a), Some(stored), "not where the store holds it");
 }
 
-/// A frame of a diagram as it was measures no card again (AR-946): its extent, which fits and floors
-/// the zoom, its minimap and its cards are read from the index it draws from, so panning, zooming and
-/// selecting measure none; a command that changes the diagram has the index built again, which
-/// measures each card, and the frames after it none.
 #[test]
 fn a_frame_of_a_diagram_as_it_was_measures_no_card_again() {
     let (mut h, _, a, _, _) = sketch_harness();
@@ -214,9 +203,6 @@ fn a_frame_of_a_diagram_as_it_was_measures_no_card_again() {
     unchanged(&mut h, "moved");
 }
 
-/// A frame of a drag measures each card dragged once (AR-946): where the frame draws it, at the
-/// drag's preview. What it draws over the diagram, the cards selected among it, reads each card
-/// where the frame drew it and measures none again.
 #[test]
 fn a_frame_of_a_drag_of_several_cards_measures_each_once() {
     let (mut h, _, a, b, _) = sketch_harness();
@@ -244,9 +230,6 @@ fn a_frame_of_a_drag_of_several_cards_measures_each_once() {
     assert!(h.state().canvas.gesture.is_none(), "dropped");
 }
 
-/// A frame works out only the cards a gesture previews (AR-946): none while nothing is dragged,
-/// whatever the diagram holds, measuring none, and the one card dragged while it is. Every other card
-/// is read from the index where it is drawn.
 #[test]
 fn a_frame_works_out_only_the_cards_a_gesture_previews() {
     let (mut h, _, a, _, _) = sketch_harness();

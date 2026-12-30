@@ -1,18 +1,12 @@
-//! Run folders: one private folder per server start, holding its configuration, its log, its
-//! privileges and its socket. Only a folder this crate made is ever removed, and only its known
-//! entries.
-
 use std::path::{Path, PathBuf};
 
 use crate::{Error, paths};
 
 const PREFIX: &str = "af-";
 const NAME_LEN: usize = 8;
-/// The files a run folder holds, and the folders.
 const FILES: &[&str] = &["server.yaml", "server.log", "db.sock"];
 const FOLDERS: &[&str] = &["doltcfg", "nofiles"];
 
-/// Where run folders go by default: per-user temporary folders, short enough for a socket path.
 pub(crate) fn default_root(records: &Path) -> PathBuf {
     if cfg!(windows) {
         return records.join("run");
@@ -21,9 +15,6 @@ pub(crate) fn default_root(records: &Path) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute() && p.is_dir()).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
-/// The run root, canonicalised and checked to be a usable folder, with this user's id on unix. A
-/// root others can write to must be sticky (as `/tmp` is), so nobody else can rename or replace
-/// a run folder in it.
 pub(crate) fn checked_root(root: &Path) -> Result<(PathBuf, Option<u32>), Error> {
     let unsafe_root = |why: String| Error::RunRootUnsafe { path: root.to_path_buf(), why };
     if cfg!(windows) {
@@ -63,8 +54,6 @@ pub(crate) fn is_run_dir_name(name: &str) -> bool {
     name.strip_prefix(PREFIX).is_some_and(|rest| rest.len() == NAME_LEN && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
-/// A new run folder under `root`, private to this user, made exclusively, and checked again once
-/// made.
 pub(crate) fn create(root: &Path, uid: Option<u32>) -> Result<PathBuf, Error> {
     let mut last = None;
     for _ in 0..5 {
@@ -98,17 +87,12 @@ fn make_private(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir(dir)
 }
 
-/// Whether `dir` is a run folder of this crate's: named as it names them, directly under `root`,
-/// a real folder (not a link), owned by `uid` on unix.
 pub(crate) fn is_own(root: &Path, dir: &Path, uid: Option<u32>) -> bool {
     dir.file_name().and_then(|n| n.to_str()).is_some_and(is_run_dir_name)
         && dir.parent() == Some(root)
         && std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink() && owned_by(&m, uid))
 }
 
-/// Removes a run folder if it passes every check: named as this crate names them, directly under
-/// `root`, a real folder (not a link), owned by `uid` on unix. Only its known entries go; anything
-/// else keeps it in place and is logged. Returns whether it is gone.
 pub(crate) fn remove(root: &Path, dir: &Path, uid: Option<u32>) -> bool {
     let Some(name) = dir.file_name().and_then(|n| n.to_str()) else { return false };
     if !is_run_dir_name(name) || dir.parent() != Some(root) {
@@ -170,7 +154,6 @@ fn owned_by(meta: &std::fs::Metadata, uid: Option<u32>) -> bool {
     uid.is_some_and(|u| meta.uid() == u)
 }
 
-/// Windows: std cannot read a folder's owner; run folders sit in the user's own profile.
 #[cfg(not(unix))]
 fn owned_by(_meta: &std::fs::Metadata, _uid: Option<u32>) -> bool {
     true
@@ -193,12 +176,10 @@ mod tests {
         std::fs::write(dir.join("doltcfg/privileges.db"), "x").unwrap();
         assert!(remove(&root, &dir, uid));
         assert!(!dir.exists());
-        // An unknown entry keeps the folder.
         let dir = create(&root, uid).unwrap();
         std::fs::write(dir.join("keep.txt"), "x").unwrap();
         assert!(!remove(&root, &dir, uid));
         assert!(dir.join("keep.txt").exists());
-        // A wrongly named folder, or one outside the root, is never touched.
         let other = root.join("af-notours");
         std::fs::create_dir(&other).unwrap();
         assert!(!remove(&root, &other, uid));

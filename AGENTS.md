@@ -69,6 +69,17 @@ A library crate `<name>` is the package `archforge-<name>` in `crates/<name>/`. 
 states its purpose, layer, binding rules, and public API. Read that README before you change the
 crate. Update it in the same change when one of those four changes.
 
+## No comments in code
+
+Write none, doc comments included, in every language and file type but Markdown. The code itself is
+the memory, and an old comment can lead to new faults. What a reader needs beyond the code goes into
+the crate's `README.md` or `docs/`. Only lines that a tool acts on may stay:
+
+- a `#!` line, and a linter or editor directive such as `# shellcheck disable=…`;
+- the mark `// not a diagram kind: <what it is>`, which `cargo xtask kinds` reads;
+- a doc comment that holds nothing but a code example, which `cargo test` runs;
+- the `# Provenance:` line of a translated catalogue, which a test holds to its exact text.
+
 ## Rules the gate enforces
 
 Each rule fails a gate step. Write to it from the start.

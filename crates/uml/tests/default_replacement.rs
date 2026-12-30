@@ -1,9 +1,3 @@
-//! A package's default diagram replaced as it is removed, through the commands alone, as the model
-//! and an agent see it (AR-658): a choice read before another caller changed the default is stale
-//! in both forms, and on the revision read now it is judged afresh; the interface's labelled step
-//! and an agent's command give the same answer, the same ids and the same store, each one undo step
-//! undone and redone exactly; removing a whole package, top-level or nested, never makes a
-//! replacement.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +13,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A session over a store holding only the project's Model, its new ids counted from one.
 fn session() -> S {
     let mut n = 0u64;
     let ids = Box::new(move || {
@@ -39,26 +32,20 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd` and gives the id it answers with.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Sales and its Archive, Order shown on Sales's two diagrams, and Billing beside them, all in the
-/// root package, which has a default of its own.
 struct Scene {
     root: String,
     sales: String,
     archive: String,
-    /// Sales's first diagram, bound as its default as it was made.
     overview: String,
     detail: String,
-    /// Archive's own default.
     archived: String,
 }
 
-/// The scene every test starts from, built by the commands a person or an agent runs.
 fn scene(s: &mut S) -> Scene {
     let sales = run(s, "uml.package.add", json!({ "name": "Sales" }));
     let archive = run(s, "uml.package.add", json!({ "name": "Archive", "parent": sales }));
@@ -76,26 +63,22 @@ fn scene(s: &mut S) -> Scene {
     Scene { root, sales, archive, overview, detail, archived }
 }
 
-/// The revision the session is at, as `expected_revision` takes it.
 fn token(s: &S) -> Json {
     let at = s.token();
     json!({ "history": at.history, "revision": at.revision })
 }
 
-/// The store's rows, to compare one state with another.
 fn rows_of(s: &S) -> Rows {
     let tables = [archforge_core::TABLES, archforge_diagram::TABLES, archforge_uml::TABLES].concat();
     let junctions = [archforge_core::JUNCTIONS, archforge_diagram::JUNCTIONS, archforge_uml::JUNCTIONS].concat();
     rows::snapshot(s.doc(), &tables, &junctions).unwrap()
 }
 
-/// The ids of the live diagrams.
 fn diagrams(s: &S) -> BTreeSet<String> {
     let st = s.doc();
     st.alive().filter(|o| st.class_of(*o).ok() == Some(DIAGRAM)).map(|o| st.uuid(o).unwrap().to_string()).collect()
 }
 
-/// Every live diagram's element, by their ids.
 fn elements(s: &S) -> BTreeMap<String, String> {
     let st = s.doc();
     let id = |o: Obj| st.uuid(o).unwrap().to_string();
@@ -106,7 +89,6 @@ fn elements(s: &S) -> BTreeMap<String, String> {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(DIAGRAM)).map(|d| (id(d), element(d))).collect()
 }
 
-/// Every binding by its ids: (its owner's, its own, its diagram's).
 fn bound(s: &S) -> BTreeSet<(String, String, String)> {
     let st = s.doc();
     let id = |o: Obj| st.uuid(o).unwrap().to_string();
@@ -118,23 +100,19 @@ fn bound(s: &S) -> BTreeSet<(String, String, String)> {
     archforge_diagram::defaults::bindings(st).into_iter().map(ends).collect()
 }
 
-/// The object the id `id` names.
 fn at(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// `p` with the keys of `form` added: one of the two forms of a replacement.
 fn joined(mut p: Json, form: &Json) -> Json {
     p.as_object_mut().unwrap().extend(form.as_object().unwrap().clone());
     p
 }
 
-/// The two forms of a replacement in the scene: Sales's other diagram, and a new one.
 fn forms(c: &Scene) -> [Json; 2] {
     [json!({ "replacement_diagram": c.detail }), json!({ "create_replacement": { "name": "Sales map" } })]
 }
 
-/// The diagram the package `id` opens to, by its id.
 fn default_of(s: &S, id: &str) -> Option<String> {
     let st = s.doc();
     match resolve(st, at(s, id)) {
@@ -143,14 +121,10 @@ fn default_of(s: &S, id: &str) -> Option<String> {
     }
 }
 
-/// The steps on top of the history: the one undo takes back and the one redo makes again, by their
-/// labels and the revisions they lead back to.
 fn history(s: &S) -> (Option<String>, Option<u64>, Option<String>) {
     (s.undo_label().map(str::to_string), s.undo_revision(), s.redo_label().map(str::to_string))
 }
 
-/// `diagram.remove` given `p`, checked to be refused with the store, the revision and the steps to
-/// undo and redo as they were: the refusal's parameter and reason.
 fn refused(s: &mut S, p: Json) -> (Option<String>, Option<Reason>) {
     let (at, before, steps) = (s.token(), rows_of(s), history(s));
     let Err(EngineError::Failed { error, .. }) = s.execute("diagram.remove", &p) else { panic!("{p} was not refused") };
@@ -159,24 +133,16 @@ fn refused(s: &mut S, p: Json) -> (Option<String>, Option<Reason>) {
     (error.key, error.reason)
 }
 
-/// A choice that would go, read before an agent added a class, is stale in both forms, and so is one
-/// read before an agent chose another default, each naming the revision read and the one now. Retried on the revision read now, the old default needs no replacement in
-/// either form; a new one's invalid name is refused, and a replacement removed since is stale on the
-/// revision it was chosen on and no diagram on the one after, each with nothing made and a step
-/// waiting to be redone kept.
 #[test]
 fn a_choice_read_before_a_concurrent_default_set_is_refused_and_judged_afresh() {
     let mut s = session();
     let c = scene(&mut s);
-    // A class added and undone, waiting to be made again while each choice is refused: the rows
-    // with it, which redo must bring back.
     let pending = |s: &mut S, name: &str| {
         run(s, "uml.class.add", json!({ "package": c.sales, "name": name }));
         let added = rows_of(s);
         s.undo().unwrap();
         added
     };
-    // A choice that would go but for its revision, read before an agent added a class.
     let (old, was) = (token(&s), s.token());
     s.execute_from("uml.class.add", &json!({ "package": c.sales, "name": "Ledger" }), Some("Claude")).unwrap();
     let added = pending(&mut s, "Journal");
@@ -217,16 +183,12 @@ fn a_choice_read_before_a_concurrent_default_set_is_refused_and_judged_afresh() 
     assert_eq!(default_of(&s, &c.sales), Some(c.detail.clone()), "the agent's choice stays");
 }
 
-/// Both forms run as the interface's labelled step and as an agent's command give the same answer,
-/// the same ids and the same store; one undo step brings the old default back and redo the new one,
-/// under the binding's id and the replacement's.
 #[test]
 fn an_agents_removal_gives_what_the_interfaces_step_gives_undone_and_redone_exactly() {
     for n in 0..2 {
         let (mut ui, mut agent) = (session(), session());
         let (c, _) = (scene(&mut ui), scene(&mut agent));
         let form = forms(&c)[n].clone();
-        // Each session reads its own revision, as the dialog and the agent each do.
         let asked = |s: &S| joined(json!({ "diagram": c.overview, "expected_revision": token(s) }), &form);
         let (p, by_agent_p) = (asked(&ui), asked(&agent));
         let (before, binding) = (rows_of(&ui), bound(&ui).into_iter().find(|b| b.0 == c.sales).unwrap().1);
@@ -253,10 +215,6 @@ fn an_agents_removal_gives_what_the_interfaces_step_gives_undone_and_redone_exac
     }
 }
 
-/// A package removed whole hands its diagrams up and makes none: nested Archive to Sales, and
-/// top-level Sales to the root, Archive moving up beside them with its own default. The removed
-/// package's binding goes; every other stays as it was, under its id and naming the same diagram;
-/// one undo step brings it all back.
 #[test]
 fn removing_a_whole_package_never_makes_a_replacement() {
     let mut s = session();

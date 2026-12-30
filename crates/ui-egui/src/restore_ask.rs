@@ -1,7 +1,3 @@
-//! Restoring a version as the person meets it (`docs/design/versioning.md`, section 7, frames V4.1
-//! to V4.4): when it is offered, the question that says what it will do, and what is said when it
-//! did not finish, once no other question is up. The restore itself is [`Shell::restore_version`].
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -18,37 +14,26 @@ use crate::{Shell, chat_panel, version_chip, widgets};
 
 const WIDTH: f32 = 480.0;
 
-/// The version a question is about and, once tried, why restoring it did not finish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
     commit: String,
-    /// When it was saved, as the list says it: the new version is named after this.
     saved: String,
-    /// How the question names it.
     named: String,
     failure: Option<String>,
-    /// Whether the failure is one trying again could change, and Retry is offered.
     retry: bool,
 }
 
-/// A restore started here, kept until it ends and, ended without restoring, until that is said.
 pub(crate) struct Restoring {
     path: PathBuf,
     confirm: Confirm,
-    /// The undo history of the session it ended on, the only one its failure is about.
     ended_on: Option<u64>,
 }
 
-/// The time now, as the list says it: a restore asked for now keeps unsaved work under a name
-/// dated so, `Before restoring 8 Nov 15:42`.
 pub(crate) fn asked_at(shell: &Shell) -> String {
     let clock = chat_panel::clock(shell);
     date_and_time(clock.now, clock)
 }
 
-/// Whether restoring `commit` is on offer: not a version that can't be read, nor the last version
-/// with nothing unsaved, which is what current work holds. A version equal to the work in any other
-/// way is only found when it runs (section 7).
 pub(crate) fn offered(shell: &Shell, commit: &str) -> bool {
     let v = &shell.versions;
     let listed = last_version(v).filter(|_| last_known(v)).is_some_and(|last| last == commit);
@@ -56,16 +41,12 @@ pub(crate) fn offered(shell: &Shell, commit: &str) -> bool {
     !v.unavailable.contains_key(commit) && (shell.shown_unsaved() || !(listed || stepped))
 }
 
-/// Why no restore starts now: one in another project still open ended without restoring and
-/// waits to say so. Started, a restore here would take its place and that failure would be lost.
 pub(crate) fn held_back(shell: &Shell) -> Option<String> {
     let r = shell.versions.restoring.as_ref().filter(|r| r.confirm.failure.is_some())?;
     let tab = shell.tabs.iter().find(|t| t.path == r.path).filter(|_| shell.project.as_ref().is_none_or(|o| o.path != r.path))?;
     Some(fmt(&tr("A restore in {project} did not finish. Go to {project} to see why first."), &[("project", &tab.name)]))
 }
 
-/// Asks whether to restore the version `commit`, saved at `saved` and called `named`, about the
-/// project and session shown now.
 pub(crate) fn ask(shell: &mut Shell, (commit, saved, named): (String, String, String)) {
     if let Some(path) = shell.project.as_ref().map(|o| o.path.clone()) {
         let confirm = Confirm { commit, saved, named, failure: None, retry: true };
@@ -73,8 +54,6 @@ pub(crate) fn ask(shell: &mut Shell, (commit, saved, named): (String, String, St
     }
 }
 
-/// Starts the restore asked for, its failure to come back here. Chat's question keeps it waiting;
-/// refused, or held back by another project's failure, the reason goes where a refused view's does.
 fn go(shell: &mut Shell, confirm: Confirm) {
     if let Some(words) = held_back(shell) {
         shell.canvas.say_refused_step(Some(words));
@@ -93,10 +72,6 @@ fn go(shell: &mut Shell, confirm: Confirm) {
     }
 }
 
-/// Once a frame, after the replacement's step: a restore that is neither running, nor waiting for
-/// Chat's question, nor failed is over. A failed one comes back saying why, over the session it
-/// ended on, once no other question is up and its project shows again; one whose session another
-/// has replaced is no longer kept.
 pub(crate) fn keep(shell: &mut Shell) {
     if shell.replacing.is_some() {
         return;
@@ -115,9 +90,6 @@ pub(crate) fn keep(shell: &mut Shell) {
     }
 }
 
-/// A restore started here ended without restoring: why, in the words of [`Shell::failure_words`] now,
-/// whether trying again could change it (`retry`), and the session it ended on are kept for
-/// [`keep`] to tell. A failure already kept stays as it was.
 pub(crate) fn failed(shell: &mut Shell, retry: bool) {
     let why = shell.failure_words().unwrap_or_else(|| tr("The change did not finish, so the project is as it was."));
     let ended_on = shell.session.as_ref().map(|s| s.history());
@@ -126,9 +98,6 @@ pub(crate) fn failed(shell: &mut Shell, retry: bool) {
     }
 }
 
-/// Draws the question over the window and acts on its answer. Enter does nothing here: a Restore
-/// is chosen with the pointer or by moving to its button. Escape pressed alone closes it; with a
-/// modifier it does nothing.
 pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     let p = *ux::palette(ui.visuals().dark_mode);
     let window = ui.ctx().content_rect();
@@ -150,8 +119,6 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     }
 }
 
-/// The question's card, or its failure in place of what it would do; gives whether Restore or Retry
-/// was clicked, and whether Cancel or Close was.
 fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str, c: &Confirm) -> (bool, bool) {
     let paint = ui.painter().clone();
     let width = WIDTH.min(window.width() - 32.0).max(240.0);
@@ -164,12 +131,10 @@ fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str
         blocks.push(small(&tr("The restore did not finish"), p.danger));
         blocks.push(small(why, p.text));
     } else {
-        // The name the host stores it under (`restored_message`), untranslated, as History shows it.
         let name = format!("Restored the version of {}", c.saved);
         let adds = fmt(&tr("A new version with that content is added on top of the history, called \"{name}\"."), &[("name", &name)]);
         blocks.push(small(&format!("{adds} {}", tr("Nothing is rewound or removed, and later versions stay in History.")), p.text_secondary));
         if shell.shown_unsaved() {
-            // Named as the host names it (`before_message`), dated now; drawn again as the minute turns.
             let name = format!("Before restoring {}", asked_at(shell));
             ui.ctx().request_repaint_after(Duration::from_secs(60 - chat_panel::clock(shell).now % 60));
             let saves = fmt(&tr("Your unsaved changes are saved first, as a version called \"{name}\"."), &[("name", &name)]);

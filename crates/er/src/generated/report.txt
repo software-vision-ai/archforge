@@ -1,4 +1,4 @@
-er 1 from XMI (FNV-1a 64 e8ed35e397cf13e6)
+er 1 from XMI (FNV-1a 64 b5e4b53623309169)
 classes: 19 (16 concrete, 3 abstract)
 properties: 84 (1 derived or derived unions without a field, 16 composite, 0 with an opposite)
 data types: 14 (9 enumerations)

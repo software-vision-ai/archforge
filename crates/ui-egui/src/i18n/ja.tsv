@@ -1,6 +1,4 @@
-# 日本語カタログ。列: kind、context、key、text（i18n/mod.rs を参照）。行は関連する項目の隣に置きます。
 # Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.
-# アプリケーションメニュー
 str		Services	サービス
 str		Hide Archforge	Archforge を非表示
 str		Hide Others	ほかを非表示
@@ -14,7 +12,6 @@ str	menu	View	表示
 str	menu	Window	ウィンドウ
 str		Minimise	最小化
 str	window	Zoom	拡大/縮小
-# Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	menu.file	F
 str	access	menu.edit	E
 str	access	menu.view	V
@@ -73,7 +70,6 @@ str		Already showing	すでに表示中です
 str		Open project…	プロジェクトを開く…
 str		Find…	検索…
 str		Save	保存
-# 生成
 str		Generate…	生成…
 str		Generate	生成
 str		An agent connected to Archforge writes it from the model and its skills.	Archforge に接続したエージェントが、モデルとそのスキルから作成します。
@@ -103,7 +99,6 @@ str		Copied. Paste the request to your agent; it reads the model through MCP.	�
 str		The model changed after the request was copied; copy it again so the agent reads this revision.	依頼をコピーした後にモデルが変わりました。エージェントがこのリビジョンを読み取れるよう、もう一度コピーしてください。
 str		Copy request	依頼をコピー
 str		{name} — Archforge	{name} — Archforge
-# ホーム
 str		Recent projects	最近使ったプロジェクト
 str		Close project	プロジェクトを閉じる
 str		Close	閉じる
@@ -119,7 +114,6 @@ str		Show recent projects as a gallery	最近のプロジェクトをギャラ�
 str		Show recent projects as a list	最近のプロジェクトをリストで表示
 str		Sort recent projects by name	最近のプロジェクトを名前で並べ替え
 str		Sort recent projects by last opened	最近のプロジェクトを最後に開いた順で並べ替え
-# ワークスペース
 str		Find an element, view, or action	要素、ビュー、操作を検索
 str		Nothing in the model yet	モデルにはまだ何もありません
 str		Add	追加
@@ -221,7 +215,6 @@ str		On {branch} · {status}	{branch} 上 · {status}
 str		{branch} · {status}	{branch} · {status}
 str		Chat is using the model	チャットがモデルを使用中
 str		Agent access off	エージェントのアクセスはオフ
-# チャットパネル
 str		Conversation	会話
 str		Conversations	会話
 str		New conversation	新しい会話
@@ -922,7 +915,6 @@ str		New project	新規プロジェクト
 str		New project…	新規プロジェクト…
 str		A clean start for your next idea.	次のアイデアを、まっさらな状態から。
 str		Create project	プロジェクトを作成
-# 新規プロジェクトのダイアログ
 str		Your models and every view of them, in one project.	モデルとそのすべてのビューを、1 つのプロジェクトに。
 str		Project name	プロジェクト名
 str		Name your project	プロジェクトに名前を付ける
@@ -962,7 +954,6 @@ str		Install Dolt	Dolt をインストール
 str		Look again	もう一度探す
 str		The project could not be created.	プロジェクトを作成できませんでした。
 str		The work stopped without an answer.	処理が応答なしで止まりました。
-# ホーム（続き）
 str		Open a project	プロジェクトを開く
 str		Continue from a project on this device.	このデバイス上のプロジェクトから続けます。
 str		Browse files	ファイルを参照
@@ -1010,23 +1001,16 @@ str		On this diagram · {n}	この図に · {n}
 str		Role	ロール
 str		More	その他
 str		No	いいえ
-# クラス図
-# プロパティのクラスメンバー
 str		{list}, {next}	{list}、{next}
 str		{first} and {second}	{first} と {second}
 str		{first}, {second} and {third}	{first}、{second}、{third}
-# Stereotypes applied (AR-135)
 str		Type an expression. A constraint without one states no rule.	式を入力してください。式のない制約はルールを表しません。
 str		Give the elements as a list of ids.	要素は ID のリストで指定してください。
 str		An element is named twice. Name each element once.	要素が 2 回指定されています。要素はそれぞれ 1 回だけ指定してください。
 str		{name} deleted	{name} を削除しました
 str		Read only	読み取り専用
-# クラスの関係
-# Templates (AR-130)
 str		Value	値
-# Template bindings (AR-131)
 str		From	始点
-# 汎化セット (AR-129)
 str		Rename	名前を変更
 str		Show in diagram	図で表示
 str		No diagram shows it yet	まだどの図にも表示されていません
@@ -1057,11 +1041,9 @@ str		{name} was already deleted.	{name} はすでに削除されています。
 str		A skill is removed from its tab	スキルはそのタブから削除します
 plural		{n} element	{n} 個の要素
 str		{what} removed	{what}を削除しました
-# パッケージ
 str		{name} removed; what it held moved to {parent}	{name} を削除しました。中身は {parent} に移動しました
 plural		{n} diagram moved to {parent}	{n} 個の図を {parent} に移動しました
 plural		{n} relationship removed	{n} 件のリレーションシップを削除しました
-# メタモデルが名付けるものの言葉
 str		Applies to	適用先
 str		Body	本文
 str		Derivation	導出
@@ -1078,7 +1060,6 @@ str		Tag	タグ
 str		Trace	トレース
 str		Type pattern	型パターン
 str		Unknown	不明
-# 閉じるときの未保存の変更
 str		Close and lose changes	閉じて変更を破棄
 str		Close without writing	書き込まずに閉じる
 str		Close {name}?	{name} を閉じますか？
@@ -1092,7 +1073,6 @@ str		Keep open	開いたままにする
 str		Save the changes to {name}?	{name} への変更を保存しますか？
 str		Changes that are not in the project are lost.	プロジェクトに入っていない変更は失われます。
 str		The changes to {name} cannot be written	{name} への変更を書き込めません
-# Linux のフォルダーピッカー
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	フォルダーピッカーを開けませんでした: お使いのデスクトップ用に xdg-desktop-portal とバックエンドをインストールしてください。
 str		No folder picker could open; Archforge's log says why.	フォルダーピッカーを開けませんでした。理由は Archforge のログに記録されています。
 str		{day} {month} {time}	{month}{day}日 {time}

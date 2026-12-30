@@ -1,7 +1,3 @@
-//! Skills over the ER notation: every skill command's round trip with
-//! undo, refusals that change nothing, what applies to an element over four levels of the
-//! hierarchy, kinds and type patterns, overrides by name, trigger filtering, and the cascade when
-//! a subject goes.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::skills::{EffectiveSkill, effective_skills, skills, skills_on};
@@ -65,7 +61,6 @@ fn picture(st: &Store) -> Picture {
         .collect()
 }
 
-/// Runs a command, undoes and redoes it, and checks the store's picture at each step.
 fn round_trip(s: &mut Session, cmd: &str, p: &Json) -> Json {
     let before = picture(s.doc());
     let out = s.execute(cmd, p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value;
@@ -78,7 +73,6 @@ fn round_trip(s: &mut Session, cmd: &str, p: &Json) -> Json {
     out
 }
 
-/// A schema with a customer (a key and a timestamp column), an order and a relationship.
 struct Sample {
     schema: String,
     customer: String,
@@ -180,11 +174,9 @@ fn refusals_change_nothing() {
         assert!(!refused(&mut s, "skill.set-body", json!({ "skill": naming, "body": body })).is_empty());
         assert_eq!(picture(s.doc()), kept, "a refused text changes nothing");
     }
-    // The longest text a skill may have is taken.
     run(&mut s, "skill.set-body", json!({ "skill": naming, "body": "a".repeat(16_000) }));
     let why = refused(&mut s, "skill.add", json!({ "subject": sm.schema, "name": "naming" }));
     assert!(why.contains("already"), "{why}");
-    // The same name on another subject is fine.
     id(&mut s, "skill.add", json!({ "subject": sm.customer, "name": "Naming" }));
     assert_eq!(skills(s.doc()).len(), 2);
 }
@@ -206,34 +198,28 @@ fn effective_skills_read_outermost_first_and_the_most_specific_last() {
     let (schema, customer, order, key, placed_at, places) =
         (obj(st, &sm.schema), obj(st, &sm.customer), obj(st, &sm.order), obj(st, &sm.key), obj(st, &sm.placed_at), obj(st, &sm.places));
 
-    // A table: the project's, then the schema's general one, then the schema's table skill, then its own.
     let eff = effective_skills(s.view(), st, customer, None);
     assert_eq!(names(st, &eff), ["Draw left to right", "Project naming", "Shop wide", "Every table", "Customer naming"]);
     assert_eq!(eff[0].origin, None);
     assert_eq!(eff[2].origin, Some(schema));
     assert_eq!(eff[4].origin, Some(customer));
 
-    // The naming trigger alone.
     let eff = effective_skills(s.view(), st, customer, Some(SkillTrigger::Naming));
     assert_eq!(names(st, &eff), ["Project naming", "Shop wide", "Every table", "Customer naming"]);
 
-    // A relationship gets the relationship skill, never the table one.
     let eff = effective_skills(s.view(), st, places, None);
     assert_eq!(names(st, &eff), ["Draw left to right", "Project naming", "Shop wide", "Every relationship"]);
 
-    // A TIMESTAMP column matches the exact type and the date category; a BIGINT column neither.
     let eff = effective_skills(s.view(), st, placed_at, None);
     assert_eq!(names(st, &eff), ["Draw left to right", "Project naming", "Shop wide", "Timestamps", "Dates", "Project naming"]);
     let eff = effective_skills(s.view(), st, key, None);
     assert_eq!(names(st, &eff), ["Draw left to right", "Project naming", "Shop wide", "Customer naming"]);
 
-    // Order's own "Project naming" replaces the project's.
     let eff = effective_skills(s.view(), st, order, Some(SkillTrigger::Naming));
     assert_eq!(names(st, &eff), ["Project naming", "Shop wide", "Every table", "Project naming"]);
     assert_eq!(eff[0].overridden_by, Some(eff[3].skill));
     assert_eq!(active(st, &eff), ["Shop wide", "Every table", "Project naming"]);
 
-    // The query says the same, with origins and overrides as ids.
     let got = run(&mut s, "skill.effective", json!({ "element": sm.order, "trigger": "naming" }));
     let list = got["skills"].as_array().unwrap();
     assert_eq!(list.len(), 4);
@@ -272,7 +258,6 @@ fn the_type_categories_read_common_sql_types() {
     assert_eq!(category_of("BOOLEAN"), Some("boolean"));
     assert_eq!(category_of("BYTEA"), Some("binary"));
     assert_eq!(category_of("GEOMETRY"), None);
-    // The word is read whole, whatever letters it has, one of A to Z with a mark after it too (AR-1008).
     for other in ["INT\u{c9}R\u{ca}T", "int\u{e9}r\u{ea}t", "DATE\u{308}I", "TEXT\u{6587}"] {
         assert_eq!(category_of(other), None, "{other}");
     }
@@ -282,7 +267,6 @@ fn the_type_categories_read_common_sql_types() {
     assert!(!type_matches("TIMESTAMP", "DATE"));
 }
 
-/// A skill's exact type pattern matches a column's type whatever the case of any letter (AR-1005).
 #[test]
 fn a_type_pattern_matches_whatever_the_case_of_any_letter() {
     let mut s = session();
@@ -295,8 +279,6 @@ fn a_type_pattern_matches_whatever_the_case_of_any_letter() {
     assert_eq!((applying(&mut s, &size), applying(&mut s, &other)), (1, 0));
 }
 
-/// A skill for a type reaches the columns whose type is an enum type or a domain by its name, a
-/// domain's by its base type's category too; an enum type's name is no category (AR-1009).
 #[test]
 fn a_type_pattern_reaches_columns_of_an_enum_type_and_a_domain() {
     let mut s = session();

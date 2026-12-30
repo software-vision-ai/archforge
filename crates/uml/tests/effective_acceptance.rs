@@ -1,10 +1,3 @@
-//! Effective resolution end to end (AR-678), over one model that joins an import cycle and a merge
-//! diamond: Sales and Billing import each other, Sales merges Base and Extra, and both merge Core.
-//! Built in several insertion orders, every package's result is the same, keys and provenance
-//! included. Built through commands with a diagram, resolving every package leaves the objects, their
-//! ids, the layout, the revision, the undo history and the stored rows as they were, and the project
-//! saved to rows and reopened gives the same results.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -20,12 +13,10 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
     Uuid([n; 16])
 }
 
-/// An empty store of the core, the diagrams and UML, its new ids counted on from `n`.
 fn store(mut n: u64) -> Store {
     let ids = Box::new(move || {
         n += 1;
@@ -42,7 +33,6 @@ fn store(mut n: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// An object `[n; 16]` of `kind`, named `name` when given, held by `owner` under `prop` when given.
 fn object(st: &mut Store, kind: archforge_mof::ClassId, n: u8, name: Option<&str>, owner: Option<(u8, archforge_mof::PropId)>) -> Obj {
     let o = st.create_with_uuid(kind, id(n)).unwrap();
     if let Some(name) = name {
@@ -59,8 +49,6 @@ fn object(st: &mut Store, kind: archforge_mof::ClassId, n: u8, name: Option<&str
     o
 }
 
-/// One step of building the model: a class with one attribute, or an import or a merge between
-/// two packages, by their numbers.
 #[derive(Clone, Copy)]
 enum Step {
     Class { n: u8, name: &'static str, owner: u8, attribute: &'static str },
@@ -68,12 +56,8 @@ enum Step {
     Merge { n: u8, receiving: u8, merged: u8 },
 }
 
-/// The packages: Sales 1, Billing 2, Base 3, Extra 4 and Core 5.
 const PACKAGES: [(u8, &str); 5] = [(1, "Sales"), (2, "Billing"), (3, "Base"), (4, "Extra"), (5, "Core")];
 
-/// Sales, Base, Extra and Core each own an Order with an attribute of its own and Billing an
-/// Invoice; Sales imports Billing (60), which imports Sales (61); Sales merges Base (70) and Extra
-/// (71), which both merge Core (72, 73).
 const STEPS: [Step; 11] = [
     Step::Class { n: 10, name: "Order", owner: 1, attribute: "id" },
     Step::Class { n: 20, name: "Order", owner: 3, attribute: "base" },
@@ -88,7 +72,6 @@ const STEPS: [Step; 11] = [
     Step::Merge { n: 73, receiving: 4, merged: 5 },
 ];
 
-/// The model built with the packages and then the steps taken in the order `order` gives.
 fn built(packages: &[usize], order: &[usize]) -> Store {
     let mut st = store(0);
     for &i in packages {
@@ -115,27 +98,20 @@ fn built(packages: &[usize], order: &[usize]) -> Store {
     st
 }
 
-/// The context of the package `package` in project 1 at revision 1 of history 1.
 fn at(package: Uuid) -> ResultContext {
     ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package }
 }
 
-/// The result of `package` in `st` with an unlimited budget.
 fn of(st: &Store, package: Uuid) -> EffectiveResult {
     resolve(st, &at(package), &Limits::DESIGN, &mut Budget::new()).unwrap()
 }
 
-/// The routes the sources of `result`'s member named `name` page.
 fn routes(result: &EffectiveResult, name: &str) -> Vec<Vec<Uuid>> {
     let record = result.members.iter().chain(&result.elements).find(|r| r.names[0].as_ref() == name).unwrap();
     let paged = pages::sources(result, 7, &record.key, None, 100, &mut Budget::new()).unwrap();
     paged.entries.iter().map(|r| r.route.clone()).collect()
 }
 
-/// Sales's Order is one record of its own Order and the three merged ones, Core's `core` once with
-/// a route through each side of the diamond; Invoice comes by the import, and no route returns to
-/// Sales through the cycle. Billing sees Sales's merged Order by its import. Built with the packages,
-/// the classes, the imports and the merges in other orders, every package's result is the same.
 #[test]
 fn a_cycle_of_imports_over_a_merge_diamond_resolves_the_same_in_every_insertion_order() {
     let all: Vec<usize> = (0..STEPS.len()).collect();
@@ -160,13 +136,11 @@ fn a_cycle_of_imports_over_a_merge_diamond_resolves_the_same_in_every_insertion_
     }
 }
 
-/// Runs `cmd` and gives the id it answers with.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The tables and junctions of the core, the diagrams and UML.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
@@ -174,13 +148,10 @@ fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// `st` as the rows a save stores.
 fn rows(st: &Store) -> archforge_mof::rows::Rows {
     archforge_mof::rows::snapshot(st, &tables().0, &tables().1).unwrap()
 }
 
-/// The same model built through commands, with Sales's Order placed on Sales's diagram; gives the
-/// session and the packages' ids.
 fn commanded() -> (S, Vec<Uuid>) {
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
@@ -211,9 +182,6 @@ fn commanded() -> (S, Vec<Uuid>) {
     (s, packages.iter().map(|p| Uuid::parse(p).unwrap()).collect())
 }
 
-/// Resolving every package reads only: the object count, the stored rows, which hold every id and
-/// the diagram's layout, the revision and the undo history are as they were. Saved to rows and
-/// reopened, the project gives every package the same result, its keys included.
 #[test]
 fn resolving_changes_nothing_authored_and_a_reopened_project_gives_the_same_results() {
     let (s, packages) = commanded();

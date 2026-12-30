@@ -1,4 +1,3 @@
-# UML · 简体中文目录。列：kind、context、key、text（参见 i18n/mod.rs）。各行与相关条目放在一起。
 # Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.
 str		built-in	内置
 str		New UML structure diagram	新建UML结构图
@@ -1245,7 +1244,6 @@ str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	关联类 · {package}
 str		Object · {package}	对象 · {package}
 str		Link object · {package}	链接对象 · {package}
-# What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	所有或嵌套层级
 str		units of work	工作单位
 str		bytes of the model read	所读模型的字节
@@ -1258,15 +1256,12 @@ str		cards in one view	一个视图中的卡片
 str		lines in one view	一个视图中的线
 str		bytes in one view	一个视图中的字节
 str		milliseconds of drawing time	绘制时间（毫秒）
-# How far an effective result is verified, and why the import cycles a package reaches give it none, on the Effective contents canvas.
 str		Type unresolved for {result}: {alternatives}	{result} 的类型未解决：{alternatives}
 str		{type} in {owner}	{owner} 中为 {type}
 str		none in {owner}	{owner} 中为无
 plural		The import cycles this package reaches leave {n} element, {name}, without one stable answer.	此包涉及的导入循环使 {n} 个元素（首个为 {name}）没有唯一的稳定答案。
-# What one source alone gives a row of a selected effective result whose type no merge rule settles, in Properties.
 str		This source gives {type}	此来源给出 {type}
 str		This source gives no type	此来源未给出类型
-# Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	C
 str	access	model.interface	I
 str	access	model.enumeration	E

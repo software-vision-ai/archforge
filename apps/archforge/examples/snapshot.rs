@@ -1,8 +1,3 @@
-//! Renders the window offscreen to a PNG, without opening one. Usage:
-//! `cargo run -p archforge --features snapshot --example snapshot -- <out.png> [light|dark] [width height [scale]] [--screen <name>]`,
-//! where `<name>` is a screen's name in `archforge::offscreen::SCREENS` (`home` when none is
-//! given).
-
 use archforge::offscreen::{SCREENS, Screen};
 use archforge_ui_egui::theme::ThemeKind;
 
@@ -13,7 +8,6 @@ fn main() {
     }
 }
 
-/// Reads the arguments, renders the screen asked for offscreen and writes it as a PNG.
 fn run() -> Result<(), String> {
     const USAGE: &str = "usage: snapshot <out.png> [light|dark] [width height [scale]] [--screen <name>]";
     let mut args: Vec<String> = std::env::args().skip(1).collect();

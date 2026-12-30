@@ -1,29 +1,3 @@
-//! The merge rules over an effective result (398-E2; design, "Optional types and merge result
-//! precision" and "Validation outcomes"): the type of each typed record, the dangling types that
-//! fail a result and the status of a result's findings.
-//!
-//! The merges of each package a result reads are checked as the merge commands check them, every
-//! rule ([`crate::merge::check`]), as a stored model, on the request's budget, which a cancel stops,
-//! each finding read at the result's revision. The check gives the contribution graph the records
-//! are keyed by, each result's type and where T4 points the targets met inside the merges.
-//!
-//! A record that is a typed element, as an attribute is, has a [`ResultType`], one of three kept
-//! apart: absent, an untyped element, which UML permits (TypedElement::type is 0..1); resolved, to a
-//! result of the merges or an authored element; or unresolved, with each source and its own type,
-//! shown as "Type unresolved" and never read as absent, as any type or as a supertype no rule
-//! names. A merged result's type is C6's ([`crate::merge::types`]), and one whose types C6 finds a
-//! violation in is unresolved too: no rule gives it a type. A record no merge makes has its
-//! authored type: among the merges' results where T4 points it, unresolved where T4 points it
-//! nowhere yet, as C6 reads such a type; elsewhere the type itself.
-//!
-//! A type reference to no element is the integrity error `merge.integrity.dangling-type`: a result
-//! holding a result of merges whose check found one, or a record whose own type is one, fails as
-//! [`ResolveError::DanglingType`], never giving an absent type or Not fully verified.
-//!
-//! A result's status is the outcome of all its findings ([`Outcome::of`]): the imports' and those
-//! of each package's merges it holds a result of, each finding once. A known violation dominates
-//! unresolved findings, which leave the result Not fully verified, and a diagnostic decides nothing.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Obj, Uuid};
@@ -39,10 +13,6 @@ use crate::merge::types::ResultType;
 use crate::merge::{Checking, Evaluation, Outcome, Rule, check};
 use crate::{TYPED_ELEMENT, typed_element};
 
-/// The merge rules checked over the merges of one package: each result's type by its place in the
-/// contribution graph, none for a result that is no typed element or that C6 or a dangling type
-/// leaves without one; where T4 points each target met inside the merges, by its UUID; the
-/// findings; and those of them about dangling types, picked out once.
 pub(super) struct Checked {
     types: Vec<Option<ResultType>>,
     rewrites: BTreeMap<Uuid, Target>,
@@ -50,10 +20,6 @@ pub(super) struct Checked {
     dangling: Box<[Finding]>,
 }
 
-/// The contribution graph of the merges `package` receives, its keys made in `keys`, with every
-/// merge rule checked over them, read at `inspected` on the request's budget, which the check
-/// spends by its own rules (`Reader::lend`): none for an element that is no package, or a package
-/// that merges nothing.
 pub(super) fn checked(
     read: &mut Reader<'_, '_, '_>,
     package: Obj,
@@ -74,15 +40,10 @@ pub(super) fn checked(
 }
 
 impl Checked {
-    /// Fails with the dangling types the check found, when it found any: they are in every result
-    /// that holds a result of these merges.
     pub(super) fn dangling(&self) -> Result<(), ResolveError> {
         if self.dangling.is_empty() { Ok(()) } else { Err(ResolveError::DanglingType(self.dangling.clone())) }
     }
 
-    /// The type of `result`, the merges' result at `at`, read once they hold no dangling type
-    /// ([`Checked::dangling`]): C6's, or for a typed result C6 gives none, unresolved with each
-    /// source, receiving first, and its type. None for a result that is no typed element.
     pub(super) fn type_at(&self, read: &mut Reader<'_, '_, '_>, (at, result): (usize, &Matched)) -> Result<Option<ResultType>, ResolveError> {
         if let Some(ty) = self.types.get(at).cloned().flatten() {
             return Ok(Some(ty));
@@ -94,8 +55,6 @@ impl Checked {
     }
 }
 
-/// The type no rule settles of a result of `sources`: unresolved with each source and its own
-/// type.
 pub(super) fn unsettled(read: &mut Reader<'_, '_, '_>, sources: impl Iterator<Item = Uuid>) -> Result<ResultType, ResolveError> {
     let mut alternatives = Vec::new();
     for source in sources {
@@ -105,9 +64,6 @@ pub(super) fn unsettled(read: &mut Reader<'_, '_, '_>, sources: impl Iterator<It
     Ok(ResultType::Unresolved(alternatives.into()))
 }
 
-/// The finding `merge.integrity.conflicting-results` about a record of `sources` that the merges
-/// of `packages` give different types (AR-874): its sources, then those packages, each at its
-/// display path, at `inspected`. No rule settles the record's type, so it is unresolved.
 pub(super) fn conflicting(
     read: &mut Reader<'_, '_, '_>,
     (sources, packages): (&[Uuid], &[Uuid]),
@@ -123,13 +79,6 @@ pub(super) fn conflicting(
     Ok(Finding { rule: Rule::ConflictingResults.id(), status, subjects, paths: paths.into(), inspected: inspected.clone() })
 }
 
-/// The type of the record of `element`, `uuid` of the metaclass `class` at the display path `path`,
-/// which no merge makes: none when it is no typed element; absent when it is untyped; else its
-/// type, where the merges `within` point it when the record is among their results, unresolved
-/// when they point it nowhere yet. T4 walks everything the merges' results hold, so it met this
-/// type: it points one outside the merges at itself, and nowhere only one held inside a result's
-/// element that is no result. A type that is no element fails the result, its finding read at
-/// `inspected`.
 pub(super) fn authored(
     read: &mut Reader<'_, '_, '_>,
     (uuid, element, class): (Uuid, Obj, ClassId),
@@ -151,16 +100,11 @@ pub(super) fn authored(
     }))
 }
 
-/// The integrity error about `uuid`, a typed element at the display path `path` whose type is no
-/// element, read at `inspected`.
 pub(super) fn dangling(uuid: Uuid, path: &Path, inspected: &Inspected) -> Finding {
     let (subjects, paths) = (Box::new([uuid]), Box::new([path.clone().into()]));
     Finding { rule: Rule::DanglingType.id(), status: FindingStatus::Violation, subjects, paths, inspected: inspected.clone() }
 }
 
-/// Gives `result` the findings of `checks` after its own, each once by its key, and the status all
-/// its findings make, a unit each finding read: its own and those of `checks` as they are
-/// gathered, then each again for the status.
 pub(super) fn conclude<'c>(
     result: &mut EffectiveResult,
     checks: impl Iterator<Item = &'c Checked>,

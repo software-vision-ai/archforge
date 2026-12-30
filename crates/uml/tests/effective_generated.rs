@@ -1,24 +1,3 @@
-//! Generated models (AR-874): many small models, each made from a seed, so a run is the same every
-//! time, of packages, classes, attributes typed by classes (or by a class that is gone), package and
-//! element imports (aliases among them), merges (chains and diamonds among them) and associations.
-//! Every package of each is resolved, and every result it gives must keep these invariants:
-//!
-//! 1. equal keys are one allocation, wherever the result holds them;
-//! 2. no record mixes the types of two merge contexts: when the package's merges alone and each of
-//!    its imports alone give one record two different types of merge results, each where the record
-//!    enters the whole result as it entered that variant, the record is unresolved, never the type
-//!    of whichever came first;
-//! 3. the budget spent covers the store reads made: resolved through a [`Reader`] that counts them,
-//!    the units the reads spent are at most those the request spent, and a budget of exactly that
-//!    much resolves the package again while one unit less stops it at the work limit.
-//!
-//! A model that breaks one is shrunk, an item at a time, to a smallest model that still breaks it,
-//! and the failure prints that model. The gate runs 4000 seeds in about two seconds; `SEEDS=n`
-//! runs n, and `long_run_generated_models_keep_the_invariants` a million others. Before each record
-//! knew its merge contexts, seed 2160 broke invariant 2:
-//! `an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved` in `effective_merge.rs` is
-//! its shrunk model.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -35,14 +14,10 @@ use archforge_uml::{
     named_element, namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
 
-/// The names classes are given, few so that packages share them and merges match them.
 const CLASSES: [&str; 3] = ["A", "B", "Owner"];
-/// The names attributes are given.
 const ATTRIBUTES: [&str; 2] = ["value", "next"];
-/// The aliases element imports may give.
 const ALIASES: [&str; 3] = ["Other", "A", "Alias"];
 
-/// What an attribute is typed by: nothing, a class of the model, or a class that is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ty {
     Untyped,
@@ -50,8 +25,6 @@ enum Ty {
     Gone,
 }
 
-/// An import held by the package `from`: of a package, public or private, or of a class, under an
-/// alias or its own name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Import {
     Package { from: usize, to: usize, public: bool },
@@ -66,8 +39,6 @@ impl Import {
     }
 }
 
-/// A model: its packages by number, its classes (package, name), attributes (class, name, type),
-/// merges (receiving, merged), imports and associations (package, end types).
 #[derive(Debug, Clone, Default)]
 struct Spec {
     packages: usize,
@@ -78,7 +49,6 @@ struct Spec {
     associations: Vec<(usize, usize, usize)>,
 }
 
-/// A small generator of numbers, SplitMix64, so each seed gives the same model on every run.
 struct Rng(u64);
 
 impl Rng {
@@ -90,7 +60,6 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    /// A number below `n`, which is not 0.
     fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next() % u64::try_from(n).unwrap()).unwrap()
     }
@@ -100,8 +69,6 @@ impl Rng {
     }
 }
 
-/// The model of `seed`: two to five packages, each merge from a package to one before it, so merges
-/// never cycle, but chain and meet in diamonds.
 fn generate(seed: u64) -> Spec {
     let mut rng = Rng(seed);
     let packages = 2 + rng.below(4);
@@ -141,21 +108,16 @@ fn generate(seed: u64) -> Spec {
     spec
 }
 
-/// A relationship of a package that a variant of the model may leave out.
 #[derive(Debug, Clone, Copy)]
 enum Rel {
     Merge(usize),
     Import(usize),
 }
 
-/// A UUID whose bytes are all `n`.
 fn id(n: usize) -> Uuid {
     Uuid([u8::try_from(n).unwrap(); 16])
 }
 
-/// The UUIDs of the model's items, by their place: packages from 1, classes from 10, attributes from
-/// 60, merges from 120, imports from 140, associations from 170 (with their two ends after each),
-/// and the class that is gone 250. They never depend on what a variant leaves out.
 fn package_id(p: usize) -> Uuid {
     id(1 + p)
 }
@@ -164,11 +126,9 @@ fn class_id(c: usize) -> Uuid {
     id(10 + c)
 }
 
-/// The universe of the core, the diagrams and UML, made once for every model.
 static UNIVERSE: LazyLock<Arc<Universe>> =
     LazyLock::new(|| archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap());
 
-/// An empty store of the core, the diagrams and UML.
 fn store() -> Store {
     let universe = Arc::clone(&UNIVERSE);
     let slabs = CompositeSlabs::new()
@@ -179,7 +139,6 @@ fn store() -> Store {
     Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
 }
 
-/// A public element `uuid` of `kind` named `name`, held by `owner` under `prop` when given.
 fn element(st: &mut Store, kind: ClassId, uuid: Uuid, name: &str, owner: Option<(Obj, PropId)>) -> Obj {
     let e = st.create_with_uuid(kind, uuid).unwrap();
     st.set(e, named_element::NAME, Value::str(name)).unwrap();
@@ -192,7 +151,6 @@ fn element(st: &mut Store, kind: ClassId, uuid: Uuid, name: &str, owner: Option<
     e
 }
 
-/// The store of `spec`, with only the merges and imports `keep` keeps.
 fn build(spec: &Spec, keep: &dyn Fn(Rel) -> bool) -> Store {
     let mut st = store();
     let packages: Vec<Obj> = (0..spec.packages).map(|p| element(&mut st, PACKAGE, package_id(p), &format!("P{p}"), None)).collect();
@@ -251,18 +209,14 @@ fn build(spec: &Spec, keep: &dyn Fn(Rel) -> bool) -> Store {
     st
 }
 
-/// The context of the package `p`.
 fn context(p: usize) -> ResultContext {
     ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: package_id(p) }
 }
 
-/// The result of the package `p` of `st`, when it resolves.
 fn resolved(st: &Store, p: usize) -> Option<EffectiveResult> {
     resolve(st, &context(p), &Limits::DESIGN, &mut Budget::new()).ok()
 }
 
-/// The result of the package `p` of `st`, when it resolves, read through a [`Reader`], with the
-/// units its reads spent and the units the request spent.
 fn metered(st: &Store, p: usize) -> Option<(EffectiveResult, u64, u64)> {
     let mut budget = Budget::new();
     let mut read = Reader::new(st, &mut budget);
@@ -271,9 +225,6 @@ fn metered(st: &Store, p: usize) -> Option<(EffectiveResult, u64, u64)> {
     Some((result, reads, budget.spent()))
 }
 
-/// Invariant 3 for the package `p` of `st`, whose reads spent `reads` of the `spent` units its
-/// request spent: no more than that, and a budget of exactly `spent` resolves it while one unit
-/// less stops at the work limit.
 fn within_its_spend(st: &Store, p: usize, (reads, spent): (u64, u64)) -> Option<String> {
     if reads > spent {
         return Some(format!("its reads spent {reads} units, the request {spent}"));
@@ -290,7 +241,6 @@ fn within_its_spend(st: &Store, p: usize, (reads, spent): (u64, u64)) -> Option<
     }
 }
 
-/// A broken invariant: its number and what breaks it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Broken {
     invariant: u8,
@@ -298,8 +248,6 @@ struct Broken {
     what: String,
 }
 
-/// Invariant 1 over `result`: every key it holds, a parent of one included, is the one allocation of
-/// the keys equal to it.
 fn one_allocation_each(result: &EffectiveResult) -> Option<String> {
     let ends = result.relationships.iter().flat_map(|r| &r.ends).filter_map(|end| match end {
         End::Result(key) => Some(key),
@@ -325,8 +273,6 @@ fn one_allocation_each(result: &EffectiveResult) -> Option<String> {
     None
 }
 
-/// Invariant 2 over the result `full` of the package `p` of `spec`: a record to which two variants
-/// of `p`, its merges alone and each import alone, give two types of merge results is unresolved.
 fn no_mixed_types(spec: &Spec, p: usize, full: &EffectiveResult) -> Option<String> {
     let alone = |only: Option<usize>| {
         move |rel: Rel| match rel {
@@ -338,8 +284,6 @@ fn no_mixed_types(spec: &Spec, p: usize, full: &EffectiveResult) -> Option<Strin
     if mine.is_empty() {
         return None;
     }
-    // A variant's record counts where it enters the full result as it entered the variant: by that
-    // import, or by none or one of the package's merges for the merges alone.
     let merges: BTreeSet<Uuid> = (0..spec.merges.len()).filter(|&m| spec.merges[m].0 == p).map(|m| id(120 + m)).collect();
     let enters = |key: &Arc<LocalKey>, only: Option<usize>| {
         full.provenance.contributions.iter().filter(|c| c.result == *key).any(|c| match (only, c.source.route) {
@@ -365,7 +309,6 @@ fn no_mixed_types(spec: &Spec, p: usize, full: &EffectiveResult) -> Option<Strin
     None
 }
 
-/// The first invariant a result of `spec` breaks, if any.
 fn broken(spec: &Spec) -> Option<Broken> {
     let st = build(spec, &|_| true);
     for p in 0..spec.packages {
@@ -383,8 +326,6 @@ fn broken(spec: &Spec) -> Option<Broken> {
     None
 }
 
-/// `spec` without its class `c`: the attributes it holds, the imports and associations of it go,
-/// and an attribute it types is untyped.
 fn without_class(spec: &Spec, c: usize) -> Spec {
     let at = |i: usize| if i > c { i - 1 } else { i };
     let mut out = spec.clone();
@@ -415,7 +356,6 @@ fn without_class(spec: &Spec, c: usize) -> Spec {
     out
 }
 
-/// Every model one item smaller than `spec`.
 fn smaller(spec: &Spec) -> Vec<Spec> {
     let mut out = Vec::new();
     for i in 0..spec.associations.len() {
@@ -447,7 +387,6 @@ fn smaller(spec: &Spec) -> Vec<Spec> {
     out
 }
 
-/// A smallest model, one item at a time, that breaks the invariant `spec` breaks.
 fn shrink(spec: Spec, broke: &Broken) -> (Spec, Broken) {
     let (mut spec, mut broke) = (spec, broke.clone());
     while let Some((s, b)) = smaller(&spec).into_iter().find_map(|s| broken(&s).filter(|b| b.invariant == broke.invariant).map(|b| (s, b))) {
@@ -456,19 +395,16 @@ fn shrink(spec: Spec, broke: &Broken) -> (Spec, Broken) {
     (spec, broke)
 }
 
-/// What the model of `seed` breaks, with a smallest model that breaks it too, if it breaks any invariant.
 fn fault(seed: u64) -> Option<(Spec, Broken)> {
     let spec = generate(seed);
     let broke = broken(&spec)?;
     Some(shrink(spec, &broke))
 }
 
-/// The number the environment gives as `name`.
 fn given(name: &str) -> Option<u64> {
     std::env::var(name).ok().map(|n| n.parse().unwrap())
 }
 
-/// The models of the seeds the gate runs, each resolved at every package, keep every invariant.
 #[test]
 fn generated_models_keep_the_invariants() {
     for seed in 0..given("SEEDS").unwrap_or(4000) {
@@ -478,8 +414,6 @@ fn generated_models_keep_the_invariants() {
     }
 }
 
-/// The same with many more models, others each time. It goes on after one that breaks an invariant, so
-/// a fault that is known hides no other.
 #[test]
 #[ignore = "a long run"]
 fn long_run_generated_models_keep_the_invariants() {

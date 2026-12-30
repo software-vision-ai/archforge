@@ -10,9 +10,6 @@ publish = false
 build = "build.rs"
 
 [features]
-# The screenshot tool (`offscreen`, the `snapshot` example): every screen drawn offscreen in the
-# headless harness, over the screens parts the app registers, with what it reaches in the shell and
-# in ER's and UML's screens. Never shipped.
 snapshot = [
     "dep:archforge-core",
     "dep:archforge-diagram",
@@ -41,14 +38,11 @@ required-features = ["snapshot"]
 [dependencies]
 archforge-agents.workspace = true
 archforge-control.workspace = true
-# The shared core metamodel, ER's and UML's models and the diagrams, for the screenshot tool's
-# sample models only.
 archforge-core = { workspace = true, optional = true }
 archforge-diagram = { workspace = true, optional = true }
 archforge-dolt.workspace = true
 archforge-engine.workspace = true
 archforge-er = { workspace = true, optional = true }
-# ER's screens part, which the app registers with every shell it makes.
 archforge-er-ui.workspace = true
 archforge-notations.workspace = true
 archforge-mof.workspace = true
@@ -56,18 +50,13 @@ archforge-project.workspace = true
 archforge-secrets.workspace = true
 archforge-shell-api.workspace = true
 archforge-ui-egui.workspace = true
-# UML's screens part, which the app registers with every shell it makes.
 archforge-uml-ui.workspace = true
 archforge-uml = { workspace = true, optional = true }
-# The screenshot tool's headless harness, and the PNG its `snapshot` example writes.
 egui_kittest = { workspace = true, optional = true, features = ["wgpu"] }
-# The screenshot tool's jobs run on the thread that asks (`InlineJobs`), so UML's effective worker
-# answers on the frame that asked, not when a thread of its own happens to finish.
 craft-host = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 getrandom.workspace = true
 eframe.workspace = true
-# Not called: here for its `wayland` feature, which craft-dialogs builds rfd without.
 rfd.workspace = true
 winit.workspace = true
 fontdb.workspace = true
@@ -86,26 +75,13 @@ archforge-diagram.workspace = true
 archforge-er.workspace = true
 archforge-mcp.workspace = true
 archforge-secrets = { workspace = true, features = ["testing"] }
-# What the window tests count of UML's work, a card measured where it is drawn among it
-# (`archforge_uml::testing`).
 archforge-uml = { workspace = true, features = ["testing"] }
-# The words the shell hands its lookups through a table, for the tests across every catalogue, and
-# what ER's and UML's window tests (`tests/er_window`, `tests/uml_window`) and the screenshot
-# tool's own tests reach in the shell.
 archforge-ui-egui = { workspace = true, features = ["testing"] }
-# The words ER's screens hand their lookups through a table, for the tests across every catalogue,
-# and what the app's tests and the screenshot tool reach in ER's screens.
 archforge-er-ui = { workspace = true, features = ["snapshot"] }
-# The words UML's screens hand their lookups through a table, for the tests across every catalogue,
-# and what the screenshot tool reaches in UML's screens.
 archforge-uml-ui = { workspace = true, features = ["snapshot"] }
 craft-testkit.workspace = true
-# ER's and UML's saved models (`tests/saved_model.rs`) read and shape a project's database
-# through its server.
 mysql.workspace = true
-# The headless harness of the window tests and of the screenshot tool's own tests.
 egui_kittest = { workspace = true, features = ["wgpu"] }
-# The screenshot tool's own tests run its jobs on the thread that asks, as it does.
 craft-host.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

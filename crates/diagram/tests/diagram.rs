@@ -1,7 +1,3 @@
-//! The diagram metamodel through the engine over the MOF core's toy metamodel, with a test notation
-//! whose diagrams show classes as nodes and generalizations as edges: every command's round trip,
-//! refusals that change nothing, the cascades, the grid, the rules over hand-made data, the sweep,
-//! and seeded random sequences; and a project's view with preview tokens given and spent.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -65,7 +61,6 @@ impl DiagramView for TestView {
         let general = store.get(element, toy::GENERALIZATION_GENERAL).ok()?.as_ref()?;
         Some((specific, general))
     }
-    /// A diagram needs its package where the view says so.
     fn needs_element(&self, _: &str) -> bool {
         self.needs_element
     }
@@ -94,7 +89,6 @@ fn registry() -> Arc<Registry<Store, TestView>> {
     Registry::new(specs).unwrap()
 }
 
-/// A package with three classes, `B` and `C` generalizing `A`.
 struct Model {
     package: Obj,
     a: Obj,
@@ -143,8 +137,6 @@ fn run(s: &mut S, cmd: &str, p: Json) -> String {
     out.value.get("id").and_then(Json::as_str).unwrap_or_default().to_string()
 }
 
-/// A diagram of the package with nodes for A and B, the edge for B's generalization, a label on
-/// it, a note anchored to A and a style on A.
 struct Sample {
     diagram: String,
     a: String,
@@ -171,7 +163,6 @@ fn sample(s: &mut S, m: &Model) -> Sample {
 
 type Picture = Vec<(Obj, ClassId, Option<(Obj, PropId)>, Vec<(PropId, Vec<Value>)>)>;
 
-/// Everything observable: every live object with its class, container and stored values.
 fn picture(st: &Store) -> Picture {
     let u = st.universe();
     st.alive()
@@ -249,7 +240,6 @@ fn every_command_applies_undoes_and_redoes_to_the_identical_store() {
         assert_eq!(problems(s.doc()), Vec::<String>::new(), "{cmd}");
     }
     let _ = c_gen;
-    // What is left: nothing of the diagram, the model untouched.
     assert!(only_toy(s.doc()));
     assert!(s.view().open.is_none(), "the open diagram went with the diagram");
 }
@@ -284,7 +274,6 @@ fn refusals_name_their_key_and_change_nothing() {
     let (package, a, c, c_gen, b_gen) = (id(s.doc(), m.package), id(s.doc(), m.a), id(s.doc(), m.c), id(s.doc(), m.c_gen), id(s.doc(), m.b_gen));
     let other = run(&mut s, "diagram.add", json!({ "kind": "toy.class" }));
     let c_in_other = run(&mut s, "diagram.place", json!({ "diagram": other, "element": c, "x": 0, "y": 0 }));
-    // Sixteen notes under B reach the deepest level; one more is refused.
     let mut parent = sm.b.clone();
     for i in 0..16 {
         parent = run(&mut s, "diagram.note", json!({ "diagram": sm.diagram, "text": format!("level {i}"), "x": 400, "y": 100, "parent": parent }));
@@ -341,7 +330,6 @@ fn refusals_name_their_key_and_change_nothing() {
     ];
     for (cmd, p) in &refused {
         let e = s.execute(cmd, p).expect_err(&format!("{cmd} {p} was accepted"));
-        // A handler's refusal carries the key; the engine's own refusal names the parameter.
         match &e {
             EngineError::Failed { error, .. } => assert!(error.key.is_some(), "{cmd}: {e}"),
             other => assert!(other.to_string().contains("parameter"), "{cmd}: {other}"),
@@ -351,14 +339,6 @@ fn refusals_name_their_key_and_change_nothing() {
     let _ = sm.label;
 }
 
-/// The refusals of placing, a note's text, routing and a kind word carry their reason typed beside
-/// the unchanged English, under the parameter each is about: an id missing or of no element, an
-/// element of the wrong kind, an element not shown or shown already, a box on another diagram or
-/// nested too deep, a size, a text, a box showing an element, a note's link, too many bends and a
-/// point's coordinates (AR-439); a diagram's kind, a box's kind, a label's slot and a style's name
-/// that is no plain word, and a diagram kind or a text slot none takes (AR-512); a new diagram's
-/// element missing where its kind needs one, of no element or of a class its kind cannot be of
-/// (AR-513).
 #[test]
 fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -395,7 +375,6 @@ fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
     check(&mut s, "diagram.place", place(d, &c, parent(&deep)), "parent", nested, "nest at most 16 deep");
     let narrow = Reason::SizeOutOfRange { side: "width" };
     check(&mut s, "diagram.place", place(d, &c, json!({ "width": 5 })), "width", narrow, "the width is not between 20");
-    // A note's text, and a text set on a box that shows an element.
     let note = |text: String| json!({ "diagram": d, "text": text, "x": 0, "y": 0 });
     check(&mut s, "diagram.note", note("a\u{7}b".into()), "text", Reason::ControlCharacter, "holds a control character");
     check(&mut s, "diagram.note", note(" x".into()), "text", Reason::EdgeSpace, "starts or ends with a space");
@@ -403,7 +382,6 @@ fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
     let not_node = Reason::NotA { kind: "node", name: "A".into() };
     check(&mut s, "diagram.set-text", json!({ "node": a, "text": "x" }), "node", not_node, "is not a node");
     check(&mut s, "diagram.set-text", json!({ "node": sm.a, "text": "x" }), "node", Reason::ShowsElement, "draws its text");
-    // Routing: a note's link, too many bends, a point without a number y, and points too far.
     let route = |edge: &str, points: Json| json!({ "edge": edge, "points": points });
     check(&mut s, "diagram.route", route(&sm.anchor, json!([])), "edge", Reason::StraightLink, "a note link is straight");
     let bends = (0..300).map(|i| json!({ "x": i, "y": i })).collect::<Vec<_>>();
@@ -415,7 +393,6 @@ fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
         let far = Reason::CoordinateTooFar { axis };
         check(&mut s, "diagram.route", route(&sm.edge, json!([point])), "points", far, &format!("the {axis} is farther than"));
     }
-    // Kind words: no plain word, too long, and none a notation or the line's element takes.
     let plain = "is not a plain identifier";
     check(&mut s, "diagram.add", json!({ "kind": "" }), "kind", Reason::NotAPlainWord, "the kind is empty");
     check(&mut s, "diagram.add", json!({ "kind": "Toy Class" }), "kind", Reason::NotAPlainWord, plain);
@@ -433,8 +410,6 @@ fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
     check(&mut s, "diagram.label", label("name"), "kind", no_slot, "has no text slot \"name\"; it has general");
     let style = json!({ "ids": [sm.a], "name": "Accent Style" });
     check(&mut s, "diagram.style", style, "name", Reason::NotAPlainWord, "the style name is not a plain identifier");
-    // A new diagram's element: missing where the kind needs one, of no element, and of a class the
-    // kind cannot be of.
     let view = TestView { needs_element: true, ..TestView::default() };
     let mut needs = Session::with_view(registry(), store(), 1, Options::default(), view);
     let missing = Reason::IdEmpty { kind: "element" };
@@ -445,10 +420,6 @@ fn every_place_text_route_and_kind_refusal_carries_its_reason_typed() {
     check(&mut s, "diagram.add", of(&a), "element", not_of, "a toy.class diagram is not of a class");
 }
 
-/// The node lists of `diagram.move` and `diagram.unplace` and `diagram.style`'s list of ids refuse
-/// with their reason typed, of a node or of a styled element: an empty list, an item that is no
-/// string, no id, of no element or of the wrong kind, and an item given twice; and nodes of
-/// different diagrams moved together (AR-514).
 #[test]
 fn every_node_list_refusal_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -481,19 +452,11 @@ fn every_node_list_refusal_carries_its_reason_typed() {
     check(&mut s, "diagram.move", "nodes", apart, Reason::OtherDiagram, "the nodes are in different diagrams");
 }
 
-/// The rules of `diagram.connect`, `diagram.link-note` and `diagram.label` refuse with their reason
-/// typed beside the unchanged English, under the parameter each is about: a line between elements
-/// with no relationship, one the diagram's kind does not connect, one that lacks an end, a box at
-/// either end that does not show that end, and one shown already; a note's link from a box that
-/// shows an element, to itself, to what no note links to, onto another diagram and twice, to itself
-/// and twice through `diagram.connect` too; and a
-/// label on a note's link or of a slot a label shows already (AR-515).
 #[test]
 fn every_connect_link_and_label_rule_carries_its_reason_typed() {
     use archforge_engine::{End, Reason};
     let mut st = store();
     let m = model(&mut st);
-    // A generalization of C's that names no general, as only a file could hold it: it lacks an end.
     let loose = st.create(GENERALIZATION).unwrap();
     st.push(m.c, toy::CLASS_GENERALIZATION, Value::Ref(loose)).unwrap();
     let mut s = Session::new(registry(), st, 1, Options::default());
@@ -532,8 +495,6 @@ fn every_connect_link_and_label_rule_carries_its_reason_typed() {
     check(&mut s, "diagram.link-note", link(&sm.note, &c_in_other), "target", Reason::TargetOtherDiagram, "in another diagram");
     let again = Reason::Again { relationship: commands::NOTE_LINK };
     check(&mut s, "diagram.link-note", link(&sm.note, &sm.a), "target", again.clone(), "linked to it already");
-    // A line with no element is a note's link too, from either end (AR-1000), to itself (AR-1004) and
-    // to another note (AR-1006).
     let anchor = |source: &str, target: &str| json!({ "diagram": sm.diagram, "source": source, "target": target });
     check(&mut s, "diagram.connect", anchor(&sm.note, &sm.note), "target", itself, "does not link to itself");
     check(&mut s, "diagram.connect", anchor(&sm.note, &second), "target", Reason::NotLinkable, "not to another note");
@@ -596,10 +557,6 @@ fn arrange_lays_a_diagram_out_as_its_view_says_in_one_step() {
     }
 }
 
-/// `diagram.style`'s colours and `diagram.arrange` refuse with their reason typed beside the
-/// unchanged English, under the parameter each is about: a fill, stroke or text colour not of the
-/// form #rrggbb, each alone, a diagram that shows no box, and boxes arranged beyond the reach of a
-/// diagram (AR-516).
 #[test]
 fn every_style_colour_and_arrange_refusal_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -618,7 +575,6 @@ fn every_style_colour_and_arrange_refusal_carries_its_reason_typed() {
     let empty = run(&mut s, "diagram.add", json!({ "kind": "toy.class" }));
     let none = Reason::TooFew { kind: commands::ARRANGED, min: 1 };
     check(&mut s, "diagram.arrange", json!({ "diagram": empty }), "diagram", none, "the diagram shows nothing to arrange");
-    // Two boxes at the edge of the reach: arranged side by side, the second lands beyond it.
     for element in [&a, &c] {
         run(&mut s, "diagram.place", json!({ "diagram": empty, "element": element, "x": 1_000_000, "y": 1_000_000 }));
     }
@@ -630,7 +586,6 @@ fn every_style_colour_and_arrange_refusal_carries_its_reason_typed() {
 fn removing_an_element_takes_its_views_and_undo_brings_them_back() {
     let mut st = store();
     let m = model(&mut st);
-    // A diagram of the package with A, B (with a child showing C) and both edges, built directly.
     let d = st.create(DIAGRAM).unwrap();
     DiagramObj::set_kind(&mut st, d, Some("toy.class")).unwrap();
     DiagramObj::set_element(&mut st, d, Some(m.package)).unwrap();
@@ -659,7 +614,6 @@ fn removing_an_element_takes_its_views_and_undo_brings_them_back() {
     assert_eq!(edges_on(&st, b), vec![eb, ec], "the edge on the child counts for the parent");
     assert_eq!(views_of(&st, m.package), (vec![d], vec![], vec![]));
 
-    // Removing the views of B takes its node with the child and both edges; the diagram and A stay.
     let before = picture(&st);
     st.begin();
     let gone = remove_views_of(&mut st, m.b).unwrap();
@@ -670,7 +624,6 @@ fn removing_an_element_takes_its_views_and_undo_brings_them_back() {
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(picture(&st), before);
 
-    // Removing the views of the package takes the diagram with everything in it.
     st.begin();
     assert_eq!(remove_views_of(&mut st, m.package).unwrap(), 6);
     let delta = st.end().unwrap();
@@ -678,15 +631,11 @@ fn removing_an_element_takes_its_views_and_undo_brings_them_back() {
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(picture(&st), before);
 
-    // A node alone cannot go while an edge needs it; with its edges it can.
     assert!(st.destroy(a).is_err());
     assert_eq!(destroy_node_with_edges(&mut st, a).unwrap(), 3);
     assert_eq!(problems(&st), Vec::<String>::new());
 }
 
-/// The diagrams `defaults::replacements` offers for a default are exactly those `diagram.remove`
-/// takes as its `replacement_diagram`: of the same element and kind, alive, other than the default;
-/// not one of another kind, of another element or of none, nor the default itself.
 #[test]
 fn the_replacements_offered_are_exactly_those_the_removal_takes() {
     let mut st = store();
@@ -725,13 +674,11 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     let (mut s, m) = session();
     let sm = sample(&mut s, &m);
     let (c_id, package) = (id(s.doc(), m.c), id(s.doc(), m.package));
-    // C overlaps A and comes later, so it is on top; a port sits inside C.
     let c = run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": c_id, "x": 150, "y": 150, "width": 100, "height": 100 }));
     let port =
         run(&mut s, "diagram.note", json!({ "diagram": sm.diagram, "text": "in", "x": 240, "y": 200, "width": 20, "height": 20, "parent": c }));
     let _ = package;
     run(&mut s, "diagram.route", json!({ "edge": sm.edge, "points": [{ "x": 300, "y": 600 }] }));
-    // Straight lines, as the geometry below reads them (a new diagram's run at right angles).
     run(&mut s, "diagram.style", json!({ "ids": [sm.diagram], "routing": "straight" }));
     let st = s.doc();
     let d = obj(st, &sm.diagram);
@@ -741,12 +688,10 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     assert_eq!(grid.hit(200.0, 160.0), Some(Hit::Node(obj(st, &c))), "C over A");
     assert_eq!(grid.hit(250.0, 210.0), Some(Hit::Node(obj(st, &port))), "the port over C");
     assert_eq!(grid.hit(500.0, 150.0), Some(Hit::Node(obj(st, &sm.b))));
-    // A node a view leaves out is looked through, to the node under it, or to nothing.
     let not_port = |n| n != obj(st, &port);
     assert_eq!(grid.hit_keeping(250.0, 210.0, not_port), Some(Hit::Node(obj(st, &c))), "C under the port");
     let none = |_| false;
     assert_eq!(grid.hit_keeping(250.0, 210.0, none), None, "no node kept, and no line there");
-    // B's edge goes from B's centre (500, 160) through (300, 600) to A's centre (160, 140).
     assert_eq!(grid.hit(400.0, 380.0), Some(Hit::Edge(obj(st, &sm.edge))));
     assert_eq!(grid.hit(403.0, 380.0), Some(Hit::Edge(obj(st, &sm.edge))), "within the tolerance");
     assert_eq!(grid.hit(430.0, 380.0), None, "beyond it");
@@ -757,14 +702,12 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     assert_eq!(seen.edges.len(), 2, "both edges reach into the viewport");
     let seen = grid.visible(Rect::new(0.0, 0.0, 300.0, 300.0));
     assert_eq!(seen.nodes.len(), 4, "the note touches the viewport's edge");
-    // The anchor runs from the note's centre (180, 340) to A's centre (160, 140).
     let seen = grid.visible(Rect::new(150.0, 300.0, 50.0, 100.0));
     assert_eq!(seen.nodes, vec![obj(st, &sm.note)]);
     assert!(seen.edges.contains(&obj(st, &sm.anchor)), "culling is by the edges' bounds, so the anchor is in; B's edge may be too");
     assert!(grid.visible(Rect::new(0.0, 300.0, 50.0, 100.0)).edges.is_empty(), "nothing reaches the far left");
     assert_eq!(grid.visible(Rect::new(f64::NAN, 0.0, 10.0, 10.0)), grid::Visible::default());
     assert_eq!(grid.visible(Rect::new(0.0, 0.0, -10.0, 10.0)), grid::Visible::default());
-    // A viewport far wider than the cell budget still sees everything in it.
     let wide = grid.visible(Rect::new(-500_000.0, -500_000.0, 1_000_000.0, 1_000_000.0));
     assert_eq!(wide.nodes.len(), 5);
     assert_eq!(wide.edges.len(), 2);
@@ -774,8 +717,6 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     assert_eq!((out["styled"].as_u64(), out["cleared"].as_u64()), (Some(0), Some(1)), "A's style went; B had none");
 }
 
-/// A line the diagram keeps but does not draw takes no place beside those drawn: the lines at a box's
-/// side spread as they would without it, and the grid neither hits nor shows it.
 #[test]
 fn a_hidden_line_takes_no_place_at_its_boxes() {
     let (mut s, m) = session();
@@ -885,12 +826,10 @@ fn ids_of(s: &S, class: ClassId) -> Vec<String> {
     s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(class)).map(|o| s.doc().uuid(o).unwrap().to_string()).collect()
 }
 
-/// Whether every live object is the toy's: nothing of a diagram is left.
 fn only_toy(st: &Store) -> bool {
     st.alive().all(|o| ![DIAGRAM, NODE, EDGE, POINT, LABEL, STYLE].contains(&st.class_of(o).unwrap()))
 }
 
-/// A random call against the store as it is.
 fn random_call(rng: &mut Rng, s: &S) -> (&'static str, Json) {
     let diagrams = ids_of(s, DIAGRAM);
     let nodes = ids_of(s, NODE);
@@ -953,7 +892,6 @@ fn random_sequences_keep_every_rule_and_undo_back_to_the_start() {
 fn a_note_links_to_a_node_or_a_relationships_edge_and_goes_with_what_it_points_at() {
     let (mut s, m) = session();
     let sm = sample(&mut s, &m);
-    // A note links to the relationship's edge: an edge of its own, with no element.
     let p = json!({ "diagram": sm.diagram, "note": sm.note, "target": sm.edge });
     round_trip(&mut s, "diagram.link-note", &p);
     s.undo().unwrap();
@@ -965,23 +903,19 @@ fn a_note_links_to_a_node_or_a_relationships_edge_and_goes_with_what_it_points_a
         assert!(st.get(l, edge::ELEMENT).unwrap().as_ref().is_none(), "it changes no model element");
         assert_eq!(st.get(l, edge::TARGET).unwrap().as_ref(), st.by_uuid(archforge_mof::Uuid::parse(&sm.edge).unwrap()));
     }
-    // Twice, to itself, from a node that shows an element, or onto another link: refused.
     let refused = |s: &mut S, p: Json| s.execute("diagram.link-note", &p).expect_err("refused").to_string();
     assert!(refused(&mut s, p.clone()).contains("already"));
     assert!(refused(&mut s, json!({ "diagram": sm.diagram, "note": sm.note, "target": sm.note })).contains("itself"));
     assert!(refused(&mut s, json!({ "diagram": sm.diagram, "note": sm.a, "target": sm.b })).contains("only a note"));
     assert!(refused(&mut s, json!({ "diagram": sm.diagram, "note": sm.note, "target": sm.anchor })).contains("another link"));
-    // A link to a node: the note to b.
     let to_b = run(&mut s, "diagram.link-note", json!({ "diagram": sm.diagram, "note": sm.note, "target": sm.b }));
     assert!(!to_b.is_empty());
-    // Disconnecting the relationship's edge takes the link on it; undo brings both back.
     let before = picture(s.doc());
     round_trip(&mut s, "diagram.disconnect", &json!({ "edge": sm.edge }));
     assert!(s.doc().by_uuid(archforge_mof::Uuid::parse(&link).unwrap()).is_none(), "the link went with the edge");
     assert_eq!(problems(s.doc()), Vec::<String>::new());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // Removing a node takes its edges and the links on them.
     run(&mut s, "diagram.unplace", json!({ "nodes": [sm.a] }));
     assert!(s.doc().by_uuid(archforge_mof::Uuid::parse(&link).unwrap()).is_none());
     assert_eq!(problems(s.doc()), Vec::<String>::new());
@@ -989,7 +923,6 @@ fn a_note_links_to_a_node_or_a_relationships_edge_and_goes_with_what_it_points_a
 
 #[test]
 fn shapes_only_a_file_can_hold_are_flagged_and_still_removed_whole() {
-    // Made in the store directly, as a damaged or merged file could hold them.
     let mut st = store();
     let d = st.create(DIAGRAM).unwrap();
     let node = |st: &mut Store, element: Option<Obj>| {
@@ -1017,7 +950,6 @@ fn shapes_only_a_file_can_hold_are_flagged_and_still_removed_whole() {
     let (a, b, note) = (node(&mut st, Some(shown)), node(&mut st, Some(other)), node(&mut st, None));
     let relationship = line(&mut st, Some(shown), a, Some(b));
     let anchor = line(&mut st, None, note, Some(a));
-    // A link onto a link, a link onto itself, and a line with an element that ends on a line.
     let onto_link = line(&mut st, None, note, Some(anchor));
     let onto_self = line(&mut st, None, note, None);
     let elemental = line(&mut st, Some(other), a, Some(relationship));
@@ -1025,8 +957,6 @@ fn shapes_only_a_file_can_hold_are_flagged_and_still_removed_whole() {
     for (o, why) in [(onto_link, "links to another link"), (onto_self, "links to itself"), (elemental, "shows an element and ends on a line")] {
         assert!(said.contains(&format!("{o} {why}")), "{o} {why} in:\n{said}");
     }
-    // Each still goes, with what hangs on it: the anchor takes the link onto it, the self-link
-    // goes alone, the relationship's line takes the line onto it.
     for o in [anchor, onto_self, relationship] {
         destroy_edge_with_links(&mut st, o).unwrap();
     }
@@ -1039,8 +969,6 @@ fn shapes_only_a_file_can_hold_are_flagged_and_still_removed_whole() {
 fn a_note_links_to_a_table_once_either_way_round_and_a_link_is_never_routed() {
     let (mut s, m) = session();
     let sm = sample(&mut s, &m);
-    // The sample's anchor runs from the note to a; linking again is a duplicate, and linking b to
-    // a, or the note to another note, is refused.
     let refused = |s: &mut S, cmd: &str, p: Json| s.execute(cmd, &p).expect_err("refused").to_string();
     assert!(refused(&mut s, "diagram.link-note", json!({ "diagram": sm.diagram, "note": sm.note, "target": sm.a })).contains("already"));
     let other = run(&mut s, "diagram.note", json!({ "diagram": sm.diagram, "text": "two", "x": 600, "y": 300 }));
@@ -1054,7 +982,6 @@ fn a_new_diagram_routes_its_lines_at_right_angles_around_what_is_in_their_way() 
     let sm = sample(&mut s, &m);
     let got = s.execute("diagram.get", &json!({ "diagram": sm.diagram })).unwrap().value;
     assert_eq!((got["style"]["routing"].clone(), got["style"]["avoid"].clone()), (json!("right-angled"), json!(true)), "{got}");
-    // A line of its own: curved; then back to the diagram's.
     run(&mut s, "diagram.style", json!({ "ids": [sm.edge], "routing": "curved" }));
     let got = s.execute("diagram.get", &json!({ "diagram": sm.diagram })).unwrap().value;
     let edge = got["edges"].as_array().unwrap().iter().find(|e| e["id"] == json!(sm.edge)).unwrap().clone();
@@ -1065,8 +992,6 @@ fn a_new_diagram_routes_its_lines_at_right_angles_around_what_is_in_their_way() 
     assert_eq!(edge["style"], Json::Null, "the line takes its diagram's routing again");
 }
 
-/// The toy package's rows, as a notation's generated schema gives its own, so a store holding one
-/// saves: its name, and its comments and packaged elements as lists.
 const TOY_TABLES: &[Table] = &[Table {
     name: "toy_package",
     class: PACKAGE,
@@ -1077,14 +1002,12 @@ const TOY_JUNCTIONS: &[Junction] = &[
     Junction { name: "toy_package_packaged_element", class: PACKAGE, prop: toy::PACKAGE_PACKAGED_ELEMENT, ordered: true, reference: true },
 ];
 
-/// The tables and junctions of a store of the core's model, the toy package and the diagrams.
 fn bound_storage() -> (Vec<Table>, Vec<Junction>) {
     let tables = [archforge_core::TABLES, TOY_TABLES, TABLES].concat();
     let junctions = [archforge_core::JUNCTIONS, TOY_JUNCTIONS, JUNCTIONS].concat();
     (tables, junctions)
 }
 
-/// A store of the core, the toy and the diagram metamodels, with fresh ids from `ids`.
 fn bound_store(ids: Box<dyn FnMut() -> Uuid + Send>) -> Store {
     let universe = universe_with(vec![toy::metamodel().unwrap(), archforge_core::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -1095,8 +1018,6 @@ fn bound_store(ids: Box<dyn FnMut() -> Uuid + Send>) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A project's model holding a package, a diagram of it, and the binding naming that diagram the
-/// package's default: (model, package, diagram, binding).
 fn bound(st: &mut Store) -> (Obj, Obj, Obj, Obj) {
     let model = st.create(archforge_core::MODEL).unwrap();
     let package = st.create(PACKAGE).unwrap();
@@ -1111,7 +1032,6 @@ fn bound(st: &mut Store) -> (Obj, Obj, Obj, Obj) {
     (model, package, diagram, binding)
 }
 
-/// A binding of `package` to its default `diagram`, a member of `model`.
 fn bind(st: &mut Store, model: Obj, package: Obj, diagram: Obj) -> Obj {
     let binding = st.create(DEFAULT_DIAGRAM_BINDING).unwrap();
     DefaultDiagramBindingObj::set_owner_element(st, binding, Some(package)).unwrap();
@@ -1120,13 +1040,10 @@ fn bind(st: &mut Store, model: Obj, package: Obj, diagram: Obj) -> Obj {
     binding
 }
 
-/// The uuid `prop` of `obj` refers to.
 fn uuid_at(st: &Store, obj: Obj, prop: PropId) -> Option<Uuid> {
     st.get(obj, prop).unwrap().as_ref().map(|o| st.uuid(o).unwrap())
 }
 
-/// A binding saved to its rows and read back into another store is the same object: its id, both
-/// references and its place among the Model's members, and the rows read back are the rows written.
 #[test]
 fn a_default_diagram_binding_is_a_model_member_that_comes_back_from_its_rows_whole() {
     let mut st = bound_store(toy::counter_ids());
@@ -1135,7 +1052,6 @@ fn a_default_diagram_binding_is_a_model_member_that_comes_back_from_its_rows_who
     assert_eq!(st.container(binding).unwrap(), Some((model, archforge_core::model::MEMBER)));
     let (tables, junctions) = bound_storage();
     let saved = rows::snapshot(&st, &tables, &junctions).unwrap();
-    // Read back into a store whose own ids could never give the same ones.
     let mut back = bound_store(Box::new(|| Uuid::v7(1, [0xff; 10])));
     rows::restore(&mut back, &saved, &tables, &junctions).unwrap();
     assert!(back.validate_all().is_empty(), "{:?}", back.validate_all());
@@ -1148,8 +1064,6 @@ fn a_default_diagram_binding_is_a_model_member_that_comes_back_from_its_rows_who
     assert_eq!(rows::snapshot(&back, &tables, &junctions).unwrap(), saved, "the rows read back are the rows written");
 }
 
-/// Taking a binding's creation back restores the store exactly, and doing it again brings the
-/// binding back under the same id.
 #[test]
 fn undoing_and_redoing_a_bindings_creation_gives_the_identical_store() {
     let mut st = bound_store(toy::counter_ids());
@@ -1167,28 +1081,22 @@ fn undoing_and_redoing_a_bindings_creation_gives_the_identical_store() {
     assert_eq!(st.uuid(binding).unwrap(), id, "the binding comes back under its id");
 }
 
-/// A binding's ends must be set and hold what they name in place, yet destroying the binding takes
-/// only the binding.
 #[test]
 fn a_bindings_references_are_required_and_own_nothing() {
     let mut st = bound_store(toy::counter_ids());
     let (model, package, diagram, binding) = bound(&mut st);
-    // Required: an empty end is a problem, and what a binding names cannot go from under it.
     DefaultDiagramBindingObj::set_owner_element(&mut st, binding, None).unwrap();
     let missing = st.validate(binding).unwrap();
     assert!(matches!(missing[..], [Problem::Missing { prop: default_diagram_binding::OWNER_ELEMENT, .. }]), "{missing:?}");
     DefaultDiagramBindingObj::set_owner_element(&mut st, binding, Some(package)).unwrap();
     assert!(st.destroy(diagram).is_err() && st.is_alive(diagram), "the default diagram is held by its binding");
     assert!(st.destroy(package).is_err() && st.is_alive(package), "and so is its package");
-    // Owning nothing: destroying the binding leaves its package and diagram in the model.
     assert_eq!(st.destroy(binding).unwrap(), 1);
     assert!(st.is_alive(package) && st.is_alive(diagram));
     assert_eq!(st.list(model, archforge_core::model::MEMBER).unwrap(), vec![Value::Ref(package), Value::Ref(diagram)]);
     assert!(st.validate_all().is_empty(), "{:?}", st.validate_all());
 }
 
-/// A binding is found from its package and from its diagram, and among the store's bindings;
-/// nothing else names either end.
 #[test]
 fn a_binding_is_found_from_either_end() {
     let mut st = bound_store(toy::counter_ids());
@@ -1199,8 +1107,6 @@ fn a_binding_is_found_from_either_end() {
     assert_eq!(defaults::bindings(&st), [binding, second]);
 }
 
-/// Removing an element's views takes the bindings it owns first, so its diagram can go, and the
-/// element after it (AR-577); another element's binding stays, and the inverse brings all back.
 #[test]
 fn removing_an_elements_views_takes_the_bindings_it_owns() {
     let mut st = bound_store(toy::counter_ids());
@@ -1218,9 +1124,6 @@ fn removing_an_elements_views_takes_the_bindings_it_owns() {
     assert_eq!(picture(&st), before);
 }
 
-/// A project's view with preview tokens given and spent equals one without, so the engine lets a
-/// preview, a query, give a number (AR-713); the numbers count up from 1, and each is vouched for
-/// with the digest it was given for only.
 #[test]
 fn a_view_with_preview_tokens_equals_one_without() {
     let fresh = ProjectView::new(&[]);
@@ -1232,9 +1135,6 @@ fn a_view_with_preview_tokens_equals_one_without() {
     assert!(used.previews.vouches_for(2, "d2") && !used.previews.vouches_for(2, "d1"));
 }
 
-/// Tokens applied out of their previews' order raise the highest number forgotten to the highest
-/// forgotten, never back down: the second preview's token, applied first and forgotten first, is
-/// not vouched for once the first preview's token is forgotten after it (AR-713).
 #[test]
 fn the_highest_number_forgotten_never_goes_down() {
     let mut tokens = PreviewTokens::default();
@@ -1249,9 +1149,6 @@ fn the_highest_number_forgotten_never_goes_down() {
     assert!(!tokens.vouches_for(second, "d2"));
 }
 
-/// A tag of the Model named as a type tag is but not marked as one, as another tool may leave, is
-/// never taken for a type tag (AR-956). A type whose tag would have its name is refused, naming it, as
-/// a project with two tags of one name does not open (AR-953); the other tag stays as it was.
 #[test]
 fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
     let mut st = bound_store(toy::counter_ids());
@@ -1270,8 +1167,6 @@ fn a_tag_named_as_a_type_tag_but_unmarked_is_left_alone() {
     assert_eq!(st.list(other, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(package)]);
 }
 
-/// A type tag of the Model, marked, named `key`'s and with an id from the store's source, as an
-/// earlier build made it.
 fn made_earlier(st: &mut Store, model: Obj, key: &str) -> Obj {
     let t = st.create(archforge_core::TAG).unwrap();
     st.set(t, archforge_core::tag::NAME, Value::str(&format!("{}{key}", types::TAG_PREFIX))).unwrap();
@@ -1280,15 +1175,12 @@ fn made_earlier(st: &mut Store, model: Obj, key: &str) -> Obj {
     t
 }
 
-/// The type tags of `st`, live, by key.
 fn type_tags(st: &Store) -> Vec<(String, Obj)> {
     let mut out: Vec<(String, Obj)> = st.alive().filter_map(|t| Some((types::tag_key(st, t)?, t))).collect();
     out.sort();
     out
 }
 
-/// A type tag an earlier build made under an id from the store's source is still its type's tag
-/// (AR-956): a diagram given that type is listed by it, and no second tag of that name is made.
 #[test]
 fn a_type_tag_with_an_id_of_its_own_is_still_its_types_tag() {
     let mut st = bound_store(toy::counter_ids());
@@ -1299,9 +1191,6 @@ fn a_type_tag_with_an_id_of_its_own_is_still_its_types_tag() {
     assert_eq!(st.list(earlier, archforge_core::tag::ELEMENT).unwrap(), vec![Value::Ref(diagram)]);
 }
 
-/// An object under a type tag's own id that is no longer that type's tag, its name changed by
-/// another tool, keeps the id (AR-956): the type's tag is made under a fresh one, and the diagram
-/// is given its type all the same.
 #[test]
 fn a_type_tags_id_held_by_another_object_leaves_the_tag_a_fresh_id() {
     let mut first = bound_store(toy::counter_ids());
@@ -1321,15 +1210,11 @@ fn a_type_tags_id_held_by_another_object_leaves_the_tag_a_fresh_id() {
     assert_eq!(types::type_of(&st, diagram, &["class", "object"]), Some("object"));
 }
 
-/// A diagram two type tags list, as no edit leaves but a merge or another tool writing the project
-/// could, is named by the rules (AR-956); setting its type lists it by one again, and the rules are
-/// content.
 #[test]
 fn a_diagram_two_type_tags_list_is_a_problem_until_its_type_is_set() {
     let mut st = bound_store(toy::counter_ids());
     let (_, _, diagram, _) = bound(&mut st);
     types::set(&mut st, diagram, Some("package")).unwrap();
-    // A second marked tag of another type, listing the same diagram.
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let t = st.create(archforge_core::TAG).unwrap();
     st.set(t, archforge_core::tag::NAME, Value::str(&format!("{}object", types::TAG_PREFIX))).unwrap();

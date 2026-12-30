@@ -1,53 +1,3 @@
-//! Relating classes, interfaces, enumerations, data types and primitive types: associations, generalizations,
-//! dependencies and interface realizations drawn between them, an association's ends set (role, multiplicity, navigability, aggregation),
-//! any of them reconnected to another class, and the relationships that touch a class listed so
-//! removing the class can say them and take them along.
-//!
-//! An association owns both its ends; navigability is marked by the association listing the end
-//! as navigable, so relating classes never changes a class's attributes (owner decision). A new
-//! association is a plain line: no roles, no multiplicities, navigable to neither end (owner
-//! decision); a directed one is navigable to its second class only. Aggregation and composition sit on the
-//! part's end, the line drawn from the whole to the part, and the diamond shows at the whole.
-//!
-//! What would make the model wrong is refused with a reason before anything changes: an interface
-//! that specializes anything but an interface, a class that specializes an interface, an
-//! enumeration that specializes anything but an enumeration or is specialized by anything else, a
-//! data type that specializes anything but a data type or is specialized by anything else, a
-//! primitive type likewise, a built-in type that would specialize anything, an
-//! association to or from an enumeration, a data type or a primitive type (whose values are no
-//! instances to link), a classifier
-//! that specializes itself, directly or round a cycle, a classifier that specializes a final one (UML's
-//! `isFinalSpecialization`, set with `uml.classifier.set`), the same generalization twice, both ends of an association aggregating, a composition whose whole's end allows more
-//! than one, two ends of one association with the same role, and an interface realization from
-//! anything but a class, to anything but an interface, or from a class to an interface it realizes
-//! already. A realization is owned by its implementing class, as UML has it.
-//!
-//! A classifier of any kind may be made final (AR-137): nothing may specialize it then, so a new
-//! generalization to it, or one whose general end moves onto it, is refused; it is made final only
-//! while nothing specializes it, the refusal naming the classifiers that do. Clearing it changes
-//! nothing else. It is UML's `isFinalSpecialization`, apart from a leaf element's `isLeaf`.
-//!
-//! A classifier, a property or an operation may be made leaf (AR-138), UML's `isLeaf`: nothing
-//! may redefine it then. It is made leaf only while nothing redefines it, the refusal naming what
-//! does ([`leaf_problem`]); a property that would redefine a leaf one is refused by the modifiers'
-//! rules. Clearing it changes nothing else. A classifier's is set with `uml.classifier.set`, a
-//! property's with the attribute commands and `uml.association.set-end`, an operation's with the
-//! operation commands.
-//!
-//! A dependency (AR-696) joins two packages or classifiers in any mix, client to supplier; any
-//! other end is refused as the wrong end, and a cycle is allowed. A package client owns its
-//! dependencies, else the client's home package does, and a new client takes one along. Two ends,
-//! no dependency on itself and both ends in one model are Archforge's own rules, not UML's.
-//!
-//! An association class (AR-125) is one element, UML's AssociationClass: a class and an
-//! association at once. It is made between two classes as a plain association is, owning both its
-//! ends, and its ends are set and reconnected as an association's are; it has attributes and
-//! operations as a class has (`members`), and it is named among its package's classifiers. Its ends
-//! are classes only: an interface, an enumeration, a data type or a primitive type is refused, and
-//! so is the association class itself. As the class it is, it implements interfaces and takes
-//! part in other relationships; nothing specializes it, since a plain class may not specialize an
-//! association class in UML and another association class would bind its ends to these.
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, expected_revision, expected_revision_if_given};
 use archforge_mof::{Obj, Store, Value};
@@ -68,9 +18,7 @@ use crate::{
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The kinds of association a line draws, as the commands name them.
 pub const ASSOCIATION_KINDS: [&str; 4] = ["association", "directed", "aggregation", "composition"];
-/// An end's aggregation, in the metamodel's order, as the commands name it.
 const AGGREGATIONS: [&str; 3] = ["none", "shared", "composite"];
 
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
@@ -81,13 +29,10 @@ fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-/// The classifiers `c` specializes, directly.
 pub fn generals(store: &Store, c: Obj) -> Vec<Obj> {
     list(store, c, classifier::GENERALIZATION).into_iter().filter_map(|g| one(store, g, generalization::GENERAL)).collect()
 }
 
-/// Whether `from` is `to` or specializes it, directly or through other classifiers; a seen-set
-/// bounds the walk.
 pub fn specializes(store: &Store, from: Obj, to: Obj) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     let mut stack = vec![from];
@@ -102,31 +47,22 @@ pub fn specializes(store: &Store, from: Obj, to: Obj) -> bool {
     false
 }
 
-/// The interfaces `c` realizes itself, never those a classifier it specializes does.
 pub(crate) fn contracts(store: &Store, c: Obj) -> Vec<Obj> {
     list(store, c, behaviored_classifier::INTERFACE_REALIZATION).into_iter().filter_map(|r| one(store, r, interface_realization::CONTRACT)).collect()
 }
 
-/// The classifiers `c` substitutes for itself, by UML's Substitution (UML 2.5.1 §9.9.22), which no
-/// command makes, never those a classifier it specializes does.
 pub(crate) fn substituted(store: &Store, c: Obj) -> Vec<Obj> {
     list(store, c, classifier::SUBSTITUTION).into_iter().filter_map(|s| one(store, s, substitution::CONTRACT)).collect()
 }
 
-/// Whether nothing may specialize the classifier `c`: UML's `isFinalSpecialization` (AR-137).
 pub fn is_final(store: &Store, c: Obj) -> bool {
     store.get(c, classifier::IS_FINAL_SPECIALIZATION).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
-/// Whether nothing may redefine the classifier, property or operation `o`: UML's `isLeaf`
-/// (AR-138), apart from a classifier's `isFinalSpecialization`.
 pub fn is_leaf<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     store.get(o, crate::redefinable_element::IS_LEAF).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
-/// The elements that redefine `o` directly: the properties that list it among the properties they
-/// redefine, the operations among the operations, the classifiers among the classifiers; each
-/// once, in a stable order.
 pub fn redefiners(store: &Store, o: Obj) -> Vec<Obj> {
     let by = [property::REDEFINED_PROPERTY, crate::operation::REDEFINED_OPERATION, classifier::REDEFINED_CLASSIFIER];
     let mut out: Vec<Obj> =
@@ -136,9 +72,6 @@ pub fn redefiners(store: &Store, o: Obj) -> Vec<Obj> {
     out
 }
 
-/// An element that redefines another, as a refusal names it: a property and an operation by
-/// their classifier and name (`CardPayment::amount`, `CardPayment::authorise()`), a classifier by
-/// its name.
 pub fn redefiner_name(store: &Store, o: Obj) -> String {
     let own = name_of(store, o);
     if store.class_of(o).is_ok_and(crate::is_classifier) {
@@ -155,10 +88,6 @@ pub fn redefiner_name(store: &Store, o: Obj) -> String {
     }
 }
 
-/// Why `o`, a classifier, a property or an operation, may not be made leaf, when it may not: a
-/// built-in type is never changed, and an element something redefines already would break the
-/// rule at once; the refusal, about `leaf`, names those elements and asks for their redefinitions to
-/// go first, its reason typed.
 pub fn leaf_problem(store: &Store, o: Obj) -> Option<CommandError> {
     let id = uuid_of(store, o).unwrap_or_default();
     if crate::members::is_built_in(store, o) {
@@ -179,8 +108,6 @@ pub fn leaf_problem(store: &Store, o: Obj) -> Option<CommandError> {
     Some(refuse("leaf", said).because(Reason::Redefined(names)))
 }
 
-/// The generalizations that specialize the classifier `c` directly, each with its specific
-/// classifier, in the order they were made.
 pub fn specializations(store: &Store, c: Obj) -> Vec<(Obj, Obj)> {
     let mut out: Vec<(Obj, Obj)> = store
         .referrers(c)
@@ -196,9 +123,6 @@ pub fn specializations(store: &Store, c: Obj) -> Vec<(Obj, Obj)> {
     out
 }
 
-/// Why the classifier `c` may not be made final, when it may not: a built-in type is never changed,
-/// and a classifier something specializes already would break the rule at once; the refusal names
-/// those classifiers and asks for their generalizations to go first.
 pub fn final_problem(store: &Store, c: Obj) -> Option<String> {
     let id = uuid_of(store, c).unwrap_or_default();
     if crate::members::is_built_in(store, c) {
@@ -215,11 +139,6 @@ pub fn final_problem(store: &Store, c: Obj) -> Option<String> {
     Some(format!("{id} is specialized by {}; remove those generalizations (element.remove) before making it final", names.join(", ")))
 }
 
-/// `uml.classifier.set`: a classifier of any kind made final (AR-137) or leaf (AR-138) or not, and
-/// public or private (AR-607); a field left out keeps its value. Made final only while nothing
-/// specializes it, and leaf only while nothing redefines it, both checked before anything changes;
-/// cleared, either changes nothing else. A visibility is set only on the revision its caller read,
-/// and a built-in type keeps its own; without a visibility, the revision is checked when given.
 fn classifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     let visibility = p.str("visibility").map(|_| crate::package_relationships::visibility(p)).transpose()?;
     if visibility.is_some() {
@@ -261,7 +180,6 @@ fn classifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)?, "final": is_final(ctx.doc, c), "leaf": is_leaf(ctx.doc, c), "visibility": visibility }))
 }
 
-/// The aggregation of an association's end, as an index into [`AGGREGATIONS`].
 fn aggregation(store: &Store, end: Obj) -> usize {
     match store.get(end, property::AGGREGATION) {
         Ok(Value::Enum(i)) => (i as usize).min(AGGREGATIONS.len() - 1),
@@ -269,7 +187,6 @@ fn aggregation(store: &Store, end: Obj) -> usize {
     }
 }
 
-/// The upper bound of an end's multiplicity: none for many, one when it names none.
 fn upper(store: &Store, end: Obj) -> Option<u64> {
     match one(store, end, crate::multiplicity_element::UPPER_VALUE).map(|u| store.get(u, crate::literal_unlimited_natural::VALUE)) {
         Some(Ok(Value::Unlimited(n))) => n,
@@ -277,16 +194,10 @@ fn upper(store: &Store, end: Obj) -> Option<u64> {
     }
 }
 
-/// The relationships that touch class `c`: the associations and association classes with an end
-/// typed by it, the generalizations to and from it, the dependencies it is a client or supplier of,
-/// the interface realizations it implements or is the contract of, and the template bindings it
-/// owns as the bound element or that bind it as a template (AR-131); each once. An association
-/// class's own ends are not among an association class's relationships: they touch its classes.
 pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
     let mut out = Vec::new();
     for (src, prop) in store.referrers(c) {
         let r = if prop == typed_element::TYPE && store.class_of(src).ok() == Some(PROPERTY) {
-            // Its association, or the association that owns it.
             let owner = store
                 .container(src)
                 .ok()
@@ -318,15 +229,12 @@ pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
     out
 }
 
-/// The classifier under `key`, which must sit in a package, its owner's when it is nested
-/// (AR-132).
 fn class_in_package(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let c = classifier_of(store, p, key)?;
     let pkg = crate::nesting::home_package(store, c).ok_or_else(|| refuse_unseen(key, format!("the {} is in no package", what(store, c))))?;
     Ok((c, pkg))
 }
 
-/// A relationship's name: empty, or a name.
 fn check_name(name: &str) -> Result<(), CommandError> {
     if name.is_empty() {
         return Ok(());
@@ -337,14 +245,11 @@ fn check_name(name: &str) -> Result<(), CommandError> {
     }
 }
 
-/// Lists `end` among the association's navigable ends, or takes it off.
 fn set_navigable(store: &mut Store, a: Obj, end: Obj, navigable: bool) -> Result<(), CommandError> {
     let listed = list(store, a, association::NAVIGABLE_OWNED_END).contains(&end);
     if navigable && !listed {
         store.push(a, association::NAVIGABLE_OWNED_END, Value::Ref(end)).map_err(fail)?;
     } else if !navigable && listed {
-        // Taking an end off the navigable ends takes it off the lists those subset too, the owned
-        // and the member ends; it goes back to its place there.
         let at = store.list(a, association::MEMBER_END).map_err(fail)?.iter().position(|v| *v == Value::Ref(end)).unwrap_or(0);
         store.remove_value(a, association::NAVIGABLE_OWNED_END, &Value::Ref(end)).map_err(fail)?;
         if !store.list(a, association::MEMBER_END).map_err(fail)?.contains(&Value::Ref(end)) {
@@ -357,10 +262,6 @@ fn set_navigable(store: &mut Store, a: Obj, end: Obj, navigable: bool) -> Result
     Ok(())
 }
 
-/// Why an association may not have an end at `c`, when it may not: a data type, an enumeration
-/// and a primitive type among them, has values without identity, and an association joins classes
-/// and interfaces, whose instances it links. The refusal names `c`'s id, what it is and what an end
-/// may be.
 pub fn association_end_problem(store: &Store, c: Obj) -> Option<String> {
     let is = match store.class_of(c).ok() {
         Some(k) if k == ENUMERATION => "an enumeration, a data type,",
@@ -372,15 +273,11 @@ pub fn association_end_problem(store: &Store, c: Obj) -> Option<String> {
     Some(format!("{id} is {is} and joins no association; an association joins classes and interfaces"))
 }
 
-/// The refusal of an association's `end` at `c`, under the parameter `key`, when there is one
-/// ([`association_end_problem`]), its reason typed.
 pub(crate) fn association_end_refusal(store: &Store, key: &str, end: End, c: Obj) -> Option<CommandError> {
     let why = association_end_problem(store, c)?;
     Some(refuse(key, why).because(Reason::WrongEnd { relationship: "association", end, kind: what(store, c) }))
 }
 
-/// `uml.association.add`: an association of the kind asked for between two classifiers, owning
-/// both ends; never to or from an enumeration, a data type or a primitive type.
 fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     let (from, pkg) = class_in_package(ctx.doc, p, "from")?;
     let to = classifier_of(ctx.doc, p, "to")?;
@@ -403,15 +300,12 @@ fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     for ty in [from, to] {
         let end = ctx.doc.create(PROPERTY).map_err(fail)?;
         ctx.doc.set(end, typed_element::TYPE, Value::Ref(ty)).map_err(fail)?;
-        // A member end first, which tells the end its association, then owned by it (owned
-        // ends subset the member ends; pushing only the owned end leaves the end not knowing).
         ctx.doc.push(a, association::MEMBER_END, Value::Ref(end)).map_err(fail)?;
         if !ctx.doc.list(a, association::OWNED_END).map_err(fail)?.contains(&Value::Ref(end)) {
             ctx.doc.push(a, association::OWNED_END, Value::Ref(end)).map_err(fail)?;
         }
         ends.push(end);
     }
-    // Navigable to neither end, or only to the second class; the part's end aggregates.
     set_navigable(ctx.doc, a, ends[0], false)?;
     set_navigable(ctx.doc, a, ends[1], kind == "directed")?;
     let aggregation = match kind {
@@ -424,10 +318,6 @@ fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)?, "ends": [uuid_of(ctx.doc, ends[0])?, uuid_of(ctx.doc, ends[1])?] }))
 }
 
-/// Why association class `ac` (none while it is being made) may not have an end at `c`, when it
-/// may not: its ends are classes, plain or association classes, never an interface, an
-/// enumeration, a data type or a primitive type, and never the association class itself. The
-/// refusal names `c`'s id, what it is and what an end may be.
 pub fn association_class_end_problem(store: &Store, c: Obj, ac: Option<Obj>) -> Option<String> {
     let id = uuid_of(store, c).unwrap_or_default();
     if Some(c) == ac {
@@ -439,9 +329,6 @@ pub fn association_class_end_problem(store: &Store, c: Obj, ac: Option<Obj>) -> 
     }
 }
 
-/// The refusal of association class `ac`'s `end` at `c`, under the parameter `key`, when there is
-/// one ([`association_class_end_problem`]), its reason typed: the association class itself, or
-/// what is no class.
 fn association_class_end_refusal(store: &Store, key: &str, end: End, c: Obj, ac: Option<Obj>) -> Option<CommandError> {
     let why = association_class_end_problem(store, c, ac)?;
     let kind = what(store, c);
@@ -453,9 +340,6 @@ fn association_class_end_refusal(store: &Store, key: &str, end: End, c: Obj, ac:
     Some(refuse(key, why).because(reason))
 }
 
-/// `uml.association-class.add`: one association class between two classes, in the first class's
-/// package, owning both its ends as an association does: no roles, no multiplicities, navigable to
-/// neither end. Its name, when it has one, is free among the package's classifiers.
 fn association_class_add(ctx: &mut C<'_>, p: &Params) -> R {
     let (from, pkg) = class_in_package(ctx.doc, p, "from")?;
     let to = classifier_of(ctx.doc, p, "to")?;
@@ -478,7 +362,6 @@ fn association_class_add(ctx: &mut C<'_>, p: &Params) -> R {
     for ty in [from, to] {
         let end = ctx.doc.create(PROPERTY).map_err(fail)?;
         ctx.doc.set(end, typed_element::TYPE, Value::Ref(ty)).map_err(fail)?;
-        // A member end first, which tells the end its association, then owned by it.
         ctx.doc.push(a, association::MEMBER_END, Value::Ref(end)).map_err(fail)?;
         if !ctx.doc.list(a, association::OWNED_END).map_err(fail)?.contains(&Value::Ref(end)) {
             ctx.doc.push(a, association::OWNED_END, Value::Ref(end)).map_err(fail)?;
@@ -492,43 +375,25 @@ fn association_class_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)?, "ends": [uuid_of(ctx.doc, ends[0])?, uuid_of(ctx.doc, ends[1])?] }))
 }
 
-/// Why a generalization from `specific` to `general` is refused: a rule between the two kinds, or
-/// one between the two classifiers themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeneralizationProblem {
-    /// An interface specializes only an interface, and the general one is none.
     NotAnInterface,
-    /// A class specializes no interface: the specific one is a class.
     ClassOfInterface,
-    /// An enumeration specializes only an enumeration, and the general one is none.
     NotAnEnumeration,
-    /// Only an enumeration specializes an enumeration, and the specific one is none.
     NoEnumeration,
-    /// A data type specializes only a data type, and the general one is none.
     NotADataType,
-    /// Only a data type specializes a data type, and the specific one is none.
     NoDataType,
-    /// A primitive type specializes only a primitive type, and the general one is none.
     NotAPrimitiveType,
-    /// Only a primitive type specializes a primitive type, and the specific one is none.
     NoPrimitiveType,
-    /// A built-in type is never changed, so it specializes nothing: the specific one is one.
     BuiltIn,
-    /// Nothing specializes an association class: the general one is one. A plain class may not in
-    /// UML (`maySpecializeType`), and another association class would bind its ends to these.
     AssociationClass,
-    /// A classifier specializes another, never itself.
     Itself,
-    /// The general classifier is final (`isFinalSpecialization`): nothing may specialize it.
     Final,
-    /// The specific classifier specializes the general one already.
     Again,
-    /// The general classifier specializes the specific one already: a cycle.
     Cycle,
 }
 
 impl GeneralizationProblem {
-    /// The parameter of `uml.generalization.add` a refusal names: the end that breaks the rule.
     pub fn key(self) -> &'static str {
         match self {
             GeneralizationProblem::ClassOfInterface
@@ -540,7 +405,6 @@ impl GeneralizationProblem {
         }
     }
 
-    /// Why, as a refusal says it: the offending classifier's id and what is accepted instead.
     pub fn why(self, store: &Store, specific: Obj, general: Obj) -> String {
         let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
         let (s, g) = (id(specific), id(general));
@@ -590,8 +454,6 @@ impl GeneralizationProblem {
         }
     }
 
-    /// The problem as a typed reason, for an interface to say in the user's language: the kinds
-    /// whose rule is broken, or the final classifier's name.
     pub fn reason(self, store: &Store, specific: Obj, general: Obj) -> Reason {
         let (s, g) = (what(store, specific), what(store, general));
         match self {
@@ -612,26 +474,11 @@ impl GeneralizationProblem {
         }
     }
 
-    /// The refusal of `specific` specializing `general`, under the parameter `key`: the English
-    /// sentence with the reason typed.
     pub fn refusal(self, store: &Store, key: &str, specific: Obj, general: Obj) -> CommandError {
         refuse(key, self.why(store, specific, general)).because(self.reason(store, specific, general))
     }
 }
 
-/// Why `specific` may not specialize `general`, when it may not: an interface specializes only an
-/// interface, and a class never specializes one; nothing specializes an association class; an
-/// enumeration specializes only an enumeration,
-/// and only an enumeration specializes one; a data type likewise only a data type, and a primitive
-/// type only a primitive type; a built-in type specializes nothing, though one of the model's own
-/// may specialize it; no classifier specializes itself, a final one, another twice, or round a
-/// cycle. `except` is a generalization being reconnected, which never clashes with itself.
-///
-/// The kinds are checked in a fixed order, each by its own metaclass (an enumeration and a
-/// primitive type are DataTypes in UML's metamodel, but only the DataType metaclass is a data type
-/// here): an enumeration's rule first, then a data type's, then a primitive type's, then an
-/// interface's. So a refusal always names the kind whose rule is broken, and
-/// [`GeneralizationProblem::ClassOfInterface`] is said only of a class.
 pub fn generalization_problem(store: &Store, specific: Obj, general: Obj, except: Option<Obj>) -> Option<GeneralizationProblem> {
     let is = |o: Obj, k| store.class_of(o).ok() == Some(k);
     match (is(specific, ENUMERATION), is(general, ENUMERATION)) {
@@ -675,7 +522,6 @@ pub fn generalization_problem(store: &Store, specific: Obj, general: Obj, except
     specializes(store, general, specific).then_some(GeneralizationProblem::Cycle)
 }
 
-/// `uml.generalization.add`: `specific` specializes `general`, unless the classifier rules refuse it.
 fn generalization_add(ctx: &mut C<'_>, p: &Params) -> R {
     let specific = classifier_of(ctx.doc, p, "specific")?;
     let general = classifier_of(ctx.doc, p, "general")?;
@@ -689,34 +535,20 @@ fn generalization_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, g)? }))
 }
 
-/// Whether a dependency may be drawn or renamed: a classifier or a package of the model exists,
-/// either of which may be its end; one outside the model may be neither (AR-696).
 fn has_dependency_ends(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     let fits = |o| f.doc.class_of(o).is_ok_and(|c| crate::is_classifier(c) || c == PACKAGE) && crate::constraints::in_model(f.doc, o);
     if f.doc.alive().any(fits) { Ok(()) } else { Err(crate::constraints::NO_CONTEXTS) }
 }
 
-/// Whether a relationship's end may be moved: a classifier exists, as for every relationship, or a
-/// package of the model, which a dependency's end may move onto (AR-696).
 fn has_reconnect_ends(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     let fits = |o| f.doc.class_of(o).is_ok_and(|c| crate::is_classifier(c) || (c == PACKAGE && crate::constraints::in_model(f.doc, o)));
     if f.doc.alive().any(fits) { Ok(()) } else { Err(crate::constraints::NO_CONTEXTS) }
 }
 
-/// The dependency's end under `key`: a package or a classifier of the project's model, never the
-/// UML library or one of its metaclasses; anything else is refused as the wrong `end`. Joining
-/// two elements of one model is Archforge's rule, not UML's.
 fn dependency_end(store: &Store, p: &Params, key: &str, end: End) -> Result<Obj, CommandError> {
     model_end(store, p, key, end, "dependency", |c| crate::is_classifier(c) || c == PACKAGE, "packages and classifiers")
 }
 
-/// The `end` of a `relationship` under `key`: an element of the project's model whose metaclass
-/// `fits`, never the UML library or one of its metaclasses. One of another metaclass is refused
-/// as the wrong end, typed, the sentence saying the relationship joins `joins` only; one outside
-/// the model is refused, as joining two elements of one model is Archforge's rule, not UML's.
-/// A template parameter's classifier, of whatever metaclass, is its template's own, never the
-/// model's: it is the wrong end too, of kind "template parameter", the sentence naming it and its
-/// template. A dependency's ends and a package import's are checked alike.
 pub(crate) fn model_end(
     store: &Store,
     p: &Params,
@@ -751,8 +583,6 @@ pub(crate) fn model_end(
     Ok(o)
 }
 
-/// The package that owns a dependency from `client`: the client itself when it is a package, its
-/// home package otherwise; a classifier in no package is refused under `key` (AR-696).
 pub(crate) fn dependency_owner(store: &Store, client: Obj, key: &str) -> Result<Obj, CommandError> {
     if store.class_of(client).ok() == Some(PACKAGE) {
         return Ok(client);
@@ -760,8 +590,6 @@ pub(crate) fn dependency_owner(store: &Store, client: Obj, key: &str) -> Result<
     crate::nesting::home_package(store, client).ok_or_else(|| refuse_unseen(key, format!("the {} is in no package", what(store, client))))
 }
 
-/// Puts the dependency `d` among `owner`'s elements, taken out of what held it; one held nowhere,
-/// as a loaded document may have it, is attached there (AR-696).
 fn rehome(store: &mut Store, d: Obj, owner: Obj) -> Result<(), CommandError> {
     let held = store.container(d).map_err(fail)?;
     if held.is_some_and(|(was, _)| was == owner) {
@@ -773,12 +601,9 @@ fn rehome(store: &mut Store, d: Obj, owner: Obj) -> Result<(), CommandError> {
     store.push(owner, package::PACKAGED_ELEMENT, Value::Ref(d)).map_err(fail).map(|_| ())
 }
 
-/// Moves the dependencies whose only client is the classifier `c`, or one it nests, to the package
-/// that owns their dependencies now that `c` has moved, as a new client does (AR-696).
 pub(crate) fn follow_client(store: &mut Store, c: Obj) -> Result<(), CommandError> {
     for x in std::iter::once(c).chain(crate::nesting::nested_within(store, c)) {
         let is_client = |(d, prop): &(Obj, archforge_mof::PropId)| *prop == dependency::CLIENT && store.class_of(*d).ok() == Some(DEPENDENCY);
-        // One of several clients does not decide where the dependency is held, as no reconnect moves it.
         let held: Vec<Obj> =
             store.referrers(x).into_iter().filter(is_client).map(|(d, _)| d).filter(|d| list(store, *d, dependency::CLIENT).len() == 1).collect();
         if held.is_empty() {
@@ -792,24 +617,6 @@ pub(crate) fn follow_client(store: &mut Store, c: Obj) -> Result<(), CommandErro
     Ok(())
 }
 
-/// `uml.dependency.add`: a client depends on a supplier, each a package or a classifier, never on
-/// itself (Archforge's rule, not UML's); a package client owns the dependency, a classifier
-/// client's home package does otherwise.
-///
-/// A dependency that joins the client to the supplier already is reused rather than repeated
-/// (AR-699), as Archforge's rule, not UML's: one is selected, changing nothing in the model and
-/// leaving no undo step; several make the caller choose one, under `existing`, with nothing
-/// changed. A choice that no longer joins the two is refused, naming those that do. A dependency
-/// reused keeps its name and description. Every result has `id`, null only while a choice is
-/// needed, its `outcome` and its `candidates`: every dependency that joins the two while a choice
-/// is needed, the one selected after a selection, none after one is added.
-///
-/// With a diagram and two of its nodes, `source` showing the client and `target` the supplier,
-/// the dependency is shown there too (AR-700): a new one gets its line with its name, in the same
-/// undo step; one reused that the diagram shows is selected with nothing changed (`selected`),
-/// and one it does not show gets its line and nothing else (`appearanceAdded`). Each candidate
-/// then says whether the diagram showed it (`shown`). Nodes that do not show the two ends are
-/// refused as `diagram.connect` refuses them, with nothing changed.
 fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     let client = dependency_end(ctx.doc, p, "client", End::Source)?;
     let supplier = dependency_end(ctx.doc, p, "supplier", End::Target)?;
@@ -828,8 +635,6 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
         Reuse::New(at) => at,
     };
     let d = new_dependency(ctx.doc, owner, (client, supplier), name)?;
-    // The line's check needs the dependency; a line refused fails the call, which the engine rolls
-    // back whole, the new dependency with it.
     if let Some(at) = at {
         archforge_diagram::commands::draw_line(&*ctx.view, ctx.doc, at, d)?;
     }
@@ -837,9 +642,6 @@ fn dependency_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, d)?, "outcome": "created", "candidates": [] }))
 }
 
-/// A new dependency named `name` from `client` to `supplier`, held by `owner`, as
-/// [`dependency_owner`] gives it: the one place a dependency is made, by `uml.dependency.add` and
-/// by a conversion applied (AR-712). Its ends are checked by the caller.
 pub(crate) fn new_dependency(store: &mut Store, owner: Obj, (client, supplier): (Obj, Obj), name: &str) -> Result<Obj, CommandError> {
     let d = store.create(DEPENDENCY).map_err(fail)?;
     set_name(store, d, name)?;
@@ -849,20 +651,14 @@ pub(crate) fn new_dependency(store: &mut Store, owner: Obj, (client, supplier): 
     Ok(d)
 }
 
-/// The most candidates a stale choice's sentence names; its reason holds them all.
 const NAMED_CHOICES: usize = 12;
 
-/// The relationship of `kind` that `chosen` names among `found`, those that join `from` to `to`
-/// now; one that is gone, was reconnected or never joined them is refused as a stale choice under
-/// `existing`, naming the current ones, so the caller chooses again rather than another being
-/// picked (AR-699, AR-602).
 pub(crate) fn chosen_match(store: &Store, kind: Kind, found: &[Obj], chosen: &str, (from, to): (Obj, Obj)) -> Result<Obj, CommandError> {
     let picked = archforge_mof::Uuid::parse(chosen).and_then(|u| store.by_uuid(u));
     if let Some(d) = picked.filter(|d| found.contains(d)) {
         return Ok(d);
     }
     let ids = found.iter().map(|d| uuid_of(store, *d)).collect::<Result<Vec<String>, CommandError>>()?;
-    // A damaged or old document may hold any number of them: the sentence names the first few.
     let more = ids.len().saturating_sub(NAMED_CHOICES);
     let tail = if more > 0 { format!(" and {more} more") } else { String::new() };
     let named = ids.iter().take(NAMED_CHOICES).cloned().collect::<Vec<_>>().join(", ");
@@ -877,22 +673,14 @@ pub(crate) fn chosen_match(store: &Store, kind: Kind, found: &[Obj], chosen: &st
     Err(refuse("existing", message).because(Reason::StaleChoice { candidates: ids.into_iter().map(String::into_boxed_str).collect() }))
 }
 
-/// Why a classifier may not realize another: what a realization from anything but a class (an
-/// association class is one), to anything but an interface, or a second one between the same two
-/// would be refused for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RealizationProblem {
-    /// Only a class implements, an association class among them: UML's implementing classifier is
-    /// behaviored.
     NotAClass,
-    /// Only an interface is a contract.
     NotAnInterface,
-    /// The class realizes that interface already.
     Again,
 }
 
 impl RealizationProblem {
-    /// The parameter of `uml.realization.add` a refusal names.
     pub fn key(self) -> &'static str {
         match self {
             RealizationProblem::NotAClass => "class",
@@ -900,7 +688,6 @@ impl RealizationProblem {
         }
     }
 
-    /// Why, as a refusal says it.
     pub fn why(self) -> &'static str {
         match self {
             RealizationProblem::NotAClass => "only a class implements an interface",
@@ -909,16 +696,11 @@ impl RealizationProblem {
         }
     }
 
-    /// Why, as a refusal says it with the offending classifier: its id and what it is (the
-    /// implementing one when it is no class, else the contract), then the rule.
     pub fn said(self, store: &Store, implementing: Obj, contract: Obj) -> String {
         let offending = if self == RealizationProblem::NotAClass { implementing } else { contract };
         format!("{} is {}; {}", uuid_of(store, offending).unwrap_or_default(), a_what(store, offending), self.why())
     }
 
-    /// The refusal of `implementing` realizing `contract`, under the parameter `key`: the English
-    /// sentence with the reason typed, the end that breaks the rule and its kind, or the
-    /// realization made already.
     pub fn refusal(self, store: &Store, key: &str, implementing: Obj, contract: Obj) -> CommandError {
         let reason = match self {
             RealizationProblem::NotAClass => Reason::WrongEnd { relationship: "realization", end: End::Source, kind: what(store, implementing) },
@@ -929,9 +711,6 @@ impl RealizationProblem {
     }
 }
 
-/// Why `implementing` may not realize `contract`, when it may not: only a class implements (an
-/// association class is a class), only an interface is a contract, and a class realizes an
-/// interface once. `except` is a realization being reconnected, which never clashes with itself.
 pub fn realization_problem(store: &Store, implementing: Obj, contract: Obj, except: Option<Obj>) -> Option<RealizationProblem> {
     if !store.class_of(implementing).is_ok_and(|k| k == CLASS || k == ASSOCIATION_CLASS) {
         return Some(RealizationProblem::NotAClass);
@@ -945,9 +724,6 @@ pub fn realization_problem(store: &Store, implementing: Obj, contract: Obj, exce
     again.then_some(RealizationProblem::Again)
 }
 
-/// Keeps a realization's client and supplier, the dependency's ends its implementing classifier and
-/// contract subset, holding exactly those two: the store carries a list into the lists it subsets,
-/// but not a single reference.
 fn mirror_ends(store: &mut Store, r: Obj) -> Result<(), CommandError> {
     let ends = [
         (dependency::CLIENT, one(store, r, interface_realization::IMPLEMENTING_CLASSIFIER)),
@@ -966,7 +742,6 @@ fn mirror_ends(store: &mut Store, r: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `uml.realization.add`: a class realizes an interface, the realization owned by the class.
 fn realization_add(ctx: &mut C<'_>, p: &Params) -> R {
     let implementing = classifier_of(ctx.doc, p, "class")?;
     let contract = classifier_of(ctx.doc, p, "interface")?;
@@ -975,15 +750,12 @@ fn realization_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let r = ctx.doc.create(INTERFACE_REALIZATION).map_err(fail)?;
     ctx.doc.set(r, interface_realization::CONTRACT, Value::Ref(contract)).map_err(fail)?;
-    // Owned by the class, which makes the class its implementing classifier and its client.
     ctx.doc.push(implementing, behaviored_classifier::INTERFACE_REALIZATION, Value::Ref(r)).map_err(fail)?;
     mirror_ends(ctx.doc, r)?;
     ctx.view.selection = vec![r];
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// The association or dependency under `key`; an association class is named as the classifier it
-/// is, and the refusal says so.
 fn named_relationship(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     if let Ok(ac) = id_of(store, p, key, ASSOCIATION_CLASS, "") {
         return Err(refuse_unseen(
@@ -1003,17 +775,14 @@ fn relationship_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// An association's two ends, in its member order.
 fn ends_of(store: &Store, a: Obj, key: &str) -> Result<[Obj; 2], CommandError> {
     crate::figures::member_ends(store, a).ok_or_else(|| refuse_unseen(key, "the association has not two ends"))
 }
 
-/// The end an end owned by a class becomes: the association's own, as every end drawn here is.
 fn own_end(store: &mut Store, a: Obj, end: Obj) -> Result<(), CommandError> {
     if let Some((owner, prop)) = store.container(end).map_err(fail)?
         && owner != a
     {
-        // An end its class owned was navigable; it stays so, now marked on the association.
         store.remove_value(owner, prop, &Value::Ref(end)).map_err(fail)?;
         store.push(a, association::OWNED_END, Value::Ref(end)).map_err(fail)?;
         set_navigable(store, a, end, true)?;
@@ -1021,21 +790,14 @@ fn own_end(store: &mut Store, a: Obj, end: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The association or association class under `key`: what has ends to set.
 fn association_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     id_of(store, p, key, ASSOCIATION, "")
         .or_else(|_| id_of(store, p, key, ASSOCIATION_CLASS, ""))
         .map_err(|_| refuse_unseen(key, format!("{} is no association or association class", crate::commands::short(text(p, key)))))
 }
 
-/// `uml.association.set-end`: one end of an association or an association class set: its role,
-/// multiplicity, navigability and aggregation, with the rules between the two ends kept, and its
-/// static and modifiers (AR-126), its context the class at the other end. A field the call leaves
-/// out keeps what the end has; clearing is said explicitly. Links past the bounds it takes are a
-/// finding ([`crate::object_findings`]).
 fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = association_of(ctx.doc, p, "association")?;
-    // An n-ary association's ends are set one by one as a binary one's are (AR-128).
     if crate::nary::is_nary(ctx.doc, a) {
         return nary_set_end(ctx, p, a);
     }
@@ -1045,7 +807,6 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         _ => return Err(refuse_unseen("end", "the end is 0 or 1")),
     };
     let (end, other) = (ends[i], ends[1 - i]);
-    // A field left out keeps what the end has.
     let kept_role = name_of(ctx.doc, end);
     let role = p.str("role").unwrap_or(&kept_role);
     if let Some(problem) = (!role.is_empty()).then(|| archforge_core::skills::name_problem(role, crate::commands::MAX_NAME)).flatten() {
@@ -1056,7 +817,6 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         let message = format!("the other end's role is {other_role} already");
         return Err(refuse("role", message).because(Reason::NameTaken { kind: "association end", name: other_role }));
     }
-    // An association class's ends' roles and its attributes share its names.
     if let Some(attribute) = crate::members::attribute_clash(ctx.doc, a, role) {
         let taken = Reason::NameTaken { kind: "attribute", name: name_of(ctx.doc, attribute) };
         return Err(refuse(
@@ -1080,12 +840,10 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     if kind != 0 && aggregation(ctx.doc, other) != 0 {
         return Err(refuse("aggregation", "the other end aggregates already: only the part's end can").because(Reason::OtherEndAggregates));
     }
-    // Left out, the multiplicity is the stored one as it is, never read again.
     let bounds = match p.str("multiplicity") {
         Some(typed) => crate::members::parse_multiplicity(typed).map_err(|why| crate::members::unread_multiplicity("multiplicity", &why))?,
         None => Some(crate::modifiers::bounds(ctx.doc, end)),
     };
-    // A part belongs to at most one whole: the whole's end allows one at most.
     if kind == 2 && upper(ctx.doc, other).is_none_or(|u| u > 1) {
         let why = "a composition's whole end allows one at most; set the other end's multiplicity to 1 or 0..1 first";
         return Err(refuse("aggregation", why).because(Reason::WholeAllowsMany));
@@ -1093,14 +851,11 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     if aggregation(ctx.doc, other) == 2 && bounds.is_some_and(|(_, u)| u.is_none_or(|u| u > 1)) {
         return Err(refuse("multiplicity", "this end is a composition's whole, which allows one at most").because(Reason::WholeAllowsOne));
     }
-    // The whole's end, where the diamond sits, is never navigable (owner decision); left out, an
-    // end keeps whether it is.
     let whole = aggregation(ctx.doc, other) != 0;
     let navigable = p.bool("navigable").unwrap_or(!whole && crate::figures::navigable(ctx.doc, a, end));
     if whole && navigable {
         return Err(refuse("navigable", "the whole's end of an aggregation or composition is not navigable").because(Reason::WholeNavigable));
     }
-    // Its modifiers, checked against the end as it will be: its role, bounds and aggregation.
     let (lower, upper) = bounds.unwrap_or((1, Some(1)));
     let shape = crate::modifiers::Shape {
         itself: Some(end),
@@ -1124,7 +879,6 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     crate::modifiers::apply(ctx.doc, end, &modifiers)?;
     set_navigable(ctx.doc, a, end, navigable)?;
     ctx.doc.set(end, property::AGGREGATION, Value::Enum(kind as u32)).map_err(fail)?;
-    // This end aggregating makes the other end the whole's: it stops being navigable.
     if kind != 0 {
         own_end(ctx.doc, a, other)?;
         set_navigable(ctx.doc, a, other, false)?;
@@ -1132,9 +886,6 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, end)? }))
 }
 
-/// `uml.association.set-end` on an n-ary association's end (AR-128): its role, free among all its
-/// ends' roles whatever the case; its multiplicity, navigability, static and modifiers, its context
-/// the classes at all its other ends. Its ends are never aggregations: none but `none` is taken.
 fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     let ends = crate::nary::ends(ctx.doc, a);
     let last = ends.len().saturating_sub(1);
@@ -1181,15 +932,12 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     }
     crate::modifiers::apply(ctx.doc, end, &modifiers)?;
     set_navigable(ctx.doc, a, end, navigable)?;
-    // A file may give an end an aggregation; any edit takes it away.
     if aggregation(ctx.doc, end) != 0 {
         ctx.doc.set(end, property::AGGREGATION, Value::Enum(0)).map_err(fail)?;
     }
     Ok(json!({ "id": uuid_of(ctx.doc, end)? }))
 }
 
-/// Moves the drawn lines of `element` to the nodes of its classes on each diagram, a link's to its
-/// objects'; a diagram that does not show one the element now joins loses the line.
 pub(crate) fn follow_ends(store: &mut Store, element: Obj) -> Result<(), CommandError> {
     let Some((from, to)) = crate::figures::ends(store, element).or_else(|| crate::links::line_ends(store, element)) else { return Ok(()) };
     let (_, edges, _) = archforge_diagram::views_of(store, element);
@@ -1207,7 +955,6 @@ pub(crate) fn follow_ends(store: &mut Store, element: Obj) -> Result<(), Command
         }
         store.set(e, archforge_diagram::edge::SOURCE, Value::Ref(source)).map_err(fail)?;
         store.set(e, archforge_diagram::edge::TARGET, Value::Ref(target)).map_err(fail)?;
-        // Its bends were for the old ends.
         for w in list(store, e, archforge_diagram::edge::WAYPOINT) {
             store.destroy(w).map_err(fail)?;
         }
@@ -1215,20 +962,13 @@ pub(crate) fn follow_ends(store: &mut Store, element: Obj) -> Result<(), Command
     Ok(())
 }
 
-/// Why a realization's end that stays, `end`, named `which`, is wrong already: its id, the kind it
-/// is, and the kind it needs (`needs`, with its article).
 fn wrong_end(store: &Store, which: &str, end: Obj, needs: &str) -> String {
     let id = uuid_of(store, end).unwrap_or_default();
     let is = store.class_of(end).map(|c| store.universe().class_name(c)).unwrap_or_else(|_| "nothing".into());
     format!("the realization's existing {which} end {id} is of kind {is}; it must be {needs}")
 }
 
-/// `uml.relationship.reconnect`: one end of a relationship moved to another classifier, its rules kept and its lines following;
-/// an association's ends drop, in the same step, what they subset or redefine that the rules no
-/// longer allow, each listed under `dropped` (AR-126).
 fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
-    // A revision given is checked before anything else, so a caller that read the model before its
-    // relationship went hears that the model changed, not that the relationship is unknown (AR-697).
     expected_revision_if_given(ctx, p)?;
     let key = "relationship";
     let id = text(p, key);
@@ -1247,13 +987,9 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         e => return Err(refuse_unseen("end", format!("{e:?} is not source or target"))),
     };
     let class = ctx.doc.class_of(r).map_err(fail)?;
-    // A dependency is reconnected only on the revision its caller read, as the contract for it says;
-    // every other relationship keeps its released call, without one (AR-697).
     if class == DEPENDENCY {
         expected_revision(ctx, p)?;
     }
-    // A dependency's end moves onto a package or a classifier, as one is drawn; every other
-    // relationship's onto a classifier only (AR-696).
     let c = if class == DEPENDENCY {
         dependency_end(ctx.doc, p, "class", if source { End::Source } else { End::Target })?
     } else {
@@ -1277,8 +1013,6 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         }
         own_end(ctx.doc, r, end)?;
         crate::modifiers::set_type(ctx.doc, end, Some(c))?;
-        // Moved, an end's type and the other end's context changed: what either subsets or
-        // redefines that the rules no longer allow goes, in the same step, and is said.
         for e in ends {
             for (list, t) in crate::modifiers::drop_stale(ctx.doc, e)? {
                 dropped.push(json!({ "end": uuid_of(ctx.doc, e)?, "list": list, "id": uuid_of(ctx.doc, t)?, "name": name_of(ctx.doc, t) }));
@@ -1288,8 +1022,6 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         let (specific, general) =
             crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the generalization joins no two classifiers"))?;
         let (s, g) = if source { (c, general) } else { (specific, c) };
-        // A member of a generalization set keeps its ends, so every set stays one of a single
-        // general classifier (AR-129).
         if (s, g) != (specific, general)
             && let Some(why) = crate::generalization_sets::reconnect_problem(ctx.doc, r)
         {
@@ -1307,8 +1039,6 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         let (implementing, contract) =
             crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the interface realization joins no class and interface"))?;
         let (i, c) = if source { (c, contract) } else { (implementing, c) };
-        // The end that stays may be wrong already (a project edited by hand): that is the
-        // realization's fault, not the classifier the moved end was dropped on.
         match realization_problem(ctx.doc, i, c, Some(r)) {
             Some(RealizationProblem::NotAClass) if !source => {
                 let reason = Reason::WrongEnd { relationship: "realization", end: End::Source, kind: what(ctx.doc, implementing) };
@@ -1328,21 +1058,15 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         ctx.doc.set(r, interface_realization::CONTRACT, Value::Ref(c)).map_err(fail)?;
         mirror_ends(ctx.doc, r)?;
     } else if class == crate::TEMPLATE_BINDING {
-        // A binding's source moves to another bound element, keeping its arguments; its target to
-        // another template only when that one's parameters all have defaults (AR-131).
         if crate::figures::ends(ctx.doc, r).map(|(a, b)| if source { a } else { b }) != Some(c) {
             crate::bindings::reconnect(ctx.doc, r, source, c)?;
         }
     } else {
-        // Only one client to one supplier is reconnected, and only within the model (AR-696).
         if list(ctx.doc, r, dependency::CLIENT).len() != 1 || list(ctx.doc, r, dependency::SUPPLIER).len() != 1 {
             return Err(refuse_unseen(key, "the dependency does not join one client to one supplier; remove it and draw it again"));
         }
         let (client, supplier) = crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the dependency joins no two elements"))?;
         let (cl, su) = if source { (c, supplier) } else { (client, c) };
-        // The pair it leaves is checked, the end that stays among it: a loaded document may hold a
-        // wrong one, which is the dependency's fault, said under `relationship` with its role; only
-        // the new end is the class's (AR-696).
         let (kept, role, end) = if source { (supplier, "supplier", End::Target) } else { (client, "client", End::Source) };
         if !ctx.doc.class_of(kept).is_ok_and(|k| crate::is_classifier(k) || k == PACKAGE) {
             let why = Reason::WrongEnd { relationship: "dependency", end, kind: what(ctx.doc, kept) };
@@ -1364,12 +1088,7 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
             return Err(refuse("class", format!("{} cannot depend on itself", a_what(ctx.doc, cl))).because(why));
         }
         let (prop, old) = if source { (dependency::CLIENT, client) } else { (dependency::SUPPLIER, supplier) };
-        // A new client moves the dependency to the package that owns its dependencies; the client
-        // kept must have one too, or the dependency would be held nowhere (AR-696).
         let owner = if source { Some(dependency_owner(ctx.doc, c, "class")?) } else { dependency_owner(ctx.doc, client, key).map(|_| None)? };
-        // Moved onto the ends another dependency has, it would repeat it: refused, never merged,
-        // as Archforge's rule, not UML's; checked once the ends themselves are sound, so a client in
-        // no package is said as that (AR-697).
         if (cl, su) != (client, supplier)
             && let Some(&other) = existing_matches(ctx.doc, Kind::Dependency, cl, su).first()
         {
@@ -1382,9 +1101,6 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
             let existing = crate::applications::name_or_id(ctx.doc, other).into();
             return Err(refuse("class", message).because(Reason::ConnectionExists { relationship: "dependency", existing }));
         }
-        // Dropped back on the end it has, it changes nothing in the model, its owner and its lines
-        // included, though a loaded document may draw a line elsewhere, and leaves no undo step; it
-        // is selected, as after any reconnect (AR-697).
         if c == old {
             ctx.view.selection = vec![r];
             return Ok(json!({ "id": uuid_of(ctx.doc, r)?, "dropped": dropped }));
@@ -1400,9 +1116,6 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)?, "dropped": dropped }))
 }
 
-/// An association's or an association class's ends, two or more (AR-128), as the query commands
-/// give them: each with its class, role, multiplicity, navigability, aggregation, static,
-/// modifiers and qualifiers.
 pub(crate) fn ends_json(store: &Store, r: Obj) -> Json {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let ends: Vec<Json> = crate::nary::ends(store, r)
@@ -1418,7 +1131,6 @@ pub(crate) fn ends_json(store: &Store, r: Obj) -> Json {
                 "static": store.get(*e, crate::feature::IS_STATIC).ok().and_then(|v| v.as_bool()).unwrap_or(false),
             });
             crate::modifiers::merge_into(store, *e, &mut end);
-            // Its qualifiers, in order (AR-127).
             if let Some(fields) = end.as_object_mut() {
                 fields.insert("qualifiers".to_string(), crate::qualifiers::qualifiers_json(store, *e));
             }
@@ -1428,14 +1140,10 @@ pub(crate) fn ends_json(store: &Store, r: Obj) -> Json {
     Json::Array(ends)
 }
 
-/// A relationship as the query commands give it, with its description or nothing (AR-186) and the
-/// findings of `found` about it (400-10a2), a merge with its status read with `checks`, whose
-/// check past its limits is refused.
 fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &mut Checks<'_>) -> R {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let (from, to) = crate::figures::ends(store, r).map_or((Json::Null, Json::Null), |(a, b)| (json!(id(a)), json!(id(b))));
     let mut out = match store.class_of(r).ok() {
-        // An n-ary one has no from and to: its ends say its classes (AR-128).
         Some(c) if c == ASSOCIATION && crate::nary::is_nary(store, r) => {
             json!({ "id": id(r), "kind": "n-ary association", "name": name_of(store, r), "ends": ends_json(store, r) })
         }
@@ -1454,7 +1162,6 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
         }
         Some(c) if c == INTERFACE_REALIZATION => json!({ "id": id(r), "kind": "realization", "implementing": from, "contract": to }),
         Some(c) if c == crate::TEMPLATE_BINDING => crate::bindings::binding_json(store, r),
-        // A package import goes by its two packages and its visibility; it has no name (AR-590).
         Some(c) if c == crate::PACKAGE_IMPORT => json!({
             "id": id(r),
             "kind": "package_import",
@@ -1462,7 +1169,6 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
             "imported": to,
             "visibility": crate::package_relationships::visibility_of(store, r).map_or(Json::Null, |v| json!(v.literal())),
         }),
-        // A package merge goes by its two packages and its current validation status (AR-611).
         Some(c) if c == crate::PACKAGE_MERGE => json!({
             "id": id(r),
             "kind": "package_merge",
@@ -1479,12 +1185,6 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
     Ok(out)
 }
 
-/// `uml.relationship.list`: the relationships that touch a class, an interface, an enumeration, a
-/// data type or a primitive type, given as `class`, or a package, given as `package`: its imports
-/// either way and its dependencies (AR-590), and its merges either way (AR-611); exactly one of the
-/// two is given. Each comes with UML's
-/// findings about it, read at the revision the call runs on from the thread's one findings source,
-/// which collects once for a state (400-10a2).
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
     let at = ctx.revision();
     let store = &*ctx.doc;
@@ -1495,12 +1195,10 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
         (None, None) => return Err(refuse_unseen("class", "give a class or a package whose relationships to list")),
     };
     let found = crate::findings::shared(store, at);
-    // A merge's status is its receiving package's check, kept in the view for the model as it is.
     let mut checks = Checks::new(&mut ctx.view.kept, at, "package");
     Ok(json!({ "relationships": listed.into_iter().map(|r| describe(store, r, &found, &mut checks)).collect::<Result<Vec<_>, _>>()? }))
 }
 
-/// Whether there is anything whose relationships may be listed: a classifier, or a package (AR-590).
 fn has_related(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(|c| crate::is_classifier(c) || c == PACKAGE)) {
         Ok(())
@@ -1524,7 +1222,6 @@ macro_rules! end_lines {
     };
 }
 
-/// Relating classes' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

@@ -1,8 +1,3 @@
-//! What UML's commands refuse carries its reason typed wherever a person can meet it in a screen, so
-//! that the screen says it in the language chosen (AR-1052): every refusal of the crate's sources is
-//! typed or named as one no screen meets, and what stands where Archforge would make a package or a
-//! built-in type of its own is typed with its kind and its name. That each reason has its words is
-//! held in the app's tests, which know the screens.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::path::{Path, PathBuf};
@@ -13,7 +8,6 @@ use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value};
 use archforge_uml::{ALONE, registry};
 use serde_json::{Value as Json, json};
 
-/// The `.rs` files under `dir` that people write, the generated metamodel aside.
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
         let path = entry.path();
@@ -27,7 +21,6 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `code` without its comments, and with what its string literals hold blanked, each byte in its place.
 fn code_only(code: &str) -> String {
     let (bytes, mut out, mut i) = (code.as_bytes(), code.as_bytes().to_vec(), 0);
     let blank = |out: &mut Vec<u8>, from: usize, to: usize| {
@@ -48,7 +41,6 @@ fn code_only(code: &str) -> String {
                 blank(&mut out, from + 1, i);
                 i += 1;
             }
-            // A character, which may be a quote, a slash or a bracket; a lifetime has no closing quote.
             b'\'' => {
                 let len = if bytes.get(i + 1) == Some(&b'\\') { 4 } else { 2 + code[i + 1..].chars().next().map_or(0, char::len_utf8) };
                 if bytes.get(i + len - 1) == Some(&b'\'') {
@@ -64,7 +56,6 @@ fn code_only(code: &str) -> String {
     String::from_utf8(out).unwrap()
 }
 
-/// What follows the call whose opening bracket is at `open` in `code`.
 fn after_call(code: &str, open: usize) -> &str {
     let mut depth = 0;
     for (at, b) in code.bytes().enumerate().skip(open) {
@@ -80,12 +71,9 @@ fn after_call(code: &str, open: usize) -> &str {
     ""
 }
 
-/// Every refusal the crate's commands make that says nothing about itself, by its file and line: one made
-/// with `refuse`, or the engine's own constructors, and not typed with `because`.
 fn untyped(file: &str, code: &str) -> Vec<String> {
     let code = code_only(code);
     let code = code.split("#[cfg(test)]\nmod ").next().unwrap();
-    // The constructors themselves, each of which says when it is taken.
     let made = |at: usize| {
         let of = |maker: &str| code[..at].rfind(maker).is_some_and(|from| !code[from..at].contains("\n}\n"));
         file == "commands.rs" && ["fn refuse(", "fn refuse_unseen(", "fn fail(", "fn fault("].into_iter().any(of)
@@ -103,10 +91,6 @@ fn untyped(file: &str, code: &str) -> Vec<String> {
     out
 }
 
-/// Every refusal of a UML command a screen can meet has its reason typed, so that it is said in the
-/// language chosen (AR-1052): `refuse` and the engine's constructors are followed by `because`. A new
-/// refusal either is typed, or says with `refuse_unseen` or `fault` that no screen meets it. The scan
-/// finds the ones that say nothing.
 #[test]
 fn every_refusal_a_screen_can_meet_has_its_reason_typed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -141,7 +125,6 @@ mod tests {
 
 type S = Session<Store, ProjectView>;
 
-/// A session over a model named Shop that `shape` fills in first.
 fn session(shape: impl FnOnce(&mut Store, Obj)) -> S {
     let mut n = 0u64;
     let ids = Box::new(move || {
@@ -166,7 +149,6 @@ fn session(shape: impl FnOnce(&mut Store, Obj)) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Something of `class` named `name`, held by `owner` in its list `list`.
 fn held(st: &mut Store, (owner, list): (Obj, PropId), class: ClassId, name: &str) -> Obj {
     let made = st.create(class).unwrap();
     st.set(made, archforge_uml::named_element::NAME, Value::str(name)).unwrap();
@@ -179,9 +161,6 @@ fn run(s: &mut S, cmd: &str, p: Json) -> String {
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Where something else has the name of what Archforge would make, the step is refused with what it is,
-/// its name and the parameter the step gave, typed (AR-1052, found by AR-998): a profile where the root
-/// package or Types would be made, and a class where Types keeps the built-in types.
 #[test]
 fn what_stands_where_archforge_would_make_its_own_is_typed() {
     use archforge_core::model::MEMBER;

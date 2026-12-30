@@ -1,8 +1,3 @@
-//! What the judging remembers: the file `judged` in the project folder, outside the database, so it
-//! is never merged. It names the newest commits whose whole history is good. A commit never changes,
-//! so an entry never becomes wrong. A file that is lost, damaged or of another rule is as none: the
-//! history is judged again, to the same answer.
-
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::path::Path;
@@ -10,25 +5,16 @@ use std::sync::Mutex;
 
 use crate::chat::is_commit;
 
-/// The file, and the name it is written under before it takes the file's place.
 const FILE: &str = "judged";
 const TEMPORARY: &str = ".judged.new";
-/// The number of the rule the merges are judged by, the file's first line. A rule that would refuse
-/// what this one takes has another number.
 const RULE: &str = "2";
-/// The most commits remembered.
 pub(super) const MOST: usize = 64;
-/// The most bytes read of the file: more than the rule and as many commits take.
 const MAX_BYTES: u64 = 4096;
 
-/// Held while the file is read and written again, as a reader of the project judges on a thread of
-/// its own.
 static WRITING: Mutex<()> = Mutex::new(());
 
-/// The commits the file in `folder` names, the last judged first; none when it does not read.
 pub(super) fn read(folder: &Path) -> Vec<String> {
     let path = folder.join(FILE);
-    // A link or a folder of that name is not the file Archforge writes.
     if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
         return Vec::new();
     }
@@ -42,7 +28,6 @@ pub(super) fn read(folder: &Path) -> Vec<String> {
     }
 }
 
-/// The commits `text` names, when it is whole and of this rule.
 fn parse(text: &str) -> Option<Vec<String>> {
     let mut lines = text.strip_suffix('\n')?.split('\n');
     if text.len() as u64 > MAX_BYTES || lines.next()? != RULE {
@@ -52,9 +37,6 @@ fn parse(text: &str) -> Option<Vec<String>> {
     (commits.len() <= MOST && commits.iter().all(|commit| is_commit(commit))).then_some(commits)
 }
 
-/// Remembers in `folder` that all of the history of `commit` is good, in the place of `older`, from
-/// which it comes. The commit remembered longest goes when there are too many. A file that cannot be
-/// written costs time at the next judging and nothing else.
 pub(super) fn remember(folder: &Path, commit: &str, older: &[String]) {
     let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let kept = read(folder).into_iter().filter(|known| known != commit && !older.contains(known));
@@ -66,8 +48,6 @@ pub(super) fn remember(folder: &Path, commit: &str, older: &[String]) {
     }
 }
 
-/// Puts `text` at `path`, whole or not at all. What has the temporary name is removed and never
-/// written through, as it could be a link.
 fn write(temporary: &Path, path: &Path, text: &str) -> io::Result<()> {
     fs::remove_file(temporary).or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
     File::create_new(temporary)?.write_all(text.as_bytes())?;
@@ -78,12 +58,10 @@ fn write(temporary: &Path, path: &Path, text: &str) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    /// The `n`th of some commits.
     fn commit(n: usize) -> String {
         format!("{n:0>32}")
     }
 
-    /// A folder of its own, removed at the end.
     struct Folder(std::path::PathBuf);
 
     impl Folder {
@@ -145,7 +123,6 @@ mod tests {
         assert_eq!(read(&folder.0), [one], "a damaged file is written anew");
     }
 
-    /// A folder from elsewhere may hold a link where Archforge writes.
     #[cfg(unix)]
     #[test]
     fn nothing_is_read_or_written_through_a_link() {

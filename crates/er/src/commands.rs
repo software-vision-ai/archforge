@@ -1,7 +1,3 @@
-//! The ER notation's commands over the store. Each validates what it is given before it changes
-//! anything, keeps the ER rules, and refuses with a message naming the key. Ids in parameters are
-//! the elements' UUIDs.
-
 use std::collections::BTreeSet;
 
 use archforge_core::skills::Problem;
@@ -22,7 +18,6 @@ use crate::{
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// Why a command is not available.
 pub const NO_SCHEMAS: &str = "There is no schema yet.";
 pub const NO_ENTITIES: &str = "There is no entity yet.";
 
@@ -42,37 +37,25 @@ fn refuse(key: &str, why: impl Into<String>) -> CommandError {
     CommandError::about(key, why)
 }
 
-/// A store refusal, as the command's failure, with the reason [`refused`] kept for it.
 fn fail(e: Invalid) -> CommandError {
     let reason = kept_reason(&e);
     CommandError { reason, ..CommandError::new(e.to_string()) }
 }
 
 thread_local! {
-    /// The sentence and reason of the last refusal [`refused`] made on this thread, until a conduit
-    /// takes it ([`kept_reason`]).
     static KEPT: std::cell::Cell<Option<(String, Reason)>> = const { std::cell::Cell::new(None) };
 }
 
-/// An ER refusal made inside a step, where only mof's [`Invalid::Refused`] gets out: the sentence
-/// `said` as that refusal, its reason kept beside it on this thread for the conduit that turns it
-/// into the command's refusal ([`refusal`], [`refused_as`], [`fail`]).
 fn refused(reason: Reason, said: String) -> Invalid {
     KEPT.set(Some((said.clone(), reason)));
     Invalid::Refused(said)
 }
 
-/// The reason kept for `e`, when `e` is mof's refusal with the very sentence [`refused`] kept. The
-/// slot is emptied either way, so a reason kept for a refusal that never reached a conduit (one
-/// dropped on the way, or a panic) never attaches to another; only the same sentence, which only
-/// the same refusal makes, could take it.
 fn kept_reason(e: &Invalid) -> Option<Reason> {
     let (said, reason) = KEPT.take()?;
     matches!(e, Invalid::Refused(why) if *why == said).then_some(reason)
 }
 
-/// A store refusal from inside a step as a refusal of `key`, with the reason [`refused`] kept for
-/// it.
 fn refusal(key: &str, e: Invalid) -> CommandError {
     let reason = kept_reason(&e);
     CommandError { reason, ..refuse(key, e.to_string()) }
@@ -82,7 +65,6 @@ fn text<'a>(p: &'a Params, key: &str) -> &'a str {
     p.str(key).unwrap_or_default()
 }
 
-/// The kinds of ER element as the interface names them, by class.
 const KINDS: [(ClassId, &str); 14] = [
     (SCHEMA, "schema"),
     (ENTITY, "table"),
@@ -100,15 +82,10 @@ const KINDS: [(ClassId, &str); 14] = [
     (GENERALIZATION, "subtype"),
 ];
 
-/// The kind of an element of `class` as a typed refusal names it: the word the interface uses
-/// (a table, a column, a check, ...), or `"element"` for a class it has no word for.
 fn kind_of(class: ClassId) -> &'static str {
     KINDS.iter().find(|(c, _)| *c == class).map_or("element", |(_, kind)| kind)
 }
 
-/// Refuses `name` when `owner` holds an element, other than `except`, that one of `class` named so
-/// would clash with ([`crate::names`]): the English names that element by the word the interface
-/// uses for its kind ([`kind_of`]), and the reason is typed with its name.
 fn name_taken(store: &Store, owner: Obj, class: ClassId, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     let Some(other) = crate::names::clash(store, owner, class, name, except) else { return Ok(()) };
     let kind = store.class_of(other).map_or("element", kind_of);
@@ -118,24 +95,18 @@ fn name_taken(store: &Store, owner: Obj, class: ClassId, name: &str, except: Opt
     Err(refuse("name", message).because(Reason::NameTaken { kind, name: existing }))
 }
 
-/// A store refusal as a refusal of `key`; anything else as the command's failure; either with the
-/// reason [`refused`] kept for it.
 fn refused_as(key: &'static str) -> impl Fn(Invalid) -> CommandError {
     move |e| if matches!(e, Invalid::Refused(_)) { refusal(key, e) } else { fail(e) }
 }
 
-/// At most 40 characters of a value for an error text.
 fn short(s: &str) -> String {
     s.chars().take(40).collect()
 }
 
-/// The generalization that owns relationship `r` as a subtype's key (slice S6).
 fn subtype_key_owner(store: &Store, r: Obj) -> Option<Obj> {
     store.referrers(r).into_iter().find(|(g, p)| *p == generalization::KEY_RELATIONSHIP && store.is_alive(*g)).map(|(g, _)| g)
 }
 
-/// The generalization whose subtype key `obj` is a piece of: the key relationship, its foreign
-/// key, one of its columns, or the subtype's primary key that holds them.
 fn subtype_key_piece(store: &Store, obj: Obj) -> Option<Obj> {
     let owned_fk = |fk: Obj| rules::key_parts(store, fk).relationship.and_then(|r| subtype_key_owner(store, r));
     match store.class_of(obj).ok()? {
@@ -158,27 +129,21 @@ fn uuid_of(store: &Store, obj: Obj) -> Result<String, CommandError> {
     store.uuid(obj).map(|u| u.to_string()).map_err(fail)
 }
 
-/// The refusal `message` of the id `id` under `key`, which names no element: typed as no id given,
-/// where the id of an element of `kind` is taken, or as one malformed or of no element.
 fn missing(key: &str, id: &str, kind: &'static str, message: String) -> CommandError {
     let reason = if id.is_empty() { Reason::IdEmpty { kind } } else { Reason::NoElement { id: short(id) } };
     refuse(key, message).because(reason)
 }
 
-/// The element the id `id` under `key` names, refused ([`missing`]) when it names none.
 fn element(store: &Store, key: &str, id: &str, kind: &'static str) -> Result<Obj, CommandError> {
     let uuid = Uuid::parse(id).ok_or_else(|| missing(key, id, kind, format!("{:?} is not an id", short(id))))?;
     store.by_uuid(uuid).ok_or_else(|| missing(key, id, kind, format!("there is no element {}", short(id))))
 }
 
-/// The refusal `message` of `obj`, given under `key` as the id `id`, which is no element of `kind`:
-/// typed with its name, or its id when it has none.
 fn not_a(store: &Store, key: &str, kind: &'static str, obj: Obj, id: &str, message: String) -> CommandError {
     let name = Some(name_of(store, obj)).filter(|n| !n.is_empty()).unwrap_or_else(|| short(id));
     refuse(key, message).because(Reason::NotA { kind, name })
 }
 
-/// The element the id under `key` names, of `class`; each refusal typed with the class's kind.
 fn id_of(ctx: &C<'_>, p: &Params, key: &str, class: ClassId) -> Result<Obj, CommandError> {
     let (id, kind) = (text(p, key), kind_of(class));
     let obj = element(ctx.doc, key, id, kind)?;
@@ -211,7 +176,6 @@ fn id_of(ctx: &C<'_>, p: &Params, key: &str, class: ClassId) -> Result<Obj, Comm
     Ok(obj)
 }
 
-/// Refuses with `key` when a text problem is found.
 fn check_text(key: &str, problem: Option<Problem>) -> Result<(), CommandError> {
     match problem {
         Some(p) => Err(refuse(key, format!("the text {p}")).because(p.reason)),
@@ -219,8 +183,6 @@ fn check_text(key: &str, problem: Option<Problem>) -> Result<(), CommandError> {
     }
 }
 
-/// A type name: free text, but its size goes into the size parameters, never into the name
-/// ([`Reason::SizeInTypeName`]).
 fn check_type(kind: &str) -> Result<(), CommandError> {
     if kind.is_empty() {
         return Ok(());
@@ -232,7 +194,6 @@ fn check_type(kind: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The generation word under `generation` and the expression under `expression`.
 fn generation_params(p: &Params) -> Result<(Generation, &str), CommandError> {
     let word = text(p, "generation");
     let generation = GENERATION_WORDS.iter().find(|(_, w)| *w == word).map(|(g, _)| *g).ok_or_else(|| {
@@ -247,7 +208,6 @@ fn text_or_null(s: &str) -> Value {
     if s.is_empty() { Value::Null } else { Value::str(s) }
 }
 
-/// Refuses with `key` when `name` is not a name of at most `max` characters.
 fn check_name(key: &str, name: &str, max: usize) -> Result<(), CommandError> {
     match rules::name_problem(name, max) {
         Some(p) => Err(refuse(key, format!("the name {p}")).because(p.reason)),
@@ -255,7 +215,6 @@ fn check_name(key: &str, name: &str, max: usize) -> Result<(), CommandError> {
     }
 }
 
-/// The project's Model, the root that holds the schemas.
 fn model(ctx: &C<'_>) -> Result<Obj, CommandError> {
     ctx.doc
         .alive()
@@ -271,11 +230,6 @@ fn set_name(ctx: &mut C<'_>, obj: Obj, prop: archforge_mof::PropId, name: &str) 
     ctx.doc.set(obj, prop, if name.is_empty() { Value::Null } else { Value::str(name) }).map_err(fail)
 }
 
-// Schemas.
-
-/// Refuses `name` for a schema of `model` other than `except` when another schema has it, whatever
-/// the case: SQL names a schema once in a database, and the project's check as it opens asks the
-/// same rule (AR-209).
 fn schema_name(ctx: &C<'_>, model: Obj, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     match crate::names::clash(ctx.doc, model, SCHEMA, name, except) {
         Some(other) => {
@@ -314,8 +268,6 @@ fn schema_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// Removes a schema with everything in it. Its tables go one by one first, so the relationships of
-/// other schemas that reach them go too (slice S7: relationships may cross schemas).
 pub fn remove_schema(store: &mut Store, s: Obj) -> Result<usize, Invalid> {
     store.transaction(|st| {
         let mut gone = 0;
@@ -328,8 +280,6 @@ pub fn remove_schema(store: &mut Store, s: Obj) -> Result<usize, Invalid> {
         Ok(gone + remove_element(st, s)?)
     })
 }
-
-// Entities.
 
 fn entity_add(ctx: &mut C<'_>, p: &Params) -> R {
     let s = id_of(ctx, p, "schema", SCHEMA)?;
@@ -354,13 +304,8 @@ fn entity_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
 }
 
-/// How deep a removal may cascade through keys built on each other: four nested removals per level
-/// of the longest chain the commands build.
 const REMOVAL_DEPTH: u32 = 4 * rules::MAX_KEY_COLUMNS as u32;
 
-/// What outside `obj` depends on it or on anything it contains: the keys that list one of its
-/// attributes, and the foreign keys that point at one of its keys or at one of those, or list one
-/// of its attributes. As in SQL, a key loses all of itself with any of its columns.
 pub fn dependents(store: &Store, obj: Obj) -> Result<(Vec<Obj>, Vec<Obj>), Invalid> {
     let (subtree, seen) = subtree_of(store, obj)?;
     let outside = |x: Obj| x != obj && !seen.contains(&x);
@@ -381,7 +326,6 @@ pub fn dependents(store: &Store, obj: Obj) -> Result<(Vec<Obj>, Vec<Obj>), Inval
     Ok((keys.into_iter().collect(), fks.into_iter().collect()))
 }
 
-/// `obj` with everything it contains, in discovery order, and the same as a set.
 fn subtree_of(store: &Store, obj: Obj) -> Result<(Vec<Obj>, BTreeSet<Obj>), Invalid> {
     let mut subtree = vec![obj];
     let mut seen = BTreeSet::from([obj]);
@@ -397,8 +341,6 @@ fn subtree_of(store: &Store, obj: Obj) -> Result<(Vec<Obj>, BTreeSet<Obj>), Inva
     Ok((subtree, seen))
 }
 
-/// What of the indexes outside `obj` goes with it: the index columns on any attribute it contains,
-/// or the whole index when every column of it goes (slice S3).
 pub fn index_dependents(store: &Store, obj: Obj) -> Result<Vec<Obj>, Invalid> {
     let (subtree, seen) = subtree_of(store, obj)?;
     let mut columns: BTreeSet<Obj> = BTreeSet::new();
@@ -425,13 +367,10 @@ pub fn index_dependents(store: &Store, obj: Obj) -> Result<Vec<Obj>, Invalid> {
     Ok(out)
 }
 
-/// The foreign keys outside `obj` that depend on it or on anything it contains.
 pub fn keys_on(store: &Store, obj: Obj) -> Result<Vec<Obj>, Invalid> {
     Ok(dependents(store, obj)?.1)
 }
 
-/// Turns associative entities among `entities` that lost what makes them one back into regular
-/// entities, so a removal never leaves a broken mapping table.
 fn demote_broken(store: &mut Store, entities: &BTreeSet<Obj>) -> Result<(), Invalid> {
     for e in entities {
         if store.is_alive(*e) && rules::kind_of(store, *e) == EntityKind::Associative && rules::associative_problem(store, *e).is_some() {
@@ -441,8 +380,6 @@ fn demote_broken(store: &mut Store, entities: &BTreeSet<Obj>) -> Result<(), Inva
     Ok(())
 }
 
-/// Turns identifying relationships among `relationships` that lost their foreign key, or whose key
-/// columns left the child's primary key, into non-identifying ones.
 fn unidentify_broken(store: &mut Store, relationships: &BTreeSet<Obj>) -> Result<(), Invalid> {
     for r in relationships {
         if !store.is_alive(*r) || store.get(*r, relationship::IDENTIFYING)?.as_bool() != Some(true) {
@@ -462,20 +399,11 @@ fn unidentify_broken(store: &mut Store, relationships: &BTreeSet<Obj>) -> Result
     Ok(())
 }
 
-/// The relationships an entity's foreign keys realise.
 fn relationships_of(store: &Store, e: Obj) -> Vec<Obj> {
     rules::foreign_keys(store, e).into_iter().filter_map(|fk| rules::key_parts(store, fk).relationship).collect()
 }
 
-/// Removes an ER element with everything it contains, the keys and foreign keys that depend on any
-/// of it, the diagrams of it, the nodes and edges that show any of them, and the trace links on any
-/// of them, in one step. A mapping table that loses one of its keys becomes a regular entity, and an
-/// identifying relationship that loses its key, or whose key leaves the primary key, a
-/// non-identifying one.
 pub fn remove_element(store: &mut Store, obj: Obj) -> Result<usize, Invalid> {
-    // A removal cascades through the keys built on what goes (a chain of subtype keys, level by
-    // level); its nesting has a budget, so a deep chain in a loaded document is refused, never a
-    // stack overflow.
     thread_local! { static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     struct Deeper;
     impl Drop for Deeper {
@@ -495,8 +423,6 @@ pub fn remove_element(store: &mut Store, obj: Obj) -> Result<usize, Invalid> {
         let mut relationships: BTreeSet<Obj> = BTreeSet::new();
         let (keys, fks) = dependents(st, obj)?;
         let index_parts = index_dependents(st, obj)?;
-        // A subtype key that goes as a dependent takes its relationship along, and its generalization
-        // forgets it (slice S6).
         let mut orphaned: BTreeSet<Obj> = BTreeSet::new();
         let mut orphan_columns: Vec<Obj> = Vec::new();
         for x in fks.iter().copied().chain([obj]) {
@@ -510,15 +436,12 @@ pub fn remove_element(store: &mut Store, obj: Obj) -> Result<usize, Invalid> {
                 orphan_columns.extend(columns);
             }
         }
-        // A follower loses its link when its target goes; a column loses the type that goes.
         for o in subtree_of(st, obj)?.0 {
             for c in rules::linked_from(st, o) {
                 st.set(c, attribute::LINKED_TO, Value::Null)?;
             }
             for (a, prop) in st.referrers(o) {
                 if (prop == attribute::DOMAIN || prop == attribute::ENUM_TYPE || prop == sequence::OWNED_BY) && st.is_alive(a) {
-                    // A column of another schema keeps a type of its own (slice S7): the domain's
-                    // base type, size and not null, or text for an enum type.
                     if prop == attribute::DOMAIN {
                         st.set(a, attribute::TYPE, text_or_null(&rules::text_of(st, o, domain::BASE_TYPE)))?;
                         set_size(st, a, rules::own_size_of(st, o))?;
@@ -565,7 +488,6 @@ pub fn remove_element(store: &mut Store, obj: Obj) -> Result<usize, Invalid> {
                 }
             }
         }
-        // The columns that followed an orphaned subtype key and that nothing else holds go too.
         for c in orphan_columns {
             let held = st.referrers(c).iter().any(|(_, p)| *p == foreign_key::COLUMN);
             if st.is_alive(c) && rules::linked_to(st, c).is_some() && !held && rules::unique_on(st, c).is_empty() {
@@ -578,12 +500,9 @@ pub fn remove_element(store: &mut Store, obj: Obj) -> Result<usize, Invalid> {
     })
 }
 
-/// Removes an entity with its attributes, the relationships that reach it, the views of any of
-/// them, and the trace links on any of them.
 pub fn remove_entity(store: &mut Store, e: Obj) -> Result<usize, Invalid> {
     store.transaction(|st| {
         let mut gone = 0;
-        // Its generalizations go first, with the subtype keys they made.
         let links: Vec<Obj> = rules::supertype_links(st, e).into_iter().chain(rules::subtype_links(st, e)).collect();
         for g in links {
             if st.is_alive(g) {
@@ -608,15 +527,10 @@ fn entity_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-// Attributes.
-
-/// Whether a column's value is generated as an identity, which keeps it not null.
 fn is_identity(g: Generation) -> bool {
     matches!(g, Generation::IdentityAlways | Generation::IdentityByDefault)
 }
 
-/// Inside a step: the column `a` keeps its generation's rules ([`rules::generation_problem`]), or
-/// the step is refused with the rule typed ([`Reason::Generation`]).
 fn generation_holds(st: &Store, a: Obj) -> Result<(), Invalid> {
     match rules::generation_problem(st, a) {
         Some(problem) => Err(refused(problem.reason(), problem.said().into())),
@@ -624,27 +538,19 @@ fn generation_holds(st: &Store, a: Obj) -> Result<(), Invalid> {
     }
 }
 
-/// Inside a step: the column `a` keeps its generation's rules ([`generation_holds`]), then its enum
-/// type's default ([`rules::enum_default_problem`]), refused typed as a default that does not read
-/// ([`Reason::DefaultUnread`]).
 fn column_holds(st: &Store, a: Obj) -> Result<(), Invalid> {
     generation_holds(st, a)?;
     rules::enum_default_problem(st, a).map_or(Ok(()), |problem| Err(refused(problem.reason(), problem.said())))
 }
 
-/// A column on a domain given its own `what` (its `"default"` or `"collation"`), refused as the
-/// domain's to give ([`Reason::DomainGives`]), in the English `said`.
 fn domain_gives(what: &'static str, said: &str) -> CommandError {
     refuse(what, said).because(Reason::DomainGives { what })
 }
 
-/// A place `key` past the end of a table of `columns` columns ([`Reason::PastLastColumn`]).
 fn past_last_column(key: &str, columns: usize) -> CommandError {
     refuse(key, format!("the entity has {columns} attributes")).because(Reason::PastLastColumn { columns })
 }
 
-/// The nullable parameter: `auto` follows the column (a key or identity column is not nullable,
-/// and `yes` for one is refused as [`Reason::NotNullable`]).
 fn nullable(p: &Params, held_not_null: bool) -> Result<bool, CommandError> {
     match text(p, "nullable") {
         "auto" | "" => Ok(!held_not_null),
@@ -659,9 +565,6 @@ fn nullable(p: &Params, held_not_null: bool) -> Result<bool, CommandError> {
     }
 }
 
-/// Adds a column to a table at a place among its columns: its type, size, default, generation,
-/// collation and flags checked first, with a place past the end refused
-/// ([`Reason::PastLastColumn`]), and the rules of the column and the keys around it in its step.
 fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let name = text(p, "name");
@@ -717,7 +620,6 @@ fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
             column_holds(st, a)?;
             st.insert(e, entity::ATTRIBUTE, at, Value::Ref(a))?;
             if key {
-                // A new key column grows the primary key that foreign keys elsewhere point at.
                 join_primary_key(st, e, a)?;
             }
             if unique {
@@ -753,10 +655,6 @@ fn attribute_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-// Linked key columns (slice S4): a column a relationship made follows the name and type of the
-// column it points at until the user edits it.
-
-/// Drops the link of `a`, so an edit of its own stays.
 fn clear_link(st: &mut Store, a: Obj) -> Result<(), Invalid> {
     if rules::linked_to(st, a).is_some() {
         st.set(a, attribute::LINKED_TO, Value::Null)?;
@@ -764,8 +662,6 @@ fn clear_link(st: &mut Store, a: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Renames the columns that follow `a` from `old` to `new`: a follower named `<prefix>_<old>` becomes
-/// `<prefix>_<new>`, stepping aside with a number when that name is taken; another name stays.
 fn follow_rename(st: &mut Store, a: Obj, old: &str, new: &str) -> Result<(), Invalid> {
     let mut seen: BTreeSet<Obj> = BTreeSet::from([a]);
     let mut queue: Vec<(Obj, String, String)> = vec![(a, old.to_string(), new.to_string())];
@@ -778,7 +674,6 @@ fn follow_rename(st: &mut Store, a: Obj, old: &str, new: &str) -> Result<(), Inv
             let current = name_of(st, c);
             let Some(e) = rules::entity_of(st, c) else { continue };
             let base = if current == snake(&old) {
-                // A follower that took the target's own name, as a subtype's key does.
                 snake(&new)
             } else {
                 let Some(prefix) = current.strip_suffix(&suffix) else { continue };
@@ -786,14 +681,12 @@ fn follow_rename(st: &mut Store, a: Obj, old: &str, new: &str) -> Result<(), Inv
             };
             let name = first_free(&base, |n| rules::attribute_name_free(st, e, n, Some(c))).map_err(|e| Invalid::Refused(e.message))?;
             st.set(c, named_element::NAME, Value::str(&name))?;
-            // A follower's own followers (an identifying chain) follow on.
             queue.push((c, current, name));
         }
     }
     Ok(())
 }
 
-/// Gives the columns that follow `a`, and theirs, its type and size.
 fn follow_type(st: &mut Store, a: Obj) -> Result<(), Invalid> {
     let kind = rules::own_type_of(st, a);
     let size = rules::own_size_of(st, a);
@@ -808,7 +701,6 @@ fn follow_type(st: &mut Store, a: Obj) -> Result<(), Invalid> {
                 st.set(c, attribute::DOMAIN, d.map_or(Value::Null, Value::Ref))?;
                 st.set(c, attribute::ENUM_TYPE, en.map_or(Value::Null, Value::Ref))?;
                 if d.is_some() {
-                    // The domain brings the default and the collation.
                     st.set(c, attribute::DEFAULT, Value::Null)?;
                     st.set(c, attribute::COLLATION, Value::Null)?;
                 }
@@ -819,16 +711,12 @@ fn follow_type(st: &mut Store, a: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Whether a key column that followed its target can go with it: it is linked, in no unique
-/// constraint, and in no foreign key but `fk`.
 fn removable_follower(st: &Store, c: Obj, fk: Obj) -> bool {
     rules::linked_to(st, c).is_some()
         && rules::unique_on(st, c).is_empty()
         && !st.referrers(c).iter().any(|(src, prop)| *prop == foreign_key::COLUMN && *src != fk)
 }
 
-/// Removes a follower column from its table: out of the primary key first, then with everything
-/// that depended on it (index columns, views, links), as any removal does.
 fn remove_follower(st: &mut Store, c: Obj) -> Result<usize, Invalid> {
     if let Some(e) = rules::entity_of(st, c) {
         leave_primary_key(st, e, c)?;
@@ -839,8 +727,6 @@ fn remove_follower(st: &mut Store, c: Obj) -> Result<usize, Invalid> {
     remove_element(st, c)
 }
 
-/// What a foreign key's new columns take from its relationship: in the child's primary key when it
-/// identifies, nullable when the end it points at is optional, named after the role.
 fn follower_shape(st: &Store, fk: Obj) -> (bool, bool, String) {
     let parts = rules::key_parts(st, fk);
     match parts.relationship {
@@ -853,12 +739,7 @@ fn follower_shape(st: &Store, fk: Obj) -> (bool, bool, String) {
     }
 }
 
-/// After key `k` changed from `old` to `new` columns: every foreign key onto it gets a matching
-/// column for each new key column, keeps its column for each kept one in the key's new order, and
-/// loses its column for each dropped one, removing a follower that nothing else holds.
 fn grow_foreign_keys(st: &mut Store, k: Obj, old: &[Obj], new: &[Obj]) -> Result<(), Invalid> {
-    // Growing a key grows the keys built on it; a cycle of identifying keys would never end, so the
-    // depth has a budget (the cycle itself is refused where it would be made).
     thread_local! { static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     struct Deeper;
     impl Drop for Deeper {
@@ -911,14 +792,10 @@ fn grow_foreign_keys(st: &mut Store, k: Obj, old: &[Obj], new: &[Obj]) -> Result
     Ok(())
 }
 
-/// Every foreign key that involves entity `e`, and the entities around them: what a change to `e`'s
-/// attributes may break.
 fn keys_near(store: &Store, e: Obj) -> Result<(Vec<Obj>, BTreeSet<Obj>), Invalid> {
     gather(store, BTreeSet::new(), Some(e))
 }
 
-/// Every foreign key that involves `a` or its entity, and the entities around them: what an edit
-/// of `a` may break.
 fn keys_around(store: &Store, a: Obj) -> Result<(Vec<Obj>, BTreeSet<Obj>), Invalid> {
     gather(store, keys_on(store, a)?.into_iter().collect(), rules::entity_of(store, a))
 }
@@ -938,10 +815,6 @@ fn gather(store: &Store, mut keys: BTreeSet<Obj>, entity: Option<Obj>) -> Result
     Ok((keys.into_iter().collect(), entities))
 }
 
-/// After an edit inside a transaction: the keys, foreign keys and mapping tables around it still keep
-/// the rules, or the edit is refused; a key's columns, a foreign key, and a mapping table's foreign
-/// keys within its primary key, with the reason typed ([`Reason::WouldBreak`]), except where the key
-/// or the foreign key belongs to no table or schema.
 fn keys_still_hold(store: &Store, fks: &[Obj], entities: &BTreeSet<Obj>) -> Result<(), Invalid> {
     for e in entities {
         for k in rules::keys_of(store, *e) {
@@ -975,9 +848,6 @@ fn keys_still_hold(store: &Store, fks: &[Obj], entities: &BTreeSet<Obj>) -> Resu
     Ok(())
 }
 
-/// Refuses under `param` when foreign keys point at key `k`: their columns follow the key's, so the
-/// key's columns stay as they are while one does; the reason typed with the first foreign key and
-/// the key's table.
 fn key_is_free(store: &Store, k: Obj, param: &str) -> Result<(), CommandError> {
     let Some(fk) = rules::keys_onto(store, k).first().copied() else { return Ok(()) };
     let foreign_key = rules::label(store, fk);
@@ -986,8 +856,6 @@ fn key_is_free(store: &Store, k: Obj, param: &str) -> Result<(), CommandError> {
     Err(refuse(param, message).because(Reason::KeyInUse { foreign_key: foreign_key.into(), table: table.into() }))
 }
 
-/// Refuses under `columns` when `columns` cannot be a key of `e` ([`rules::key_columns_problem`]),
-/// with its reason typed.
 fn key_columns_fit(store: &Store, e: Obj, columns: &[Obj]) -> Result<(), CommandError> {
     match rules::key_columns_problem(store, e, columns, false) {
         Some(problem) => Err(refuse("columns", problem.said()).because(problem.reason())),
@@ -995,7 +863,6 @@ fn key_columns_fit(store: &Store, e: Obj, columns: &[Obj]) -> Result<(), Command
     }
 }
 
-/// `e`'s primary key, made when it has none.
 fn ensure_primary_key(store: &mut Store, e: Obj) -> Result<Obj, Invalid> {
     if let Some(pk) = rules::primary_key_of(store, e) {
         return Ok(pk);
@@ -1005,9 +872,6 @@ fn ensure_primary_key(store: &mut Store, e: Obj) -> Result<Obj, Invalid> {
     Ok(pk)
 }
 
-/// Adds `a` to the end of its entity's primary key and makes it not nullable.
-/// Puts `a` into its entity's primary key, made when there is none; the foreign keys onto the key
-/// grow with it.
 fn join_primary_key(store: &mut Store, e: Obj, a: Obj) -> Result<(), Invalid> {
     let pk = ensure_primary_key(store, e)?;
     let old = rules::key_columns(store, pk);
@@ -1017,18 +881,15 @@ fn join_primary_key(store: &mut Store, e: Obj, a: Obj) -> Result<(), Invalid> {
         grow_foreign_keys(store, pk, &old, &new)?;
     }
     store.set(a, attribute::NULLABLE, Value::Bool(false))?;
-    // A supertype that has a key now gives it to its subtypes under table per type.
     ensure_subtype_keys(store, e)
 }
 
-/// Takes `a` out of its entity's primary key; a key left without columns goes.
 fn leave_primary_key(store: &mut Store, e: Obj, a: Obj) -> Result<(), Invalid> {
     let Some(pk) = rules::primary_key_of(store, e) else { return Ok(()) };
     let old = rules::key_columns(store, pk);
     store.remove_value(pk, key::COLUMN, &Value::Ref(a))?;
     let new = rules::key_columns(store, pk);
     if new.is_empty() {
-        // An emptied key goes whole, with the foreign keys onto it (a subtype's below, too).
         remove_element(store, pk)?;
     } else {
         grow_foreign_keys(store, pk, &old, &new)?;
@@ -1036,7 +897,6 @@ fn leave_primary_key(store: &mut Store, e: Obj, a: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Replaces a key's columns.
 fn set_key_columns(store: &mut Store, k: Obj, columns: &[Obj]) -> Result<(), Invalid> {
     for i in (0..rules::key_columns(store, k).len()).rev() {
         store.remove_at(k, key::COLUMN, u32::try_from(i).map_err(|_| Invalid::Refused("too many columns".into()))?)?;
@@ -1047,14 +907,10 @@ fn set_key_columns(store: &mut Store, k: Obj, columns: &[Obj]) -> Result<(), Inv
     Ok(())
 }
 
-/// The step that makes the column `a` unique by its flag, which fixes the id of the constraint.
 fn unique_step(store: &Store, a: Obj) -> Result<Digest, Invalid> {
     Ok(Digest::of("er unique").with(&store.uuid(a)?.0))
 }
 
-/// The unique constraint `u` of `e` as one that may be over any columns. Under the id its column's
-/// flag gave it, it stands for that column alone, as the flag gives that id again: such a one goes on
-/// under a new id, in the same place, with its description and with all that refers to it.
 fn on_its_own(store: &mut Store, e: Obj, u: Obj) -> Result<Obj, Invalid> {
     let columns = rules::key_columns(store, u);
     let [a] = columns[..] else { return Ok(u) };
@@ -1083,13 +939,11 @@ fn on_its_own(store: &mut Store, e: Obj, u: Obj) -> Result<Obj, Invalid> {
     Ok(own)
 }
 
-/// Creates a unique constraint over `columns` without checking the rules (the callers do).
 fn new_unique(store: &mut Store, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     let u = store.create(UNIQUE_CONSTRAINT)?;
     fill_unique(store, u, e, columns, name, nulls_distinct)
 }
 
-/// Makes the new unique constraint `u` one of `e` over `columns`.
 fn fill_unique(store: &mut Store, u: Obj, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     if !name.is_empty() {
         store.set(u, key::NAME, Value::str(name))?;
@@ -1126,8 +980,6 @@ fn attribute_set_type(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// The size parameters of a type command, checked against the type: 0 means none. A size that does
-/// not fit is refused under its part, typed by the rule it breaks ([`Reason::SizeMisfit`]).
 fn size_params(p: &Params, kind: &str) -> Result<(Option<i64>, Option<i64>, Option<i64>), CommandError> {
     let read = |key: &str| p.integer(key).filter(|v| *v != 0);
     let size = (read("length"), read("precision"), read("scale"));
@@ -1138,16 +990,12 @@ fn size_params(p: &Params, kind: &str) -> Result<(Option<i64>, Option<i64>, Opti
 }
 
 fn set_size(st: &mut Store, a: Obj, size: (Option<i64>, Option<i64>, Option<i64>)) -> Result<(), Invalid> {
-    // The generated integers take no null: 0 is none.
     for (prop, value) in [(attribute::LENGTH, size.0), (attribute::PRECISION, size.1), (attribute::SCALE, size.2)] {
         st.set(a, prop, Value::Int(value.unwrap_or(0)))?;
     }
     Ok(())
 }
 
-// Domains and enum types (slice S5).
-
-/// What a column is typed by besides a type name: a domain or an enum type of its schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Typed {
     Name,
@@ -1155,10 +1003,6 @@ enum Typed {
     Enum(Obj),
 }
 
-/// The `domain` or `enum` parameter beside `type`: exactly one of the three, of any schema of the
-/// model (slice S7: a key column in one schema follows its target's type from another). Both is
-/// refused as [`Reason::DomainAndEnum`], a type name beside one as the domain's to give
-/// ([`Reason::DomainGives`]) or none of an enum type's ([`Reason::EnumTypeTakesNo`]).
 fn column_type(ctx: &C<'_>, p: &Params, _e: Obj, kind: &str) -> Result<Typed, CommandError> {
     let given = |key: &str, class: ClassId| -> Result<Option<Obj>, CommandError> {
         if text(p, key).is_empty() {
@@ -1185,9 +1029,6 @@ fn column_type(ctx: &C<'_>, p: &Params, _e: Obj, kind: &str) -> Result<Typed, Co
     }
 }
 
-/// Why a size given beside what types the column, `typed`, is refused, in English and typed: a
-/// domain gives the column its size ([`Reason::DomainGives`]), and a column of an enum type takes
-/// none ([`Reason::EnumTypeTakesNo`]); none for a type name, which takes its own.
 fn size_beside(typed: Typed) -> Option<(&'static str, Reason)> {
     match typed {
         Typed::Name => None,
@@ -1196,9 +1037,6 @@ fn size_beside(typed: Typed) -> Option<(&'static str, Reason)> {
     }
 }
 
-/// A size given beside a domain or an enum type is refused up front, under its own key and typed
-/// ([`size_beside`]). No command reaches it today: the size rules refuse any size of a column
-/// without a type name of its own first.
 fn size_allowed(typed: Typed, size: (Option<i64>, Option<i64>, Option<i64>)) -> Result<(), CommandError> {
     let Some((said, reason)) = size_beside(typed).filter(|_| size != (None, None, None)) else {
         return Ok(());
@@ -1213,8 +1051,6 @@ fn size_allowed(typed: Typed, size: (Option<i64>, Option<i64>, Option<i64>)) -> 
     Err(refuse(key, said).because(reason))
 }
 
-/// Writes a column's type: its own name and size, or the domain or enum type it takes instead; a
-/// size beside one is refused inside the step too, typed ([`size_beside`]).
 fn set_column_type(st: &mut Store, a: Obj, kind: &str, typed: Typed, size: (Option<i64>, Option<i64>, Option<i64>)) -> Result<(), Invalid> {
     if size != (None, None, None)
         && let Some((said, reason)) = size_beside(typed)
@@ -1231,7 +1067,6 @@ fn set_column_type(st: &mut Store, a: Obj, kind: &str, typed: Typed, size: (Opti
         Typed::Domain(d) => {
             st.set(a, attribute::TYPE, Value::Null)?;
             set_size(st, a, (None, None, None))?;
-            // The domain's default and collation count: the column's own go.
             st.set(a, attribute::DEFAULT, Value::Null)?;
             st.set(a, attribute::COLLATION, Value::Null)?;
             st.set(a, attribute::DOMAIN, Value::Ref(d))?;
@@ -1246,7 +1081,6 @@ fn set_column_type(st: &mut Store, a: Obj, kind: &str, typed: Typed, size: (Opti
     }
 }
 
-/// The name of a type the schema names once: free among its entities, domains and enum types.
 fn type_name(ctx: &C<'_>, p: &Params, s: Obj, except: Option<Obj>) -> Result<String, CommandError> {
     let name = text(p, "name");
     check_name("name", name, MAX_NAME)?;
@@ -1254,7 +1088,6 @@ fn type_name(ctx: &C<'_>, p: &Params, s: Obj, except: Option<Obj>) -> Result<Str
     Ok(name.to_string())
 }
 
-/// A domain's fields from the parameters: base type, size, default, not null and checks.
 struct DomainFields {
     base: String,
     size: (Option<i64>, Option<i64>, Option<i64>),
@@ -1263,12 +1096,8 @@ struct DomainFields {
     checks: Vec<(String, String)>,
 }
 
-/// The keys a domain's check given as an object takes.
 const CHECK_KEYS: &[&str] = &["expression", "name"];
 
-/// A domain's fields from the parameters, each refused under its own key: a base type that holds
-/// its own size as [`Reason::SizeInTypeName`], and each refusal of its checks typed with the kind
-/// `"check"`.
 fn domain_fields(p: &Params) -> Result<DomainFields, CommandError> {
     const CHECK: &str = "check";
     let items_expected = |message: String| refuse("checks", message).because(Reason::ItemsExpected { kind: CHECK });
@@ -1323,8 +1152,6 @@ fn domain_fields(p: &Params) -> Result<DomainFields, CommandError> {
         }
         Some(_) => return Err(refuse("checks", "an array of checks")),
     }
-    // A domain names each of its checks once, whatever the case, as the project's check as it
-    // opens asks (AR-209).
     if let Some(name) = archforge_mof::first_twice(checks.iter().map(|(_, n)| n.as_str())) {
         let twice = Reason::NamedTwice { kind: CHECK, name: name.to_string() };
         return Err(refuse("checks", format!("two checks are named {name}")).because(twice));
@@ -1332,7 +1159,6 @@ fn domain_fields(p: &Params) -> Result<DomainFields, CommandError> {
     Ok(DomainFields { base: base.to_string(), size, default: default.to_string(), not_null, checks })
 }
 
-/// Writes a domain's fields and checks; the old checks go.
 fn set_domain(st: &mut Store, d: Obj, name: &str, f: &DomainFields) -> Result<(), Invalid> {
     st.set(d, named_element::NAME, Value::str(name))?;
     st.set(d, domain::BASE_TYPE, Value::str(&f.base))?;
@@ -1353,17 +1179,12 @@ fn set_domain(st: &mut Store, d: Obj, name: &str, f: &DomainFields) -> Result<()
     Ok(())
 }
 
-/// Inside a step: the column `a` would break by `why`, said in English as `said` after its name
-/// ([`Reason::WouldBreak`] of a column).
 fn column_breaks(st: &Store, a: Obj, why: Reason, said: &str) -> Invalid {
     let name = rules::label(st, a);
     let said = format!("{name}: {said}");
     refused(Reason::WouldBreak { kind: kind_of(ATTRIBUTE), name: name.into(), why: Box::new(why) }, said)
 }
 
-/// After a domain or an enum type changed: the columns on it keep every rule (keys pair types,
-/// identity needs an integer); a column's generation, or its default none of the enum type's
-/// literals, with the reason typed, as the column that would break ([`Reason::WouldBreak`]).
 fn columns_still_hold(st: &Store, t: Obj) -> Result<(), Invalid> {
     let columns = rules::type_columns(st, t);
     let mut fks: BTreeSet<Obj> = BTreeSet::new();
@@ -1414,8 +1235,6 @@ fn domain_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, d)? }))
 }
 
-/// Refuses to remove a type that columns still take, typed with the type, the first five columns
-/// and their count ([`Reason::TypeInUse`]), each named by [`rules::label`] there.
 fn type_unused(store: &Store, t: Obj, key: &str) -> Result<(), CommandError> {
     let columns = rules::type_columns(store, t);
     if columns.is_empty() {
@@ -1440,9 +1259,6 @@ fn domain_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// The `literals` array parameter: names, none twice; a refusal typed with the kind
-/// `"enum literal"`. The engine refuses a value that is no array before the handler runs, so the
-/// first refusal stays in English.
 fn literals_param(p: &Params) -> Result<Vec<String>, CommandError> {
     let items = match p.get("literals") {
         Some(Json::Array(items)) => items,
@@ -1518,12 +1334,6 @@ fn enum_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-// Sequences and views (slice S7).
-
-/// A sequence's numbers, owner and flag from the parameters; the bounds kept as their numbers.
-/// `current` is the owner the sequence has: kept as it is, it needs no whole-number type again.
-/// Numbers that break the rules ([`Reason::Sequence`]) and an owner that cannot own the sequence
-/// are refused typed.
 fn sequence_params(ctx: &C<'_>, p: &Params, s: Obj, current: Option<Obj>) -> Result<(rules::SequenceNumbers, Option<Obj>), CommandError> {
     let mut n = rules::SequenceNumbers {
         start: p.integer("start").unwrap_or(1),
@@ -1535,7 +1345,6 @@ fn sequence_params(ctx: &C<'_>, p: &Params, s: Obj, current: Option<Obj>) -> Res
     if let Some((key, problem)) = rules::sequence_problem(&n) {
         return Err(refuse(key, problem.to_string()).because(problem.reason));
     }
-    // A bound is kept as its number: "+5" and "05" become "5".
     for bound in [&mut n.minimum, &mut n.maximum] {
         if let Ok(Some(v)) = rules::bound_of(bound) {
             *bound = v.to_string();
@@ -1597,8 +1406,6 @@ fn sequence_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// A view's query from the parameters: SQL text, not parsed; one the rules refuse is refused with
-/// the text rules' reason.
 fn query_param(p: &Params) -> Result<&str, CommandError> {
     let query = text(p, "query");
     match rules::query_problem(query) {
@@ -1647,7 +1454,6 @@ fn view_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// Sets a column's default: an SQL expression, or nothing.
 fn attribute_set_default(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx, p, "attribute", ATTRIBUTE)?;
     let default = text(p, "default");
@@ -1668,7 +1474,6 @@ fn attribute_set_default(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// The generation words, in the enumeration's order.
 pub const GENERATION_WORDS: [(Generation, &str); 5] = [
     (Generation::NoneKind, "none"),
     (Generation::IdentityAlways, "identity-always"),
@@ -1677,7 +1482,6 @@ pub const GENERATION_WORDS: [(Generation, &str); 5] = [
     (Generation::ComputedVirtual, "computed-virtual"),
 ];
 
-/// Sets how a column's value comes about, with the expression of a computed column.
 fn attribute_set_generation(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx, p, "attribute", ATTRIBUTE)?;
     let (generation, expression) = generation_params(p)?;
@@ -1695,7 +1499,6 @@ fn attribute_set_generation(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// Sets a column's collation, or clears it.
 fn attribute_set_collation(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx, p, "attribute", ATTRIBUTE)?;
     let collation = text(p, "collation");
@@ -1715,14 +1518,10 @@ fn attribute_set_collation(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// Whether `o` takes a description: every element of the ER model does, and nothing else.
 pub fn describable(store: &Store, o: Obj) -> bool {
     store.class_of(o).is_ok_and(|class| store.universe().conforms(class, TypeRef::Class(ELEMENT)))
 }
 
-/// Sets the description of an ER element, the text DDL writes as its comment, or nothing
-/// (`element.describe`, through [`crate::ErNotation`]). What is no ER element is refused as taking
-/// no description ([`Reason::TakesNoDescription`]).
 pub fn describe_element(store: &mut Store, o: Obj, description: &str) -> Result<(), CommandError> {
     if !describable(store, o) {
         return Err(refuse("element", format!("{} is not an element of the ER model", uuid_of(store, o)?)).because(Reason::TakesNoDescription));
@@ -1738,8 +1537,6 @@ fn attribute_set_flags(ctx: &mut C<'_>, p: &Params) -> R {
     let unique = p.bool("unique").unwrap_or(false);
     let e = rules::entity_of(ctx.doc, a).ok_or_else(|| refuse("attribute", "the attribute belongs to no entity"))?;
     let was_key = rules::in_primary_key(ctx.doc, a);
-    // Leaving the key is fine while the key keeps a column; the last column cannot leave a key that
-    // foreign keys point at, since the key would go with it.
     if was_key
         && !key
         && let Some(pk) = rules::primary_key_of(ctx.doc, e)
@@ -1771,7 +1568,6 @@ fn attribute_set_flags(ctx: &mut C<'_>, p: &Params) -> R {
                 clear_link(st, a)?;
             }
             if unique && uniques.is_empty() {
-                // The same constraint on every branch that sets the flag, so there is one once merged.
                 let u = st.create_once(UNIQUE_CONSTRAINT, unique_step(st, a)?)?;
                 fill_unique(st, u, e, &[a], "", true)?;
             }
@@ -1788,8 +1584,6 @@ fn attribute_set_flags(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// Moves a column to another place among its table's columns; a place past the last is refused
-/// ([`Reason::PastLastColumn`]).
 fn attribute_move(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx, p, "attribute", ATTRIBUTE)?;
     let Some((e, _)) = ctx.doc.container(a).map_err(fail)? else { return Err(refuse("attribute", "the attribute belongs to no entity")) };
@@ -1808,8 +1602,6 @@ fn attribute_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-// Relationships.
-
 fn cardinality(p: &Params, key: &str) -> Result<Cardinality, CommandError> {
     let s = text(p, key);
     Cardinality::from_index(match s {
@@ -1822,7 +1614,6 @@ fn cardinality(p: &Params, key: &str) -> Result<Cardinality, CommandError> {
     .ok_or_else(|| refuse(key, "not a cardinality"))
 }
 
-/// The cardinality's name in parameters.
 pub fn cardinality_name(c: Cardinality) -> &'static str {
     match c {
         Cardinality::ZeroOrOne => "zero-or-one",
@@ -1832,8 +1623,6 @@ pub fn cardinality_name(c: Cardinality) -> &'static str {
     }
 }
 
-/// A role name under `key`, or empty for none; refused with the name rule's reason, or as one
-/// without a letter or a digit ([`Reason::RoleWithoutLetter`]).
 fn role(p: &Params, key: &str) -> Result<String, CommandError> {
     let role = text(p, key);
     if !role.is_empty() {
@@ -1847,9 +1636,6 @@ fn role(p: &Params, key: &str) -> Result<String, CommandError> {
     Ok(role.to_string())
 }
 
-/// The end of relationship `r` that points at `parent`, as its cardinality and role properties.
-/// For a relationship of an entity with itself, as for drawing: the parent is the end opposite the
-/// many, or `from` for one to one.
 fn parent_end(store: &Store, r: Obj, parent: Option<Obj>) -> (archforge_mof::PropId, archforge_mof::PropId) {
     let end = |p| store.get(r, p).ok().and_then(|v| v.as_ref());
     let (from, to) = (end(relationship::FROM), end(relationship::TO));
@@ -1870,13 +1656,11 @@ fn relationship_name(p: &Params) -> Result<&str, CommandError> {
     Ok(name)
 }
 
-/// A name as a column or table name: lower case, anything but letters and digits as `_`.
 fn snake(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
     s.trim_matches('_').to_string()
 }
 
-/// `base`, or `base_2`, `base_3`, … : the first that `free` accepts, cut to the name length.
 fn first_free(base: &str, free: impl Fn(&str) -> bool) -> Result<String, CommandError> {
     let base: String = base.chars().take(MAX_NAME - 6).collect();
     let base = if base.is_empty() { "column".to_string() } else { base };
@@ -1886,11 +1670,6 @@ fn first_free(base: &str, free: impl Fn(&str) -> bool) -> Result<String, Command
     (2..1000).map(|n| format!("{base}_{n}")).find(|c| free(c)).ok_or_else(|| CommandError::new(format!("no free name like {base:?}")))
 }
 
-/// Adds the columns that copy key `k` into `child` and the foreign key over them, linked to
-/// `relationship`. The columns are named `<role>_<column>`, or `<parent>_<column>` without a role,
-/// typed like their targets, part of the
-/// child's primary key when `in_key`, nullable when `optional`; when `unique`, a unique constraint
-/// covers them together, unless they are the child's whole primary key, which is unique already.
 #[allow(clippy::too_many_arguments)]
 fn add_key_columns(
     store: &mut Store,
@@ -1910,10 +1689,6 @@ fn add_key_columns(
     new_foreign_key(store, child, k, &columns, "", actions, relationship)
 }
 
-/// Adds one column to `child` for each column of key `k`, named `<role>_<column>`, or
-/// `<parent>_<column>` without a role, and typed like it; in the child's primary key when `in_key`,
-/// nullable when `optional` and not in the key. A key without columns, which only a loaded document
-/// holds, is refused typed through the step's carrier ([`Reason::NoKeyColumns`]).
 fn new_key_columns(store: &mut Store, child: Obj, k: Obj, role: &str, in_key: bool, optional: bool) -> Result<Vec<Obj>, Invalid> {
     let targets = rules::key_columns(store, k);
     let parent = rules::entity_of(store, k).ok_or_else(|| Invalid::Refused("the key belongs to no entity".into()))?;
@@ -1929,11 +1704,7 @@ fn new_key_columns(store: &mut Store, child: Obj, k: Obj, role: &str, in_key: bo
     Ok(columns)
 }
 
-/// One column of `child` that copies key column `t`: named `<prefix>_<column>`, typed and sized like
-/// it, linked to it, in the child's primary key when `in_key`, nullable when `optional` and not in
-/// the key.
 fn new_key_column(store: &mut Store, child: Obj, t: Obj, prefix: &str, in_key: bool, optional: bool) -> Result<Obj, Invalid> {
-    // An empty prefix keeps the key column's own name (a subtype's key is its supertype's).
     let base = if prefix.is_empty() { snake(&name_of(store, t)) } else { format!("{prefix}_{}", snake(&name_of(store, t))) };
     let name = first_free(&base, |n| rules::attribute_name_free(store, child, n, None)).map_err(|e| Invalid::Refused(e.message))?;
     let a = store.create(ATTRIBUTE)?;
@@ -1954,7 +1725,6 @@ fn new_key_column(store: &mut Store, child: Obj, t: Obj, prefix: &str, in_key: b
     Ok(a)
 }
 
-/// Creates a foreign key without checking the rules (the callers do).
 fn new_foreign_key(
     store: &mut Store,
     e: Obj,
@@ -1981,7 +1751,6 @@ fn new_foreign_key(
     Ok(fk)
 }
 
-/// Creates a relationship without checking the rules (the callers do).
 #[allow(clippy::too_many_arguments)]
 fn new_relationship(
     store: &mut Store,
@@ -1997,7 +1766,6 @@ fn new_relationship(
     fill_relationship(store, r, s, from, to, ends, roles, name, identifying)
 }
 
-/// Makes the new relationship `r` one of the schema `s`.
 #[allow(clippy::too_many_arguments)]
 fn fill_relationship(
     store: &mut Store,
@@ -2027,11 +1795,6 @@ fn fill_relationship(
     Ok(r)
 }
 
-/// `er.relationship.add`: a relationship between two tables, with its foreign key and key columns
-/// in the child when asked. Each refusal carries its reason typed: identifying or a key to point at
-/// without the foreign key, a foreign key for many to many, a table with itself without a role, a
-/// key of another table, a parent without a primary key, and an identifying cycle, a table
-/// identifying itself through its own primary key among them ([`Reason::IdentifyingCycle`]).
 fn relationship_add(ctx: &mut C<'_>, p: &Params) -> R {
     let from = id_of(ctx, p, "from", ENTITY)?;
     let to = id_of(ctx, p, "to", ENTITY)?;
@@ -2046,8 +1809,6 @@ fn relationship_add(ctx: &mut C<'_>, p: &Params) -> R {
         let because = Reason::IdentifyingWithoutForeignKey;
         return Err(refuse("identifying", "an identifying relationship needs its foreign key; set create_foreign_key").because(because));
     }
-    // The child holds the key: the end with many, or `to` for one to one. The role at the parent's
-    // end names the key columns.
     let (child, parent, parent_end, child_many, parent_role) = if rules::is_many(to_end) {
         (to, from, from_end, true, roles[0].clone())
     } else if rules::is_many(from_end) {
@@ -2055,8 +1816,6 @@ fn relationship_add(ctx: &mut C<'_>, p: &Params) -> R {
     } else {
         (to, from, from_end, false, roles[0].clone())
     };
-    // The relationship may join two schemas (slice S7); it belongs to its child's, as its foreign
-    // key does.
     let s = if child == from { from_schema } else { to_schema };
     name_taken(ctx.doc, s, RELATIONSHIP, &name, None)?;
     let points_to = if text(p, "points_to").is_empty() { None } else { Some(key_id(ctx, p, "points_to")?) };
@@ -2105,7 +1864,6 @@ fn relationship_add(ctx: &mut C<'_>, p: &Params) -> R {
             let r = new_relationship(st, s, from, to, [from_end, to_end], [&roles[0], &roles[1]], &name, identifying)?;
             if let Some(k) = target {
                 add_key_columns(st, child, k, &parent_role, Some(r), identifying, parent_end == Cardinality::ZeroOrOne, !child_many)?;
-                // Identifying key columns join the child's primary key, which other keys may target.
                 let (keys, entities) = keys_near(st, child)?;
                 keys_still_hold(st, &keys, &entities)?;
             }
@@ -2120,10 +1878,6 @@ fn relationship_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// `er.relationship.set-identifying`: whether the relationship identifies its child. A subtype's key
-/// ([`Reason::InSubtypeKey`]), identifying without a foreign key
-/// ([`Reason::IdentifyingWithoutForeignKey`]) and an identifying cycle ([`cycle_refused`]) are
-/// refused typed.
 fn relationship_set_identifying(ctx: &mut C<'_>, p: &Params) -> R {
     let r = id_of(ctx, p, "relationship", RELATIONSHIP)?;
     not_subtype_key(ctx.doc, Some(r), "relationship")?;
@@ -2152,18 +1906,11 @@ fn relationship_set_identifying(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// The refusal of a resolve or collapse step by the mapping rule it breaks, with the rule kept
-/// typed ([`refused`]) and the English of [`rules::MappingProblem::said`].
 fn mapping_refused(rule: MappingRule) -> Invalid {
     let problem = rules::MappingProblem(rule);
     refused(problem.reason(), problem.said())
 }
 
-/// Replaces a many-to-many relationship by a mapping table: an associative entity with the key
-/// columns of both ends as its primary key, a foreign key to each end, and two identifying
-/// one-to-many relationships; on every diagram that showed the relationship, the mapping table sits
-/// in the middle of the old line with the two new lines. One step. A refusal keeps its reason typed
-/// ([`Reason::Mapping`], or [`Reason::NoPrimaryKey`] of an end).
 pub fn resolve(store: &mut Store, r: Obj, name: &str) -> Result<Obj, Invalid> {
     if !rules::is_many_to_many(store, r) {
         return Err(mapping_refused(MappingRule::NotManyToMany));
@@ -2177,7 +1924,6 @@ pub fn resolve(store: &mut Store, r: Obj, name: &str) -> Result<Obj, Invalid> {
         rules::primary_key_of(store, e).ok_or_else(none)
     };
     let (from_key, to_key) = (pk(from)?, pk(to)?);
-    // Each end's role names its columns in the mapping table and goes to the new relationship.
     let (from_role, to_role) = (rules::role_of(store, r, relationship::FROM_ROLE), rules::role_of(store, r, relationship::TO_ROLE));
     let table = if name.is_empty() {
         let base = format!("{}_{}", snake(&name_of(store, from)), snake(&name_of(store, to)));
@@ -2187,7 +1933,6 @@ pub fn resolve(store: &mut Store, r: Obj, name: &str) -> Result<Obj, Invalid> {
     } else {
         return Err(Invalid::Refused(format!("the schema has an entity named {name:?} already")));
     };
-    // Where the old line was drawn: (diagram, node of `from`, node of `to`).
     let shown: Vec<(Obj, Obj, Obj)> = store
         .referrers(r)
         .into_iter()
@@ -2217,8 +1962,6 @@ pub fn resolve(store: &mut Store, r: Obj, name: &str) -> Result<Obj, Invalid> {
     })
 }
 
-/// Places `m` on diagram `d` midway between two nodes, or beside the node when both are one, and
-/// draws an edge from each to it.
 fn place_between(store: &mut Store, d: Obj, m: Obj, a: (Obj, Obj), b: (Obj, Obj)) -> Result<(), Invalid> {
     use archforge_diagram::{EDGE, NODE, diagram, edge, node};
     let centre = |st: &Store, n: Obj| {
@@ -2259,8 +2002,6 @@ fn relationship_resolve(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, m)? }))
 }
 
-/// Drops a key column's link to the column it followed; one that follows none is refused
-/// ([`Reason::FollowsNoColumn`]).
 fn attribute_unlink(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx, p, "attribute", ATTRIBUTE)?;
     if rules::linked_to(ctx.doc, a).is_none() {
@@ -2271,14 +2012,6 @@ fn attribute_unlink(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// Replaces a pure mapping table by the many-to-many relationship it stood for: one relationship
-/// between the two parents with the roles and the description carried over, drawn on every diagram
-/// between the two parents where the table was; the table, its two relationships and its views go.
-/// One step. The relationship has an id fixed by the table and its two ends, in their order and by
-/// their roles where both are one table, and each of its lines one fixed by the relationship and the
-/// diagram. So two branches that collapse one table make one relationship and one line on each diagram,
-/// and a table restored and given other ends makes another relationship. A refusal keeps its rule typed
-/// ([`Reason::Mapping`]).
 pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
     if let Some(problem) = rules::collapse_problem(store, m) {
         return Err(refused(problem.reason(), problem.said()));
@@ -2295,13 +2028,11 @@ pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
         ends.push((r, parent, rules::role_of(store, r, role)));
     }
     let [(r1, from, from_role), (r2, to, to_role)] = <[_; 2]>::try_from(ends).map_err(|_| Invalid::Refused("two foreign keys".into()))?;
-    // The relationship stays in the table's schema when an end is there, else goes to its `to` end's.
     let s = if [from, to].iter().any(|e| rules::schema_of(store, *e) == Some(here)) {
         here
     } else {
         rules::schema_of(store, to).ok_or_else(|| Invalid::Refused("the table belongs to no schema".into()))?
     };
-    // Where the table is drawn: (diagram, node of `from`, node of `to`) through its two lines.
     let other_end = |edge: Obj, n: Obj| {
         let src = store.get(edge, archforge_diagram::edge::SOURCE).ok()?.as_ref()?;
         let dst = store.get(edge, archforge_diagram::edge::TARGET).ok()?.as_ref()?;
@@ -2354,8 +2085,6 @@ pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
     })
 }
 
-/// Replaces the mapping table `entity` by the many-to-many relationship it stood for
-/// ([`collapse`]) and selects it; a refusal is about `entity`.
 fn relationship_collapse(ctx: &mut C<'_>, p: &Params) -> R {
     let m = id_of(ctx, p, "entity", ENTITY)?;
     let r = collapse(ctx.doc, m).map_err(|e| refusal("entity", e))?;
@@ -2363,26 +2092,16 @@ fn relationship_collapse(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-// Subtypes (slice S6).
-
-/// The mapping words, in the enumeration's order.
 pub const MAPPING_WORDS: [(SubtypeMapping, &str); 3] = [
     (SubtypeMapping::TablePerType, "table-per-type"),
     (SubtypeMapping::SingleTable, "single-table"),
     (SubtypeMapping::TablePerConcreteType, "table-per-concrete-type"),
 ];
 
-/// A mapping's name in parameters.
 pub fn mapping_name(m: SubtypeMapping) -> &'static str {
     MAPPING_WORDS.iter().find(|(x, _)| *x == m).map_or("table-per-type", |(_, w)| *w)
 }
 
-/// Makes the key a subtype takes from its supertype under table per type, when the supertype has a
-/// primary key and the generalization has none yet: an identifying one to zero-or-one relationship
-/// from the supertype to the subtype with the foreign key and its columns, named like the
-/// supertype's key columns. A chain too deep, a circle of generalizations and one of identifying
-/// keys, which only a loaded document leaves to this step but the last, are refused with their
-/// reasons kept ([`refused`]).
 fn ensure_subtype_key(st: &mut Store, g: Obj) -> Result<(), Invalid> {
     let (Some(sup), Some(sub), key_rel) = rules::generalization_parts(st, g) else { return Ok(()) };
     if key_rel.is_some() || rules::mapping_of(st, sup) != SubtypeMapping::TablePerType {
@@ -2392,8 +2111,6 @@ fn ensure_subtype_key(st: &mut Store, g: Obj) -> Result<(), Invalid> {
     if rules::key_columns(st, pk).is_empty() {
         return Ok(());
     }
-    // A chain of subtype keys is made level by level; its depth has a budget, and a circle of
-    // generalizations or of identifying keys is refused.
     thread_local! { static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     struct Deeper;
     impl Drop for Deeper {
@@ -2416,7 +2133,6 @@ fn ensure_subtype_key(st: &mut Store, g: Obj) -> Result<(), Invalid> {
     let _deeper = Deeper;
     let Some(s) = rules::schema_of(st, sup) else { return Ok(()) };
     let r = new_relationship(st, s, sup, sub, [Cardinality::ExactlyOne, Cardinality::ZeroOrOne], ["", ""], "", true)?;
-    // Recorded before the columns, so a key appearing on the way does not make a second one.
     st.set(g, generalization::KEY_RELATIONSHIP, Value::Ref(r))?;
     let mut columns = Vec::new();
     for t in rules::key_columns(st, pk) {
@@ -2424,14 +2140,12 @@ fn ensure_subtype_key(st: &mut Store, g: Obj) -> Result<(), Invalid> {
     }
     let actions = [ReferentialAction::Cascade, ReferentialAction::NoAction];
     new_foreign_key(st, sub, pk, &columns, "", actions, Some(r))?;
-    // One to zero-or-one: the inherited columns are unique even when the subtype's key is wider.
     if rules::primary_key(st, sub) != columns {
         new_unique(st, sub, &columns, "", true)?;
     }
     Ok(())
 }
 
-/// The keys of every subtype of `e` that has none yet.
 fn ensure_subtype_keys(st: &mut Store, e: Obj) -> Result<(), Invalid> {
     for g in rules::subtype_links(st, e) {
         ensure_subtype_key(st, g)?;
@@ -2439,8 +2153,6 @@ fn ensure_subtype_keys(st: &mut Store, e: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// After a change to `e`'s subtyping or key: the keys around `e` and around each of its subtypes
-/// keep the rules, the new subtype keys included.
 fn subtypes_hold(st: &Store, e: Obj) -> Result<(), Invalid> {
     let mut around = vec![e];
     around.extend(rules::subtype_links(st, e).into_iter().filter_map(|g| rules::generalization_parts(st, g).1));
@@ -2451,13 +2163,10 @@ fn subtypes_hold(st: &Store, e: Obj) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Subtypes running deeper than the budget allows, as a chain would or a loaded one does
-/// ([`Reason::TooDeep`] of `"subtype"`).
 fn subtypes_too_deep() -> Reason {
     Reason::TooDeep { kind: "subtype", max: rules::MAX_KEY_COLUMNS as u32 }
 }
 
-/// How many levels the generalizations above `e` and below `sub` would reach together.
 fn chain_depth(store: &Store, sup: Obj, sub: Obj) -> usize {
     let mut up = 0;
     let mut seen: BTreeSet<Obj> = BTreeSet::new();
@@ -2485,8 +2194,6 @@ fn chain_depth(store: &Store, sup: Obj, sub: Obj) -> usize {
     up + down
 }
 
-/// Removes the key a generalization made: its foreign key, the columns that followed the
-/// supertype's key and nothing else holds, and the relationship.
 fn remove_subtype_key(st: &mut Store, g: Obj) -> Result<usize, Invalid> {
     let (_, _, Some(r)) = rules::generalization_parts(st, g) else { return Ok(0) };
     st.set(g, generalization::KEY_RELATIONSHIP, Value::Null)?;
@@ -2495,7 +2202,6 @@ fn remove_subtype_key(st: &mut Store, g: Obj) -> Result<usize, Invalid> {
     for fk in fks {
         let parts = rules::key_parts(st, fk);
         let columns = parts.columns;
-        // The unique constraint the key made over its columns goes with it, unless a key points at it.
         if let Some(child) = parts.entity {
             for u in rules::unique_constraints(st, child) {
                 if rules::key_columns(st, u) == columns && rules::keys_onto(st, u).is_empty() {
@@ -2517,14 +2223,11 @@ fn remove_subtype_key(st: &mut Store, g: Obj) -> Result<usize, Invalid> {
     Ok(gone)
 }
 
-/// Removes a generalization with the key it made and its views.
 fn remove_generalization(st: &mut Store, g: Obj) -> Result<usize, Invalid> {
     let gone = remove_subtype_key(st, g)?;
     Ok(gone + remove_element(st, g)?)
 }
 
-/// `er.generalization.add`: makes `subtype` a subtype of `supertype`, with its key under table per
-/// type; refused, typed, as `rules::generalization_problem` says, or as a chain too deep.
 fn generalization_add(ctx: &mut C<'_>, p: &Params) -> R {
     let sup = id_of(ctx, p, "supertype", ENTITY)?;
     let sub = id_of(ctx, p, "subtype", ENTITY)?;
@@ -2532,7 +2235,6 @@ fn generalization_add(ctx: &mut C<'_>, p: &Params) -> R {
         return Err(refuse(key, problem.to_string()).because(problem.reason));
     }
     let s = rules::schema_of(ctx.doc, sup).ok_or_else(|| refuse("supertype", "the table belongs to no schema"))?;
-    // Levels are links: the tables of the chain less one.
     if chain_depth(ctx.doc, sup, sub).saturating_sub(1) >= rules::MAX_KEY_COLUMNS {
         let said = format!("the subtypes would run deeper than {} levels", rules::MAX_KEY_COLUMNS);
         return Err(refuse("subtype", said).because(subtypes_too_deep()));
@@ -2559,9 +2261,6 @@ fn generalization_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// Sets how a supertype's subtypes hold together: complete, disjoint, the discriminator and the
-/// mapping; a mapping change makes or removes every subtype's key in the same step. A
-/// discriminator of another table is refused as [`Reason::NotColumnOf`].
 fn entity_set_subtyping(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let complete = p.bool("complete").unwrap_or(false);
@@ -2603,8 +2302,6 @@ fn entity_set_subtyping(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
 }
 
-// Foreign keys.
-
 fn action(p: &Params, key: &str) -> Result<ReferentialAction, CommandError> {
     Ok(match text(p, key) {
         "no-action" | "" => ReferentialAction::NoAction,
@@ -2616,7 +2313,6 @@ fn action(p: &Params, key: &str) -> Result<ReferentialAction, CommandError> {
     })
 }
 
-/// The referential action's name in parameters.
 pub fn action_name(a: ReferentialAction) -> &'static str {
     match a {
         ReferentialAction::NoAction => "no-action",
@@ -2635,16 +2331,10 @@ fn key_name(p: &Params) -> Result<&str, CommandError> {
     Ok(name)
 }
 
-/// A key's columns, as the key's rules name them ([`rules::KeyColumnsProblem::reason`]).
 const KEY_COLUMN: &str = "key column";
 
-/// A foreign key's columns, as the foreign key's rules name them ([`rules::KeyProblem::reason`]).
 const FOREIGN_KEY_COLUMN: &str = "foreign key column";
 
-/// The columns the array parameter `key` names, at most [`rules::MAX_KEY_COLUMNS`] ids of live
-/// elements, none twice, each a column; every refusal typed, the list's as of key columns, except
-/// one named twice: of the kind `twice` (a key's or a foreign key's column, as their rules name
-/// them), by the element's label ([`rules::label`]).
 fn attribute_list(ctx: &C<'_>, p: &Params, key: &str, twice: &'static str) -> Result<Vec<Obj>, CommandError> {
     const KIND: &str = KEY_COLUMN;
     let items = p.get(key).and_then(Json::as_array).cloned().unwrap_or_default();
@@ -2669,7 +2359,6 @@ fn attribute_list(ctx: &C<'_>, p: &Params, key: &str, twice: &'static str) -> Re
     Ok(out)
 }
 
-/// The key the id under `param` names: a primary key or a unique constraint; every refusal typed.
 fn key_id(ctx: &C<'_>, p: &Params, param: &str) -> Result<Obj, CommandError> {
     let id = text(p, param);
     let none = || missing(param, id, "key", format!("there is no element {:?}", short(id)));
@@ -2680,7 +2369,6 @@ fn key_id(ctx: &C<'_>, p: &Params, param: &str) -> Result<Obj, CommandError> {
     Ok(obj)
 }
 
-/// A constraint name that is free in `obj`'s schema, or empty.
 fn constraint_name(ctx: &C<'_>, p: &Params, obj: Obj, except: Option<Obj>) -> Result<String, CommandError> {
     let name = key_name(p)?.to_string();
     if !name.is_empty()
@@ -2702,7 +2390,6 @@ fn match_type(p: &Params) -> Result<MatchType, CommandError> {
     })
 }
 
-/// The match type's name in parameters.
 pub fn match_name(m: MatchType) -> &'static str {
     match m {
         MatchType::Simple => "simple",
@@ -2720,7 +2407,6 @@ fn deferrability(p: &Params) -> Result<Deferrability, CommandError> {
     })
 }
 
-/// The deferrability's name in parameters.
 pub fn deferrability_name(d: Deferrability) -> &'static str {
     match d {
         Deferrability::NotDeferrable => "not-deferrable",
@@ -2729,15 +2415,10 @@ pub fn deferrability_name(d: Deferrability) -> &'static str {
     }
 }
 
-/// A foreign key that breaks the rules, by its key, columns, actions or relationship, refused under
-/// the parameter the problem concerns, with the reason typed where [`rules::KeyProblem::reason`]
-/// has one.
 fn key_refused(problem: &rules::KeyProblem) -> CommandError {
     CommandError { reason: problem.reason(), ..refuse(problem.key(), problem.said()) }
 }
 
-/// A foreign key that breaks the rules, found inside a step: refused through the step's
-/// carrier ([`refused`]) where [`rules::KeyProblem::reason`] types the problem, else in English.
 fn key_broken(problem: &rules::KeyProblem) -> Invalid {
     match problem.reason() {
         Some(reason) => refused(reason, problem.said()),
@@ -2745,9 +2426,6 @@ fn key_broken(problem: &rules::KeyProblem) -> Invalid {
     }
 }
 
-/// The key a foreign key command names: `key`, or the primary key of the entity `references`. A key
-/// of another entity than `references` ([`Reason::KeyNotOf`]) and an entity without a primary key
-/// ([`Reason::NoPrimaryKey`]) are refused typed.
 fn target_key(ctx: &C<'_>, p: &Params) -> Result<Obj, CommandError> {
     if !text(p, "key").is_empty() {
         let k = key_id(ctx, p, "key")?;
@@ -2767,9 +2445,6 @@ fn target_key(ctx: &C<'_>, p: &Params) -> Result<Obj, CommandError> {
     })
 }
 
-/// Adds a foreign key: with `columns`, those columns hold it; without, new columns are added for
-/// the key's columns, named and typed as drawing a relationship names and types them. A key that
-/// would close a cycle of identifying relationships is refused typed ([`cycle_refused`]).
 fn foreign_key_add(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let k = target_key(ctx, p)?;
@@ -2783,8 +2458,6 @@ fn foreign_key_add(ctx: &mut C<'_>, p: &Params) -> R {
     {
         return Err(key_refused(&problem));
     }
-    // New columns follow the relationship: in the key when it identifies, nullable when the end it
-    // points at is optional.
     let (in_key, optional, parent_role) = match rel {
         Some(r) => {
             let identifying = ctx.doc.get(r, relationship::IDENTIFYING).ok().and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2813,8 +2486,6 @@ fn foreign_key_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, fk)? }))
 }
 
-/// Sets a foreign key's actions on a delete and an update. A foreign key that would break the rules
-/// with them is refused under `on_delete`, with the reason typed ([`rules::KeyProblem::reason`]).
 fn foreign_key_set_actions(ctx: &mut C<'_>, p: &Params) -> R {
     let fk = id_of(ctx, p, "foreign_key", FOREIGN_KEY)?;
     let actions = [action(p, "on_delete")?, action(p, "on_update")?];
@@ -2845,11 +2516,6 @@ fn foreign_key_set_options(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, fk)? }))
 }
 
-/// Points a foreign key at another key: with `columns`, those columns hold it; without, new
-/// columns are added for the key's columns, as drawing a relationship adds them. The old columns
-/// stay. The key it points at already, with no columns named, is refused as pointed at again
-/// ([`Reason::Again`] of a foreign key), and one that would close a cycle of identifying
-/// relationships typed ([`cycle_refused`]).
 fn foreign_key_set_key(ctx: &mut C<'_>, p: &Params) -> R {
     let fk = id_of(ctx, p, "foreign_key", FOREIGN_KEY)?;
     not_subtype_key(ctx.doc, rules::key_parts(ctx.doc, fk).relationship, "foreign_key")?;
@@ -2867,8 +2533,6 @@ fn foreign_key_set_key(ctx: &mut C<'_>, p: &Params) -> R {
     {
         return Err(key_refused(&problem));
     }
-    // New columns follow the relationship: in the key when it identifies, nullable when the end it
-    // points at is optional.
     let (in_key, optional, parent_role) = match parts.relationship {
         Some(r) => {
             let identifying = ctx.doc.get(r, relationship::IDENTIFYING).ok().and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2892,7 +2556,6 @@ fn foreign_key_set_key(ctx: &mut C<'_>, p: &Params) -> R {
             for a in &columns {
                 st.push(fk, foreign_key::COLUMN, Value::Ref(*a))?;
             }
-            // The old followers that nothing else holds go with the old key.
             for c in &parts.columns {
                 if !columns.contains(c) && removable_follower(st, *c, fk) {
                     remove_follower(st, *c)?;
@@ -2918,10 +2581,6 @@ fn foreign_key_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-// Keys.
-
-/// Sets an entity's primary key: its columns in key order, made not nullable, and its name. A key
-/// that foreign keys point at keeps its columns.
 fn primary_key_set(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let columns = attribute_list(ctx, p, "columns", KEY_COLUMN)?;
@@ -2945,7 +2604,6 @@ fn primary_key_set(ctx: &mut C<'_>, p: &Params) -> R {
             }
             st.set(pk, key::NAME, if name.is_empty() { Value::Null } else { Value::str(&name) })?;
             keys_still_hold(st, &fks, &entities)?;
-            // A supertype that has a key now gives it to its subtypes.
             ensure_subtype_keys(st, e)?;
             subtypes_hold(st, e)?;
             Ok(pk)
@@ -2971,8 +2629,6 @@ fn nulls_distinct(p: &Params) -> bool {
     p.bool("nulls_distinct").unwrap_or(true)
 }
 
-/// Adds a unique constraint to an entity: its columns in key order, each a column of the entity
-/// and none twice, its name, free in the schema or empty, and whether nulls are distinct.
 fn unique_add(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let columns = attribute_list(ctx, p, "columns", KEY_COLUMN)?;
@@ -2984,10 +2640,6 @@ fn unique_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, u)? }))
 }
 
-/// Sets a unique constraint's columns, name and whether nulls are distinct; the foreign keys that
-/// point at it grow with its columns, and the step is refused when a key or a foreign key near it
-/// would break. The constraint a column's flag made has a new id once it is over other columns
-/// ([`on_its_own`]), which the answer gives.
 fn unique_set(ctx: &mut C<'_>, p: &Params) -> R {
     let u = id_of(ctx, p, "unique", UNIQUE_CONSTRAINT)?;
     let e = rules::entity_of(ctx.doc, u).ok_or_else(|| refuse("unique", "the constraint belongs to no entity"))?;
@@ -3017,9 +2669,6 @@ fn unique_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-// Checks and indexes (slice S3).
-
-/// The expression under `key`, which a check needs; refused with the problem typed.
 fn check_expression<'a>(p: &'a Params, key: &str) -> Result<&'a str, CommandError> {
     let expression = text(p, key);
     match rules::check_problem(expression) {
@@ -3066,23 +2715,18 @@ fn check_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// The direction words, in the enumeration's order.
 pub const DIRECTION_WORDS: [(SortDirection, &str); 2] = [(SortDirection::Ascending, "ascending"), (SortDirection::Descending, "descending")];
 
-/// The nulls-order words, in the enumeration's order.
 pub const NULLS_WORDS: [(NullsOrder, &str); 3] = [(NullsOrder::Default, "default"), (NullsOrder::First, "first"), (NullsOrder::Last, "last")];
 
-/// A direction's name in parameters.
 pub fn direction_name(d: SortDirection) -> &'static str {
     DIRECTION_WORDS.iter().find(|(x, _)| *x == d).map_or("ascending", |(_, w)| *w)
 }
 
-/// A nulls order's name in parameters.
 pub fn nulls_name(n: NullsOrder) -> &'static str {
     NULLS_WORDS.iter().find(|(x, _)| *x == n).map_or("default", |(_, w)| *w)
 }
 
-/// A JSON value for an error text: its kind, with a short string's text.
 fn shown(value: &Json) -> String {
     match value {
         Json::Null => "null".into(),
@@ -3095,12 +2739,8 @@ fn shown(value: &Json) -> String {
     }
 }
 
-/// The keys an index column object takes.
 const INDEX_COLUMN_KEYS: [&str; 4] = ["attribute", "expression", "direction", "nulls"];
 
-/// A word from a table, or the default when the field is missing; a word none of the table's, or a
-/// value that is no word, refused under `key` with its reason typed ([`not_one_of`]), the place
-/// `what`, such a value as its JSON.
 fn word_of<T: Copy>(item: &Json, field: &str, words: &[(T, &str)], default: T, key: &str, what: WordPlace) -> Result<T, CommandError> {
     let known: Vec<&str> = words.iter().map(|(_, w)| *w).collect();
     match item.get(field) {
@@ -3114,19 +2754,11 @@ fn word_of<T: Copy>(item: &Json, field: &str, words: &[(T, &str)], default: T, k
     }
 }
 
-/// A refusal under `key` of `word`, none of the words `known` its place `what` takes: `said` in
-/// English, the reason typed with the word trimmed and then cut to its first 40 characters, so a
-/// word typed is blank only when the word given was.
 fn not_one_of(key: &str, said: String, what: WordPlace, word: &str, known: &[&str]) -> CommandError {
     let (word, known) = (word.trim().chars().take(40).collect(), known.iter().map(|k| k.to_string()).collect());
     refuse(key, said).because(Reason::NotOneOf(Box::new(NotOneOf { what, word, known })))
 }
 
-/// The index columns the array parameter `key` gives: objects with `attribute` (an id) or
-/// `expression`, `direction` (ascending unless given) and `nulls` (default unless given), or bare
-/// attribute ids with both defaults; an unknown key in an object is refused; checked against
-/// `entity`. Each refusal typed, the items of the kind `"index column"`; given as no array, which
-/// the engine refuses before the handler runs, it stays in English.
 fn index_columns_param(ctx: &C<'_>, p: &Params, key: &str, entity: Obj) -> Result<Vec<IndexColumnSpec>, CommandError> {
     const KIND: &str = "index column";
     let items_expected = |message: String| refuse(key, message).because(Reason::ItemsExpected { kind: KIND });
@@ -3186,7 +2818,6 @@ fn index_columns_param(ctx: &C<'_>, p: &Params, key: &str, entity: Obj) -> Resul
     Ok(out)
 }
 
-/// An index's `where` and `method`, checked.
 fn index_options(p: &Params) -> Result<(bool, &str, &str), CommandError> {
     let unique = p.bool("unique").unwrap_or(false);
     let where_ = text(p, "where");
@@ -3198,7 +2829,6 @@ fn index_options(p: &Params) -> Result<(bool, &str, &str), CommandError> {
     Ok((unique, where_, method))
 }
 
-/// Writes an index's fields and columns; the old columns go.
 fn set_index(st: &mut Store, ix: Obj, name: &str, unique: bool, where_: &str, method: &str, columns: &[IndexColumnSpec]) -> Result<(), Invalid> {
     st.set(ix, table_index::NAME, text_or_null(name))?;
     st.set(ix, table_index::UNIQUE, Value::Bool(unique))?;
@@ -3253,8 +2883,6 @@ fn index_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// Makes an entity regular or associative; one that cannot be a mapping table is refused under
-/// `kind` with its rule typed ([`rules::associative_problem`]).
 fn entity_set_kind(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx, p, "entity", ENTITY)?;
     let kind = match text(p, "kind") {
@@ -3271,23 +2899,17 @@ fn entity_set_kind(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
 }
 
-/// Why key `k` cannot identify `child`: the identifying keys would run in a circle.
 fn cycle_text(store: &Store, child: Obj, k: Obj) -> String {
     let parent = rules::entity_of(store, k).map(|p| name_of(store, p)).unwrap_or_default();
     format!("the identifying relationships would form a cycle between {} and {parent}", name_of(store, child))
 }
 
-/// Key `k` refused under `key`, as it cannot identify `child` ([`cycle_text`]): typed with the
-/// child and the key's entity, each named by its id when it has no name
-/// ([`Reason::IdentifyingCycle`]).
 fn cycle_refused(store: &Store, child: Obj, k: Obj, key: &str) -> CommandError {
     let parent = rules::entity_of(store, k).map(|p| rules::label(store, p)).unwrap_or_default();
     let because = Reason::IdentifyingCycle { child: rules::label(store, child).into(), parent: parent.into() };
     refuse(key, cycle_text(store, child, k)).because(because)
 }
 
-/// Sets a relationship's ends; the key columns of its foreign key follow the parent end: nullable
-/// for zero-or-one, not null for exactly-one, a column in the child's primary key staying not null.
 fn relationship_set_ends(ctx: &mut C<'_>, p: &Params) -> R {
     let r = id_of(ctx, p, "relationship", RELATIONSHIP)?;
     not_subtype_key(ctx.doc, Some(r), "relationship")?;
@@ -3314,7 +2936,6 @@ fn relationship_set_ends(ctx: &mut C<'_>, p: &Params) -> R {
                 };
                 let pk = rules::primary_key(st, child);
                 for a in &parts.columns {
-                    // A column another foreign key also holds keeps that key's say.
                     let shared = st.referrers(*a).iter().any(|(src, prop)| *prop == foreign_key::COLUMN && *src != *fk);
                     if !pk.contains(a) && !shared {
                         st.set(*a, attribute::NULLABLE, Value::Bool(nullable))?;
@@ -3327,8 +2948,6 @@ fn relationship_set_ends(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// A key column made nullable or not moves the parent end of its relationship to zero-or-one or
-/// exactly-one, so the picture keeps agreeing with itself.
 fn follow_nullability(st: &mut Store, a: Obj, nullable: bool) -> Result<(), Invalid> {
     let fks: Vec<Obj> = st.referrers(a).into_iter().filter(|(_, prop)| *prop == foreign_key::COLUMN).map(|(fk, _)| fk).collect();
     for fk in fks {
@@ -3337,7 +2956,6 @@ fn follow_nullability(st: &mut Store, a: Obj, nullable: bool) -> Result<(), Inva
         if rules::is_many_to_many(st, r) {
             continue;
         }
-        // The end is optional when every column of the key outside the child's primary key is.
         let pk = rules::primary_key(st, child);
         let outside: Vec<Obj> = parts.columns.iter().copied().filter(|c| !pk.contains(c)).collect();
         if outside.is_empty() {
@@ -3366,8 +2984,6 @@ fn relationship_set_roles(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// `er.relationship.rename`: the relationship's new name, or none, free among its schema's
-/// relationships whatever the case ([`name_taken`]).
 fn relationship_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let r = id_of(ctx, p, "relationship", RELATIONSHIP)?;
     let name = relationship_name(p)?.to_string();
@@ -3378,8 +2994,6 @@ fn relationship_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, r)? }))
 }
 
-/// Refuses to remove or reshape a piece of a subtype's key on its own: the generalization owns it
-/// ([`Reason::InSubtypeKey`]).
 fn not_piece(store: &Store, obj: Obj, key: &str) -> Result<(), CommandError> {
     if breaks_subtype_key(store, obj).is_some() {
         let said = "it is part of a subtype's key; remove the generalization or change the mapping instead";
@@ -3388,14 +3002,10 @@ fn not_piece(store: &Store, obj: Obj, key: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The generalization whose subtype key `obj` is a piece of, or whose subtype's primary key goes
-/// with `obj` (a key goes whole with any of its columns).
 fn breaks_subtype_key(store: &Store, obj: Obj) -> Option<Obj> {
     subtype_key_piece(store, obj).or_else(|| dependents(store, obj).ok()?.0.into_iter().find_map(|k| subtype_key_piece(store, k)))
 }
 
-/// Refuses to remove or change a relationship or foreign key that is a subtype's key: the
-/// generalization owns it ([`Reason::InSubtypeKey`]).
 fn not_subtype_key(store: &Store, r: Option<Obj>, key: &str) -> Result<(), CommandError> {
     let Some(r) = r else { return Ok(()) };
     let owned = store.referrers(r).into_iter().any(|(g, p)| p == generalization::KEY_RELATIONSHIP && store.is_alive(g));
@@ -3412,13 +3022,6 @@ fn relationship_remove(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// Removes schemas, entities, attributes, relationships, keys and foreign keys at once: the
-/// selection's delete (`element.remove`, through [`crate::ErNotation`]). Foreign keys, keys,
-/// relationships and attributes first, then entities, then schemas, so a cascade finds nothing
-/// missing; what an earlier removal already took is skipped. How many went. An element of another
-/// kind, removed where it is edited, is refused as such ([`Reason::RemovedWhereEdited`]), and a
-/// part of a subtype's key without its subtype as that part ([`Reason::SubtypeKeyPart`]); a
-/// refusal found inside a cascade keeps its reason (`refused_as`).
 pub fn remove_elements(store: &mut Store, ids: &[Obj]) -> Result<usize, CommandError> {
     let mut by_class: Vec<(ClassId, Obj)> = Vec::new();
     for o in ids {
@@ -3428,8 +3031,6 @@ pub fn remove_elements(store: &mut Store, ids: &[Obj]) -> Result<usize, CommandE
         }
         by_class.push((class, *o));
     }
-    // A piece of a subtype key goes only with its own generalization, one of its two tables, or
-    // their schema in the same call.
     for (_, o) in &by_class {
         if let Some(g) = breaks_subtype_key(store, *o) {
             let (sup, sub, _) = rules::generalization_parts(store, g);
@@ -3457,8 +3058,6 @@ pub fn remove_elements(store: &mut Store, ids: &[Obj]) -> Result<usize, CommandE
     }
     Ok(gone)
 }
-
-// Queries.
 
 fn uuid_json(store: &Store, obj: Obj) -> Json {
     store.uuid(obj).map(|u| Json::String(u.to_string())).unwrap_or(Json::Null)
@@ -3687,7 +3286,6 @@ fn domain_json(store: &Store, d: Obj) -> Json {
 
 fn sequence_json(store: &Store, q: Obj) -> Json {
     let n = rules::sequence_numbers(store, q);
-    // A bound a loaded document holds that is no number shows as its text, never as no bound.
     let bound = |t: &str| match rules::bound_of(t) {
         Ok(b) => b.map_or(Json::Null, Json::from),
         Err(_) => Json::String(t.chars().take(rules::MAX_NAME).collect()),
@@ -3717,15 +3315,11 @@ fn enum_json(store: &Store, e: Obj) -> Json {
     json!({ "id": uuid_json(store, e), "name": name_of(store, e), "literals": rules::literals_of(store, e) })
 }
 
-/// A text property as JSON: null when empty.
 fn optional_name_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Json {
     let t = rules::text_of(store, o, prop);
     if t.is_empty() { Json::Null } else { Json::String(t) }
 }
 
-/// The ER notation's command table, with the edit area.
-/// ER's own commands; the edit area, the shared element commands, the diagrams' and the skills'
-/// join them in a registry.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     let mut s = Vec::new();
     s.extend([
@@ -4038,9 +3632,6 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
 mod tests {
     use super::*;
 
-    /// A reason kept inside a step reaches the refusal its own sentence makes, through each conduit,
-    /// and only once; a reason left behind by a refusal that never reached a conduit, dropped or cut
-    /// short by a panic, never attaches to a later refusal of another sentence (AR-493).
     #[test]
     fn a_kept_reason_reaches_only_its_own_refusal_once() {
         let deep = || Reason::TooDeep { kind: "key", max: 3 };
@@ -4059,9 +3650,6 @@ mod tests {
         assert_eq!(refused_as("k")(other()).reason, None, "a reason left by a panic");
     }
 
-    /// A size beside a domain or an enum type, which no command reaches as the size rules refuse it
-    /// first, is refused typed before the step, under the part given first, and inside it; a type
-    /// name takes its size, and no size is no refusal (AR-497).
     #[test]
     fn a_size_beside_a_domain_or_an_enum_type_is_refused_typed() {
         let (domain, enumerated) = (Typed::Domain(Obj(7)), Typed::Enum(Obj(8)));

@@ -1,15 +1,8 @@
-//! The agent's tools over the app's real command table, ER's and UML's: each command tool's hints
-//! are the table's own classification, and the MCP instructions name only what the table has and
-//! promise what the notations build. The command-line tool lists and serves the same table; these
-//! checks name ER's and UML's commands, so they live in the app, the one crate that holds both
-//! notations (ADR 0005), not in the command-line tool, which names no notation command.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_control::CallError;
 use serde_json::{Value, json};
 
-/// The commands as a fresh project of the app's notations lists them, as the command-line tool's
-/// offline verbs list them.
 fn infos() -> Result<Vec<Value>, String> {
     let mut n: u128 = 0;
     let ids = Box::new(move || {
@@ -20,12 +13,9 @@ fn infos() -> Result<Vec<Value>, String> {
     session.registry().infos(&session.facts()).into_iter().map(|i| serde_json::to_value(i).map_err(|e| e.to_string())).collect()
 }
 
-/// A stand-in for the application that records the commands the tools ask for.
 struct Recorder(std::cell::RefCell<Vec<Value>>);
 
 impl archforge_mcp::Backend for Recorder {
-    /// Records the parameters of an `engine.execute` request, the one method the tools send, and
-    /// answers with no result.
     fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
         assert_eq!(method, "engine.execute");
         self.0.borrow_mut().push(params);
@@ -33,7 +23,6 @@ impl archforge_mcp::Backend for Recorder {
     }
 }
 
-/// The smallest value of a schema property's type.
 fn sample(p: &Value) -> Value {
     if let Some(first) = p["enum"].as_array().and_then(|e| e.first()) {
         return first.clone();
@@ -47,7 +36,6 @@ fn sample(p: &Value) -> Value {
     }
 }
 
-/// Every tool's arguments as its schema requires them.
 fn required(tool: &Value) -> Value {
     let schema = &tool["inputSchema"];
     let args: serde_json::Map<String, Value> = schema["required"]
@@ -59,10 +47,6 @@ fn required(tool: &Value) -> Value {
     Value::Object(args)
 }
 
-/// Each command tool's hints are the command table's own classification: read-only exactly
-/// for a query (neither journaled nor undoable), which the engine refuses to let change
-/// anything, and destructive exactly for an undoable change. Run on a model, every read leaves
-/// the model, its history and its journal as they were.
 #[test]
 fn every_read_only_hint_is_the_command_tables_own_and_reads_change_nothing() {
     let all = infos().unwrap();
@@ -101,7 +85,6 @@ fn every_read_only_hint_is_the_command_tables_own_and_reads_change_nothing() {
     assert!(reads >= 15, "{reads} reads");
 }
 
-/// The MCP instructions name only real tools and commands, promise what is built, and say the same scope in both modes.
 #[test]
 fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scope() {
     let all = infos().unwrap();
@@ -119,17 +102,13 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
         )
         .unwrap();
         let text = init["result"]["instructions"].as_str().unwrap().to_string();
-        // A command id may hold a hyphen (`uml.data-type.add`), so a word runs through one.
         for word in text.split(|c: char| !(c.is_ascii_lowercase() || c == '_' || c == '.' || c == '-')).map(|w| w.trim_matches('.')) {
             if word.contains('_') {
                 assert!(tools.contains(&word), "compact {compact}: {word} is not a listed tool");
             } else if word.contains('.') {
-                // A command id, or a diagram kind diagram.add takes, such as the UML structure diagram's.
                 assert!(ids.contains(&word) || kinds.contains(&word), "compact {compact}: {word} is not a command");
             }
         }
-        // Literals are built (AR-122), data types (AR-123), primitive types (AR-124) and
-        // association classes (AR-125): an agent is told it can make them.
         for promise in [
             "UML structure diagrams",
             "UML use case diagrams",
@@ -146,20 +125,16 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             "agent access",
             "undo",
         ] {
-            // A read-only session promises no changes.
             if read_only && (promise.starts_with("uml.") || promise == "undo") {
                 continue;
             }
-            // A command's id in the compact mode, its tool's name in the other.
             let promise = if compact || !promise.starts_with("uml.") { promise.to_string() } else { archforge_mcp::tool_name(promise) };
             assert!(text.contains(&promise), "compact {compact}: says nothing of {promise}");
         }
-        // Every diagram kind diagram.add takes is named to an agent that may add one.
         for kind in kinds.iter().filter(|_| !read_only) {
             let named = text.split(|c: char| !(c.is_ascii_lowercase() || c == '.' || c == '-')).any(|w| w == *kind);
             assert!(named, "compact {compact}: says nothing of the kind {kind}");
         }
-        // What a use case diagram is of is every kind of element it takes, each time it is said (AR-992).
         let of = archforge_uml::contexts::kinds_said();
         assert_eq!(text.matches(&of).count(), if read_only { 1 } else { 2 }, "compact {compact}: {of}");
         assert!(!text.contains("C4"), "compact {compact}: advertises C4");
@@ -169,8 +144,6 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
     assert!(scopes.iter().all(|s| *s == scopes[0]), "every mode describes the same scope and the same access");
 }
 
-/// The manual tells an agent of every kind of element a use case diagram may be of, in the words of the
-/// refusal (AR-992).
 #[test]
 fn the_manual_names_what_a_use_case_diagram_is_of() {
     let manual = include_str!("../../../docs/manual/07-agents.md").split_whitespace().collect::<Vec<_>>().join(" ");
@@ -178,13 +151,9 @@ fn the_manual_names_what_a_use_case_diagram_is_of() {
     assert!(manual.contains(&format!("UML use case diagram is of {of},")), "{of}");
 }
 
-/// A stand-in for the window's control channel over a real project: `engine.execute`, the one method
-/// a command's tool sends, runs the command on the session and answers `{"result": …}`, or refuses
-/// with the engine's own words, as the window's channel does.
 struct Live(std::cell::RefCell<archforge_notations::Session>);
 
 impl archforge_mcp::Backend for Live {
-    /// Runs the command the request names on the session.
     fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
         assert_eq!(method, "engine.execute");
         let out = self.0.borrow_mut().execute(params["command"].as_str().unwrap(), &params["params"]);
@@ -192,9 +161,6 @@ impl archforge_mcp::Backend for Live {
     }
 }
 
-/// A project of the app's notations with the UML package Sales and its first and second structure
-/// diagrams, each made under the same ids: (session, Sales, the first, the second, a diagram of
-/// Billing).
 fn sales_project() -> (archforge_notations::Session, String, String, String, String) {
     let mut n: u128 = 0;
     let ids = Box::new(move || {
@@ -210,11 +176,6 @@ fn sales_project() -> (archforge_notations::Session, String, String, String, Str
     (s, sales, overview, detail, invoices)
 }
 
-/// 396-M1: the agent's default-diagram tools, called by the names the MCP server lists, answer as
-/// the model does: `uml_package_default_get` and `uml_package_diagram`, which entry asks, give the
-/// resolver's diagram before and after `uml_package_default_set` chooses another, a refused choice
-/// carries the engine's own words, and the project ends as the same commands run on the model leave
-/// it. A read-only server offers the two reads and refuses the choice before it runs.
 #[test]
 fn the_default_diagram_tools_answer_as_the_model_does() {
     let (mut model, sales, overview, detail, invoices) = sales_project();
@@ -241,7 +202,6 @@ fn the_default_diagram_tools_answer_as_the_model_does() {
         ("uml.package.default.get", None, &detail),
         ("uml.package.diagram", None, &detail),
     ] {
-        // Each session reads its own revision, as each caller does.
         let args = |s: &archforge_notations::Session| match diagram {
             Some(d) => json!({ "package": sales, "diagram": d, "expected_revision": token(s) }),
             None => json!({ "package": sales }),
@@ -269,11 +229,6 @@ fn the_default_diagram_tools_answer_as_the_model_does() {
     assert_eq!(resolved(&agent.0.borrow()), detail, "refused before it ran");
 }
 
-/// AR-991: an agent makes a use case diagram with the tools the MCP server lists: `diagram_add` with
-/// the kind's name and a package or a class (AR-992) makes it, `diagram_list` names it with its kind and
-/// what it is of beside the structure diagrams, and `diagram_note` puts a note on it; of an enumeration
-/// or of nothing it is refused, in words that say what it may be of. A read-only server lists it too,
-/// and refuses to make another.
 #[test]
 fn an_agent_makes_and_lists_a_use_case_diagram() {
     let (session, sales, overview, detail, invoices) = sales_project();
@@ -330,9 +285,6 @@ fn an_agent_makes_and_lists_a_use_case_diagram() {
     assert_eq!(listed(&read_only).len(), 5, "listed to an agent that only reads");
 }
 
-/// AR-1071: an agent makes, reads, renames and removes an actor with the tools the MCP server lists. A name
-/// taken, whatever its case, a blank one, a missing package and an actor given as a type or a classifier are
-/// refused in words that say why, with nothing changed. A server that only reads lists actors and makes none.
 #[test]
 fn an_agent_makes_lists_renames_and_removes_an_actor() {
     let (session, sales, ..) = sales_project();
@@ -375,10 +327,6 @@ fn an_agent_makes_lists_renames_and_removes_an_actor() {
     assert_eq!(listed(), json!([]));
 }
 
-/// AR-1072: an agent describes an actor and moves it to another package with the tools the MCP server lists,
-/// and reads both back: the actor keeps its id. A move to a class, to a profile, to a package gone and to one
-/// that has the name, and one of what is no actor are refused in words that say why, with nothing changed. A
-/// server that only reads offers neither.
 #[test]
 fn an_agent_moves_and_describes_an_actor() {
     let (session, sales, ..) = sales_project();
@@ -427,10 +375,6 @@ fn an_agent_moves_and_describes_an_actor() {
     }
 }
 
-/// AR-1073: an agent shows an actor on use case diagrams with the tools the MCP server lists. `diagram_place`
-/// puts it on each once, `diagram_get` gives the node with the actor's id and name, and `diagram_unplace` takes
-/// it off one of them alone. On a structure and an ER diagram and a second time it is refused, as a class is on a
-/// use case diagram, and the reason names the kinds of the diagram and of the element, each with its article.
 #[test]
 fn an_agent_places_an_actor_on_use_case_diagrams() {
     let (session, sales, overview, ..) = sales_project();
@@ -473,16 +417,10 @@ fn an_agent_places_an_actor_on_use_case_diagrams() {
     assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
 }
 
-/// The id a command gave back, as the store keys it.
 fn uuid(text: &str) -> archforge_mof::Uuid {
     archforge_mof::Uuid::parse(text).unwrap()
 }
 
-/// 400-2: `uml.package-import.add` is in the app's command table and listed to agents as the tool
-/// `uml_package_import_add`, with its parameters: the importing and the imported package and the
-/// visibility, public or private, required; the import to reuse, `existing`, and a diagram with its
-/// `source` and `target` nodes, each an optional id (AR-602); and the expected revision, which the
-/// schema leaves optional so a call without it reaches the command's typed refusal.
 #[test]
 fn the_package_import_tool_is_listed_with_its_parameters() {
     let all = infos().unwrap();
@@ -502,14 +440,6 @@ fn the_package_import_tool_is_listed_with_its_parameters() {
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
 
-/// 401-1: `uml.package-merge.add` is in the app's command table and listed to agents as the tool
-/// `uml_package_merge_add`, with its parameters: the receiving and the merged package, required,
-/// the merge to reuse, `existing`, an optional id (401-2), the diagram to show it on with its
-/// `source` and `target` nodes, optional ids (401-19a), and the expected revision, which the
-/// schema leaves optional so a call without it reaches the command's typed refusal; an undoable
-/// change. 401-2: `uml.package-merge.set` is listed as `uml_package_merge_set`, the merge under
-/// `relationship` required, either package optional, kept when left out, and the expected revision
-/// as for adding; an undoable change too.
 #[test]
 fn the_package_merge_tools_are_listed_with_their_parameters() {
     let all = infos().unwrap();
@@ -544,10 +474,6 @@ fn the_package_merge_tools_are_listed_with_their_parameters() {
     }
 }
 
-/// 401-14b, AR-939: `uml.package-merge.findings` and `uml.object.findings` are offered to agents as the
-/// read-only tools `uml_package_merge_findings` and `uml_object_findings`, also in a read-only session:
-/// the merge under `relationship` required, the `package` optional, the `cursor` an optional string and
-/// the `page_size` a whole number from 1 to 100, 100 when left out.
 #[test]
 fn the_findings_queries_are_read_only_tools() {
     let all = infos().unwrap();
@@ -573,9 +499,6 @@ fn the_findings_queries_are_read_only_tools() {
     }
 }
 
-/// A project of the app's notations, made under the same ids each time, with the packages Sales and
-/// Shared each holding a class Order with the attributes a000 to a100, Shared's static: (session,
-/// Sales, Shared).
 fn static_orders() -> (archforge_notations::Session, String, String) {
     let mut n: u128 = 0;
     let ids = Box::new(move || {
@@ -594,12 +517,6 @@ fn static_orders() -> (archforge_notations::Session, String, String) {
     (s, sales, shared)
 }
 
-/// AR-635: the merge tools, called by the names the MCP server lists, answer as the model does:
-/// `uml_package_merge_add` stores Sales's merge of Shared with its 102 findings, the first hundred
-/// and the total, a merge rule never refusing it, and `uml_package_merge_findings` continues from
-/// the cursor it gives with the last two, the pages, each session's cursor aside, those the
-/// commands give the model. A read-only server lists the findings and refuses a new merge before
-/// it runs, the model unchanged.
 #[test]
 fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
     let (mut model, sales, shared) = static_orders();
@@ -612,7 +529,6 @@ fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
         serde_json::from_str::<Value>(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()["result"].clone()
     };
     let catalog = archforge_mcp::Catalog::new(&all, false);
-    // Each session reads its own revision, as each caller does.
     let add = |s: &archforge_notations::Session| json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": { "history": s.token().history, "revision": s.token().revision } });
     let mut direct = model.execute("uml.package-merge.add", &add(&model)).unwrap().value;
     let theirs = add(&agent.0.borrow());
@@ -629,7 +545,6 @@ fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
     assert_eq!(rest_through, rest, "the last page");
     let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
     assert_eq!(call(&read_only, "uml_package_merge_findings", &json!({ "relationship": merge, "page_size": 1 }))["total"], json!(102));
-    // A pair with no merge yet, so a merge that ran would show as a new revision.
     let extra = agent.0.borrow_mut().execute("uml.package.add", &json!({ "name": "Extra" })).unwrap().value["id"].clone();
     let before = agent.0.borrow().token();
     let fresh = json!({ "receiving_package": extra, "merged_package": shared, "expected_revision": { "history": before.history, "revision": before.revision } });
@@ -639,9 +554,6 @@ fn the_merge_tools_answer_as_the_model_does_past_a_page_of_findings() {
     assert_eq!(agent.0.borrow().token(), before, "refused before it runs: no merge made");
 }
 
-/// `uml.dependency.add` is listed to agents as `uml_dependency_add` with its placement (AR-700):
-/// beside the client and the supplier, required, and the optional name and `existing`, an optional
-/// `diagram` and its `source` and `target` nodes, each an id.
 #[test]
 fn the_dependency_tool_lists_its_diagram_and_nodes() {
     let all = infos().unwrap();
@@ -659,11 +571,6 @@ fn the_dependency_tool_lists_its_diagram_and_nodes() {
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
 
-/// `uml.relationship.convert.preview` is listed to agents as `uml_relationship_convert_preview`
-/// (AR-708): the relationship and the kind it would become, one of the three, required, and the
-/// visibility, public or private, optional, as only an import takes it; the survivor to reuse and an
-/// import survivor's final visibility, public or private, optional (AR-711); a read-only query,
-/// which changes nothing.
 #[test]
 fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
     let all = infos().unwrap();
@@ -682,9 +589,6 @@ fn the_conversion_preview_tool_is_listed_as_a_read_only_query() {
     assert_eq!(tool["annotations"]["readOnlyHint"], true, "a query");
 }
 
-/// `uml.relationship.convert.apply` is listed to agents as `uml_relationship_convert_apply`
-/// (AR-712): the preview's parameters, the relationship and the kind it becomes required, and the
-/// preview's token, an object, required; an undoable change.
 #[test]
 fn the_conversion_apply_tool_takes_the_preview_s_parameters_and_its_token() {
     let all = infos().unwrap();
@@ -701,10 +605,6 @@ fn the_conversion_apply_tool_takes_the_preview_s_parameters_and_its_token() {
     assert_eq!(tool["annotations"]["destructiveHint"], true, "an undoable change");
 }
 
-/// 400-3: `uml.package-import.set` is listed to agents as `uml_package_import_set`, the import
-/// required and every other field optional, its visibility public or private; and
-/// `uml_relationship_list` takes a `package` beside its `class`, neither required, as one of the
-/// two is given.
 #[test]
 fn the_import_change_tool_and_the_package_list_parameter_are_listed() {
     let all = infos().unwrap();
@@ -724,10 +624,6 @@ fn the_import_change_tool_and_the_package_list_parameter_are_listed() {
     assert!(listed["inputSchema"]["required"].as_array().is_none_or(|r| r.is_empty()), "{}", listed["inputSchema"]);
 }
 
-/// 400-17a: `uml_package_set` is listed to agents with the package required and its visibility,
-/// public or private, and the expected revision optional, so a call without it reaches the
-/// command's typed refusal; `uml_classifier_set` takes the same visibility and an optional expected
-/// revision beside final and leaf. Both are undoable changes.
 #[test]
 fn the_package_and_classifier_set_tools_take_a_visibility() {
     let all = infos().unwrap();
@@ -750,15 +646,10 @@ fn the_package_and_classifier_set_tools_take_a_visibility() {
     }
 }
 
-/// The notations' control methods as the command-line tool reads them (ADR 0006).
 fn method_infos() -> Vec<Value> {
     archforge_notations::NOTATIONS.methods().map(|(_, m)| serde_json::to_value(m.info().unwrap()).unwrap()).collect()
 }
 
-/// UML's effective request, status and cancel (398-K1) and its pages of members, findings and
-/// sources (398-K2) are listed by UML alone, ER listing none; each only reads, and is an MCP tool
-/// calling its method, read-only, so a read-only session offers it, with the keys the method list
-/// gives and those it requires, a page's size from 1 to 100.
 #[test]
 fn the_effective_methods_are_read_only_tools_with_the_method_lists_keys() {
     let listed: Vec<&str> = archforge_notations::NOTATIONS.methods().map(|(_, m)| m.name).collect();

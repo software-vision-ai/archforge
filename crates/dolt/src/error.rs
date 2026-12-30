@@ -1,113 +1,30 @@
-//! The crate's one error type. Every variant names the value it is about; none ever carries the
-//! server's password.
-
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Debug)]
 pub enum Error {
-    /// A path that is not UTF-8 or holds a control character.
-    BadPath {
-        what: &'static str,
-        path: String,
-    },
-    /// Archforge's dolt home is not a private folder of this user.
-    HomeUnsafe {
-        path: PathBuf,
-        why: String,
-    },
-    /// No dolt binary where it was looked for.
-    BinaryMissing {
-        looked: String,
-    },
-    /// `ARCHFORGE_DOLT`, or a path given, is not absolute.
-    BinaryNotAbsolute {
-        path: PathBuf,
-    },
-    /// `dolt version` printed something else than `dolt version X.Y.Z`.
-    VersionUnreadable {
-        output: String,
-    },
-    /// A dolt version outside the accepted range.
-    VersionRefused {
-        found: String,
-        accepted: &'static str,
-    },
-    /// The project folder is missing or not a folder.
-    NotAFolder {
-        path: PathBuf,
-    },
-    /// Another server holds the project: another Archforge window, or another program.
-    OpenElsewhere {
-        pid: u32,
-    },
-    /// The project's lock file cannot be read as dolt writes it.
-    DamagedLock {
-        path: PathBuf,
-    },
-    /// The server's socket path is longer than the platform allows.
-    SocketPathTooLong {
-        path: PathBuf,
-        len: usize,
-        max: usize,
-    },
-    /// The project's server record would be larger than a record may be: the paths it holds (the
-    /// project folder's, dolt's, the run folder's) are too long.
-    RecordTooLarge {
-        project: String,
-        len: usize,
-        max: u64,
-    },
-    /// The server records folder is not a private folder of this user.
-    RecordsUnsafe {
-        path: PathBuf,
-        why: String,
-    },
-    /// The folder for run folders is not usable.
-    RunRootUnsafe {
-        path: PathBuf,
-        why: String,
-    },
-    /// The server exited before it was ready.
-    StartFailed {
-        status: String,
-        log_tail: String,
-    },
-    /// The server did not become ready within its budget.
-    NotReady {
-        waited: Duration,
-        log_tail: String,
-    },
-    /// The server runs but did not set up its socket.
-    SocketMissing {
-        path: PathBuf,
-    },
-    /// A helper program (dolt, ps, kill, taskkill, powershell) failed.
-    HelperFailed {
-        helper: String,
-        status: String,
-        output: String,
-    },
-    /// A helper program did not finish within its budget.
-    HelperTimedOut {
-        helper: String,
-        waited: Duration,
-    },
-    /// A server that had to be stopped is still running.
-    StillRunning {
-        pid: u32,
-        waited: Duration,
-    },
-    Io {
-        what: String,
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    Sql {
-        what: &'static str,
-        source: mysql::Error,
-    },
+    BadPath { what: &'static str, path: String },
+    HomeUnsafe { path: PathBuf, why: String },
+    BinaryMissing { looked: String },
+    BinaryNotAbsolute { path: PathBuf },
+    VersionUnreadable { output: String },
+    VersionRefused { found: String, accepted: &'static str },
+    NotAFolder { path: PathBuf },
+    OpenElsewhere { pid: u32 },
+    DamagedLock { path: PathBuf },
+    SocketPathTooLong { path: PathBuf, len: usize, max: usize },
+    RecordTooLarge { project: String, len: usize, max: u64 },
+    RecordsUnsafe { path: PathBuf, why: String },
+    RunRootUnsafe { path: PathBuf, why: String },
+    StartFailed { status: String, log_tail: String },
+    NotReady { waited: Duration, log_tail: String },
+    SocketMissing { path: PathBuf },
+    HelperFailed { helper: String, status: String, output: String },
+    HelperTimedOut { helper: String, waited: Duration },
+    StillRunning { pid: u32, waited: Duration },
+    Io { what: String, path: PathBuf, source: std::io::Error },
+    Sql { what: &'static str, source: mysql::Error },
 }
 
 impl Error {

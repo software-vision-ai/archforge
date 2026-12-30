@@ -1,26 +1,15 @@
-//! The story's acceptance journeys (399-M), each run end to end as a modeller or an agent goes
-//! through it, over the helpers of the tests of Effective contents: Decision 7's journeys 2 to 5,
-//! which the earlier subtasks' tests prove only in parts, Decision 8's layout cases 5 and 6,
-//! Decision 14's verification additions in the window, and one fixture read by an agent and in
-//! the window alike. Journeys 1 and 6 and layout cases 1 to 4 are proved where their subtasks'
-//! tests are.
-
 use std::collections::BTreeSet;
 
 use super::*;
 
-/// How many objects the open project's model holds: what a temporary object would add to.
 fn objects(h: &Harness<'static, Shell>) -> usize {
     h.state().session.as_ref().unwrap().doc().alive().count()
 }
 
-/// The model's rows, the history and the count of objects: what anything kept from a result would
-/// change.
 fn stored(h: &Harness<'static, Shell>) -> ((u64, u64, Option<String>, Option<String>), Arc<archforge_mof::rows::Rows>, usize) {
     (history(h), rows_now(h), objects(h))
 }
 
-/// The scene shown, card by card: each card's name, rows and origin, and each line's ends by name.
 fn contents(h: &Harness<'static, Shell>) -> (Vec<(String, Vec<String>, Option<String>)>, Vec<(String, String)>) {
     let (scene, _) = scene(h);
     let cards = scene.cards();
@@ -29,8 +18,6 @@ fn contents(h: &Harness<'static, Shell>) -> (Vec<(String, Vec<String>, Option<St
     (cards.iter().map(|c| (c.card.title.text().into_owned(), rows_on(&scene, &c.card.title.text()), c.origin.clone())).collect(), lines)
 }
 
-/// Draws frames until the active tab publishes a scene other than `old`, calling `each` on every
-/// frame drawn on the way, the last included.
 fn frames_until_replaced(h: &mut Harness<'static, Shell>, old: &Arc<dyn Arranged>, each: impl Fn(&Harness<'static, Shell>)) {
     for _ in 0..2000 {
         h.run();
@@ -43,16 +30,6 @@ fn frames_until_replaced(h: &mut Harness<'static, Shell>, old: &Arc<dyn Arranged
     panic!("no new scene published");
 }
 
-/// 399-M, in light and dark (Decision 7 journey 2): trying to drag, rename, delete, cut or paste a
-/// result changes nothing in the model, its authored layout or its history, and each try says why
-/// in the one sentence (AR-883). Order dragged with Select stays where the result put it, and the
-/// view with it, the sentence said once as the drag starts; a double click on its name says it, and
-/// the typing and Enter after it rename nothing and say nothing more, nor does a double click on a
-/// row; Delete is refused saying it; ⌘V and ⌘X, by their keys and as the system sends them, make
-/// nothing and say it, while Paste and Cut chosen as a menu chooses them are off and say nothing.
-/// Throughout, the band says the contents are read only and Properties that the result is. A drag
-/// on the empty canvas, panning, zooming and picking another result say nothing; opening Shared's
-/// Order then returning still works, and leaving finds the model as it was.
 #[test]
 fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
     use archforge_ui_egui::actions::{CUT, PASTE};
@@ -66,7 +43,6 @@ fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
             assert!(painted_in_turn(h, &[HEADING]), "{theme:?}: after {what} the band says the contents are read only");
             assert!(painted_in_turn(h, &["Order", "Effective result · Read only"]), "{theme:?}: after {what} Properties says the result is");
         };
-        // Each try that says why it changed nothing is cleared for the next.
         let said = |h: &mut Harness<'static, Shell>, what: &str| {
             assert_eq!(h.state().canvas.notice.as_deref(), Some(READ_ONLY), "{theme:?}: {what} says why it changed nothing");
             h.state_mut().canvas.notice = None;
@@ -149,14 +125,6 @@ fn trying_to_edit_a_result_changes_nothing_and_inspecting_goes_on() {
     }
 }
 
-/// 399-M, in light and dark (Decision 7 journey 3): an edit of Shared's Order made through its
-/// source action updates the result's contents and its findings together. Shared's Order gains
-/// placedAt with no type, where Sales's Order types it Date. On Return, while the request is held,
-/// the band says the findings are pending over the last scene and never says its findings; once
-/// it answers, Order's placedAt reads Type unresolved in the same frame as the band says one check
-/// is unresolved, naming placedAt, and never one without the other. Undone on Shared's tab, the
-/// authored workflow's, and inspected again, the result and its findings are those of the
-/// revision the Undo left: placedAt : Date, and no unresolved check.
 #[test]
 fn a_source_edit_updates_contents_and_findings_together_and_its_undo_inspects_as_that_revision() {
     let (row_new, status_new, status_old) = ("+ placedAt : Type unresolved", "Not fully verified · 1 unresolved check", "No unresolved checks");
@@ -183,8 +151,6 @@ fn a_source_edit_updates_contents_and_findings_together_and_its_undo_inspects_as
         assert!(texts.iter().any(|t| t == "Refreshing · Findings pending"), "{theme:?}: findings pending in {texts:?}");
         assert!(!texts.iter().any(|t| t == status_old), "{theme:?}: the last findings are not said while it updates");
         gate.store(true, Ordering::SeqCst);
-        // While it updates, the findings are pending whatever scene is drawn under them; once it
-        // answers, the edit's row and its finding come in the same frame.
         let together = |h: &Harness<'static, Shell>| {
             let texts = painted(h);
             let has = |want: &str| texts.iter().any(|t| t == want);
@@ -224,10 +190,6 @@ fn a_source_edit_updates_contents_and_findings_together_and_its_undo_inspects_as
     }
 }
 
-/// 399-M, in light and dark (Decision 7 journey 4, Decision 8 layout case 2): entering and leaving
-/// Effective contents again and again, picking a result and moving the view each time, keeps the
-/// authored diagram as stored, routed line and all, adds no object and no undo step, and each
-/// leaving gives back the authored view and selection.
 #[test]
 fn changing_modes_again_and_again_keeps_the_authored_diagram_and_the_history() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -261,11 +223,6 @@ fn changing_modes_again_and_again_keeps_the_authored_diagram_and_the_history() {
     }
 }
 
-/// 399-M, in light and dark (Decision 7 journey 5): Sales merging Shared, whose Orders each hold
-/// `positive` with another expression, is not fully verified with one unresolved check, and the
-/// band says so, never that nothing is unresolved, while each card is picked, the keyboard walks
-/// the results, Properties lists Order's two sources, and Shared's Order is opened and returned
-/// from. The merged structure drawn is no proof that the constraints agree.
 #[test]
 fn an_unverified_merge_keeps_its_unresolved_count_while_results_are_picked_and_sources_followed() {
     let status = "Not fully verified · 1 unresolved check";
@@ -316,13 +273,6 @@ fn an_unverified_merge_keeps_its_unresolved_count_while_results_are_picked_and_s
     }
 }
 
-/// 399-M, in light and dark (Decision 8 layout case 5): disconnected and cyclic results are
-/// arranged within the budget, and no outcome alters the authored document. A result past its
-/// limit says the limit and offers no result; Sales holding A, B and C, whose dependencies run A to
-/// B to C and back to A, beside Order and Invoice, which nothing joins, is drawn whole, its three
-/// lines among the cards, no two cards over each other; Archive, empty, says it has no effective
-/// contents. While each shows and after leaving it, the model's rows, its objects and the history
-/// are as they were.
 #[test]
 fn disconnected_and_cyclic_results_are_arranged_and_no_outcome_alters_the_authored_document() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -382,12 +332,6 @@ fn disconnected_and_cyclic_results_are_arranged_and_no_outcome_alters_the_author
     }
 }
 
-/// 399-M, in light and dark (Decision 8 layout case 6): after Effective contents were entered and
-/// left, entered again and the project saved while they show, the rows handed to be stored are
-/// the authored model's, and nothing was handed over for the mode switches alone. The project
-/// opened again from those rows holds them unchanged, draws the same result, and is not marked
-/// unsaved after showing and leaving it; nor is it after the version kept from those rows shows
-/// its result and current work is back.
 #[test]
 fn saved_reopened_and_versioned_after_a_mode_switch_the_stored_model_holds_no_temporary_layout() {
     use archforge_ui_egui::Saved;
@@ -448,14 +392,6 @@ fn saved_reopened_and_versioned_after_a_mode_switch_the_stored_model_holds_no_te
     }
 }
 
-/// 399-M, in light and dark (Decision 14's verification additions): two diagrams of Sales showing
-/// different elements give the same result, and each keeps its own view, selection and way back.
-/// Sales's own diagram shows Order; Sales overview shows Invoice and Ledger, a class of Billing,
-/// which Sales neither imports nor merges. Both draw Order, Invoice and Money, Money imported
-/// and on neither diagram, never Ledger, each with the same rows and origins; each scope sentence
-/// names its own diagram. Each tab is left at its own view with its own result selected, and each
-/// comes back to it; the source opened from Sales overview returns to Sales overview. After
-/// leaving both, the authored model, its objects and the history are as they were.
 #[test]
 fn two_diagrams_of_one_package_show_the_same_result_and_keep_their_own_views() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -523,12 +459,10 @@ fn two_diagrams_of_one_package_show_the_same_result_and_keep_their_own_views() {
     }
 }
 
-/// Calls the control channel's `method` with `params` as an agent does; gives its answer.
 fn call(h: &mut Harness<'static, Shell>, method: &str, params: serde_json::Value) -> serde_json::Value {
     archforge_ui_egui::control::answer(h.state_mut(), method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-/// Asks for the state of `request` until it no longer reads pending; gives the last answer.
 fn settled(h: &mut Harness<'static, Shell>, request: &serde_json::Value) -> serde_json::Value {
     for _ in 0..2000 {
         let status = call(h, "uml.package.effective.status", json!({ "request": request }));
@@ -540,8 +474,6 @@ fn settled(h: &mut Harness<'static, Shell>, request: &serde_json::Value) -> serd
     panic!("request {request} still pending");
 }
 
-/// The name of the member a card's row or a source's contribution shows: the name between the
-/// metaclass and the path of a generic row, else what comes before a type or parameters.
 fn member_named(text: &str) -> String {
     let text = text.trim_start_matches(['+', '-', '#', '~', ' ']);
     match text.split(" · ").nth(1) {
@@ -550,21 +482,10 @@ fn member_named(text: &str) -> String {
     }
 }
 
-/// A path's segments, its names joined by `by`.
 fn segments(path: &str, by: &str) -> Vec<String> {
     path.split(by).map(str::to_string).collect()
 }
 
-/// 399-M (agent/UI parity): one fixture, read by an agent through the control channel and in the
-/// window, says the same, paths compared by their segments, the agent's joined by `::` and the
-/// window's by ` › `. Sales merges Shared and imports Finance, its Order and Shared's each holding
-/// `positive` with another expression. A request an agent cancels while the worker holds it reads
-/// failed, cancelled, changing nothing. Asked again, it is ready at the revision shown, with
-/// Sales's path, not fully verified: the band's path and status, one unresolved check apart
-/// from the merge's own, which only repeats it. Each card is an element counted, named by its
-/// members' owner and drawing a row for each of them, its origin theirs; Properties lists each
-/// card's sources, by path and origin, each giving the members whose sources the agent finds
-/// there, at the same revision.
 #[test]
 fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
     let (mut h, _, _, shared_order) = shared_placed(ThemeKind::Light);
@@ -601,7 +522,6 @@ fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
     };
     let members = page(&mut h, "uml.package.effective.members", &ready["pages"]["members"])["members"].as_array().unwrap().clone();
     let findings = page(&mut h, "uml.package.effective.findings", &ready["pages"]["findings"])["findings"].as_array().unwrap().clone();
-    // Each member with the routes of its sources: their owners' paths, origins and revisions.
     let mut routes: Vec<(String, Vec<String>, Vec<(Vec<String>, &str, serde_json::Value)>)> = Vec::new();
     let said: Vec<(String, Vec<String>)> = members
         .iter()
@@ -674,10 +594,6 @@ fn an_agent_and_the_window_read_the_same_result_of_one_fixture() {
     assert_eq!(stored(&h), before, "reading changes nothing");
 }
 
-/// Agent/UI parity: an agent's request and a tab's are kept apart. While Sales's tab updates on a
-/// worker held back, an agent asks for Shared. Each frame the tab draws while it updates leaves the
-/// agent's request pending, and the tab keeps its own. Once the worker is let go, both complete:
-/// the tab publishes Sales, and the agent's status answers Shared, ready.
 #[test]
 fn an_agents_request_for_another_package_completes_beside_a_tab_that_updates() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -703,15 +619,6 @@ fn an_agents_request_for_another_package_completes_beside_a_tab_that_updates() {
     assert!(ready["path"].as_str().is_some_and(|path| path.ends_with("::Shared")), "Shared's own result: {ready}");
 }
 
-/// AR-876, in light and dark (Decision 7, 399-L): a constraint, a member with no row of its own, is
-/// a generic row that names its owner by a path joined by ` › `, as every path in the window is,
-/// on its card and under each source in Properties, where each source names its own owner. Sales
-/// merging Shared, whose Orders each hold `positive`, draws one `positive` on Order's card under
-/// Sales's Order, the result's owner; Properties lists it under Sales's Order as Sales's and under
-/// Shared's Order as Shared's, never Sales's. The two `positive`s are one check that could not be
-/// evaluated, which Properties lists as the Problems section words it, each path joined by ` › `
-/// too: nothing in the window joins a path by `::`. An agent reads the same member and its sources
-/// with `::`.
 #[test]
 fn a_constraints_row_joins_its_path_as_the_window_does_and_each_source_names_its_own_owner() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {

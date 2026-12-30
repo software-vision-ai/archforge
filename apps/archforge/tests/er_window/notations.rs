@@ -1,13 +1,5 @@
-//! The window tests that ask both notations: the shell asking ER and UML the same thing, each
-//! answering its own way (their kinds' presses, keys, overlays, removals and badges, their words
-//! and refusals), and the shell's own behaviour shown on both.
-
 use super::*;
 
-/// A draft left on the element selected before and refused when the selection moves on names
-/// that element at the panel's foot, so it is not read as about the one shown, until the selection
-/// moves again; a description's draft stays on its element. An association's ends too, which have
-/// no name. In light and dark (AR-417).
 #[test]
 fn a_draft_refused_as_the_selection_moves_on_names_its_element() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -35,11 +27,6 @@ fn a_draft_refused_as_the_selection_moves_on_names_its_element() {
     }
 }
 
-/// The diagram commands' refusals are said in the chosen language: placing with no diagram, an
-/// element a class diagram does not show, one outside it and one shown already, a text set on a box
-/// that shows an element or on an element that is no box, and a note's link routed; so are the
-/// other ids and kinds, places, sizes, nesting, bends and a notation's elements it does not remove.
-/// In a window of the design's height, in light and dark (AR-439).
 #[test]
 fn a_diagram_refusal_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -74,7 +61,6 @@ fn a_diagram_refusal_is_said_in_the_chosen_language() {
         let link = id(&mut h, "diagram.link-note", json!({ "diagram": d, "note": note, "target": nodes["Order"] }));
         let straight = tr("A note's link is a straight line and does not bend.");
         assert_eq!(refused(&mut h, "diagram.route", json!({ "edge": link, "points": [] })), straight, "{theme:?}");
-        // The rest, which a file or a caller gives, said from the reason alone.
         let said = |r: Reason| archforge_shell_api::panels::said(SCREENS.notation_uis(), &r).unwrap_or_default();
         let size = [("min", "20"), ("max", "10000")];
         for (reason, words) in [
@@ -102,11 +88,6 @@ fn a_diagram_refusal_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A list of elements selected or removed, or an element described, that a shared command refuses
-/// is said in the chosen language: no list of ids, an empty id, an empty list to remove, an element
-/// named twice, an id of no element, and a diagram, which belongs to no notation, removed or
-/// described; a notation's elements it does not describe said from the reason alone. In light and
-/// dark (AR-517).
 #[test]
 fn a_shared_commands_element_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -134,24 +115,6 @@ fn a_shared_commands_element_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The engine's own refusals are said in the chosen language: a command not available now by its
-/// reason, a reason the catalogues don't hold in the engine's words, a gesture under way, undo
-/// inside another change and a session that could not be put back, each in its sentence, and an
-/// unknown command, a parameter refused and an internal error as one sentence that repeats no
-/// engine text. In light and dark (AR-440). A change made for another revision of the model, or for
-/// none, is said in its sentence too (AR-574), as is each way a package's default diagram binding
-/// can be unsound, with the choice that mends it (AR-576), and a diagram a package's binding keeps,
-/// its own default or another element's diagram, with the package named (AR-578), as are a nested
-/// package's diagrams that cannot move up to a parent with no UML structure diagram yet or no valid default
-/// (AR-673). Each package move
-/// or rename the root package or the package Types refuses is said in its own sentence (AR-563), as
-/// is a default diagram chosen for no package, for something that is none or among another
-/// element's diagrams (AR-580), and a default's replacement that is the diagram removed, is no
-/// other diagram of the same kind of its package, or is named for a diagram that is no default,
-/// each in a sentence of its own that speaks of replacing, not of choosing a default (AR-640), and
-/// one given both as another diagram and as a new one, or a new one's name that is no text (AR-641).
-/// A relationship chosen to reuse that does not join its two elements, or no longer does, is said
-/// with the choice to make again when others remain, and as such when none does (AR-699).
 #[test]
 fn an_engine_refusal_is_said_in_the_chosen_language() {
     use archforge_engine::EngineError;
@@ -221,7 +184,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let foreign = "Vertrieb hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. \
                        Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.";
         assert_eq!(kept(Some(WrongOwner)), foreign, "{theme:?}");
-        // A nested package's diagrams that cannot move up: a parent with no UML structure diagram yet, or with no valid default (AR-673).
         let up = |fault, own| {
             let error = archforge_engine::CommandError::about("ids", "up").because(archforge_engine::Reason::ParentDefaultUnsound {
                 parent: "Vertrieb".into(),
@@ -234,22 +196,17 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let invalid = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.";
         let sound = [up(None, false), up(Some(Missing), true), up(Some(WrongOwner), true)];
         assert_eq!(sound, [none_yet, invalid, invalid], "{theme:?}");
-        // With none of its own to choose, one is made first (AR-755).
         let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
         assert_eq!(up(Some(WrongOwner), false), nothing_to_choose, "{theme:?}");
-        // A dependency moved onto the client and supplier another has (AR-697).
         let exists = "Diese Verbindung besteht bereits: die Abhängigkeit zahlt. Wählen Sie die bestehende Beziehung aus.";
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "dependency", existing: "zahlt".into() };
         assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &repeated), Some(exists.to_string()), "{theme:?}");
-        // A package import changed onto the two packages another joins the same way (AR-590).
         let imported = "Diese Verbindung besteht bereits: der Paketimport Vertrieb → Gemeinsam. Wählen Sie die bestehende Beziehung aus.";
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "package import", existing: "Vertrieb → Gemeinsam".into() };
         assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &repeated), Some(imported.to_string()), "{theme:?}");
-        // A private one is a package access, in a sentence of its own.
         let accessed = "Diese Verbindung besteht bereits: der Paketzugriff Vertrieb → Gemeinsam. Wählen Sie die bestehende Beziehung aus.";
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "package access", existing: "Vertrieb → Gemeinsam".into() };
         assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &repeated), Some(accessed.to_string()), "{theme:?}");
-        // A relationship chosen to reuse that does not join the two (any more): none left, or some to choose among (AR-699).
         let stale = "Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr. \
                      Wählen Sie erneut unter denen, die sie verbinden. Es wurde nichts geändert.";
         let none_left = "Die gewählte Beziehung verbindet diese beiden Elemente nicht oder nicht mehr, und keine andere tut es jetzt. \
@@ -257,7 +214,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let chosen = [Box::default(), vec!["d-2".into()].into_boxed_slice()]
             .map(|candidates| archforge_shell_api::panels::said(SCREENS.notation_uis(), &archforge_engine::Reason::StaleChoice { candidates }));
         assert_eq!(chosen, [Some(none_left.to_string()), Some(stale.to_string())], "{theme:?}: none left, or some to choose among");
-        // A default diagram chosen for no package, for something that is none, or among another's diagrams (AR-580).
         use archforge_engine::Reason::{IdEmpty, NotA, NotOwnDiagram};
         let other = NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into(), own: true };
         let chosen = [IdEmpty { kind: "package" }, NotA { kind: "package", name: "Vertrieb".into() }, other]
@@ -265,7 +221,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let theirs = "Rechnungen ist keines der Diagramme von Vertrieb. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.";
         let chosen_said = ["Es ist kein Paket angegeben. Geben Sie seine ID an.", "Vertrieb ist kein Paket.", theirs].map(|s| Some(s.to_string()));
         assert_eq!(chosen, chosen_said, "{theme:?}");
-        // Without a diagram of its own to choose, one is made first (AR-1015).
         use archforge_engine::Reason::{DefaultDiagramOf, InvalidBinding};
         let none_own = [
             InvalidBinding { fault: DeadTarget, own: false },
@@ -276,7 +231,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
             let said = archforge_shell_api::panels::said(SCREENS.notation_uis(), &reason).unwrap_or_default();
             assert!(said.contains("Erstellen Sie") && said.contains("und wählen Sie es"), "{theme:?}: {said}");
         }
-        // A replacement that is the diagram removed, or one named for a diagram that is no default (AR-640).
         use archforge_engine::Reason::{NotReplacement, ReplacementIsRemoved, ReplacementNotNeeded};
         let foreign = NotReplacement { diagram: "Rechnungen".into(), package: "Vertrieb".into() };
         let replaced = [ReplacementIsRemoved, ReplacementNotNeeded { diagram: "Rechnungen".into() }, foreign]
@@ -296,7 +250,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
             Some("Ein Name muss Text sein.".to_string()),
             "{theme:?}"
         );
-        // A package move or rename the root package or the package Types refuses, each its own sentence.
         use archforge_engine::Reason::{HoldsBuiltInName, RootPackageStays, TypesPackageExists, TypesPackageKept};
         let held = HoldsBuiltInName { kind: "class", name: "String".into() };
         let package = [RootPackageStays, TypesPackageKept, TypesPackageExists, held]
@@ -311,9 +264,6 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A name another element has, whatever the case, is said in the chosen language with that
-/// element's kind and name, never in the engine's English: an attribute of a class, a column of a
-/// table, and a skill on one subject, renamed and added. In light and dark (AR-435).
 #[test]
 fn a_name_another_member_column_or_skill_has_is_said_in_the_chosen_language() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -350,12 +300,8 @@ fn a_name_another_member_column_or_skill_has_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A refusal names each kind of element in its catalogue row, with its article, as before the
-/// notations said their own (AR-785): the shell's for the kinds the core, the diagrams or both
-/// notations name, and one notation's for each of the rest; a kind no row names is none.
 #[test]
 fn each_kind_a_refusal_names_is_said_by_the_shell_or_one_notation() {
-    // The app's shell registers its notations' catalogues, whose rows this says.
     let _shell = archforge_ui_egui::Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
     use archforge_ui_egui::i18n::{set_language, tr_ctx};
     let uis = SCREENS.notation_uis();
@@ -411,9 +357,6 @@ fn each_kind_a_refusal_names_is_said_by_the_shell_or_one_notation() {
     set_language("en");
 }
 
-/// What the shell asks a notation's state: whether something is being edited or drawn, what holds
-/// the canvas's keys, what a project set aside ends, and what moving the selection closes, a
-/// binding's menu in the shell's one menu slot among it; an editor opened this frame stays (AR-787).
 #[test]
 fn a_notation_s_state_answers_what_is_edited_held_set_aside_and_closed() {
     use archforge_shell_api::notation_ui::NotationStates;
@@ -468,10 +411,6 @@ fn a_notation_s_state_answers_what_is_edited_held_set_aside_and_closed() {
     assert!(!states.editing());
 }
 
-/// A shell keeps the states of the notations whose screens parts it is given and of no other: given
-/// ER's part alone, ER keeps its state and UML keeps none; given UML's alone, the other way round.
-/// The shell's own test of the parts it is given, on the fake notation, cannot name ER or UML (ADR
-/// 0005), so this half of it is checked here, where both exist.
 #[test]
 fn a_shell_keeps_no_state_for_a_notation_whose_screens_part_it_is_not_given() {
     static ER_ALONE: archforge_shell_api::screens::ScreensRegistry = archforge_shell_api::screens::ScreensRegistry::new(&[archforge_er_ui::ER]);
@@ -486,9 +425,6 @@ fn a_shell_keeps_no_state_for_a_notation_whose_screens_part_it_is_not_given() {
     assert!(er_state::er(states).is_none(), "ER keeps no state when its part is not given");
 }
 
-/// Only a notation's own menu that takes typing keeps the keys from the canvas and the Models tree:
-/// UML's Stereotypes picker does; another of its menus, or a menu of another owner under the
-/// picker's key, does not (AR-135, AR-787).
 #[test]
 fn only_a_notation_s_typed_menu_takes_the_keys() {
     use archforge_shell_api::notation_ui::NotationStates;
@@ -513,8 +449,6 @@ fn only_a_notation_s_typed_menu_takes_the_keys() {
     assert_eq!(other, Some(theirs), "UML closes only its own binding menus, not another owner's of the same key");
 }
 
-/// A name of nothing but spaces is refused before it is sent, except for a diagram and for what a
-/// notation's rename command may leave unnamed: a relationship's, in ER and in UML (AR-786).
 #[test]
 fn an_empty_name_is_refused_unless_the_rename_may_leave_it_unnamed() {
     archforge_ui_egui::i18n::set_language("en");
@@ -535,9 +469,6 @@ fn an_empty_name_is_refused_unless_the_rename_may_leave_it_unnamed() {
     }
 }
 
-/// A row dropped in Models runs as its notation runs it (AR-788): UML moves a package dropped into
-/// another as Properties' Parent package does, with a toast offering Undo; ER's notation, which
-/// keeps the default, runs the same command plainly, with no toast. In light and dark.
 #[test]
 fn a_drop_in_models_runs_as_its_notation_runs_it() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -567,8 +498,6 @@ fn a_drop_in_models_runs_as_its_notation_runs_it() {
     }
 }
 
-/// Every notation answers which page Properties shows for its elements: ER a column's table and
-/// any other element its own, UML each element its own.
 #[test]
 fn each_notation_answers_the_page_of_its_elements() {
     let mut n: u128 = 0;
@@ -592,8 +521,6 @@ fn each_notation_answers_the_page_of_its_elements() {
     assert_eq!(uml.page(store, obj(&root)), Some(obj(&root)));
 }
 
-/// The app's screens parts, ER's before UML's, give a shell the lists the shell knew before it
-/// was given parts: ER's notation and kind, then UML's two, each the part's own.
 #[test]
 fn the_apps_screens_parts_give_a_shell_er_then_uml() {
     let shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
@@ -614,8 +541,6 @@ fn the_apps_screens_parts_give_a_shell_er_then_uml() {
     assert_eq!(kinds(archforge_ui_egui::testing::kinds(&shell)), named);
 }
 
-/// An ER project's New diagram starts at ER and makes a class diagram beside its ER diagrams when
-/// asked, and an agent's command makes one too.
 #[test]
 fn an_er_project_makes_a_class_diagram_beside_its_er_diagrams_and_an_agent_makes_one_too() {
     let (mut h, _customer, er_diagram) = diagram_harness();
@@ -634,7 +559,6 @@ fn an_er_project_makes_a_class_diagram_beside_its_er_diagrams_and_an_agent_makes
     assert_eq!(class_diagram_shown(&h).0, archforge_uml::STRUCTURE_DIAGRAM);
     assert_eq!(h.state().canvas.tabs.len(), 2, "beside the ER diagram's tab");
     assert!(h.state().canvas.tabs.contains(&archforge_mof::Uuid::parse(&er_diagram).unwrap()));
-    // An agent, through the control channel's commands, as its MCP tools call them.
     let mut call = |command: &str, params: serde_json::Value| {
         let out = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &serde_json::json!({ "command": command, "params": params }))
             .unwrap_or_else(|e| panic!("{command}: {e}"));
@@ -649,14 +573,12 @@ fn an_er_project_makes_a_class_diagram_beside_its_er_diagrams_and_an_agent_makes
     assert_eq!(st.list(d, archforge_diagram::diagram::NODE).unwrap().len(), 1);
 }
 
-/// A project opened again resumes its tabs, the diagram it showed and its view.
 #[test]
 fn a_project_opened_again_resumes_its_tabs_the_diagram_it_showed_and_its_view() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
     archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::open_sample).unwrap();
     h.run();
     let class_diagram = h.state().canvas.active.expect("the sample's class diagram");
-    // An ER diagram beside it, then the class diagram shown again, panned and zoomed.
     let er = {
         let s = h.state_mut().session.as_mut().unwrap();
         let schema = s.execute("er.schema.add", &serde_json::json!({ "name": "shop" })).unwrap().value["id"].as_str().unwrap().to_string();
@@ -676,15 +598,12 @@ fn a_project_opened_again_resumes_its_tabs_the_diagram_it_showed_and_its_view() 
     assert_eq!(kept.tabs, [class_diagram.to_string(), er.to_string()]);
     assert_eq!((kept.active.as_deref(), kept.zoom, kept.pan), (Some(class_diagram.to_string().as_str()), 1.5, [-120.0, 40.0]));
     assert_eq!(kept.label, "Commerce", "the shown diagram's name, for Home");
-    // Home's recent row says it.
     h.state_mut().go_home();
     h.run();
     assert!(painted(&h).iter().any(|t| t.ends_with("Last view: Commerce")), "{:?}", painted(&h));
     let at = rect_of(&h, "workspace.header.project.0").center();
     click(&mut h, egui::pos2(at.x - 20.0, at.y));
     h.run();
-    // Saved, closed and opened again in a new window with the same preferences: the same tabs,
-    // the same diagram shown, panned and zoomed as it was, and nothing changed or undoable.
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let rows = std::sync::Arc::new(archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap());
     let reopen = |state: archforge_ui_egui::state::UiState| {
@@ -705,7 +624,6 @@ fn a_project_opened_again_resumes_its_tabs_the_diagram_it_showed_and_its_view() 
     assert_eq!((canvas.zoom, canvas.pan), (1.5, egui::vec2(-120.0, 40.0)));
     let session = back.state().session.as_ref().unwrap();
     assert!(!session.can_undo() && !session.is_dirty(), "resuming the view changes nothing");
-    // A tab whose diagram is gone is left out; a view that does not read opens on no tab.
     let mut state = h.state().state.clone();
     let gone = archforge_mof::Uuid::v7(1_761_670_900_000, [5; 10]).to_string();
     state.keep_view(
@@ -729,7 +647,6 @@ fn a_project_opened_again_resumes_its_tabs_the_diagram_it_showed_and_its_view() 
     assert!(reopen(state).state().canvas.tabs.is_empty());
 }
 
-/// A class diagram's menu closes on an ER tab, so the arrows nudge there.
 #[test]
 fn a_menu_left_open_on_a_class_diagram_closes_on_an_er_tab_and_the_arrows_nudge_there() {
     let (mut h, customer, er_diagram) = diagram_harness();
@@ -751,7 +668,6 @@ fn a_menu_left_open_on_a_class_diagram_closes_on_an_er_tab_and_the_arrows_nudge_
         let id = node_ids(h).into_iter().next().expect("a node");
         (id.clone(), rect_of(h, &id))
     };
-    // With the Relationship menu open, the arrows still nudge the selected card, as before.
     let (invoice, was) = node_at(&h);
     click(&mut h, was.center());
     let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
@@ -760,7 +676,6 @@ fn a_menu_left_open_on_a_class_diagram_closes_on_an_er_tab_and_the_arrows_nudge_
     key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     assert!(rect_of(&h, &invoice).left() > was.left(), "the card moved");
     assert_eq!(h.state().canvas.popover, Some("relationship-kinds"));
-    // The ER tab: the class diagram's menu closes, though ER's tool has the same key.
     archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&er_diagram).unwrap());
     h.run();
     assert_eq!((h.state().canvas.popover, h.state().canvas.menu_focus), (None, None));
@@ -779,9 +694,6 @@ fn a_menu_left_open_on_a_class_diagram_closes_on_an_er_tab_and_the_arrows_nudge_
     assert!(rect_of(&h, &node).left() > was.left(), "the arrows nudge on the ER canvas");
 }
 
-/// What each notation says of a removal of its own (AR-789), worked out before it runs: UML the
-/// generalization sets a line alone made up and what it does to the constraints, and its toast
-/// for the line naming those sets; ER nothing beyond `{what} removed`. In light and dark.
 #[test]
 fn each_notation_says_what_a_removal_of_its_own_does() {
     use archforge_shell_api::explorer::{Delete, Taken};
@@ -805,18 +717,14 @@ fn each_notation_says_what_a_removal_of_its_own_does() {
         assert_eq!(said, want, "{theme:?}");
         let text = uml_ui::UmlUi.removed_text("Generalization", &said);
         assert_eq!(text, "Generalization removed · Kinds had no other member and went too", "{theme:?}");
-        // CardPayment's generalization is in no set and no rule names it.
         assert_eq!(plain, Removal::default(), "{theme:?}");
         assert_eq!(uml_ui::UmlUi.removed_text("Generalization", &plain), "Generalization removed", "{theme:?}");
-        // ER says nothing before, and its toast names no set even when given one.
         let st = h.state().session.as_ref().unwrap().doc();
         assert_eq!(er_ui::ErUi.before_removal(st, &Taken::default()), Removal::default(), "{theme:?}");
         assert_eq!(er_ui::ErUi.removed_text("Relationship", &want), "Relationship removed", "{theme:?}");
     }
 }
 
-/// An enumeration that holds the most literals it may takes no more: Properties' editor says so in
-/// the user's words and writes nothing; the cap is ER's enum types' too. In light and dark.
 #[test]
 fn an_enumeration_at_its_literal_cap_says_so_and_takes_no_more() {
     assert_eq!(archforge_uml::members::MAX_LITERALS, archforge_er::rules::MAX_LITERALS, "one rule across the notations");
@@ -838,8 +746,6 @@ fn an_enumeration_at_its_literal_cap_says_so_and_takes_no_more() {
     }
 }
 
-/// The toast after a removal keeps clear of the minimap at every width, and its Undo still brings
-/// the removed back.
 #[test]
 fn the_removal_toast_keeps_clear_of_the_minimap_at_every_width_and_its_undo_still_undoes() {
     let (mut h, _customer, _diagram) = diagram_harness();
@@ -858,10 +764,8 @@ fn the_removal_toast_keeps_clear_of_the_minimap_at_every_width_and_its_undo_stil
         .unwrap()
         .execute("er.entity.add", &serde_json::json!({ "schema": schema.to_string(), "name": "Invoice" }))
         .unwrap();
-    // A long message, as a translation makes it, on the toast the removal would show.
     let text = "Orders entfernt; was es enthielt, wurde nach Commerce UML verschoben, mit allen Klassen und Beziehungen".to_string();
     let mut beside_minimap = Vec::new();
-    // The report's 1505-point window among them; at the narrower ones the minimap folds away.
     for size in [egui::vec2(1600.0, 1000.0), egui::vec2(1505.0, 1040.0), egui::vec2(1420.0, 900.0), egui::vec2(980.0, 900.0)] {
         h.set_size(size);
         let undo_label = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
@@ -878,22 +782,14 @@ fn the_removal_toast_keeps_clear_of_the_minimap_at_every_width_and_its_undo_stil
         }
         assert!(painted(&h).iter().any(|t| t.starts_with("Orders entfernt") && t.ends_with("Beziehungen")), "{size:?}: the whole message shows");
     }
-    // The minimap showed at the wider widths, so the check above ran there.
     assert!(beside_minimap.len() >= 2, "{beside_minimap:?}");
-    // Its Undo, at the narrowest width, undoes what the toast is about.
     let at = rect_of(&h, "workspace.toast.undo").center();
     click(&mut h, at);
     assert_eq!(tables(&h), before, "Undo took the table back");
 }
 
-/// AR-790: a project saved before each notation answered its own open-time steps, holding both
-/// shapes an opening puts right (a table box too short for its two columns, and two packages from
-/// before the root package), opens to the very model, boxes and history the shell made of it
-/// before: ER's boxes grown as the rows are read, then UML's root package as one step that can be
-/// undone.
 #[test]
 fn a_project_saved_before_the_open_time_hooks_opens_to_the_same_model_and_boxes() {
-    // Ids of their own while the older project is made, so none is given again as it opens.
     let ids = |at: u64| -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
         let mut n: u64 = 0;
         Box::new(move || {
@@ -916,7 +812,6 @@ fn a_project_saved_before_the_open_time_hooks_opens_to_the_same_model_and_boxes(
         id(made.execute("diagram.add", &serde_json::json!({ "kind": archforge_er::DIAGRAM_KIND, "element": schema, "name": "Shop" })).unwrap().value);
     made.execute("diagram.place", &serde_json::json!({ "diagram": diagram, "element": account, "x": 0, "y": 0, "width": 240, "height": 72 }))
         .unwrap();
-    // The packages as older projects saved them: at the top level, with no root package.
     let older = archforge_notations::NOTATIONS
         .session_from_rows_repaired(&snap(&made), ids(1_761_670_710_000), |st| {
             let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
@@ -928,8 +823,6 @@ fn a_project_saved_before_the_open_time_hooks_opens_to_the_same_model_and_boxes(
         })
         .unwrap();
     let rows = snap(&older);
-    // What the shell made of it before: the boxes fitted as the rows were read, then the root.
-    // The shell's ids are the harness's, from the first.
     let shells = test_ids();
     let mut before = archforge_notations::NOTATIONS.session_from_rows_repaired(&rows, Box::new(move || shells()), er_place::fit_tables).unwrap();
     before.execute("uml.model.root", &serde_json::json!({})).unwrap();
@@ -938,7 +831,6 @@ fn a_project_saved_before_the_open_time_hooks_opens_to_the_same_model_and_boxes(
     let session = h.state().session.as_ref().expect("the older project opens");
     assert_eq!(snap(session), snap(&before), "the same model and the same boxes");
     assert_eq!((session.undo_label(), session.is_dirty()), (before.undo_label(), true), "the root package is one step, to be written");
-    // Both steps were taken: the box shows both columns, and the packages sit in the root.
     let st = session.doc();
     let node = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_diagram::NODE)).unwrap();
     assert_eq!(archforge_diagram::grid::bounds_of(st, node).height, er_place::content_height(2));
@@ -947,9 +839,6 @@ fn a_project_saved_before_the_open_time_hooks_opens_to_the_same_model_and_boxes(
     assert_eq!(held, ["Commerce", "Billing"]);
 }
 
-/// The Relationship tool armed with N-ary association draws by clicks on a class diagram only: not
-/// on an ER diagram, whose own Relationship tool has the same key, and not with no diagram open
-/// (AR-128).
 #[test]
 fn the_n_ary_tool_is_armed_on_a_class_diagram_only() {
     let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -972,12 +861,6 @@ fn the_n_ary_tool_is_armed_on_a_class_diagram_only() {
     assert!(!armed_on(shell, None), "not with no diagram open");
 }
 
-/// The diagram's kind reads a press of the primary button first (AR-789): with UML's N-ary
-/// association tool armed, a click on a card is the drawing's next end, a press that is no click
-/// is still the drawing's (no line starts), and a click on empty canvas cancels it; with Select
-/// while Add end waits, a click on a card gives the association its new end. With nothing of UML's
-/// under way, and from ER's kind always, the press is left to the shared gestures. In light and
-/// dark.
 #[test]
 fn the_kind_reads_a_press_first_and_ers_leaves_it() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1005,7 +888,6 @@ fn the_kind_reads_a_press_first_and_ers_leaves_it() {
         assert_eq!(word, "own", "{theme:?}");
         archforge_ui_egui::testing::cx(shell, |cx| run.unwrap()(cx));
         assert!(uml_of(shell).nary.is_none() && shell.canvas.tool == archforge_shell_api::canvas::Tool::Select, "{theme:?}: empty canvas cancels");
-        // Add end waits on a class.
         let st = shell.session.as_ref().unwrap().doc();
         let association = st.alive().find(|o| archforge_uml::nary::is_nary(st, *o)).unwrap();
         let (association, diagram) = (st.uuid(association).unwrap(), shell.canvas.active.unwrap());
@@ -1021,11 +903,6 @@ fn the_kind_reads_a_press_first_and_ers_leaves_it() {
     }
 }
 
-/// A right click means what the diagram's kind says first (AR-789): UML opens an n-ary
-/// association's menu from its diamond, the association selected, and the set actions from a
-/// generalization's line, the line selected first unless its generalization was; on a card it
-/// leaves the click to the element menu, and ER's kind leaves every right click to it. In light
-/// and dark.
 #[test]
 fn the_kind_reads_a_right_click_first_and_ers_leaves_it() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1074,9 +951,6 @@ fn the_kind_reads_a_right_click_first_and_ers_leaves_it() {
     }
 }
 
-/// A drawing under way on the diagram's kind takes its keys first (AR-789): UML's n-ary
-/// association drawing takes Escape, which drops it; with nothing drawn UML leaves the keys to
-/// the canvas, and ER's kind always does. In light and dark.
 #[test]
 fn the_kind_takes_its_drawings_keys_first_and_ers_takes_none() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1101,10 +975,6 @@ fn the_kind_takes_its_drawings_keys_first_and_ers_takes_none() {
     }
 }
 
-/// A popover's menu holds the keys as the kind whose chevron it is says (AR-789): UML's
-/// classifier kinds do, its relationship kinds do not, ER's relationship types do not; every kind
-/// is asked, so the classifier kinds still hold the keys while an ER diagram shows, until the
-/// toolbar closes them. In light and dark.
 #[test]
 fn a_popover_holds_the_keys_as_its_kind_says() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1126,8 +996,6 @@ fn a_popover_holds_the_keys_as_its_kind_says() {
     }
 }
 
-/// Select all takes in what the diagram's kind adds beside its boxes and lines (AR-789): UML the
-/// generalization set its generalizations belong to, ER's kind nothing. In light and dark.
 #[test]
 fn select_all_takes_in_what_the_kind_adds() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1147,10 +1015,6 @@ fn select_all_takes_in_what_the_kind_adds() {
     }
 }
 
-/// Delete removes a notation's own selected element its own way, whatever the diagram (AR-789): ER
-/// a relationship with its foreign key, without Shift; UML a generalization set, its
-/// generalizations kept, Shift held or not; each leaves the other's element to it. In light and
-/// dark.
 #[test]
 fn delete_removes_each_notations_own_selected_element_its_own_way() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -1188,9 +1052,6 @@ fn delete_removes_each_notations_own_selected_element_its_own_way() {
     }
 }
 
-/// A notation's chord on the selection is its own (AR-789): ⌥⌘G with generalizations selected
-/// makes UML's set and takes the keys; ER's notation takes no chord; without the chord UML takes
-/// nothing. In light and dark.
 #[test]
 fn a_notations_chord_on_the_selection_is_its_own() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -1222,9 +1083,6 @@ fn a_notations_chord_on_the_selection_is_its_own() {
     }
 }
 
-/// What a press and Escape on the canvas close is each notation's own (AR-789): a press closes
-/// UML's menus of generalization lines and of an n-ary association, Escape ER's mapping table
-/// offer; neither closes the other's.
 #[test]
 fn a_press_and_escape_close_each_notations_own() {
     use archforge_shell_api::notation_ui::NotationState;
@@ -1240,10 +1098,6 @@ fn a_press_and_escape_close_each_notations_own() {
     assert!(uml.line_menu.is_none() && uml.nary_menu.is_none() && er.mapping.is_none());
 }
 
-/// The card typed on is drawn with its row as UML's state says (AR-789): none while nothing is
-/// typed, the class, its attributes' compartment and a new row once a member is typed on Catalog's
-/// card; ER's state has no row of its own; the shell's states answer as UML's does. In light and
-/// dark.
 #[test]
 fn a_card_draft_is_the_notations_row_typed_in_place() {
     use archforge_shell_api::notation_ui::NotationState;
@@ -1265,9 +1119,6 @@ fn a_card_draft_is_the_notations_row_typed_in_place() {
     }
 }
 
-/// A problem badge that offers a way out says and does what its element's notation answers
-/// (AR-789): ER's many-to-many relationship offers its mapping table and a click opens the offer;
-/// UML offers none. In light and dark.
 #[test]
 fn a_resolvable_badge_says_and_does_what_its_notation_answers() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -1286,8 +1137,6 @@ fn a_resolvable_badge_says_and_does_what_its_notation_answers() {
     }
 }
 
-/// The words each notation's figures say reach the catalogue tests through that notation's own
-/// list (AR-789): ER's and UML's, and no longer the canvas's.
 #[test]
 fn each_notations_figure_words_are_its_own() {
     assert!(archforge_er::figures::WORDS.iter().all(|w| er_ui::texts().any(|t| t == *w)));
@@ -1295,9 +1144,6 @@ fn each_notations_figure_words_are_its_own() {
     assert!(canvas_words().all(|t| t != "Entity · {schema}" && t != "Class · {package}"), "the canvas names neither");
 }
 
-/// Each notation answers for its own elements alone (AR-785): every class it creates is of its
-/// metamodel, so the kind words find it; a schema, a table and a class are what Generate can be
-/// about, a column and a package are not; and its limits are its commands'.
 #[test]
 fn each_notation_answers_the_words_and_limits_of_its_own_elements() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -1335,9 +1181,6 @@ fn each_notation_answers_the_words_and_limits_of_its_own_elements() {
     assert_eq!((uml.name_limit(), uml.description_limit()), (archforge_uml::commands::MAX_NAME, archforge_uml::descriptions::MAX_DESCRIPTION));
 }
 
-/// The notations the shell knows are never none (AR-785): a description field for an element no
-/// notation owns takes the most any of them takes, which is the 4096 characters every description
-/// field took before the notations said their own, never a fallback over an empty list.
 #[test]
 fn the_shell_knows_notations_and_their_longest_description_is_the_old_limit() {
     let uis = SCREENS.notation_uis();
@@ -1346,9 +1189,6 @@ fn the_shell_knows_notations_and_their_longest_description_is_the_old_limit() {
     assert_eq!(archforge_er::rules::MAX_TEXT, 4096);
 }
 
-/// Each notation the shell knows starts with a state of its own that nothing is open in, reached
-/// only as that notation's own type; a notation the shell does not know has none there. Every
-/// Properties editor card is named by its notation and its own name, so no two cards meet (AR-787).
 #[test]
 fn each_notation_starts_with_a_state_of_its_own_and_its_cards_are_its_own() {
     use archforge_shell_api::notation_ui::NotationStates;
@@ -1370,9 +1210,6 @@ fn each_notation_starts_with_a_state_of_its_own_and_its_cards_are_its_own() {
     assert!(uml_state::uml(&sketch).is_none(), "a notation the shell does not know keeps no state there");
 }
 
-/// A menu of the shell's one slot is its owner's alone: one of a kind shown per row is recognised
-/// whatever its row, and a menu of the same key under another owner, the shell or another
-/// notation, is never taken for it (AR-787).
 #[test]
 fn a_menu_is_recognised_only_by_its_owner_and_key() {
     use archforge_ui_egui::panels::MenuId;
@@ -1460,9 +1297,6 @@ fn a_menu_is_recognised_only_by_its_owner_and_key() {
     }
 }
 
-/// A notation's state belongs to its project, as the panels and the canvas do: a project opened
-/// beside another starts fresh, the one parked keeps its tools' kinds when shown again while its
-/// drawing under way ends, and a project opened after the last one closed starts fresh too (AR-787).
 #[test]
 fn a_notation_s_state_goes_with_its_project() {
     use uml_classifier::Classifier;
@@ -1486,10 +1320,6 @@ fn a_notation_s_state_goes_with_its_project() {
     assert_eq!(uml_of(&shell).classifier, Classifier::Class, "a project opened after the last closed starts fresh");
 }
 
-/// What a notation keeps about an element goes when the element does, and stays while it is there:
-/// ER's editors, a role, the key card and the mapping offer once their table or schema is gone, and
-/// UML's row typed in place, profile editor, its refusal and an association's ends once their
-/// element is. A row typed in place is being edited and holds the canvas's keys (AR-787).
 #[test]
 fn a_notation_drops_what_it_keeps_about_an_element_once_the_element_is_gone() {
     use archforge_er_ui::snapshot::er_objects::ObjectKind;
@@ -1576,10 +1406,6 @@ fn a_notation_drops_what_it_keeps_about_an_element_once_the_element_is_gone() {
     assert_eq!(kept(s), [false; 13], "everything goes with its element");
 }
 
-/// Package navigation is UML's kind's (AR-788): before UML's kind draws a package's diagram it
-/// lands the entry still pending, at 100 % with the content centred, and after drawing it shows the
-/// path bar and gives the room it takes; ER's kind, which keeps the defaults, leaves the landing
-/// pending and the view as it is, draws no path bar and takes no room. In light and dark.
 #[test]
 fn package_navigation_is_umls_kinds_and_ers_does_none() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1614,10 +1440,6 @@ fn package_navigation_is_umls_kinds_and_ers_does_none() {
     }
 }
 
-/// A package's card is drawn by the kind that draws packages whatever the scene's own kind: on a
-/// scene of UML's kind, of a kind that leaves the card to the canvas (ER's) and of no kind, its tab
-/// and thumbnail are drawn alike, as a stored project may put the card anywhere it opens; with no
-/// kind asked at all, the canvas's own card is all there is. In light and dark.
 #[test]
 fn a_package_card_is_drawn_by_the_kind_that_draws_packages_whatever_the_scenes_kind() {
     let (mut h, top, _, card, _, _) = package_preview_harness(ThemeKind::Light);
@@ -1642,9 +1464,6 @@ fn a_package_card_is_drawn_by_the_kind_that_draws_packages_whatever_the_scenes_k
     }
 }
 
-/// What each notation draws over the canvas goes at its own layer (AR-789): ER's mapping table
-/// offer over the fade, under the toast, and nothing at the drafts, rows and menus; UML, with
-/// nothing of its own open, draws nothing at any layer. In light and dark.
 #[test]
 fn ers_overlay_is_its_mapping_offer_at_the_offers_layer() {
     use archforge_shell_api::notation_ui::Layer;
@@ -1667,16 +1486,11 @@ fn ers_overlay_is_its_mapping_offer_at_the_offers_layer() {
     }
 }
 
-/// What UML draws over the canvas goes at its own layers (AR-789): a template binding's draft at
-/// the drafts, a member typed in place on its card at the rows, the menu of generalization lines at
-/// the menus, each at that layer alone, and nothing at the offers; ER, with nothing of its own open,
-/// draws nothing at any layer. In light and dark.
 #[test]
 fn umls_overlays_go_at_their_layers() {
     use archforge_shell_api::notation_ui::Layer;
     let all = [Layer::Drafts, Layer::Rows, Layer::Menus, Layer::Offers];
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        // A binding drawn and not applied: its draft's dashed line, which records no control.
         let (mut h, _, (from, to)) = binding_sample(theme);
         uml_of_mut(h.state_mut()).relation = uml_relate::Relate::TemplateBinding;
         let d = h.state().session.as_ref().unwrap().doc().by_uuid(h.state().canvas.active.unwrap()).unwrap();
@@ -1688,7 +1502,6 @@ fn umls_overlays_go_at_their_layers() {
             assert!(ids.is_empty(), "{theme:?}: {layer:?} {ids:?}");
             assert_eq!(overlaid(&mut h, &er_ui::ErUi, layer), (0, Vec::new()), "{theme:?}: ER draws nothing at {layer:?}");
         }
-        // A member typed on Catalog's card, and the menu of three selected generalization lines.
         let (mut h, nodes) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
         let (gens, _) = archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::put_payment_kinds).unwrap();
         let class = {
@@ -1713,17 +1526,11 @@ fn umls_overlays_go_at_their_layers() {
     }
 }
 
-/// The canvas starts each line where the diagram's kind says (AR-788): drawn with UML's kind, an
-/// n-ary association's legs that leave the diamond's node away from a corner reach on to its outline, so each leg's drawn
-/// extent holds the one drawn with ER's kind, which starts lines at the node's border, and at least
-/// one leg reaches further. In light and dark.
 #[test]
 fn the_canvas_starts_n_ary_legs_where_umls_kind_says() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
     let mut session = h.state_mut().session.take().unwrap();
     drop(h);
-    // Customer moves under the diamond beside Catalog: their two legs share the diamond's lower
-    // side, spread along it, so they leave its node away from the diamond's corner.
     session.execute("diagram.move", &serde_json::json!({ "nodes": [ids["customer"]], "dx": 0.0, "dy": 480.0 })).unwrap();
     let legs: Vec<String> = {
         let st = session.doc();
@@ -1751,9 +1558,6 @@ fn the_canvas_starts_n_ary_legs_where_umls_kind_says() {
     }
 }
 
-/// The n-ary hint bar is its diagram's kind's (AR-788): with an n-ary association being drawn, UML's
-/// kind draws it at the canvas's top; ER's kind, which keeps the default, draws none in the same
-/// state. In light and dark.
 #[test]
 fn the_n_ary_hint_bar_is_umls_kinds_and_ers_draws_none() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -1774,12 +1578,6 @@ fn the_n_ary_hint_bar_is_umls_kinds_and_ers_draws_none() {
     }
 }
 
-/// What goes with a removal and what keeps one from happening name an element without a name by its
-/// kind as the notations the shell registered name it, not the app's own list: deleting a class
-/// says that «Trace» on its unnamed association goes with it, and removing the stereotype Trace is
-/// refused for that use, each asked of the class's or the stereotype's notation as the delete
-/// dialog and Models ask, in the worded notation's word when it is registered first and in UML's
-/// otherwise.
 #[test]
 fn what_goes_with_a_removal_is_worded_by_the_notations_the_shell_registered() {
     use serde_json::json;
@@ -1819,11 +1617,6 @@ fn what_goes_with_a_removal_is_worded_by_the_notations_the_shell_registered() {
     assert_eq!(worded(&shell), said(WORDED_ASSOCIATION), "the worded notation first");
 }
 
-/// A diagram's kind draws its own figures beyond what the notations describe (AR-788): UML's kind
-/// draws an association class's tie to its card, its name at its line's middle on a diagram without
-/// the card, and a generalization set's line and label across its member's line; ER's kind, which
-/// keeps the defaults, draws none of them on the same diagram, while the lines and cards stay. In
-/// light and dark.
 #[test]
 fn a_diagrams_kind_draws_its_own_figures_and_ers_draws_none() {
     use archforge_er_ui::snapshot::er_kind::ErKind;
@@ -1852,7 +1645,6 @@ fn a_diagrams_kind_draws_its_own_figures_and_ers_draws_none() {
         assert!(!texts.iter().any(|t| t == "Kinds"), "{dark}: no set label: {texts:?}");
         assert!(er.contains(&format!("workspace.canvas.edge.{edge}")) && texts.iter().any(|t| t == "Review"), "{dark}: the line and card stay");
     }
-    // Without its card the line goes too, and comes back alone.
     session.execute("diagram.unplace", &serde_json::json!({ "nodes": [card] })).unwrap();
     session.execute("diagram.connect-all", &serde_json::json!({ "diagram": d })).unwrap();
     let (tie, name) = {
@@ -1869,10 +1661,6 @@ fn a_diagrams_kind_draws_its_own_figures_and_ers_draws_none() {
     }
 }
 
-/// Each refusal belongs to one notation (AR-786): no typed reason, no reason a command is not
-/// available, in a project without a model root or in a new one, and no rename command that may
-/// leave its element unnamed is claimed by two of the registered notations. Some notation claims at
-/// least one of each of the three, so the samples reach the hooks.
 #[test]
 fn no_two_notations_claim_the_same_refusal() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -1915,12 +1703,6 @@ fn no_two_notations_claim_the_same_refusal() {
     assert!(claimed.iter().all(|n| *n > 0), "claims of typed reasons, reasons not available and renames: {claimed:?}");
 }
 
-/// Every reason a UML command types has its words (AR-1052): each `Reason` the sources of
-/// `archforge_uml` name is among [`every_reason`]'s samples and said by the shell with the app's
-/// notations, one with a kind written beside it as said of that kind. A new reason without words, which
-/// a screen would show in the engine's English in every language, fails here. Only what a command given
-/// by hand can meet needs none: a cursor into a listing that is gone, and an object's classifiers given
-/// as no ids or one of them twice.
 #[test]
 fn every_reason_a_uml_command_types_has_its_words() {
     archforge_ui_egui::i18n::set_language("en");
@@ -1956,7 +1738,6 @@ fn every_reason_a_uml_command_types_has_its_words() {
     assert_eq!(unsaid, by_hand, "no sample, or no words");
 }
 
-/// In a narrow window, New diagram's kind cards stand one above the other.
 #[test]
 fn in_a_narrow_window_the_kinds_cards_stand_one_above_the_other() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(520.0, 900.0));
@@ -1970,9 +1751,6 @@ fn in_a_narrow_window_the_kinds_cards_stand_one_above_the_other() {
     assert!(window.contains_rect(er) && window.contains_rect(class), "both fit");
 }
 
-/// New diagram's steps, in light and dark: the cards, their names and the title read out
-/// (AR-554), the arrow keys, a UML structure diagram's type (AR-957), Back, Cancel, a refused name
-/// and a group's `+`.
 #[test]
 fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_typed() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1981,7 +1759,6 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         let elements = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().doc().alive().count();
         let before = elements(&h);
         let step = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().map(|n| n.step);
-        // Step 1: a card for each kind, side by side, the first chosen.
         let at = rect_of(&h, "workspace.tabs.add").center();
         click(&mut h, at);
         assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Kind));
@@ -1990,32 +1767,24 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         assert!(er.width() >= 240.0, "{theme:?}: room for the card to read");
         assert!(painted(&h).iter().any(|t| t == "Step 1 of 2 · Choose what the diagram shows"));
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_er::DIAGRAM_KIND);
-        // The UML structure diagram's card: its name and what it shows painted, its name read out
-        // as the choice's; the dialog's title read out as its heading (AR-554).
         let found = painted(&h);
         let said = "Classes, packages and the relationships between them.";
         assert!(found.iter().any(|t| t == "UML structure diagram") && found.iter().any(|t| t == said), "{theme:?}: {found:?}");
         assert_eq!(h.get_by_label("UML structure diagram").accesskit_node().role(), egui::accesskit::Role::RadioButton, "{theme:?}");
         assert_eq!(headings(&h), ["New diagram"], "{theme:?}");
-        // Found where it is painted: over the painted title, above the cards, from their left edge.
         let title = h.get_by_role_and_label(egui::accesskit::Role::Heading, "New diagram").accesskit_node().bounding_box().expect("bounds");
         let shown = painted_at(&h, "New diagram").expect("the title painted").center();
         assert!(title.contains(egui::accesskit::Point::new(shown.x.into(), shown.y.into())), "{theme:?}: {title:?} over {shown:?}");
         assert!((title.x0 as f32 - er.left()).abs() < 0.5 && title.y1 as f32 <= er.top(), "{theme:?}: {title:?}");
-        // The arrow keys move the choice; the name the dialog gave follows the kind, and a kind with
-        // types counts a step more.
         key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_uml::STRUCTURE_DIAGRAM);
         assert!(painted(&h).iter().any(|t| t == "Step 1 of 3 · Choose what the diagram shows"));
         key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().kind, archforge_er::DIAGRAM_KIND);
-        // Cancel makes nothing.
         let at = rect_of(&h, "workspace.new-diagram.cancel").center();
         click(&mut h, at);
         assert!(h.state().diagrams.new.is_none());
         assert_eq!(elements(&h), before, "{theme:?}: nothing made");
-        // The class card, then Enter: its types, a card for each, Class diagram chosen, read out as
-        // choices, and the arrow keys move the choice among them.
         let at = rect_of(&h, "workspace.tabs.add").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
@@ -2037,15 +1806,12 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         assert_eq!(chosen(&h), Some(archforge_uml::PACKAGE_DIAGRAM_TYPE));
         key(&mut h, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(chosen(&h), Some(archforge_uml::CLASS_DIAGRAM_TYPE));
-        // Enter again: its details, titled for the type, the root package named after the project.
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(step(&h), Some(archforge_ui_egui::diagrams::Step::Details));
         let found = painted(&h);
         assert!(found.iter().any(|t| t == "New class diagram") && found.iter().any(|t| t == "Commerce platform"), "{found:?}");
         assert!(found.iter().any(|t| t == "Step 3 of 3 · Name it and say what it is of"), "{found:?}");
         assert_eq!(headings(&h), ["New class diagram"], "{theme:?}: the title read out");
-        // A name typed survives Back, to the types then the kinds, and another kind; an empty name
-        // is refused, and Back clears it.
         h.state_mut().diagrams.new.as_mut().unwrap().name = "Domain".into();
         h.run();
         let at = rect_of(&h, "workspace.new-diagram.back").center();
@@ -2069,10 +1835,7 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         click(&mut h, at);
         assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refusal().is_none()));
         assert!(egui_kittest::kittest::Queryable::query_by_label(&h, &refused).is_none(), "{theme:?}: no longer read out");
-        // A double click on a card goes straight on, to the types, then on a type's to the details;
-        // Create opens the diagram in its group.
         let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
-        // Past egui's double-click window, so the clicks before don't count with these two.
         for _ in 0..40 {
             h.step();
         }
@@ -2095,7 +1858,6 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         let groups = [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 1), row(1, "Domain", 0), row(0, "UML use case diagrams", 0)];
         assert_eq!(diagram_rows(&h), groups);
         assert!(h.state().canvas.active.is_some(), "it opens at once");
-        // A group's + has chosen the kind: the dialog opens on the details, Back before them.
         let at = rect_of(&h, "workspace.diagrams.group.er.add").center();
         click(&mut h, at);
         assert_eq!(
@@ -2107,10 +1869,6 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
     }
 }
 
-/// A diagram a binding keeps as its element's default is said by the notation whose diagrams take
-/// one, among the notations the shell is handed: UML's, of a package and its UML structure diagrams. The
-/// shell has no words of its own for it, so among notations whose diagrams take none, or none at
-/// all, nothing says it.
 #[test]
 fn a_kept_default_diagram_is_said_by_the_notations_handed() {
     use archforge_engine::{BindingFault, Reason};
@@ -2126,12 +1884,6 @@ fn a_kept_default_diagram_is_said_by_the_notations_handed() {
     }
 }
 
-/// What a skill aims at is said by the notation the shell registered for its kind, not the app's
-/// own list: over the app's notations each of ER's and UML's kinds in its notation's words, a
-/// column's type pattern in place of its word and a skill that names no kind with nothing; over ER
-/// alone, for every kind of UML's, which it has no words for, the shell's: nothing, as the skill
-/// has no type pattern. ER, which both lists hold, still says its own. The Skills panel's row says
-/// the same. In light and dark.
 #[test]
 fn a_skills_target_is_said_by_the_notation_the_shell_registered() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2139,8 +1891,6 @@ fn a_skills_target_is_said_by_the_notation_the_shell_registered() {
     }
 }
 
-/// [`a_skills_target_is_said_by_the_notation_the_shell_registered`] in one appearance: skills of
-/// the whole model, one for each kind, and one on the sample class diagram's package.
 fn skill_targets_ask_the_notation(theme: ThemeKind) {
     let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
     let add = |h: &mut Harness<'static, Shell>, subject: &str, name: &str, applies: &str, pattern: &str| {
@@ -2177,7 +1927,6 @@ fn skill_targets_ask_the_notation(theme: ThemeKind) {
     let sketched = said(&h, ER_ALONE);
     let want = ["every table", "every relationship", "every column", "VARCHAR", "", "", "", "", "", "", "", "", "", ""];
     assert_eq!(sketched, want, "{theme:?}: ER alone");
-    // The panel's row, on the package of the sample's classes.
     let pkg = {
         let st = h.state().session.as_ref().unwrap().doc();
         let order = st.by_uuid(named(&h, archforge_uml::CLASS, "Order")).unwrap();
@@ -2194,9 +1943,6 @@ fn skill_targets_ask_the_notation(theme: ThemeKind) {
     assert!(!texts.iter().any(|t| t == "every class"), "{theme:?}: {texts:?}");
 }
 
-/// A badge whose figure offers a way out shows the plus only where its element's notation says
-/// one (AR-789): an ER relationship's does, with no "!"; a UML class's, which UML offers none for,
-/// stays a plain badge with its "!". In light and dark.
 #[test]
 fn a_badge_shows_a_way_out_only_where_its_notation_offers_one() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2216,16 +1962,12 @@ fn a_badge_shows_a_way_out_only_where_its_notation_offers_one() {
     }
 }
 
-/// The Diagrams explorer groups the diagrams by kind, each group named, with its `+`, and opens each
-/// diagram with its package.
 #[test]
 fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_package() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
-        // Every kind the shell knows has its group, by name, empty or not, with its +: UML
-        // structure diagrams after ER diagrams (AR-554), then UML use case diagrams.
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
         let use_cases = row(0, "UML use case diagrams", 0);
         assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0), use_cases.clone()]);
@@ -2234,14 +1976,12 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         let (er, structure) =
             (rect_of(&h, "workspace.diagrams.group.er"), rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM)));
         assert!(er.bottom() <= structure.top(), "{theme:?}: ER diagrams above");
-        // By their names, not by the order the shell lists the kinds in.
         {
             let reversed: Vec<&dyn archforge_shell_api::kinds::DiagramKind> =
                 archforge_ui_egui::testing::kinds(h.state()).iter().rev().copied().collect();
             let labels: Vec<String> = archforge_ui_egui::testing::diagram_rows(h.state(), &reversed, None).0.into_iter().map(|r| r.1).collect();
             assert_eq!(labels, ["ER diagrams", "UML structure diagrams", "UML use case diagrams"], "{theme:?}");
         }
-        // The groups are every kind a project can hold, so no diagram is left without one.
         let mut shown: Vec<&str> = archforge_ui_egui::testing::kinds(h.state()).iter().map(|k| k.kind()).collect();
         let mut held = archforge_notations::NOTATIONS.kinds();
         shown.sort_unstable();
@@ -2256,7 +1996,6 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         ] {
             assert!(found.iter().any(|i| i == id), "{id} in {found:?}");
         }
-        // A group's + opens the New diagram dialog on its kind.
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure.add").center();
         click(&mut h, at);
         assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(archforge_uml::STRUCTURE_DIAGRAM));
@@ -2265,7 +2004,6 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         click(&mut h, at);
         assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(archforge_er::DIAGRAM_KIND));
         h.state_mut().diagrams.new = None;
-        // A diagram of a nested package and one of a schema land in their groups at once.
         let (orders_package, orders) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let id = |v: serde_json::Value| v["id"].as_str().unwrap().to_string();
@@ -2292,7 +2030,6 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
                 use_cases.clone()
             ]
         );
-        // Grouping is the explorer's alone: the model keeps each diagram once, where it was.
         {
             let st = h.state().session.as_ref().unwrap().doc();
             let model = archforge_core::skills::model_of(st).unwrap();
@@ -2305,24 +2042,19 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
                 .count();
             assert_eq!(held, 3);
         }
-        // The count and the walk each have a budget of visits: past it the tree says it stopped short.
         {
             assert!(!archforge_ui_egui::testing::diagram_rows(h.state(), archforge_ui_egui::testing::kinds(h.state()), None).1);
             let short = archforge_ui_egui::testing::diagram_rows(h.state(), archforge_ui_egui::testing::kinds(h.state()), Some(2));
             assert!(short.1, "{short:?}");
         }
-        // The row opens the diagram; it says where its package sits, as the footer does.
         let at = rect_of(&h, &format!("workspace.diagrams.row.{orders}")).center();
         click(&mut h, at);
         assert_eq!(h.state().canvas.active.map(|a| a.to_string()), Some(orders.clone()));
         {
             let st = h.state().session.as_ref().unwrap().doc();
             let package = st.by_uuid(archforge_mof::Uuid::parse(&orders_package).unwrap()).unwrap();
-            // The project, then the packages holding Orders; a root package named like the project
-            // is said once.
             assert_eq!(archforge_ui_egui::diagrams::trail(st, "Commerce platform", package), "Commerce platform / Sales / Orders");
         }
-        // A group folds and opens with a click.
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
         assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2), use_cases]);
@@ -2330,7 +2062,6 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
         assert_eq!(diagram_rows(&h).len(), 6);
-        // The filter narrows the diagrams, or shows a whole group named by it; groups with no match go.
         h.state_mut().diagrams.filter = "ord".into();
         h.run();
         assert_eq!(diagram_rows(&h), vec![row(0, "UML structure diagrams", 1), row(1, "Orders", 0)]);
@@ -2343,12 +2074,9 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
     }
 }
 
-/// Typing a group's name in the Diagrams explorer's filter opens the folded folders its diagrams sit
-/// in.
 #[test]
 fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     use egui_kittest::kittest::Queryable as _;
-    // A model with a folder holding a class diagram, as a project may keep one.
     let minted = |at: u64| -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
         let mut n: u64 = 0;
         Box::new(move || {
@@ -2376,7 +2104,6 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
             st.set(d, archforge_diagram::diagram::NAME, Value::str("Sales")).unwrap();
             st.set(d, archforge_diagram::diagram::ELEMENT, Value::Ref(package)).unwrap();
             st.push(folder, archforge_core::folder::MEMBER, Value::Ref(d)).unwrap();
-            // And an ER diagram beside it, so the folder shows in both groups.
             let schema = st.create(archforge_er::SCHEMA).unwrap();
             st.set(schema, archforge_er::named_element::NAME, Value::str("Shop")).unwrap();
             st.push(model, archforge_core::model::MEMBER, Value::Ref(schema)).unwrap();
@@ -2409,7 +2136,6 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
             row(0, "UML use case diagrams", 0)
         ]
     );
-    // The folder's row in each group is a control of its own.
     let folder = {
         let st = h.state().session.as_ref().unwrap().doc();
         st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::FOLDER)).and_then(|f| st.uuid(f).ok()).unwrap()
@@ -2420,10 +2146,8 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     for (kind, group) in [(archforge_uml::STRUCTURE_DIAGRAM, "UML structure diagrams"), (archforge_er::DIAGRAM_KIND, "ER diagrams")] {
         let id = format!("workspace.diagrams.group.{kind}.folder.{folder}");
         assert_eq!(found.iter().filter(|i| **i == id).count(), 1, "{id} once in {found:?}");
-        // A screen reader tells the two apart by their groups.
         assert_eq!(h.get_by_label(&format!("Views · {group}")).rect(), rect_of(&h, &id), "{id}");
     }
-    // Folded shut, the folder hides its diagrams; typing a group's name opens it again.
     h.state_mut().diagrams.collapsed.insert(folder);
     let groups =
         [row(0, "ER diagrams", 1), row(1, "Views", 1), row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(0, "UML use case diagrams", 0)];
@@ -2432,24 +2156,17 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     assert_eq!(diagram_rows(&h), vec![row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(2, "Sales", 0)]);
 }
 
-/// A diagram row's menu deletes a diagram that is no package's default at once, as one undo step:
-/// the class it showed stays, its tab goes to the one before, and the toast's Undo brings it back
-/// with its boxes (AR-644). On a package's default it opens the default-deletion dialog, which
-/// offers the package's other UML structure diagram alone, and Cancel deletion writes nothing
-/// (AR-646).
 #[test]
 fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, [order, default, details, _]) = deletable_diagrams(theme);
         assert_eq!((h.state().canvas.active, boxes_of(&h, details)), (Some(details), 1), "{theme:?}");
-        // While the menu is open the canvas takes none of its keys: Delete would take Order off.
         let node = ids(&h).into_iter().find(|i| i.starts_with("workspace.canvas.node.") && i.matches('.').count() == 3).unwrap();
         let (node, at) = (rect_of(&h, &node).center(), rect_of(&h, &format!("workspace.diagrams.row.{details}")).center());
         click(&mut h, node);
         right_click(&mut h, at);
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
         assert_eq!(boxes_of(&h, details), 1, "{theme:?}: the box stays");
-        // The menu goes with the explorer, and so does its hold on the keys.
         h.state_mut().state.show_explorer(archforge_ui_egui::state::Explorer::Models);
         h.run();
         click(&mut h, node);
@@ -2458,7 +2175,6 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.state_mut().state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
         h.run();
-        // Nor while the default-deletion dialog is open, with nothing holding the keyboard.
         click(&mut h, node);
         archforge_ui_egui::diagram_delete::open(h.state_mut(), default);
         h.run();
@@ -2482,9 +2198,6 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         let undo = rect_of(&h, "workspace.toast.undo").center();
         click(&mut h, undo);
         assert!(alive_in(&h, details) && boxes_of(&h, details) == 1, "{theme:?}: back with its box");
-        // A package's default: Delete diagram opens the default-deletion dialog, which names it
-        // and Sales and offers Sales details alone, not the ER diagram nor the default itself, then
-        // a new empty diagram.
         let undo_label = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
         let before = undo_label(&h);
         let at = rect_of(&h, &format!("workspace.diagrams.row.{default}")).center();
@@ -2502,7 +2215,6 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
         let choice = rect_of(&h, "workspace.diagrams.delete.default.replacement.0").center();
         click(&mut h, choice);
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(details), "{theme:?}");
-        // Cancel deletion closes it: the default, its class and the history are as they were.
         let cancel = rect_of(&h, "workspace.diagrams.delete.default.cancel").center();
         click(&mut h, cancel);
         assert!(h.state().diagrams.delete.is_none() && alive_in(&h, default) && alive_in(&h, details), "{theme:?}");
@@ -2510,16 +2222,11 @@ fn a_diagram_rows_menu_deletes_the_diagram_at_once_and_undo_brings_it_back() {
     }
 }
 
-/// On a focused diagram row Delete or Backspace deletes the diagram, an ER one alike, and ⇧F10
-/// opens the menu with its row reached for Enter; Escape gives the row the keyboard back (AR-644).
-/// On a package's default Backspace opens the default-deletion dialog, in English and in German,
-/// and Escape closes it with nothing written (AR-646).
 #[test]
 fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_replacement() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, [order, default, details, shop]) = deletable_diagrams(theme);
         let row = |d: archforge_mof::Uuid| archforge_ui_egui::widgets::egui_id(&format!("workspace.diagrams.row.{d}"));
-        // Only Shop open: once it goes no diagram shows, and the toast shows over the empty centre.
         archforge_ui_egui::canvas::close_tab(h.state_mut(), default);
         archforge_ui_egui::canvas::close_tab(h.state_mut(), details);
         archforge_ui_egui::canvas::open(h.state_mut(), shop);
@@ -2533,14 +2240,12 @@ fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_repl
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert!(alive_in(&h, shop), "{theme:?}");
-        // ⇧F10 opens the menu, its row reached: Enter deletes.
         h.ctx.memory_mut(|m| m.request_focus(row(details)));
         h.run();
         key(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
         assert_eq!(h.state().diagrams.menu.as_ref().map(|m| (m.diagram, m.reached)), Some((details, true)), "{theme:?}");
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(!alive_in(&h, details) && alive_in(&h, order), "{theme:?}");
-        // Escape closes the menu and hands the row the keyboard back.
         h.ctx.memory_mut(|m| m.request_focus(row(default)));
         h.run();
         key(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
@@ -2548,7 +2253,6 @@ fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_repl
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.state().diagrams.menu.is_none(), "{theme:?}");
         assert_eq!(h.ctx.memory(|m| m.focused()), Some(row(default)), "{theme:?}");
-        // Backspace on a package's default opens the dialog; Escape closes it, nothing written.
         let undo = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
         for (language, heading) in [("en", "Delete Sales?"), ("de", "Sales löschen?")] {
             h.state_mut().state.language = language.into();
@@ -2567,9 +2271,6 @@ fn a_focused_diagram_row_deletes_its_diagram_by_key_and_asks_for_a_defaults_repl
     }
 }
 
-/// A package's default replaced in the default-deletion dialog by its second diagram (AR-648):
-/// Sales's card on Top previews Sales until Replace default and delete diagram, then Sales details,
-/// and the toast's Undo brings Sales back to it. In light and dark.
 #[test]
 fn replacing_a_default_in_the_dialog_moves_the_packages_thumbnail_until_undone() {
     use egui_kittest::kittest::Queryable;
@@ -2588,7 +2289,6 @@ fn replacing_a_default_in_the_dialog_moves_the_packages_thumbnail_until_undone()
             s.execute("diagram.place", &at).unwrap();
             (top, path)
         };
-        // What Sales's card on Top previews, as a screen reader hears it.
         let previews = |h: &mut Harness<'static, Shell>, d: &str| {
             archforge_ui_egui::canvas::open(h.state_mut(), top);
             h.state_mut().canvas.fit_pending = false;
@@ -2613,10 +2313,6 @@ fn replacing_a_default_in_the_dialog_moves_the_packages_thumbnail_until_undone()
     }
 }
 
-/// A package whose default is its one UML structure diagram (AR-649): the default-deletion dialog
-/// offers a new empty diagram at once, and Replace default and delete diagram with the name typed
-/// makes it Sales's default, so Sales's card on Top previews it, an empty diagram, as AR-583 shows
-/// one; the toast's Undo removes it and brings Sales back to the card. In light and dark.
 #[test]
 fn a_new_empty_replacement_made_in_the_dialog_is_previewed_empty_until_undone() {
     use egui_kittest::kittest::Queryable;
@@ -2624,7 +2320,6 @@ fn a_new_empty_replacement_made_in_the_dialog_is_previewed_empty_until_undone() 
         let (mut h, [order, default, details, _]) = deletable_diagrams(theme);
         let (top, path) = {
             let s = h.state_mut().session.as_mut().unwrap();
-            // Sales's one diagram, its default, shows Order.
             s.execute("diagram.remove", &serde_json::json!({ "diagram": details.to_string() })).unwrap();
             let place =
                 serde_json::json!({ "diagram": default.to_string(), "element": order.to_string(), "x": 0, "y": 0, "width": 240, "height": 72 });
@@ -2640,8 +2335,6 @@ fn a_new_empty_replacement_made_in_the_dialog_is_previewed_empty_until_undone() 
             s.execute("diagram.place", &at).unwrap();
             (top, path)
         };
-        // What Sales's card on Top previews, as a screen reader hears it, and whether it says the
-        // diagram is empty.
         let previews = |h: &mut Harness<'static, Shell>, d: &str| {
             archforge_ui_egui::canvas::open(h.state_mut(), top);
             h.state_mut().canvas.fit_pending = false;
@@ -2673,12 +2366,6 @@ fn a_new_empty_replacement_made_in_the_dialog_is_previewed_empty_until_undone() 
     }
 }
 
-/// What a notation says inside its own refusals, a reason it holds or a kind it names, is said by
-/// the notations the shell registered, not the app's own list: with the worded notation registered
-/// before ER and UML, ER's sentences say why a key, a foreign key, a column, a table or a literal
-/// would break in its words, and UML's name an association, which no name names, by its word, each
-/// through an engine's refusal as the shell says it; over the app's notations, ER's and UML's own
-/// words.
 #[test]
 fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() {
     use archforge_engine::{AppliedTo, CommandError, EngineError, InUse, LiteralValued, Named, Reason, Used};
@@ -2732,9 +2419,6 @@ fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() 
     assert_eq!(app, sentences("an association", "An enum type needs at least one literal."));
 }
 
-/// The problems the shell shows are said by the notations it registered, not the app's own list:
-/// an enum type without literals is ER's problem, said in the worded notation's words when it is
-/// registered before ER, in ER's over the app's notations.
 #[test]
 fn a_notations_problems_are_said_by_the_notations_the_shell_registered() {
     archforge_ui_egui::i18n::set_language("en");
@@ -2758,9 +2442,6 @@ fn a_notations_problems_are_said_by_the_notations_the_shell_registered() {
     assert_eq!(said(&shell), [(status, format!("Status: {WORDED_LITERALS}"))], "the worded notation first");
 }
 
-/// A model's kind words ask the notations the shell registered, not the app's own list: over the
-/// app's notations UML's attribute is an Attribute, its interface an Interface and its class a
-/// Class; over ER alone, which does not know UML's classes, each is an Element.
 #[test]
 fn a_models_kind_words_ask_the_notations_the_shell_registered() {
     archforge_ui_egui::i18n::set_language("en");

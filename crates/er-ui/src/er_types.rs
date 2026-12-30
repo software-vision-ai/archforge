@@ -1,13 +1,3 @@
-//! A schema's domains and enum types in Properties (from the design's
-//! panel states "Schema with types", "Domain editor" and "Enum editor"): the Types section lists
-//! them with a `DM` or `EN` badge, the name and the base type with its size, not null and checks,
-//! or the literals; `+` asks which kind to add and opens the editor, a click on a row opens the
-//! editor in its place. The domain editor takes the name, the base type with the size fields its
-//! shape allows, the default, Not null and the checks; the enum editor the name and the literals
-//! in order, typed in place. Apply is one command, `er.domain.add`/`set` or `er.enum.add`/`set`;
-//! the bin runs the remove. A selected domain or enum type shows its schema's section with its
-//! editor open.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -24,21 +14,18 @@ use archforge_shell_api::panels::{
 };
 use archforge_shell_api::widgets;
 
-/// Which kind of type an editor edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeKind {
     Domain,
     Enum,
 }
 
-/// A domain or enum type being edited: the type, or none for one about to be added to `schema`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeEdit {
     pub kind: TypeKind,
     pub target: Option<Uuid>,
     pub schema: Uuid,
     pub name: String,
-    /// A domain's fields.
     pub base: String,
     pub length: String,
     pub precision: String,
@@ -46,23 +33,18 @@ pub struct TypeEdit {
     pub default: String,
     pub not_null: bool,
     pub checks: Vec<String>,
-    /// An enum type's literals, in order.
     pub literals: Vec<String>,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once.
     pub opened: bool,
 }
 
-/// One type as the panel lists it.
 pub struct TypeRow {
     pub id: Uuid,
     pub kind: TypeKind,
     pub name: String,
-    /// The base type with its size, not null and checks; or the literals.
     pub detail: String,
 }
 
-/// The domains, then the enum types, of a schema.
 pub fn rows(store: &Store, schema: Obj) -> Vec<TypeRow> {
     use archforge_er::rules as r;
     let mut out = Vec::new();
@@ -92,7 +74,6 @@ pub fn rows(store: &Store, schema: Obj) -> Vec<TypeRow> {
     out
 }
 
-/// Opens the editor on a type, or on one of `kind` to add to `schema`.
 pub fn open(cx: &mut Ctx, schema: Uuid, kind: TypeKind, target: Option<Uuid>) {
     let mut edit = TypeEdit {
         kind,
@@ -135,7 +116,6 @@ pub fn open(cx: &mut Ctx, schema: Uuid, kind: TypeKind, target: Option<Uuid>) {
     cx.panels.menu = None;
 }
 
-/// The kind of a type element, when it is one.
 pub fn kind_of(store: &Store, o: Obj) -> Option<TypeKind> {
     match store.class_of(o).ok() {
         Some(c) if c == archforge_er::DOMAIN => Some(TypeKind::Domain),
@@ -144,7 +124,6 @@ pub fn kind_of(store: &Store, o: Obj) -> Option<TypeKind> {
     }
 }
 
-/// The Types section with its rows and the editor; gives the y under it.
 pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, schema: Obj, schema_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -168,7 +147,6 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         }
         let rect = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.type.row.{}", row.id);
-        // A screen reader says what the row's badge stands for after the type's name.
         let word = match row.kind {
             TypeKind::Domain => tr("Domain"),
             TypeKind::Enum => tr("Enum type"),
@@ -196,7 +174,6 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
     if editing_new {
         y = editor(cx, ui, p, r, y);
     }
-    // Which kind to add, under the +.
     if cx.panels.menu == Some(menus::TYPE_KIND) {
         let items = [tr("Domain"), tr("Enum type")];
         let anchor = Rect::from_min_size(pos2(r.right() - PAD - 160.0, add_at.top()), vec2(160.0, 28.0));
@@ -207,7 +184,6 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
     y
 }
 
-/// The domain or enum editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -244,7 +220,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     let mut remove_at: Option<usize> = None;
     match edit.kind {
         TypeKind::Domain => {
-            // The base type, with the size fields its shape takes beside it.
             let (type_w, size_w) = match shape {
                 archforge_er::rules::TypeShape::Plain => (inner, 0.0),
                 archforge_er::rules::TypeShape::PrecisionScale => ((inner - 2.0 * 64.0 - 16.0).max(60.0), 64.0),
@@ -486,21 +461,18 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open domain or enum editor's card, which stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String) {
     if let Some(t) = er_mut(cx.notation_states).and_then(|er| er.type_edit.as_mut()) {
         t.refused = Some(why);
     }
 }
 
-/// The schema is what the panel shows after a type command selected the type.
 fn reselect(cx: &mut Ctx, schema: Uuid) {
     if let Err(e) = run_cx(cx, "view.select", json!({ "ids": [schema.to_string()] })) {
         cx.panels.notice = Some(e);
     }
 }
 
-/// Writes the type through its command; the schema stays selected.
 fn commit(cx: &mut Ctx, edit: &TypeEdit) {
     let name = edit.name.trim().to_string();
     let (cmd, params) = match edit.kind {
@@ -555,7 +527,6 @@ fn commit(cx: &mut Ctx, edit: &TypeEdit) {
     }
 }
 
-/// Every hover text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add type"].into_iter()

@@ -1,19 +1,3 @@
-//! A package's effective contents on UML's screens: the worker that resolves them in the
-//! background, one per open project in UML's state ([`worker`]), the results it published kept for
-//! the project ([`cache`]), the requests made to it through the narrow context, keyed by what
-//! the project shows: its working revision, or the commit of the version shown
-//! (`Ctx::shown_commit`), refused while that is a model invalid as stored ([`request`]), the
-//! agents' requests, status and cancel through the shell's agent hook ([`agent`]), and what a UML
-//! structure diagram's tab shows as Effective contents through the canvas's toggle and band
-//! ([`View`], 399-A), with the cards and lines of the scene the worker arranged, each by its
-//! result's key and each card with where its result comes from (399-C1, 399-C2), what its scene
-//! draws and why a request gave none (399-E1), how far a result is verified: its findings' status
-//! and count, and each type no rule gives with what its sources give (399-E2), the counterpart
-//! there of a result of an earlier scene (399-F), and what Properties shows of the one selected:
-//! its sources, each with what it contributes (399-D) and, for a row no rule settles, what it alone
-//! gives (399-E2), and where each shows in the live model as Open editable source is taken on it
-//! (399-H).
-
 pub mod agent;
 pub mod cache;
 mod clock;
@@ -51,8 +35,6 @@ use crate::uml_state::{uml, uml_mut};
 use cache::Published;
 use worker::{Failure, Progress, Requester};
 
-/// What the project shows now: its model root's UUID, and the version shown, by its commit, or
-/// else the session's working revision; none without a project or a model root.
 pub fn shown(cx: &CtxRef<'_>) -> Option<(Uuid, Inspected)> {
     let session = cx.session.as_ref()?;
     let store = session.doc();
@@ -64,13 +46,6 @@ pub fn shown(cx: &CtxRef<'_>) -> Option<(Uuid, Inspected)> {
     Some((project, inspected))
 }
 
-/// Asks UML's worker for the effective contents of `package` as the project shows them now, for
-/// `by`, within the design's limits; gives the request's number, none without a project or without
-/// UML.
-/// While the session was opened on a model invalid as stored and the model still breaks those
-/// rules ([`worker::Worker::invalid_stored`], checked once for each state shown), the request fails
-/// at once as [`Failure::InvalidStoredModel`], naming what it breaks, and nothing runs (ADR 0006;
-/// design E14, "effective results unavailable"); once they are corrected, the next request runs.
 pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, by: Requester, package: Uuid) -> Option<u64> {
     let (project, inspected) = shown(&cx.cx_ref())?;
     let session = cx.session.as_ref()?;
@@ -84,8 +59,6 @@ pub fn request(cx: &mut Ctx<'_>, egui: &egui::Context, by: Requester, package: U
     })
 }
 
-/// Has UML's worker publish what has finished for what the project shows now, and check the
-/// deadline ([`worker::Worker::poll`]); nothing without a project or without UML.
 pub fn poll(cx: &mut Ctx<'_>, egui: &egui::Context) {
     let Some((project, inspected)) = shown(&cx.cx_ref()) else { return };
     if let Some(state) = uml_mut(cx.notation_states) {
@@ -93,28 +66,19 @@ pub fn poll(cx: &mut Ctx<'_>, egui: &egui::Context) {
     }
 }
 
-/// A UML structure diagram's Effective contents (399-A): a diagram a package owns shows that
-/// package's, asked of the worker as the project shows it ([`request`]) and read as it stands.
 pub struct View;
 
-/// The one [`View`], which UML's diagram kind gives the canvas.
 pub static VIEW: View = View;
 
 impl EffectiveContents for View {
-    /// The package that owns `d`, when `d` is a UML structure diagram of one.
     fn context(&self, store: &Store, d: Obj) -> Option<Uuid> {
         crate::uml_package_nav::package_of_diagram(store, d).and_then(|package| store.uuid(package).ok())
     }
 
-    /// The package's effective contents asked of the worker for the window's tabs ([`request`]).
     fn request(&self, cx: &mut Ctx<'_>, egui: &egui::Context, context: Uuid) -> Option<u64> {
         request(cx, egui, Requester::View, context)
     }
 
-    /// What finished published ([`poll`]), then `request` as the worker holds it: a result by its
-    /// receiving package's path as the result read it, never as the model has it now, what its
-    /// scene draws (`drawing`): the cards and lines the worker arranged for it, shared, and how
-    /// far it is verified (`verification`); a failure by what asking again can do (`failed`).
     fn read(&self, cx: &mut Ctx<'_>, egui: &egui::Context, request: u64) -> Reading {
         poll(cx, egui);
         match uml(cx.notation_states).map(|state| state.effective.progress(request)) {
@@ -132,10 +96,6 @@ impl EffectiveContents for View {
         }
     }
 
-    /// The path of the element `touched` is, or that the node or line it lies in shows, as the band's
-    /// path reads (the resolver's `package_path`): the names of the namespaces it sits in and its
-    /// own, an unnamed one by its id, outermost first; none for a diagram, a note, or what shows no
-    /// element.
     fn source_path(&self, store: &Store, touched: Obj) -> Option<Vec<String>> {
         let up = |o: &Obj| store.container(*o).ok().flatten().map(|(holder, _)| holder);
         let element = match archforge_diagram::diagram_of(store, touched) {
@@ -151,7 +111,6 @@ impl EffectiveContents for View {
         Some(names)
     }
 
-    /// The worker's job for `request` cancelled while it is pending.
     fn cancel(&self, cx: &mut Ctx<'_>, request: u64) {
         if let Some(state) = uml_mut(cx.notation_states) {
             state.effective.cancel(request);
@@ -160,8 +119,6 @@ impl EffectiveContents for View {
 }
 
 impl Published {
-    /// The keys of the results its scene draws, as [`Arranged::cards`] and then [`Arranged::lines`]
-    /// give them, without copying a card or a line.
     fn drawn(&self) -> impl Iterator<Item = &Arc<LocalKey>> {
         let scene = match &self.scene {
             Scene::Arranged(scene) => Some(scene),
@@ -178,15 +135,6 @@ impl Published {
     }
 }
 
-/// A published result's temporary scene as UML's worker arranged it (398-M), none past the
-/// canvas's limits: each card and line the render gave, in its render map's order, keyed by the
-/// result it shows ([`LocalKey`], shared, not copied), which stays that result's in each result of
-/// the package; each card with its result's metatype, its place and the words of its result's
-/// origins, and each line between the cards its first and last ends are, none for a line with an
-/// end that has no card, with its name, its relationship's kind (`line_kind`) and the words of
-/// its origins. A result of an earlier scene is followed into this one by its counterpart in the
-/// result ([`archforge_uml::effective::counterpart`]: the one of the same role, metatype, parent
-/// chain and sources), once that is drawn here (399-F).
 impl Arranged for Published {
     fn cards(&self) -> Vec<ResultCard> {
         let Scene::Arranged(scene) = &self.scene else { return Vec::new() };
@@ -224,25 +172,12 @@ impl Arranged for Published {
         self.drawn().any(|k| k == found).then(|| Key::new(Arc::clone(found)))
     }
 
-    /// The card drawn here whose result has `source` among its sources, or holds one that has, its
-    /// key their parent ([`LocalKey::parent`]: a member's card), else the line whose result has it.
     fn holding(&self, source: Uuid) -> Option<Key> {
         let has = self.result.keys().filter(|k| k.sources().binary_search(&source).is_ok());
         let holders: Vec<&LocalKey> = has.flat_map(|k| std::iter::successors(Some(k), |k| k.parent())).map(|k| &**k).collect();
         self.drawn().find(|k| holders.contains(&k.as_ref())).map(|k| Key::new(Arc::clone(k)))
     }
 
-    /// The card's or line's result `key` as this result has it (FigCraft E2): its card's name, or
-    /// the names of its line's cards, "Effective result · Read only", after its metatype when its
-    /// card is generic, and its first `pages` hundreds of sources (`PAGE_MAX` each) of the
-    /// `LocalKey::sources` it counts. 398-G's pages of routes are read in turn through one
-    /// `Routes`, each the most it holds, by the cursor the page before gives, so each resumes where
-    /// that one ended (AR-878), until a source past those begins or none follows; a
-    /// source's routes are consecutive there and make one row, by where they come from, its path as
-    /// resolved and the card's rows it gives the result, each without the visibility written
-    /// before it, a generic one naming the source's own owner (`contributed`), and with the type
-    /// the source alone gives a row whose type no rule settles, or none, said apart from a row that
-    /// has no type (399-E2); none for a line's.
     fn inspect(&self, key: &Key, pages: usize) -> Option<Inspection> {
         let Scene::Arranged(scene) = &self.scene else { return None };
         let local = key.of::<LocalKey>()?;
@@ -254,7 +189,6 @@ impl Arranged for Published {
                     true => tr("Effective result · Read only"),
                     false => fmt(&tr("{metatype} · Effective result · Read only"), &[("metatype", &archforge_shell_api::canvas::say(&card.eyebrow))]),
                 };
-                // A generic card's path is its first row, the card's own.
                 let rows = card.compartments.iter().flatten().zip(map.rows.iter().flatten());
                 (card.title.text().into_owned(), kind, rows.filter(|(_, shown)| *shown.key.local != *local).collect())
             }
@@ -267,8 +201,6 @@ impl Arranged for Published {
             }
         };
         let wanted = pages.max(1).saturating_mul(PAGE_MAX);
-        // The relationships of the result's imports and of its merges, sorted, so a route's origins
-        // cost a search of each for each of its edges, not a scan of every edge (AR-878).
         let edges = |kind: RouteKind| {
             let mut edges: Vec<Uuid> = self.result.provenance.routes.iter().filter(|e| e.kind == kind).map(|e| e.relationship).collect();
             edges.sort_unstable();
@@ -296,20 +228,16 @@ impl Arranged for Published {
                 }
             }
             cursor = page.next.as_ref().map(ResultCursor::word);
-            // A page a cap cut short with no route found would be read again at the same cut.
             if cursor.is_none() || !read || sources.len() > wanted {
                 break;
             }
         }
         let more = sources.len() > wanted;
         sources.truncate(wanted);
-        // A row is a source's when it is by the package and the way in of one of the source's own:
-        // the row's source by them is the source's.
         fn by<'a>(refs: &[&SourceRef], shown: &'a Shown) -> Option<&'a SourceRef> {
             shown.sources.iter().find(|s| refs.iter().any(|r| (r.package, r.route) == (s.package, s.route)))
         }
         let unsettled: Vec<&Record> = unsettled(&self.result).collect();
-        // The path a generic row ends with: its result's owner's, looked up once.
         let owners: Vec<Option<&Path>> = rows
             .iter()
             .map(|(_, shown)| {
@@ -335,10 +263,6 @@ impl Arranged for Published {
         Some(Inspection { name, kind, sources })
     }
 
-    /// Where `source` shows now (399-H): the diagrams with a card of it, or of the classifier it
-    /// is a member of, as the search brings it into view, or a line of it, each once in the order
-    /// the model holds them; the default diagram of the first package above it, as its binding
-    /// names it; and whether the project shows the model and revision this result read ([`shown`]).
     fn source_at(&self, cx: &CtxRef<'_>, source: Uuid) -> SourceAt {
         let read = &self.result.header.context;
         let current = shown(cx).is_some_and(|(project, inspected)| project == read.project && inspected == read.inspected);
@@ -364,15 +288,8 @@ impl Arranged for Published {
     }
 }
 
-/// The request the pages of sources Properties lists are bound to: their cursors are made and read
-/// here and handed to no one, so they are bound to no request of an agent's.
 const OWN_PAGES: u64 = 0;
 
-/// A card's row as Properties lists it under the source it comes from (FigCraft E2,
-/// "placedAt : Date"): without the visibility the card writes before it. A generic row ends with
-/// its result's owner's path, `paths`' first, in the receiving package; under the source, whose own
-/// path is `paths`' second, it ends with that source's owner's instead, its real ownership: each
-/// source lists what it gives under its own path (Decision 7).
 fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
     let generic = paths.and_then(|(result, source)| {
         let (_, owner) = source.parts().split_last()?;
@@ -388,10 +305,6 @@ fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
     })
 }
 
-/// The word for a line of the kind `kind` in the language shown, as the authored canvas and
-/// Properties name the kind of the relationship it is drawn for, a private package import's Package
-/// access; none for an n-ary association's leg, an extension and a template binding, each said by
-/// its ends alone, nor for a link or a slot's path, which no effective result holds.
 fn line_kind(kind: LineKind) -> Option<String> {
     Some(match kind {
         LineKind::Association => tr("Association"),
@@ -406,10 +319,6 @@ fn line_kind(kind: LineKind) -> Option<String> {
     })
 }
 
-/// The words that say where a result of `origins` comes from, in the language shown (FigCraft E2's
-/// captions over the cards): each origin it has, Local, Imported then Merged, joined by `+`; none
-/// for none. Their rows are their own (context `origin`), so in each language every one agrees with
-/// the others, never borrowing a metamodel word's gender.
 pub(crate) fn origin_words(origins: Origins) -> Option<String> {
     Some(match (origins.local, origins.imported, origins.merged) {
         (true, false, false) => tr_ctx("origin", "Local"),
@@ -423,11 +332,6 @@ pub(crate) fn origin_words(origins: Origins) -> Option<String> {
     })
 }
 
-/// What the canvas can draw of `published`: its scene, shared as the worker arranged it, nothing
-/// for a package with no effective contents, or the counts and the cap a scene past the canvas's
-/// limits passed (the result stays whole, its members paged). None for a scene stopped at the
-/// request's deadline, which ran out on the machine's load, not on the model, and is drawn again
-/// when asked again ([`Published::out_of_time`]).
 fn drawing(published: &Arc<Published>) -> Option<Drawing> {
     if published.out_of_time() {
         return None;
@@ -437,22 +341,12 @@ fn drawing(published: &Arc<Published>) -> Option<Drawing> {
         Scene::Arranged(_) => Drawing::Scene(Arc::clone(published) as Arc<dyn Arranged>),
         Scene::CanvasLimit { resource, cards, lines, .. } => {
             let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-            // Counted only once planned: none before.
             let counts = ((*cards, *lines) != (0, 0)).then(|| (count(*cards), count(*lines)));
             Drawing::CanvasLimit { counts, counted: counted(*resource), cap: published.limits.cap(*resource) }
         }
     })
 }
 
-/// How far `result` is verified, as UML's checks found it (398-E2): its status, with the count of
-/// its unresolved findings, or of its known violations, which dominate them; the first of the
-/// unresolved ones in the words the Problems section and a merge's Properties say them with, which
-/// Properties lists under the result (FigCraft E2); and the first of its records whose type no
-/// rule gives ([`unsettled`]), each with what its sources give ([`type_unresolved`]), with how many
-/// there are in all. `merge.general.C5`, a merge valid only when every other rule holds, takes the
-/// worst status of the others and says nothing of its own, so it is not counted: each check that
-/// could not be evaluated or found a violation counts once. A result's unresolved findings are its
-/// merges': an import cycle without one stable answer fails the request instead.
 fn verification(result: &EffectiveResult) -> Verification {
     let checks = result.findings.iter().filter(|f| f.rule != Rule::GeneralC5.id());
     let count = |status| u64::try_from(checks.clone().filter(|f| f.status == status).count()).unwrap_or(u64::MAX);
@@ -473,16 +367,10 @@ fn verification(result: &EffectiveResult) -> Verification {
     Verification { checks, unresolved, unsettled: listed, unsettled_total }
 }
 
-/// The records of `result` whose type no rule settles ("Type unresolved",
-/// [`ResultType::Unresolved`]), its elements' then its members', as the band lists them and
-/// Properties gives each source's alternative for them: the same records for both.
 fn unsettled(result: &EffectiveResult) -> impl Iterator<Item = &Record> {
     result.elements.iter().chain(&result.members).filter(|r| matches!(r.ty, Some(ResultType::Unresolved(_))))
 }
 
-/// `record`, whose type no rule gives, in the words of the language shown: its path and name, then
-/// what each source gives, by the classifier that owns it, the receiving one first: a type by its
-/// path, or none, never read as one another. Each path reads as every path does ([`PATH_SEP`]).
 fn type_unresolved(record: &Record, each: &[(&Path, Option<&Path>)]) -> String {
     let given: Vec<String> = each
         .iter()
@@ -498,9 +386,6 @@ fn type_unresolved(record: &Record, each: &[(&Path, Option<&Path>)]) -> String {
     fmt(&tr("Type unresolved for {result}: {alternatives}"), &[("result", &result), ("alternatives", &given.join("; "))])
 }
 
-/// What the import cycles a package reaches leave without one stable answer, in the words of the
-/// language shown: how many of its candidate members, the first by its name, or its id when it has
-/// none.
 fn undecided(open: &[Unresolved]) -> String {
     let first = open.first().map(|u| u.candidate.names.first().map_or_else(|| u.candidate.identity.to_string(), ToString::to_string));
     let n = u64::try_from(open.len()).unwrap_or(u64::MAX);
@@ -509,10 +394,6 @@ fn undecided(open: &[Unresolved]) -> String {
     fmt(&said, &[("name", &first.unwrap_or_default())])
 }
 
-/// What asking again after `failure` can do: a limit reached is reached again unchanged, and so is
-/// a model the resolver refuses, saying which when the import cycles leave no stable answer, a
-/// model invalid as stored, saying what it breaks, or a model whose copy did not build; time run
-/// out, a cancel, another revision shown or work that could not run may finish when asked again.
 fn failed(failure: &Failure) -> Failed {
     match failure {
         Failure::Limit(l) | Failure::Resolve(ResolveError::Stopped(Stopped::Limit(l))) if l.resource != Resource::Deadline => {
@@ -531,8 +412,6 @@ fn failed(failure: &Failure) -> Failed {
     }
 }
 
-/// What `resource` bounds: reading the model, its ownership or nesting, the calculation's work, or
-/// the result, which a view's caps and drawing time, reached only as its scene is drawn, bound too.
 fn bounded(resource: Resource) -> Bounded {
     match resource {
         Resource::SnapshotBytes | Resource::SnapshotRecords | Resource::SnapshotReferences => Bounded::Read,
@@ -548,7 +427,6 @@ fn bounded(resource: Resource) -> Bounded {
     }
 }
 
-/// What `resource` counts, in the words of the language shown, after a number.
 fn counted(resource: Resource) -> String {
     match resource {
         Resource::Depth => tr("levels of ownership or nesting"),

@@ -1,9 +1,3 @@
-//! Arrange a diagram: boxes in layers along their lines, the box a line starts at above the box it
-//! ends at, each layer ordered so lines cross little; groups of boxes with no line between them
-//! side by side, and boxes with no line at all in rows below. A diagram whose lines rank nothing,
-//! a snapshot of objects and their links, is arranged as a graph instead ([`graph`]); its notation
-//! says which ([`Layout`]). Pure geometry over sizes and lines; the command moves the nodes.
-
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -11,20 +5,14 @@ mod graph;
 
 pub use graph::graph;
 
-/// How `diagram.arrange` places a diagram's boxes: its kind's notation says, by the diagram's type
-/// ([`crate::Notation::layout`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
-    /// In layers along the lines ([`arrange`]), for lines that rank what they join.
     #[default]
     Layers,
-    /// In a grid, the boxes a line joins near each other ([`graph`]), for lines that rank nothing,
-    /// as the links between objects.
     Graph,
 }
 
 impl Layout {
-    /// The top-left place of each box, by its index in `sizes`, laid out this way.
     pub fn arrange(self, sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)> {
         match self {
             Self::Layers => arrange(sizes, lines),
@@ -33,28 +21,17 @@ impl Layout {
     }
 }
 
-/// The space between boxes in a layer, and between layers, where the lines run.
 const GAP_X: f64 = 80.0;
 const GAP_Y: f64 = 120.0;
-/// The space between groups, and how wide a row of groups or lone boxes grows before it wraps.
 const GAP_GROUP: f64 = 160.0;
 const ROW: f64 = 2400.0;
-/// Every place lands on this grid.
 const SNAP: f64 = 20.0;
-/// The ordering sweeps: enough to settle a diagram's layers, few enough to stay quick.
 const SWEEPS: usize = 8;
 
-/// The top-left place of each box, by its index in `sizes`, for boxes of `sizes` (width, height)
-/// and lines `lines` between them (from, to); a line naming a box not there is left out. The
-/// arrangement starts at (0, 0).
 pub fn arrange(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)> {
     arrange_until(sizes, lines, || false).unwrap_or_default()
 }
 
-/// [`arrange`], telling `stop` each unit of work just before it is done: a unit for each box, line
-/// or entry a pass visits, puts in a list or moves, the sorts' included (`sorted`); none as soon
-/// as `stop` says to stop. No pass is told in bulk before it runs, so a stop is heard before the
-/// next unit of any of them.
 pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: impl FnMut() -> bool) -> Option<Vec<(f64, f64)>> {
     let stop = &mut stop;
     let n = sizes.len();
@@ -81,7 +58,6 @@ pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: i
         near[*a].insert(*b);
         near[*b].insert(*a);
     }
-    // The groups: boxes joined by lines, largest first; lone boxes apart.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut lone: Vec<usize> = Vec::new();
     for start in 0..n {
@@ -109,7 +85,6 @@ pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: i
         }
     }
     let groups = sorted(stop, groups, |g, h| h.len().cmp(&g.len()))?;
-    // Each group's lines, sorted out once: a line joins two boxes of one group.
     let (mut group_of, mut out) = (Vec::with_capacity(n), Vec::with_capacity(n));
     for _ in 0..n {
         tell(stop)?;
@@ -130,7 +105,6 @@ pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: i
             bucket.push((*a, *b));
         }
     }
-    // Groups in rows, left to right; each laid out in layers.
     let (mut x, mut y, mut row_height) = (0.0_f64, 0.0_f64, 0.0_f64);
     for (group, inner) in groups.iter().zip(&inner) {
         let (places, width, height) = layered(group, inner, &size, stop)?;
@@ -144,7 +118,6 @@ pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: i
         x += width + GAP_GROUP;
         row_height = row_height.max(height);
     }
-    // Lone boxes in rows under the groups.
     let mut lx = 0.0_f64;
     let mut ly = if groups.is_empty() { 0.0 } else { y + row_height + GAP_GROUP };
     let mut lh = 0.0_f64;
@@ -166,15 +139,12 @@ pub fn arrange_until(sizes: &[(f64, f64)], lines: &[(usize, usize)], mut stop: i
     Some(snapped)
 }
 
-/// One group in layers: places relative to its top-left, and its width and height; none when
-/// `stop` says to stop.
 fn layered(
     group: &[usize],
     inner: &[(usize, usize)],
     size: &impl Fn(usize) -> (f64, f64),
     stop: &mut impl FnMut() -> bool,
 ) -> Option<(Vec<(usize, (f64, f64))>, f64, f64)> {
-    // A line that closes a circle is read backwards, so the lines run one way.
     let acyclic = break_cycles(group, inner, stop)?;
     let mut into: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut out_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -183,7 +153,6 @@ fn layered(
         out_of.entry(*a).or_default().push(*b);
         into.entry(*b).or_default().push(*a);
     }
-    // Layers: the longest way down from a box nothing points at.
     let mut layer: BTreeMap<usize, usize> = BTreeMap::new();
     let mut waiting: BTreeMap<usize, usize> = BTreeMap::new();
     let mut ready: VecDeque<usize> = VecDeque::new();
@@ -231,7 +200,6 @@ fn layered(
             row.push(*i);
         }
     }
-    // Order each layer by where its neighbours stand in the layer above, then below, and again.
     let mut at: BTreeMap<usize, f64> = BTreeMap::new();
     for row in &layers {
         for (k, i) in row.iter().enumerate() {
@@ -265,7 +233,6 @@ fn layered(
             }
         }
     }
-    // Places: each layer centred under the widest, layers one under the other.
     let (mut widths, mut width) = (Vec::with_capacity(depth), 0.0_f64);
     for row in &layers {
         let mut row_width = 0.0;
@@ -294,16 +261,12 @@ fn layered(
     Some((places, width, (y - GAP_Y).max(0.0)))
 }
 
-/// The lines with those that close a circle turned round: a depth-first walk from each box in
-/// turn, a line back to a box still being walked is the one that closes it; none when `stop` says
-/// to stop.
 fn break_cycles(group: &[usize], lines: &[(usize, usize)], stop: &mut impl FnMut() -> bool) -> Option<Vec<(usize, usize)>> {
     let mut out_of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (a, b) in lines {
         tell(stop)?;
         out_of.entry(*a).or_default().push(*b);
     }
-    // 0 not walked, 1 being walked, 2 done.
     let mut state: BTreeMap<usize, u8> = BTreeMap::new();
     for &i in group {
         tell(stop)?;
@@ -315,7 +278,6 @@ fn break_cycles(group: &[usize], lines: &[(usize, usize)], stop: &mut impl FnMut
         if state[&start] != 0 {
             continue;
         }
-        // An explicit stack, so a long chain never overflows the call stack.
         let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
         state.insert(start, 1);
         while let Some((i, k)) = stack.pop() {
@@ -349,19 +311,14 @@ fn break_cycles(group: &[usize], lines: &[(usize, usize)], stop: &mut impl FnMut
     Some(turned)
 }
 
-/// The boxes box `i` has lines to in `lines`, by its lines' other ends; none when it has none.
 fn lines_of(lines: &BTreeMap<usize, Vec<usize>>, i: usize) -> &[usize] {
     lines.get(&i).map_or(&[], Vec::as_slice)
 }
 
-/// Tells `stop` a unit of work about to be done; none when it says to stop.
 fn tell(stop: &mut impl FnMut() -> bool) -> Option<()> {
     (!stop()).then_some(())
 }
 
-/// `items` in `order`, stably, as a slice's stable sort gives them, sorted a unit at a time: a
-/// merge sort of their places, its runs doubled each pass, a unit for each place it moves, and for
-/// each item taken in and given out; none as soon as `stop` says to stop.
 fn sorted<T>(stop: &mut impl FnMut() -> bool, items: Vec<T>, order: impl Fn(&T, &T) -> Ordering) -> Option<Vec<T>> {
     let n = items.len();
     let mut from: Vec<usize> = Vec::with_capacity(n);
@@ -380,7 +337,6 @@ fn sorted<T>(stop: &mut impl FnMut() -> bool, items: Vec<T>, order: impl Fn(&T, 
             let (mut i, mut j) = (lo, mid);
             while i < mid || j < hi {
                 tell(stop)?;
-                // The left run's first goes first unless the right run's is strictly before it.
                 let right = j < hi && (i >= mid || item(from[j]).zip(item(from[i])).is_some_and(|(b, a)| order(b, a) == Ordering::Less));
                 if right {
                     into.push(from[j]);
@@ -412,7 +368,6 @@ mod tests {
 
     #[test]
     fn a_line_runs_down_from_the_box_it_starts_at_and_nothing_overlaps() {
-        // Customer → Order → Line, Customer → Invoice, Product → Line; Note alone.
         let sizes = vec![(240.0, 160.0); 6];
         let lines = [(0, 1), (1, 2), (0, 3), (4, 2)];
         let at = arrange(&sizes, &lines);
@@ -442,7 +397,6 @@ mod tests {
 
     #[test]
     fn many_groups_are_arranged_quickly() {
-        // Thirty thousand pairs: each group's lines are sorted out once, not looked for in all.
         let pairs: Vec<(usize, usize)> = (0..30_000).map(|i| (2 * i, 2 * i + 1)).collect();
         let started = std::time::Instant::now();
         let at = arrange(&vec![(100.0, 50.0); 60_000], &pairs);
@@ -450,7 +404,6 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
-    /// The units `arrange_until` tells arranging `sizes` and `lines`, and the places it gives.
     fn told(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> (usize, Option<Vec<(f64, f64)>>) {
         let mut units = 0;
         let places = arrange_until(sizes, lines, || {
@@ -460,18 +413,12 @@ mod tests {
         (units, places)
     }
 
-    /// A box with thousands of lines out and none in is paid for a unit at a time as each pass walks
-    /// its lines, the bulk passes too (the lists filled, the groups and layers sorted), so a stop is
-    /// heard before the next unit of any: every pass tells each line it walks, and stopped at any
-    /// unit it stops there; never stopped, it gives `arrange`'s places.
     #[test]
     fn a_wide_fan_out_is_told_a_unit_at_a_time() {
         let k = 3000;
         let (sizes, lines): (Vec<(f64, f64)>, Vec<(usize, usize)>) = (vec![(100.0, 60.0); k + 1], (1..=k).map(|j| (0, j)).collect());
         let (units, whole) = told(&sizes, &lines);
         assert_eq!(whole.as_deref(), Some(&*arrange(&sizes, &lines)), "the places arrange gives");
-        // Keeping, listing and grouping each line from both ends, sorting it into its group,
-        // breaking circles twice, layering it twice, and each sweep once more.
         assert!(units >= (1 + 1 + 2 + 1 + 2 + 3 + SWEEPS) * k, "{units} units for {k} lines");
         for at in [1, units / 3, units / 2, units - 1, units] {
             let mut seen = 0;
@@ -483,9 +430,6 @@ mod tests {
         }
     }
 
-    /// A sort gives what a slice's stable sort does, ties in their order, telling a unit for each
-    /// item taken in, each place moved in each of its passes and each item given out; stopped at
-    /// any unit, it stops there.
     #[test]
     fn a_sort_is_stable_and_told_each_entry_it_moves() {
         for n in [0_usize, 1, 2, 3, 255, 256, 257, 1000] {
@@ -519,8 +463,6 @@ mod tests {
         }
     }
 
-    /// Asked to stop at its k-th unit it stops there, with no places; never asked, it gives
-    /// `arrange`'s places, having told at least a unit per box and line given.
     #[test]
     fn arranging_stops_at_the_unit_it_is_told_to() {
         let n = 2000;

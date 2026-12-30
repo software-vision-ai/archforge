@@ -1,12 +1,5 @@
-//! Profiles and stereotypes through the window: profiles made in Models, edited in Properties and
-//! applied to packages; stereotypes applied, their values, their picker, and what deleting a
-//! stereotyped element asks.
-
 use super::*;
 
-/// A stereotype made in a profile through the narrow context, as New ▸ Stereotype makes it, asks
-/// Models, in this order, to open the rows above it, to open its name for typing and to show
-/// itself, and Models does all three once the call returns (AR-134, F2).
 #[test]
 fn a_new_stereotype_is_named_in_models_once_the_call_returns() {
     use archforge_shell_api::cx::Request;
@@ -33,8 +26,6 @@ fn a_new_stereotype_is_named_in_models_once_the_call_returns() {
     assert_eq!((shell.state.explorer, shell.state.explorer_collapsed), (Explorer::Models, false), "Models shows, unfolded");
 }
 
-/// A profile's diagram takes no class and no package: a click of either tool is refused, the profile
-/// by its name, and changes nothing.
 #[test]
 fn a_profiles_diagram_refuses_the_class_and_package_tools_by_the_profiles_name() {
     use super::toolbars::press;
@@ -55,22 +46,12 @@ fn a_profiles_diagram_refuses_the_class_and_package_tools_by_the_profiles_name()
     }
 }
 
-/// Profiles and stereotypes (AR-134, design page 08, F1, F2, F5 and F6), in light and dark: a
-/// right click on a package's row in Models opens New ▸, which offers Package and Profile before
-/// the classifiers; a profile is made in one undo step and named in place, `profile` after its
-/// row; New ▸ Stereotype on the profile makes one; its Properties' Extends `+` lists the
-/// metaclasses a stereotype can extend and those it cannot yet, disabled with why, and a pick
-/// extends it in one step, `extends Class` after its row; a property is added through the member editor, typed
-/// by a built-in type; the package's Applied profiles `+` applies the profile in one step,
-/// `applies …` after the package's row. With the profile in use, Unapply is refused under the
-/// rows, the uses counted, nothing written, and Show the uses selects them.
 #[test]
 fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
     use egui_kittest::kittest::Queryable;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1100.0));
         let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
-        // F2: New ▸ on the package.
         let row = rect_of(&h, &format!("workspace.explorer.row.{commerce}"));
         right_click(&mut h, row.center());
         let at = rect_of(&h, "workspace.explorer.contextMenu.newInside").center();
@@ -88,7 +69,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         h.state_mut().explorer.rename = None;
         h.run();
         assert!(painted(&h).iter().any(|t| t == "profile"), "{theme:?}: `profile` after its row");
-        // New ▸ Stereotype on the profile.
         let row = rect_of(&h, &format!("workspace.explorer.row.{profile}"));
         right_click(&mut h, row.center());
         let at = rect_of(&h, "workspace.explorer.contextMenu.newInside").center();
@@ -101,7 +81,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [stereotype.to_string()] })).unwrap();
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
-        // F1: Extends · 0, its + listing what may be extended and what may not.
         assert!(painted(&h).iter().any(|t| t == "Extends · 0"), "{theme:?}: {:?}", painted(&h));
         assert!(painted(&h).iter().any(|t| t.starts_with("Stereotype · in profile Profile 1")));
         assert!(h.query_by_label("Profile: Profile 1").is_some(), "the Profile select's accessible name");
@@ -120,7 +99,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Extends · 1"));
         assert!(painted(&h).iter().any(|t| t == "extends Class"), "{theme:?}: after its row in Models");
-        // A property through the member editor.
         assert!(painted(&h).iter().any(|t| t == "Properties · 0"));
         let at = rect_of(&h, "workspace.properties.attributes.add").center();
         click(&mut h, at);
@@ -134,7 +112,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
             let props = archforge_uml::profiles::properties(st, st.by_uuid(stereotype).unwrap());
             assert_eq!(props.iter().map(|a| archforge_uml::figures::attribute_text(st, *a)).collect::<Vec<_>>(), ["+ table : String"]);
         }
-        // F5: Commerce applies it.
         select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Applied profiles · 0"), "{theme:?}: {:?}", painted(&h));
@@ -147,7 +124,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
         assert!(painted(&h).iter().any(|t| t == "Applied profiles · 1"));
         assert!(painted(&h).iter().any(|t| t == "applies Profile 1"), "after the package's row");
 
-        // F6: in use, Unapply is refused with the uses counted, and they can be selected.
         let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1100.0));
         let (commerce, persistence, _) = archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_profiles::put_profiles(cx, true)).unwrap();
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [commerce] })).unwrap();
@@ -169,9 +145,6 @@ fn profiles_are_made_in_models_edited_in_properties_and_applied_to_packages() {
     }
 }
 
-/// Show stereotype values refused says why under Properties in plain words, as a sentence, never as
-/// the engine words it: a model that can't be changed at the moment. Nothing changes. In light and
-/// dark (AR-431).
 #[test]
 fn show_stereotype_values_refused_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -191,16 +164,11 @@ fn show_stereotype_values_refused_says_why_in_plain_words() {
     }
 }
 
-/// Deleting an element its stereotypes are applied to asks first, from Models too, and the dialog
-/// names the applications that go with it and with what it takes along (owner decision for
-/// AR-135, the design silent: as the nested classifiers are named); the confirmation removes them in
-/// one step. A member selected on its class's panel has the section for itself.
 #[test]
 fn deleting_a_stereotyped_element_names_its_applications() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1100.0));
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_profiles::put_profiles(cx, true)).unwrap();
-        // A member selected: the section is its own.
         let id_attr = {
             let st = h.state().session.as_ref().unwrap().doc();
             let o = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Order").unwrap();
@@ -211,7 +179,6 @@ fn deleting_a_stereotyped_element_names_its_applications() {
         h.run();
         assert!(painted_has(&h, "Stereotypes of id · 1"), "{theme:?}: {:?}", painted(&h));
         assert!(painted_has(&h, "«Id» + id : Integer"), "the member's row says its stereotype");
-        // Order goes with «Entity» and its id's «Id».
         select_named(&mut h, archforge_uml::CLASS, "Order");
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         h.run();
@@ -231,9 +198,6 @@ fn deleting_a_stereotyped_element_names_its_applications() {
     }
 }
 
-/// Removing a member from its editor asks first when stereotype applications would go with it, the
-/// dialog naming them as every other delete of a carrier does, and writes nothing until confirmed;
-/// a member without one goes at once, as before (AR-135).
 #[test]
 fn a_members_remove_asks_before_its_stereotype_applications_go() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -259,7 +223,6 @@ fn a_members_remove_asks_before_its_stereotype_applications_go() {
         let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
         click(&mut h, at);
         assert_eq!(member(&h, "id"), None, "{theme:?}: removed once confirmed");
-        // One without an application goes at once.
         let placed = member(&h, "placedAt").unwrap();
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_panel::open(cx, order, uml_panel::MemberKind::Attribute, Some(placed)));
         h.run();
@@ -270,10 +233,6 @@ fn a_members_remove_asks_before_its_stereotype_applications_go() {
     }
 }
 
-/// A nested package carrying a stereotype is not removed unasked from Models: the dialog names the
-/// application and says its contents move up, and once confirmed the toast says where they went,
-/// as a removal without the dialog does (AR-135). With the Stereotypes picker open, Backspace edits
-/// its filter and never deletes the selected card.
 #[test]
 fn a_stereotyped_nested_package_asks_and_the_picker_keeps_backspace() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -304,7 +263,6 @@ fn a_stereotyped_nested_package_asks_and_the_picker_keeps_backspace() {
         let invoice =
             st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Invoice").unwrap();
         assert_eq!(archforge_uml::commands::package_of(st, invoice).map(|p| archforge_core::name_of(st, p)).as_deref(), Some("Commerce"));
-        // Backspace with the picker open edits its filter, the selected card stays.
         let order = select_named(&mut h, archforge_uml::CLASS, "Order");
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.state_mut().canvas.focused = true;
@@ -327,8 +285,6 @@ fn a_stereotyped_nested_package_asks_and_the_picker_keeps_backspace() {
     }
 }
 
-/// With the Stereotypes picker open while Models has the keys, Backspace and the arrows stay the
-/// picker's: the selected class is neither removed nor left for another row (AR-135, AR-787).
 #[test]
 fn the_picker_keeps_its_keys_from_the_models_tree() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -358,8 +314,6 @@ fn the_picker_keeps_its_keys_from_the_models_tree() {
     }
 }
 
-/// The stereotype picker's filter ignores capitals and accents (AR-747), in light and dark:
-/// *STRASSE* finds *Straße* and *prufung* finds *Prüfung*, each leaving the other out.
 #[test]
 fn the_stereotype_picker_filter_ignores_capitals_and_accents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -386,8 +340,6 @@ fn the_stereotype_picker_filter_ignores_capitals_and_accents() {
     }
 }
 
-/// The editor of a row under a stereotype's Extends or a package's Applied profiles ends with its
-/// row, however that goes, and stays while the row does (AR-1027).
 #[test]
 fn an_editor_under_extends_or_applied_profiles_ends_with_its_row() {
     use serde_json::json;

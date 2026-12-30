@@ -1,6 +1,3 @@
-//! `cargo xtask ico <out.ico> <png>...`: packs rendered PNGs into a Windows icon file, PNG-encoded
-//! entries, largest last (used by the Windows packaging script).
-
 pub fn run(args: &[String]) -> Result<(), String> {
     let [out, pngs @ ..] = args else { return Err("usage: cargo xtask ico <out.ico> <png>...".into()) };
     if pngs.is_empty() {

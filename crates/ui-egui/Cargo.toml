@@ -9,9 +9,6 @@ repository.workspace = true
 publish = false
 
 [features]
-# What the app's window tests and the screenshot tool (the app's `offscreen`) reach in the shell
-# (`archforge_ui_egui::testing`, the Chat panel's states of `chat_fixture` and the fake hosts); never
-# shipped.
 testing = ["dep:egui_kittest"]
 
 [dependencies]
@@ -27,21 +24,15 @@ egui_kittest = { workspace = true, optional = true, features = ["wgpu"] }
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
-# Overwrites an API key typed in Settings once it is handed to the host.
 zeroize.workspace = true
 skrifa.workspace = true
 pulldown-cmark.workspace = true
 egui_commonmark.workspace = true
-# Reads the app icon built in for the bar's brand mark.
 png.workspace = true
-# The folded texts a search matches against, kept between frames (crate::home_search::Found,
-# crate::project_search::Entry).
 craft-i18n.workspace = true
 
 [dev-dependencies]
 archforge-mof = { workspace = true, features = ["testing"] }
-# The shell's tests build the shell with the fake notation's model (ADR 0005), whose screens part
-# they hold themselves; they name no real notation.
 archforge-notations = { workspace = true, features = ["testing"] }
 egui_kittest = { workspace = true, features = ["wgpu"] }
 serde_json.workspace = true

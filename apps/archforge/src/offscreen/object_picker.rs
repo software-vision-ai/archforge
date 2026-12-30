@@ -1,7 +1,3 @@
-//! The list that gives an object's attribute another object (AR-963), each screen the same object,
-//! rex : Dog on the object diagram of the package Family, [`sample`], with a list opened by the
-//! steps a person takes ([`reach`]).
-
 use archforge_mof::Uuid;
 use serde_json::json;
 
@@ -19,9 +15,6 @@ pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceObjectPickerNarrow,
 ];
 
-/// rex : Dog selected on Family's object diagram, owned by jim and walked by ann and an object without
-/// a name; Vet, the type of its vet, has no object. The screens of objects that read alike add a second
-/// jim, in the package Neighbours, and a second object without a name.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let family = sample_run(shell, "uml.package.add", json!({ "name": "Family" }))?;
     let mut classes = Vec::new();
@@ -68,7 +61,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens in the drawn sample the list `screen` shows.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     let (name, part) = match screen {
         Screen::WorkspaceObjectPickerSeveral => ("walkers", "add"),

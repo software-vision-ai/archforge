@@ -1,7 +1,3 @@
-//! What Properties shows beside Effective contents (399-D) is read from the published scene once
-//! for what it lists: the scene, the result, its pages and the language. A repaint with none of
-//! them changed reads nothing.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -15,7 +11,6 @@ use archforge_shell_api::effective::{
 use super::*;
 use crate::effective_sources::{Shown, shown};
 
-/// A published scene that answers any result with one of no sources, and counts the reads.
 #[derive(Default)]
 struct Counted(AtomicUsize);
 
@@ -45,7 +40,6 @@ impl Arranged for Counted {
     }
 }
 
-/// Effective contents nobody asks for: the tab only needs to show a scene published.
 struct Unasked;
 
 impl EffectiveContents for Unasked {
@@ -68,7 +62,6 @@ impl EffectiveContents for Unasked {
     }
 }
 
-/// The tab `tab`, active, showing `scene` published with `selected` picked in it.
 fn publish(shell: &mut Shell, tab: archforge_mof::Uuid, scene: &Arc<Counted>, selected: &Key) {
     let authored = Aside { pan: egui::Vec2::ZERO, zoom: 1.0, selection: Vec::new() };
     let drawing = Drawing::Scene(Arc::clone(scene) as Arc<dyn Arranged>);
@@ -81,15 +74,12 @@ fn publish(shell: &mut Shell, tab: archforge_mof::Uuid, scene: &Arc<Counted>, se
     shell.canvas.active = Some(tab);
 }
 
-/// `n` frames of Properties, each showing the result.
 fn frames(shell: &mut Shell, n: usize) {
     for _ in 0..n {
         assert!(matches!(shown(shell), Some(Shown::Result { .. })), "a result shown");
     }
 }
 
-/// 399-D: repaints with nothing changed read the result once; another page, another result,
-/// another language and another scene each read it once more.
 #[test]
 fn properties_reads_a_result_once_until_what_it_lists_changes() {
     let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);

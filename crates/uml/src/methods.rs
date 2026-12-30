@@ -1,28 +1,14 @@
-//! UML's control methods (ADR 0006): what an agent asks of UML's work that runs past one frame,
-//! and the pages of what it gave, listed here beside UML's command table, so the command-line tool
-//! offers them before Archforge runs, and answered by UML's screens through the shell's agent
-//! hook. Every one only reads: none changes the model, its revision or its undo history.
-
 use archforge_engine::MethodSpec;
 
-/// `uml.package.effective.request`: asks for a package's effective contents as the project shows
-/// them.
 pub const EFFECTIVE_REQUEST: &str = "uml.package.effective.request";
-/// `uml.package.effective.status`: how a request stands.
 pub const EFFECTIVE_STATUS: &str = "uml.package.effective.status";
-/// `uml.package.effective.cancel`: stops a request pending.
 pub const EFFECTIVE_CANCEL: &str = "uml.package.effective.cancel";
-/// `uml.package.effective.members`: a page of a ready request's members.
 pub const EFFECTIVE_MEMBERS: &str = "uml.package.effective.members";
-/// `uml.package.effective.findings`: a page of a ready request's findings.
 pub const EFFECTIVE_FINDINGS: &str = "uml.package.effective.findings";
-/// `uml.package.effective.sources`: a page of the routes by which one member's sources contribute.
 pub const EFFECTIVE_SOURCES: &str = "uml.package.effective.sources";
 
-/// The `request` parameter of the status and the cancel.
 const REQUEST: &str = "request: integer; the request's number, as uml.package.effective.request gave it";
 
-/// The parameters of a page: `request`, then `$cursor`, the cursor's line, then `page_size`.
 macro_rules! page_params {
     ($cursor:literal) => {
         concat!(
@@ -33,7 +19,6 @@ macro_rules! page_params {
     };
 }
 
-/// UML's control methods, in the order an agent uses them.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: EFFECTIVE_REQUEST,

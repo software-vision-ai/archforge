@@ -1,16 +1,8 @@
-//! An object's card on a structure diagram (AR-942): placed by a command it shows its title whole;
-//! renamed in place by its name alone; taken off the diagram or deleted from the model from its
-//! card; gone to from the search; and its values the card's rows (AR-953). Placed by the Object tool
-//! and dragged from Models (AR-945).
-
 use serde_json::json;
 
 use super::toolbars::{diagram_of_each_type, press};
 use super::*;
 
-/// A structure diagram of a package of its own, open at 100 %, with `don : Person` and `: Party`
-/// on it, Party abstract. Gives the harness and the ids of the package, the diagram,
-/// Person, don and don's card.
 fn objects_shown(theme: ThemeKind) -> (Harness<'static, Shell>, [String; 5]) {
     let mut h = workspace_harness(theme, egui::vec2(1728.0, 1080.0));
     let s = h.state_mut().session.as_mut().unwrap();
@@ -30,28 +22,21 @@ fn objects_shown(theme: ThemeKind) -> (Harness<'static, Shell>, [String; 5]) {
     (h, [package, d, person, don, card])
 }
 
-/// Shows the diagram at `zoom` from its top left.
 fn at_zoom(h: &mut Harness<'static, Shell>, zoom: f32) {
     let canvas = &mut h.state_mut().canvas;
     (canvas.zoom, canvas.pan) = (zoom, egui::vec2(0.0, 0.0));
     h.run();
 }
 
-/// The name the model holds for `element`.
 fn name_of(h: &Harness<'static, Shell>, element: &str) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_core::name_of(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap())
 }
 
-/// The texts drawn on the card `node`, its title among them.
 fn on_card(h: &Harness<'static, Shell>, node: &str) -> Vec<String> {
     texts_in(h, rect_of(h, &format!("workspace.canvas.node.{node}"))).into_iter().map(|(t, _)| t).collect()
 }
 
-/// A double click on an object's card, with its details or from afar, opens its name alone, never
-/// its classifiers: typed and committed it is the object's name in one step, and emptied it makes
-/// the object anonymous. A name another object of its package has is refused and stays open. In
-/// light and dark.
 #[test]
 fn an_objects_card_renames_its_name_alone_in_place() {
     for (theme, zoom) in [(ThemeKind::Light, 1.0), (ThemeKind::Dark, 1.0), (ThemeKind::Light, 0.45)] {
@@ -66,7 +51,6 @@ fn an_objects_card_renames_its_name_alone_in_place() {
             h.state_mut().canvas.rename.as_mut().unwrap().text = text.into();
             h.run();
             key(h, egui::Key::Enter, egui::Modifiers::NONE);
-            // Past a double click's time, so the next starts anew.
             (0..45).for_each(|_| h.step());
         };
         let before = revision(&h);
@@ -85,8 +69,6 @@ fn an_objects_card_renames_its_name_alone_in_place() {
     }
 }
 
-/// Delete takes an object's card off the diagram and keeps the object; Shift+Delete asks and
-/// takes it from the model, its card with it.
 #[test]
 fn an_objects_card_leaves_the_diagram_or_the_model() {
     let (mut h, [_, d, _, don, card]) = objects_shown(ThemeKind::Light);
@@ -95,7 +77,6 @@ fn an_objects_card_leaves_the_diagram_or_the_model() {
         st.list(st.by_uuid(archforge_mof::Uuid::parse(&d).unwrap()).unwrap(), archforge_diagram::diagram::NODE).unwrap().len()
     };
     let select = |h: &mut Harness<'static, Shell>| {
-        // Past a double click's time, so the click is one alone.
         (0..45).for_each(|_| h.step());
         let at = rect_of(h, &format!("workspace.canvas.node.{card}")).center();
         click(h, at);
@@ -117,8 +98,6 @@ fn an_objects_card_leaves_the_diagram_or_the_model() {
     assert_eq!(shown(&h), 1, "and its card with it");
 }
 
-/// The search goes to an object on the diagram that shows it: opened, its card in view and
-/// selected.
 #[test]
 fn the_search_goes_to_an_objects_card() {
     let (mut h, [_, d, _, don, card]) = objects_shown(ThemeKind::Light);
@@ -135,8 +114,6 @@ fn the_search_goes_to_an_objects_card() {
     assert!(h.ctx.content_rect().contains(at.center()), "in view: {at:?}");
 }
 
-/// A card placed without a size shows its whole title, whatever it is called: with its details, and
-/// alone one zoom step below them, where it no longer shrinks with the card.
 #[test]
 fn a_placed_objects_card_shows_its_whole_title() {
     let (mut h, [_, d, person, ..]) = objects_shown(ThemeKind::Light);
@@ -154,17 +131,11 @@ fn a_placed_objects_card_shows_its_whole_title() {
         for (card, name) in cards.iter().zip(names) {
             let title = format!("{name} : Person");
             let drawn = texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{card}")));
-            // Cut, it would be laid out in other glyphs, the ellipsis among them.
             assert!(drawn.contains(&(title.clone(), title.chars().count())), "{title} at {zoom}: {drawn:?}");
         }
     }
 }
 
-/// An object's values are the rows of its card (AR-953), as an agent's commands set them: `feature
-/// = value` at the card's inset under its title, the type where the diagram shows it, and the card
-/// grown to hold them at the width it had. Undo takes a row and its growth back and redo brings
-/// both again. Selected, the card offers no member to add, as an object has none. From afar it is
-/// its title alone. In light and dark.
 #[test]
 fn an_objects_card_shows_its_values() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -209,7 +180,6 @@ fn an_objects_card_shows_its_values() {
     }
 }
 
-/// The ids of the objects in the model, in no order that matters, and of the diagrams that show one.
 fn objects_and_shown_on(h: &Harness<'static, Shell>) -> (Vec<archforge_mof::Uuid>, Vec<archforge_mof::Uuid>) {
     let st = h.state().session.as_ref().unwrap().doc();
     let objects: Vec<_> = st.alive().filter(|o| archforge_uml::objects::is_object(st, *o)).collect();
@@ -218,7 +188,6 @@ fn objects_and_shown_on(h: &Harness<'static, Shell>) -> (Vec<archforge_mof::Uuid
     (objects.iter().map(|o| st.uuid(*o).unwrap()).collect(), on)
 }
 
-/// Where the diagram `d` shows `element`: its card's centre and size, in the diagram's own units.
 fn card_on(h: &Harness<'static, Shell>, d: archforge_mof::Uuid, element: archforge_mof::Uuid) -> ((f64, f64), (f64, f64)) {
     let st = h.state().session.as_ref().unwrap().doc();
     let (d, e) = (st.by_uuid(d).unwrap(), st.by_uuid(element).unwrap());
@@ -227,7 +196,6 @@ fn card_on(h: &Harness<'static, Shell>, d: archforge_mof::Uuid, element: archfor
     ((b.x + b.width / 2.0, b.y + b.height / 2.0), (b.width, b.height))
 }
 
-/// Opens the diagram `d` at 100 % from its top left, and gives the screen point at (400, 300) of it.
 fn shown_at_100(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid) -> egui::Pos2 {
     archforge_ui_egui::canvas::open(h.state_mut(), d);
     h.run();
@@ -235,16 +203,10 @@ fn shown_at_100(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid) -> egui
     rect_of(h, "workspace.canvas").min + egui::vec2(400.0, 300.0)
 }
 
-/// Whether `centre` is (400, 300) to the unit a card's corner is rounded to.
 fn at_400_300(centre: (f64, f64)) -> bool {
     (centre.0 - 400.0).abs() <= 0.5 && (centre.1 - 300.0).abs() <= 0.5
 }
 
-/// The Object tool on an object diagram: a click makes an object of no name and no classifier in the
-/// diagram's package with its card, centred under the click, as high as an agent's `diagram.place`
-/// makes it and 180 wide, selected, its name open and empty, the tool back to Select. A name typed
-/// is its name. One Undo of the placement takes the object and its card back, one Redo gives both
-/// again. In light and dark.
 #[test]
 fn the_object_tool_places_an_object_named_in_place_as_one_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -287,8 +249,6 @@ fn the_object_tool_places_an_object_named_in_place_as_one_undo_step() {
     }
 }
 
-/// More tools on a package diagram opens Object, which a click on the canvas places as the Object
-/// tool of an object diagram does.
 #[test]
 fn an_object_picked_in_more_is_placed_on_a_package_diagram() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -302,11 +262,8 @@ fn an_object_picked_in_more_is_placed_on_a_package_diagram() {
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add object"));
 }
 
-/// What the control `id` shows and says: the textures of the icons drawn on it in the accent, and
-/// whether a screen reader reads it as `name`.
 fn shows(h: &Harness<'static, Shell>, theme: ThemeKind, id: &str, name: &str) -> (Vec<egui::TextureId>, bool) {
     use egui_kittest::kittest::{NodeT, Queryable};
-    /// Collects the texture of every mesh of `s` in `r` tinted `accent` throughout.
     fn walk(s: &egui::Shape, r: egui::Rect, accent: egui::Color32, out: &mut Vec<egui::TextureId>) {
         match s {
             egui::Shape::Mesh(m) if !m.vertices.is_empty() && m.vertices.iter().all(|v| r.contains(v.pos) && v.color == accent) => {
@@ -323,10 +280,6 @@ fn shows(h: &Harness<'static, Shell>, theme: ThemeKind, id: &str, name: &str) ->
     (icons, h.query_all_by_label(name).any(|n| n.accesskit_node().locate().0 == node))
 }
 
-/// On a class diagram Object is a row of the Class tool's menu, under the kinds. Picked with a click
-/// or the keys, it turns the Class button into Object's, icon and name, and the menu marks it alone;
-/// a click on the canvas places an object as the Object tool does. Placed, or put down with Escape,
-/// it gives the button back the kind of classifier it had. In light and dark.
 #[test]
 fn the_class_tools_menu_places_an_object_on_a_class_diagram_and_keeps_its_kind() {
     const CLASS_TOOL: &str = "workspace.tools.classifier";
@@ -376,8 +329,6 @@ fn the_class_tools_menu_places_an_object_on_a_class_diagram_and_keeps_its_kind()
     }
 }
 
-/// An object placed by the tool, named as it is typed and given its class in Properties, shows
-/// `don : Person` whole at 100 %: its card, made while its header was empty, has the room.
 #[test]
 fn an_object_placed_by_the_tool_shows_the_name_and_class_given_next_uncut() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -397,12 +348,9 @@ fn an_object_placed_by_the_tool_shows_the_name_and_class_given_next_uncut() {
     let card = node_ids(&h).pop().expect("its card");
     let drawn = texts_in(&h, rect_of(&h, &card));
     let title = "don : Person";
-    // Cut, it would be laid out in other glyphs, the ellipsis among them.
     assert!(drawn.contains(&(title.into(), title.chars().count())), "{drawn:?}");
 }
 
-/// The package Sales, its row open in Models, with a diagram of each type and the object
-/// don : Person; the harness, the class and the object diagram, and don.
 fn don_in_models(theme: ThemeKind) -> (Harness<'static, Shell>, [archforge_mof::Uuid; 2], archforge_mof::Uuid) {
     let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
     let [class, _, object] = diagram_of_each_type(&mut h);
@@ -417,14 +365,10 @@ fn don_in_models(theme: ThemeKind) -> (Harness<'static, Shell>, [archforge_mof::
     (h, [class, object], don)
 }
 
-/// The middle of `element`'s row in Models.
 fn row_of(h: &Harness<'static, Shell>, element: archforge_mof::Uuid) -> egui::Pos2 {
     rect_of(h, &format!("workspace.explorer.row.{element}")).center()
 }
 
-/// An object dragged from Models onto two diagrams has a card on each, centred where it was let go,
-/// each one undo step. Onto a diagram that shows it already it is said so and nothing changes. One
-/// card deleted from its diagram, the object and its other card stay. In light and dark.
 #[test]
 fn an_object_dragged_from_models_is_shown_on_each_diagram_and_one_card_goes_alone() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -454,7 +398,6 @@ fn an_object_dragged_from_models_is_shown_on_each_diagram_and_one_card_goes_alon
     }
 }
 
-/// An object dragged onto a package's row in Models moves there, its cards kept.
 #[test]
 fn an_object_dragged_onto_a_package_in_models_moves_there() {
     let (mut h, [class, _], don) = don_in_models(ThemeKind::Light);
@@ -471,8 +414,6 @@ fn an_object_dragged_onto_a_package_in_models_moves_there() {
     assert_eq!(objects_and_shown_on(&h).1, [class], "still on its diagram");
 }
 
-/// An object dragged onto a class's row in Models moves to that class's package and keeps its
-/// classifiers; onto a class of its own package it stays, with no undo step.
 #[test]
 fn an_object_dragged_onto_a_class_in_models_moves_to_its_package() {
     let (mut h, _, don) = don_in_models(ThemeKind::Light);
@@ -496,9 +437,6 @@ fn an_object_dragged_onto_a_class_in_models_moves_to_its_package() {
     assert_eq!(archforge_uml::objects::header(st, object), "don : Person", "its class is kept");
 }
 
-/// A profile's diagram shows no object: the Object tool's click and an object dragged there from
-/// Models are each refused with the reason, and leave no object, no card and no undo step behind. An
-/// object without a name is called what its row in Models says.
 #[test]
 fn a_profiles_diagram_refuses_an_object_and_keeps_nothing_of_it() {
     let (mut h, _, don) = don_in_models(ThemeKind::Light);

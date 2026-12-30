@@ -1,10 +1,3 @@
-//! Two people's branches of one project, merged in Dolt in both directions. What either added is
-//! there, what either removed is gone, an order one of them gave stays, and what cannot stand
-//! together is refused, by the table named here, and changes nothing. Every step is one of the app's
-//! own commands, an undo or a redo, a version saved, or an earlier version restored.
-//!
-//! The numbers in front of the pairs are those of the table of cases this was built from (AR-995).
-
 use archforge_mof::claims::Key;
 use archforge_mof::places::{ListRule, Mark, Rank};
 use archforge_mof::schema::Junction;
@@ -16,14 +9,12 @@ use super::*;
 mod resting;
 pub(super) mod same_step;
 
-/// One person's work on a branch of `project`: the open session, and every version saved so far.
 pub(super) struct Line<'a> {
     project: &'a Project,
     schema: &'a ModelSchema,
     pub(super) branch: String,
     pub(super) s: Session,
     pub(super) versions: Vec<rows::Rows>,
-    /// What this line made, by the name it was given: `$name` stands for its id in a later step.
     made: BTreeMap<String, String>,
     ids: u64,
 }
@@ -40,26 +31,21 @@ fn redo() -> Edit {
     ("redo", Json::Null)
 }
 
-/// Knows what is named `name` in the element `of`, which no step that is asked of the line answers,
-/// by the name `as_`.
 fn find(of: Json, name: &str, as_: &str) -> Edit {
     ("find", json!({ "in": of, "name": name, "as": as_ }))
 }
 
-/// The id of the element named `name` that the element `of` owns.
 fn named_in(st: &Store, of: &str, name: &str) -> String {
     let of = st.by_uuid(Uuid::parse(of).unwrap()).unwrap();
     let there = |x: &Obj| archforge_core::name_of(st, *x) == name && st.container(*x).unwrap().is_some_and(|(owner, _)| owner == of);
     st.uuid(st.alive().find(there).unwrap_or_else(|| panic!("nothing is named {name} there"))).unwrap().to_string()
 }
 
-/// Restores the version `n`, counted from the project's first, 0.
 fn restore(n: usize) -> Edit {
     ("restore", json!(n))
 }
 
 impl<'a> Line<'a> {
-    /// A branch of its own from `from`, whose newest version is the last of `versions`, opened.
     pub(super) fn new(project: &'a Project, schema: &'a ModelSchema, branch: &str, from: &str, versions: &[rows::Rows], start: u64) -> Line<'a> {
         project.run_on_branch(from, &format!("CALL DOLT_BRANCH('{branch}', '{from}')")).unwrap();
         let s = archforge_notations::NOTATIONS.session_from_rows(versions.last().unwrap(), ids(start)).unwrap();
@@ -73,7 +59,6 @@ impl<'a> Line<'a> {
         out
     }
 
-    /// Saves a version when there is anything to save; what is saved reads back row by row.
     pub(super) fn save(&mut self) {
         let rows = rows_of(self.s.doc(), self.schema);
         let saved = self.on_branch(|p| {
@@ -88,10 +73,6 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// Restores the version `n` in the steps the app takes: a version in which nothing differs is not
-    /// restored, unsaved work is kept as a version, and the version's rows are written, made a version
-    /// and opened as they read back, without the undo steps. That the app takes them is its own test's
-    /// to show (`a_version_the_app_restores_merges_as_what_it_holds`). Whether it was restored.
     pub(super) fn restore(&mut self, n: usize) -> bool {
         let (now, version) = (rows_of(self.s.doc(), self.schema), self.versions[n].clone());
         if archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &now, &version, |_| {}).unwrap().is_empty() {
@@ -132,7 +113,6 @@ impl<'a> Line<'a> {
             }
             _ => {
                 let mut p = self.filled(p);
-                // What has no name of its own is known by `as`.
                 let name = p.as_object_mut().and_then(|p| p.remove("as")).or_else(|| p.get("name").cloned());
                 let (id, changed) = self.watched(|s| match *command {
                     "undo" => s.undo().map(|_| String::new()).unwrap(),
@@ -148,8 +128,6 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// Gives an element another `name` or puts it into another package, `to`, which its commands refuse.
-    /// The session goes on without the steps made so far.
     fn by_hand(&mut self, p: &Json) {
         self.ids += 1 << 16;
         let empty = archforge_notations::NOTATIONS.store(ids(self.ids)).unwrap();
@@ -170,8 +148,6 @@ impl<'a> Line<'a> {
         self.s = archforge_notations::NOTATIONS.session_from_rows(&rows_of(&st, schema), ids(self.ids + (1 << 15))).unwrap();
     }
 
-    /// Does `step`, and checks that each list decided as a whole in which it changed anything, at any
-    /// depth, has another mark; what `step` gives, and whether it changed the model.
     pub(super) fn watched<T>(&mut self, step: impl FnOnce(&mut Session) -> T) -> (T, bool) {
         let was = rows_of(self.s.doc(), self.schema);
         let done = step(&mut self.s);
@@ -184,14 +160,12 @@ impl<'a> Line<'a> {
     }
 }
 
-/// Converts a relationship as its preview says it would.
 fn converted(s: &mut Session, mut p: Json) -> String {
     let preview = s.execute("uml.relationship.convert.preview", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
     p["token"] = preview["token"].clone();
     run(s, "uml.relationship.convert.apply", p)
 }
 
-/// The app's commands as edits, each element by its name in `o`, or by `$name` when the line made it.
 struct Do<'a>(&'a Named);
 
 impl Do<'_> {
@@ -365,10 +339,6 @@ impl Do<'_> {
     }
 }
 
-/// The model most pairs start from: the workshop, a class of five attributes and two operations, an
-/// enumeration, a data type, an object with values of both, an association of three ends, a
-/// stereotype with a property, a wide table with a key, an index and a unique constraint, a line on
-/// a diagram, and what has no name.
 pub(super) fn crowd() -> (Session, Named) {
     let (mut s, mut o) = workshop();
     let mut make = |o: &mut Named, name: &'static str, edit: Edit| {
@@ -458,7 +428,6 @@ pub(super) fn crowd() -> (Session, Named) {
         let edit = Do(&o).attribute(class, name);
         make(&mut o, "", edit);
     }
-    // An object and an association class without a name, and a diagram of a package of its own.
     let edit = Do(&o).object("R", "");
     make(&mut o, "nobody", edit);
     let edit = ("uml.association-class.add", json!({ "name": "", "from": o["Moves"], "to": o["Graded"] }));
@@ -470,9 +439,6 @@ pub(super) fn crowd() -> (Session, Named) {
     (s, o)
 }
 
-/// The crowd with what has four parts in an order: `has`, an association of A and B whose first end has
-/// the qualifiers p, r, s and t, and the class Many with as many template parameters. The qualifiers are
-/// known as `p` and so on, the parameters as `P` and so on.
 pub(super) fn ordered() -> (Session, Named) {
     let (mut s, mut o) = crowd();
     let has = made(&mut s, &("uml.association.add", json!({ "from": o["A"], "to": o["B"], "name": "has" })));
@@ -486,18 +452,12 @@ pub(super) fn ordered() -> (Session, Named) {
     (s, o)
 }
 
-/// What a pair of branches comes to.
 enum Want {
-    /// Refused in both directions; this table is among those that stop it.
     Refused(&'static str),
-    /// Merged, with these lists read as these names, and these findings.
     Clean(Vec<(Json, PropId, &'static str)>, Vec<&'static str>),
-    /// Merged without a finding, with this many elements of these classes, and no diagram shows an
-    /// element by two lines.
     Count(Vec<(ClassId, usize)>),
 }
 
-/// Merged, with nothing further to say than what every merge must keep.
 fn clean() -> Want {
     Want::Clean(vec![], vec![])
 }
@@ -506,10 +466,8 @@ fn reads(owner: Json, list: PropId, names: &'static str) -> Want {
     Want::Clean(vec![(owner, list, names)], vec![])
 }
 
-/// What it is, what the version both start from does first, and what each of the two does.
 type Pair = (&'static str, Vec<Edit>, [Vec<Edit>; 2], Want);
 
-/// Runs `pairs` against one project that starts as `all`, each both ways, and says all that fail.
 fn hold(name: &str, (s, _): &(Session, Named), pairs: &[Pair]) {
     let env = Env::new(name);
     let schema = schema();
@@ -524,7 +482,6 @@ fn hold(name: &str, (s, _): &(Session, Named), pairs: &[Pair]) {
     assert!(failed.is_empty(), "{} of {} pairs:\n{}", failed.len(), pairs.len(), failed.join("\n"));
 }
 
-/// Makes the two branches of `pair` and merges them; what is not as it says, if anything.
 fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize, (_, common, edits, want): &Pair) -> Result<(), String> {
     let start = (n as u64 + 1) << 32;
     let mut shared = Line::new(project, schema, &format!("shared-{n}"), "main", std::slice::from_ref(first), start);
@@ -535,7 +492,6 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
         line.made.clone_from(&shared.made);
         line
     });
-    // One goes on in the session that saved the common version: its undo reaches behind it.
     std::mem::swap(&mut lines[0].s, &mut shared.s);
     for (line, edits) in lines.iter_mut().zip(edits) {
         edits.iter().for_each(|edit| line.does(edit));
@@ -590,7 +546,6 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
             return Err(format!("reads {read:?}"));
         }
     }
-    // The merged project goes on.
     run(&mut found.session, "uml.package.add", json!({ "name": "Afterwards" }));
     goes_to(project, SafeBranch::typed(&format!("{}-takes-{}", branches[0], branches[1])).unwrap());
     let rows = rows_of(found.session.doc(), schema);
@@ -601,18 +556,12 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
     if sorted(&rows_of(again.doc(), schema)) == sorted(&rows) { Ok(()) } else { Err("saved and opened again it is another".into()) }
 }
 
-/// A clean merge: its rows, the model opened from them, and the codes of what is found in it.
 pub(super) struct Joined {
     pub(super) rows: rows::Rows,
     session: Session,
     findings: Vec<&'static str>,
 }
 
-/// Merges the two `branches` in both directions: none when both are refused. Where they are clean,
-/// both give one result, which keeps what every merge must ([`kept`]) and opens as it is stored:
-/// nothing in it is mended, and written again it leaves nothing unsaved. So every digest, claim,
-/// anchor and rest is the one a fresh write of the model gives. A primitive type is a built-in one
-/// only when it was one on either side, and every extension is in its stereotype's profile.
 pub(super) fn joined(
     project: &Project,
     schema: &ModelSchema,
@@ -651,7 +600,6 @@ pub(super) fn joined(
     Ok(Some(Joined { rows, session: opened.session, findings: opened.problems.iter().map(|p| p.code).collect() }))
 }
 
-/// Whether every extension is owned by what owns its stereotype.
 fn extensions_with_their_stereotypes(st: &Store) -> bool {
     let owner = |x: Obj| st.container(x).unwrap().map(|(owner, _)| owner);
     let named = |x: Obj, by: PropId| st.get(x, by).unwrap().as_ref();
@@ -661,14 +609,10 @@ fn extensions_with_their_stereotypes(st: &Store) -> bool {
     })
 }
 
-/// Whether an entry of a list is an element under a fixed id ([`Store::create_once`]).
 fn made_once(entry: &str) -> bool {
     entry.strip_prefix("Id(Uuid(").is_some_and(|id| id.as_bytes()[14] == b'8')
 }
 
-/// What becomes of a thing that was `was` where a merge takes `one` and `other`: what the side that
-/// changed it made of it, and none where both did, differently. Where what both come from has no one
-/// state of the thing, `was` is none, and both sides must have it alike.
 fn together<T: PartialEq>(was: Option<T>, one: T, other: T) -> Option<T> {
     if one == other || was.as_ref() == Some(&one) {
         Some(other)
@@ -679,18 +623,13 @@ fn together<T: PartialEq>(was: Option<T>, one: T, other: T) -> Option<T> {
     }
 }
 
-/// What the two sides of a merge come from.
 #[derive(Debug, PartialEq)]
 pub(super) enum Base<T = rows::Rows> {
-    /// One version, or what two come to without a clash.
     One(T),
-    /// Two versions that clash, or three and more, and what each two of them come from: the first and the
-    /// second, the first and the third, and so on.
     Several(Vec<T>, Vec<Base<T>>),
 }
 
 impl Base {
-    /// Whether it is two versions that clash.
     pub(super) fn clashes(&self) -> bool {
         matches!(self, Base::Several(all, _) if all.len() == 2)
     }
@@ -706,7 +645,6 @@ impl Base {
 }
 
 impl Base<Read> {
-    /// The versions themselves, without what they come from.
     fn versions(&self) -> &[Read] {
         match self {
             Base::One(read) => std::slice::from_ref(read),
@@ -714,7 +652,6 @@ impl Base<Read> {
         }
     }
 
-    /// Adds every list one of the versions has or has a mark of, or one they come from.
     fn lists(&self, all: &mut BTreeSet<(usize, Uuid)>) {
         all.extend(self.versions().iter().flat_map(Read::known));
         if let Base::Several(_, from) = self {
@@ -722,9 +659,6 @@ impl Base<Read> {
         }
     }
 
-    /// What `say` says of a thing in the version whose state of it both sides come from: of several, the
-    /// one that wins against each of the others, merged with it. None where two of them clash on the thing,
-    /// or where none wins.
     fn says<T: PartialEq>(&self, say: &dyn Fn(&Read) -> T) -> Option<T> {
         let (all, from) = match self {
             Base::One(read) => return Some(say(read)),
@@ -741,8 +675,6 @@ impl Base<Read> {
         said.into_iter().enumerate().find(|(n, _)| !loses.contains(n)).map(|(_, said)| said)
     }
 
-    /// What there is to say of the element `id` in what both sides come from; none where that has no one
-    /// state of it, as something of it has none.
     fn said_of(&self, id: &Uuid) -> Option<BTreeMap<Thing, String>> {
         let things: BTreeSet<Thing> = self.versions().iter().flat_map(|read| read.said_of(id).into_keys()).collect();
         let mut out = BTreeMap::new();
@@ -755,23 +687,6 @@ impl Base<Read> {
     }
 }
 
-/// What a clean merge of two versions that come from `base` must keep, read from the rows alone.
-///
-/// * Every element and every entry of a tag that either added is there, and none that either removed.
-///   Nothing is removed that the other changed.
-/// * An element is where the one who moved it put it, at the place it has there, and each of its cells is as
-///   the one who changed it left it; no two changed one differently. So is every mark, that of an empty
-///   list too. What is stored by its owner and its name is not moved by one and renamed by the other.
-/// * Where one gave a list no other order, the other's order stands, and where both gave it the same
-///   one, that does. A list decided as a whole is, with all inside its entries, as the one who changed
-///   it left it, and no two changed it differently.
-///   An element that went and was made again under its fixed id is a new one, and no mark says that it
-///   stands elsewhere now: where it stands among the others is held to nothing.
-/// * The entries of every list stand in the order of their ranks, and in one decided as a whole the ranks
-///   are the positions ([`in_place`]).
-///
-/// Where the versions both come from clash on something of an element, or none of three has the last word,
-/// nothing says what the element was. Then a merge is taken only if both sides have all of it alike by now.
 fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
     for (rows, whose) in [(sides[0], "the one side"), (sides[1], "the other side"), (merged, "the merge")] {
         in_place(schema, rows).map_err(|why| format!("{whose}: {why}"))?;
@@ -803,7 +718,6 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
         if merged.cells.contains_key(id) {
             continue;
         }
-        // One of them removed it. What the other has no more went with it all the same.
         for (thing, said) in [&one, &other].iter().zip(&sides).filter(|(side, _)| side.cells.contains_key(id)).flat_map(|(_, said)| said) {
             if was.get(thing) != Some(said) {
                 return Err(format!("{id} was removed and what the other changed of it lost: its {}", thing.0));
@@ -854,8 +768,6 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
             if Some(theirs.mark(*list)) != marked && !alike_by_now {
                 continue;
             }
-            // Made again where a side has the mark that was there and the entry under another rank, or
-            // both have a new one and the entry two ranks.
             let rank = |read: &Read, entry: &str| read.ranks.get(&(list.0, list.1, entry.to_string())).cloned();
             let again = |entry: &str| {
                 let was = base.says(&|read| rank(read, entry)).flatten();
@@ -881,9 +793,6 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
     merged.cells.keys().try_for_each(|id| same(id, "at the place", &|read| read.placed.get(id).cloned()))
 }
 
-/// Whether the entries of every list of `rows` that owns them stand in the order of their ranks, and in a
-/// list decided as a whole each has the rank of its position: then one order has one set of ranks, and two
-/// that say the same of a list have the same rows of it.
 fn in_place(schema: &ModelSchema, rows: &rows::Rows) -> Result<(), String> {
     let rules = archforge_notations::NOTATIONS.list_rules();
     for ((junction, entries), ranks) in schema.junctions().iter().zip(&rows.junctions).zip(&rows.order.ranks) {
@@ -902,14 +811,10 @@ fn in_place(schema: &ModelSchema, rows: &rows::Rows) -> Result<(), String> {
     Ok(())
 }
 
-/// Two versions that clash and come from `from`.
 fn clash(one: &rows::Rows, other: &rows::Rows, from: &rows::Rows) -> Base {
     Base::Several(vec![one.clone(), other.clone()], vec![Base::One(from.clone())])
 }
 
-/// The check above sees a merge that loses the order both branches gave a list, with one version they
-/// both come from and with two that clash, whichever of the two has the order as it was before them, or
-/// neither.
 #[test]
 fn a_merge_that_loses_an_order_both_have_is_found() {
     let schema = schema();
@@ -921,7 +826,6 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
     for from in [&first, &moved, &elsewhere] {
         bases.extend([clash(&moved, &first, from), clash(&first, &moved, from)]);
     }
-    // Its marks are right, or they would be what is found.
     let mut lost = first.clone();
     lost.order.marks.clone_from(&moved.order.marks);
     for base in bases {
@@ -931,11 +835,6 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
     }
 }
 
-/// The check above sees a merge that takes away what the other side changed: its name, its place among the
-/// others, what holds it, or the order of a list it has. So it does where one of two versions that clash
-/// had it away already and the other had changed it, and the side that has it still has it as it was before
-/// both. Where both versions had changed it, each in its way, the element has no one state, so a merge that
-/// takes it away from a side that has it as one of them is found as well.
 #[test]
 fn a_merge_that_takes_away_what_the_other_changed_is_found() {
     let schema = schema();
@@ -972,11 +871,6 @@ fn a_merge_that_takes_away_what_the_other_changed_is_found() {
     }
 }
 
-/// The check above holds a merge to what the versions both sides come from say together, where those clash
-/// on something. What one of them had changed is changed, so a side that has the old name again has
-/// renamed the class, and a merge that takes the other's is found. What both had changed has no one state:
-/// the sides must have it alike, and a merge that takes either one's is found. So it is with the names of
-/// a class, its place, what holds it and the order of its owner's list, whichever of the two comes first.
 #[test]
 fn a_merge_that_picks_one_of_two_versions_that_clash_is_found() {
     let schema = schema();
@@ -1017,10 +911,6 @@ fn a_merge_that_picks_one_of_two_versions_that_clash_is_found() {
     }
 }
 
-/// The check above sees a merge that has the lists right and says less of them than it must: the old mark of
-/// a list one side gave another order, or of who owns whom after one side moved a class, so that a third
-/// branch's other order would be taken; what one side added at another place than it gave it, beside the
-/// other's order; and ranks in a list decided as a whole that are not the positions.
 #[test]
 fn a_merge_that_keeps_an_old_mark_or_moves_what_was_added_is_found() {
     let schema = schema();
@@ -1073,9 +963,6 @@ fn a_merge_that_keeps_an_old_mark_or_moves_what_was_added_is_found() {
     found([&other_ranks, &other_ranks], &other_ranks, "not that of its position");
 }
 
-/// The check above sees a merge that loses the mark of a list that is empty again, as after a description
-/// one side gave and took back, and one that has a class moved by one side and renamed by the other, which
-/// Dolt refuses.
 #[test]
 fn a_merge_that_loses_an_empty_list_s_mark_or_mixes_a_move_and_a_name_is_found() {
     let schema = schema();
@@ -1103,10 +990,6 @@ fn a_merge_that_loses_an_empty_list_s_mark_or_mixes_a_move_and_a_name_is_found()
     found([&of(&[held()]), &of(&[red()])], &of(&[held(), red()]), "by its owner and name");
 }
 
-/// The check above looks at the whole of an element. Where one of the two versions both sides come from had
-/// moved a class and the other named it, the two clash on what a class is by its owner and its name, so it
-/// has no one state: a merge that takes it away from the side that has both is found, whichever of the two
-/// comes first, and one of two sides that have it alike is taken.
 #[test]
 fn a_merge_that_takes_away_what_two_versions_changed_apart_is_found() {
     let schema = schema();
@@ -1128,9 +1011,6 @@ fn a_merge_that_takes_away_what_two_versions_changed_apart_is_found() {
     }
 }
 
-/// The check above takes a merge that takes away what the side that has the element had taken away itself:
-/// one side undid the first description of a class and the other removed the class. So it does where only one
-/// of two versions that clash on something else had the description.
 #[test]
 fn what_one_side_undid_goes_with_the_class_the_other_removed() {
     let schema = schema();
@@ -1156,9 +1036,6 @@ fn what_one_side_undid_goes_with_the_class_the_other_removed() {
     }
 }
 
-/// Of three versions both sides come from, the check above takes what the one that wins against each of the
-/// others says of a thing, whatever their order, and holds a merge to both sides having it alike where two of
-/// them clash, though the third had the last word.
 #[test]
 fn three_versions_say_what_a_thing_was_where_one_wins_against_the_others() {
     let schema = schema();
@@ -1170,51 +1047,35 @@ fn three_versions_say_what_a_thing_was_where_one_wins_against_the_others() {
         let from = from.map(|rows| Base::One(rows.clone()));
         Base::Several(all.map(Clone::clone).into(), from.into())
     };
-    // One was renamed; what each two come from is the first version.
     for all in [[&red, &first, &first], [&first, &red, &first], [&first, &first, &red]] {
         let base = named(all, [&first; 3]);
         assert_eq!(kept(&schema, &base, [&red, &green], &green), Ok(()));
         assert!(kept(&schema, &base, [&red, &green], &red).is_err());
         assert_eq!(kept(&schema, &base, [&red, &first], &first), Ok(()), "the old name is a change by now");
     }
-    // Red and Blue clash. Green comes from both names, so it wins against each.
     let base = named([&red, &blue, &green], [&first, &red, &blue]);
     assert_eq!(kept(&schema, &base, [&green, &green], &green), Ok(()));
     let why = kept(&schema, &base, [&green, &first], &first).unwrap_err();
     assert!(why.ends_with("and they do not have it alike"), "{why}");
 }
 
-/// Something of an element two people may each change alone, by what it is, which cell or list, and which
-/// row of the list.
 type Thing = (&'static str, usize, String);
 
-/// Rows read for comparing: each element's own cells, what holds it, each list's entries in order,
-/// the marks, and the entries of the tags.
 struct Read {
     cells: BTreeMap<Uuid, Vec<String>>,
     holders: BTreeMap<Uuid, (Uuid, PropId)>,
-    /// What each element holds by a single property.
     singles: BTreeMap<Uuid, Vec<Uuid>>,
     lists: BTreeMap<(usize, Uuid), Vec<String>>,
-    /// The rank of each entry that has one.
     ranks: BTreeMap<(usize, Uuid, String), String>,
-    /// The place of each element in the list that holds it: its owner, the list and its rank.
     placed: BTreeMap<Uuid, String>,
-    /// The name of each element whose name is stored with its owner, as what it may be only once.
     claimed: BTreeMap<Uuid, String>,
-    /// The elements an entry of a list stands for: the part itself.
     parts: BTreeMap<(usize, Uuid), Vec<Uuid>>,
     marks: BTreeMap<(usize, Uuid), Mark>,
-    /// The mark of who owns whom.
     tree: Option<Mark>,
-    /// The list whose mark each has.
     marked_as: Vec<usize>,
-    /// The lists of what they do not own, each with whether it has an order.
     named_in: BTreeMap<usize, bool>,
     tagged: BTreeSet<(Uuid, Uuid)>,
-    /// The lists decided as a whole.
     whole: BTreeSet<usize>,
-    /// What each value that names a data value of the model's top names.
     named: BTreeMap<Uuid, Uuid>,
 }
 
@@ -1242,7 +1103,6 @@ impl Read {
             named: BTreeMap::new(),
         };
         for (table, rows) in schema.tables().iter().zip(&rows.tables) {
-            // What an element claims by something else than its name is stored without the name.
             let by_name = claims.names.iter().any(|(class, _)| *class == table.class)
                 && claims.elements.iter().filter(|c| c.classes.contains(&table.class)).all(|c| c.key.contains(&Key::Name));
             let name = universe.info(table.class).unwrap().name_prop.filter(|_| by_name);
@@ -1295,9 +1155,6 @@ impl Read {
         read
     }
 
-    /// Each thing of the element that a merge takes from one side alone: every cell, what holds it and its
-    /// place there, its name as it is stored with its owner, the marks of its lists and every row of those
-    /// that name what they do not own. The tree's mark is the topmost element's.
     fn said_of(&self, id: &Uuid) -> BTreeMap<Thing, String> {
         let thing = |what, n| (what, n, String::new());
         let mut out = BTreeMap::new();
@@ -1319,12 +1176,10 @@ impl Read {
         out
     }
 
-    /// What the element claims by its owner and its name; none where the two are not stored together.
     fn owner_and_name(&self, id: &Uuid) -> Option<String> {
         self.claimed.get(id).map(|name| format!("{:?} {name}", self.holders.get(id).map(|(owner, _)| owner)))
     }
 
-    /// Each list that has an entry or a mark.
     fn known(&self) -> impl Iterator<Item = (usize, Uuid)> {
         self.lists.keys().chain(self.marks.keys()).copied()
     }
@@ -1333,16 +1188,12 @@ impl Read {
         self.marks.get(&(self.marked_as[list], owner)).copied()
     }
 
-    /// A list decided as a whole that holds, at any depth, something else in `now` and has the same
-    /// mark there; `now` is what a step made of this.
     fn unmarked(&self, now: &Read) -> Option<usize> {
         let lists: BTreeSet<_> = self.lists.keys().chain(now.lists.keys()).filter(|(list, _)| self.whole.contains(list)).copied().collect();
         let still = lists.into_iter().filter(|(_, owner)| self.cells.contains_key(owner) && now.cells.contains_key(owner));
         still.filter(|list| self.mark(*list) == now.mark(*list)).find(|list| self.deep(*list) != now.deep(*list)).map(|(list, _)| list)
     }
 
-    /// The list, and those that share its mark, with all inside their entries, a data value a value
-    /// names among it.
     fn deep(&self, (list, owner): (usize, Uuid)) -> Vec<String> {
         let with = self.marked_as[list];
         let lists = (0..self.marked_as.len()).filter(|n| self.marked_as[*n] == with).map(|n| (n, owner));
@@ -1368,11 +1219,6 @@ impl Read {
     }
 }
 
-/// Two people who give a list decided as a whole the same order through the same orders have the same rows
-/// of it, whichever entries each of them moved, and what the two merge into has that order (cases 116 to
-/// 118). Where the orders differ, at the end or on the way there, the merge is refused (119), and where only
-/// one of them changed the list its order stands, with what the other did elsewhere (120). So it is with an
-/// end's qualifiers and with a class's template parameters.
 #[test]
 fn one_order_reached_by_moving_other_entries_stands() {
     let all = ordered();
@@ -1431,8 +1277,6 @@ fn one_order_reached_by_moving_other_entries_stands() {
     }
 }
 
-/// Undo, redo and a version restored bring back every place and mark of a list decided as a whole, from
-/// which entries went and in which one was moved there and back (case 117), as they were.
 #[test]
 fn the_steps_of_a_list_decided_as_a_whole_are_undone_cell_by_cell() {
     let env = Env::new("merge-undone");
@@ -1466,8 +1310,6 @@ fn the_steps_of_a_list_decided_as_a_whole_are_undone_cell_by_cell() {
     project.close().unwrap();
 }
 
-/// What two people add to one list is all there, whatever the list: each side's additions in its
-/// own order, and what was there before in its.
 #[test]
 fn what_two_branches_add_to_one_list_is_all_there() {
     let all = crowd();
@@ -1616,8 +1458,6 @@ fn what_two_branches_add_to_one_list_is_all_there() {
     hold("merge-additions", &all, &pairs);
 }
 
-/// What one removes, moves, reorders or renames, beside what the other does: both stand where they
-/// can, and are refused where only one could.
 #[test]
 fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
     let all = crowd();
@@ -1797,9 +1637,6 @@ fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
     hold("merge-orders", &all, &pairs);
 }
 
-/// Steps taken back, versions saved in between and versions restored: what is stored is what the
-/// model says now, whatever the way there, so an undone step is no step for the other branch, and one
-/// taken after it is.
 #[test]
 fn undone_and_restored_steps_merge_as_what_they_leave() {
     let all = crowd();
@@ -1990,7 +1827,6 @@ fn undone_and_restored_steps_merge_as_what_they_leave() {
     ];
     hold("merge-histories", &all, &pairs);
 
-    // Two diagrams of a project in which no diagram has a type, so no type has a tag yet.
     let bare = kinds();
     let e = Do(&bare.1);
     let first_tags = |what: &'static str, one: Vec<Edit>, other: Vec<Edit>, want: Want| -> Pair {
@@ -2019,8 +1855,6 @@ fn undone_and_restored_steps_merge_as_what_they_leave() {
     hold("merge-first-tags", &bare, &untagged);
 }
 
-/// A list decided as a whole is one thing: two different changes of it, of its order or of anything
-/// inside its entries are refused, and the same one is made once.
 #[test]
 fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
     let all = crowd();
@@ -2028,7 +1862,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
     let e = Do(o);
     let of = |name: &str| o[name].clone();
     let refused = |what: &'static str, one: Edit, other: Edit| -> Pair { (what, vec![], [vec![one], vec![other]], Want::Refused("model_order")) };
-    // The values of a stereotype's property are set as a slot made anew, which there may be one of.
     let anew = |what: &'static str, one: Edit, other: Edit| -> Pair { (what, vec![], [vec![one], vec![other]], Want::Refused("model_claim")) };
     let same = |what: &'static str, edit: Edit| -> Pair { (what, vec![], [vec![edit.clone()], vec![edit]], clean()) };
     let apart = |what: &'static str, one: Edit, other: Edit| -> Pair { (what, vec![], [vec![one], vec![other]], clean()) };
@@ -2121,7 +1954,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
             clean(),
         ),
     ];
-    // An end that becomes a shared whole must not be one to navigate to, whichever list says so.
     let end_of = |n: usize, what: &str, value: Json| {
         let mut p = json!({ "association": "$has", "end": n });
         p[what] = value;
@@ -2137,8 +1969,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
         [vec![end_of(0, "navigable", json!(true))], vec![end_of(1, "aggregation", json!("shared"))]],
         Want::Refused("model_order"),
     ));
-    // What is said of two dependencies goes to the import both are converted into, whose list of
-    // comments was not there when either was changed.
     let depends = |on: &str, name: &str| ("uml.dependency.add", json!({ "client": of("P"), "supplier": of(on), "name": name }));
     let convert = |it: &str| {
         let p = json!({ "relationship": it, "target_kind": "package_import", "visibility": "public", "survivor": "$import" });
@@ -2174,7 +2004,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
         ),
         ("83 the same", said(), [after(vec![]), after(vec![])], clean()),
     ]);
-    // A foreign key of two columns, whose key the common version made.
     pairs.push((
         "17 a foreign key's columns",
         vec![
@@ -2191,7 +2020,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
         ],
         Want::Refused("model_order"),
     ));
-    // A stereotype's property of a data type takes each value as an expression's text.
     let costs = |one: &str, two: &str| {
         let p = json!({ "element": of("Graded"), "stereotype": of("Rated"), "property": "costs", "values": [one, two] });
         ("uml.stereotype.set-value", p)
@@ -2203,7 +2031,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
         [vec![costs("3", "2")], vec![costs("1", "3")]],
         Want::Refused("model_claim"),
     ));
-    // An object is not inside the value that names it.
     let object = |name: &str| ("uml.object.add", json!({ "package": of("R"), "name": name, "classifiers": ["$Being"] }));
     let friends = |names: [&str; 2]| e.slot("$ann", "friends", json!(names));
     pairs.push((
@@ -2225,10 +2052,6 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
     hold("merge-whole", &all, &pairs);
 }
 
-/// What a single property holds, such as a default value, a bound or a primary key, has no place of
-/// its own: it comes and goes with its holder's value, so two branches that both change it, or one
-/// that changes it while the other removes its holder, are refused, and a holder moved, reordered or
-/// renamed beside it is not.
 #[test]
 fn what_a_single_property_holds_merges_with_its_holder() {
     let all = crowd();
@@ -2276,8 +2099,6 @@ fn what_a_single_property_holds_merges_with_its_holder() {
     hold("merge-singles", &all, &pairs);
 }
 
-/// Packages at the top and one inside another named Types, primitive types of the built-in names and
-/// others, and no package Types that would hold the built-in ones.
 pub(super) fn kinds() -> (Session, Named) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Kinds", ids(0)).unwrap();
     let mut o = Named::new();
@@ -2299,14 +2120,10 @@ pub(super) fn kinds() -> (Session, Named) {
     (s, o)
 }
 
-/// A type of the person's own never turns into a built-in one through a merge: whatever makes a
-/// package Types on one branch meets whatever gives it a primitive type of a built-in name on the
-/// other, undone and restored steps among them, for each of the built-in names.
 #[test]
 fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
     let all = kinds();
     let e = Do(&all.1);
-    // The three ways a package becomes Types, with the package and a primitive type it has.
     let ways: [(&str, &str, &str, fn(&Do) -> Edit); 3] = [
         ("renamed to Types", "Kinds", "Number", |e| e.package_named("Kinds", "Types")),
         ("a package Types moved to the top", "inner Types", "inner Number", |e| e.package_to("inner Types", "")),
@@ -2318,7 +2135,6 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
     for (w, (_, package, number, becomes)) in ways.iter().enumerate() {
         let becomes = || vec![becomes(&e)];
         for (n, name) in builtin.into_iter().enumerate() {
-            // Each way with each kind of step, and each name in some of them.
             let loose = format!("loose {name}");
             let steps: [(&str, Vec<Edit>, Vec<Edit>); 7] = [
                 ("71 a package becomes Types / a type is added", vec![], vec![e.primitive(package, name)]),
@@ -2343,13 +2159,11 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
             ];
             for (k, (what, common, step)) in steps.into_iter().enumerate() {
                 if (k + w) % builtin.len() == n {
-                    // The side that undoes goes on in the session that made the common version.
                     pairs.push((what, common, [step, becomes()], refused()));
                 }
             }
         }
     }
-    // The package becomes Types by undo or restore of its other name.
     let away = || vec![e.package_named("Kinds", "Types"), save(), e.package_named("Kinds", "X")];
     for (what, back) in
         [("77 the name Types back by undo / a type added", undo()), ("77 the name Types back by restoring / a type added", restore(1))]
@@ -2374,8 +2188,6 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
             [vec![e.primitive_named("$Integer", "Whole")], vec![e.package_named("Kinds", "Sorts")]],
             refused(),
         ),
-        // One built-in type's name for another's changes nothing of what the type is: it was the person's own
-        // and is, as the package is Types on neither.
         (
             "73 gives Integer the name String / renames the package",
             with("Integer"),
@@ -2434,9 +2246,6 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
     hold("merge-kinds", &all, &pairs);
 }
 
-/// The one way a clean merge leaves a built-in type out of reach, and the way back. A class, or a type
-/// in another case, stands where the built-in one would: using that is refused, naming what is in the
-/// way, until it is renamed.
 #[test]
 fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
     let schema = schema();
@@ -2485,8 +2294,6 @@ fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
     }
 }
 
-/// An entry put between two that both branches added at one place, and that so have one rank, stays
-/// between them, on two branches at once too, and a third merge takes both on.
 #[test]
 fn entries_between_two_of_one_rank_stay_between_them() {
     let env = Env::new("merge-between");
@@ -2505,7 +2312,6 @@ fn entries_between_two_of_one_rank_stay_between_them() {
     let level = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap().rows;
     let mut lines = [("one-more", 1 << 42), ("other-more", 1 << 43)]
         .map(|(branch, start)| Line::new(&project, &schema, branch, "one-takes-other", std::slice::from_ref(&level), start));
-    // X stands at 8, after the class's eight attributes, and Y after it.
     for (line, names) in lines.iter_mut().zip([["M1", "M2"], ["N1", "N2"]]) {
         for (name, at) in names.into_iter().zip(9..) {
             line.does(&("uml.attribute.add", json!({ "class": o["List"], "name": name, "at": at })));
@@ -2522,9 +2328,6 @@ fn entries_between_two_of_one_rank_stay_between_them() {
     project.close().unwrap();
 }
 
-/// Two people each draw a package's first structure diagram, on a branch of its own: both diagrams
-/// stay, the project opens with the finding that there is more than one default diagram, and choosing
-/// either of them clears it. Saved and opened again, all is there.
 #[test]
 fn two_first_diagrams_of_one_package_merge_and_one_is_chosen() {
     let env = Env::new("merge-first");
@@ -2560,8 +2363,6 @@ fn two_first_diagrams_of_one_package_merge_and_one_is_chosen() {
     project.close().unwrap();
 }
 
-/// Two branches that each add the last one a limit allows end one over it: the merge is clean, the
-/// project opens and saves, one can be removed, and none can be added.
 #[test]
 fn two_last_entries_of_a_limit_merge_to_one_over_it() {
     let env = Env::new("merge-limits");
@@ -2603,8 +2404,6 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
     for (command, p) in last("z", 42) {
         s.execute(command, &p).expect_err("one over the limit");
     }
-    // The literals of the enumeration, the profile's stereotypes, each with what it extends, and the
-    // stereotypes applied to one class.
     let counted = |s: &mut Session| {
         let applied = s.execute("uml.stereotype.list-applied", &json!({ "element": o["Moves"] })).unwrap().value;
         let applied = applied.as_object().and_then(|v| v.values().find_map(Json::as_array)).map(Vec::len);
@@ -2625,8 +2424,6 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
     project.close().unwrap();
 }
 
-/// What no command does is done here by hand, on a branch of its own from main, whose rows are
-/// `base`: each of `steps` is one command and is saved as a version.
 fn by_hand(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::Rows, start: u64, steps: &[&dyn Fn(&mut Store)]) -> rows::Rows {
     working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
     let empty = archforge_notations::NOTATIONS.store(ids(start)).unwrap();
@@ -2645,8 +2442,6 @@ fn by_hand(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::R
     rows_of(&st, schema)
 }
 
-/// No command changes any but the first comment of an element, so a file's second one is changed
-/// here by hand: two comments of one element are one list, and two changes in it are refused.
 #[test]
 fn two_comments_of_one_element_are_one_list() {
     let env = Env::new("merge-comments");
@@ -2679,10 +2474,6 @@ fn two_comments_of_one_element_are_one_list() {
     project.close().unwrap();
 }
 
-/// 28: one branch gives a list another order, the other takes an entry out of it, saves, and puts it
-/// back in another place: two orders of one list, and the merge is refused. No command puts an entry
-/// that left a list back where it is to go, so it is done here by hand. Put back beside an addition,
-/// it stands where it was put.
 #[test]
 fn an_entry_taken_out_and_put_back_elsewhere_is_another_order() {
     let env = Env::new("merge-back");
@@ -2721,9 +2512,6 @@ fn an_entry_taken_out_and_put_back_elsewhere_is_another_order() {
     project.close().unwrap();
 }
 
-/// Every table a project has of its model now, but for the marks of unsaved work, which are new with
-/// each write: its hash, which says that nothing at all differs, and its cells, a row as text, which
-/// say what does.
 fn stored(project: &Project) -> BTreeMap<String, (String, BTreeSet<String>)> {
     let mut c = working(project);
     let tables: Vec<String> = c.query("SHOW TABLES").unwrap();
@@ -2736,10 +2524,6 @@ fn stored(project: &Project) -> BTreeMap<String, (String, BTreeSet<String>)> {
     tables.into_iter().filter(|table| table != "model_work").map(of).collect()
 }
 
-/// What is stored beside the model's own cells, places, marks, digests, claims, anchors and rests, is
-/// what the model says and nothing of the way there: edits undone leave nothing unsaved, redone they
-/// are what was saved, and a version restored is stored as it was, cell by cell. What a step makes
-/// under a fixed id is the same again too, after its undo and after it was taken back.
 #[test]
 fn undo_redo_and_a_restored_version_store_the_same_rows_again() {
     let (_, o) = crowd();
@@ -2787,8 +2571,6 @@ fn undo_redo_and_a_restored_version_store_the_same_rows_again() {
     store_the_same_again("same-step-again", same_step::unused(), &edits);
 }
 
-/// Does `edits` one by one in a project that holds the model of `s`, saves each, undoes all, does all
-/// again and restores the first version: at each step the project has the cells it had there before.
 fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
     let env = Env::new(name);
     let schema = schema();
@@ -2832,7 +2614,6 @@ fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
     for (version, was) in [(version, &before), (last, &after[edits.len() - 1])] {
         let rows = project.read_model_at(&schema, &version).unwrap();
         let restored = archforge_notations::NOTATIONS.session_from_rows(&rows, ids(1 << 41)).unwrap();
-        // A table a version has stays, empty, and in the list of the tables in use.
         let held = |mut tables: Stored| {
             tables.retain(|table, (_, rows)| table != "model_tables" && !rows.is_empty());
             tables
@@ -2842,7 +2623,6 @@ fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
     project.close().unwrap();
 }
 
-/// `rows` in the order a project gives them: by element, and each list by its owner.
 pub(super) fn sorted(rows: &rows::Rows) -> rows::Rows {
     let mut rows = rows.clone();
     let id = |row: &Vec<rows::Cell>| if let rows::Cell::Id(id) = row[0] { id } else { Uuid([0; 16]) };
@@ -2859,7 +2639,6 @@ pub(super) fn sorted(rows: &rows::Rows) -> rows::Rows {
     rows
 }
 
-/// Where two versions' rows differ, for a failure to say.
 fn apart(schema: &ModelSchema, one: &rows::Rows, other: &rows::Rows) -> String {
     let mut said = Vec::new();
     for (n, table) in schema.tables().iter().enumerate() {

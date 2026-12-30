@@ -1,7 +1,3 @@
-//! The application's own actions in one table: Open, Save, Generate and the like, beside the
-//! engine's commands. Menus, shortcuts and Home's search read a row for its name, ask it whether it can act and
-//! run it. Availability is a function asked each time; nothing here keeps its answer.
-
 use egui::{Key, Modifiers};
 
 pub use archforge_shell_api::actions::Keys;
@@ -37,40 +33,28 @@ pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
 pub const SELECT_ALL: &str = "edit.select-all";
 
-/// The Versions menu's rows by section, on every system (`docs/design/versioning.md`, section 11).
 pub static VERSIONS_MENU: [&[&str]; 4] = [&[SAVE_VERSION], &[VERSIONS, COMPARE], &[NEW_BRANCH, BRANCHES], &[OLDER, NEWER, BACK]];
 
-/// The File menu's rows by section, the same groups on every system (AR-454): Settings… and Exit
-/// end it only where the bar is in the window, as macOS keeps them in its application menu. Read
-/// through `file_menu`, which leaves out the rows this system shows elsewhere.
 pub static FILE_MENU: [&[&str]; 5] = [&[NEW, OPEN, CLOSE], &[SAVE], &[GENERATE], &[SETTINGS], &[QUIT]];
 
-/// One application action.
 pub struct Action {
-    /// What a menu item or a search row names it by, never shown.
     pub id: &'static str,
-    /// Its name, in the language in use when asked.
     pub label: fn(&Shell) -> String,
-    /// Whether it can act now.
     pub available: fn(&Shell) -> bool,
     pub run: fn(&mut Shell),
     pub keys: Option<Keys>,
     pub search: Option<InSearch>,
 }
 
-/// The shortcut of the command key and `key`.
 const fn command(key: Key) -> Option<Keys> {
     Some(Keys { modifiers: Modifiers::COMMAND, key })
 }
 
-/// How an action shows in Home's search.
 pub struct InSearch {
     pub icon: fn(&Shell) -> &'static Icon,
-    /// Its wording there, when not the action's label.
     pub label: Option<fn() -> String>,
 }
 
-/// Every action. Keys are looked at in this order, and Home's search lists its rows in it.
 pub static ACTIONS: &[Action] = &[
     Action { id: ABOUT, label: |_| tr("About Archforge…"), available: |_| true, run: Shell::open_about, keys: None, search: None },
     Action {
@@ -108,7 +92,6 @@ pub static ACTIONS: &[Action] = &[
     Action {
         id: NEW,
         label: |_| tr("New project…"),
-        // A folder pick waiting keeps it off: its answer would find the dialog in the way.
         available: |s| free(s) && s.picking.is_none() && s.services.projects.is_some() && s.tabs.len() < crate::MAX_TABS,
         run: crate::new_project::open,
         keys: None,
@@ -127,15 +110,12 @@ pub static ACTIONS: &[Action] = &[
         label: |_| tr("Close project"),
         available: |s| free(s) && s.active.and_then(|i| s.tabs.get(i)).is_some_and(|t| t.closing.is_none()),
         run: close,
-        // Each system's close key (AR-454): ⌘W, and Ctrl+W on Windows and Linux.
         keys: command(Key::W),
         search: None,
     },
     Action {
         id: FIND,
         label: |_| tr("Find…"),
-        // A field with the keyboard keeps the keys: in a skill's text they make a link. A bar with
-        // no room for the search's field has nowhere to show the list.
         available: |s| free(s) && !edit_menu::on_field(s) && !s.home_search.cramped,
         run: |s| s.home_search.asked = true,
         keys: Some(Keys { modifiers: Modifiers::COMMAND, key: Key::K }),
@@ -190,7 +170,6 @@ pub static ACTIONS: &[Action] = &[
     Action {
         id: VERSIONS,
         label: |_| tr("History…"),
-        // Its keys are Back to current work's while a version is in view.
         available: |s| crate::version_chip::available(s) && s.version_in_view().is_none(),
         run: crate::version_chip::open,
         keys: Some(Keys { modifiers: Modifiers::COMMAND.plus(Modifiers::SHIFT), key: Key::H }),
@@ -209,14 +188,12 @@ pub static ACTIONS: &[Action] = &[
         label: |_| tr("Older version"),
         available: crate::version_chip::available,
         run: crate::version_chip::older,
-        // The arrows, not the brackets: a bracket's key follows the keyboard layout (AR-454).
         keys: Some(Keys { modifiers: Modifiers::COMMAND.plus(Modifiers::ALT), key: Key::ArrowLeft }),
         search: None,
     },
     Action {
         id: NEWER,
         label: |_| tr("Newer version"),
-        // From current work there is nothing newer; from a version the step reads what it needs.
         available: |s| crate::version_chip::available(s) && s.stepping_from().is_some(),
         run: crate::version_chip::newer,
         keys: Some(Keys { modifiers: Modifiers::COMMAND.plus(Modifiers::ALT), key: Key::ArrowRight }),
@@ -225,7 +202,6 @@ pub static ACTIONS: &[Action] = &[
     Action {
         id: NEW_BRANCH,
         label: |_| tr("New branch…"),
-        // As the Branches header's + is: the host keeps branches, and nothing holds the project.
         available: |s| free(s) && crate::branch_ask::offered(s),
         run: crate::branch_ask::open,
         keys: None,
@@ -234,7 +210,6 @@ pub static ACTIONS: &[Action] = &[
     Action {
         id: BRANCHES,
         label: |_| tr("Switch branch…"),
-        // While the list can open and there are branches to switch between.
         available: |s| crate::version_chip::available(s) && crate::version_chip::branch_name(s).is_some(),
         run: crate::version_chip::open_branches,
         keys: Some(Keys { modifiers: Modifiers::COMMAND.plus(Modifiers::SHIFT), key: Key::B }),
@@ -277,51 +252,36 @@ pub static ACTIONS: &[Action] = &[
     },
 ];
 
-/// Whether the menus are the system's own bar, as on macOS, and not the bar drawn in the window, as
-/// on Windows and Linux: the one answer every wording that differs between the two asks for.
 fn native_bar(shell: &Shell) -> bool {
     !shell.in_window_menu
 }
 
-/// The File menu's rows on this system, by section: `FILE_MENU` without Settings… and Exit in the
-/// native bar, which has them in its application menu, and without a section that has no row left,
-/// so no divider stands at an edge or beside another.
 pub fn file_menu(shell: &Shell) -> Vec<Vec<&'static str>> {
     let shown = |id: &&str| !(native_bar(shell) && [SETTINGS, QUIT].contains(id));
     let sections = FILE_MENU.iter().map(|section| section.iter().copied().filter(shown).collect::<Vec<_>>());
     sections.filter(|section| !section.is_empty()).collect()
 }
 
-/// The File menu's title on this system: the native bar takes the system's own word where a
-/// language has one, as German does.
 pub fn file_title(shell: &Shell) -> String {
     if native_bar(shell) { tr_ctx("macOS", "File") } else { tr("File") }
 }
 
-/// Whether the row `id` is ticked, for a row that shows and hides something; `None` for a row
-/// that has no tick.
 pub fn ticked(shell: &Shell, id: &str) -> Option<bool> {
     view_menu::ticked(shell, id)
 }
 
-/// The action `id` among the table's own and the View menu's rows. The Model menu's rows are made
-/// from the data of the shell's kinds and answer by their id ([`model_menu`]).
 fn find(id: &str) -> Option<&'static Action> {
     ACTIONS.iter().chain(view_menu::ROWS).find(|a| a.id == id)
 }
 
-/// The name of the action `id`, a row of the Model menu's included; empty when the table has none.
 pub fn label(shell: &Shell, id: &str) -> String {
     find(id).map(|a| (a.label)(shell)).or_else(|| model_menu::label(shell, id)).unwrap_or_default()
 }
 
-/// The keys of the action `id`, when it has any; no row of the Model menu has keys.
 pub fn keys(id: &str) -> Option<&'static Keys> {
     find(id)?.keys.as_ref()
 }
 
-/// Whether the action `id`, a row of the Model menu's included, can act now; an action the table
-/// lacks cannot.
 pub fn available(shell: &Shell, id: &str) -> bool {
     match find(id) {
         Some(a) => (a.available)(shell),
@@ -329,8 +289,6 @@ pub fn available(shell: &Shell, id: &str) -> bool {
     }
 }
 
-/// Runs the action `id`; an id the table lacks does nothing. Asks nothing first: what offers an
-/// action shows whether it can act, and each handler keeps its own guards.
 pub fn run(shell: &mut Shell, id: &str) {
     match find(id) {
         Some(action) => (action.run)(shell),
@@ -338,16 +296,11 @@ pub fn run(shell: &mut Shell, id: &str) {
     }
 }
 
-/// Whether nothing is up over the window that the menu or a key would reach behind: a question or
-/// a dialog, in the window or in a panel, a notation's included. One rule, since a native menu is
-/// outside every veil.
 pub(crate) fn free(shell: &Shell) -> bool {
     let panels = shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && !shell.diagrams.dialog_open();
     !over_window(shell) && panels && !shell.notation_states.dialog_open()
 }
 
-/// Whether a dialog or question drawn after the window, over all of it, is up: while one is, the
-/// window behind it gets none of the frame's keys (`Shell::ui`).
 pub(crate) fn over_window(shell: &Shell) -> bool {
     shell.ask.is_some()
         || shell.about.is_some()
@@ -357,18 +310,12 @@ pub(crate) fn over_window(shell: &Shell) -> bool {
         || shell.versions.dialog.is_some()
 }
 
-/// Redo's second key, ⌘Y (Ctrl Y), which no menu shows.
 const REDO_TOO: Keys = Keys { modifiers: Modifiers::COMMAND, key: Key::Y };
 
-/// Whether `keys` were pressed in this frame, exactly; takes the press as `take` does.
 fn pressed(ctx: &egui::Context, keys: &Keys) -> bool {
     ctx.input_mut(|i| take(i, keys))
 }
 
-/// Runs the actions whose keys were pressed in this frame, on every platform, while each is
-/// available. A field reads the Edit menu's keys itself, so they stay in the input while it has the
-/// keyboard. ⌘Y (Ctrl Y) is Redo's second key, matched as exactly as the table's. Keys are asked for
-/// only while their action is available, so an action that is off leaves every press where it was.
 pub(crate) fn run_shortcuts(shell: &mut Shell, ctx: &egui::Context) {
     let field = edit_menu::on_field(shell);
     for (action, keys) in ACTIONS.iter().filter_map(|a| Some((a, a.keys.as_ref()?))) {
@@ -381,37 +328,23 @@ pub(crate) fn run_shortcuts(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// An action that leaves the work shown, asked for while a text field had the keyboard: each but
-/// Quit with the project shown when it was asked.
 pub(crate) enum Then {
-    /// Close project.
     Close(std::path::PathBuf),
-    /// Open project…, which shows the project picked in place of this one.
     Open(std::path::PathBuf),
-    /// Home, from the bar's tabs.
     Home(std::path::PathBuf),
-    /// Another project's tab, by its path.
     Show(std::path::PathBuf, std::path::PathBuf),
-    /// Quit, by the menu, its key or the window's close button.
     Quit,
 }
 
-/// An action asked for while a text field had the keyboard.
 pub(crate) enum Closing {
-    /// Asked in this frame: the field lets go of the keyboard as it is drawn.
     Asked(Then),
-    /// The field has let go, committing a name typed in place as a click elsewhere does: it runs.
     LetGo(Then),
 }
 
-/// The path of the project shown.
 fn shown(shell: &Shell) -> Option<&std::path::Path> {
     shell.active.and_then(|i| shell.tabs.get(i)).map(|t| t.path.as_path())
 }
 
-/// Runs `now`, or, with a text field holding the keyboard on a project shown, as when a chord or
-/// the native bar's row is chosen while a name is typed in place, asks for `then` on that project:
-/// the field lets go first and it runs a frame later (`follow_close`), finding the name committed.
 pub(crate) fn after_field(shell: &mut Shell, then: impl FnOnce(std::path::PathBuf) -> Then, now: impl FnOnce(&mut Shell)) {
     match shown(shell).map(std::path::Path::to_path_buf) {
         Some(path) if edit_menu::on_field(shell) => shell.edit.closing = Some(Closing::Asked(then(path))),
@@ -419,28 +352,20 @@ pub(crate) fn after_field(shell: &mut Shell, then: impl FnOnce(std::path::PathBu
     }
 }
 
-/// Closes the project shown, after the field with the keyboard lets go, so Close asks about a name
-/// typed in place.
 fn close(shell: &mut Shell) {
     after_field(shell, Then::Close, Shell::close_project);
 }
 
-/// Open project…, after the field with the keyboard lets go, so the project shown is parked with
-/// a name typed in place committed.
 fn open(shell: &mut Shell) {
     after_field(shell, Then::Open, Shell::open_from_picker);
 }
 
-/// Takes the keyboard from the field that has it and asks for the next frame, in which `then` runs.
 pub(crate) fn let_go(shell: &mut Shell, ctx: &egui::Context, then: Then) {
     ctx.memory_mut(egui::Memory::stop_text_input);
     ctx.request_repaint();
     shell.edit.closing = Some(Closing::LetGo(then));
 }
 
-/// Once a frame, after the menus and the keys: an action asked on a field takes the keyboard from
-/// it, and runs in the next frame while the project it was asked on still shows and it can act.
-/// Quit only asks again: whether it goes ahead is decided where every quit is.
 pub(crate) fn follow_close(shell: &mut Shell, ctx: &egui::Context) {
     let Some(closing) = shell.edit.closing.take() else { return };
     let then = match closing {
@@ -462,12 +387,10 @@ pub(crate) fn follow_close(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// Changes between the light and the dark appearance.
 fn switch_appearance(shell: &mut Shell) {
     shell.state.theme = if shell.state.theme.is_dark() { ThemeKind::Light } else { ThemeKind::Dark };
 }
 
-/// Changes between the list and the gallery of recent projects.
 fn switch_recent_view(shell: &mut Shell) {
     shell.state.recent_view = match shell.state.recent_view {
         RecentView::List => RecentView::Gallery,
@@ -475,7 +398,6 @@ fn switch_recent_view(shell: &mut Shell) {
     };
 }
 
-/// Changes the order of the recent projects.
 fn switch_recent_sort(shell: &mut Shell) {
     shell.state.recent_sort = match shell.state.recent_sort {
         RecentSort::LastOpened => RecentSort::Name,
@@ -499,27 +421,22 @@ pub(crate) mod tests {
     const SORT: &str = "home.recent-sort";
     const ALL: [&str; 13] = [ABOUT, SETTINGS, QUIT, GENERATE, SAVE, NEW, OPEN, CLOSE, FIND, PIN, APPEARANCE, VIEW, SORT];
     const IN_SEARCH: [&str; 6] = [NEW, OPEN, PIN, APPEARANCE, VIEW, SORT];
-    /// What a dialog or a question over the window turns off.
     const BEHIND_A_DIALOG: [&str; 7] = [SETTINGS, GENERATE, SAVE, NEW, OPEN, CLOSE, FIND];
 
-    /// A host that counts the saves asked of it; the saves never finish.
     #[derive(Default)]
     pub(crate) struct CountingHost(AtomicUsize);
 
     impl ProjectHost for CountingHost {
-        /// Never answers: no test here creates a project.
         fn create(&self, _folder: &Path, _name: &str) -> Receiver<Result<Opened, CreateError>> {
             channel().1
         }
 
-        /// Counts the save and never answers.
         fn save(&self, _project: &Path, _description: Option<String>, _by: SavedBy) -> Receiver<Result<Saved, SaveError>> {
             self.0.fetch_add(1, Ordering::SeqCst);
             channel().1
         }
     }
 
-    /// A new model named Shop, as a project holds one.
     pub(crate) fn session() -> archforge_notations::Session {
         let mut n: u128 = 0;
         let ids = Box::new(move || {
@@ -529,8 +446,6 @@ pub(crate) mod tests {
         crate::tests::NOTATIONS.new_project_session("Shop", ids).unwrap()
     }
 
-    /// A shell with a project open, a host and both pickers, none of them asked yet; and the counts
-    /// of the saves and the project picks asked of them. The folder picker finds a folder to pin.
     pub(crate) fn shell() -> (Shell, Arc<CountingHost>, Arc<AtomicUsize>) {
         let host = Arc::new(CountingHost::default());
         let picks = Arc::new(AtomicUsize::new(0));
@@ -552,7 +467,6 @@ pub(crate) mod tests {
         (shell, host, picks)
     }
 
-    /// `shell` with unsaved work, which Save makes a version of: with none it asks for nothing.
     fn unsaved(shell: &mut Shell) -> &mut Shell {
         if let Some(s) = shell.session.as_mut() {
             s.mark_unsaved();
@@ -560,28 +474,22 @@ pub(crate) mod tests {
         shell
     }
 
-    /// A question about the open project, which keeps everything behind it off.
     fn question() -> crate::close_ask::Ask {
         crate::close_ask::Ask::Unsaved { path: "/shop.archforge".into() }
     }
 
-    /// A tab, to take up one of the places.
     pub(crate) fn tab() -> Tab {
         Tab { path: "/shop.archforge".into(), name: "Shop".to_string(), parked: None, closing: None, close_error: None, notice_read: None }
     }
 
-    /// `all` less what is `off`.
     fn without(all: &[&'static str], off: &[&str]) -> Vec<&'static str> {
         all.iter().copied().filter(|id| !off.contains(id)).collect()
     }
 
-    /// The ids of the rows of the table `on` answers yes for, the chip's rows and the Edit menu's aside.
     fn answering(on: impl Fn(&Action) -> bool) -> Vec<&'static str> {
         ACTIONS.iter().filter(|a| !a.id.starts_with("versions.") && !a.id.starts_with("edit.") && on(a)).map(|a| a.id).collect()
     }
 
-    /// The whole table, state by state, written out by hand: which actions are off. Search rows and
-    /// the keys answer to the same rule, so they have no columns of their own.
     #[test]
     fn every_action_follows_one_rule_in_every_state() {
         type Setup = fn(&mut Shell);
@@ -622,7 +530,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Close project waits for a tab that is already closing, as its tab's button does.
     #[test]
     fn close_project_waits_for_a_closing_tab() {
         let (mut shell, ..) = shell();
@@ -631,7 +538,6 @@ pub(crate) mod tests {
         assert!(!available(&shell, CLOSE));
     }
 
-    /// Availability is asked each time: the same row answers differently once the shell has changed.
     #[test]
     fn availability_is_asked_each_time() {
         let (mut shell, ..) = shell();
@@ -642,7 +548,6 @@ pub(crate) mod tests {
         assert!(available(&shell, OPEN));
     }
 
-    /// Which actions' effects show in `shell`, in the table's order.
     fn effects(shell: &Shell, saves: &CountingHost, picks: &AtomicUsize) -> Vec<&'static str> {
         let fresh = Shell::new(Services::default(), crate::tests::NOTATIONS, &crate::tests::SCREENS).state;
         let shown = [
@@ -663,8 +568,6 @@ pub(crate) mod tests {
         shown.iter().filter(|(_, on)| *on).map(|(id, _)| *id).collect()
     }
 
-    /// Each row runs what its menu item or key ran, and nothing else; the table has exactly these
-    /// rows, each once, and an id it lacks runs nothing, has no name and is never available.
     #[test]
     fn every_action_runs_its_handler_and_only_that() {
         assert_eq!(
@@ -678,7 +581,6 @@ pub(crate) mod tests {
                 unsaved(&mut shell);
             }
             run(&mut shell, id);
-            // A pick's answer, as the next frame takes it.
             shell.take_pick();
             assert_eq!(effects(&shell, &saves, &picks), [id]);
         }
@@ -694,8 +596,6 @@ pub(crate) mod tests {
         assert!(!available(&shell, "no.such.action") && label(&shell, "no.such.action").is_empty());
     }
 
-    /// Each row keeps its name, the catalogue's own key, the wording that depends on the state with
-    /// it.
     #[test]
     fn every_action_keeps_its_name() {
         let (mut shell, ..) = shell();
@@ -725,9 +625,6 @@ pub(crate) mod tests {
         assert_eq!(flipped, ["Switch to the light appearance", "Show recent projects as a list", "Sort recent projects by last opened"]);
     }
 
-    /// File has the same groups on every system: New project…, Open project… and Close project, then
-    /// Save, then Generate…. The bar in the window ends it with Settings… and Exit, each set apart;
-    /// the native bar has both in its application menu, so leaves them out with no group left empty.
     #[test]
     fn file_has_the_same_groups_on_every_system() {
         let (mut shell, ..) = shell();
@@ -737,9 +634,6 @@ pub(crate) mod tests {
         assert_eq!(file_menu(&shell), [vec![NEW, OPEN, CLOSE], vec![SAVE], vec![GENERATE], vec![SETTINGS], vec![QUIT]], "the bar in the window");
     }
 
-    /// The wording that differs by system, each asked with the native bar and with the bar in the
-    /// window: Quit Archforge and Exit, Select All and Select all, and in German the File menu's
-    /// title, Ablage and Datei. Every other language has one word for File.
     #[test]
     fn the_wording_follows_the_systems_bar() {
         let (mut shell, ..) = shell();
@@ -758,8 +652,6 @@ pub(crate) mod tests {
         crate::i18n::set_language("en");
     }
 
-    /// No two rows of any menu share their keys but History and Back to current work, which are
-    /// never on together; and none has Redo's second key.
     #[test]
     fn only_history_and_back_share_their_keys() {
         let keyed: Vec<(&str, &Keys)> = ACTIONS.iter().chain(view_menu::ROWS).filter_map(|a| Some((a.id, a.keys.as_ref()?))).collect();
@@ -772,7 +664,6 @@ pub(crate) mod tests {
         assert!(keyed.iter().all(|(_, keys)| !same(keys, &REDO_TOO)));
     }
 
-    /// Presses `key` with `modifiers`, the only input of a frame; what the shortcuts left of it.
     fn press(shell: &mut Shell, modifiers: Modifiers, key: Key) -> Vec<egui::Event> {
         let input = egui::RawInput { events: vec![down(modifiers, key)], ..Default::default() };
         let mut left = Vec::new();
@@ -784,27 +675,19 @@ pub(crate) mod tests {
         left
     }
 
-    /// A press of `key` with `modifiers`.
     fn down(modifiers: Modifiers, key: Key) -> egui::Event {
         egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
     }
 
-    /// The command key as a keyboard reports it: a Mac's ⌘, and the Ctrl of Windows and Linux,
-    /// which sets `ctrl` with `command`. `Modifiers::COMMAND` alone is a shape no keyboard sends.
     const SHAPES: [(&str, Modifiers); 2] =
         [("macOS", Modifiers::MAC_CMD.plus(Modifiers::COMMAND)), ("Windows and Linux", Modifiers::CTRL.plus(Modifiers::COMMAND))];
 
-    /// What is left of an input holding only `events` once `keys` are asked for, and whether they
-    /// counted as pressed.
     fn taken(keys: &Keys, events: &[egui::Event]) -> (bool, Vec<egui::Event>) {
         let mut input = egui::InputState::default();
         input.events = events.to_vec();
         (take(&mut input, keys), input.events)
     }
 
-    /// Every chord of the table, and Redo's second key, in both shapes: its own press counts and is
-    /// taken. With Shift or Alt more, or one less, it is another chord's press: it counts for nothing
-    /// and stays. A Mac's Control with it counts for nothing and is taken.
     #[test]
     fn every_chord_is_matched_exactly_in_both_shapes() {
         let chords: Vec<(&str, &Keys)> = ACTIONS.iter().filter_map(|a| Some((a.id, a.keys.as_ref()?))).chain([("⌘Y", &REDO_TOO)]).collect();
@@ -826,8 +709,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A key pressed alone counts and is taken; with Shift, Alt, Control or a command key of either
-    /// shape it counts for nothing and stays, and so do another key's press and the key's release.
     #[test]
     fn a_key_alone_is_taken_and_with_a_modifier_it_stays() {
         let alone = |events: &[egui::Event]| {
@@ -845,8 +726,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// An arrow is plain with nothing held or Shift alone, in the frame it is pressed: not with a
-    /// command key of either shape, Control or Alt, not its release, and not another key.
     #[test]
     fn a_plain_press_holds_no_command_key_control_or_alt() {
         let plain = |events: &[egui::Event]| {
@@ -863,9 +742,6 @@ pub(crate) mod tests {
         assert!(!plain(&[release, down(Modifiers::NONE, Key::ArrowRight)]));
     }
 
-    /// A chord without the command key, as ⇧F10, takes its own press only: with a modifier more or
-    /// less, a Mac's Control and the command key of either shape included, it counts for nothing and
-    /// stays.
     #[test]
     fn a_chord_without_the_command_key_takes_only_its_own_press() {
         let keys = Keys { modifiers: Modifiers::SHIFT, key: Key::F10 };
@@ -877,8 +753,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A plain press of the key is taken, with Shift too; one with a command key of either shape,
-    /// Control or Alt stays in the input, and so do other keys.
     #[test]
     fn taking_a_plain_press_leaves_the_chords() {
         let taken = |events: &[egui::Event]| {
@@ -896,8 +770,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A chord's press counts in both shapes with exactly its modifiers; with Shift or Alt more or
-    /// less, with a Mac's Control, as another key or as a release it does not. Nothing is taken.
     #[test]
     fn a_chord_press_holds_exactly_its_modifiers() {
         let pressed = |events: &[egui::Event], key, wanted| {
@@ -920,8 +792,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A chord takes its own press only: another chord's press on the same key in the same frame
-    /// stays for its own row, and so do the key's release and a press with no command key.
     #[test]
     fn a_chord_leaves_the_other_presses_of_its_key() {
         let (save, version) = (keys(SAVE).unwrap(), keys(SAVE_VERSION).unwrap());
@@ -934,7 +804,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A shortcut pressed runs its own action, in both shapes, and a key left alone runs nothing.
     #[test]
     fn every_shortcut_runs_its_action() {
         let shift = Modifiers::SHIFT;
@@ -947,7 +816,6 @@ pub(crate) mod tests {
                 assert_eq!(effects(&shell, &saves, &picks), [id], "{system}");
             }
             let (mut shell, saves, picks) = shell();
-            // Unsaved, so a key that reached Save would show.
             unsaved(&mut shell);
             shell.ask = Some(question());
             press(&mut shell, cmd | shift, Key::G);
@@ -973,8 +841,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Close project asked on a field lets the field go in that frame, asking for the next, and runs
-    /// in the next only while the project it was asked on still shows and Close can act.
     #[test]
     fn a_close_asked_on_a_field_runs_a_frame_later_on_its_own_project() {
         let ctx = egui::Context::default();
@@ -1000,9 +866,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// ⌘W (Ctrl+W) closes the project shown, in both shapes, and takes the press. On Home, with
-    /// the project parked in its tab or with none open, Close project is off: the press closes
-    /// nothing and stays in the input.
     #[test]
     fn the_close_key_closes_the_project_shown_and_nothing_on_home() {
         for (system, cmd) in SHAPES {
@@ -1021,9 +884,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Open project…, Home and another project's tab, asked on a field, wait for it to let go and run
-    /// a frame later only while the project they were asked on still shows and nothing is up over
-    /// it; Quit is asked again then, where every quit is decided.
     #[test]
     fn a_switch_or_a_quit_asked_on_a_field_runs_a_frame_later() {
         let ctx = egui::Context::default();
@@ -1031,7 +891,6 @@ pub(crate) mod tests {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| follow_close(shell, ui.ctx()));
             output.textures_delta.clear();
         };
-        // Settings, which Open project…'s own picker check lets through: only the row's rule stops it.
         let meanwhile: [(&str, fn(&mut Shell)); 3] = [
             ("nothing", |_| {}),
             ("another project shows", |s| s.tabs[0].path = "/other.archforge".into()),

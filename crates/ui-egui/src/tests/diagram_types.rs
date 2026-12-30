@@ -1,15 +1,7 @@
-//! A diagram's type within its kind in the window (AR-957): New diagram asks for it after the kind
-//! for a kind with types and skips it for one without, the Diagrams explorer says each diagram's,
-//! Properties changes it in one undo step, and Versions says a change of it in the kind's words.
-//! The sketch kind has types, a rough sketch and a neat one ([`SKETCH_TYPES`]), as the fake
-//! notation has ([`archforge_notations::fake::TYPES`]); the second sketch's kind has none.
-
 use super::*;
 
-/// The sketch's kind, which has types, then the second sketch's, which has none.
 static TYPED_THEN_NOT: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &SECOND_SKETCH_KINDS[0]];
 
-/// A workspace with a sketch package, Sales, and the kinds [`TYPED_THEN_NOT`]; gives Sales's id.
 fn with_sales(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     h.state_mut().kinds = TYPED_THEN_NOT;
@@ -18,26 +10,20 @@ fn with_sales(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     (h, sales)
 }
 
-/// Runs `cmd` on the open session; gives the id it answers, if any.
 fn sketch_run(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value) -> String {
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The step New diagram is at, if it is open.
 fn step(h: &Harness<'static, Shell>) -> Option<crate::diagrams::Step> {
     h.state().diagrams.new.as_ref().map(|n| n.step)
 }
 
-/// The type `diagram.get` answers for the diagram `d`.
 fn type_of(h: &mut Harness<'static, Shell>, d: &str) -> serde_json::Value {
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("diagram.get", &serde_json::json!({ "diagram": d })).unwrap().value["type"].clone()
 }
 
-/// New diagram asks a kind with types for its type after the kind: step 1 counts three steps, step
-/// 2 has a card for each type, the default chosen, and the title names the kind; the type picked
-/// names step 3, Back from there keeps it, and Create makes a diagram of it, as `diagram.get` reads.
 #[test]
 fn new_diagram_asks_the_type_after_the_kind_and_makes_a_diagram_of_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -69,8 +55,6 @@ fn new_diagram_asks_the_type_after_the_kind_and_makes_a_diagram_of_it() {
     }
 }
 
-/// A kind without types goes from the kind to its details, step 1 counting two steps, and Back
-/// returns to the kinds; a double click on a card with types goes on to its types.
 #[test]
 fn new_diagram_skips_the_type_for_a_kind_without_types() {
     let (mut h, _) = with_sales(ThemeKind::Light);
@@ -83,7 +67,6 @@ fn new_diagram_skips_the_type_for_a_kind_without_types() {
     assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), None, "no type");
     click_id(&mut h, "workspace.new-diagram.back");
     assert_eq!(step(&h), Some(crate::diagrams::Step::Kind), "Back goes to the kinds");
-    // Half a second on, so Back's click and the two that follow are no triple click.
     for _ in 0..30 {
         h.step();
     }
@@ -93,7 +76,6 @@ fn new_diagram_skips_the_type_for_a_kind_without_types() {
     assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some("rough"), "its default chosen");
 }
 
-/// A group's `+` of a kind with types opens New diagram on the type step, Back before it.
 #[test]
 fn a_groups_plus_opens_on_the_type_step() {
     let (mut h, _) = with_sales(ThemeKind::Light);
@@ -105,8 +87,6 @@ fn a_groups_plus_opens_on_the_type_step() {
     assert_eq!(step(&h), Some(crate::diagrams::Step::Kind));
 }
 
-/// The Diagrams explorer says each diagram's type at its row's right, in its kind's words, its
-/// default too; a diagram of a kind without types says none. In both appearances.
 #[test]
 fn the_explorer_row_says_the_diagrams_type() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -128,9 +108,6 @@ fn the_explorer_row_says_the_diagrams_type() {
     }
 }
 
-/// Properties shows a diagram's type in a select of its kind's types; another picked changes it
-/// through `diagram.set-type` in one undo step, which changes nothing else; the one it has, picked
-/// again, changes nothing.
 #[test]
 fn properties_changes_a_diagrams_type_in_one_undo_step() {
     let (mut h, sales) = with_sales(ThemeKind::Light);
@@ -157,15 +134,11 @@ fn properties_changes_a_diagrams_type_in_one_undo_step() {
     assert_eq!(type_of(&mut h, &d), "rough", "one undo brings the old type back");
     assert_eq!(undo_label(&h), undo_before, "and nothing before it");
     assert_eq!(h.state().session.as_ref().unwrap().doc().alive().count(), alive, "nothing else made or left");
-    // The one it has, picked again, changes nothing.
     click_id(&mut h, "workspace.properties.type");
     click_id(&mut h, &rows[0]);
     assert_eq!(undo_label(&h), undo_before, "no step for the type it has");
 }
 
-/// New diagram opened from + and gone through by keyboard alone: once it is made nothing has the
-/// keyboard, so Undo is the model's at once and takes it back; cancelled, + has the keyboard again.
-/// In light and dark (AR-1014).
 #[test]
 fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -191,9 +164,6 @@ fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
     }
 }
 
-/// Enter on a + opens New diagram and is not read again by the dialog it opens: from the tab strip at
-/// the kinds, from a group of Diagrams whose kind has no types at the details, with nothing asked of the
-/// model; nor does it while it is held down, and the next Enter is the dialog's. In light and dark (AR-1019).
 #[test]
 fn enter_on_a_plus_only_opens_new_diagram() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -212,7 +182,6 @@ fn enter_on_a_plus_only_opens_new_diagram() {
                 assert_eq!(step(&h), Some(at), "{theme:?}: {plus}, held: {repeat}");
             }
             if at == crate::diagrams::Step::Kind {
-                // Let go and pressed again within one frame, it is a new press.
                 h.input_mut().events.extend([enter(false, false), enter(true, false)]);
                 h.step();
                 assert_ne!(step(&h), Some(at), "{theme:?}: pressed again");
@@ -226,7 +195,6 @@ fn enter_on_a_plus_only_opens_new_diagram() {
             }
             h.event(enter(false, false));
             h.run();
-            // The engine refuses the kind without types, so an answered step shows as a refusal.
             assert_eq!(h.state().diagrams.new.as_ref().unwrap().refusal(), None, "{theme:?}: {plus} asked for nothing");
             assert_eq!(h.state().session.as_ref().unwrap().token(), made, "{theme:?}: {plus} made nothing");
             if at == crate::diagrams::Step::Kind {
@@ -239,8 +207,6 @@ fn enter_on_a_plus_only_opens_new_diagram() {
     }
 }
 
-/// Enter in New diagram's name field makes the diagram under the name typed, as Create does; without
-/// a name it is refused and the field keeps the keyboard. In light and dark (AR-1017).
 #[test]
 fn enter_in_the_name_field_makes_the_diagram() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {

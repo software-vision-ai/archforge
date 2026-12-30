@@ -1,14 +1,3 @@
-//! The MVP's end-to-end tests: the real shell over the real project host, driven through
-//! its controls as a user would, for each notation. UML: a new project from Home; a class diagram; classes placed with the
-//! Class tool and named in place; an attribute and an operation added in Properties; one line of
-//! each relationship kind drawn with the Relationship tool; undo and redo from the keyboard; Save;
-//! the project closed and opened again from Home's recent list, its model and layout as they were.
-//! ER: a new project; an ER diagram with its schema; two tables placed with the Entity tool; their
-//! columns and primary keys in Properties; a one-to-many relationship chosen in the tool's popover
-//! and drawn, its foreign key added; undo and redo; saved, closed, reopened and compared.
-//! While the host works on its own threads the test draws only the frames the window asks for, as
-//! the real window does, so a window that would wait for the pointer to move fails it.
-
 use std::time::{Duration, Instant};
 
 use archforge_ui_egui::{Folder, Services, Shell};
@@ -61,23 +50,12 @@ fn type_text(h: &mut H, text: &str) {
     h.run();
 }
 
-/// The longest run of frames the window may ask for at once, each right after the last, before
-/// the test calls it a window that never stops drawing. One answer from the host asks for one or
-/// two such frames.
 const AT_ONCE: usize = 30;
 
-/// The delay the window asked for before its next frame; `Duration::MAX` when it asked for none.
 fn asked(h: &H) -> Duration {
     h.output().viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay)
 }
 
-/// Waits until `done` holds, the host answering on its own threads, drawing only the frames the
-/// window asks for, as the real window does: the next one once the delay it asked for has passed,
-/// never one it did not ask for. A window that asks for no frame while `done` does not hold yet
-/// would wait for the pointer to move, so the test fails there, naming the step. It draws one frame
-/// at a time, not a harness `run`, whose few steps a chain of the host's answers can outlast on a
-/// loaded machine; a window that asks for more than `AT_ONCE` frames in a row at once never stops
-/// drawing and fails the test. Past a minute it fails too.
 fn wait(h: &mut H, what: &str, done: impl Fn(&H) -> bool) {
     let started = Instant::now();
     let mut at_once = 0;
@@ -92,22 +70,15 @@ fn wait(h: &mut H, what: &str, done: impl Fn(&H) -> bool) {
     }
 }
 
-/// Draws the frames the window asks for until it asks for none, so the reads it starts on its own
-/// after an opening or a save (the versions, then the branches) have answered before the next
-/// click. An answer that lands among a click's frames asks for frames of its own, and on a loaded
-/// machine took a click past the harness's step limit.
 fn settle(h: &mut H, what: &str) {
     wait(h, what, |h| asked(h) == Duration::MAX);
 }
 
-/// The open model's rows, as saving writes them: every element and every diagram's layout.
 fn rows(h: &H) -> archforge_mof::rows::Rows {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     archforge_mof::rows::snapshot(h.state().session.as_ref().expect("a model is open").doc(), &tables, &junctions).unwrap()
 }
 
-/// `rows` with each table's and each list's rows, their ranks with them, in one order, so two
-/// snapshots of the same model compare equal whatever order their rows were read in.
 fn sorted(mut rows: archforge_mof::rows::Rows) -> archforge_mof::rows::Rows {
     for t in &mut rows.tables {
         t.sort_by_key(|r| format!("{r:?}"));
@@ -123,7 +94,6 @@ fn sorted(mut rows: archforge_mof::rows::Rows) -> archforge_mof::rows::Rows {
     rows
 }
 
-/// The node of the class named `name` on the open diagram, as the canvas registers it.
 fn node_of(h: &H, name: &str) -> String {
     let s = h.state().session.as_ref().unwrap();
     let st = s.doc();
@@ -140,15 +110,11 @@ fn edges(h: &H) -> usize {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::EDGE)).count()
 }
 
-/// The real shell over the real project host, in a folder of its own named after `journey`, on
-/// Home: the harness, and the host's guard, which stops the host and removes the folder when the
-/// test ends, failed or not.
 fn start(journey: &str) -> (H, Sandbox) {
     let sandbox = Sandbox::named(&format!("acceptance-{journey}"), None);
     (window(&sandbox), sandbox)
 }
 
-/// The shell over `sandbox`'s project host, on Home.
 fn window(sandbox: &Sandbox) -> H {
     archforge_ui_egui::i18n::set_language("en");
     let folder = sandbox.base.join("Documents/Archforge");
@@ -170,7 +136,6 @@ fn window(sandbox: &Sandbox) -> H {
     h
 }
 
-/// A new project named `name`, made from Home's start card, open and its model ready.
 fn new_project(h: &mut H, name: &str) {
     click_on(h, "home.start.new-project");
     h.state_mut().new_project.as_mut().expect("the dialog opens").name = name.into();
@@ -180,8 +145,6 @@ fn new_project(h: &mut H, name: &str) {
     settle(h, "the opened project's reads");
 }
 
-/// Save, close (nothing asks, since nothing is unsaved), and open the project again from Home's
-/// recent list; gives the rows saved, to compare with what comes back.
 fn save_close_reopen(h: &mut H) -> archforge_mof::rows::Rows {
     key(h, egui::Key::S, egui::Modifiers::COMMAND);
     wait(h, "the save", |h| h.state().session.as_ref().is_some_and(|x| !x.is_dirty()) && !h.state().is_saving());
@@ -197,17 +160,13 @@ fn save_close_reopen(h: &mut H) -> archforge_mof::rows::Rows {
     saved
 }
 
-/// A user models a class diagram through the real shell, saves, closes and reopens it unchanged.
 #[test]
 fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was() {
     let (mut h, _sandbox) = start("uml");
 
-    // 1. A new project from Home.
     new_project(&mut h, "Shop");
     assert_eq!(h.state().title(), "Shop — Archforge");
 
-    // 2. A class diagram, its package made with it: the UML structure diagram card, then the class
-    // diagram's, the type it starts on.
     click_on(&mut h, "workspace.tabs.add");
     click_on(&mut h, "workspace.new-diagram.type.uml.structure");
     click_on(&mut h, "workspace.new-diagram.continue");
@@ -217,7 +176,6 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
     click_on(&mut h, "workspace.new-diagram.create");
     assert!(h.state().diagrams.new.is_none());
 
-    // 3. Five classes placed with the classifier tool, at its first kind, Class, and named in place.
     let canvas = rect_of(&h, "workspace.canvas");
     let c = canvas.center();
     for (name, dx, dy) in
@@ -229,7 +187,6 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     }
 
-    // 4. An attribute and an operation on Order, in Properties.
     let order = node_of(&h, "Order");
     click_on(&mut h, &order);
     h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
@@ -245,7 +202,6 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
     click_on(&mut h, "workspace.properties.member.apply");
     h.run();
 
-    // 5. One line of each relationship kind.
     for (kind, from, to) in [
         ("association", "Customer", "Order"),
         ("directed", "Order", "Payment"),
@@ -264,7 +220,6 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
     }
     assert_eq!(edges(&h), 6);
 
-    // 6. Undo and redo from the keyboard: the last two lines go and come back.
     click(&mut h, canvas.left_top() + egui::vec2(40.0, 40.0));
     let cmd = egui::Modifiers::COMMAND;
     key(&mut h, egui::Key::Z, cmd);
@@ -274,24 +229,17 @@ fn a_user_models_a_class_diagram_saves_it_closes_it_and_opens_it_again_as_it_was
     key(&mut h, egui::Key::Z, cmd | egui::Modifiers::SHIFT);
     assert_eq!(edges(&h), 6);
 
-    // 7 and 8. Saved, closed and opened again from Home's recent list: the model and its layout
-    // as they were, saved.
     let saved = save_close_reopen(&mut h);
-    // The project hands rows back in id order, not the order they were made in: each table is
-    // compared as the set of its rows.
     assert_eq!(sorted(rows(&h)), sorted(saved), "the model and its diagram come back exactly");
     assert!(!h.state().session.as_ref().unwrap().is_dirty());
     assert_eq!(h.state().title(), "Shop — Archforge");
 }
 
-/// The objects of class `class` in the open model.
 fn count(h: &H, class: archforge_mof::ClassId) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).count()
 }
 
-/// A column added to the selected table in Properties: its name, its type and whether it is the
-/// table's primary key, then Apply.
 fn add_column(h: &mut H, name: &str, ty: &str, primary_key: bool) {
     click_on(h, "workspace.properties.columns.add");
     let edit = archforge_er_ui::snapshot::er_table::column_edit_mut(archforge_ui_egui::testing::notation_states(h.state_mut()))
@@ -309,16 +257,13 @@ fn add_column(h: &mut H, name: &str, ty: &str, primary_key: bool) {
     );
 }
 
-/// A user models an ER diagram through the real shell, saves, closes and reopens it unchanged.
 #[test]
 fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was() {
     // not a diagram kind: the journey's name, which names its sandbox
     let (mut h, _sandbox) = start("er");
 
-    // 1. A new project from Home.
     new_project(&mut h, "Library");
 
-    // 2. An ER diagram, its schema made with it.
     click_on(&mut h, "workspace.tabs.add");
     click_on(&mut h, "workspace.new-diagram.continue");
     h.state_mut().diagrams.new.as_mut().expect("New diagram opens").name = "Library schema".into();
@@ -327,7 +272,6 @@ fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was()
     assert!(h.state().diagrams.new.is_none());
     assert_eq!(count(&h, archforge_er::SCHEMA), 1, "the diagram's schema is made with it");
 
-    // 3. Two tables placed with the Entity tool and named in place.
     let canvas = rect_of(&h, "workspace.canvas");
     let c = canvas.center();
     for (name, dx) in [("Author", -260.0), ("Book", 260.0)] {
@@ -338,7 +282,6 @@ fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was()
     }
     assert_eq!(count(&h, archforge_er::ENTITY), 2);
 
-    // 4. Columns in Properties, each table's first one its primary key.
     h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
     for (table, columns) in
         [("Author", [("author_id", "BIGINT", true), ("name", "TEXT", false)]), ("Book", [("book_id", "BIGINT", true), ("title", "TEXT", false)])]
@@ -352,8 +295,6 @@ fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was()
     assert_eq!(count(&h, archforge_er::ATTRIBUTE), 4);
     assert_eq!(count(&h, archforge_er::PRIMARY_KEY), 2, "each table has its primary key");
 
-    // 5. One to many, chosen in the Relationship tool's popover, drawn from Author to Book: the
-    // line, and the foreign key with its column that it adds to Book.
     click(&mut h, canvas.left_top() + egui::vec2(40.0, 40.0));
     click_on(&mut h, "workspace.tools.relationship-types");
     click_on(&mut h, "workspace.cardinality.preset.0");
@@ -366,7 +307,6 @@ fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was()
     assert_eq!(count(&h, archforge_er::FOREIGN_KEY), 1, "drawing it adds Book's foreign key");
     assert_eq!(count(&h, archforge_er::ATTRIBUTE), 5, "and the column it refers to Author with");
 
-    // 6. Undo and redo from the keyboard: the relationship, its key and column go and come back.
     click(&mut h, canvas.left_top() + egui::vec2(40.0, 40.0));
     let cmd = egui::Modifiers::COMMAND;
     key(&mut h, egui::Key::Z, cmd);
@@ -374,17 +314,12 @@ fn a_user_models_an_er_diagram_saves_it_closes_it_and_opens_it_again_as_it_was()
     key(&mut h, egui::Key::Z, cmd | egui::Modifiers::SHIFT);
     assert_eq!((edges(&h), count(&h, archforge_er::FOREIGN_KEY), count(&h, archforge_er::ATTRIBUTE)), (1, 1, 5));
 
-    // 7 and 8. Saved, closed and opened again from Home's recent list: the model and its layout
-    // as they were, saved.
     let saved = save_close_reopen(&mut h);
     assert_eq!(sorted(rows(&h)), sorted(saved), "the model and its diagram come back exactly");
     assert!(!h.state().session.as_ref().unwrap().is_dirty());
     assert_eq!(h.state().title(), "Library — Archforge");
 }
 
-/// A model the writer can't turn into rows is a write that failed, never lost silently: an agent's
-/// save says why, and closing with Save asks before closing without writing. No command makes
-/// such a model, so the test sets one in place.
 #[test]
 fn a_model_that_cannot_be_turned_into_rows_is_neither_saved_nor_closed_away() {
     use archforge_ui_egui::{ProjectHost, close_ask::Ask, control::answer};
@@ -413,7 +348,6 @@ fn a_model_that_cannot_be_turned_into_rows_is_neither_saved_nor_closed_away() {
 
     click_on(&mut h, "workspace.header.project.0.close");
     assert!(matches!(h.state().ask, Some(Ask::Unsaved { .. })), "{:?}", h.state().ask);
-    // Pressed without a harness run: the save's answer and the reads after it would outlast one.
     let at = rect_of(&h, "close-ask.save").center();
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -424,15 +358,12 @@ fn a_model_that_cannot_be_turned_into_rows_is_neither_saved_nor_closed_away() {
     assert_eq!(h.state().tabs.len(), 1, "still open");
 }
 
-/// The rows of History, top first.
 fn version_rows(s: &Shell) -> Vec<String> {
     let mut rows: Vec<_> = s.widgets().iter().filter(|w| w.id.starts_with("workspace.versions.row.") && w.id.matches('.').count() == 3).collect();
     rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
     rows.into_iter().map(|w| w.id.clone()).collect()
 }
 
-/// Opens the details of the version `row` and Compare… there, and waits for what it finds: the
-/// cards of the differences.
 fn compared(h: &mut H, row: &str) -> usize {
     wait(h, "the version listed", |h| h.state().widgets().iter().any(|w| w.id == row));
     click_on(h, row);
@@ -442,10 +373,6 @@ fn compared(h: &mut H, row: &str) -> usize {
     h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.version-compare.change.")).count()
 }
 
-/// A user saves two versions, then compares the older with current work, an unsaved change on top,
-/// first from current work and then while the newer version is shown: the work set aside is what
-/// it is compared with, not the version in view. Then the older with the newer, both read at their
-/// revisions.
 #[test]
 fn a_user_compares_a_version_with_current_work_also_while_another_is_shown() {
     let (mut h, _sandbox) = start("compare");
@@ -473,7 +400,6 @@ fn a_user_compares_a_version_with_current_work_also_while_another_is_shown() {
     wait(&mut h, "the newer version compared", |h| changes(h.state()) == 1);
 }
 
-/// Adds the schema `name` and saves it as a version.
 fn saved_schema(h: &mut H, name: &str) {
     h.state_mut().session.as_mut().unwrap().execute("er.schema.add", &serde_json::json!({ "name": name })).unwrap();
     h.run();
@@ -482,9 +408,6 @@ fn saved_schema(h: &mut H, name: &str) {
     settle(h, "the saved project's reads");
 }
 
-/// A user saves a version on `main`, makes a branch, saves another there and goes back to `main`;
-/// Compare then tells `main`'s version from the other branch's latest, which `main`'s line does not
-/// hold.
 #[test]
 fn a_user_compares_a_version_with_another_branchs_latest() {
     let (mut h, sandbox) = start("compare-branch");
@@ -509,10 +432,8 @@ fn a_user_compares_a_version_with_another_branchs_latest() {
     click_on(&mut h, "workspace.version-compare.after");
     click_on(&mut h, "workspace.version-compare.list.row.3");
     let changes = |h: &Shell| h.widgets().iter().filter(|w| w.id.starts_with("workspace.version-compare.change.")).count();
-    // The one difference is billing, which only the other branch holds: not returns, unsaved on main.
     let billing = |h: &H| h.query_by_label_contains("billing, ").is_some();
     wait(&mut h, "the other branch's latest compared", |h| changes(h.state()) == 1 && billing(h));
-    // Deleted behind the list, which still offers it: the page says it can't be shown, translated.
     click_on(&mut h, "workspace.version-compare.close");
     let path = h.state().project.as_ref().unwrap().path.clone();
     archforge_ui_egui::ProjectHost::delete_branch(&*sandbox.host, &path, "side").recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
@@ -523,7 +444,6 @@ fn a_user_compares_a_version_with_another_branchs_latest() {
     wait(&mut h, "the deleted branch said", said);
 }
 
-/// The names of the schemas in the open model.
 fn schemas(h: &H) -> Vec<String> {
     let st = h.state().session.as_ref().unwrap().doc();
     let mut names: Vec<_> =
@@ -532,7 +452,6 @@ fn schemas(h: &H) -> Vec<String> {
     names
 }
 
-/// Clicks `id` and draws one frame, so that what the click asked of the host is still to come.
 fn press(h: &mut H, id: &str) {
     let at = rect_of(h, id).center();
     h.event(egui::Event::PointerMoved(at));
@@ -542,9 +461,6 @@ fn press(h: &mut H, id: &str) {
     h.step();
 }
 
-/// Something else changes a row while a save runs that the user goes to another branch behind. The save is refused,
-/// and so is the switch, as `main` can't take the work. In a new branch it is kept, and where going there at once
-/// fails, the branch is chosen again from its row. What came from outside stays on `main`.
 #[test]
 fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     use archforge_ui_egui::{ProjectHost, WriteError, close_ask::Ask};
@@ -562,7 +478,6 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     assert_eq!(host.flush_for_test(&path), Ok(()));
     let by_hand = "UPDATE er_schema SET name = 'By hand' WHERE name = 'mine'";
     host.run_outside(&path, "main", by_hand);
-    // The save looks only once the switch is asked for: before that the question would close.
     let (go, wait_for_it) = std::sync::mpsc::channel::<()>();
     let _held = host.on_writer(&path, move |_| wait_for_it.recv_timeout(Duration::from_secs(60)).map_err(|e| e.to_string()));
     h.state_mut().save();
@@ -582,7 +497,6 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     click_on(&mut h, "workspace.versions.branches.new");
     type_text(&mut h, "kept");
     press(&mut h, "branch-ask.create");
-    // The branch is there before the window hears of it, and somebody else is faster.
     assert!(host.flush_for_test(&path).is_err());
     host.run_outside(&path, "kept", by_hand);
     wait(&mut h, "the end of going there", refused);
@@ -602,28 +516,20 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     assert_eq!(schemas(&h), ["By hand", "sales"]);
 }
 
-/// How **New branch…** for `draft` ends in [`new_branch_tried`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tried {
-    /// Somebody made a branch of that name, and the dialog is cancelled.
     Taken,
-    /// The branch is made, and the user keeps working where the answer running in Chat is asked about.
     KeepWorking,
-    /// The branch is made, and somebody takes it away before the user gets there.
     Gone,
 }
 
-/// What is unsaved in [`new_branch_tried`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Unsaved {
     Nothing,
     Edit,
-    /// An edit that was written and then undone: the model is as it was saved, but the project is not.
     Undo,
 }
 
-/// A user on `main` whose project something else has changed, after **New branch…** ended as `tried` says and
-/// without the branch being reached. There is also the branch `side`.
 fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::PathBuf) {
     use archforge_ui_egui::chat::{ChatEvent, TurnEnd};
     use archforge_ui_egui::{ProjectHost, chat_fixture, close_ask::Ask};
@@ -669,7 +575,6 @@ fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::P
             chat_fixture::emit(&chat, h.state_mut(), ChatEvent::TurnEnded(TurnEnd::Completed));
         }
         Tried::Gone => {
-            // The branch is there before the window hears of it.
             assert_eq!(host.flush_for_test(&path).is_ok(), unsaved == Unsaved::Nothing);
             host.run_outside(&path, "main", "CALL DOLT_BRANCH('-D', '--force', 'draft')");
             wait(&mut h, "the end of going there", |h| !h.state().is_held() && matches!(h.state().ask, Some(Ask::Switch { .. })));
@@ -682,9 +587,6 @@ fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::P
     (h, sandbox, path)
 }
 
-/// With nothing unsaved, **New branch…** beside a change from outside takes the model on screen to the new branch.
-/// Where that is not reached, nothing of it stays behind: the user goes to another branch and closes the project
-/// as if it had not been chosen.
 fn leaves_nothing_behind(tried: Tried) {
     use archforge_ui_egui::{ProjectHost, WriteError, Writing};
     let (mut h, sandbox, path) = new_branch_tried(tried, Unsaved::Nothing);
@@ -718,8 +620,6 @@ fn a_new_branch_that_cannot_be_gone_to_leaves_nothing_behind() {
     leaves_nothing_behind(Tried::Gone);
 }
 
-/// A branch made while Chat replies is gone to once Chat's question is answered, however long that takes, also when the
-/// reply has ended by itself meanwhile. What changes until then stays where it was made.
 #[test]
 fn a_new_branch_waits_for_the_answer_to_chats_question() {
     use archforge_ui_egui::chat::{ChatEvent, TurnEnd};
@@ -753,7 +653,6 @@ fn a_new_branch_waits_for_the_answer_to_chats_question() {
     assert_eq!((schemas(&h), h.state().session.as_ref().unwrap().is_dirty()), (vec!["mine".to_string(), "sales".into()], true));
 }
 
-/// Work that is not in the project stops the switch and the closing after the same steps.
 fn stays_protected(unsaved: Unsaved) {
     use archforge_ui_egui::{ProjectHost, WriteError, Writing, close_ask::Ask};
     for tried in [Tried::Taken, Tried::KeepWorking, Tried::Gone] {
@@ -779,13 +678,11 @@ fn an_edit_stays_protected_after_a_new_branch_not_reached() {
     stays_protected(Unsaved::Edit);
 }
 
-/// The model is as it was saved then, but the project still has the edit.
 #[test]
 fn an_undo_stays_protected_after_a_new_branch_not_reached() {
     stays_protected(Unsaved::Undo);
 }
 
-/// With nothing unsaved, the branch made beside a change from outside has what is on screen, and `main` the change.
 #[test]
 fn a_new_branch_beside_a_change_from_outside_has_what_was_saved() {
     use archforge_ui_egui::{ProjectHost, Writing};
@@ -804,15 +701,12 @@ fn a_new_branch_beside_a_change_from_outside_has_what_was_saved() {
     assert_eq!(schemas(&h), ["By hand", "sales"]);
 }
 
-/// What a branch must hold: its versions, the newest last, and the work on it.
 #[derive(Clone)]
 struct Held {
     versions: Vec<archforge_mof::rows::Rows>,
     work: archforge_mof::rows::Rows,
 }
 
-/// A user's ordinary work in one project, at random, and what each branch must hold because of it. The project has one
-/// version to begin with, as one without a version starts anew after Don't save.
 struct Ordinary {
     h: H,
     sandbox: Sandbox,
@@ -821,15 +715,11 @@ struct Ordinary {
     held: std::collections::BTreeMap<String, Held>,
     dice: u64,
     names: usize,
-    /// The ticket of the newest save seen.
     newest_save: u64,
-    /// Where a run that is to be cut off notes what the project may hold; none for any other.
     notes: Option<std::sync::Arc<notes::Notes>>,
-    /// Whether what goes on now is noted when it is done.
     noting: bool,
 }
 
-/// One of `0..n` by `dice`, which are others then.
 fn roll(dice: &mut u64, n: usize) -> usize {
     *dice ^= *dice << 13;
     *dice ^= *dice >> 7;
@@ -855,7 +745,6 @@ impl Ordinary {
         user
     }
 
-    /// One of `0..n`.
     fn roll(&mut self, n: usize) -> usize {
         roll(&mut self.dice, n)
     }
@@ -873,13 +762,10 @@ impl Ordinary {
         self.held.get_mut(&self.branch).unwrap()
     }
 
-    /// Does `act`, which changes what the branches must hold, and notes that where the run is to be cut off. The cut
-    /// waits for the note.
     fn noted<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
         self.noted_then(act, |_, _| ())
     }
 
-    /// As [`Ordinary::noted`], and the cut waits for `then` too, which goes on with the notes.
     fn noted_then<T>(&mut self, act: impl FnOnce(&mut Self) -> T, then: impl FnOnce(&mut Self, &mut notes::Page)) -> T {
         let Some(notes) = self.notes.clone().filter(|_| !self.noting) else { return act(self) };
         let mut page = notes.page();
@@ -891,7 +777,6 @@ impl Ordinary {
         done
     }
 
-    /// The work becomes a version, if it differs from the last one.
     fn saved(&mut self) {
         self.noted(|user| {
             let held = user.here();
@@ -901,7 +786,6 @@ impl Ordinary {
         });
     }
 
-    /// The ticket of the newest save that has begun, whatever began it.
     fn newest_save(&mut self) -> u64 {
         while self.h.state().save_state(self.newest_save + 1) != archforge_ui_egui::SaveState::Forgotten {
             self.newest_save += 1;
@@ -909,8 +793,6 @@ impl Ordinary {
         self.newest_save
     }
 
-    /// Does `act`, which asks for a save. The save that begins takes the work as it is now. With unsaved work one must
-    /// begin, unless another one runs.
     fn ask_to_save(&mut self, act: impl FnOnce(&mut Self)) {
         self.noted(|user| {
             let before = user.newest_save();
@@ -929,7 +811,6 @@ impl Ordinary {
         wait(&mut self.h, what, done);
     }
 
-    /// Clicks the control `id` once it is there.
     fn press(&mut self, id: &str) {
         println!("  {id}");
         self.wait(id, |h| h.state().widgets().iter().any(|w| w.id == id));
@@ -943,10 +824,7 @@ impl Ordinary {
         self.h.step();
     }
 
-    /// Every edit leaves a name that was never there. So two edits never take each other back, and only undo and redo
-    /// come to a model that was there before.
     fn edit(&mut self) {
-        // All but the root package, which has the project's name.
         let of = |h: &H, class: archforge_mof::ClassId| -> Vec<String> {
             let st = h.state().session.as_ref().unwrap().doc();
             let all = st.alive().filter(|o| st.class_of(*o).ok() == Some(class) && archforge_core::name_of(st, *o) != "Shop");
@@ -968,7 +846,6 @@ impl Ordinary {
             7 if !packages.is_empty() => ("element.remove", serde_json::json!({ "ids": [self.one(&packages)] })),
             8 if !packages.is_empty() => use_cases(self.one(&packages), self.name("Uses")),
             9 if !classes.is_empty() => use_cases(self.one(&classes), self.name("Uses")),
-            // The first element of a kind needs a table of its own.
             10 | 11 if !packages.is_empty() => {
                 let kinds = ["uml.interface.add", "uml.enumeration.add", "uml.data-type.add", "uml.primitive-type.add"];
                 (kinds[self.roll(kinds.len())], serde_json::json!({ "package": self.one(&packages), "name": self.name("Kind") }))
@@ -982,12 +859,10 @@ impl Ordinary {
         });
     }
 
-    /// Undo or redo. What it goes back to is up to the window.
     fn step_back(&mut self, modifiers: egui::Modifiers) {
         self.works(|user| user.keys(egui::Key::Z, egui::Modifiers::COMMAND | modifiers));
     }
 
-    /// Does `act`, which changes nothing but the work.
     fn works(&mut self, act: impl FnOnce(&mut Self)) {
         let change = |user: &mut Self| {
             act(user);
@@ -1000,7 +875,6 @@ impl Ordinary {
         self.ask_to_save(|user| user.keys(egui::Key::S, egui::Modifiers::COMMAND));
     }
 
-    /// Goes to `branch`, which was just clicked or made. The question about unsaved work is also answered by staying.
     fn goes_to(&mut self, branch: &str) {
         use archforge_ui_egui::{ProjectHost, close_ask::Ask};
         let (host, path) = (self.sandbox.host.clone(), self.path.clone());
@@ -1041,12 +915,9 @@ impl Ordinary {
         self.goes_to(target);
     }
 
-    /// Restores one of the last versions, where one of them differs from the work.
     fn restore(&mut self) {
         settle(&mut self.h, "the versions read");
         let (listed, held) = (version_rows(self.h.state()), self.here().clone());
-        // The list shows as many as there is room for, the newest on top. One that reaches under the status bar, which
-        // is 40 high, takes no click.
         let bar = self.h.ctx.content_rect().bottom() - 40.0;
         let shown = listed.into_iter().filter(|row| rect_of(&self.h, row).bottom() <= bar);
         let versions: Vec<_> = held.versions.iter().rev().zip(shown).take(4).filter(|(v, _)| **v != held.work).collect();
@@ -1056,7 +927,6 @@ impl Ordinary {
         let (version, row) = &versions[self.roll(versions.len())];
         self.press(row);
         self.press("workspace.version-details.restore");
-        // The work is kept as a version first. Then what the other version holds becomes the work, and a version too.
         self.saved();
         self.noted(|user| user.here().work = (*version).clone());
         self.saved();
@@ -1064,9 +934,6 @@ impl Ordinary {
         self.wait("the restore", |h| !h.state().is_held());
     }
 
-    /// Closes the project and opens it again. The question about unsaved work is also answered by staying, and then this
-    /// is false. After Save it comes again when the save that ran has not taken all of the work. The work is there again
-    /// as it was left, except after Don't save.
     fn close_and_open(&mut self) -> bool {
         self.press("workspace.header.project.0.close");
         loop {
@@ -1092,7 +959,6 @@ impl Ordinary {
         true
     }
 
-    /// What is on screen is the work of the branch, and nothing was refused.
     fn holds(&mut self) {
         use archforge_ui_egui::ProjectHost;
         let (state, host) = (self.h.state(), &self.sandbox.host);
@@ -1102,7 +968,6 @@ impl Ordinary {
         assert!(sorted(rows(&self.h)) == self.here().work, "{} holds something else than it must", self.branch);
     }
 
-    /// One step. The next one comes at once now and then, before the project has answered.
     fn step(&mut self) {
         match self.roll(20) {
             0..8 => self.edit(),
@@ -1127,7 +992,6 @@ impl Ordinary {
         self.rests();
     }
 
-    /// Notes what is written by now, where the run is to be cut off.
     fn rests(&mut self) {
         if let Some(notes) = self.notes.clone() {
             self.rests_in(&mut notes.page());
@@ -1136,7 +1000,6 @@ impl Ordinary {
 
     fn rests_in(&mut self, page: &mut notes::Page) {
         use archforge_ui_egui::{ProjectHost, Writing};
-        // The window hands what changed over to the project with a frame.
         self.h.step();
         let state = self.h.state();
         if !state.is_held() && !state.is_saving() && state.ask.is_none() {
@@ -1147,8 +1010,6 @@ impl Ordinary {
         }
     }
 
-    /// Closes the project for certain, opens it again and looks at every branch, each time as [`Ordinary::holds`] does.
-    /// It closes when work could be lost most easily: while a save runs that began before the last edit or undo.
     fn look_at_all(&mut self) {
         self.edit();
         self.save();
@@ -1168,9 +1029,6 @@ impl Ordinary {
     }
 }
 
-/// Ordinary work of one user, who has nothing but the window: edits, undo and redo, saves, new branches, switches,
-/// restores, and the project closed and opened again. Nothing of it may look like a change from outside or fail, and
-/// each branch holds its work, also after the project was opened again.
 #[test]
 #[ignore = "a long run"]
 fn long_run_ordinary_work_in_the_window() {
@@ -1185,13 +1043,10 @@ fn long_run_ordinary_work_in_the_window() {
     }
 }
 
-/// The place of a built-in type in the type menu of a project with no types of its own: None
-/// first, then the built-in types in their order.
 fn archforge_ui_egui_type_index(_h: &H, label: &str) -> usize {
     ["None", "Integer", "String", "Boolean", "Real", "UnlimitedNatural"].iter().position(|l| *l == label).expect("a built-in type")
 }
 
-/// A secure store the test can look into after the host has used it, counting its reads.
 struct Shared(std::sync::Arc<archforge_secrets::MemoryStore>, std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl archforge_secrets::SecretStore for Shared {
@@ -1207,7 +1062,6 @@ impl archforge_secrets::SecretStore for Shared {
     }
 }
 
-/// Draws frames until `done` holds, as the window does while its host works; fails past a budget.
 fn until(h: &mut H, what: &str, done: impl Fn(&Shell) -> bool) {
     let start = Instant::now();
     while !done(h.state()) {
@@ -1217,9 +1071,6 @@ fn until(h: &mut H, what: &str, done: impl Fn(&Shell) -> bool) {
     }
 }
 
-/// Settings → AI Agents over the real agents host, its secure store an in-memory one and no program
-/// on its PATH: a key typed into the page reaches the store whole, the page shows its last four,
-/// it is replaced and removed there, and the preferences file never holds it.
 #[test]
 fn an_api_key_goes_to_the_secure_store_and_never_into_the_preferences() {
     use archforge_secrets::SecretStore;
@@ -1242,14 +1093,11 @@ fn an_api_key_goes_to_the_secure_store_and_never_into_the_preferences() {
     h.run();
     until(&mut h, "the look at start", |s| !s.agents.looking() && s.agents.look.claude != archforge_ui_egui::ai_agents::Program::NotLooked);
     assert_eq!(h.state().agents.look.claude, archforge_ui_egui::ai_agents::Program::Missing, "no program on an empty PATH");
-    // Launching and Settings' Profile read no key: the store is first read by AI Agents.
     click_on(&mut h, "home.header.account");
     assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 0, "no key is read at launch");
     click_on(&mut h, "settings.nav.agents");
     until(&mut h, "the keys read", |s| s.agents.keys_known());
     assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 2, "both keys read once, when the page needed them");
-    // Claude's program is missing here, so its card offers the install steps; Codex on an API key
-    // offers the key field.
     h.state_mut().state.agents.codex_sign_in = archforge_ui_egui::ai_agents::CodexSignIn::ApiKey;
     h.state_mut().agents.look.codex = archforge_ui_egui::ai_agents::Program::Found { version: "0.166.0".into(), tested: true };
     h.run();
@@ -1260,14 +1108,12 @@ fn an_api_key_goes_to_the_secure_store_and_never_into_the_preferences() {
     until(&mut h, "the key saved", |s| !s.agents.saving(archforge_ui_egui::ai_agents::Provider::Codex));
     assert_eq!(store.get(&archforge_secrets::SecretName::OPENAI_API_KEY).unwrap().expose(), CANARY, "the store holds the key whole");
     assert_eq!(h.state().agents.look.codex_key, archforge_ui_egui::ai_agents::Key::Saved { last4: "4F2a".into() });
-    // The preferences, captured and written as the app writes them, hold no part of the key.
     crate::prefs::save(&base, &crate::prefs::capture(h.state())).unwrap();
     let written = std::fs::read_to_string(base.join(crate::prefs::FILE)).unwrap();
     assert!(written.contains("codex_sign_in"), "the agents' choices are in the file");
     for part in [CANARY, "CANARY", "7a1e9f", "4F2a"] {
         assert!(!written.contains(part), "the preferences hold {part:?}");
     }
-    // Replace, then Remove.
     click_on(&mut h, "settings.agents.codex.replace");
     h.event(egui::Event::Text("sk-proj-second-key-0000-9c1E".into()));
     h.run();
@@ -1281,8 +1127,6 @@ fn an_api_key_goes_to_the_secure_store_and_never_into_the_preferences() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// On a system without a secure store the host says so, and a key handed to it anyway is refused,
-/// never kept elsewhere.
 #[test]
 fn without_a_secure_store_the_host_keeps_no_key() {
     use archforge_ui_egui::ai_agents::{AgentHost, KeyText, Provider};

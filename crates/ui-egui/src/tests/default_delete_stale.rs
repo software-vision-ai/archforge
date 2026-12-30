@@ -1,30 +1,22 @@
-//! The default-deletion dialog's facts going stale while it is open (AR-652): an agent's change
-//! between what the dialog showed and Confirm keeps it open, says what changed and refreshes its
-//! choices, never deleting another diagram; the diagram itself gone closes it with a notice.
-
 use egui::{Key, Modifiers};
 use serde_json::json;
 
 use super::*;
 
-/// Runs `cmd` with `params` on the open session, as an agent does, between two frames.
 fn agent(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value) {
     h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
 }
 
-/// The open session's revision, as `diagram.remove` takes it.
 fn token(h: &Harness<'static, Shell>) -> serde_json::Value {
     let at = h.state().session.as_ref().unwrap().token();
     json!({ "history": at.history, "revision": at.revision })
 }
 
-/// Whether the diagram `d` is in the model.
 fn alive(h: &Harness<'static, Shell>, d: archforge_mof::Uuid) -> bool {
     let st = h.state().session.as_ref().unwrap().doc();
     st.by_uuid(d).is_some_and(|o| st.is_alive(o))
 }
 
-/// Enter pressed in the very next frame, with no frame between the last one drawn and it.
 fn enter_now(h: &mut Harness<'static, Shell>) {
     h.event(egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers: Modifiers::NONE, physical_key: None });
     h.step();
@@ -32,23 +24,18 @@ fn enter_now(h: &mut Harness<'static, Shell>) {
     h.run();
 }
 
-/// The dialog's part that has the keyboard.
 fn on(h: &Harness<'static, Shell>) -> Option<String> {
     focused(h).and_then(|id| id.strip_prefix(&delete_default("")).map(str::to_string))
 }
 
-/// What the dialog would change: the rows, the revision, the step to undo and unsaved work.
 fn model(h: &Harness<'static, Shell>) -> (std::sync::Arc<archforge_mof::rows::Rows>, (u64, Option<String>, bool)) {
     (rows_now(h), written(h))
 }
 
-/// The project read again, as after another hand wrote it, with the diagram `d` of the package
-/// named `of` and the default binding's owner the one named `owner`; no frame drawn yet.
 fn reread(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, owner: &str) {
     reread_and(h, d, of, owner, |_| {});
 }
 
-/// [`reread`], with `edit` written too, after the moves.
 fn reread_and(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str, owner: &str, edit: impl FnOnce(&mut archforge_mof::Store)) {
     use archforge_diagram::default_diagram_binding::OWNER_ELEMENT;
     let (tables, junctions) = NOTATIONS.storage();
@@ -70,10 +57,6 @@ fn reread_and(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid, of: &str,
     h.state_mut().session = Some(NOTATIONS.session_from_rows(&rows, ids).unwrap());
 }
 
-/// The replacement chosen, removed by an agent before Confirm, is cleared and the line under the
-/// select says so, as Confirm's reason and to a screen reader; the dialog stays open on Sales, the
-/// keyboard back on the select, also when the name field was about to take it, and the dialog
-/// writes nothing (AR-652).
 #[test]
 fn a_replacement_removed_before_confirm_is_cleared_and_said() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -100,8 +83,6 @@ fn a_replacement_removed_before_confirm_is_cleared_and_said() {
         click(&mut h, select);
         assert_eq!(offered(&h), 2, "{theme:?}: Sales notes and Create empty replacement… are left");
         assert!(alive(&h, sales) && model(&h) == after, "{theme:?}: Sales stays, nothing written");
-        // Opened again with no other diagram, the name field about to take the keyboard, and Sales
-        // moved before the first frame: the select takes it.
         key(&mut h, Key::Escape, Modifiers::NONE);
         agent(&mut h, "diagram.remove", json!({ "diagram": notes.to_string() }));
         crate::diagram_delete::open(h.state_mut(), sales);
@@ -112,10 +93,6 @@ fn a_replacement_removed_before_confirm_is_cleared_and_said() {
     }
 }
 
-/// When the diagram is no longer anyone's default by Confirm, as an agent's Undo leaves Sales
-/// details, the dialog stays open and says so: an Enter in that frame presses nothing, the select
-/// goes and its open menu with it, and Delete diagram deletes it alone once pressed again, as one
-/// undo step (AR-652).
 #[test]
 fn a_diagram_no_longer_default_is_offered_a_plain_delete() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -133,7 +110,6 @@ fn a_diagram_no_longer_default_is_offered_a_plain_delete() {
         assert!(h.state().panels.menu.is_some(), "{theme:?}: Create empty replacement… alone in it");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         let after = model(&h);
-        // Enter in the frame that finds the change presses nothing.
         enter_now(&mut h);
         assert_eq!(h.state().diagrams.delete.as_ref().map(|d| d.diagram), Some(details), "{theme:?}: still open");
         assert_eq!(h.state().panels.menu, None, "{theme:?}: no menu left of a select not drawn");
@@ -156,9 +132,6 @@ fn a_diagram_no_longer_default_is_offered_a_plain_delete() {
     }
 }
 
-/// The diagram deleted by an agent while the dialog is open, its select's menu open: the dialog
-/// and the menu close, the notice under the tree says it was already deleted, and the dialog
-/// writes nothing; the per-frame check alone closes it too (AR-652).
 #[test]
 fn the_diagram_deleted_while_open_closes_the_dialog_with_a_notice() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -177,7 +150,6 @@ fn the_diagram_deleted_while_open_closes_the_dialog_with_a_notice() {
         assert_eq!(h.state().diagrams.notice.as_deref(), Some(notice), "{theme:?}");
         assert!(ids(&h).contains(&"workspace.diagrams.notice".to_string()) && painted_times(&h, notice) == 1, "{theme:?}");
         assert_eq!((model(&h), bound_defaults(&h)), (after, vec![details]), "{theme:?}: the agent's step alone");
-        // The explorer's own check, before any frame draws the dialog.
         crate::diagram_delete::open(h.state_mut(), details);
         let mut state = crate::diagrams::State { notice: None, ..h.state().diagrams.clone() };
         let at = token(&h);
@@ -188,10 +160,6 @@ fn the_diagram_deleted_while_open_closes_the_dialog_with_a_notice() {
     }
 }
 
-/// A write between the frame the user saw and Confirm, here an agent renaming another package, is
-/// refused by the engine on the revision the dialog showed: the refusal shows, the choice stays,
-/// the keyboard goes back to the select, and nothing is written. Confirmed again, Sales goes as one
-/// step labelled Remove diagram; Undo brings it back and Redo takes it again (AR-652).
 #[test]
 fn a_stale_revision_is_refused_in_the_dialog_and_writes_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -227,11 +195,6 @@ fn a_stale_revision_is_refused_in_the_dialog_and_writes_nothing() {
     }
 }
 
-/// The default's binding and Sales moved to the package other while the dialog is open, with a new
-/// name typed: a click on Confirm let go in the frame that finds it does nothing, the heading and
-/// the choices follow the new owner, the name stays and the reason is said; Sales's binding then
-/// naming another element's diagram keeps it, Confirm off with the reason; back with sales, Confirm
-/// makes the replacement and deletes Sales, no other (AR-652).
 #[test]
 fn an_owner_moved_while_open_refreshes_the_dialog_and_keeps_the_name() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -266,7 +229,6 @@ fn an_owner_moved_while_open_refreshes_the_dialog_and_keeps_the_name() {
         let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(&delete_default("replacement."))).collect();
         assert_eq!(offered, ["replacement.0", "replacement.1"].map(delete_default), "{theme:?}: Elsewhere, then a new one");
         key(&mut h, Key::Escape, Modifiers::NONE);
-        // Named by sales's binding while it is other's diagram: kept, nothing to confirm.
         reread(&mut h, sales, "other", "sales");
         h.run();
         assert_eq!(painted_times(&h, "Sales can no longer be deleted here."), 1, "{theme:?}: {:?}", painted(&h));
@@ -285,9 +247,6 @@ fn an_owner_moved_while_open_refreshes_the_dialog_and_keeps_the_name() {
     }
 }
 
-/// A click on a row of the open menu let go after an agent removed the row before it picks
-/// nothing: the menu of rows no longer shown goes with its pending pick, and the dialog stays open
-/// with nothing chosen and nothing written (AR-652).
 #[test]
 fn a_menu_row_let_go_after_the_list_changed_picks_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -310,9 +269,6 @@ fn a_menu_row_let_go_after_the_list_changed_picks_nothing() {
     }
 }
 
-/// Sales moved, with its default, to another package now of the name its own had, its own renamed:
-/// the dialog tells the two apart by their identity, says so and offers the new owner's diagrams
-/// (AR-652).
 #[test]
 fn an_owner_of_the_same_name_is_another_owner() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -335,9 +291,6 @@ fn an_owner_of_the_same_name_is_another_owner() {
     }
 }
 
-/// A name typed, then the last other diagram chosen and removed by an agent: the choice is
-/// cleared and said, Confirm stays off and no new diagram is asked for in the user's stead; the
-/// name is kept, and picking Create empty replacement… asks for it with that name (AR-652).
 #[test]
 fn the_last_choice_gone_asks_for_a_choice_not_a_new_diagram() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -366,11 +319,6 @@ fn the_last_choice_gone_asks_for_a_choice_not_a_new_diagram() {
     }
 }
 
-/// A press on Confirm held while an agent moves Sales to another package, and let go once the
-/// dialog shows the new owner, confirms nothing: the press began on the facts shown before. Nor
-/// does a press in the frame that finds a change, nor Enter held down from the name field to
-/// Confirm, which only repeats there. A press begun after the change confirms, for the owner now
-/// shown, a screen reader's too (AR-652).
 #[test]
 fn a_press_held_across_a_change_confirms_nothing() {
     use egui_kittest::kittest::Queryable;
@@ -392,7 +340,6 @@ fn a_press_held_across_a_change_confirms_nothing() {
         h.event(egui::Event::PointerButton { pos: at, button: primary, pressed: false, modifiers: none });
         h.run();
         assert_eq!((alive(&h, sales), diagrams_named(&h, "Sales 2"), model(&h)), (true, 0, after.clone()), "{theme:?}: nothing made");
-        // A press in the frame that finds Sales back with sales was meant for other.
         let at = rect_of(&h, &delete_default("confirm")).center();
         h.event(egui::Event::PointerMoved(at));
         h.run();
@@ -404,7 +351,6 @@ fn a_press_held_across_a_change_confirms_nothing() {
         h.run();
         assert_eq!(painted_times(&h, "This is the default diagram of sales."), 1, "{theme:?}");
         assert_eq!((alive(&h, sales), diagrams_named(&h, "Sales 2"), model(&h)), (true, 0, after.clone()), "{theme:?}: nothing made");
-        // Enter held down from the name field to Confirm repeats there, which is no new press.
         let enter = |pressed: bool| egui::Event::Key { key: Key::Enter, pressed, repeat: false, modifiers: none, physical_key: None };
         key(&mut h, Key::Tab, Modifiers::NONE);
         assert_eq!(on(&h).as_deref(), Some("newName"), "{theme:?}");
@@ -419,7 +365,6 @@ fn a_press_held_across_a_change_confirms_nothing() {
         assert_eq!((h.state().diagrams.delete.is_some(), model(&h)), (true, after.clone()), "{theme:?}: nothing made");
         h.event(enter(false));
         h.run();
-        // A fresh press confirms, a screen reader's among them.
         h.get_by_label("Replace default and delete diagram").click_accesskit();
         h.run();
         assert!(!alive(&h, sales) && diagrams_named(&h, "Sales 2") == 1, "{theme:?}: a fresh press confirms");
@@ -427,9 +372,6 @@ fn a_press_held_across_a_change_confirms_nothing() {
     }
 }
 
-/// A click on Confirm pressed and let go in the one frame that finds a change confirms nothing, as
-/// a slower press begun there does: it was meant for the facts shown before, and the dialog says
-/// what changed. The next such click confirms, for the facts shown now (AR-913).
 #[test]
 fn a_quick_click_in_the_frame_that_finds_a_change_confirms_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -439,7 +381,6 @@ fn a_quick_click_in_the_frame_that_finds_a_change_confirms_nothing() {
         choose_create(&mut h, 3);
         h.event(egui::Event::Text("Sales 2".into()));
         h.run();
-        // Moved to other and back, so Confirm stays where it was drawn while the facts change.
         reread(&mut h, sales, "other", "other");
         h.run();
         let at = rect_of(&h, &delete_default("confirm")).center();

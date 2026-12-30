@@ -1,8 +1,3 @@
-//! What UML says of a removal, before it in the delete dialog and after it in the toast. All of it
-//! words what the removal took and what it left ([`Taken`]), which the shell reads from the removal
-//! itself; nothing here works out what would go, so a kind of element that a removal takes along later
-//! needs only its sentence here (AR-992).
-
 use std::collections::BTreeSet;
 
 use archforge_mof::{Obj, Store};
@@ -20,20 +15,10 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
-/// `line`, a sentence with the names of what it counts, with them in it.
 fn naming(line: &str, names: &[String]) -> String {
     fmt(line, &[("names", &names.join(", "))])
 }
 
-/// What goes with the elements removed, a sentence for each kind of thing there is, none counting what
-/// was removed itself: the relationships of every kind (AR-843); the slots of the objects that go
-/// (AR-969) and the links at them (AR-964), and the values that name them on what stays, by their slots,
-/// `rex.owner` (AR-955); the attributes that stay and lose their default, `Order.status`, as it names a
-/// literal that goes (AR-138); the classifiers nested in one that goes, at any depth, by the names they
-/// read by, `Order::Priority` (AR-132); the constraints of a package that hands up all else it holds; the
-/// diagrams that belong to what goes, by what the Diagrams list calls each, one with no name too
-/// (AR-992); and the stereotype applications, `«Entity» on Order` (AR-135), an element without a name by
-/// its kind as the notations of `uis` name it.
 pub(crate) fn consequences(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<String> {
     let one = taken.one();
     let along: Vec<Obj> = taken.along().collect();
@@ -61,7 +46,6 @@ pub(crate) fn consequences(uis: &[&'static dyn NotationUi], store: &Store, taken
     }
     let values = objects::slots_losing_values(store, &taken.gone);
     if !values.is_empty() {
-        // Each on its own, so slots that read alike carry no ids, which mean nothing to a person.
         let text = |s: Obj| objects::slot_names(store, &[s].into(), &BTreeSet::default()).into_values();
         let mut names: Vec<String> = values.iter().flat_map(|(s, _)| text(*s)).collect();
         names.sort();
@@ -135,20 +119,16 @@ pub(crate) fn consequences(uis: &[&'static dyn NotationUi], store: &Store, taken
     said
 }
 
-/// The attribute that stays and loses the default `v`, which goes.
 fn losing_its_default(store: &Store, taken: &Taken, v: Obj) -> Option<Obj> {
     let (p, prop) = store.container(v).ok().flatten()?;
     (prop == archforge_uml::property::DEFAULT_VALUE && !taken.gone.contains(&p)).then_some(p)
 }
 
-/// The attribute `p` after what it belongs to, `Order.status`.
 fn member(store: &Store, p: Obj) -> String {
     let of = store.container(p).ok().flatten().map(|(c, _)| name(store, c)).unwrap_or_default();
     format!("{of}.{}", name(store, p))
 }
 
-/// The constraints that go though nothing says yet that they do: those left with nothing to constrain,
-/// and those of a package removed that hands up all else it holds.
 fn rules_going(store: &Store, taken: &Taken) -> Vec<Obj> {
     let on_its_own = |c: &Obj| match context_going(store, taken, *c) {
         None => true,
@@ -157,18 +137,14 @@ fn rules_going(store: &Store, taken: &Taken) -> Vec<Obj> {
     taken.along().filter(|o| constraints::is_constraint(store, *o)).filter(on_its_own).collect()
 }
 
-/// What holds the constraint `c`, when that goes.
 fn context_going(store: &Store, taken: &Taken, c: Obj) -> Option<Obj> {
     store.container(c).ok().flatten().map(|(context, _)| context).filter(|context| taken.gone.contains(context))
 }
 
-/// Whether a package that hands up what it holds keeps constraints of its own back, which go with it:
-/// a reason to ask, as nothing on the package's card or row shows them.
 fn kept_back(store: &Store, taken: &Taken) -> bool {
     rules_going(store, taken).into_iter().any(|c| context_going(store, taken, c).is_some())
 }
 
-/// The constraints of [`rules_going`] as the dialog names them; none where there is none.
 fn rules_said(store: &Store, taken: &Taken) -> Option<String> {
     let names: Vec<String> = rules_going(store, taken).into_iter().map(|c| called(store, c, constraints::braces)).collect();
     let n = count(names.len());
@@ -180,21 +156,14 @@ fn rules_said(store: &Store, taken: &Taken) -> Option<String> {
     Some(naming(&line, &names))
 }
 
-/// Whether the package `o` hands what it holds to the package around it when it is removed; one with
-/// none around it takes it along.
 pub(crate) fn hands_up(store: &Store, o: Obj) -> bool {
     store.class_of(o).ok() == Some(archforge_uml::PACKAGE) && archforge_uml::commands::package_of(store, o).is_some()
 }
 
-/// What `o` is called: its name, or, without one, what `unnamed` writes for it.
 fn called(store: &Store, o: Obj, unnamed: fn(&Store, Obj) -> String) -> String {
     Some(name(store, o)).filter(|n| !n.is_empty()).unwrap_or_else(|| unnamed(store, o))
 }
 
-/// What else is said of the removal: the generalization sets left with no member, which go with their
-/// last one (AR-129), and what it does to the constraints that name what goes (AR-133), both said in the
-/// toast after it and, where the dialog asks for another reason, there too; and the diagrams it hands
-/// up, a sentence for each package that takes some (AR-677).
 pub(crate) fn before_removal(store: &Store, taken: &Taken) -> Removal {
     let one = taken.one();
     let mut along = Vec::new();
@@ -213,8 +182,6 @@ pub(crate) fn before_removal(store: &Store, taken: &Taken) -> Removal {
     Removal { went, along, after: crate::uml_constraints::dropped_text(store, &dropped(store, taken)), handed_up: diagrams_handed_up(store, taken) }
 }
 
-/// The constraints the removal changes though what they are kept in stays: each that goes, left with
-/// nothing to constrain, and each that loses an element, with what it keeps.
 fn dropped(store: &Store, taken: &Taken) -> Vec<Dropped> {
     let going: BTreeSet<Obj> = taken.beside(store).filter(|o| constraints::is_constraint(store, *o)).collect();
     let changed = |c: Obj| {
@@ -226,9 +193,6 @@ fn dropped(store: &Store, taken: &Taken) -> Vec<Dropped> {
     store.alive().filter(|c| constraints::is_constraint(store, *c)).filter_map(changed).collect()
 }
 
-/// The diagrams the removal hands up, a sentence for each package that takes some, in the order they
-/// were handed over (AR-677): `2 diagrams move to Commerce.` A package is called as it is where the
-/// question says what else moves ([`explorer::called`]).
 fn diagrams_handed_up(store: &Store, taken: &Taken) -> Vec<String> {
     let mut to: Vec<(Obj, usize)> = Vec::new();
     for (_, taker) in &taken.diagrams {

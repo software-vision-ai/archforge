@@ -1,12 +1,3 @@
-//! Generate: File → Generate… hands the selection to an agent connected to Archforge,
-//! which writes SQL DDL or documentation from the model and its skills. Nothing is generated in
-//! the window. The dialog shows what it is from (the selected element its notation offers it for,
-//! or the selected diagram, else the open diagram), the output and its dialect, the export skills
-//! in effect there with where each comes from, and the request to give the agent: what to write and
-//! the resources it reads through the MCP server, at the model's revision. Its status line says
-//! whether agent access is on, that the request was copied, and when the model changed after
-//! copying.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -16,27 +7,22 @@ use crate::notation_ui::NotationUi;
 use crate::ux::{self, icons, types};
 use crate::{Shell, widgets};
 
-/// What the agent is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
     Ddl,
     Documentation,
 }
 
-/// The dialog while it is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Generate {
     pub output: Output,
     pub dialect: String,
-    /// The model's revision when the request was last copied.
     pub copied: Option<u64>,
 }
 
-/// The longest dialect typed.
 const MAX_DIALECT: usize = archforge_core::skills::MAX_DIALECT;
 const WIDTH: f32 = 640.0;
 
-/// What the request is about: the element, its kind's word and its name.
 struct Scope {
     id: Uuid,
     obj: Obj,
@@ -44,9 +30,6 @@ struct Scope {
     name: String,
 }
 
-/// The kind word of an element the resources read, when it is one: a diagram, or what its
-/// notation says Generate can be about
-/// ([`NotationUi::scope_word`](crate::notation_ui::NotationUi::scope_word)).
 fn kind_of(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<String> {
     if store.class_of(o).ok()? == archforge_diagram::DIAGRAM {
         return Some(tr("Diagram"));
@@ -54,7 +37,6 @@ fn kind_of(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<Str
     crate::notation_ui::of(uis, store, o)?.scope_word(store, o)
 }
 
-/// The selected element the resources read, else the open diagram.
 fn scope(shell: &Shell, store: &Store) -> Option<Scope> {
     let selection = shell.session.as_ref().map(|s| s.view().selection.clone()).unwrap_or_default();
     let picked = match selection.as_slice() {
@@ -66,8 +48,6 @@ fn scope(shell: &Shell, store: &Store) -> Option<Scope> {
     Some(Scope { id: store.uuid(obj).ok()?, obj, kind, name: archforge_core::name_of(store, obj) })
 }
 
-/// The export skills in effect on `o`, each with where it comes from and whether a deeper one
-/// overrides it.
 fn export_skills(shell: &Shell, store: &Store, o: Obj) -> Vec<(String, String, bool, String)> {
     let Some(session) = shell.session.as_ref() else { return Vec::new() };
     archforge_core::skills::effective_skills(session.view(), store, o, Some(archforge_core::SkillTrigger::Export))
@@ -84,7 +64,6 @@ fn export_skills(shell: &Shell, store: &Store, o: Obj) -> Vec<(String, String, b
         .collect()
 }
 
-/// Opens the dialog, its dialect the one the export skills in effect name, else PostgreSQL.
 pub fn open(shell: &mut Shell) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let dialect = scope(shell, store)
@@ -94,8 +73,6 @@ pub fn open(shell: &mut Shell) {
     shell.generate = Some(Generate { output: Output::Ddl, dialect, copied: None });
 }
 
-/// The request for the agent: what to write, from what, at which revision, and where to read it,
-/// a line at a time.
 fn request(project: &str, scope: &Scope, g: &Generate, revision: u64) -> String {
     let what = fmt(&tr("{kind} \"{name}\""), &[("kind", &scope.kind), ("name", &scope.name)]);
     let revision = revision.to_string();
@@ -110,7 +87,6 @@ fn request(project: &str, scope: &Scope, g: &Generate, revision: u64) -> String 
             tr("Follow the skills in effect, the more specific over the outer. Give the result for review."),
         ),
     };
-    // The resources are addresses the server reads, the same in every language.
     [
         fmt(&first, &args),
         tr("Read it through Archforge's MCP server:"),
@@ -121,7 +97,6 @@ fn request(project: &str, scope: &Scope, g: &Generate, revision: u64) -> String 
     .join("\n")
 }
 
-/// Draws the dialog, when it is open, over the window.
 pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let Some(mut g) = shell.generate.clone() else { return };
     let Some(session) = shell.session.as_ref() else {
@@ -144,14 +119,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, widgets::egui_id("generate.veil"));
-        // The overlay spans the window, so the pointer is over it anywhere: the body's wheel
-        // scrolling looks for its layer under the pointer.
         ui.advance_cursor_after_rect(window);
         let width = WIDTH.min(window.width() - 32.0).max(280.0);
         let inner = width - 64.0;
         let request = text.as_ref().map(|t| ux::galley_rows(&paint, t, types::SMALL, p.text_secondary, Some(inner - 24.0), 12));
-        // As tall as what it holds: the header, From, Output, the skills, the request, the status
-        // line (two lines at most) and the footer.
         let skills_h = if request.is_some() { 26.0 + 22.0 * skills.len().max(1) as f32 + 8.0 } else { 0.0 };
         let request_h = request.as_ref().map_or(0.0, |r| 26.0 + r.size().y + 24.0 + 16.0);
         let height = (108.0 + 64.0 + 82.0 + skills_h + request_h + 40.0 + 16.0 + 76.0).min(window.height() - 32.0);
@@ -177,8 +148,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if control(shell, ui, "generate.close-x", "button", x_button, true).on_hover_text(tr("Close")).clicked() {
             close = true;
         }
-        // Between the header and the footer, the body: it scrolls when the window is too short to
-        // show it all, so the request and the status stay reachable and never run under the footer.
         let body_h = 64.0 + 82.0 + skills_h + request_h + 40.0 + 16.0;
         let body = Rect::from_min_max(pos2(dialog.left(), dialog.top() + 108.0), pos2(dialog.right(), dialog.bottom() - 76.0));
         let mut part = ui.new_child(egui::UiBuilder::new().max_rect(body));
@@ -188,13 +157,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 let (area, _) = ui.allocate_exact_size(vec2(body.width(), body_h), Sense::hover());
                 let paint = ui.painter().clone();
                 let left = area.left() + 32.0;
-                // From: what the request is about.
                 let mut y = area.top();
                 ux::text(&paint, pos2(left, y), &tr("From"), types::UI_STRONG, p.text, None);
                 let from =
                     scope.as_ref().map_or_else(|| tr("Nothing selected"), |s| fmt(&tr("{kind} · {name}"), &[("kind", &s.kind), ("name", &s.name)]));
                 ux::text(&paint, pos2(left, y + 24.0), &from, types::UI, if scope.is_some() { p.text } else { p.text_muted }, Some(inner));
-                // Output, and the dialect of SQL DDL.
                 y += 64.0;
                 ux::text(&paint, pos2(left, y), &tr("Output"), types::UI_STRONG, p.text, None);
                 let mut bx = left;
@@ -229,7 +196,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                     let _ = (*out.response).clone().accessible_name(tr("Dialect"));
                 }
                 y += 82.0;
-                // The export skills in effect, and the request.
                 if let Some(request) = request {
                     ux::text(&paint, pos2(left, y), &tr("Skills in effect for export"), types::UI_STRONG, p.text, None);
                     y += 26.0;
@@ -256,7 +222,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                     paint.galley(boxed.min + vec2(12.0, 12.0), request, p.text_secondary.into());
                     y = boxed.bottom() + 16.0;
                 }
-                // The status line: what the request needs, or what became of it.
                 let (status, ink) = if scope.is_none() {
                     (tr("Select a schema, a table, a class or a diagram first."), p.text_secondary)
                 } else if g.copied.is_some_and(|c| c != revision) {
@@ -272,7 +237,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 paint.galley(pos2(left, y), g_status, ink.into());
             },
         );
-        // Close, and Copy request while there is one.
         let foot = dialog.bottom() - 76.0;
         paint.rect_filled(Rect::from_min_size(pos2(dialog.left(), foot), vec2(width, 1.0)), 0.0, p.border);
         let copy_b = Rect::from_min_size(pos2(dialog.right() - 32.0 - 144.0, foot + 20.0), vec2(144.0, 40.0));
@@ -291,7 +255,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if control(shell, ui, "generate.close", "button", close_b, true).accessible_name(label).clicked() {
             close = true;
         }
-        // Escape closes it pressed alone, not with a modifier.
         if ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape)) {
             close = true;
         }

@@ -1,7 +1,3 @@
-//! What a UML use case diagram is of, in the window (AR-992): Context in New diagram lists packages and
-//! classifiers with their icon, path and kind, narrowed by typing; and the question before an element
-//! goes names the use case diagrams that go with it.
-
 use super::effective::cut_short;
 use super::toolbars::press;
 use super::*;
@@ -18,7 +14,6 @@ pub(super) const OF: &str = "workspace.new-diagram.schema";
 pub(super) const CREATE: &str = "workspace.new-diagram.create";
 pub(super) const SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
-/// Runs `cmd` on the open model; the id it answers, if any.
 pub(super) fn run(h: &mut Harness<'static, Shell>, cmd: &str, params: Json) -> String {
     let made = archforge_ui_egui::testing::run(h.state_mut(), cmd, params).unwrap_or_else(|e| panic!("{cmd}: {e}"));
     h.run();
@@ -37,10 +32,6 @@ pub(super) fn at(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// A workspace with the packages Services and Shop. Services holds the class Desk, with an attribute and
-/// the class Drawer nested in it, the class Loan, the association class Booking between the two, the
-/// interface Catalogue and the package Rooms, where there is a class Services; Shop holds another class
-/// Desk. Their ids by name, `Shop.Desk` the second Desk's.
 pub(super) fn library(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
     let mut h = workspace_harness(theme, size);
     let mut made = BTreeMap::new();
@@ -64,7 +55,6 @@ pub(super) fn library(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, S
     (h, made)
 }
 
-/// The rows of [`library`]'s Context, as a screen reader says them.
 const LIBRARY: [&str; 12] = [
     "Commerce platform · Package",
     "Commerce platform › Services · Package",
@@ -80,24 +70,19 @@ const LIBRARY: [&str; 12] = [
     "New package",
 ];
 
-/// What a screen reader says of each row of the open list.
 fn said(h: &Harness<'static, Shell>) -> Vec<String> {
     owner_rows(h).into_iter().map(|(_, said)| said).collect()
 }
 
-/// What the Context field says to a screen reader after its label.
 pub(super) fn field(h: &Harness<'static, Shell>) -> String {
     let (said, ..) = archforge_ui_egui::testing::said(h, OF).unwrap();
     said.strip_prefix("Context: ").unwrap_or_else(|| panic!("{said:?}")).to_string()
 }
 
-/// The name in the open dialog.
 pub(super) fn name(h: &Harness<'static, Shell>) -> String {
     h.state().diagrams.new.as_ref().expect("the dialog is open").name.clone()
 }
 
-/// Opens New diagram and goes on to the details of a use case diagram, by the mouse, its card brought
-/// into a small window by the keys.
 pub(super) fn to_details(h: &mut Harness<'static, Shell>) {
     press(h, "workspace.tabs.add");
     let card = format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}");
@@ -109,7 +94,6 @@ pub(super) fn to_details(h: &mut Harness<'static, Shell>) {
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(Step::Details));
 }
 
-/// Types `text`, a letter at a time.
 pub(super) fn typed(h: &mut Harness<'static, Shell>, text: &str) {
     for c in text.chars() {
         h.event(Event::Text(c.into()));
@@ -117,12 +101,10 @@ pub(super) fn typed(h: &mut Harness<'static, Shell>, text: &str) {
     h.run();
 }
 
-/// Presses `pressed` alone.
 pub(super) fn tap(h: &mut Harness<'static, Shell>, pressed: Key) {
     key(h, pressed, Modifiers::NONE);
 }
 
-/// The model's diagrams: each one's name and the id of the element it is of.
 pub(super) fn drawn(st: &Store) -> Vec<(String, String)> {
     let is = |o: &Obj| st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM);
     let of = |d: Obj| st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref().map(|e| st.uuid(e).unwrap().to_string());
@@ -137,14 +119,10 @@ pub(super) fn undo(h: &mut Harness<'static, Shell>) {
     h.run();
 }
 
-/// `h`'s project closed and opened again from its rows.
 pub(super) fn reopened(h: &Harness<'static, Shell>) -> Harness<'static, Shell> {
     workspace_of(Some(rows_now(h)), ThemeKind::Light, SIZE)
 }
 
-/// A package, a class, a nested class, an association class and an interface are each picked, by the
-/// mouse and by typing alone, and the diagram made is of the one picked, named like it, its undo step
-/// one; undone, redone, and read again when the project opens again.
 #[test]
 fn a_use_case_diagram_is_of_the_element_picked() {
     for (picked, row, typed_as) in [
@@ -188,8 +166,6 @@ fn a_use_case_diagram_is_of_the_element_picked() {
     }
 }
 
-/// Two classes of one name are told apart by their path, in the list and in the closed field; a class
-/// and a package of one name by their kind, the field then without a path. The field shows it all.
 #[test]
 fn elements_of_one_name_are_told_apart() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -209,7 +185,6 @@ fn elements_of_one_name_are_told_apart() {
         let owner = h.state().diagrams.new.as_ref().unwrap().of.element().unwrap().to_string();
         assert!(picked.is_empty() || owner == made[picked], "{shown}");
     }
-    // The one picked is the one saved.
     press(&mut h, OF);
     typed(&mut h, "shop desk");
     tap(&mut h, Key::Enter);
@@ -217,9 +192,6 @@ fn elements_of_one_name_are_told_apart() {
     assert_eq!(drawn(doc(&reopened(&h))), [("Desk".to_string(), made["Shop.Desk"].clone())]);
 }
 
-/// The dialog starts with the element selected, or with the nearest one that holds it: from a class, from
-/// one of its attributes, from an association and from a nested class, by each way into the dialog, and
-/// also when the card of another kind was chosen first.
 #[test]
 fn the_dialog_starts_with_the_element_selected_or_its_nearest_owner() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -236,11 +208,9 @@ fn the_dialog_starts_with_the_element_selected_or_its_nearest_owner() {
         select(&mut h, &selected);
         to_details(&mut h);
         assert_eq!((field(&h).as_str(), name(&h).as_str()), (shown, given), "{selected:?} by the +");
-        // What is typed next goes on at the end of the name given.
         typed(&mut h, " 2");
         assert_eq!(name(&h), format!("{given} 2"));
         tap(&mut h, Key::Escape);
-        // By the group's own +, with the keyboard.
         select(&mut h, &selected);
         h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
         h.run();
@@ -251,8 +221,6 @@ fn the_dialog_starts_with_the_element_selected_or_its_nearest_owner() {
     }
 }
 
-/// An agent may select a card or a line by its own id, and the canvas draws it selected as it does the element
-/// it shows: the dialog starts alike from both, by each way into it.
 #[test]
 fn the_dialog_starts_with_the_element_a_selected_card_or_line_shows() {
     let (mut h, made, cards) = drawn_library();
@@ -277,8 +245,6 @@ fn the_dialog_starts_with_the_element_a_selected_card_or_line_shows() {
     }
 }
 
-/// The name follows the element chosen until one is typed, which stays; Back keeps the name and the
-/// element; and renaming the class later leaves the diagram's name alone.
 #[test]
 fn the_name_follows_the_element_and_is_the_diagrams_own() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -311,8 +277,6 @@ fn the_name_follows_the_element_and_is_the_diagrams_own() {
     assert_eq!(named, ["Catalogue users", "Desk"]);
 }
 
-/// Typing narrows the list by any part of the path under the project and by the kind; Escape closes only
-/// the list, however much was typed, and a second one the dialog, with nothing made.
 #[test]
 fn typing_narrows_context_and_escape_closes_the_list_first() {
     let (mut h, _) = library(ThemeKind::Light, SIZE);
@@ -338,10 +302,6 @@ fn typing_narrows_context_and_escape_closes_the_list_first() {
     assert_eq!(drawn(doc(&h)), []);
 }
 
-/// A model with elements of every kind Archforge has, an enumeration, a data type, a primitive type, an
-/// association, an object, a profile and its stereotype and a template's parameter among them: Context
-/// lists packages, classes, association classes and interfaces, as Models has them when it is unfolded,
-/// each package's before those of the next, and a new package last.
 #[test]
 fn context_lists_what_can_have_one_in_the_order_of_models() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -356,7 +316,6 @@ fn context_lists_what_can_have_one_in_the_order_of_models() {
     run(&mut h, "uml.nested.add", json!({ "owner": made["Loan"], "kind": "interface", "name": "Terms" }));
     run(&mut h, "uml.nested.add", json!({ "owner": made["Loan"], "kind": "enumeration", "name": "Length" }));
     select(&mut h, &[]);
-    // Models, every row unfolded.
     let expanded = doc(&h).alive().filter_map(|o| doc(&h).uuid(o).ok()).collect();
     let mut state = archforge_ui_egui::explorer::State::default();
     state.expanded = expanded;
@@ -383,8 +342,6 @@ fn context_lists_what_can_have_one_in_the_order_of_models() {
     assert_eq!(said(&h), wanted);
 }
 
-/// A structure diagram's dialog lists the packages by name and an ER diagram's its schemas, as before,
-/// with neither a path nor a kind, and starts with the package of a class selected.
 #[test]
 fn the_other_kinds_lists_are_as_they_were() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -410,9 +367,6 @@ fn the_other_kinds_lists_are_as_they_were() {
     }
 }
 
-/// [`library`]'s project as another tool may have made it, with what Archforge cannot create yet: in
-/// Services the component Kiosk, which holds a use case whose subject it is, and an activity; in the
-/// class Desk an interaction and a state machine. The ids of all by name.
 pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
     let (h, mut made) = library(theme, size);
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
@@ -423,7 +377,6 @@ pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, 
         r[2..].copy_from_slice(&n.to_be_bytes());
         Uuid::v7(1_761_670_800_000, r)
     });
-    // Another tool's work: no command of Archforge writes a component's list, so its lists have no rule.
     let mut st = archforge_notations::NOTATIONS.store(ids).unwrap().with_rules(Default::default());
     archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
     let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
@@ -439,7 +392,6 @@ pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, 
     put(&services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
     put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
     let shift = put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
-    // UML asks a state machine for a region.
     let region = st.create(u::REGION).unwrap();
     st.push(at(&st, &shift), u::state_machine::REGION, Value::Ref(region)).unwrap();
     let subject = Value::Ref(at(&st, &kiosk));
@@ -448,7 +400,6 @@ pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, 
     (workspace_of(Some(rows), theme, size), made)
 }
 
-/// Every element but what draws diagrams, with its owner and, for a use case, its subjects.
 pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {
     let id = |o| st.uuid(o).unwrap();
     let subjects = |o| if st.class_of(o) == Ok(u::USE_CASE) { st.list(o, u::use_case::SUBJECT).unwrap().to_vec() } else { Vec::new() };
@@ -461,9 +412,6 @@ pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {
     all
 }
 
-/// In a project that has them, a component, a use case, an activity, an interaction and a state machine
-/// are listed with their kind and picked, wherever they are; the diagram of each is there when the
-/// project opens again. Every element's owner and each use case's subjects are the same before and after.
 #[test]
 fn elements_archforge_cannot_create_yet_can_have_one() {
     let (mut h, made) = prepared(ThemeKind::Light, SIZE);
@@ -494,9 +442,6 @@ fn elements_archforge_cannot_create_yet_can_have_one() {
     assert_eq!((drawn(doc(&again)), owned(doc(&again))), (wanted, before));
 }
 
-/// What a person reads of the question before `element` goes, asked for on the canvas, where `node`
-/// shows it, by its menu, else in Models by the Delete key: its lines, none when nothing is asked. A
-/// small window has Models folded away, and is asked as its menu asks.
 pub(super) fn asked(h: &mut Harness<'static, Shell>, element: &str, node: Option<&str>) -> Option<Vec<String>> {
     if let Some(node) = node {
         let card = rect_of(h, &format!("workspace.canvas.node.{node}")).center();
@@ -515,9 +460,6 @@ pub(super) fn asked(h: &mut Harness<'static, Shell>, element: &str, node: Option
     Some(asked.consequences)
 }
 
-/// Before a class goes, its use case diagrams are named, in Models and on the canvas, also when its
-/// nested class or its association class alone has one; a class without one goes from Models at once, as
-/// before. Cancel leaves everything; Delete takes both, and one Undo brings both back.
 #[test]
 fn the_question_before_a_class_goes_names_its_use_case_diagrams() {
     for (theme, on_canvas) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -553,7 +495,6 @@ fn the_question_before_a_class_goes_names_its_use_case_diagrams() {
         assert_eq!(drawn(doc(&h)).len(), there.len() - 1, "{at}: gone with it");
         undo(&mut h);
         assert_eq!(drawn(doc(&h)), there, "{at}: one Undo brings both back");
-        // What it nests has one, and so has the association class at it.
         let nested = run(&mut h, "uml.nested.add", json!({ "owner": shop, "kind": "class", "name": "Till" }));
         add(&mut h, &nested, "Counting");
         let counted = "2 use case diagrams go with it: Counting, Selling.".to_string();
@@ -566,8 +507,6 @@ fn the_question_before_a_class_goes_names_its_use_case_diagrams() {
     }
 }
 
-/// A package inside another hands its use case diagrams up when it goes: it asks nothing and names none.
-/// Its class that has one goes nowhere, and neither does the diagram.
 #[test]
 fn a_package_that_hands_its_diagrams_up_names_none() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -580,10 +519,6 @@ fn a_package_that_hands_its_diagrams_up_names_none() {
     assert_eq!(drawn(doc(&h)), there.map(|(name, of)| (name.to_string(), of.clone())));
 }
 
-/// In every language each kind has a word, no two the same, and the question before an element goes names
-/// its use case diagrams. Where the test fonts can draw it, Context shows each word whole beside the
-/// path, whichever row the keys reach, says the whole path to a screen reader, and the question's line is
-/// whole too, in a large window and in the smallest, in both appearances.
 #[test]
 fn context_reads_whole_in_every_language() {
     let mut words: BTreeMap<&str, std::collections::BTreeSet<String>> = BTreeMap::new();
@@ -603,7 +538,6 @@ fn context_reads_whole_in_every_language() {
     }
     assert!(words.values().all(|kinds| kinds.len() == 9), "a word of its own for each kind: {words:?}");
     assert_eq!((words.values().collect::<std::collections::BTreeSet<_>>().len(), lines.len()), (7, 7), "{words:?}, {lines:?}");
-    // The test fonts hold no Japanese or Chinese glyph.
     for (code, kinds) in words.iter().filter(|(code, _)| !["ja", "zh-Hans"].contains(code)) {
         for (theme, size) in [(ThemeKind::Light, SIZE), (ThemeKind::Dark, egui::vec2(640.0, 400.0))] {
             let at = format!("{code} {size:?}");
@@ -612,7 +546,6 @@ fn context_reads_whole_in_every_language() {
             h.run();
             to_details(&mut h);
             press(&mut h, OF);
-            // A small window has not every row in sight; the keys bring each there.
             let mut rows = std::collections::BTreeSet::new();
             for _ in 0..18 {
                 let (seen, cut, shown) = (owner_rows(&h), cut_short(&h), painted(&h));
@@ -631,7 +564,6 @@ fn context_reads_whole_in_every_language() {
             let said = asked(&mut h, &made["Shop.Desk"], None).unwrap();
             assert!(!cut_short(&h).iter().any(|t| said.contains(t)), "{at}: {said:?} is cut");
             press(&mut h, "workspace.explorer.delete.cancel");
-            // Several together, a package that hands up among them: every line the dialog has.
             let several = ["Shop.Desk", "Loan", "Rooms"].map(|n| Uuid::parse(&made[n]).unwrap());
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &several));
             h.run();
@@ -645,7 +577,6 @@ fn context_reads_whole_in_every_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The question names many diagrams on as many lines as they take, its buttons in sight in any window.
 #[test]
 fn the_question_wraps_a_line_too_long_for_it() {
     for (size, count) in [(SIZE, 4), (egui::vec2(640.0, 400.0), 4), (egui::vec2(640.0, 400.0), 60)] {
@@ -666,8 +597,6 @@ fn the_question_wraps_a_line_too_long_for_it() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A use case diagram without a name is one that goes too: alone, the question comes for it, and beside
-/// others it is counted with them, each called as the Diagrams list calls it.
 #[test]
 fn the_question_counts_a_diagram_without_a_name() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -683,9 +612,6 @@ fn the_question_counts_a_diagram_without_a_name() {
     }
 }
 
-/// [`library`] with the class diagram Shop open: the class Desk of Shop, with its use case diagram
-/// Selling, and in it the class Till, with its own, Counting; the classes Top and Below, and the
-/// generalization between the two. The ids of the cards by their elements' names.
 pub(super) fn drawn_library() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>) {
     let (mut h, mut made) = library(ThemeKind::Light, SIZE);
     let shop = made["Shop"].clone();
@@ -709,7 +635,6 @@ pub(super) fn drawn_library() -> (Harness<'static, Shell>, BTreeMap<&'static str
     (h, made, cards)
 }
 
-/// Where a person clicks for `name` in [`drawn_library`]: in its card, or on the generalization's line.
 pub(super) fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, name: &str) -> egui::Pos2 {
     let card = |name: &str| rect_of(h, &format!("workspace.canvas.node.{}", cards[name]));
     if name != "line" {
@@ -719,7 +644,6 @@ pub(super) fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, S
     egui::pos2(above.center().x, (above.bottom() + below.top()) / 2.0)
 }
 
-/// Selects `names` on the canvas by the mouse, each after the first with Shift.
 pub(super) fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, names: &[&str]) {
     for (i, name) in names.iter().enumerate() {
         let (pos, modifiers) = (spot(h, cards, name), if i == 0 { Modifiers::NONE } else { Modifiers::SHIFT });
@@ -732,16 +656,12 @@ pub(super) fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'sta
     assert_eq!(h.state().session.as_ref().unwrap().view().selection.len(), names.len(), "{names:?} selected");
 }
 
-/// Presses Delete from the model in the menu of the generalization's line in [`drawn_library`].
 pub(super) fn by_the_lines_menu(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>) {
     let line = spot(h, cards, "line");
     right_click(h, line);
     press(h, "workspace.canvas.contextMenu.delete");
 }
 
-/// Whatever is deleted together and whichever way, the one question comes first and names every use case
-/// diagram that goes, each once, also where two of the elements would each take it. Cancel leaves
-/// everything, and once deleted, one Undo brings it all back.
 #[test]
 fn every_way_to_delete_names_the_diagrams_that_go() {
     let own = "1 use case diagram goes with it: Counting.";
@@ -796,9 +716,6 @@ fn every_way_to_delete_names_the_diagrams_that_go() {
     }
 }
 
-/// Of several elements the question says what each kind of thing does, in words for several; taken off
-/// the diagram alone, all of them are. A line nothing goes with is still deleted from its menu at once,
-/// and so is each of several with the Delete key.
 #[test]
 fn several_are_deleted_or_taken_off_together() {
     let (mut h, made, cards) = drawn_library();
@@ -818,7 +735,6 @@ fn several_are_deleted_or_taken_off_together() {
     assert_eq!(left, ["Below", "Till"], "both cards are off the diagram");
     assert!(made.values().all(|id| doc(&h).by_uuid(Uuid::parse(id).unwrap()).is_some()), "and nothing is gone from the model");
     undo(&mut h);
-    // Two generalizations alone.
     let second = run(&mut h, "uml.generalization.add", json!({ "specific": made["Till"], "general": made["Top"] }));
     let d = h.state().canvas.active.unwrap().to_string();
     run(&mut h, "diagram.connect", json!({ "diagram": d, "element": second, "source": cards["Till"], "target": cards["Top"] }));
@@ -840,8 +756,6 @@ fn several_are_deleted_or_taken_off_together() {
     }
 }
 
-/// A package inside another hands what it holds up also when several go: the question says where to, past
-/// a package that goes too, which it says is not what moves, and names only the diagrams that go.
 #[test]
 fn several_with_packages_say_what_moves_and_what_goes() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -875,7 +789,6 @@ fn several_with_packages_say_what_moves_and_what_goes() {
     assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("3 elements removed"));
 }
 
-/// A screen reader hears what goes: with the question as it opens, and each line where it stands.
 #[test]
 fn a_screen_reader_hears_what_goes() {
     use egui_kittest::kittest::NodeT as _;
@@ -890,8 +803,6 @@ fn a_screen_reader_hears_what_goes() {
     assert_eq!(dialog.accesskit_node().description().as_deref(), Some(lines.join(" ").as_str()));
 }
 
-/// A row is found by what it shows, typed or pasted: the project's name with the names under it, the
-/// signs between them, its kind. The project's name alone finds the project's row alone.
 #[test]
 fn a_row_is_found_by_the_path_it_shows() {
     let (mut h, _) = library(ThemeKind::Light, SIZE);
@@ -922,7 +833,6 @@ fn a_row_is_found_by_the_path_it_shows() {
             tap(&mut h, Key::Escape);
         }
     }
-    // Any row of the list is found by what it says.
     press(&mut h, OF);
     for row in said(&h) {
         h.event(Event::Paste(row.clone()));
@@ -933,11 +843,6 @@ fn a_row_is_found_by_the_path_it_shows() {
     }
 }
 
-/// No two rows read the same while something tells their elements apart: the holders say their kind where
-/// a package and a class of one name each hold a class of one name, in the list and in the field; an
-/// association class without a name reads by its ends, as in Models, with their packages where that is
-/// another's name too; and what nothing tells apart is numbered. So a row is what a person takes it for,
-/// and the one picked is the one made.
 #[test]
 fn no_two_rows_read_the_same() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -954,8 +859,6 @@ fn no_two_rows_read_the_same() {
         run(h, "uml.association-class.add", p)
     };
     let sold = lend(&mut h, &made["Shop.Desk"], None);
-    // Three without a name between classes of the same names, two of them between the same two, and one
-    // that has that for its name.
     let other = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Loan" }));
     let [first, second] = [(); 2].map(|()| lend(&mut h, &made["Loan"], None));
     let elsewhere = lend(&mut h, &other, None);
@@ -974,7 +877,6 @@ fn no_two_rows_read_the_same() {
     }
     tap(&mut h, Key::Escape);
     press(&mut h, OF);
-    // Each is found by what it says, the kinds of its holders among it.
     for row in &rows {
         h.event(Event::Paste(row.clone()));
         h.run();
@@ -1002,7 +904,6 @@ fn no_two_rows_read_the_same() {
         ),
     ] {
         let row = format!("Commerce platform › Services › {row}");
-        // Found by what it says, wherever in the list it is.
         h.event(Event::Paste(row.clone()));
         h.run();
         let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?}", said(&h)));
@@ -1017,8 +918,6 @@ fn no_two_rows_read_the_same() {
     }
 }
 
-/// Two without a name between the same classes, and no other like them, are numbered alone: the packages of
-/// their classes would tell nobody which is which.
 #[test]
 fn two_between_the_same_classes_are_numbered() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -1032,8 +931,6 @@ fn two_between_the_same_classes_are_numbered() {
     assert_eq!(said(&h), [1, 2].map(|n| format!("Commerce platform › Services › Desk → Loan ({n}) · Association class")));
 }
 
-/// An element that has for its name what a number would call one without a name keeps it to itself: the
-/// number is passed over, so each row, and the field once one is picked, says one element alone.
 #[test]
 fn a_number_that_is_a_name_already_is_passed_over() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -1057,11 +954,6 @@ fn a_number_that_is_a_name_already_is_passed_over() {
     }
 }
 
-/// What is added to tell rows apart is never what another row says already. A package and a class `Rooms`,
-/// and a class that has `Rooms (Class)` for its name, each hold a class `Chair`: the one in the class `Rooms`
-/// is numbered, past a number that is a name there already, and so are two whose paths read alike because a
-/// name has the sign between names in it. The field says the path of one called by a number, and of
-/// one that has that for its name.
 #[test]
 fn what_tells_a_row_apart_is_no_other_rows_text() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -1093,7 +985,6 @@ fn what_tells_a_row_apart_is_no_other_rows_text() {
         (format!("{path} › Bench (1) · Class"), format!("Bench (1) · Class · {path}"), &bench),
         (format!("{path} › Bench (2) · Class"), format!("Bench (2) · Class · {path}"), &in_joined),
     ] {
-        // Found by what it says.
         h.event(Event::Paste(row.clone()));
         h.run();
         let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?} of {rows:?}", said(&h)));
@@ -1104,10 +995,6 @@ fn what_tells_a_row_apart_is_no_other_rows_text() {
     }
 }
 
-/// The open list of `h` reads what a text field reads, in the order it came, all of it in one frame: a
-/// letter taken back between two others, a paste, and what an input method composes, which is on for it
-/// and filters as it is composed. The list says what is typed. The test fonts hold no Japanese or Chinese
-/// glyph, so what is composed is a letter with its accent.
 pub(super) fn reads_as_a_text_field(h: &mut Harness<'static, Shell>) {
     let text = |t: &str| Event::Text(t.into());
     let back = Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
@@ -1132,8 +1019,6 @@ pub(super) fn reads_as_a_text_field(h: &mut Harness<'static, Shell>) {
     }
 }
 
-/// Typing into Context is typing into a text field ([`reads_as_a_text_field`]), and what is composed
-/// finds the element of that name.
 #[test]
 fn context_reads_as_a_text_field() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -1153,8 +1038,6 @@ fn context_reads_as_a_text_field() {
     assert!(h.output().platform_output.ime.is_none(), "with the list closed nothing is typed into");
 }
 
-/// The window over a model of 10,000 elements that can all have a use case diagram, 100 packages of 99
-/// classes each, and the ids of those packages and of those classes.
 fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
     let mut h = workspace_harness(ThemeKind::Light, SIZE);
     let s = h.state_mut().session.as_mut().unwrap();
@@ -1168,26 +1051,16 @@ fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
     (h, packages, classes)
 }
 
-/// The milliseconds that the slowest of the next three frames takes.
 fn slowest(h: &mut Harness<'static, Shell>) -> f64 {
     [(); 3].map(|()| frame(h)).into_iter().fold(0.0, f64::max)
 }
 
-/// The milliseconds that the next frame takes.
 fn frame(h: &mut Harness<'static, Shell>) -> f64 {
     let started = std::time::Instant::now();
     h.step();
     started.elapsed().as_secs_f64() * 1000.0
 }
 
-/// A probe in release: how long the window takes for a frame with Context open over a model of 10,000
-/// elements that can all have a use case diagram, 100 packages of 99 classes each. Whole frames are
-/// timed, drawn without a screen, so without the graphics card's part: as the kind is chosen, which reads
-/// the elements, as the dialog comes to its details, as the list opens, while it stays open, and after each
-/// of three letters typed and one taken back, the slowest of the three frames after each. 9 runs, and 120
-/// frames for the open list. The bar is one screen refresh, 16 ms: for the 95th percentile of the open
-/// list's frames, and for every other frame timed. Run with `cargo test --release -p archforge --test
-/// uml_window -- --ignored --nocapture context_lists_10_000`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn context_lists_10_000_elements_within_one_screen_refresh() {
@@ -1241,13 +1114,6 @@ fn context_lists_10_000_elements_within_one_screen_refresh() {
     assert!(over.is_empty(), "longer than one screen refresh: {over:?}");
 }
 
-/// A probe in release: how long the window takes for a frame while an agent changes a model of 10,000
-/// elements and New diagram is on its cards, where nothing of the model shows yet. The agent makes 60
-/// changes of five kinds in turn: a class added, renamed, moved, removed, and that taken back. The slowest
-/// of the three frames after each is timed, not the change itself. The bar is one screen refresh, 16 ms,
-/// for the 95th percentile. As many changes with the dialog closed, between those, say how much of a frame
-/// is the dialog's. Run with `cargo test --release -p archforge --test uml_window -- --ignored --nocapture
-/// new_diagram_on_its_cards`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn new_diagram_on_its_cards_draws_beside_an_agent_within_one_screen_refresh() {

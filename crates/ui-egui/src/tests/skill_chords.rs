@@ -1,11 +1,7 @@
-//! The skill text editor's chords: ⌘B, ⌘I and ⌘K (Ctrl elsewhere) act only with nothing else held
-//! (AR-450).
-
 use egui::{Key, Modifiers};
 
 use super::*;
 
-/// A skill open in its tab in `theme`, its text field holding the keyboard with "names" selected.
 fn skill_harness(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, customer) = table_harness();
     h.state_mut().state.theme = theme;
@@ -30,9 +26,6 @@ fn skill_harness(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// With Shift, Alt or (on macOS) Control held as well, and when its key is let go, a chord leaves
-/// the text alone; pressed alone, as a macOS keyboard sends ⌘ and as the others send Ctrl, it
-/// formats the selection.
 #[test]
 fn a_chord_with_another_modifier_held_leaves_the_text_alone() {
     let (mac, others) = (Modifiers::MAC_CMD | Modifiers::COMMAND, Modifiers::CTRL | Modifiers::COMMAND);

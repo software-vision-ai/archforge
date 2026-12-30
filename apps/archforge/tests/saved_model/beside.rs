@@ -1,32 +1,19 @@
-//! Work that is not saved beside a merge made on the command line: a merge that changes the model is
-//! refused and changes nothing, so the work never refers to what is gone; one that leaves the model as
-//! it is can go through, and the next opening puts back what Dolt took from the tables no version has.
-//! So it is with a conversation that is not committed yet, which can stop a merge as well. And what
-//! other commands leave: a reset, a stash, a copy of the folder, a merge that is not finished.
-//!
-//! The numbers are those of the table of cases (AR-995).
-
 use super::crossed::{BY, branch, edited, save};
 use super::judging::{copied, dolt, typed};
 use super::merging::{crowd, sorted};
 use super::way_back::{of_the_manual, with_version};
 use super::*;
 
-/// A project with [`crowd`] and a class Lone that nothing refers to, saved. It holds no sequence and no
-/// generalization yet.
 struct Beside {
     project: Project,
     schema: ModelSchema,
     o: Named,
     first: rows::Rows,
-    // Last, as its folders go when it is dropped and the project's server has to stop first.
     env: Env,
 }
 
-/// What Dolt says when it refuses a merge beside unsaved changes.
 const REFUSED: &str = "local changes would be stomped by merge";
 
-/// The project's own work is a new sequence, the first of its kind, owned by the column c5.
 fn sequence(o: &Named) -> Edit {
     ("er.sequence.add", json!({ "schema": o["shop"], "name": "seq", "owned_by": o["c5"] }))
 }
@@ -36,7 +23,6 @@ fn class(o: &Named, name: &str) -> Edit {
 }
 
 impl Beside {
-    /// A project named `name`, which holds the model as its first version or, when not `saved`, as work.
     fn new(name: &str, saved: bool) -> Beside {
         let env = Env::new("merge-beside");
         let schema = schema();
@@ -54,30 +40,24 @@ impl Beside {
         edited(&self.schema, rows, edits, from)
     }
 
-    /// Writes `rows` on `branch` and leaves them unsaved.
     fn work(&self, branch: &str, rows: &rows::Rows) {
         self.project.set_current_branch(SafeBranch::found(branch).unwrap());
-        // A branch of a project never saved has no table yet.
         self.project.prepare_model(&self.schema).unwrap();
         self.project.write_model(&self.schema, rows).unwrap();
         assert!(self.project.has_unsaved().unwrap());
         self.project.set_current_branch(SafeBranch::default());
     }
 
-    /// Starts a conversation called `title` on `branch`, which Archforge commits.
     fn talks(&self, branch: &str, title: &str) {
         goes_to(&self.project, SafeBranch::found(branch).unwrap());
         talk(&self.project, title);
         self.project.set_current_branch(SafeBranch::default());
     }
 
-    /// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
     fn opens(&self, branch: &str, rows: Option<&rows::Rows>, what: &str) {
         opens(&self.project, &self.schema, branch, rows, what);
     }
 
-    /// Closes the project, does `then` with its folder in a terminal of someone Dolt knows, and opens it
-    /// again as a person does, but for the reading.
     fn closed<T>(self, then: impl FnOnce(&dyn Fn(&[&str]) -> (bool, String)) -> T) -> (Beside, T) {
         let Beside { project, schema, o, first, env } = self;
         let path = project.path().to_path_buf();
@@ -90,19 +70,16 @@ impl Beside {
     }
 }
 
-/// Whoever types is known to Dolt from here on.
 pub(super) fn known(env: &Env, folder: &Path) {
     dolt(env, folder, &["config", "--global", "--add", "user.name", "Me"]);
     dolt(env, folder, &["config", "--global", "--add", "user.email", "me@example.invalid"]);
 }
 
-/// Starts a conversation called `title` on the current branch and asks in it, as [`talk`] and [`ask`] do.
 pub(super) fn talk_on(project: &Project, title: &str) {
     talk(project, title);
     ask(project, title);
 }
 
-/// The id of the conversation called `title`, or with another `n` of something in it.
 pub(super) fn id_in(title: &str, n: u8) -> Uuid {
     let mut id = [0; 16];
     let own = title.len().min(15);
@@ -111,12 +88,10 @@ pub(super) fn id_in(title: &str, n: u8) -> Uuid {
     Uuid(id)
 }
 
-/// Starts a conversation called `title` on the current branch, which Archforge commits.
 pub(super) fn talk(project: &Project, title: &str) {
     talked(project, title).unwrap();
 }
 
-/// What the project answers to [`talk`].
 pub(super) fn talked(project: &Project, title: &str) -> Result<(), archforge_project::Error> {
     let chat = archforge_project::NewChat {
         id: id_in(title, 0),
@@ -130,13 +105,10 @@ pub(super) fn talked(project: &Project, title: &str) -> Result<(), archforge_pro
     project.create_chat(&chat, &archforge_secrets::MemoryStore::new())
 }
 
-/// Asks the conversation called `title` its title. Archforge commits a question with its answer, so this
-/// is what it leaves when it ends while the answer is written.
 pub(super) fn ask(project: &Project, title: &str) {
     asked(project, title, 1).unwrap();
 }
 
-/// What the project answers to [`ask`], for the question `n`, which is odd.
 pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archforge_project::Error> {
     let now = timestamp(1_761_670_860);
     let turn = archforge_project::NewTurn { id: id_in(title, n), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
@@ -144,7 +116,6 @@ pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archfo
     project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new())
 }
 
-/// The foreign keys on `branch`, each with its table.
 fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
@@ -153,8 +124,6 @@ fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
     c.query(query).unwrap().into_iter().collect()
 }
 
-/// How many foreign keys the tables on `branch` must have, by what a table made there names. A table that
-/// has lost all of its own is there all the same.
 fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
@@ -162,7 +131,6 @@ fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
     schema.references().filter(|(table, _)| tables.contains(*table)).count() + usize::from(tables.contains("model_rest"))
 }
 
-/// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
 pub(super) fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
     let branch = SafeBranch::found(branch).unwrap();
     let (read, taken) = project.take_branch(&branch, schema).unwrap_or_else(|e| panic!("{what}: {branch:?} does not open: {e}"));
@@ -175,14 +143,8 @@ pub(super) fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows:
     assert_eq!(keys(project, branch).len(), wanted_keys(project, schema, branch), "{what}: {branch}");
 }
 
-/// The ways one branch comes to have what another saved.
 const WAYS: [&str; 3] = ["forward", "no-ff", "both"];
 
-/// Unsaved work beside a merge that changes the model, whatever the two change: a class the work refers
-/// to is removed or the other way round, or they have nothing to do with each other (cases 104 and 105).
-/// As a fast-forward, with a version of its own, and where both went on; by SQL and on the command line.
-/// Dolt refuses each, and the branch is as it was. So it is however the work came about: by a restore,
-/// on a branch made from work, after a discard, and in a project that was never saved.
 #[test]
 fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     let x = Beside::new("Work", true);
@@ -204,7 +166,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
             ("er.sequence.add", json!({ "schema": o["shop"], "name": "seq" })),
         ),
     ];
-    // The branches that take, each with who it takes from and the work on it.
     let mut all: Vec<(String, String, &str, rows::Rows)> = Vec::new();
     for (n, (what, mine, theirs)) in pairs.iter().enumerate() {
         let from = format!("theirs-{n}");
@@ -223,7 +184,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
             all.push((into, from.clone(), what, work));
         }
     }
-    // The same work, come about in other ways. It takes from the first, whose class goes.
     let work = x.edited(&x.first, &[typed_lone()], 1 << 43);
     let on = |name: &str, does: &dyn Fn(&Project)| {
         branch(&x.project, name, "main");
@@ -232,7 +192,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
         x.project.set_current_branch(SafeBranch::default());
     };
     on("restored", &|p| {
-        // A version that has the work is restored over one that has it no more.
         for rows in [&work, &x.first] {
             p.write_model(&x.schema, rows).unwrap();
             assert!(p.commit("A version").unwrap());
@@ -279,7 +238,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
         }
     });
     as_it_was(&x, "typed");
-    // Discarded without new work, the merge goes through.
     goes_to(&x.project, SafeBranch::found("discarded").unwrap());
     x.project.discard(&timestamp(1_761_671_000)).unwrap();
     x.project.set_current_branch(SafeBranch::default());
@@ -287,7 +245,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     x.opens("discarded", Some(&rows_on(&x.project, &x.schema, "theirs-0")), "the work discarded");
     x.project.close().unwrap();
 
-    // Never saved: the other branch has the same work and saved it, without the class.
     let x = Beside::new("New", false);
     x.project.create_branch_from_work(&SafeBranch::typed("side").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "side", &x.edited(&x.first, &[("element.remove", json!({ "ids": [x.o["Lone"]] }))], 1 << 41));
@@ -303,10 +260,6 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     x.project.close().unwrap();
 }
 
-/// Unsaved work with the first element of a kind, beside a merge that brings only a conversation or an
-/// empty version (case 106): it goes through while the branch has no version of its own since the two
-/// parted, and the work stays, unsaved. Dolt drops the foreign keys of the tables no version has, and
-/// opening the branch puts each back. Then it is saved as ever.
 #[test]
 fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_foreign_keys_back() {
     for saved in [true, false] {
@@ -352,10 +305,6 @@ fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_f
     }
 }
 
-/// The same merges into a branch that has saved a version since the two parted: Dolt compares the last
-/// versions of both, in which the tables of the model differ then, and refuses a merge beside unsaved
-/// work though it brings nothing for the model. The branch is as it was. Once the work is saved in
-/// Archforge the merge goes through.
 #[test]
 fn a_merge_that_leaves_the_model_waits_for_the_work_to_be_saved_when_the_branch_has_a_version_of_its_own() {
     for saved in [true, false] {
@@ -370,7 +319,6 @@ fn a_merge_that_leaves_the_model_waits_for_the_work_to_be_saved_when_the_branch_
         let all = ["talk", "empty"].map(|from| (format!("beside-{from}"), from));
         for (into, _) in &all {
             branch(&x.project, into, "main");
-            // A branch of a project never saved has no table yet.
             x.work(into, &own);
             save(&x.project, &x.schema, into, &own);
             x.work(into, &work);
@@ -402,13 +350,6 @@ fn a_merge_that_leaves_the_model_waits_for_the_work_to_be_saved_when_the_branch_
     }
 }
 
-/// Archforge ended while an answer was written: the conversation is committed and its question is not
-/// yet. Nothing of the model is unsaved, so there is no version to save. Dolt refuses a merge of every
-/// branch whose conversations are others, whether it brings a class, a conversation or nothing at all,
-/// and the branch is as it was. A branch with the same conversations goes through, and the question
-/// stays. Opening or closing the project commits the question, and then none is refused for it any more:
-/// the others go through and the question is there. Only the branch made in Archforge, which took the
-/// conversation away, conflicts with it then, as the manual says (AR-1030).
 #[test]
 fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened_and_closed() {
     let x = Beside::new("Asked", true);
@@ -423,12 +364,10 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
     talk(&x.project, "A question");
     branch(&x.project, "same", "main");
     save(&x.project, &x.schema, "same", &theirs);
-    // Opened with the conversation there, so the branch starts with it and takes it away.
     goes_to(&x.project, SafeBranch::default());
     x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "made", &theirs);
 
-    // Each merged into a branch of its own, on which the question waits.
     let into = |from: &str| format!("asked-{from}");
     let stopped = ["class", "talk", "empty", "made"];
     let on = |x: &Beside, from: &str, does: &dyn Fn(&Project)| {
@@ -461,7 +400,6 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
 
     for (n, from) in stopped.into_iter().enumerate() {
         x.opens(&into(from), Some(&x.first), from);
-        // Opening commits it on the branch the project opens on, and closing on the one it is on.
         on(&x, from, &|p| {
             if n % 2 == 0 { p.open_chats(&timestamp(1_761_670_900)).unwrap() } else { assert!(p.commit_chats().unwrap()) }
         });
@@ -487,7 +425,6 @@ impl Beside {
         self.project.head_of(branch).unwrap()
     }
 
-    /// The conversations on `branch`, by their titles, each with how many questions and replies it has.
     fn talk_of(&self, branch: &str) -> Vec<(String, u32)> {
         self.project.set_current_branch(SafeBranch::found(branch).unwrap());
         let listed = self.project.list_chats().unwrap();
@@ -496,10 +433,6 @@ impl Beside {
     }
 }
 
-/// What `dolt reset --hard` and `dolt stash` leave of unsaved work with the first element of a kind: its
-/// table, which no version has and which Dolt leaves alone (case 107). Opening takes it away and the
-/// project is as it was saved, also after a second opening; the same work can be done again and saved.
-/// In a project never saved a reset drops nothing, and the work is there.
 #[test]
 fn what_a_reset_or_a_stash_leaves_of_unsaved_work_goes_on_the_next_opening() {
     let mut x = Beside::new("Reset", true);
@@ -528,9 +461,6 @@ fn what_a_reset_or_a_stash_leaves_of_unsaved_work_goes_on_the_next_opening() {
     x.project.close().unwrap();
 }
 
-/// A merge that is not finished is looked for before anything is taken away or put back: a table of the
-/// model that nothing names stays then, and with it whatever the merge has brought. Given up, the
-/// branch opens as it was.
 #[test]
 fn nothing_is_taken_away_from_a_branch_whose_merge_is_not_finished() {
     let x = Beside::new("Unfinished", true);
@@ -543,7 +473,6 @@ fn nothing_is_taken_away_from_a_branch_whose_merge_is_not_finished() {
         let (well, said) = types(&["--branch=main", "merge", "-m", "Merged", "theirs"]);
         assert!(!well && said.contains("CONFLICT"), "{said}");
     });
-    // The table the merge has brought, as a reset would leave one.
     x.project.run_on_branch("main", "DELETE FROM model_tables WHERE name = 'er_sequence'").unwrap();
     let count = || x.project.first_on_branch("main", "SELECT CAST(COUNT(*) AS CHAR) FROM er_sequence").unwrap();
     let before = (state_of(&x.project, "main"), count());
@@ -558,11 +487,6 @@ fn nothing_is_taken_away_from_a_branch_whose_merge_is_not_finished() {
     x.project.close().unwrap();
 }
 
-/// A project's folder is copied with unsaved work in it, and both people go on (case 114). Ben removes a
-/// class and saves; Ana saves something else and then has that class as a type, unsaved. She fetches
-/// Ben's version and merges it: Dolt refuses, and her project opens with her work. Were the mark of the
-/// work not a new one at each write, both had saved under the one they had copied, and the merge would
-/// have gone through. So it is also when the project was never saved before it was copied.
 #[test]
 fn the_copies_of_a_project_with_unsaved_work_do_not_merge_beside_it() {
     for saved in [true, false] {
@@ -579,7 +503,6 @@ fn the_copies_of_a_project_with_unsaved_work_do_not_merge_beside_it() {
         std::fs::create_dir(&bens).unwrap();
         let ben = bens.join(ana.file_name().unwrap());
         copied(&ana, &ben, "");
-        // Each saves an edit, and then makes another where there is one.
         let goes_on = |path: &Path, saves: Edit, unsaved: Option<Edit>, from: u64| {
             let project = Project::open(&env.dolt, &env.opts(), path).unwrap();
             opens(&project, &schema, "main", Some(&begun), "copied");
@@ -615,13 +538,6 @@ fn the_copies_of_a_project_with_unsaved_work_do_not_merge_beside_it() {
     }
 }
 
-/// Unsaved work has the first sequence, owned by a column; a merge brings a conversation, and Dolt drops
-/// the foreign keys of the table no version has; another merge would remove that column (case 115). It
-/// is refused beside the work, and as well once the work is saved in Archforge, as opening has put the
-/// foreign keys back. Saved with `dolt commit` in place of that, against the manual, it goes through:
-/// the project stays closed and says what refers to what is gone, every time. The manual's way back,
-/// with its own commands, brings the whole work back, also with another merge and a conversation on
-/// top, which stay on `later`; saved in Archforge, the merge is refused.
 #[test]
 fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
     let manual = of_the_manual();
@@ -662,7 +578,6 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
                 goes_to(&x.project, SafeBranch::default());
                 talk_on(&x.project, "On top");
             }
-            // As many times as the message comes: once for each merge since.
             let mut told = 0;
             loop {
                 let said = match x.project.check_branch(&SafeBranch::default(), &x.schema) {
@@ -692,7 +607,6 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
             let has = |query: &str| x.project.first_on_branch("later", query).unwrap();
             assert_eq!(has("SELECT GROUP_CONCAT(title ORDER BY title) FROM chat"), if more { "A question,On top" } else { "A question" }, "{what}");
             assert_eq!(has("SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name = 'Third'"), if more { "1" } else { "0" }, "{what}");
-            // What was not committed as well: the question of the conversation on top.
             let talks: BTreeMap<String, u32> = x.talk_of("later").into_iter().collect();
             let on_top = more.then(|| ("On top".to_string(), 1));
             assert_eq!(talks, [("A question".to_string(), 0)].into_iter().chain(on_top).collect(), "{what}");
@@ -711,15 +625,6 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
     }
 }
 
-/// Branches that were merged back and forth in another order can have the marks of the same versions, though
-/// a class is there in the one and gone in the other. Dolt lets the two merge beside unsaved work then, also
-/// when that has the class as a type. The foreign key that says so stays, and what it holds is gone: the
-/// project is refused with the message there is for this, each time, and stays as it is. The manual's way
-/// back, with its own commands, keeps every version and all of the work, the question that is not committed
-/// among it. The branch opens again as it was before the merge, or as the other one where it had only moved
-/// forward to a merge made there. The work made again and saved in Archforge, the merge is refused.
-///
-/// What such a history comes to hangs on the hashes of its versions, so here the one mark is copied.
 #[test]
 fn a_merge_that_removes_what_unsaved_work_refers_to_has_the_same_way_back() {
     let manual = of_the_manual();

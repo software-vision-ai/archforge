@@ -1,11 +1,3 @@
-//! Actors in Models (AR-1071): one an agent adds shows at once and a person renames it there; New ▸
-//! Actor and + make one with its name open for typing, + by the keyboard too; a name refused keeps its
-//! field; Delete removes one at once; the filter, Expand all and the search find actors, told apart by
-//! their paths, and the search opens Models for one; no list of types, classifiers, owners or constrained
-//! elements offers one; Properties asks for a description where one is taken; and all of it is said in each language. The
-//! menus an actor is made from, the +'s and a row's own with New's list, have one mark between them; a test
-//! names the cases of it that it covers, `case:…`.
-
 use super::diagrams_list::{found, listed};
 use super::effective::cut_short;
 use super::escape::hold;
@@ -21,11 +13,9 @@ use std::collections::BTreeMap;
 const PLUS: &str = "workspace.explorer.add";
 const RENAME: &str = "workspace.explorer.rename";
 const NOTICE: &str = "workspace.explorer.rename.notice";
-/// Before the ids of the rows of a row's own menu, and of those of the list its New ▸ opens.
 const ROW_MENU: &str = "workspace.explorer.contextMenu.";
 const NEW_LIST: &str = "workspace.explorer.contextMenu.newInside.";
 
-/// [`library`] with Models shown and Services open in it.
 fn models(theme: ThemeKind) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
     let (mut h, made) = library(theme, SIZE);
     h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
@@ -34,7 +24,6 @@ fn models(theme: ThemeKind) -> (Harness<'static, Shell>, BTreeMap<&'static str, 
     (h, made)
 }
 
-/// Asks the app as an agent does, through its control channel; the window shows it in its next frame.
 pub(super) fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json) -> Json {
     let answer = archforge_ui_egui::control::answer(h.state_mut(), "engine.execute", &json!({ "command": command, "params": params }));
     let answer = answer.unwrap_or_else(|e| panic!("{command}: {e}"))["result"].clone();
@@ -42,12 +31,10 @@ pub(super) fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json
     answer
 }
 
-/// The id of an actor of `name` that an agent adds to `package`.
 pub(super) fn added(h: &mut Harness<'static, Shell>, package: &str, name: &str) -> String {
     agent(h, "uml.actor.add", json!({ "package": package, "name": name }))["id"].as_str().unwrap().to_string()
 }
 
-/// The actors an agent reads of `package`: the id and the name of each.
 fn actors(h: &mut Harness<'static, Shell>, package: &str) -> Vec<(String, String)> {
     let answer = agent(h, "uml.actor.list", json!({ "package": package }));
     let word = |a: &Json, key: &str| a[key].as_str().unwrap().to_string();
@@ -58,14 +45,12 @@ pub(super) fn row(id: &str) -> String {
     format!("workspace.explorer.row.{id}")
 }
 
-/// The names of the rows Models draws, from the top.
 fn drawn_rows(h: &Harness<'static, Shell>) -> Vec<String> {
     let st = doc(h);
     let rows = ids(h).into_iter().filter_map(|id| id.strip_prefix("workspace.explorer.row.").map(str::to_string));
     rows.map(|id| archforge_core::name_of(st, at(st, &id))).collect()
 }
 
-/// The row of the +'s menu that is marked, as a screen reader is told while the + has the keyboard.
 fn marked(h: &Harness<'static, Shell>) -> Option<String> {
     use egui_kittest::kittest::NodeT as _;
     let plus = archforge_ui_egui::widgets::egui_id(PLUS).accesskit_id();
@@ -73,7 +58,6 @@ fn marked(h: &Harness<'static, Shell>) -> Option<String> {
     node.and_then(|n| n.active_descendant()).and_then(|row| row.label())
 }
 
-/// What each row of the search shows beside its name, letter by letter as drawn, each cut in it.
 fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
     fn walk(s: &egui::Shape, out: &mut Vec<(egui::Rect, String)>) {
         match s {
@@ -91,7 +75,6 @@ fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
     let rows = (0..).map(|n| format!("workspace.header.search.result.{n}")).take_while(|id| there.contains(id));
     rows.map(|id| {
         let row = rect_of(h, &id);
-        // Painted last, over what the list covers.
         let inside: Vec<_> = texts.iter().filter(|(at, _)| row.contains(at.center())).collect();
         let [.., (name, _), (at, detail)] = inside[..] else { panic!("{id}: {inside:?}") };
         assert!(name.right() < at.left() && at.right() <= row.right(), "{id}: {detail} has no room");
@@ -100,8 +83,6 @@ fn drawn_details(h: &Harness<'static, Shell>) -> Vec<String> {
     .collect()
 }
 
-/// Where the search's list is, from the first of its rows to the last: inside the window, and with its right
-/// edge under the field's.
 fn search_list(h: &Harness<'static, Shell>) -> egui::Rect {
     let rows = ids(h).into_iter().filter(|id| id.starts_with("workspace.header.search.result."));
     let list = rows.map(|id| rect_of(h, &id)).reduce(egui::Rect::union).expect("a row").expand2(egui::vec2(4.0, 0.0));
@@ -110,7 +91,6 @@ fn search_list(h: &Harness<'static, Shell>) -> egui::Rect {
     list
 }
 
-/// What the pointer reads when it rests on row `n` of the search: the texts painted then.
 fn resting(h: &mut Harness<'static, Shell>, n: usize) -> Vec<String> {
     let at = rect_of(h, &format!("workspace.header.search.result.{n}")).center();
     h.event(egui::Event::PointerMoved(at));
@@ -121,7 +101,6 @@ fn resting(h: &mut Harness<'static, Shell>, n: usize) -> Vec<String> {
     texts
 }
 
-/// The package at `way` in Services, made with those above it where they are not there yet.
 fn package_at(h: &mut Harness<'static, Shell>, made: &mut BTreeMap<&'static str, String>, way: &[&str]) -> String {
     way.iter().fold(made["Services"].clone(), |parent, name| {
         let there = agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap().iter().find_map(|p| {
@@ -132,12 +111,10 @@ fn package_at(h: &mut Harness<'static, Shell>, made: &mut BTreeMap<&'static str,
     })
 }
 
-/// The rows of the menu whose ids start with `menu` that are drawn as marked.
 fn filled(h: &Harness<'static, Shell>, menu: &str) -> Vec<String> {
     drawn_in(h, menu, archforge_ui_egui::ux::palette(h.state().state.theme == ThemeKind::Dark).accent_tint.into())
 }
 
-/// The rows of the menu whose ids start with `menu` that are drawn on `colour`.
 fn drawn_in(h: &Harness<'static, Shell>, menu: &str, colour: egui::Color32) -> Vec<String> {
     fn walk(s: &egui::Shape, colour: egui::Color32, out: &mut Vec<egui::Rect>) {
         match s {
@@ -152,9 +129,6 @@ fn drawn_in(h: &Harness<'static, Shell>, menu: &str, colour: egui::Color32) -> V
     rows.filter(|(rect, _)| filled.contains(rect)).map(|(_, row)| row).collect()
 }
 
-/// The one menu of Models that is open and the one row marked in all of it, by its id there, `-` for none: the
-/// +'s as `add class`, a row's own as `row rename` and, with New's list beside it, as `list newInside.actor`.
-/// Panics at two menus or two marks, and where a screen reader is told another row of the +'s.
 fn shows(h: &Harness<'static, Shell>) -> String {
     let there = ids(h);
     let any = |menu: &str| there.iter().any(|id| id.starts_with(menu));
@@ -178,37 +152,29 @@ fn shows(h: &Harness<'static, Shell>) -> String {
     format!("{open} {mark}")
 }
 
-/// What a screen reader says the control `id` is called, where there is one.
 fn said(h: &Harness<'static, Shell>, id: &str) -> Option<String> {
     archforge_ui_egui::testing::said(h, id).map(|(name, ..)| name)
 }
 
-/// What a person does in an open menu of Models, a row by its id there.
 #[derive(Debug, Clone, Copy)]
 enum Does {
     Key(Key),
-    /// Moves the pointer onto the middle of the row.
     Onto(&'static str),
-    /// Moves the pointer to so far above the row, where no row is.
     Above(&'static str, f32),
-    /// Moves the pointer out of every menu.
     Off,
     Clicks(&'static str),
 }
 
-/// Where the row `id` of the open menu is.
 fn menu_row(h: &Harness<'static, Shell>, id: &str) -> egui::Rect {
     let menu = if h.state().explorer.adding() { format!("{PLUS}.") } else { ROW_MENU.to_string() };
     rect_of(h, &format!("{menu}{id}"))
 }
 
-/// Moves the pointer to `at`.
 fn point(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));
     h.run();
 }
 
-/// Takes each of `steps` in turn; what [`shows`] says after it is what stands beside it.
 fn goes(h: &mut Harness<'static, Shell>, case: &str, steps: &[(Does, &str)]) {
     for (n, (does, then)) in steps.iter().enumerate() {
         match *does {
@@ -231,9 +197,7 @@ fn goes(h: &mut Harness<'static, Shell>, case: &str, steps: &[(Does, &str)]) {
     }
 }
 
-/// Selects `id` with the pointer away and the keyboard in the tree, every menu closed.
 fn at_row(h: &mut Harness<'static, Shell>, id: &str) {
-    // New's list closes before its menu.
     for _ in 0..2 {
         if shows(h) != "closed" {
             tap(h, Key::Escape);
@@ -250,44 +214,37 @@ fn at_row(h: &mut Harness<'static, Shell>, id: &str) {
     h.run();
 }
 
-/// Opens the +'s menu with `id` selected, by Enter on the button.
 fn plus_by_keys(h: &mut Harness<'static, Shell>, id: &str) {
     at_row(h, id);
     hold(h, Some(PLUS));
     tap(h, Key::Enter);
 }
 
-/// Opens the +'s menu with `id` selected, by a click.
 fn plus_by_pointer(h: &mut Harness<'static, Shell>, id: &str) {
     at_row(h, id);
     press(h, PLUS);
 }
 
-/// Opens the own menu of the row of `id` by Shift+F10.
 fn menu_by_keys(h: &mut Harness<'static, Shell>, id: &str) {
     at_row(h, id);
     key(h, Key::F10, egui::Modifiers::SHIFT);
 }
 
-/// Opens the own menu of the row of `id` by a right click on it.
 fn menu_by_pointer(h: &mut Harness<'static, Shell>, id: &str) {
     at_row(h, id);
     let place = rect_of(h, &row(id)).center();
     right_click(h, place);
 }
 
-/// The events of `key` pressed and let go.
 fn pressed(key: Key, modifiers: egui::Modifiers) -> [egui::Event; 2] {
     [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
 }
 
-/// Lets all of `events` come in one frame.
 fn in_one_frame(h: &mut Harness<'static, Shell>, events: impl IntoIterator<Item = egui::Event>) {
     h.input_mut().events.extend(events);
     h.step();
 }
 
-/// Presses `key` until `word` is marked in the +'s menu.
 fn walk_to(h: &mut Harness<'static, Shell>, key: Key, word: &str) {
     for _ in 0..30 {
         if marked(h).as_deref() == Some(word) {
@@ -298,19 +255,16 @@ fn walk_to(h: &mut Harness<'static, Shell>, key: Key, word: &str) {
     panic!("{key:?} never marks {word}");
 }
 
-/// The name open for typing: the element's id, what the field holds and why it was refused.
 fn open_name(h: &Harness<'static, Shell>) -> Option<(String, String, Option<String>)> {
     h.state().explorer.rename.as_ref().map(|r| (r.target.to_string(), r.text.clone(), r.refused.clone()))
 }
 
-/// Selects `id` and opens its name with F2.
 fn f2(h: &mut Harness<'static, Shell>, id: &str) {
     select(h, &[id]);
     h.state_mut().explorer.focused = true;
     tap(h, Key::F2);
 }
 
-/// Makes the open name `text`, as typed, and presses Enter.
 fn enter(h: &mut Harness<'static, Shell>, text: &str) {
     key(h, Key::A, egui::Modifiers::COMMAND);
     tap(h, Key::Backspace);
@@ -318,7 +272,6 @@ fn enter(h: &mut Harness<'static, Shell>, text: &str) {
     tap(h, Key::Enter);
 }
 
-/// The kind picked from New ▸ on the row of `id`.
 fn new_inside(h: &mut Harness<'static, Shell>, id: &str, kind: &str) {
     let place = rect_of(h, &row(id)).center();
     right_click(h, place);
@@ -326,9 +279,6 @@ fn new_inside(h: &mut Harness<'static, Shell>, id: &str, kind: &str) {
     press(h, &format!("workspace.explorer.contextMenu.newInside.{kind}"));
 }
 
-/// An agent adds Member to Services while Models shows it: its row is there in the next frame, after the
-/// packages and before the classes, with an icon of its own. A person renames it with F2, and the agent
-/// reads the new name under the same id. Each is one step, undone and redone in the row.
 #[test]
 fn an_actor_an_agent_adds_shows_at_once_and_a_person_renames_it() {
     in_both_appearances(|theme| {
@@ -359,15 +309,11 @@ fn an_actor_an_agent_adds_shows_at_once_and_a_person_renames_it() {
     });
 }
 
-/// Steps the open model's history, `undo` or `redo`.
 fn agent_history(h: &mut Harness<'static, Shell>, step: &str) {
     archforge_ui_egui::control::answer(h.state_mut(), &format!("engine.{step}"), &json!({})).unwrap();
     h.run();
 }
 
-/// New ▸ on a package offers Actor, and so does + with the package selected: one click makes `Actor 1`,
-/// then the next free number, in one step, with its name open and selected whole. Escape keeps that name,
-/// typing replaces it. On a class neither offers one inside it, as + adds beside it.
 #[test]
 fn an_actor_made_in_models_has_its_name_open_for_typing() {
     in_both_appearances(|theme| {
@@ -396,9 +342,6 @@ fn an_actor_made_in_models_has_its_name_open_for_typing() {
     });
 }
 
-/// A name that is blank or that another actor of the package has, whatever its case, is refused under the
-/// field, which stays open as typed; Escape brings the old name back. A class's name and that of an actor
-/// in another package are taken.
 #[test]
 fn a_name_refused_keeps_the_field_open_and_the_old_name() {
     in_both_appearances(|theme| {
@@ -427,8 +370,6 @@ fn a_name_refused_keeps_the_field_open_and_the_old_name() {
     });
 }
 
-/// Delete removes an actor at once, in one step that undo takes back. One an agent removes while its name
-/// is being typed closes the field, and nothing else gets the name.
 #[test]
 fn an_actor_goes_by_delete_and_a_name_open_on_one_removed_closes() {
     in_both_appearances(|theme| {
@@ -453,10 +394,6 @@ fn an_actor_goes_by_delete_and_a_name_open_on_one_removed_closes() {
     });
 }
 
-/// A package that holds actors alone does not read as empty: one added in it shows at once, Collapse all
-/// and Expand all fold and open it, and the filter shows an actor under it. Deleted, a nested one hands its
-/// actors up and says so; while the package around has an actor of that name it stays, and Models names the
-/// actor.
 #[test]
 fn a_package_of_actors_alone_opens_and_hands_them_up() {
     in_both_appearances(|theme| {
@@ -472,7 +409,6 @@ fn a_package_of_actors_alone_opens_and_hands_them_up() {
         press(&mut h, "workspace.explorer.filter");
         typed(&mut h, "memb");
         assert_eq!(drawn_rows(&h), ["Commerce platform", "Services", "Visitors", "Member"], "{theme:?}");
-        // The row clicked takes the keys from the filter's field.
         h.state_mut().explorer.filter.clear();
         h.run();
         let place = rect_of(&h, &row(&visitors)).center();
@@ -492,10 +428,6 @@ fn a_package_of_actors_alone_opens_and_hands_them_up() {
     });
 }
 
-/// The + makes an actor by the keyboard alone, opened with Enter or Space on it: the key opens it with its first
-/// row marked and picks nothing, not even as it repeats; the arrows walk the rows it can add and stop at the
-/// last, while the keyboard stays on + and the tree's selection where it is; Enter picks the marked row alone.
-/// A screen reader is told the row. Escape closes the menu onto +.
 #[test]
 fn the_plus_makes_an_actor_by_the_keyboard() {
     let focused = |h: &Harness<'static, Shell>| h.ctx.memory(|m| m.focused()) == Some(archforge_ui_egui::widgets::egui_id(PLUS));
@@ -543,9 +475,6 @@ fn the_plus_makes_an_actor_by_the_keyboard() {
     });
 }
 
-/// Opened by a click, + marks no row, Enter adds nothing before an arrow marks one, and the arrows leave the
-/// tree's selection. Once Tab has gone on to another control no row is marked, and Enter presses that control
-/// and adds nothing.
 #[test]
 fn the_plus_adds_nothing_that_was_not_picked() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -570,14 +499,10 @@ fn the_plus_adds_nothing_that_was_not_picked() {
     assert_eq!((revision(&h), open_name(&h)), (before, None), "Enter is the next control's");
 }
 
-/// Presses `key` and holds it down for some frames: the press in the first, a repeat in each one after, a Space
-/// with the text it types, as the window sends them. `after` looks at each frame, as what a repeat undoes the
-/// next one may do again.
 fn hold_down(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
     key_down(h, key, &[false, true, true, true, true, true], after);
 }
 
-/// Holds `key` down for some frames more.
 fn repeat(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
     key_down(h, key, &[true; 5], after);
 }
@@ -594,8 +519,6 @@ fn key_down(h: &mut Harness<'static, Shell>, key: Key, repeats: &[bool], after: 
     }
 }
 
-/// Lets go of `key`, held down until now, in the frame in which it repeats once more, as a slow frame has both:
-/// that does nothing either.
 fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
     let stands = |h: &Harness<'static, Shell>| (shows(h), open_name(h), revision(h), selection(h));
     let before = stands(h);
@@ -604,10 +527,6 @@ fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
     assert_eq!(stands(h), before, "{key:?} repeated as it was let go");
 }
 
-/// Enter or Space held down does one thing in Models, and what it repeats does nothing to what that opened or
-/// closed (`case:key-held-after-menu`, for a row's menu in the next test). The + stays open with nothing added,
-/// also closed and opened again at once; the Enter that picks there leaves the new name open to be typed over,
-/// and + closed.
 #[test]
 fn a_key_held_down_on_the_plus_does_one_thing() {
     for opens in [Key::Enter, Key::Space] {
@@ -637,9 +556,6 @@ fn a_key_held_down_on_the_plus_does_one_thing() {
     }
 }
 
-/// Nor does what a held Enter repeats do anything after it has opened or closed a name on a row, opened the
-/// submenu of a row's own menu, picked in either, or made something in Properties whose name opens in Models: the
-/// next press does.
 #[test]
 fn enter_held_down_on_a_row_of_models_does_one_thing() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -673,9 +589,6 @@ fn enter_held_down_on_a_row_of_models_does_one_thing() {
     hold_down(&mut h, Key::Enter, |h| assert_eq!((name(h).as_deref(), revision(h)), made_once, "made in Properties, its name open in Models"));
 }
 
-/// An agent that selects another element while the +'s menu is open changes what that offers. The mark stays
-/// on its entry, wherever that moves to, and goes when its entry goes, so Enter adds what was marked or
-/// nothing.
 #[test]
 fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -709,7 +622,6 @@ fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
     let object = open_name(&h).expect("Enter picks").0;
     let objects = agent(&mut h, "uml.object.list", json!({ "package": services }));
     assert!(objects.to_string().contains(&object), "{object} in {objects}");
-    // The pointer resting where the marked entry was marks nothing either, until it moves.
     tap(&mut h, Key::Escape);
     select(&mut h, &[kinds.as_str().unwrap()]);
     press(&mut h, PLUS);
@@ -728,9 +640,6 @@ fn the_mark_in_the_plus_stays_on_its_entry_while_an_agent_selects() {
     assert_eq!(open_name(&h).expect("the marked row").1, "Class 1");
 }
 
-/// One row of the +'s menu is marked at a time, though the pointer rests on another where the menu opened: the
-/// one the arrows reached, until the pointer moves onto a row, which then is the marked one that Enter picks.
-/// The same in New ▸ on a row.
 #[test]
 fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -745,7 +654,6 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     assert_eq!(filled(&h, &menu), ["class"], "the pointer rests on Object");
     tap(&mut h, Key::ArrowDown);
     assert_eq!(filled(&h, &menu), ["interface"]);
-    // Also in the frame in which the pointer moves, as none may follow.
     h.event(egui::Event::PointerMoved(actor));
     h.step();
     assert_eq!((filled(&h, &menu), marked(&h).as_deref()), (vec!["actor".to_string()], Some("Actor")), "the pointer moved");
@@ -769,9 +677,6 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     assert_ne!(filled(&h, menu), ["actor"]);
 }
 
-/// The marked row is the one Enter picks, also when the pointer moves onto it in the frame of the press, in the
-/// +'s menu, a row's own menu and its submenu, and while the pointer rests on another row than the arrows
-/// reached.
 #[test]
 fn enter_picks_the_row_that_is_marked_in_its_frame() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -798,7 +703,6 @@ fn enter_picks_the_row_that_is_marked_in_its_frame() {
     let actor = middle(&h, format!("{PLUS}.actor"));
     onto_and_enter(&mut h, actor);
     assert_eq!(name(&h).as_deref(), Some("Actor 1"), "+");
-    // A row's own menu: from New ▸ onto Rename, and back onto New ▸, whose first row Enter then marks.
     open(&mut h);
     let [inside, rename] = ["newInside", "rename"].map(|row| middle(&h, format!("{context}{row}")));
     onto_and_enter(&mut h, rename);
@@ -808,7 +712,6 @@ fn enter_picks_the_row_that_is_marked_in_its_frame() {
     assert_eq!(filled(&h, context), ["rename"]);
     onto_and_enter(&mut h, inside);
     assert_eq!(shows(&h), "list newInside.package", "New shows what it makes, its first row marked");
-    // In the submenu, and from it back onto a row beside it.
     let actor = middle(&h, format!("{context}newInside.actor"));
     onto_and_enter(&mut h, actor);
     assert_eq!(name(&h).as_deref(), Some("Actor 2"), "New ▸ Actor");
@@ -817,7 +720,6 @@ fn enter_picks_the_row_that_is_marked_in_its_frame() {
     assert_eq!(shows(&h), "list newInside.package");
     onto_and_enter(&mut h, rename);
     assert_eq!(name(&h).as_deref(), Some("Services"), "Rename beside the submenu");
-    // The pointer rests on Rename, and the arrows go on from there.
     open(&mut h);
     point(&mut h, rename);
     tap(&mut h, Key::ArrowDown);
@@ -826,8 +728,6 @@ fn enter_picks_the_row_that_is_marked_in_its_frame() {
     assert!(name(&h).is_none() && !ids(&h).contains(&row(&made["Services"])), "Delete from model");
 }
 
-/// `case:menu-opened-by-keys`: the first row that can be picked is marked, Rename where New is grey, wherever the
-/// pointer rests. The menu reads no key in the frame in which it opens, so one that comes with it does nothing.
 #[test]
 fn a_menu_the_keys_open_has_its_first_row_marked() {
     in_both_appearances(|theme| {
@@ -862,9 +762,6 @@ fn a_menu_the_keys_open_has_its_first_row_marked() {
     });
 }
 
-/// `case:menu-opened-by-keys`, where Delete from model is the first row that can be picked, as on an attribute
-/// and an operation: nothing is marked, so Enter right after ⇧F10 deletes nothing, also held down. An arrow
-/// marks it, and then Enter does it.
 #[test]
 fn a_menu_the_keys_open_has_no_row_marked_that_deletes() {
     use Does::{Key as Press, Onto};
@@ -886,7 +783,6 @@ fn a_menu_the_keys_open_has_no_row_marked_that_deletes() {
     });
 }
 
-/// `case:menu-opened-by-pointer`: nothing is marked, so Enter does nothing (`case:enter-without-mark`).
 #[test]
 fn a_menu_the_pointer_opens_has_no_mark() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -899,10 +795,6 @@ fn a_menu_the_pointer_opens_has_no_mark() {
     }
 }
 
-/// The pointer marks the row it moves onto, `case:pointer-onto-live-row`, also from New ▸, whose list then
-/// closes, and `case:pointer-onto-new` opens that list, which has no mark until the pointer or a key goes into
-/// it. `case:pointer-onto-grey-row` takes the mark away, and the list with it where the grey row is beside New.
-/// `case:pointer-off-the-rows`, over an edge, a line or the heading or outside, it changes nothing.
 #[test]
 fn the_pointer_marks_the_row_it_moves_onto() {
     use Does::{Above, Key as Press, Off, Onto};
@@ -958,14 +850,11 @@ fn the_pointer_marks_the_row_it_moves_onto() {
                 (Press(Key::ArrowDown), "list newInside.class"),
             ],
         );
-        // New ▸ shows what is open and does not read as marked while the mark is in its list.
         let quiet = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).page.into();
         assert_eq!(drawn_in(&h, ROW_MENU, quiet), ["newInside"], "{theme:?}");
     });
 }
 
-/// The pointer marks the row it moves onto with its button held down too: pressed on one row and let go on
-/// another it picks neither, and Enter does the one marked.
 #[test]
 fn the_mark_follows_the_pointer_with_its_button_down() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1000,7 +889,6 @@ fn the_mark_follows_the_pointer_with_its_button_down() {
     assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Actor 1"), "the row marked, not the one pressed");
 }
 
-/// The rows of what is open whose ids start with `menu`, each by its id there and where it is, from the top.
 fn rows_in(h: &Harness<'static, Shell>, menu: &str) -> Vec<(String, egui::Rect)> {
     let own = |id: &String| id.starts_with(menu) && (menu == NEW_LIST || !id.starts_with(NEW_LIST));
     let mut rows: Vec<_> = ids(h).into_iter().filter(own).map(|id| (id[menu.len()..].to_string(), rect_of(h, &id))).collect();
@@ -1008,8 +896,6 @@ fn rows_in(h: &Harness<'static, Shell>, menu: &str) -> Vec<(String, egui::Rect)>
     rows
 }
 
-/// On the edge that two rows share, the row marked is the one that a click there picks, in all three menus and
-/// beside a grey row too.
 #[test]
 fn the_row_marked_on_an_edge_is_the_one_a_click_picks() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1043,7 +929,6 @@ fn the_row_marked_on_an_edge_is_the_one_a_click_picks() {
                 let pressed: Vec<_> = rows.iter().map(|(id, _)| id.clone()).filter(|id| down(&format!("{menu}{id}"))).collect();
                 assert_eq!(mark.first(), pressed.first(), "{on}: between {} and {} of {menu}", pair[0].0, pair[1].0);
                 *edges.entry(menu.to_string()).or_insert(0) += 1;
-                // Let go elsewhere, so nothing is picked.
                 point(&mut h, egui::pos2(5.0, 5.0));
                 h.event(button(egui::pos2(5.0, 5.0), false));
                 h.run();
@@ -1052,15 +937,12 @@ fn the_row_marked_on_an_edge_is_the_one_a_click_picks() {
     }
     assert_eq!((revision(&h), edges.len()), (before, 3), "{edges:?}");
     assert!(edges.values().all(|n| *n > 3), "{edges:?}");
-    // And a click all through.
     plus_by_pointer(&mut h, &made["Services"]);
     let edge = menu_row(&h, "actor").center_top();
     click(&mut h, edge);
     assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Actor 1"));
 }
 
-/// In a narrow window New's list lies over a part of its own menu. There the pointer is in the list: over that
-/// one's heading it changes nothing, though New ▸ is under it.
 #[test]
 fn a_row_that_the_list_of_new_covers_takes_no_mark() {
     use Does::Onto;
@@ -1068,7 +950,6 @@ fn a_row_that_the_list_of_new_covers_takes_no_mark() {
     h.set_size(egui::vec2(700.0, 700.0));
     h.run();
     at_row(&mut h, &made["Services"]);
-    // Where neither side of the menu has room for the list.
     let place = egui::pos2(228.0, rect_of(&h, &row(&made["Services"])).center().y);
     right_click(&mut h, place);
     goes(&mut h, "New's list", &[(Onto("newInside"), "list newInside"), (Onto("newInside.actor"), "list newInside.actor")]);
@@ -1079,8 +960,6 @@ fn a_row_that_the_list_of_new_covers_takes_no_mark() {
     assert_eq!(shows(&h), "list newInside.actor");
 }
 
-/// An agent selects another element in the very frame in which the pointer moves onto a row of the +'s menu, so
-/// other rows stand there: the one there now is marked, and Enter in that frame does it.
 #[test]
 fn the_pointer_marks_the_row_that_stands_there_now() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1112,9 +991,6 @@ fn the_pointer_marks_the_row_that_stands_there_now() {
     assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Literal 1"), "not the class that stood there");
 }
 
-/// In a window 400 high, also with the interface enlarged, the +'s menu moves up as a row's own does: every row
-/// that can be picked is whole in the window. It never lies over its button, so a second click on that closes it
-/// and picks nothing, as a press outside does.
 #[test]
 fn the_plus_shows_all_it_offers_in_a_low_window() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1154,9 +1030,6 @@ fn the_plus_shows_all_it_offers_in_a_low_window() {
     }
 }
 
-/// `case:arrow-from-mark`: an arrow goes to the next row that can be picked, past a grey one, and stops at the
-/// ends. `case:arrow-without-mark`: it marks the first one of what opened last, so of New's list also while the
-/// mark is on New.
 #[test]
 fn an_arrow_walks_the_rows_of_the_menu_opened_last() {
     use Does::{Key as Press, Onto};
@@ -1188,10 +1061,6 @@ fn an_arrow_walks_the_rows_of_the_menu_opened_last() {
     }
 }
 
-/// `case:enter-or-right-on-new` opens New's list with its first row marked and makes nothing, whether the list
-/// was open already; `case:enter-on-live-row` does the marked row and closes the menu, in all three;
-/// `case:enter-without-mark` does nothing. `case:left-or-escape-in-submenu` goes back onto New, and
-/// `case:escape-closes-menu` closes the menu otherwise.
 #[test]
 fn the_keys_do_what_is_marked_in_a_menu() {
     use Does::{Clicks, Key as Press, Onto};
@@ -1203,7 +1072,6 @@ fn the_keys_do_what_is_marked_in_a_menu() {
             menu_by_keys(&mut h, &made["Services"]);
             goes(&mut h, "by the keys", &[(Press(opens), "list newInside.package"), (Press(back), "row newInside")]);
             goes(&mut h, "by the pointer", &[(Onto("rename"), "row rename"), (Onto("newInside"), "list newInside"), (Press(back), "row newInside")]);
-            // Finding of the PR agent: back on New ▸ from its list, where the mark was left in there.
             let again = [
                 (Onto("rename"), "row rename"),
                 (Onto("newInside"), "list newInside"),
@@ -1235,8 +1103,6 @@ fn the_keys_do_what_is_marked_in_a_menu() {
     assert_eq!((name(&h).as_deref(), revision(&h)), (Some("Package 1"), before + 2), "one of each");
 }
 
-/// The keys, the pointer and Enter of one frame count in that order, in all three menus: the row the pointer
-/// moved onto, not the one an arrow reached, and a grey one is none.
 #[test]
 fn enter_takes_the_mark_as_the_frame_leaves_it() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1244,7 +1110,6 @@ fn enter_takes_the_mark_as_the_frame_leaves_it() {
     let all = |h: &mut Harness<'static, Shell>, onto: &str| {
         let at = menu_row(h, onto).center();
         let [down, enter] = [Key::ArrowDown, Key::Enter].map(|key| pressed(key, egui::Modifiers::NONE));
-        // Enter first, as the order in which they came is not the order in which they count.
         in_one_frame(h, enter.into_iter().chain([egui::Event::PointerMoved(at)]).chain(down));
         h.run();
     };
@@ -1265,9 +1130,6 @@ fn enter_takes_the_mark_as_the_frame_leaves_it() {
     assert_eq!((shows(&h).as_str(), name(&h).as_deref()), ("closed", Some("Actor 2")));
 }
 
-/// A mark goes with its row. In an actor's own menu the pointer goes from Delete onto the grey Show in diagram,
-/// and Enter deletes nothing. `case:marked-row-goes`: an agent deletes the diagram that shows a class while Show
-/// in diagram is marked, and Enter does nothing; an agent deletes the element itself, and its menu goes.
 #[test]
 fn a_row_gone_grey_or_gone_holds_no_mark() {
     use Does::{Key as Press, Onto};
@@ -1277,7 +1139,6 @@ fn a_row_gone_grey_or_gone_holds_no_mark() {
     let before = revision(&h);
     goes(&mut h, "an actor's menu", &[(Onto("delete"), "row delete"), (Onto("show"), "row -"), (Press(Key::Enter), "row -")]);
     assert!(revision(&h) == before && ids(&h).contains(&row(&member)), "it is still there");
-    // The first is the default one of Services, which only goes for another.
     let [_, d] = ["Overview", "Desks"]
         .map(|name| run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": name })));
     run(&mut h, "diagram.place", json!({ "diagram": d, "element": made["Loan"], "x": 80, "y": 80 }));
@@ -1297,8 +1158,6 @@ fn a_row_gone_grey_or_gone_holds_no_mark() {
     assert_eq!((revision(&h), open_name(&h)), (before + 1, None), "the agent's step alone");
 }
 
-/// `case:second-menu-opens`: one menu of Models is open at a time, and one that opens closes the other, both ways
-/// round, by the keys and by the pointer, and starts as it does alone.
 #[test]
 fn a_menu_that_opens_closes_the_other() {
     use Does::Key as Press;
@@ -1314,7 +1173,6 @@ fn a_menu_that_opens_closes_the_other() {
     );
     press(&mut h, PLUS);
     assert_eq!(shows(&h), "add -", "a click on + beside a row's menu");
-    // On the row's part that the +'s menu leaves free.
     let place = egui::pos2(menu_row(&h, "class").left() - 12.0, rect_of(&h, &row(services)).center().y);
     right_click(&mut h, place);
     assert_eq!(shows(&h), "row -", "a right click with + open");
@@ -1325,7 +1183,6 @@ fn a_menu_that_opens_closes_the_other() {
         let_go(&mut h, opens);
     }
     assert_eq!((revision(&h), open_name(&h)), (before, None), "nothing was made");
-    // With another explorer shown there is none to read a key, nor once Models is back.
     for open in [plus_by_keys as fn(&mut Harness<'static, Shell>, &str), menu_by_keys] {
         open(&mut h, services);
         for shown in [archforge_shell_api::state::Explorer::Diagrams, archforge_shell_api::state::Explorer::Models] {
@@ -1340,8 +1197,6 @@ fn a_menu_that_opens_closes_the_other() {
     assert_eq!((shows(&h).as_str(), h.state().explorer.row_menu()), ("row -", archforge_mof::Uuid::parse(&made["Shop"])));
 }
 
-/// `case:plus-pressed-again` closes the +'s menu, by a click and by Space, and `case:press-outside` closes any:
-/// nothing is picked. A click on the line between two rows of a menu picks neither.
 #[test]
 fn a_press_beside_the_rows_picks_nothing() {
     use Does::{Clicks, Key as Press, Onto};
@@ -1371,8 +1226,6 @@ fn a_press_beside_the_rows_picks_nothing() {
     assert_eq!((shows(&h).as_str(), revision(&h)), ("row -", before + 1), "on the line above Delete");
 }
 
-/// `case:press-outside` in one frame with a key: the menu closes and nothing is picked, whichever came first, for
-/// Enter on a marked row and for Enter or an arrow that opens New's list, in all three.
 #[test]
 fn a_press_outside_closes_a_menu_whatever_key_comes_with_it() {
     use Does::Onto;
@@ -1407,16 +1260,12 @@ fn a_press_outside_closes_a_menu_whatever_key_comes_with_it() {
     }
 }
 
-/// `case:key-held-in-menu`: what a held Enter or Space repeats does nothing while a menu is open, whatever its
-/// press did: opened New's list with the pointer resting on New ▸, met a menu without a mark, or came before the
-/// menu. A new press counts, once.
 #[test]
 fn a_key_held_down_in_a_menu_does_one_thing() {
     use Does::{Off, Onto};
     let (mut h, made) = models(ThemeKind::Light);
     let before = revision(&h);
     let name = |h: &Harness<'static, Shell>| open_name(h).map(|open| open.1);
-    // Finding of the review: the pointer on New ▸ and Enter held, also with its list not drawn yet.
     for drawn in [true, false] {
         menu_by_pointer(&mut h, &made["Services"]);
         let new = menu_row(&h, "newInside").center();
@@ -1432,7 +1281,6 @@ fn a_key_held_down_in_a_menu_does_one_thing() {
     }
     hold_down(&mut h, Key::Enter, |h| assert_eq!((name(h).as_deref(), revision(h)), (Some("Package 1"), before + 1), "one package"));
     let_go(&mut h, Key::Enter);
-    // The key goes down before anything is marked, and a row is marked while it is held.
     for (open, onto, marks) in
         [(plus_by_pointer as fn(&mut Harness<'static, Shell>, &str), "actor", "add actor"), (menu_by_pointer, "delete", "row delete")]
     {
@@ -1445,7 +1293,6 @@ fn a_key_held_down_in_a_menu_does_one_thing() {
             let_go(&mut h, held);
         }
     }
-    // And before the menu: with nothing selected Enter does nothing in the tree.
     select(&mut h, &[]);
     tap(&mut h, Key::Escape);
     hold(&mut h, None);
@@ -1460,8 +1307,6 @@ fn a_key_held_down_in_a_menu_does_one_thing() {
     assert_eq!((shows(&h).as_str(), name(&h).as_deref()), ("closed", Some("Services")), "pressed anew");
 }
 
-/// A menu left open takes no key of a text field that has the keyboard: Space held down there types one space
-/// for each repeat, in the filter that Tab goes on to and in the search, over either menu.
 #[test]
 fn a_text_field_beside_an_open_menu_takes_what_a_held_space_repeats() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1484,8 +1329,6 @@ fn a_text_field_beside_an_open_menu_takes_what_a_held_space_repeats() {
     assert_eq!((revision(&h), open_name(&h)), (before, None));
 }
 
-/// The search opened over a row's own menu goes to its result and nothing else: Enter held down on that leaves
-/// the row marked in the menu alone, Delete from model here, and the menu closes.
 #[test]
 fn enter_held_down_on_a_result_picks_nothing_in_a_menu_left_open() {
     use Does::Key as Press;
@@ -1504,8 +1347,6 @@ fn enter_held_down_on_a_result_picks_nothing_in_a_menu_left_open() {
     assert_eq!((shows(&h).as_str(), open_name(&h)), ("closed", None));
 }
 
-/// The + adds an actor beside whatever is selected in a package, an actor too, and offers none in an empty model,
-/// which has no package to put one in.
 #[test]
 fn the_plus_offers_an_actor_wherever_a_package_takes_one() {
     let mut h = workspace_harness(ThemeKind::Light, SIZE);
@@ -1529,9 +1370,6 @@ fn the_plus_offers_an_actor_wherever_a_package_takes_one() {
     assert_eq!(names, ["Member", "Actor 1"], "beside the one selected");
 }
 
-/// The search finds an actor by its name with the word Actor and its whole path, which tells two of one
-/// name apart. Enter on one selects it and brings its row into sight in Models, also when it was selected
-/// already and its package folded, or a filter hid it.
 #[test]
 fn the_search_tells_actors_of_one_name_apart_by_their_paths() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1557,11 +1395,8 @@ fn the_search_tells_actors_of_one_name_apart_by_their_paths() {
     }
 }
 
-/// The window the app opens with. The tests here use a larger one otherwise.
 const OPENS: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
-/// Two actors of one name each show their whole path in the search (`case:actor-same-name-in-another-package`),
-/// however long the names on it are and wherever they differ: the list is as wide as its longest path needs.
 #[test]
 fn the_search_shows_the_whole_paths_of_actors_of_one_name() {
     let customer = ["Customer relationship North", "Customer relationship South"];
@@ -1613,10 +1448,6 @@ fn the_search_shows_the_whole_paths_of_actors_of_one_name() {
     });
 }
 
-/// A path that the window has no room for, also one that gets narrower while the list is open, is cut at its
-/// front, so the package nearest the actor stays; a nested class's owners are cut the same way, and a name
-/// too long alone at its end. Each is whole for a screen reader and where the pointer rests on it, and the
-/// list stays in the window.
 #[test]
 fn the_search_cuts_a_path_that_the_window_has_no_room_for_at_its_front() {
     let (mut h, mut made) = models(ThemeKind::Light);
@@ -1668,9 +1499,6 @@ fn the_search_cuts_a_path_that_the_window_has_no_room_for_at_its_front() {
     }
 }
 
-/// The list is as wide as ever while the paths in it are short, and wider only as long as a longer one is
-/// listed, its right edge and its rows' height staying where they are. All of it is the list: a row is picked
-/// by a click in the part it grew by too, and by the keys, and a press beside a row there leaves it open.
 #[test]
 fn the_search_list_is_as_wide_as_its_longest_path_and_picked_from_in_all_of_it() {
     let (mut h, mut made) = models(ThemeKind::Light);
@@ -1683,7 +1511,6 @@ fn the_search_list_is_as_wide_as_its_longest_path_and_picked_from_in_all_of_it()
     }
     added(&mut h, &made["Services"], "Memo");
     let least = rect_of(&h, "workspace.header.search").width().max(420.0);
-    // The pointer rests where the list will grow to, and picks nothing there until it moves.
     let rest = rect_of(&h, "workspace.header.search").left_bottom() + egui::vec2(-330.0, 95.0);
     h.event(egui::Event::PointerMoved(rest));
     h.run();
@@ -1729,9 +1556,6 @@ fn the_search_list_is_as_wide_as_its_longest_path_and_picked_from_in_all_of_it()
     }
 }
 
-/// The search shows what no diagram draws in Models, whatever stood there before: the diagrams, source
-/// control, or nothing with the explorer folded away. What a diagram draws opens on it instead, and the
-/// explorer stays as it was.
 #[test]
 fn the_search_opens_models_for_an_actor() {
     use archforge_shell_api::state::Explorer::{Diagrams, Models, SourceControl};
@@ -1764,10 +1588,6 @@ fn the_search_opens_models_for_an_actor() {
     }
 }
 
-/// Models stays as the person left it for what a diagram draws, which the search shows there: the filter stays,
-/// though it hides the row, and so do the packages opened. Its row comes into sight where the filter lists it,
-/// also for one selected already, its package folded or the tree scrolled away since. What no diagram draws
-/// shows in Models alone, so just there a filter that hides it goes.
 #[test]
 fn the_search_keeps_the_filter_of_models_for_what_a_diagram_draws() {
     use archforge_shell_api::state::Explorer::{Diagrams, Models};
@@ -1821,8 +1641,6 @@ fn the_search_keeps_the_filter_of_models_for_what_a_diagram_draws() {
     assert!(ids(&h).contains(&row(&last)), "chosen once more");
 }
 
-/// Properties has a Description field for just the elements that take one, whatever UML has in the model:
-/// typed on another, a text would be refused for good and keep the project from being saved.
 #[test]
 fn properties_asks_for_a_description_just_where_one_is_taken() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1873,7 +1691,6 @@ fn properties_asks_for_a_description_just_where_one_is_taken() {
     for kind in ["InstanceSpecification", "Slot", "Constraint", "Profile"] {
         assert!(without.contains(kind), "{kind}: {without:?}");
     }
-    // Its section follows the heading at once, where the field would be.
     let head = |h: &mut Harness<'static, Shell>, id: &str| {
         select(h, &[id]);
         h.state().panels.body.unwrap().top()
@@ -1881,8 +1698,6 @@ fn properties_asks_for_a_description_just_where_one_is_taken() {
     assert!(head(&mut h, &ada) < head(&mut h, &made["Desk"]));
 }
 
-/// No list offers an actor where a type, a classifier, a constrained element or an owner is picked, though
-/// each offers the class Loan beside it, and a type typed on a class's card does not find it.
 #[test]
 fn no_list_of_types_or_classifiers_offers_an_actor() {
     let (mut h, made) = models(ThemeKind::Light);
@@ -1915,7 +1730,6 @@ fn no_list_of_types_or_classifiers_offers_an_actor() {
     let desk = at(st, &made["Desk"]);
     assert!(uml_panel::type_choices(st, Some(desk)).iter().all(|(name, _)| name != "Member"));
     assert!(uml_nesting::owner_rows(st, desk).iter().all(|r| r.owner != at(st, &actor)), "no owner of a class");
-    // Typed on the card, the name is no type's.
     let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": services, "name": "Desks" }));
     run(&mut h, "diagram.place", json!({ "diagram": d, "element": made["Desk"], "x": 80, "y": 80 }));
     archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
@@ -1931,7 +1745,6 @@ fn no_list_of_types_or_classifiers_offers_an_actor() {
     assert_eq!(revision(&h), before);
 }
 
-/// The panel of an actor selected names it, says it is one and where it lives, and asks for no stereotype.
 #[test]
 fn an_actor_selected_is_titled_an_actor() {
     in_both_appearances(|theme| {
@@ -1947,7 +1760,6 @@ fn an_actor_selected_is_titled_an_actor() {
     });
 }
 
-/// New ▸ and a name refused read in each language's own words, whole and with a name for a screen reader.
 #[test]
 fn actors_are_said_in_every_language() {
     let mut words = std::collections::BTreeSet::new();
@@ -1955,7 +1767,6 @@ fn actors_are_said_in_every_language() {
         archforge_ui_egui::i18n::set_language(lang.code);
         let refused = fmt(&tr("There is {what} named {name} already."), &[("what", &tr_ctx("refusal", "an actor")), ("name", "Member")]);
         words.insert(refused.clone());
-        // The test fonts hold no Japanese or Chinese glyph, and the toolkit draws no text without.
         if ["ja", "zh-Hans"].contains(&lang.code) {
             continue;
         }

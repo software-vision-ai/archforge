@@ -1,12 +1,8 @@
-//! Links on a structure diagram (AR-965): a link's name underlined at the middle of its line, or
-//! over its diamond, where its association's name would be. And a drawn link's Properties (AR-966).
-
 use serde_json::json;
 
 use super::toolbars::press;
 use super::*;
 
-/// What [`family`] made, by name, each with its id; the objects' cards under `card:<name>`.
 type Ids = std::collections::BTreeMap<&'static str, String>;
 
 fn run(h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value) -> String {
@@ -14,8 +10,6 @@ fn run(h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value) -> Stri
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// An object diagram of the package Family, open at 100 %, with don and jim, two Persons, far apart
-/// on one level, and rex, a Dog, under them; no association yet.
 fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
     let mut h = workspace_harness(theme, egui::vec2(1728.0, 1080.0));
     let mut ids = Ids::new();
@@ -52,7 +46,6 @@ fn associate(h: &mut Harness<'static, Shell>, ids: &Ids, name: &str, [from, to]:
     a
 }
 
-/// The line under the text `said`, when the last frame drew both: its box and the line's colour.
 fn underlined(h: &Harness<'static, Shell>, said: &str) -> Option<(egui::Rect, egui::Color32)> {
     let (_, r) = text_boxes(h).into_iter().find(|(t, _)| t == said)?;
     let (.., colour) = level_lines(h).into_iter().find(|(left, right, y, ..)| {
@@ -66,8 +59,6 @@ fn labels(h: &Harness<'static, Shell>) -> usize {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::LABEL)).count()
 }
 
-/// A link's name is underlined over its line while one end alone is adorned, and over its diamond,
-/// with no label kept of it; its association's own is never underlined.
 #[test]
 fn a_links_name_is_underlined_where_its_associations_would_be() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -143,8 +134,6 @@ fn notice(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().canvas.notice.clone()
 }
 
-/// Dragged between two objects that one association fits, the Link tool draws the link at once: one
-/// undo step, the link selected, Select back in hand. Undone, neither the link nor its line is left.
 #[test]
 fn a_drag_between_two_objects_draws_the_one_link_that_fits() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -165,8 +154,6 @@ fn a_drag_between_two_objects_draws_the_one_link_that_fits() {
     }
 }
 
-/// The direction of the drag says which object sits at which end where both ends fit either: the
-/// first end is the object it began on. Where only one order fits, a drag either way gives that one.
 #[test]
 fn the_drags_direction_says_which_object_is_at_which_end() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -179,8 +166,6 @@ fn the_drags_direction_says_which_object_is_at_which_end() {
     assert_eq!(links(&h).last().map(String::as_str), Some("jim —owner/pet— rex"));
 }
 
-/// Where several associations fit, the drag opens a menu at the object it ended on, a row for each
-/// with the object it puts at each end; Escape or a press outside adds nothing.
 #[test]
 fn several_associations_that_fit_are_asked_in_a_menu_at_the_target() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -208,7 +193,6 @@ fn several_associations_that_fit_are_asked_in_a_menu_at_the_target() {
     }
 }
 
-/// Where no association fits the tool says so and names both objects. Nothing is added.
 #[test]
 fn a_drag_no_association_fits_is_said_and_adds_nothing() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -231,10 +215,6 @@ fn ownership(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
     a
 }
 
-/// Dragged between two objects an association class fits, the Link tool draws its link object (AR-946):
-/// its line, and its card on neither end card (the place above the line's middle lies on don's, so it
-/// goes beside them), Link object in its eyebrow and `: Ownership` its header, tied to the line by a
-/// dashed line and no name at the line's middle; one undo step, the link object selected.
 #[test]
 fn a_drag_draws_a_link_object_with_its_card_tied_to_its_line() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -268,9 +248,6 @@ fn a_drag_draws_a_link_object_with_its_card_tied_to_its_line() {
     }
 }
 
-/// A link object's line drawn without its card names it at the middle, underlined, as a link's name
-/// rule says; its object row dragged from Models onto the diagram brings its card, and its line where
-/// the diagram has none, in one step.
 #[test]
 fn a_link_objects_line_names_it_until_its_card_is_drawn() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -297,9 +274,6 @@ fn a_link_objects_line_names_it_until_its_card_is_drawn() {
     assert_eq!(cards_and_lines(&h), before, "one step");
 }
 
-/// A link object dragged from Models onto a diagram that shows both its ends and not its line brings
-/// its line and its card in one step, the card as tall as its own rows ask once that line says its
-/// ends: no row of an end held for the line to hide (AR-946).
 #[test]
 fn a_link_object_dragged_from_models_is_as_tall_as_its_own_rows_beside_its_new_line() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -325,9 +299,6 @@ fn a_link_object_dragged_from_models_is_as_tall_as_its_own_rows_beside_its_new_l
     assert_eq!(archforge_diagram::grid::bounds_of(st, node).height, f64::from(card.height()), "as tall as its own rows ask");
 }
 
-/// Where the canvas centres the figure `figure` it brings into view, on screen: a card's middle; a
-/// line's point halfway along its route as the frame drew it, which lies on the line however it
-/// bends (AR-946).
 fn centre_point(h: &Harness<'static, Shell>, figure: &str) -> egui::Pos2 {
     let Some(edge) = figure.strip_prefix("workspace.canvas.edge.") else { return rect_of(h, figure).center() };
     let st = h.state().session.as_ref().unwrap().doc();
@@ -338,9 +309,6 @@ fn centre_point(h: &Harness<'static, Shell>, figure: &str) -> egui::Pos2 {
     canvas.min + pan + egui::vec2(x as f32, y as f32) * zoom
 }
 
-/// A link object whose card no diagram shows, found by the search, comes to the canvas's centre by
-/// the point halfway along its line where a diagram draws it alone, and else by its first end's card,
-/// as a link does; selected either way (AR-946).
 #[test]
 fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -367,11 +335,6 @@ fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search(
     found_at_centre(&mut h, &format!("workspace.canvas.edge.{edge}"));
 }
 
-/// A line the search finds comes to the canvas's centre by the point halfway along its route, which
-/// lies on the line however it bends, never by the middle of the box around it (AR-946): routed as a
-/// U, down from don's card, along and back up to rex's, the box's middle lies between its arms, off
-/// the line, while the point halfway along lies on its route, which comes to the canvas's centre with
-/// the stretch it lies on in view.
 #[test]
 fn a_line_found_by_the_search_comes_to_the_centre_halfway_along_its_route() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -410,9 +373,6 @@ fn a_line_found_by_the_search_comes_to_the_centre_halfway_along_its_route() {
     assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
-/// The search goes to a link object on the open diagram first: there its line, the tab kept, though
-/// another diagram, Pets, has its card. From a diagram that draws neither, its card on Pets before its
-/// line on the first, Pets opening (AR-946).
 #[test]
 fn the_search_goes_to_a_line_on_the_open_diagram_before_a_card_on_another() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -453,10 +413,6 @@ fn the_search_goes_to_a_line_on_the_open_diagram_before_a_card_on_another() {
     assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
-/// A link object dropped from Models onto a diagram that has a line of it, which a merge left at jim's
-/// card at the end that names don, and no card of it: its node takes the height of its own rows alone,
-/// and the canvas draws the card taller by that end's row, which it lists while the line does not say
-/// it, so that once the line is mended the card is at its own height (AR-946).
 #[test]
 fn a_link_object_dropped_beside_its_stale_line_keeps_its_own_height() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -491,7 +447,6 @@ fn a_link_object_dropped_beside_its_stale_line_keeps_its_own_height() {
     assert!((drawn - (own.height() + back)).abs() < 1.0, "drawn {drawn} with the end's row past its node");
 }
 
-/// The row of `id` in Models dragged onto an empty place of the canvas.
 fn from_models(h: &mut Harness<'static, Shell>, id: &str) {
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [id] })).unwrap();
     h.state_mut().explorer.focused = true;
@@ -501,9 +456,6 @@ fn from_models(h: &mut Harness<'static, Shell>, id: &str) {
     drag(h, row, empty);
 }
 
-/// rex's card nested in a package's card, Kennel: rex dragged from Models onto the diagram is said to
-/// be on it already, and a link object of don and rex dragged from Models brings its card and its
-/// line, which joins don's card to rex's nested one (AR-946).
 #[test]
 fn a_link_object_dragged_from_models_draws_its_line_to_an_end_nested_in_a_package() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -527,9 +479,6 @@ fn a_link_object_dragged_from_models_draws_its_line_to_an_end_nested_in_a_packag
     assert_eq!(ends, [ids["card:don"].clone(), rex], "from don's card to rex's nested one");
 }
 
-/// bond, a link object no diagram has a card of, its one line on the open diagram moved by a merge to
-/// rex's card on another, Pets, so that the canvas cannot draw it: the search brings its first end's
-/// card, don's, to the centre, as for a link, and selects it (AR-946).
 #[test]
 fn a_link_object_whose_one_line_cannot_be_drawn_is_found_at_its_first_ends_card() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -561,9 +510,6 @@ fn a_link_object_whose_one_line_cannot_be_drawn_is_found_at_its_first_ends_card(
     assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
-/// bond, a link object whose card Pets shows, its line on the open diagram left by a merge at another
-/// line, which the canvas does not draw: the search passes that line for the card on Pets, which
-/// opens with the card at the centre (AR-946).
 #[test]
 fn the_search_passes_a_line_the_canvas_cannot_draw_for_a_card_on_another_diagram() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -598,9 +544,6 @@ fn the_search_passes_a_line_the_canvas_cannot_draw_for_a_card_on_another_diagram
     assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
-/// bond, a link object no diagram draws, and a plain link of walks, both from don, whose card no
-/// diagram has, to rex, whose card the open diagram has: the search brings rex's card to the centre
-/// for each, the first end whose object a diagram shows, and selects the link (AR-946).
 #[test]
 fn the_search_goes_to_the_first_end_a_diagram_shows_of_a_link_drawn_nowhere() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -627,9 +570,6 @@ fn the_search_goes_to_the_first_end_a_diagram_shows_of_a_link_drawn_nowhere() {
     }
 }
 
-/// A link object selected shows its line's end handles only where the open diagram draws its line:
-/// none while the diagram has its card alone, and once its line is drawn there, one at each end of
-/// the route the canvas drew it along, at don's card and at rex's (AR-946).
 #[test]
 fn a_link_object_selected_shows_line_handles_only_where_its_line_is_drawn() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -655,9 +595,6 @@ fn a_link_object_selected_shows_line_handles_only_where_its_line_is_drawn() {
     assert!(near(source, "card:don") && near(target, "card:rex"), "at don's card and at rex's: {source:?}, {target:?}");
 }
 
-/// A link object's line between two close cards keeps its title clear of them: side by side, a long
-/// association class name is cut to the room between them, as a card's title is cut to its card; beside
-/// an upright stretch that passes close to a card, to the room left of that card.
 #[test]
 fn a_link_objects_title_keeps_clear_of_close_cards() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -674,11 +611,8 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
     let (don, jim, title) = (node(&h, "card:don"), node(&h, "card:jim"), rect_of(&h, &format!("workspace.canvas.edge.{edge}.title")));
     assert!((jim.left() - don.right() - 90.0).abs() < 1.0, "close: {don:?} {jim:?}");
     assert!(title.width() > 0.0 && don.right() < title.left() && title.right() < jim.left(), "{title:?} between {don:?} and {jim:?}");
-    // The galley keeps the whole name as its text and paints it cut.
     let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the title");
     assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
-    // Below and right of don, jim is joined by a line down from don's foot and across to jim's side, its
-    // middle on the upright stretch, level with jim and 80 points left of it.
     run(&mut h, "diagram.disconnect", json!({ "edge": edge }));
     let origin = don.min - egui::vec2(60.0, 120.0);
     let (across, level) = (don.center().x + 80.0, don.bottom() + 120.0);
@@ -694,9 +628,6 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
     assert!(!title.intersects(don) && title.right() < jim.left(), "{title:?} clear of {don:?} and {jim:?}");
 }
 
-/// A link's name, which the diagram writes while a slot's path joins its two objects (AR-951), keeps
-/// clear of close cards as a link object's title does: a long association name is cut to the room
-/// between them.
 #[test]
 fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -722,9 +653,6 @@ fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
     assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
 }
 
-/// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
-/// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id. Each
-/// opens at a path of its own, as the window adopts a project once per path.
 pub(super) fn merged(
     h: &mut Harness<'static, Shell>,
     ids: &Ids,
@@ -753,10 +681,6 @@ pub(super) fn merged(
     h.run();
 }
 
-/// A link object's card whose end its line does not show there, as a merge leaves it when one side
-/// moved the end and the other drew the line to the old object, is drawn tall enough for the row it
-/// lists for that end, though its node keeps the height it had while the line said the end; an
-/// object's card shortened by hand keeps the height it was given.
 #[test]
 fn a_link_objects_card_holds_the_end_row_its_line_gives_back() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -797,9 +721,6 @@ fn a_link_objects_card_holds_the_end_row_its_line_gives_back() {
     assert!(stored(&ids["card:jim"]) < tall.height(), "shortened by hand");
 }
 
-/// A link object's line that a merge left at jim's card, where its end names don, goes back to don's
-/// card when that end of it is dragged onto don's card, in one step; dropped there again, it changes
-/// nothing (AR-946).
 #[test]
 fn a_stale_links_end_dragged_onto_its_own_objects_card_goes_back() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -837,9 +758,6 @@ fn a_stale_links_end_dragged_onto_its_own_objects_card_goes_back() {
     }
 }
 
-/// A link object's card drawn taller than its node, for the end row its line gives back, is tied to
-/// its line from where it is drawn: with the card above the line, the tie leaves the card's drawn foot,
-/// not its node's foot inside it (AR-946).
 #[test]
 fn a_link_objects_tie_leaves_its_card_where_it_is_drawn() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -868,10 +786,6 @@ fn a_link_objects_tie_leaves_its_card_where_it_is_drawn() {
     assert!((tie.top() - drawn.bottom()).abs() < 1.0, "the tie {tie:?} leaves the card's drawn foot, {drawn:?}");
 }
 
-/// A link object's title on its line keeps clear of an end card drawn taller than its node: the line
-/// from the card of the link object pals, drawn taller for the end row its stale line gives back, runs
-/// down and across to rex, and the title above the level stretch, beside that card's grown foot, is cut
-/// to the room the card leaves it (AR-946).
 #[test]
 fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -898,7 +812,6 @@ fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
         st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
     });
     let node = |h: &Harness<'static, Shell>, n: &str| rect_of(h, &format!("workspace.canvas.node.{n}"));
-    // Far from the card, the whole title, to measure its height.
     run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": 500, "dy": 200 }));
     h.run();
     let st = h.state().session.as_ref().unwrap().doc();
@@ -906,7 +819,6 @@ fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
     let (drawn, high) = (node(&h, &card), rect_of(&h, &format!("workspace.canvas.edge.{line}.title")).height());
     let (foot, grown) = (drawn.top() + stored, drawn.bottom() - drawn.top() - stored);
     assert!(grown > 4.0, "drawn {drawn:?} taller than its node, {stored} high");
-    // The level stretch so low that the title above it is level with the grown foot alone.
     let level = foot + 12.0 + high + grown / 2.0;
     let down = level - foot;
     let across = drawn.width() + 60.0 + down;
@@ -921,10 +833,6 @@ fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
     assert!(!title.intersects(drawn), "{title:?} clear of the card as drawn, {drawn:?}");
 }
 
-/// A link object's card nested in a package's card and drawn past the package's foot, for the end
-/// row its stale line gives back, is met where it lies outside the package: a marquee over that strip
-/// alone selects it, and a note's link let go on the strip ends at it (AR-946). Within the package,
-/// the package is met, as before.
 #[test]
 fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -937,7 +845,6 @@ fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
     let yard = run(&mut h, "uml.package.add", json!({ "name": "Yard", "parent": ids["package"] }));
     let frame = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": yard, "x": 820, "y": 120, "width": 360, "height": 420 }));
     let nested = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": pals, "x": 860, "y": 220, "parent": frame }));
-    // The package's foot at the card's node's foot.
     let st = h.state().session.as_ref().unwrap().doc();
     let bounds = |id: &str| archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
     let (at, node) = (bounds(&frame), bounds(&nested));
@@ -953,13 +860,11 @@ fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
         let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
         st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
     });
-    // The middle of the strip the card is drawn past its package's foot, on screen as drawn now.
     let strip = |h: &Harness<'static, Shell>| {
         let (package, drawn) = (rect_of(h, &format!("workspace.canvas.node.{frame}")), rect_of(h, &format!("workspace.canvas.node.{nested}")));
         assert!(drawn.bottom() > package.bottom() + 4.0 && drawn.top() > package.top(), "{drawn:?} drawn past the foot of {package:?}");
         (package, drawn, egui::pos2(drawn.center().x, (package.bottom() + drawn.bottom()) / 2.0))
     };
-    // A note's link let go on the strip.
     press(&mut h, "workspace.tools.link");
     let (from, (_, _, at)) = (rect_of(&h, &format!("workspace.canvas.node.{note}")).center(), strip(&h));
     drag(&mut h, from, at);
@@ -986,10 +891,6 @@ fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
     }
 }
 
-/// A slot's path a merge left at another card than its value names, jim's in place of rex's, is kept
-/// but neither drawn nor hit, so no line says `pet` where don's card lists `pet = rex`; a click where
-/// it runs selects no path, and Delete with it or its value selected changes nothing. `uml.slot.show-path` runs it to rex's card again, its id kept, and it is
-/// drawn.
 #[test]
 fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1039,9 +940,6 @@ fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
     assert_eq!(drawn(&h), (false, false, true), "and its value stays");
 }
 
-/// What [`family`] makes with don's pet set to rex and drawn as a path, the same on a second diagram,
-/// and a link between don and jim drawn on the first: the attribute's id, the value's and the link's
-/// under `pet`, `value` and `link`.
 fn with_a_path() -> (Harness<'static, Shell>, Ids) {
     let (mut h, mut ids) = family(ThemeKind::Light);
     let pet = run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "pet", "type": ids["Dog"] }));
@@ -1068,9 +966,6 @@ fn with_a_path() -> (Harness<'static, Shell>, Ids) {
     (h, ids)
 }
 
-/// Delete, Shift held or not, with the things named `selected` in `ids` selected, each press its own:
-/// after each, whether the value is in the model, drawn on the first diagram and on the other, whether
-/// the link is in the model, what is selected, the undo steps made and what the canvas or a dialog says.
 #[allow(clippy::type_complexity, reason = "one row of a table of presses")]
 fn deletes(selected: &[&'static str], shift: bool, presses: usize) -> Vec<([bool; 4], Vec<&'static str>, u64, Option<String>, bool)> {
     let (mut h, ids) = with_a_path();
@@ -1097,11 +992,6 @@ fn deletes(selected: &[&'static str], shift: bool, presses: usize) -> Vec<([bool
     (0..presses).map(|_| press(&mut h)).collect()
 }
 
-/// Delete takes the selected paths off the diagram, one undo step for them all, and the next press is
-/// for what else is selected, which stays selected: a link goes from the model, as it does alone. With
-/// nothing else, nothing is. With a card selected the card goes first, as ever, and the path by the next press. A value the diagram does not draw takes no
-/// press: alone nothing happens, and a link beside it goes. Whatever is selected and Shift held or not,
-/// the value stays in the model and another diagram's path on it.
 #[test]
 fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     let (kept, off, unlinked) = ([true, true, true, true], [true, false, true, true], [true, false, true, false]);
@@ -1127,8 +1017,6 @@ fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     assert_eq!((asked.0, asked.2, asked.4), (kept, 0, true), "Shift held, the card's object asked about");
 }
 
-/// Delete in the menu of a generalization's line passes over a value drawn as a path that is selected too
-/// (AR-992): the line goes, the value and its path stay. (The Delete key takes the path off first.)
 #[test]
 fn delete_in_a_lines_menu_passes_over_a_path() {
     for by_its_line in [false, true] {
@@ -1162,10 +1050,6 @@ fn delete_in_a_lines_menu_passes_over_a_path() {
     }
 }
 
-/// Delete, Shift held or not, pressed three times or held so that the key repeats, with a path alone
-/// selected, takes the path off in one undo step and does nothing more: nothing is selected for the next
-/// press, so don's card and its other lines stay on the diagram, don stays in the model and no dialog asks
-/// about him.
 #[test]
 fn delete_repeated_on_a_path_takes_the_path_alone() {
     for (shift, held) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -1199,9 +1083,6 @@ fn delete_repeated_on_a_path_takes_the_path_alone() {
     }
 }
 
-/// A path left at another card by a merge, its value's object off the diagram: no card lists it as
-/// drawn, Appearance has no line to style for it, and its Properties and don's slot editor offer the
-/// check that draws it, unticked, which takes the edge away here, where nothing can be drawn.
 #[test]
 fn a_path_left_at_another_card_is_offered_to_be_seen_to() {
     for by_slot in [false, true] {
@@ -1243,8 +1124,6 @@ fn a_path_left_at_another_card_is_offered_to_be_seen_to() {
     }
 }
 
-/// The Link tool between two stacked objects puts the link object's card beside them, where the place
-/// above its line's middle would lie on the upper one, and on no other card.
 #[test]
 fn a_link_objects_card_drawn_between_stacked_objects_clears_every_card() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1274,9 +1153,6 @@ fn a_link_objects_card_drawn_between_stacked_objects_clears_every_card() {
     }
 }
 
-/// The Link tool keeps a link object's new card off another card as that card is drawn: the place
-/// above the new line's middle, clear of the card walk's node but under the end row its stale line
-/// gives back, is taken, so the card goes beside the ends (AR-946).
 #[test]
 fn a_link_objects_card_drawn_by_the_link_tool_clears_a_card_drawn_taller() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1306,14 +1182,12 @@ fn a_link_objects_card_drawn_by_the_link_tool_clears_a_card_drawn_taller() {
         let node = archforge_diagram::views_of(s.doc(), made).2.into_iter().next().expect("its card");
         rect_of(h, &format!("workspace.canvas.node.{}", s.doc().uuid(node).unwrap()))
     };
-    // Where the card goes with nothing in the way: above the line's middle.
     draw(&mut h, &ids, "card:don", "card:jim");
     assert_eq!(notice(&h), None);
     let above = placed(&h);
     assert!(above.bottom() < rect_of(&h, &format!("workspace.canvas.node.{}", ids["card:don"])).center().y, "above the line: {above:?}");
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
-    // walk's card just over that place: its node clear of it, the row its line gives back on it.
     let st = h.state().session.as_ref().unwrap().doc();
     let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap()).height as f32;
     let drawn = rect_of(&h, &format!("workspace.canvas.node.{card}"));
@@ -1331,9 +1205,6 @@ fn a_link_objects_card_drawn_by_the_link_tool_clears_a_card_drawn_taller() {
     assert!(!made.intersects(drawn), "{made:?} lies on walk's card as drawn, {drawn:?}");
 }
 
-/// The link object walk of Walk, don to rex, its line drawn, and the merge that set its walker to jim
-/// while the line stayed at don: walk's id, with `place` putting its card on the diagram before the
-/// merge, so the card is drawn taller than its node by the walker row its line gives back.
 fn walk_given_back(h: &mut Harness<'static, Shell>, ids: &Ids, place: impl FnOnce(&mut Harness<'static, Shell>, &str)) -> String {
     let w = run(h, "uml.association-class.add", json!({ "name": "Walk", "from": ids["Person"], "to": ids["Dog"] }));
     for (end, role) in [(0, "walker"), (1, "pet")] {
@@ -1355,7 +1226,6 @@ fn walk_given_back(h: &mut Harness<'static, Shell>, ids: &Ids, place: impl FnOnc
     walk
 }
 
-/// The card of `element` on the family's diagram, and the rect it is drawn in, on screen.
 fn drawn_card(h: &Harness<'static, Shell>, element: &str) -> (String, egui::Rect) {
     let st = h.state().session.as_ref().unwrap().doc();
     let card = archforge_diagram::views_of(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap()).2[0];
@@ -1364,7 +1234,6 @@ fn drawn_card(h: &Harness<'static, Shell>, element: &str) -> (String, egui::Rect
     (card, rect)
 }
 
-/// A screen rect of the family's diagram in diagram units, the diagram drawn at 100 %.
 fn in_units(h: &Harness<'static, Shell>, ids: &Ids, r: egui::Rect) -> egui::Rect {
     let st = h.state().session.as_ref().unwrap().doc();
     let don = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&ids["card:don"]).unwrap()).unwrap());
@@ -1372,9 +1241,6 @@ fn in_units(h: &Harness<'static, Shell>, ids: &Ids, r: egui::Rect) -> egui::Rect
     r.translate(-origin.to_vec2())
 }
 
-/// A link object's card nested in a package's card at its foot, drawn taller than its node for the
-/// end row its line gives back, so it reaches past the package's card, is fitted whole: the diagram's
-/// rect around every card holds the card as drawn (AR-946).
 #[test]
 fn a_nested_card_drawn_past_its_package_is_inside_the_diagrams_bounds() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1398,16 +1264,12 @@ fn a_nested_card_drawn_past_its_package_is_inside_the_diagrams_bounds() {
     assert!(bounds.contains_rect(drawn.shrink(0.5)), "{bounds:?} holds the card as drawn, {drawn:?}");
 }
 
-/// walk's id, the one link object of Walk.
 fn walk_of(h: &Harness<'static, Shell>) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let walk = archforge_uml::links::all_links(st).into_iter().find(|l| archforge_uml::links::is_link_object(st, *l)).unwrap();
     st.uuid(walk).unwrap().to_string()
 }
 
-/// The Link tool keeps a link object's new card off a card nested in a package's card where it
-/// reaches past that package: the place above the new line's middle, clear of the package's card but
-/// under the nested card's grown foot, is taken, so the card goes beside the ends (AR-946).
 #[test]
 fn a_link_objects_card_drawn_by_the_link_tool_clears_a_nested_card() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1421,13 +1283,11 @@ fn a_link_objects_card_drawn_by_the_link_tool_clears_a_nested_card() {
         let node = archforge_diagram::views_of(s.doc(), made).2.into_iter().next().expect("its card");
         rect_of(h, &format!("workspace.canvas.node.{}", s.doc().uuid(node).unwrap()))
     };
-    // Where the card goes with nothing in the way: above the line's middle.
     draw(&mut h, &ids, "card:don", "card:jim");
     assert_eq!(notice(&h), None);
     let above = in_units(&h, &ids, placed(&h));
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
-    // The package's card just over that place, walk's card nested in it at its foot.
     let foot = above.top() - 8.0;
     let (x, y) = (above.left() - 20.0, foot - 160.0);
     let p = json!({ "diagram": ids["diagram"], "element": kennel, "x": x, "y": y, "width": above.width() + 40.0, "height": 160 });
@@ -1448,9 +1308,6 @@ fn a_link_objects_card_drawn_by_the_link_tool_clears_a_nested_card() {
     assert!(!made.intersects(drawn), "{made:?} lies on walk's card as drawn, {drawn:?}");
 }
 
-/// The bottom right handle of a link object's card drawn taller than its node, dragged down by less
-/// than the rows its line gives back, takes the card's foot with the pointer: the resize starts from
-/// the card as drawn, and writes the height that draws it there (AR-946).
 #[test]
 fn a_card_drawn_taller_resizes_from_where_its_handle_is_drawn() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1472,10 +1329,6 @@ fn a_card_drawn_taller_resizes_from_where_its_handle_is_drawn() {
     assert!((after.top() - before.top()).abs() < 1.0 && (after.width() - before.width()).abs() < 1.0, "only its foot moves: {after:?}");
 }
 
-/// A card drawn at the height its card asks, its node between that less the rows its line gives back
-/// and that, keeps its node's height when its handle is dragged across alone: several stored heights
-/// draw it so tall, and the one it had is the one it goes back to once its line gives nothing back
-/// (AR-946).
 #[test]
 fn a_card_drawn_taller_dragged_across_keeps_its_stored_height() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1503,9 +1356,6 @@ fn a_card_drawn_taller_dragged_across_keeps_its_stored_height() {
     assert!((after.width - f64::from(before.width() + 30.0)).abs() < 1.0, "only wider: {after:?}");
 }
 
-/// A card drawn taller than its node, its node as short as a node may be, keeps its foot where it is
-/// drawn when its top handle is dragged down: the card is drawn no shorter than that, so the drag
-/// stops at once and nothing moves (AR-946).
 #[test]
 fn a_card_drawn_taller_at_its_least_keeps_its_foot_when_its_top_is_dragged_down() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1530,9 +1380,6 @@ fn a_card_drawn_taller_at_its_least_keeps_its_foot_when_its_top_is_dragged_down(
     assert!((after.bottom() - before.bottom()).abs() < 1.0, "its foot where it was: {before:?} then {after:?}");
 }
 
-/// The Link tool between two objects at the top of the diagram's reach, where the place above their
-/// line's middle lies past it, draws the link object's card beside them, in reach, rather than have
-/// `diagram.place` refuse the card and the link with it (AR-946).
 #[test]
 fn a_link_objects_card_drawn_at_the_top_of_the_diagrams_reach_stays_in_it() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1550,9 +1397,6 @@ fn a_link_objects_card_drawn_at_the_top_of_the_diagrams_reach_stays_in_it() {
     assert!(at.y >= -archforge_diagram::rules::MAX_COORD && at.y < top + 100.0, "{at:?} in reach, beside the objects");
 }
 
-/// An avoiding line between two objects goes around a link object's card nested in a package's card
-/// where the card is drawn past the package's foot for the end row its line gives back, as the canvas
-/// paints it and as it hits it (AR-946).
 #[test]
 fn an_avoiding_line_goes_around_a_nested_card_drawn_past_its_package() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1569,8 +1413,6 @@ fn an_avoiding_line_goes_around_a_nested_card_drawn_past_its_package() {
     };
     let don = at(&h, &ids["card:don"]);
     let y = don.y + don.height / 2.0;
-    // The package's card clear of the line by the router's margin, walk's card at its foot, both
-    // midway between don and jim, clear of their ways out.
     let foot = y - archforge_diagram::route::MARGIN - 0.5;
     let kennel = run(&mut h, "uml.package.add", json!({ "name": "Kennel", "parent": ids["package"] }));
     let p = json!({ "diagram": ids["diagram"], "element": kennel, "x": 320, "y": foot - 160.0, "width": 220, "height": 160 });
@@ -1598,8 +1440,6 @@ fn an_avoiding_line_goes_around_a_nested_card_drawn_past_its_package() {
     assert!(painted.height() > 30.0, "the line as painted goes around walk's card: {painted:?}");
 }
 
-/// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
-/// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]
 fn each_tool_says_what_it_joins() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1630,8 +1470,6 @@ fn each_tool_says_what_it_joins() {
     }
 }
 
-/// A selected card's Connect handle draws what its element takes part in, on a class diagram too: a
-/// link from an object, a relationship from a class.
 #[test]
 fn the_connect_handle_draws_a_link_from_an_object_and_a_relationship_from_a_class() {
     let (mut h, mut ids) = family(ThemeKind::Light);
@@ -1677,7 +1515,6 @@ fn adoption(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
     a
 }
 
-/// Clicks the cards `keys` in turn with the Link tool, each a click of its own.
 fn pick(h: &mut Harness<'static, Shell>, ids: &Ids, keys: &[&str]) {
     press(h, "workspace.tools.object-link");
     for key in keys {
@@ -1687,8 +1524,6 @@ fn pick(h: &mut Harness<'static, Shell>, ids: &Ids, keys: &[&str]) {
     }
 }
 
-/// Objects clicked in turn are a draft with nothing in the model, which Backspace shortens; Enter
-/// on three draws the link, its diamond and its legs as one undo step.
 #[test]
 fn objects_clicked_in_turn_draw_a_link_of_three() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1726,8 +1561,6 @@ fn objects_clicked_in_turn_draw_a_link_of_three() {
     }
 }
 
-/// Two objects clicked and Enter, or a double click on the second, draw the binary link a drag
-/// between them does; an object clicked twice is linked to itself.
 #[test]
 fn two_objects_clicked_draw_a_binary_link() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -1745,8 +1578,6 @@ fn two_objects_clicked_draw_a_binary_link() {
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select);
 }
 
-/// Escape, a click on empty canvas and another tool drop the draft. A class, or objects no
-/// association has ends for, are refused in words and leave it; several that fit open the menu.
 #[test]
 fn a_links_draft_is_dropped_refused_or_asked_about() {
     let (mut h, mut ids) = family(ThemeKind::Light);
@@ -1786,8 +1617,6 @@ fn a_links_draft_is_dropped_refused_or_asked_about() {
     assert_eq!(of.map(|a| a.to_string()), Some(guard));
 }
 
-/// The paths stroked in the accent among the cards of [`family`]: each one's points, and whether it
-/// is closed.
 fn accent_paths(h: &Harness<'static, Shell>, theme: ThemeKind, ids: &Ids) -> Vec<(Vec<egui::Pos2>, bool)> {
     let accent = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent;
     let cards = ["card:don", "card:jim", "card:rex"].map(|k| rect_of(h, &format!("workspace.canvas.node.{}", ids[k])));
@@ -1808,8 +1637,6 @@ fn accent_paths(h: &Harness<'static, Shell>, theme: ThemeKind, ids: &Ids) -> Vec
     out
 }
 
-/// While objects are clicked the canvas shows what the link will be: two are joined by a line, three
-/// by a diamond with a leg to each. In light and dark.
 #[test]
 fn a_links_draft_is_previewed_as_the_link_it_will_be() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1841,8 +1668,6 @@ fn drag_handle(h: &mut Harness<'static, Shell>, ids: &Ids, id: &str, to: &str) {
     drag(h, from, to);
 }
 
-/// The ends of a selected link's line drag onto another object, one undo step each; a class, or an
-/// object the end's type does not take, is refused in words.
 #[test]
 fn a_links_end_drags_onto_another_object() {
     use archforge_shell_api::kinds::DiagramKind as _;
@@ -1874,8 +1699,6 @@ fn a_links_end_drags_onto_another_object() {
     assert_eq!((notice(&h).as_deref(), revision(&h)), (Some(said), before));
 }
 
-/// A change made while a link's end is dragged, as an agent's, makes the drop stale: it is refused
-/// and the agent's change stays, for a link of two and for a leg of one of three.
 #[test]
 fn a_links_end_dropped_after_the_model_changed_is_refused() {
     let (mut h, mut ids) = family(ThemeKind::Light);
@@ -1913,8 +1736,6 @@ fn a_links_end_dropped_after_the_model_changed_is_refused() {
     }
 }
 
-/// A 3-ary link's diamond and legs select it, its legs' ends drag onto other objects, and its menu
-/// and keys are its association's, without Add end.
 #[test]
 fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1974,7 +1795,6 @@ fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is()
     }
 }
 
-/// A link of three, don, jim and rex, drawn with the Link tool, selected; its id.
 fn adopted(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
     adoption(h, ids);
     pick(h, ids, &["card:don", "card:jim", "card:rex"]);
@@ -1983,21 +1803,17 @@ fn adopted(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
     selected(h).unwrap()
 }
 
-/// The ids of the end handles the canvas shows, line ends and leg ends, in the order it records them.
 fn end_handles(h: &Harness<'static, Shell>) -> Vec<String> {
     let handle = |id: &str| id.starts_with("workspace.canvas.line-end.") || id.starts_with("workspace.canvas.leg-end.");
     h.state().widgets().iter().filter(|w| handle(&w.id)).map(|w| w.id.clone()).collect()
 }
 
-/// The card the target of the line `e` is at.
 fn target_of(h: &Harness<'static, Shell>, e: &str) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let e = st.by_uuid(archforge_mof::Uuid::parse(e).unwrap()).unwrap();
     st.uuid(st.get(e, archforge_diagram::edge::TARGET).unwrap().as_ref().unwrap()).unwrap().to_string()
 }
 
-/// A line of `element` on the diagram `d` from `source` to `target`, made in the store as a file or a
-/// merge may draw an element twice on one diagram, which no command does.
 fn edge_in(st: &mut archforge_mof::Store, d: archforge_mof::Obj, element: archforge_mof::Obj, ends: [archforge_mof::Obj; 2]) -> archforge_mof::Obj {
     use archforge_diagram::edge;
     let e = st.create(archforge_diagram::EDGE).unwrap();
@@ -2008,9 +1824,6 @@ fn edge_in(st: &mut archforge_mof::Store, d: archforge_mof::Obj, element: archfo
     e
 }
 
-/// A leg of a link of three whose slot a merge emptied, or gave a second value, keeps its handle while
-/// the link is selected, and dragged onto an object's card sets that end to the object, the same leg
-/// following onto the card, in one step (AR-946).
 #[test]
 fn a_legs_handle_stays_and_mends_a_slot_a_merge_emptied_or_gave_a_second_value() {
     for second in [false, true] {
@@ -2046,10 +1859,6 @@ fn a_legs_handle_stays_and_mends_a_slot_a_merge_emptied_or_gave_a_second_value()
     }
 }
 
-/// A link a merge drew twice on one diagram keeps a handle at each end of each of its lines, the
-/// first's under the usual ids and the next's under the same with `.1` after them; and a link of three
-/// drawn twice keeps both of each leg's handles, none taking another's place. Dragged, either moves
-/// the end, every line of it following (AR-946).
 #[test]
 fn a_link_drawn_twice_on_one_diagram_keeps_a_handle_on_each_drawing() {
     let (mut h, mut ids) = family(ThemeKind::Light);
@@ -2103,8 +1912,6 @@ fn a_link_drawn_twice_on_one_diagram_keeps_a_handle_on_each_drawing() {
     assert_eq!((notice(&h), links(&h).contains(&"Adoption(don, tom, rex)".to_string())), (None, true));
 }
 
-/// Delete on a link's line takes the link from the model and leaves its objects; an object's card
-/// taken off a diagram takes its links' lines there and leaves the links.
 #[test]
 fn delete_on_a_links_line_takes_the_link() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -2127,8 +1934,6 @@ fn delete_on_a_links_line_takes_the_link() {
     assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (1, before, 2));
 }
 
-/// An object dragged from Models onto a diagram brings the lines of its links to the objects the
-/// diagram shows, and its leg of a 3-ary link whose diamond is there, in the one step that places it.
 #[test]
 fn an_object_dropped_on_a_diagram_brings_its_links() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -2160,13 +1965,11 @@ fn in_properties(h: &mut Harness<'static, Shell>) {
     h.run();
 }
 
-/// The objects Properties shows at the ends of the link selected.
 fn at_ends(h: &Harness<'static, Shell>) -> Vec<String> {
     let selects: Vec<String> = h.state().widgets().iter().filter(|w| w.kind == "select" && w.id.starts_with(END)).map(|w| w.id.clone()).collect();
     selects.iter().filter_map(|id| texts_in(h, rect_of(h, id)).into_iter().next()).map(|(t, _)| t).collect()
 }
 
-/// The cards the line of `element` joins.
 fn joined(h: &Harness<'static, Shell>, element: &str, ids: &Ids) -> [String; 2] {
     let edge = edge_on(h, element, &ids["diagram"]);
     let st = h.state().session.as_ref().unwrap().doc();
@@ -2175,9 +1978,6 @@ fn joined(h: &Harness<'static, Shell>, element: &str, ids: &Ids) -> [String; 2] 
         .map(|end| st.uuid(st.get(e, end).unwrap().as_ref().unwrap()).unwrap().to_string())
 }
 
-/// An object typed and picked in the list of an end goes there in one undo step, its line with it, and
-/// undo and redo take both back and forth. A comparison shows the one change, the link's. Backspace in
-/// the open list corrects what is typed and never deletes the link.
 #[test]
 fn an_end_picked_in_properties_moves_with_its_line() {
     use archforge_notations::differences::{Area, ChangeKind, classified};
@@ -2267,8 +2067,6 @@ fn a_links_ends_only_read_while_a_version_shows() {
     assert_eq!(*rows_now(&h), *earlier);
 }
 
-/// An attribute retyped below a value an object sets goes through: the object's card gets a badge, and
-/// its package's Properties list what is wrong; undone, both go (AR-939).
 #[test]
 fn retyping_an_attribute_badges_the_object_whose_value_no_longer_fits() {
     let (mut h, made) = family(ThemeKind::Light);

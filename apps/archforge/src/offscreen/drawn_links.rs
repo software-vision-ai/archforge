@@ -1,7 +1,3 @@
-//! Links drawn between objects with the Link tool (AR-965), each on an object diagram [`sample`]
-//! fills and drawn there by the presses, drags and clicks a person makes ([`reach`]); and the
-//! Properties of one so drawn (AR-966).
-
 use serde_json::json;
 
 use super::{Screen, sample_open, sample_run, versions};
@@ -23,18 +19,14 @@ pub(super) const SCREENS: [Screen; 8] = [
 
 const IN_PROPERTIES: [Screen; 3] = [Screen::WorkspaceLinkProperties, Screen::WorkspaceLinkNaryProperties, Screen::WorkspaceLinkEnd];
 
-/// An association's name, the classes it joins and the roles of its ends.
 type Association = (&'static str, &'static [&'static str], &'static [&'static str]);
-/// An object's name, its class and its card's place and width.
 type Object = (&'static str, &'static str, [i32; 3]);
 
-/// Don and Josh of UML 2.5.1's Figure 9.30, two Persons.
 const PERSONS: &[Object] = &[("Don", "Person", [60, 90, 200]), ("Josh", "Person", [440, 90, 200])];
 const PARENTHOOD: Association = ("", &["Person", "Person"], &["father", "son"]);
 const FRAMES: Association = ("frames", &["Window", "Area"], &["", "outline"]);
 const RECORD: Association = ("Record", &["Year", "Team", "Player"], &["season", "team", "goalie"]);
 
-/// The objects and associations of `screen`'s diagram, and the zoom it is shown at.
 fn parts(screen: Screen) -> (&'static [Object], &'static [Association], f32) {
     match screen {
         Screen::WorkspaceLinkAdorned => (&[("", "Window", [60, 90, 200]), ("medium", "Area", [440, 90, 220])], &[FRAMES], 2.0),
@@ -64,8 +56,6 @@ fn parts(screen: Screen) -> (&'static [Object], &'static [Association], f32) {
     }
 }
 
-/// The package Links with the classes, associations and objects of `screen`, the objects' cards on
-/// its object diagram, and no link yet.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let (objects, associations, zoom) = parts(screen);
     let package = sample_run(shell, "uml.package.add", json!({ "name": "Links" }))?;
@@ -127,7 +117,6 @@ fn button(h: &mut Harness, at: egui::Pos2, pressed: bool) {
     h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
 }
 
-/// A click at `at`, both its events in one frame: frames between them would make it a long press.
 fn click(h: &mut Harness, at: egui::Pos2) {
     button(h, at, true);
     button(h, at, false);

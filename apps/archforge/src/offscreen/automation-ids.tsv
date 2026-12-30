@@ -1,9 +1,3 @@
-# Every automation id each offscreen screen records, in the order it records them: the screen's
-# name (`offscreen::SCREENS`), the control's kind and its id, the same in the light and the dark
-# appearance.
-# `every_screen_records_the_automation_ids_listed` in `offscreen.rs` holds the screens to it. Written
-# from the screens at 88c4d44c (AR-791); a change that renames, adds or removes an id on purpose
-# updates its rows here, from the listing the failing test prints.
 home	button	home.header.account
 home	button	home.header.help
 home	field	home.header.search

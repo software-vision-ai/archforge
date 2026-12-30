@@ -1,10 +1,3 @@
-//! A table in Properties, ER's own (from the design's pages 03 and 04): its name and kind (regular
-//! or mapping table), the offer to collapse a pure mapping table back into its line, its columns
-//! with the in-place column editor (type and size by the type's shape, default, generation,
-//! collation, the column's flags, its domain or enum type, and the link to the column it follows),
-//! then its keys, checks, indexes, subtypes and problems. A column's panel is its table's. Every
-//! change goes through ER's commands, as one undo step; a refusal shows on the editor's card.
-
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -22,19 +15,14 @@ use archforge_shell_api::panels::{
 };
 use archforge_shell_api::widgets;
 
-/// The longest type name a column takes, as ER's rules allow.
 const MAX_TYPE: usize = archforge_er::rules::MAX_TYPE;
 
-/// The column editor as typed: the column it edits (or one to add), its fields and switches, and
-/// the refusal its card shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnEdit {
-    /// The column, or none for one being added to `entity`.
     pub target: Option<Uuid>,
     pub entity: Uuid,
     pub name: String,
     pub ty: String,
-    /// The size fields as typed: a length, or a precision and a scale, empty for none.
     pub length: String,
     pub precision: String,
     pub scale: String,
@@ -45,32 +33,24 @@ pub struct ColumnEdit {
     pub primary_key: bool,
     pub not_null: bool,
     pub unique: bool,
-    /// Whether More (the collation) is open.
     pub more: bool,
-    /// The column this one follows, as "Table.column" (slice S4), until unlinked.
     pub linked: Option<String>,
-    /// Whether Unlink was clicked; the unlink goes out with Apply.
     pub unlink: bool,
-    /// The domain or enum type the column takes instead of a type name (slice S5).
     pub domain: Option<Uuid>,
     pub enum_type: Option<Uuid>,
     pub refused: Option<String>,
     pub opened: bool,
 }
 
-/// The column `a` follows, as "Table.column".
 fn linked_label(store: &Store, a: Obj) -> Option<String> {
     let t = archforge_er::rules::linked_to(store, a)?;
     let table = archforge_er::rules::entity_of(store, t).map(|e| archforge_core::name_of(store, e)).unwrap_or_default();
     Some(format!("{table}.{}", archforge_core::name_of(store, t)))
 }
 
-/// The base types the column type menu offers after the schema's own types: the names the size
-/// rules know, and the common plain ones.
 pub const BASE_TYPES: [&str; 12] =
     ["VARCHAR", "CHAR", "TEXT", "SMALLINT", "INTEGER", "BIGINT", "NUMERIC", "BOOLEAN", "DATE", "TIMESTAMP", "TIME", "UUID"];
 
-/// One column as the panel lists it.
 struct ColumnRow {
     id: Uuid,
     name: String,
@@ -78,11 +58,9 @@ struct ColumnRow {
     primary: bool,
     unique: bool,
     foreign: bool,
-    /// The column this one follows, as "Table.column".
     linked: Option<String>,
 }
 
-/// The columns of the table `e` as the panel lists them, and whether it is a mapping table.
 fn entity_rows(store: &Store, e: Obj) -> (Vec<ColumnRow>, bool) {
     let columns = children(store, e, archforge_er::entity::ATTRIBUTE)
         .into_iter()
@@ -105,7 +83,6 @@ fn entity_rows(store: &Store, e: Obj) -> (Vec<ColumnRow>, bool) {
     (columns, associative)
 }
 
-/// A table: name and kind, its columns with the editor, its keys.
 pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let paint = ui.painter().clone();
     let width = r.width() - 2.0 * PAD;
@@ -120,12 +97,10 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
     let kind_field =
         select_field_cx(cx, ui, p, pos2(r.left() + PAD + half + 8.0, y), half, "workspace.properties.kind", &tr("Kind"), &kind_word, menus::KIND);
     y += 17.0 + FIELD + 16.0;
-    // A pure mapping table offers to collapse back into its line (slice S4).
     let collapsible = cx.session.as_ref().is_some_and(|s| archforge_er::rules::collapse_problem(s.doc(), entity).is_none());
     if collapsible {
         y = collapse_offer(cx, ui, p, r, y, entity, entity_id, &subject.name);
     }
-    // Columns.
     let title = fmt(&tr("Columns · {n}"), &[("n", &columns.len().to_string())]);
     let Some(next) = section_cx(cx, ui, p, r, y, &title, Some(("workspace.properties.columns.add", "Add column"))) else {
         open_column(cx, entity_id, None);
@@ -139,7 +114,6 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
             continue;
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width.max(0.0), ROW));
-        // A screen reader says what the row's badge stands for after the column's name.
         let word = match (col.primary, col.foreign, col.unique) {
             (true, _, _) => tr("Primary key"),
             (_, true, _) => tr("Foreign key"),
@@ -166,7 +140,6 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
         } else {
             (None, p.surface, p.text)
         };
-        // Badge, name, link mark and type share the row's middle line.
         let mid = row.center().y;
         if let Some(b) = badge {
             let br = Rect::from_center_size(pos2(row.left() + 37.0, mid), vec2(26.0, 16.0));
@@ -177,7 +150,6 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
         let name = ux::text_mid(&paint, row.left() + 58.0, mid, &col.name, types::UI, p.text, Some((width - 58.0 - 40.0).max(0.0)));
         let mut after = name.right() + 8.0;
         if let Some(target) = &col.linked {
-            // The link mark of a key column that follows the column it points at.
             let mark = Rect::from_min_size(pos2(after, mid - 7.0), vec2(14.0, 14.0));
             ux::icon_in(&paint, mark, &icons::LINK, p.text_secondary);
             control_cx(cx, ui, &format!("workspace.properties.column.{}.link", col.id), "mark", mark.expand(3.0), true)
@@ -198,13 +170,11 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
         y = column_editor(cx, ui, p, r, y);
     }
     y += 10.0;
-    // Keys, checks and indexes, then the problems the rules find on the table.
     y = crate::er_keys::keys_section(cx, ui, p, r, y, entity, entity_id);
     y = crate::er_checks::checks_section(cx, ui, p, r, y + 4.0, entity, entity_id);
     y = crate::er_indexes::indexes_section(cx, ui, p, r, y + 4.0, entity, entity_id);
     y = crate::er_subtypes::subtypes_section(cx, ui, p, r, y + 4.0, entity, entity_id, entity_id);
     archforge_shell_api::panels::problems_section_cx(cx, ui, p, r, y + 4.0, entity);
-    // The kind menu last, over the rows.
     if cx.panels.menu == Some(menus::KIND) {
         let items = [tr("Regular"), tr("Mapping table")];
         if let Some(i) = menu_cx(cx, ui, p, kind_field, "workspace.properties.kind", &items) {
@@ -217,21 +187,16 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
     }
 }
 
-/// The column editor, while it is open, in what the notations keep between frames `states`: ER's
-/// own ([`crate::er_state::ErState::column`]), for the app's journeys, which fill it in as a person
-/// types.
 #[cfg(feature = "snapshot")]
 pub fn column_edit(states: &archforge_shell_api::notation_ui::NotationStates) -> Option<&ColumnEdit> {
     er(states).and_then(|er| er.column.as_ref())
 }
 
-/// The column editor, while it is open, to fill in ([`column_edit`]).
 #[cfg(feature = "snapshot")]
 pub fn column_edit_mut(states: &mut archforge_shell_api::notation_ui::NotationStates) -> Option<&mut ColumnEdit> {
     er_mut(states).and_then(|er| er.column.as_mut())
 }
 
-/// Opens the column editor on `target`, or on a column to add to `entity`.
 pub fn open_column(cx: &mut Ctx, entity: Uuid, target: Option<Uuid>) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let edit = match target.and_then(|t| store.by_uuid(t)) {
@@ -304,7 +269,6 @@ pub fn open_column(cx: &mut Ctx, entity: Uuid, target: Option<Uuid>) {
     cx.panels.menu = None;
 }
 
-/// The generation choices, in the engine's order, with their words for the select.
 const GENERATIONS: [(archforge_er::Generation, &str); 5] = [
     (archforge_er::Generation::NoneKind, "None"),
     (archforge_er::Generation::IdentityAlways, "Identity, always"),
@@ -313,15 +277,10 @@ const GENERATIONS: [(archforge_er::Generation, &str); 5] = [
     (archforge_er::Generation::ComputedVirtual, "Computed, virtual"),
 ];
 
-/// Whether the generation `g` computes the column from an expression, stored or virtual.
 fn is_computed(g: archforge_er::Generation) -> bool {
     matches!(g, archforge_er::Generation::ComputedStored | archforge_er::Generation::ComputedVirtual)
 }
 
-/// The column editor card, as the design's (slice S2 adds the size, default, generation and,
-/// under More, the collation); gives the y under it.
-/// The offer on a pure mapping table to become its many-to-many line again (the design's card
-/// "Mapping table that can collapse"); gives the y under it.
 fn collapse_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, entity: Obj, entity_id: Uuid, name: &str) -> f32 {
     let paint = ui.painter().clone();
     let width = r.width() - 2.0 * PAD;
@@ -358,7 +317,6 @@ fn collapse_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32,
         paint.rect_stroke(button, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     }
     if resp.clicked() {
-        // The command selects the relationship it makes.
         match run_cx(cx, "er.relationship.collapse", json!({ "entity": entity_id.to_string() })) {
             Ok(_) => cx.panels.notice = None,
             Err(e) => cx.panels.notice = Some(e),
@@ -367,8 +325,6 @@ fn collapse_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32,
     card.bottom() + 10.0
 }
 
-/// Draws the open column editor's card from `y` and acts on what is done in it; gives the y under
-/// it, or `y` while no column editor is open.
 fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -377,12 +333,10 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     let typed = edit.domain.is_some() || edit.enum_type.is_some();
     let shape = if typed { archforge_er::rules::TypeShape::Plain } else { archforge_er::rules::type_shape(&edit.ty) };
     let computed = is_computed(edit.generation);
-    // The card's height from its rows.
     let row = 17.0 + FIELD + 10.0;
     let on_domain = edit.domain.is_some();
     let mut height = 12.0 + row * 4.0 + 20.0 + 8.0 + 20.0 + 14.0 + 24.0 + 10.0 + FIELD + 12.0;
     if on_domain {
-        // The domain brings the default and the collation: neither row shows.
         height -= row + 24.0 + 10.0;
     }
     if computed {
@@ -420,7 +374,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     );
     cy += row;
     if let Some(target) = edit.linked.clone() {
-        // What the column follows, with the way out of it.
         ux::icon_in(&paint, Rect::from_min_size(at(0.0, cy + 3.0), Vec2::splat(14.0)), &icons::LINK, p.text_secondary);
         ux::text(
             &paint,
@@ -433,13 +386,11 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         let unlink = Rect::from_min_size(pos2(card.right() - 12.0 - 24.0, card.top() + cy - 4.0), Vec2::splat(24.0));
         ux::icon_in(&paint, Rect::from_center_size(unlink.center(), Vec2::splat(12.0)), &icons::CLOSE, p.text_secondary);
         if control_cx(cx, ui, "workspace.properties.column.unlink", "button", unlink, true).on_hover_text(tr("Unlink")).clicked() {
-            // Pending until Apply, so the card stays one step and Cancel keeps the link.
             edit.linked = None;
             edit.unlink = true;
         }
         cy += 28.0;
     }
-    // The type, with the size fields its shape takes beside it.
     let (type_w, size_w) = match shape {
         archforge_er::rules::TypeShape::Plain => (inner, 0.0),
         archforge_er::rules::TypeShape::PrecisionScale => ((inner - 2.0 * 64.0 - 16.0).max(60.0), 64.0),
@@ -448,11 +399,9 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     let typed_name = edit.ty.clone();
     enter |= text_field_cx(cx, ui, p, at(0.0, cy), type_w, "workspace.properties.column.type", &tr("Type"), &mut edit.ty, MAX_TYPE, false, false);
     if typed && edit.ty != typed_name {
-        // Typing a name over a domain or enum type leaves it.
         edit.domain = None;
         edit.enum_type = None;
     }
-    // The chevron inside the type field opens the schema's types and the known base types.
     let type_field = Rect::from_min_size(at(0.0, cy + 17.0), vec2(type_w, FIELD));
     let chevron = Rect::from_min_size(pos2(type_field.right() - 24.0, type_field.top() + 2.0), Vec2::splat(24.0));
     ux::icon(&paint, pos2(chevron.left() + 4.0, chevron.top() + 10.0), &icons::CHEVRON_DOWN, 16.0, p.text_secondary);
@@ -566,9 +515,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         );
         cy += row;
     }
-    // The checks in a row: the second starts where the first's label ended.
-    // A key column is never null: ticking Primary key ticks Not null, and unticking Not null
-    // unticks Primary key.
     let was_key = edit.primary_key;
     let next_x = check_cx(cx, ui, p, at(0.0, cy), "workspace.properties.column.primary-key", &tr("Primary key"), &mut edit.primary_key);
     if edit.primary_key && !was_key {
@@ -582,7 +528,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     cy += 28.0;
     check_cx(cx, ui, p, at(0.0, cy), "workspace.properties.column.unique", &tr("Unique"), &mut edit.unique);
     cy += 20.0 + 14.0;
-    // More: the collation; a domain brings its own, so a column on one shows neither.
     if !on_domain {
         let more = Rect::from_min_size(at(0.0, cy), vec2(inner, 24.0));
         ux::icon_in(
@@ -643,7 +588,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     if let Some(why) = &edit.refused {
         ux::text(&paint, at(0.0, cy + FIELD + 8.0), why, types::CAPTION, p.amber, Some(inner));
     }
-    // The type menu, over the card: the schema's domains and enum types, then the base types.
     if cx.panels.menu == Some(menus::COLUMN_TYPE) {
         let types: Vec<(Option<(bool, Uuid)>, String)> = cx
             .session
@@ -677,7 +621,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
                     edit.domain = Some(*id);
                     edit.enum_type = None;
                     edit.ty = label.split(" · ").next().unwrap_or_default().to_string();
-                    // The domain brings the default and the collation.
                     edit.default.clear();
                     edit.collation.clear();
                     edit.more = false;
@@ -698,7 +641,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
             edit.scale.clear();
         }
     }
-    // The generation menu, over the card.
     if cx.panels.menu == Some(menus::GENERATION) {
         let items: Vec<String> = GENERATIONS.iter().map(|(_, w)| tr(w)).collect();
         if let Some(i) = menu_cx(cx, ui, p, generation_field, "workspace.properties.column.generation", &items)
@@ -716,7 +658,6 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         }
     } else if remove {
         if let Some(t) = edit.target {
-            // What goes with the column, named for the toast.
             let went: Vec<String> = cx
                 .session
                 .as_ref()
@@ -749,20 +690,16 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open column editor's card, which stays open with what was typed.
 fn set_column_refusal(cx: &mut Ctx, why: String) {
     if let Some(c) = er_mut(cx.notation_states).and_then(|er| er.column.as_mut()) {
         c.refused = Some(why);
     }
 }
 
-/// A size field as typed: empty is none, else a number.
 pub(crate) fn number(v: Option<i64>) -> String {
     v.map(|n| n.to_string()).unwrap_or_default()
 }
 
-/// A size field's value as typed, spaces trimmed: empty is 0, and text that is no number is
-/// refused in the user's words.
 pub(crate) fn size_value(text: &str) -> Result<i64, String> {
     let t = text.trim();
     if t.is_empty() {
@@ -771,11 +708,6 @@ pub(crate) fn size_value(text: &str) -> Result<i64, String> {
     t.parse::<i64>().map_err(|_| fmt(&tr("{text} is not a number"), &[("text", t)]))
 }
 
-/// Writes the column editor through the commands: add, or rename, type with its size, default,
-/// generation, collation and flags, each only when it changed. Every step keeps the column's
-/// generation rules, so an edit that changes the generation gives the old one up first (as None)
-/// and takes the new one last, after the type, default and flags it needs; the expression goes
-/// only with a computed generation, the field being hidden otherwise.
 fn commit_column(cx: &mut Ctx, edit: &ColumnEdit) {
     let nullable = if edit.not_null { "no" } else { "yes" };
     let size = match (size_value(&edit.length), size_value(&edit.precision), size_value(&edit.scale)) {
@@ -807,8 +739,6 @@ fn commit_column(cx: &mut Ctx, edit: &ColumnEdit) {
         )
         .map(|_| ()),
         Some(t) => {
-            // Every changed field in one batch: a refusal rolls the whole card back, so what the
-            // card shows and what landed never drift apart.
             let Some(session) = cx.session.as_mut() else { return };
             let store = session.doc();
             let Some(a) = store.by_uuid(t) else { return };
@@ -830,8 +760,6 @@ fn commit_column(cx: &mut Ctx, edit: &ColumnEdit) {
             if edit.name.trim() != old_name {
                 steps.push(("er.attribute.rename", json!({ "attribute": id, "name": edit.name.trim() })));
             }
-            // A generation left is given up before anything else changes: as None the column takes
-            // any type, default and nullability, and the new generation is checked last.
             let leaves = old_generation != archforge_er::Generation::NoneKind && edit.generation != old_generation;
             if leaves {
                 steps.push(("er.attribute.set-generation", json!({ "attribute": id, "generation": "none", "expression": "" })));
@@ -859,8 +787,6 @@ fn commit_column(cx: &mut Ctx, edit: &ColumnEdit) {
                 "er.attribute.set-flags",
                 json!({ "attribute": id, "primary_key": edit.primary_key, "nullable": nullable, "unique": edit.unique }),
             ));
-            // The new generation last, once the type, default and flags it needs are in place; a
-            // generation given up for None is already where it ends.
             let taken = if leaves {
                 edit.generation != archforge_er::Generation::NoneKind
             } else {
@@ -894,8 +820,6 @@ fn commit_column(cx: &mut Ctx, edit: &ColumnEdit) {
     }
 }
 
-/// The words of the table's panel that reach `tr` through a variable: the hover hints of its icon
-/// buttons and the generations' names, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add column", "Remove", "Cancel", "Apply", "Unlink", "Pick a type"].into_iter().chain(GENERATIONS.iter().map(|(_, w)| *w))

@@ -1,7 +1,3 @@
-//! Projects against a real dolt: create and open, a name in use, an unusable folder, damaged and
-//! newer settings, foreign folders, failures and crashes during a creation. These tests need dolt
-//! 2.9 or later; without it they fail and say so. They run on macOS and Linux; Windows is still to
-//! be done.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -18,7 +14,6 @@ use archforge_project::{Error, FORMAT, Hooks, MARKER, Project, timestamp};
 use mysql::prelude::Queryable;
 
 const HELPER: &str = "ARCHFORGE_PROJECT_TEST_HELPER";
-/// The file in a test's folder where the helper puts the hash of what its project holds.
 const SAVED: &str = "saved";
 
 struct Env {
@@ -33,8 +28,6 @@ impl Env {
         Env::on(&std::env::temp_dir(), name)
     }
 
-    /// As [`Env::new`], with the projects under `disk`. The run folder stays in the temporary
-    /// folder: a socket's path must be short.
     fn on(disk: &Path, name: &str) -> Env {
         let tag = std::process::id();
         let base = disk.join(format!("af-pt-{name}-{tag}"));
@@ -73,8 +66,6 @@ impl Env {
         Project::open(&self.dolt, &self.opts(), path)
     }
 
-    /// The server records in the test's records folder; a listing that fails part way fails the
-    /// test.
     fn records(&self) -> usize {
         std::fs::read_dir(self.base.join("records"))
             .map(|e| e.map(Result::unwrap).filter(|x| x.file_name().to_string_lossy().ends_with(".json")).count())
@@ -111,7 +102,6 @@ fn mode(p: &Path) -> u32 {
     std::fs::metadata(p).unwrap().permissions().mode() & 0o777
 }
 
-/// Changes a closed project through its own server, then closes it again.
 fn tamper(env: &Env, path: &Path, sql: &[&str]) {
     let project = env.open(path).unwrap();
     let mut c = project.server().connect().unwrap();
@@ -227,7 +217,6 @@ fn foreign_folders_are_refused_without_being_changed() {
     assert!(path.join(".dolt/config.json").exists(), "a refused folder is not changed");
 }
 
-/// Saves a value in the project; gives the hash of all it then holds.
 fn save_a_value(p: &Project) -> String {
     let mut c = p.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
@@ -237,14 +226,12 @@ fn save_a_value(p: &Project) -> String {
     content(p)
 }
 
-/// The hash of all the project holds.
 fn content(p: &Project) -> String {
     let mut c = p.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c.query_first("SELECT DOLT_HASHOF_DB()").unwrap().unwrap()
 }
 
-/// Opens and closes the project three times; it holds `saved` each time.
 fn opens_three_times(env: &Env, path: &Path, saved: &str) {
     for time in 1..=3 {
         let p = env.open(path).unwrap_or_else(|e| panic!("time {time}: {e}"));
@@ -253,8 +240,6 @@ fn opens_three_times(env: &Env, path: &Path, saved: &str) {
     }
 }
 
-/// What Dolt leaves in the project's own `.dolt` does not keep the project from opening: its empty
-/// temporary folder after a close, and the files a hard stop leaves. Archforge removes none of it.
 #[test]
 fn a_project_with_what_dolt_leaves_in_its_folder_opens_again() {
     let env = Env::new("leftovers");
@@ -268,13 +253,11 @@ fn a_project_with_what_dolt_leaves_in_its_folder_opens_again() {
     for name in left {
         std::fs::write(dot.join(name), "half").unwrap();
     }
-    // Dolt replaces and removes this one itself.
     std::fs::write(dot.join("tmp/testfile"), "").unwrap();
     opens_three_times(&env, &path, &saved);
     assert!(left.iter().all(|name| std::fs::read_to_string(dot.join(name)).unwrap() == "half"), "what was left stays");
 }
 
-/// What a test plants in a project's own `.dolt`.
 #[derive(Debug, Clone, Copy)]
 enum Plant {
     File,
@@ -349,9 +332,6 @@ fn anything_dolt_does_not_leave_in_its_folder_is_refused_without_being_changed()
     assert!(env.open(&path).is_ok_and(|p| p.close().is_ok()), "without them it opens");
 }
 
-/// Test folders for `name` on another disk than the temporary folder, where the build's own folder
-/// or Linux's memory disk is one a file can be written to. Without one, the output says that `name`
-/// did not run, written past the capture that hides what a passing test prints.
 fn on_another_disk(name: &str) -> Option<Env> {
     let disk = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
     let temporary = disk(&std::env::temp_dir()).unwrap();
@@ -372,8 +352,6 @@ fn on_another_disk(name: &str) -> Option<Env> {
     found.map(|disk| Env::on(disk, name))
 }
 
-/// The real case: Dolt cannot move files from the temporary folder to the project, so it makes a
-/// temporary folder in the project and leaves it there.
 #[test]
 fn a_project_on_another_disk_than_the_temporary_folder_opens_again() {
     let Some(env) = on_another_disk("otherdisk") else { return };
@@ -382,7 +360,6 @@ fn a_project_on_another_disk_than_the_temporary_folder_opens_again() {
     p.close().unwrap();
     assert!(path.join(".dolt/tmp").is_dir(), "Dolt left its temporary folder");
     opens_three_times(&env, &path, &saved);
-    // Archforge crashes with the project open, its server left running.
     let (mut owner, server) = helper(&env, "Survivor", false);
     let saved = std::fs::read_to_string(env.base.join(SAVED)).unwrap();
     orphan(&mut owner, server);
@@ -392,12 +369,6 @@ fn a_project_on_another_disk_than_the_temporary_folder_opens_again() {
     assert!(wait_gone(server), "the orphaned server was stopped");
 }
 
-/// A server killed while Dolt writes a temporary file leaves that file in the project. The names
-/// are this Dolt's own, so the test also tells when a later Dolt uses others.
-///
-/// The server is stopped, looked at, and killed only when a file is there as it stands still, so
-/// how long a signal takes does not matter. Each collection has something to do, since one that has
-/// not makes no file: an empty commit comes before it, which changes nothing the project holds.
 #[test]
 fn a_project_whose_server_was_killed_as_it_wrote_a_temporary_file_opens_again() {
     let Some(env) = on_another_disk("killed") else { return };
@@ -408,7 +379,6 @@ fn a_project_whose_server_was_killed_as_it_wrote_a_temporary_file_opens_again() 
     assert_eq!(files(), 0, "a save leaves no file");
     let mut open = Some(p);
     let until = Instant::now() + Duration::from_secs(60);
-    // The stop takes hold a moment after it is sent. A file that goes in that moment is tried again.
     while files() == 0 {
         assert!(Instant::now() < until, "the server never stood still with a temporary file there");
         let p = open.take().unwrap_or_else(|| env.open(&path).unwrap());
@@ -455,7 +425,6 @@ fn a_failing_step_undoes_the_creation_and_never_removes_a_folder_put_in_its_plac
     assert!(!env.folder().join("Failing.archforge").exists(), "the new folder is gone");
     assert!(!alive(*pid.lock().unwrap()), "its server is gone");
     assert_eq!(env.records(), 0);
-    // A folder renamed away and replaced while the creation ran is left alone.
     let hooks = Hooks {
         after_start: Some(Box::new(|_, target: &Path| {
             std::fs::rename(target, target.with_extension("moved")).unwrap();
@@ -468,16 +437,12 @@ fn a_failing_step_undoes_the_creation_and_never_removes_a_folder_put_in_its_plac
     let r = Project::create_with(&env.dolt, &env.opts(), &env.folder(), "Swapped", "t", "now", &hooks);
     assert!(matches!(r, Err(Error::Kept { .. })), "{r:?}");
     assert_eq!(std::fs::read_to_string(env.folder().join("Swapped.archforge/keep.txt")).unwrap(), "someone else's");
-    // A cancelled creation leaves nothing.
     let hooks = Hooks { after_start: None, cancel: Some(Arc::new(AtomicBool::new(true))) };
     let r = Project::create_with(&env.dolt, &env.opts(), &env.folder(), "Cancelled", "t", "now", &hooks);
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
     assert!(!env.folder().join("Cancelled.archforge").exists());
 }
 
-/// Runs this test binary as a helper that creates `name` in `env`, waiting either inside the
-/// creation (`mid`) or after it, with a value saved and the hash of it all in [`SAVED`]; gives it
-/// with the server's process id once it is there.
 fn helper(env: &Env, name: &str, mid: bool) -> (std::process::Child, u32) {
     let exe = std::env::current_exe().unwrap();
     let spec = format!("{}\n{}\n{name}\n{}", env.base.display(), env.run_root.display(), if mid { "mid" } else { "after" });
@@ -528,8 +493,6 @@ fn creation_helper() {
     }
 }
 
-/// Kills the helper as a crash that takes the server's watchdog along, which leaves the server
-/// running for recovery to find.
 fn orphan(owner: &mut std::process::Child, server: u32) {
     let watchdog = format!("archforge-server-watchdog {server}$");
     assert!(Command::new("/usr/bin/pkill").args(["-KILL", "-f", &watchdog]).status().unwrap().success(), "the server had a watchdog");
@@ -538,7 +501,6 @@ fn orphan(owner: &mut std::process::Child, server: u32) {
     assert!(alive(server), "the server outlives its owner and its watchdog");
 }
 
-/// A crash inside a creation, its server left running, leaves a project that reads as unfinished.
 #[test]
 fn a_creation_killed_half_way_reads_as_unfinished_and_its_server_is_stopped() {
     let env = Env::new("midcrash");
@@ -547,12 +509,10 @@ fn a_creation_killed_half_way_reads_as_unfinished_and_its_server_is_stopped() {
     assert!(matches!(env.create("Halfway"), Err(Error::Unfinished { .. })));
     assert!(wait_gone(orphan), "recovery stopped the orphaned server");
     assert!(matches!(env.open(&env.folder().join("Halfway.archforge")), Err(Error::Unfinished { .. })));
-    // An empty project folder, as a crash before the marker leaves it, is unfinished too.
     std::fs::create_dir_all(env.folder().join("Empty.archforge")).unwrap();
     assert!(matches!(env.create("Empty"), Err(Error::Unfinished { .. })));
 }
 
-/// A crash with a project open, its server left running, does not keep the project from opening.
 #[test]
 fn a_project_open_when_archforge_crashed_opens_again() {
     let env = Env::new("aftercrash");

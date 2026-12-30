@@ -1,7 +1,3 @@
-//! Deleting from the model, in the window (AR-992): the question before it and the toast after it say all
-//! that the removal does, whichever way it was asked for and whatever goes together, and a key or a menu on
-//! a diagram deletes what a person sees selected there and nothing else.
-
 use super::effective::cut_short;
 use super::links::merged;
 use super::toolbars::press;
@@ -16,7 +12,6 @@ use std::collections::BTreeMap;
 const CONFIRM: &str = "workspace.explorer.delete.confirm";
 const CANCEL: &str = "workspace.explorer.delete.cancel";
 
-/// The lines of the question, in the order they stand; none when nothing is asked.
 fn question(h: &Harness<'static, Shell>) -> Vec<String> {
     let line = |i: usize| archforge_ui_egui::testing::said(h, &format!("workspace.explorer.delete.line.{i}"));
     let lines: Vec<String> = (0..).map_while(line).map(|said| said.0).collect();
@@ -32,8 +27,6 @@ fn there(h: &Harness<'static, Shell>, id: &str) -> bool {
     doc(h).by_uuid(Uuid::parse(id).unwrap()).is_some()
 }
 
-/// Applies the profile Audit, with the stereotype Marked of `metaclass`, to the package `to`, and Marked to
-/// `element`.
 fn mark(h: &mut Harness<'static, Shell>, metaclass: &str, to: &str, element: &str) {
     let profile = run(h, "uml.profile.add", json!({ "name": "Audit" }));
     let marked = run(h, "uml.stereotype.add", json!({ "profile": profile, "name": "Marked", "extends": [metaclass] }));
@@ -41,8 +34,6 @@ fn mark(h: &mut Harness<'static, Shell>, metaclass: &str, to: &str, element: &st
     run(h, "uml.stereotype.apply", json!({ "element": element, "stereotype": marked }));
 }
 
-/// A generalization set goes with its last line, and is named: in the toast when the line goes at once,
-/// and in the question and the toast when something else that goes with it makes Archforge ask.
 #[test]
 fn a_set_that_goes_with_its_last_line_is_named() {
     for (marked, by_menu) in [(false, true), (false, false), (true, true), (true, false)] {
@@ -83,8 +74,6 @@ fn a_set_that_goes_with_its_last_line_is_named() {
     }
 }
 
-/// What would be refused of one of them goes when what keeps it goes too: a package that applies a profile
-/// for its one class goes with that class. Alone it stays, said at once and not asked.
 #[test]
 fn a_package_goes_with_the_one_class_that_needs_its_profile() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -104,7 +93,6 @@ fn a_package_goes_with_the_one_class_that_needs_its_profile() {
     assert!(said.as_deref().is_some_and(|t| t.starts_with("Rooms applies the profiles its elements use: «Marked» on Services.")), "{said:?}");
     select(&mut h, &[&rooms, &held]);
     key(&mut h, Key::Delete, Modifiers::SHIFT);
-    // All the package holds goes, so nothing is said to move.
     assert_eq!(
         question(&h),
         [
@@ -118,8 +106,6 @@ fn a_package_goes_with_the_one_class_that_needs_its_profile() {
     assert_eq!(([&rooms, &held].map(|id| there(&h, id)), toast(&h)), ([false; 2], Some("2 elements removed")));
 }
 
-/// A class nested in an association class that goes with one of its ends is named as one nested in the
-/// class itself is.
 #[test]
 fn what_goes_with_what_goes_along_is_named() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -139,9 +125,6 @@ fn what_goes_with_what_goes_along_is_named() {
     }
 }
 
-/// [`drawn_library`] with the diagram Shop open, and a second one, Second, that alone shows the
-/// generalization from Till to Top. Gives the ids of the elements, of the cards on Shop, and of the line on
-/// Second.
 fn two_diagrams() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>, String) {
     let (mut h, mut made, cards) = drawn_library();
     made.insert("other", run(&mut h, "uml.generalization.add", json!({ "specific": made["Till"], "general": made["Top"] })));
@@ -153,9 +136,6 @@ fn two_diagrams() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, B
     (h, made, cards, edge)
 }
 
-/// An agent selects any element, also one that only another diagram shows. Nobody sees that on the one
-/// that is open, so its keys and its lines' menu leave it alone, in whichever order the two were selected
-/// and whether by the element or by its line.
 #[test]
 fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
     let (delete, shift) = ((Key::Delete, Modifiers::NONE), (Key::Delete, Modifiers::SHIFT));
@@ -180,7 +160,6 @@ fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
         assert_eq!([&made["line"], &made["other"]].map(|id| there(&h, id)), [false, true], "{at}: what is on another diagram stays");
         assert_eq!(toast(&h), Some("Generalization removed"), "{at}");
     }
-    // With nothing of this diagram selected, its keys do nothing.
     for (pressed, held) in [delete, shift] {
         for by_its_line in [false, true] {
             let (mut h, made, _, edge) = two_diagrams();
@@ -194,7 +173,6 @@ fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
             }
         }
     }
-    // Grouped by its shortcut, the line of this diagram alone is in the new set.
     let (mut h, made, ..) = two_diagrams();
     select(&mut h, &[&made["line"], &made["other"]]);
     key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::CTRL | Modifiers::ALT);
@@ -203,10 +181,6 @@ fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
     assert_eq!(sets, [vec![at(st, &made["line"])]]);
 }
 
-/// [`two_diagrams`] with the generalization from Till to Top on Shop too, and on each diagram a note with a
-/// link to the line on Shop, which no command draws from Second but a merge may leave. When `stray`, that line
-/// ends at Top's card on Second, as a merge may leave it too.
-/// Gives the ids of the elements, of the cards on Shop, of the line there, and of the links, Shop's first.
 #[allow(clippy::type_complexity, reason = "what a test reads of the diagrams it opens")]
 fn with_a_line_twice(stray: bool) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>, String, [String; 2]) {
     let (mut h, made, cards, on_second) = two_diagrams();
@@ -233,9 +207,6 @@ fn with_a_line_twice(stray: bool) -> (Harness<'static, Shell>, BTreeMap<&'static
     (h, made, cards, line, links)
 }
 
-/// A line that ends at a card of another diagram is not drawn, so nobody sees it selected: Delete, the line's
-/// menu and the shortcut act on the line drawn beside it alone, whether an agent selected the stray one by its
-/// element or by itself.
 #[test]
 fn a_line_that_is_not_drawn_is_not_acted_on() {
     for (stray, by_itself) in [(true, false), (true, true), (false, false), (false, true)] {
@@ -260,9 +231,6 @@ fn a_line_that_is_not_drawn_is_not_acted_on() {
     }
 }
 
-/// The label of a generalization set stands by the lines the canvas draws, as Delete acts on those: a set whose
-/// only line there is not drawn has none, and one with a drawn line too has its label by that one, where it has
-/// it with the line alone.
 #[test]
 fn a_set_has_its_label_by_the_lines_that_are_drawn() {
     let label = |h: &Harness<'static, Shell>, set: &str| {
@@ -292,8 +260,6 @@ fn a_set_has_its_label_by_the_lines_that_are_drawn() {
     assert_eq!(with_the_stray, alone);
 }
 
-/// A note's link to a line is drawn while that line is, and Delete takes it off then alone; a link that another
-/// diagram has to that line stays.
 #[test]
 fn a_notes_link_is_deleted_while_the_line_it_ends_at_is_drawn() {
     for stray in [false, true] {
@@ -307,8 +273,6 @@ fn a_notes_link_is_deleted_while_the_line_it_ends_at_is_drawn() {
     }
 }
 
-/// However much goes, all of it is read in the smallest window: the question scrolls, by the wheel and by
-/// Page Down, under its title and above its buttons, which stay where they are.
 #[test]
 fn a_long_question_scrolls_in_a_small_window() {
     let small = egui::vec2(640.0, 400.0);
@@ -365,8 +329,6 @@ fn a_long_question_scrolls_in_a_small_window() {
     }
 }
 
-/// The model may change while the question stands, by an agent's hand: Delete then removes nothing that was
-/// not said, but says what it would do now, and removes it once that is confirmed.
 #[test]
 fn a_question_the_model_changed_under_is_asked_again() {
     let (mut h, made, cards) = drawn_library();
@@ -381,7 +343,6 @@ fn a_question_the_model_changed_under_is_asked_again() {
     assert_eq!(question(&h), now);
     press(&mut h, CONFIRM);
     assert!(!there(&h, &made["Top"]) && h.state().explorer.delete.is_none());
-    // Once one it asks about is gone, the question goes too.
     let (mut h, made, cards) = drawn_library();
     click_each(&mut h, &cards, &["Top"]);
     key(&mut h, Key::Delete, Modifiers::SHIFT);
@@ -389,8 +350,6 @@ fn a_question_the_model_changed_under_is_asked_again() {
     assert!(h.state().explorer.delete.is_none());
 }
 
-/// A change that is no matter to the removal does not have it asked again; and with no change since it was
-/// asked, it is not even worked out again, which the count of what the model went through would tell.
 #[test]
 fn a_question_nothing_changed_in_is_asked_once() {
     let [once, again, _] = ["nothing", "the state it was asked in", "the model"].map(|changed| {
@@ -411,12 +370,6 @@ fn a_question_nothing_changed_in_is_asked_once() {
     assert!(once < again, "{once} and {again}");
 }
 
-/// What goes is told by what it is and not by how it reads. Where an agent puts another diagram of the same
-/// name in the place of the one that goes, or moves a package into another one of the name of the one that
-/// was to take what it holds, Delete asks again, in the same words, before it removes anything. So it does
-/// where more or something else is handed up to the same package, and where a set that stays loses a line.
-/// Where two packages of one name each take what the other one was to, their paths change places in what it
-/// says. A line that is only drawn another way has nothing asked again.
 #[test]
 fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
     for (asked, change, again) in [
@@ -497,9 +450,6 @@ fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
     }
 }
 
-/// What two packages hand up goes in one sentence where one package takes it, and in one each where two do,
-/// though these have one name: the sentences then give their paths, and so does the message after one is
-/// deleted that has the name of the one around it.
 #[test]
 fn what_is_handed_up_to_two_packages_of_one_name_is_not_said_as_if_to_one() {
     let (mut h, _) = library(ThemeKind::Light, SIZE);
@@ -556,8 +506,6 @@ fn what_is_handed_up_to_two_packages_of_one_name_is_not_said_as_if_to_one() {
     }
 }
 
-/// What is a diagram's alone, as a note or its link, is no element of the model: Delete in the line's menu
-/// takes the line it is for and leaves it, and so does the key with a note's link.
 #[test]
 fn a_note_or_its_link_selected_with_a_line_does_not_keep_the_line() {
     for (by_menu, beside) in [(true, "link"), (false, "link"), (true, "note")] {
@@ -579,8 +527,6 @@ fn a_note_or_its_link_selected_with_a_line_does_not_keep_the_line() {
     }
 }
 
-/// A set whose label a diagram keeps a place for, but draws no more, as its last line was taken off, is not
-/// selected there: Delete leaves it, whether it is selected itself or by that place.
 #[test]
 fn a_set_whose_label_is_not_drawn_is_not_deleted() {
     for (by_place, drawn) in [(false, true), (true, true), (false, false), (true, false)] {
@@ -603,9 +549,6 @@ fn a_set_whose_label_is_not_drawn_is_not_deleted() {
     }
 }
 
-/// A question starts with its first line in sight, wherever the last one was scrolled to or still scrolled:
-/// another one, the same one asked again, one that says something else by now, and one that was out of sight
-/// for a while.
 #[test]
 fn a_long_question_starts_at_its_top() {
     let (mut h, made) = library(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -626,7 +569,6 @@ fn a_long_question_starts_at_its_top() {
     };
     ask(&mut h, "Desk");
     let first = top(&h);
-    // The second page still scrolls by as this returns.
     let down = |h: &mut Harness<'static, Shell>| {
         key(h, Key::PageDown, Modifiers::NONE);
         assert!(top(h) < first);

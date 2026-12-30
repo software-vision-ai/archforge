@@ -1,8 +1,3 @@
-# What the tests need on GitHub's Ubuntu machine, for the Gate and the Night run alike, so both test
-# with the same inputs. Run it in a checkout of this repository.
-#
-# Dolt is the version the gate runs with on the maintainer's machine, downloaded at a fixed version
-# and checked against its checksum.
 name: The machine the tests run on
 description: The interface's fonts, the window system's packages, Rust and Dolt
 
@@ -19,8 +14,6 @@ runs:
         sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev \
           libxrandr-dev libxi-dev libxcursor-dev libgl1-mesa-dev mesa-vulkan-drivers libvulkan1
     - name: Rust at the version rust-toolchain.toml names, with what the file lists
-      # With no toolchain named, rustup installs the checkout's own: the version, the lints, the
-      # formatter and the web target the portable step builds for.
       shell: bash
       run: |
         rustup toolchain install

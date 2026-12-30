@@ -1,9 +1,3 @@
-//! UML's constraints on the canvas (AR-133), which UML's diagram kind draws through the kind's
-//! hooks while the canvas draws only its own cards and lines: a constraint's braces beside its
-//! element, or its constraint note (`DiagramKind::draw_card`); the note's dashed links to the
-//! nodes of the elements it constrains (`DiagramKind::draw_links`); and a double click anywhere on
-//! either opens its editor (`DiagramKind::opens_on_double_click`).
-
 use archforge_diagram::figure::{Card, Tone};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
@@ -13,28 +7,19 @@ use crate::ux::{self, types};
 use archforge_shell_api::canvas::{DETAIL_ZOOM, Drawing, element_of, exit_point, eyebrow_case, ink_for, look_of, say};
 use archforge_shell_api::kinds::CardDrawn;
 
-/// Draws the card of a constraint, braces or a note, in place of the canvas's own figure for it;
-/// false for any other card, which the canvas draws.
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>) -> bool {
     if !matches!(c.card.tone, Tone::Constraint | Tone::Braces) {
         return false;
     }
-    // Clipped to the card as drawn.
     let inner = paint.with_clip_rect(c.rect.intersect(paint.clip_rect()));
     draw_constraint(paint, &inner, d, c.node, c.card, c.rect);
     true
 }
 
-/// Whether a double click on the card of `element` opens its editor with no row: a constraint's,
-/// its braces or its note, which have no header to rename in and no rows of their own.
 pub(crate) fn opens_on_double_click(store: &Store, element: Obj) -> bool {
     archforge_uml::constraints::is_constraint(store, element)
 }
 
-/// A constraint as its diagram shows it (AR-133): braces, `{expression}` in purple beside its
-/// element with no card around it; or a constraint note, the surface with a purple border and a
-/// folded corner, `CONSTRAINT · NOT EVALUATED` in its purple eyebrow, its name, then its expression
-/// between braces, as written. Its own look on the diagram wins, as a note's does.
 fn draw_constraint(paint: &egui::Painter, inner: &egui::Painter, d: &Drawing<'_>, n: Obj, card: &Card, rect: Rect) {
     let (p, z) = (d.p, d.view.zoom);
     let look = look_of(d.store, n, node::STYLE);
@@ -50,7 +35,6 @@ fn draw_constraint(paint: &egui::Painter, inner: &egui::Painter, d: &Drawing<'_>
     let border = look.width.map_or(1.25 * z, |w| w * z).max(1.0);
     paint.rect_filled(rect, 0.0, look.fill.unwrap_or(p.surface));
     paint.rect_stroke(rect, 0.0, Stroke::new(border, edge), StrokeKind::Inside);
-    // The folded corner at the top right.
     let fold = (14.0 * z).min(rect.width() / 2.0).min(rect.height() / 2.0);
     let (tr_, fl, fb) = (rect.right_top(), rect.right_top() - vec2(fold, 0.0), rect.right_top() + vec2(0.0, fold));
     paint.add(egui::Shape::convex_polygon(vec![fl, pos2(fl.x, fb.y), fb], p.purple_tint, Stroke::new(border, edge)));
@@ -78,9 +62,6 @@ fn draw_constraint(paint: &egui::Painter, inner: &egui::Painter, d: &Drawing<'_>
     }
 }
 
-/// The dashed links of the diagram's constraint notes to the nodes of the elements they constrain
-/// (AR-133), as UML works them out from the model each frame (`constraints::note_links`): purple, the accent while
-/// the note is selected.
 pub(crate) fn draw_links(paint: &egui::Painter, d: &Drawing<'_>) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     for (n, _) in d.boxes() {

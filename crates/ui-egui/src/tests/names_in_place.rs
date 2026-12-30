@@ -1,7 +1,3 @@
-//! A name typed in place, in Models and on a card, and a note's text: what is written of it when an agent
-//! changes the model meanwhile, and that nothing else writes it (AR-994), how F2 opens it, and what a drop from
-//! Models that shows nothing says (AR-1073).
-
 use super::*;
 use archforge_mof::Uuid;
 use egui::{Key, Modifiers};
@@ -13,14 +9,11 @@ fn run_in(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value)
     h.run();
 }
 
-/// The name the model has for `id`; none once it is gone.
 fn name_now(h: &Harness<'static, Shell>, id: Uuid) -> Option<String> {
     let store = h.state().session.as_ref().unwrap().doc();
     store.by_uuid(id).filter(|o| store.is_alive(*o)).map(|o| archforge_core::name_of(store, o))
 }
 
-/// A workspace with the packages Desk and Till and more than Models has room for, the name of Desk open in
-/// Models as F2 opens it; gives both.
 fn desk_open() -> (Harness<'static, Shell>, Uuid, Uuid) {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
     for name in ["Desk".to_string(), "Till".to_string()].into_iter().chain((0..60).map(|n| format!("Filler {n:02}"))) {
@@ -30,7 +23,6 @@ fn desk_open() -> (Harness<'static, Shell>, Uuid, Uuid) {
     let packages = sketch_packages(store);
     let (desk, till) = (store.uuid(packages[0]).unwrap(), store.uuid(packages[1]).unwrap());
     h.run();
-    // From the package made last back to the first.
     h.state_mut().explorer.scroll.offset = 0.0;
     h.run();
     click_id(&mut h, &format!("workspace.explorer.row.{desk}"));
@@ -39,7 +31,6 @@ fn desk_open() -> (Harness<'static, Shell>, Uuid, Uuid) {
     (h, desk, till)
 }
 
-/// Selects what the open name holds and types `text` over it.
 fn type_over(h: &mut Harness<'static, Shell>, text: &str) {
     key(h, Key::A, Modifiers::COMMAND);
     if text.is_empty() {
@@ -52,8 +43,6 @@ fn type_over(h: &mut Harness<'static, Shell>, text: &str) {
 
 type Leave = fn(&mut Harness<'static, Shell>, Uuid);
 
-/// Enter, a click on another row or on the canvas writes a name open in Models that the person changed, and
-/// leaves an agent's name where they did not, blanks aside. One refused stays, to be corrected.
 #[test]
 fn a_name_left_as_it_was_takes_back_nothing() {
     let ways: [(&str, Leave); 3] = [
@@ -84,8 +73,6 @@ fn a_name_left_as_it_was_takes_back_nothing() {
     }
 }
 
-/// On the canvas too: a card's name and a note's text left as they were opened write nothing over what an
-/// agent wrote meanwhile, and what the person typed is written.
 #[test]
 fn a_text_on_the_canvas_left_as_it_was_takes_back_nothing() {
     for typed in [None, Some("Typed")] {
@@ -120,8 +107,6 @@ fn a_text_on_the_canvas_left_as_it_was_takes_back_nothing() {
     }
 }
 
-/// The arrows pressed in the tree are the tree's: a card of the element selected stays where it is, though the
-/// canvas had the keys before the click on the row.
 #[test]
 fn the_trees_arrows_move_no_card() {
     let (mut h, customer, _) = diagram_harness();
@@ -139,16 +124,12 @@ fn the_trees_arrows_move_no_card() {
     }
 }
 
-/// Turns the wheel over Models until the row whose name is open is out of sight.
 fn scroll_away(h: &mut Harness<'static, Shell>) {
     let over = rect_of(h, "workspace.explorer.filter").center() + egui::vec2(0.0, 300.0);
     wheel(h, over, -600.0);
     assert!(!has_id(h, "workspace.explorer.rename"));
 }
 
-/// An agent's selection far away and the wheel take the field of a typed name out of sight, and neither writes
-/// it. Nor does what the person presses then: Escape and the Edit menu write nothing, and Backspace and Delete,
-/// pressed to go on correcting, remove no element.
 #[test]
 fn a_typed_name_out_of_sight_is_not_written_and_its_element_stays() {
     let select_last: Leave = |h, _| {
@@ -180,7 +161,6 @@ fn a_typed_name_out_of_sight_is_not_written_and_its_element_stays() {
     }
 }
 
-/// A host that keeps the order in which it is told to write and to close, and never says that it has closed.
 #[derive(Default)]
 struct Told {
     order: std::sync::Mutex<Vec<&'static str>>,
@@ -204,8 +184,6 @@ impl crate::ProjectHost for Told {
     }
 }
 
-/// Closing a project and quitting, with a typed name out of sight in Models, write nothing once the close has
-/// begun.
 #[test]
 fn nothing_is_written_after_a_close_has_begun() {
     for quits in [false, true] {
@@ -231,9 +209,6 @@ fn nothing_is_written_after_a_close_has_begun() {
     }
 }
 
-/// F2 on the canvas opens the name of the one card selected in place, as a double click does, and brings a
-/// card out of sight to the middle first. Without a card, with two, with a chord and on a note it opens
-/// nothing; pressed in Models it is the tree's alone (AR-1073).
 #[test]
 fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
     let (mut h, customer, diagram) = diagram_harness();
@@ -256,7 +231,6 @@ fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
         key(&mut h, Key::F2, chord);
         assert_eq!(open(&h), None, "{chord:?}");
     }
-    // Far out of sight: brought to the middle, typed over and written as one step.
     h.state_mut().canvas.pan = egui::vec2(-9000.0, 4000.0);
     h.run();
     key(&mut h, Key::F2, Modifiers::NONE);
@@ -270,7 +244,6 @@ fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     assert_eq!(name_now(&h, customer).as_deref(), Some("Customer"), "one step");
     h.run();
-    // In Models the same key opens the row's name and no card's.
     let store = h.state().session.as_ref().unwrap().doc();
     let packages: Vec<Uuid> = sketch_packages(store).into_iter().map(|p| store.uuid(p).unwrap()).collect();
     h.state_mut().explorer.expanded.extend(packages);
@@ -280,12 +253,8 @@ fn f2_on_the_canvas_opens_the_name_of_the_one_card_selected() {
     assert_eq!((h.state().explorer.rename.as_ref().map(|r| r.target), open(&h)), (Some(customer), None));
 }
 
-/// The sketch kind of the diagram that shows classes and of the one that shows nothing.
 static SHOWING_OR_NOT: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &SketchKind(archforge_notations::fake::OUTLINE)];
 
-/// What a diagram does not show is refused aloud where a drag from Models lets it go, naming the element as
-/// Models shows it, and nothing is made. What it shows is the kind's to place, and one
-/// gone while it was held says nothing (AR-1073).
 #[test]
 fn a_drop_of_what_the_diagram_does_not_show_says_why() {
     let (mut h, customer, shows) = diagram_harness();
@@ -297,7 +266,6 @@ fn a_drop_of_what_the_diagram_does_not_show_says_why() {
     let customer = Uuid::parse(&customer).unwrap();
     h.state_mut().explorer.expanded.insert(package);
     let revision = h.state().session.as_ref().unwrap().revision();
-    // `meanwhile` happens while the row is held over the canvas.
     let drop_there = |h: &mut Harness<'static, Shell>, on: &str, meanwhile: fn(&mut Harness<'static, Shell>, Uuid)| {
         crate::canvas::open(h.state_mut(), Uuid::parse(on).unwrap());
         h.run();

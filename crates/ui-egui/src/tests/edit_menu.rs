@@ -1,20 +1,13 @@
-//! The Edit menu's rows reach their own target: the focused text field, the canvas's or the
-//! panels' model, selected label text, or nothing, in a held session, while only viewing and behind
-//! a dialog as well.
-
 use egui::{Event, Key, Modifiers, OutputCommand, ViewportCommand, ViewportId};
 
 use super::*;
 use crate::actions::{self, COPY, CUT, PASTE, REDO, SELECT_ALL, UNDO, run};
 use crate::edit_menu::Keyboard;
 
-/// The model's revision.
 fn revision(h: &Harness<'static, Shell>) -> u64 {
     h.state().session.as_ref().unwrap().revision()
 }
 
-/// The harness's project with a table selected and a step undone, so both a step to undo and one
-/// to redo wait, and the keyboard on nothing.
 fn project(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, _) = table_harness();
     h.state_mut().state.theme = theme;
@@ -24,28 +17,22 @@ fn project(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// What the Properties name field holds: its draft once typed in, the selection's name before.
 fn field_name(h: &Harness<'static, Shell>) -> String {
     h.state().panels.name.as_ref().map(|n| n.text.clone()).unwrap_or_else(|| selected_name(h))
 }
 
-/// Every state the rows can be asked in: which are on, and what running each takes it to.
 #[test]
 fn undo_and_redo_go_to_their_target_in_every_state() {
     type Setup = fn(&mut Shell);
-    /// Gives a text field the keyboard.
     fn field(s: &mut Shell) {
         s.edit.keyboard = Keyboard::Field;
     }
-    /// Makes the model read-only.
     fn read_only(s: &mut Shell) {
         s.session.as_mut().unwrap().set_read_only(true).unwrap();
     }
-    /// Holds the project.
     fn held(s: &mut Shell) {
         s.begin_hold().unwrap();
     }
-    /// Opens a Chat history row's menu.
     fn row_menu(s: &mut Shell) {
         s.chat_panel.row_menu = Some(crate::chat_delete::RowMenu { chat: archforge_mof::Uuid([1; 16]), row: 0, at: egui::Pos2::ZERO, reached: None });
     }
@@ -83,7 +70,6 @@ fn undo_and_redo_go_to_their_target_in_every_state() {
     }
 }
 
-/// The rows act on a real field and never on the model, and its own keys are not taken from it.
 #[test]
 fn on_a_field_the_rows_and_the_keys_change_the_field_and_not_the_model() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -103,7 +89,6 @@ fn on_a_field_the_rows_and_the_keys_change_the_field_and_not_the_model() {
         run(h.state_mut(), REDO);
         h.run();
         assert_eq!(name(&h), typed, "the row redid it");
-        // Each key in a single frame: taken for the routing, it would wait for a frame none asks for.
         for (k, modifiers, wanted) in [
             (Key::Z, Modifiers::COMMAND, &first),
             (Key::Z, Modifiers::COMMAND | Modifiers::SHIFT, &typed),
@@ -118,7 +103,6 @@ fn on_a_field_the_rows_and_the_keys_change_the_field_and_not_the_model() {
     }
 }
 
-/// A row chosen from the in-window menu by the pointer reaches the field the menu was opened on.
 #[test]
 fn the_pointer_on_the_in_window_menu_reaches_the_field_it_was_opened_on() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -142,7 +126,6 @@ fn the_pointer_on_the_in_window_menu_reaches_the_field_it_was_opened_on() {
         h.run();
         assert!(h.ctx.text_edit_focused(), "the field keeps the keyboard");
         assert_eq!((name(&h), revision(&h)), (first, before), "the row undid the field, not the model");
-        // A row of another menu leaves the focus where the click put it.
         let field = crate::widgets::egui_id("workspace.explorer.filter");
         h.ctx.memory_mut(|m| m.surrender_focus(field));
         (h.state_mut().menu_bar.back, h.state_mut().menu_bar.chosen) = (Some(field), Some(actions::SAVE));
@@ -151,8 +134,6 @@ fn the_pointer_on_the_in_window_menu_reaches_the_field_it_was_opened_on() {
     }
 }
 
-/// With no field the rows and keys step the model; ⇧⌘Z is never Undo, and Ctrl Y is Redo's second
-/// key, alone: with Shift it is nothing.
 #[test]
 fn with_no_field_the_keys_step_the_model() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -182,10 +163,8 @@ fn with_no_field_the_keys_step_the_model() {
     }
 }
 
-/// The rows of the clipboard and Select all.
 const CLIP: [&str; 4] = [CUT, COPY, PASTE, SELECT_ALL];
 
-/// The selection's ids, sorted.
 fn selection(h: &Harness<'static, Shell>) -> Vec<String> {
     let s = h.state().session.as_ref().unwrap();
     let mut ids: Vec<String> = s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect();
@@ -193,9 +172,6 @@ fn selection(h: &Harness<'static, Shell>) -> Vec<String> {
     ids
 }
 
-/// The harness's project with Customer, a note, a note nested in Customer's box, Address and the
-/// relationship's line between them drawn on an open diagram, Order left off it,
-/// Customer selected and the keyboard on nothing; and the ids of what the diagram draws.
 fn drawn(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     let (mut h, customer) = table_harness();
     h.state_mut().state.theme = theme;
@@ -225,20 +201,15 @@ fn drawn(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     (h, all)
 }
 
-/// Every state the clipboard rows and Select all can be asked in: which are on, and that each one
-/// on hands its step to its target while each one off changes nothing.
 #[test]
 fn the_clipboard_rows_and_select_all_go_to_their_target_in_every_state() {
     type Setup = fn(&mut Shell);
-    /// Gives a text field the keyboard.
     fn field(s: &mut Shell) {
         s.edit.keyboard = Keyboard::Field;
     }
-    /// Gives the canvas the keyboard.
     fn canvas(s: &mut Shell) {
         s.canvas.focused = true;
     }
-    /// Shows a version of the model as it is now, its canvas with the keyboard.
     fn viewing(s: &mut Shell) {
         let (tables, junctions) = NOTATIONS.storage();
         let rows = archforge_mof::rows::snapshot(s.session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
@@ -246,7 +217,6 @@ fn the_clipboard_rows_and_select_all_go_to_their_target_in_every_state() {
         s.show_version(preview, "v".into());
         canvas(s);
     }
-    /// Opens a version's details over the canvas, which keeps the keyboard.
     fn details(s: &mut Shell) {
         canvas(s);
         s.state.explorer = crate::state::Explorer::SourceControl;
@@ -295,8 +265,6 @@ fn the_clipboard_rows_and_select_all_go_to_their_target_in_every_state() {
     }
 }
 
-/// The Models tree's keys go with it: folded away by View ▸ Models, with no press on its frame, or
-/// hidden by a window too narrow for it, it leaves Select all to the canvas clicked next (AR-524).
 #[test]
 fn a_hidden_models_tree_leaves_select_all_to_the_canvas() {
     for (theme, narrow) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -308,7 +276,6 @@ fn a_hidden_models_tree_leaves_select_all_to_the_canvas() {
         click(&mut h, at);
         assert!(h.state().explorer.focused, "{theme:?}: the tree has the keys");
         if narrow {
-            // 640 leaves the centre no room for the explorer beside it.
             h.set_size(egui::vec2(640.0, h.ctx.content_rect().height()));
             h.run_steps(2);
             assert!(!h.state().state.explorer_collapsed, "{theme:?}: not folded");
@@ -325,8 +292,6 @@ fn a_hidden_models_tree_leaves_select_all_to_the_canvas() {
     }
 }
 
-/// The rows and ⌘A act on a real field, each step asserted: Select all takes the whole text, Copy
-/// copies it, Cut copies and removes it, Paste asks the window for the clipboard.
 #[test]
 fn on_a_field_the_rows_select_copy_cut_and_paste_its_text() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -368,7 +333,6 @@ fn on_a_field_the_rows_select_copy_cut_and_paste_its_text() {
     }
 }
 
-/// ⌘A on the canvas takes what the open diagram draws and no more, as the row does.
 #[test]
 fn command_a_on_the_canvas_selects_what_the_diagram_draws() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -389,16 +353,12 @@ fn command_a_on_the_canvas_selects_what_the_diagram_draws() {
     }
 }
 
-/// Text selected on a label turns Copy on, and Copy copies it, chosen from the keys or by the
-/// pointer: a press on the in-window bar or its menu leaves the words selected, a press elsewhere
-/// ends the selection and turns Copy off.
 #[test]
 fn copy_takes_text_selected_on_a_label() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         crate::i18n::set_language("en");
         let mut shell = Shell::new(Services::default(), crate::tests::NOTATIONS, &crate::tests::SCREENS);
         (shell.state.theme, shell.in_window_menu) = (theme, true);
-        // The label lies where the Edit menu's Copy row opens, so the row's press is over its words.
         let words = "Selected words";
         let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
             move |ui, shell: &mut Shell| {
@@ -413,7 +373,6 @@ fn copy_takes_text_selected_on_a_label() {
         );
         h.run();
         assert!(!actions::available(h.state(), COPY));
-        // A drag across the label's words.
         for (x, pressed) in [(301.0, true), (460.0, false)] {
             h.event(Event::PointerMoved(egui::pos2(x, 157.0)));
             h.run();
@@ -422,15 +381,12 @@ fn copy_takes_text_selected_on_a_label() {
         }
         assert!(actions::available(h.state(), COPY), "the selection turns Copy on");
         assert!(!actions::available(h.state(), CUT), "but no field's row");
-        // From the keys: F10, over to Edit, whose first live row is Copy, and Enter.
         for k in [Key::F10, Key::ArrowRight] {
             key(&mut h, k, Modifiers::NONE);
         }
         assert_eq!(h.state().menu_bar.row, Some(COPY));
         h.key_press(Key::Enter);
         assert!((0..4).any(|_| (h.step(), copied(&h, words)).1), "the row copied the words");
-        // By the pointer: the presses on the bar and on the row leave the words selected, and
-        // nothing is copied until the row is chosen.
         let selected = |h: &Harness<'static, Shell>| h.ctx.plugin::<egui::text_selection::LabelSelectionState>().lock().has_selection();
         let mut early = false;
         let mut press = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
@@ -446,7 +402,6 @@ fn copy_takes_text_selected_on_a_label() {
         press(&mut h, edit);
         assert_eq!(h.state().menu_bar.open, Some("edit"));
         assert!(selected(&h) && actions::available(h.state(), COPY), "{theme:?}: the press that opens the menu keeps the selection");
-        // A press on a row that is off, then the menu closed and opened again by its title.
         let cut = rect_of(&h, "strip.menu.row.edit.cut").center();
         for at in [cut, edit, edit] {
             press(&mut h, at);
@@ -458,13 +413,11 @@ fn copy_takes_text_selected_on_a_label() {
         assert!((0..4).any(|_| (h.step(), copied(&h, words)).1), "{theme:?}: the row chosen by the pointer copied the words");
         assert!(selected(&h) && h.state().menu_bar.open.is_none(), "{theme:?}: and left them selected");
         assert!(h.ctx.input(|i| i.pointer.latest_pos() == Some(row)), "{theme:?}: the input has its pointer back");
-        // A press elsewhere, on no label, ends the selection as before: the row is off.
         click(&mut h, egui::pos2(600.0, 700.0));
         click(&mut h, edit);
         assert!(!selected(&h) && !actions::available(h.state(), COPY), "{theme:?}: nothing selected, Copy is off");
         click(&mut h, row);
         assert!(!(0..4).any(|_| (h.step(), copied(&h, words)).1) && h.state().menu_bar.open == Some("edit"), "{theme:?}: the row off copies nothing");
-        // A press away from an open menu, which only closes it, ends a selection as any press elsewhere.
         key(&mut h, Key::Escape, Modifiers::NONE);
         for (x, pressed) in [(301.0, true), (460.0, false)] {
             h.event(Event::PointerMoved(egui::pos2(x, 157.0)));
@@ -480,9 +433,6 @@ fn copy_takes_text_selected_on_a_label() {
     }
 }
 
-/// A press on the bar in the pass that first registers the pointer's holder leaves the input its
-/// pointer: that pass would not give it back. Later passes hide the press only while text is
-/// selected, and each frame forgets the last one's press.
 #[test]
 fn the_first_pass_keeps_its_pointer() {
     let (mut shell, ..) = actions::tests::shell();
@@ -511,13 +461,10 @@ fn the_first_pass_keeps_its_pointer() {
     assert!(!shell.menu_bar.pressed, "a frame that draws no bar starts with no press on it");
 }
 
-/// Whether the frame just drawn copied `text`.
 fn copied(h: &Harness<'static, Shell>, text: &str) -> bool {
     h.output().platform_output.commands.contains(&OutputCommand::CopyText(text.into()))
 }
 
-/// Rows chosen by the pointer act on the text the field had selected when the menu opened, though
-/// the click took the keyboard, and with it the selection, from the field. Each step asserted.
 #[test]
 fn rows_chosen_by_the_pointer_act_on_the_fields_selection() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -527,8 +474,6 @@ fn rows_chosen_by_the_pointer_act_on_the_fields_selection() {
         let at = rect_of(&h, "workspace.properties.name").center();
         click(&mut h, at);
         let name = field_name;
-        // Selects all of the field's text by its keys, then chooses the Edit row `row` by the pointer;
-        // whether the frames after it copied "Shop", and asked for the clipboard.
         let choose = |h: &mut Harness<'static, Shell>, row: &str| {
             key(h, Key::A, Modifiers::COMMAND);
             let at = rect_of(h, "strip.menu.edit").center();
@@ -557,9 +502,6 @@ fn rows_chosen_by_the_pointer_act_on_the_fields_selection() {
     }
 }
 
-/// The name typed in place, in Models and on the canvas, stays open through the in-window Edit menu:
-/// Copy, Cut and Paste act on its selection, the menu closed by its title leaves it open with its
-/// text selected, and a press elsewhere then commits it, as it does with no menu.
 #[test]
 fn the_inline_name_stays_open_through_the_in_window_edit_menu() {
     for (theme, on_canvas) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -567,7 +509,6 @@ fn the_inline_name_stays_open_through_the_in_window_edit_menu() {
         (h.state_mut().in_window_menu, h.state_mut().explorer.focused) = (true, !on_canvas);
         h.run();
         if on_canvas {
-            // The header's right end, clear of the note inside the box.
             let node = node_of(&h, archforge_mof::Uuid::parse(&selection(&h)[0]).unwrap());
             let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).right_top() + egui::vec2(-20.0, 12.0);
             (0..2).for_each(|_| click(&mut h, at));
@@ -577,7 +518,6 @@ fn the_inline_name_stays_open_through_the_in_window_edit_menu() {
         let name = |h: &Harness<'static, Shell>| {
             h.state().canvas.rename.as_ref().map(|r| r.text.clone()).or(h.state().explorer.rename.as_ref().map(|r| r.text.clone()))
         };
-        // Selects the name's text, opens Edit, clicks `at`; whether the frames after copied "Customer".
         let menu = |h: &mut Harness<'static, Shell>, at: &str| {
             key(h, Key::A, Modifiers::COMMAND);
             through_edit(h, at, "Customer")
@@ -600,7 +540,6 @@ fn the_inline_name_stays_open_through_the_in_window_edit_menu() {
     }
 }
 
-/// Opens the in-window Edit menu and clicks `at` by the pointer; whether the frames after copied `text`.
 fn through_edit(h: &mut Harness<'static, Shell>, at: &str, text: &str) -> bool {
     for id in ["strip.menu.edit", at] {
         h.run();
@@ -614,9 +553,6 @@ fn through_edit(h: &mut Harness<'static, Shell>, at: &str, text: &str) -> bool {
     (0..4).any(|_| (h.step(), copied(h, text)).1)
 }
 
-/// An editor on the canvas, its text `typed` "Draft", stays open through the in-window Edit menu:
-/// Select all, Copy, Cut and Paste act on its text, `pasted` replacing it. File, opened from Edit
-/// with the field held, finds it committed.
 fn stays_open(h: &mut Harness<'static, Shell>, typed: fn(&Shell) -> Option<String>, pasted: &str, theme: ThemeKind) {
     let row = |r: &str| format!("strip.menu.row.edit.{r}");
     through_edit(h, &row("select-all"), "");
@@ -634,8 +570,6 @@ fn stays_open(h: &mut Harness<'static, Shell>, typed: fn(&Shell) -> Option<Strin
     key(h, Key::Escape, Modifiers::NONE);
 }
 
-/// A note's text typed on the canvas stays open through the in-window Edit menu, by the pointer and
-/// by the keys; another menu commits it.
 #[test]
 fn the_note_editor_stays_open_through_the_in_window_edit_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -653,7 +587,6 @@ fn the_note_editor_stays_open_through_the_in_window_edit_menu() {
         stays_open(&mut h, |s| s.canvas.note_edit.as_ref().map(|n| n.text.clone()), "Later", theme);
         let st = h.state().session.as_ref().unwrap().doc();
         assert_eq!(text(st, st.by_uuid(note).unwrap()).as_deref(), Some("Later"), "{theme:?}: the note's text");
-        // From the keys as well: Edit ▸ Copy acts on the note, and File ▸ Settings… finds it committed.
         let walk = |h: &mut Harness<'static, Shell>, edit: bool, to: &str| {
             key(h, Key::F10, Modifiers::NONE);
             if edit {
@@ -681,13 +614,10 @@ fn the_note_editor_stays_open_through_the_in_window_edit_menu() {
     }
 }
 
-/// A saved project with Customer's name being typed as "Item" in Models, or on the canvas when
-/// `on_canvas`, the in-window menu shown.
 fn renaming_a_saved_project(theme: ThemeKind, on_canvas: bool) -> Harness<'static, Shell> {
     renaming(drawn(theme).0, theme, on_canvas)
 }
 
-/// `renaming_a_saved_project` with a second project, Other, open in a tab of its own behind it.
 fn renaming_beside_another(theme: ThemeKind, on_canvas: bool) -> Harness<'static, Shell> {
     let (mut h, _) = drawn(theme);
     h.state_mut().open_project(crate::Opened { name: "Other".into(), path: OTHER.into(), ..Default::default() });
@@ -697,17 +627,14 @@ fn renaming_beside_another(theme: ThemeKind, on_canvas: bool) -> Harness<'static
     renaming(h, theme, on_canvas)
 }
 
-/// The second project's path.
 const OTHER: &str = "/tmp/Other.archforge";
 
-/// The project of `h`, saved, with its selection's name typed in place in Models or on the canvas.
 fn renaming(mut h: Harness<'static, Shell>, theme: ThemeKind, on_canvas: bool) -> Harness<'static, Shell> {
     (h.state_mut().in_window_menu, h.state_mut().explorer.focused) = (true, !on_canvas);
     h.state_mut().session.as_mut().unwrap().mark_saved().unwrap();
     h.run();
     assert!(!h.state().tab_unsaved(h.state().active.unwrap()), "{theme:?}: nothing unsaved yet");
     if on_canvas {
-        // The header's right end, clear of the note inside the box.
         let node = node_of(&h, archforge_mof::Uuid::parse(&selection(&h)[0]).unwrap());
         let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).right_top() + egui::vec2(-20.0, 12.0);
         (0..2).for_each(|_| click(&mut h, at));
@@ -722,8 +649,6 @@ fn renaming(mut h: Harness<'static, Shell>, theme: ThemeKind, on_canvas: bool) -
     h
 }
 
-/// File ▸ Close, chosen this frame, finds the name in the model, and once it runs asks about the
-/// unsaved change and keeps the project open.
 fn close_asks(mut h: Harness<'static, Shell>, theme: ThemeKind) {
     h.step();
     let st = h.state().session.as_ref().unwrap().doc();
@@ -735,10 +660,6 @@ fn close_asks(mut h: Harness<'static, Shell>, theme: ThemeKind) {
     assert_eq!((h.state().tabs.len(), h.state().session.is_some()), (tabs, true), "{theme:?}: the project is still open");
 }
 
-/// A name typed in place, in Models and on the canvas, is committed before a row of another menu
-/// runs, so File ▸ Close chosen by the pointer on a saved project asks about it, as it would with no
-/// menu: whether File is clicked straight away, or after Edit held the name, or after a press on
-/// Edit let go on File opened nothing. Each press and release is a frame of its own.
 #[test]
 fn another_menus_row_finds_the_name_typed_in_place_committed() {
     let file = ["strip.menu.file", "strip.menu.file"];
@@ -752,7 +673,6 @@ fn another_menus_row_finds_the_name_typed_in_place_committed() {
                 h.event(Event::PointerMoved(at));
                 h.run();
                 h.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: n % 2 == 0, modifiers: Modifiers::NONE });
-                // The release on Close is left for `close_asks` to draw.
                 if n + 1 < presses.len() {
                     h.run();
                 }
@@ -762,8 +682,6 @@ fn another_menus_row_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// Presses ArrowDown in the open menu until the row `to` is marked, at most 32 times, and fails
-/// when the row was never reached, so a row that has gone is reported instead of hanging the test.
 fn down_to(h: &mut Harness<'static, Shell>, to: &str) {
     for _ in 0..32 {
         if h.state().menu_bar.row == Some(to) {
@@ -774,8 +692,6 @@ fn down_to(h: &mut Harness<'static, Shell>, to: &str) {
     assert_eq!(h.state().menu_bar.row, Some(to), "ArrowDown never reached the row");
 }
 
-/// From the keys as well: F10 and the arrows reach Edit with the name still open, and File ▸ Close
-/// chosen with Enter finds it in the model and asks about it.
 #[test]
 fn a_row_chosen_from_the_keys_finds_the_name_typed_in_place_committed() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -790,9 +706,6 @@ fn a_row_chosen_from_the_keys_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// The letters keep the name typed in place, in Models and on the canvas, as F10 and Enter do:
-/// Alt+E opens Edit with the name still open, A selects all of it and C copies it, and File ▸ Close
-/// by Alt+F and C finds it committed and asks about it (AR-538).
 #[test]
 fn the_letters_reach_the_name_typed_in_place_and_another_menus_row_finds_it_committed() {
     for (theme, on_canvas) in BOTH {
@@ -815,10 +728,6 @@ fn the_letters_reach_the_name_typed_in_place_and_another_menus_row_finds_it_comm
     }
 }
 
-/// The native bar's Close project, chosen with a name typed in place in Models or on the canvas:
-/// the field still has the keyboard, so it lets go and commits the name first, and Close asks about
-/// it and keeps the project open (AR-519). The row runs as the native bar runs it, before the
-/// frame's logic.
 #[test]
 fn the_native_close_finds_the_name_typed_in_place_committed() {
     for (theme, on_canvas) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -833,8 +742,6 @@ fn the_native_close_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// ⌘W with a name typed in place in Models or on the canvas: the field lets go and commits the name
-/// first, as for the native bar's row, so Close asks about it and keeps the project open (AR-488).
 #[test]
 fn the_close_key_finds_the_name_typed_in_place_committed() {
     for (theme, on_canvas) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -847,16 +754,12 @@ fn the_close_key_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// Every pairing of appearance and place the name is typed in: Models or the canvas.
 const BOTH: [(ThemeKind, bool); 4] = [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)];
 
-/// Whether `st` holds the name typed in place.
 fn has_item(st: &archforge_mof::Store) -> bool {
     st.alive().any(|o| archforge_core::name_of(st, o) == "Item")
 }
 
-/// Quit with a name typed in place, by the native bar's row, ⌘Q or the window's close button: the
-/// field lets go and commits the name first, so quitting asks about it and the window stays.
 #[test]
 fn quitting_finds_the_name_typed_in_place_committed() {
     let ways: [(&str, fn(&mut Harness<'static, Shell>)); 3] = [
@@ -876,9 +779,6 @@ fn quitting_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// A click on Home or on another project's tab with a name typed in place: the field lets go and
-/// commits the name before the project is parked, so it is in the model behind its tab and no
-/// longer open for typing; the shown tab's close button asks about it as Close project does.
 #[test]
 fn the_tabs_find_the_name_typed_in_place_committed() {
     for ((theme, on_canvas), at) in BOTH.into_iter().flat_map(|b| ["workspace.header.home", "workspace.header.project.1"].map(|at| (b, at))) {
@@ -901,9 +801,6 @@ fn the_tabs_find_the_name_typed_in_place_committed() {
     }
 }
 
-/// Open project…, by ⌘O or the native bar's row, with a name typed in place: the field lets go and
-/// commits the name before the picker is asked, so the project picked shows and the one left holds
-/// the name.
 #[test]
 fn open_finds_the_name_typed_in_place_committed() {
     let ways: [(&str, fn(&mut Harness<'static, Shell>)); 2] =
@@ -923,8 +820,6 @@ fn open_finds_the_name_typed_in_place_committed() {
     }
 }
 
-/// Delete after Select all takes the boxes off the diagram and deletes nothing from the model,
-/// though the selection holds a relationship beside the boxes.
 #[test]
 fn delete_after_select_all_deletes_no_line_from_the_model() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -941,14 +836,11 @@ fn delete_after_select_all_deletes_no_line_from_the_model() {
     }
 }
 
-/// One pointer event at `at`, a frame of its own: a press, or a release.
 fn button(h: &mut Harness<'static, Shell>, at: egui::Pos2, pressed: bool) {
     h.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     h.step();
 }
 
-/// The window losing the focus closes the open menu, as a native one closes, and as Esc does it
-/// leaves a name typed in place open, with the keyboard and what was typed.
 #[test]
 fn the_window_losing_the_focus_closes_the_menu_as_esc_does() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -961,7 +853,6 @@ fn the_window_losing_the_focus_closes_the_menu_as_esc_does() {
         h.event(Event::WindowFocused(false));
         h.run();
         assert_eq!(h.state().menu_bar.open, None, "{theme:?}: the menu the keys opened");
-        // Edit, opened by the pointer, has taken the keyboard from the name and holds it open.
         let at = rect_of(&h, "strip.menu.edit").center();
         click(&mut h, at);
         assert!(h.state().menu_bar.open == Some("edit") && !h.ctx.text_edit_focused(), "{theme:?}");
@@ -975,7 +866,6 @@ fn the_window_losing_the_focus_closes_the_menu_as_esc_does() {
         let st = h.state().session.as_ref().unwrap().doc();
         assert_eq!(typed(&h).as_deref(), Some("Items"), "{theme:?}: typing goes on where it was");
         assert!(!st.alive().any(|o| archforge_core::name_of(st, o).starts_with("Item")), "{theme:?}: nothing was committed");
-        // A field of a panel, which no menu holds: another menu's click took its keyboard, and it comes back.
         let mut h = project(theme);
         h.state_mut().in_window_menu = true;
         h.run();
@@ -990,9 +880,6 @@ fn the_window_losing_the_focus_closes_the_menu_as_esc_does() {
     }
 }
 
-/// A press outside an open menu closes it and does nothing else: with the Note tool armed it places
-/// no note, with Select it neither selects nor drags the box under it, and its release, frames
-/// later, acts on nothing either. The next press acts.
 #[test]
 fn a_press_outside_an_open_menu_only_closes_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1004,8 +891,6 @@ fn a_press_outside_an_open_menu_only_closes_it() {
         let address = st.uuid(st.alive().find(|o| archforge_core::name_of(st, *o) == "Address").unwrap()).unwrap();
         let node = format!("workspace.canvas.node.{}", node_of(&h, address));
         let (on_box, empty) = (rect_of(&h, &node).center(), rect_of(&h, "workspace.canvas").center() + egui::vec2(0.0, 150.0));
-        // Select: a press on a box, a drag and a release, each a frame of its own. Under a menu, as
-        // it was before the press, no frame of them begins a drag; with none the drag is under way.
         let pull = |h: &mut Harness<'static, Shell>| {
             h.event(Event::PointerMoved(on_box));
             h.step();
@@ -1030,7 +915,6 @@ fn a_press_outside_an_open_menu_only_closes_it() {
         pull(&mut h);
         assert_eq!(selection(&h), [address.to_string()], "{theme:?}: the next press selects");
         assert_ne!(rect_of(&h, &node).center(), on_box, "{theme:?}: and drags");
-        // The Note tool: the press and its release place nothing and leave the tool armed.
         let (tool, before) = (rect_of(&h, "workspace.tools.note").center(), node_ids(&h).len());
         click(&mut h, tool);
         let at = rect_of(&h, "strip.menu.help").center();
@@ -1048,8 +932,6 @@ fn a_press_outside_an_open_menu_only_closes_it() {
     }
 }
 
-/// A press outside the Edit menu ends the name it held open as a press away does, committing it,
-/// and still acts on nothing: pressed on a tool, it arms none.
 #[test]
 fn a_press_outside_the_edit_menu_commits_the_held_name_and_nothing_else() {
     for (theme, on_canvas) in [(ThemeKind::Light, false), (ThemeKind::Dark, true)] {
@@ -1066,8 +948,6 @@ fn a_press_outside_the_edit_menu_commits_the_held_name_and_nothing_else() {
     }
 }
 
-/// The strip's own controls are behind the menu too: a press on Home, even at its edge where the
-/// bar's row begins, and one on the theme switch only close the menu. The next press acts.
 #[test]
 fn a_press_on_the_strip_beside_the_bar_only_closes_the_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1085,8 +965,6 @@ fn a_press_on_the_strip_beside_the_bar_only_closes_the_menu() {
     }
 }
 
-/// A control that lies across the bar's row, in no single part of the layer around the bar, is
-/// behind the menu as well: a press on it just above the row only closes the menu.
 #[test]
 fn a_press_on_a_control_across_the_bars_row_only_closes_the_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {

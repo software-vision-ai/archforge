@@ -1,7 +1,3 @@
-//! Open editable source on a result read at a revision the window no longer shows (399-H). With
-//! 399-F the tab's canvas asks again before Properties draws in each frame, so only a change made
-//! between the two in one frame comes to it: it goes nowhere, says why, and the tab asks again.
-
 use std::sync::Arc;
 
 use archforge_mof::{Obj, Store, Uuid};
@@ -14,7 +10,6 @@ use archforge_shell_api::source_destination::SourceAt;
 
 use super::*;
 
-/// A published scene whose result read its sources at a revision the window no longer shows.
 struct Stale;
 
 impl Arranged for Stale {
@@ -39,7 +34,6 @@ impl Arranged for Stale {
     }
 }
 
-/// Effective contents nobody asks for: the tab only needs to show a scene published.
 struct Unasked;
 
 impl EffectiveContents for Unasked {
@@ -62,8 +56,6 @@ impl EffectiveContents for Unasked {
     }
 }
 
-/// 399-H: Open editable source on a result read at another revision opens no tab, says the result
-/// is updating, and forgets the tab's request, so it asks again.
 #[test]
 fn a_source_read_at_another_revision_goes_nowhere_and_the_tab_asks_again() {
     let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
@@ -83,7 +75,6 @@ fn a_source_read_at_another_revision_goes_nowhere_and_the_tab_asks_again() {
     assert!(matches!(shell.canvas.effective[&tab].showing, Showing::Effective { request: None, .. }), "the tab asks again");
 }
 
-/// A published scene of plain cards at `places`, which no line joins.
 struct Placed {
     card: archforge_diagram::figure::Card,
     places: Vec<archforge_diagram::Rect>,
@@ -131,7 +122,6 @@ impl Arranged for Placed {
     }
 }
 
-/// A shell whose active tab shows `scene` published at `pan` and `zoom`; gives the tab.
 fn showing_placed(scene: Placed, pan: egui::Vec2, zoom: f32) -> (Shell, Uuid) {
     let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
     let tab = Uuid::parse("01900000-0000-7000-8000-000000000001").unwrap();
@@ -147,27 +137,18 @@ fn showing_placed(scene: Placed, pan: egui::Vec2, zoom: f32) -> (Shell, Uuid) {
     (shell, tab)
 }
 
-/// AR-892: on a canvas too short to hold anything between the Leave offer and the toolbar, the
-/// scene under the offer stays as it was: it neither moves behind the toolbar nor shrinks to the
-/// least zoom.
 #[test]
 fn a_scene_with_no_room_under_the_leave_offer_stays_as_it_was() {
     let (pan, zoom) = (egui::vec2(20.0, 60.0), 1.0);
     let (mut shell, tab) = showing_placed(Placed::new(vec![archforge_diagram::Rect::new(0.0, 0.0, 240.0, 160.0)]), pan, zoom);
-    // A canvas 200 tall, the offer's foot 150 down it: what is left above the toolbar starts
-    // under it.
     let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 200.0));
     crate::effective_view::make_room(&mut shell, tab, canvas, 150.0);
     assert_eq!((shell.canvas.pan, shell.canvas.zoom), (pan, zoom));
 }
 
-/// AR-892: a scene wider than the canvas even at the least zoom keeps its place across when it
-/// moves from under the Leave offer: the card's right end, in view at the canvas's middle, stays
-/// in view rather than the scene's left end snapping to the canvas's left.
 #[test]
 fn a_scene_too_wide_for_the_canvas_keeps_its_place_across_under_the_leave_offer() {
     let least = crate::canvas::ZOOM_RANGE.0;
-    // A card 20000 wide, 2000 on the screen at the least zoom, its right end 300 across.
     let (mut shell, tab) =
         showing_placed(Placed::new(vec![archforge_diagram::Rect::new(0.0, 0.0, 20000.0, 160.0)]), egui::vec2(-1700.0, 60.0), least);
     let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 800.0));
@@ -177,9 +158,6 @@ fn a_scene_too_wide_for_the_canvas_keeps_its_place_across_under_the_leave_offer(
     assert!(shell.canvas.pan.y > 60.0, "moved down from under the offer: {:?}", shell.canvas.pan);
 }
 
-/// AR-892: a scene shrunk to the canvas's width as it moves from under the Leave offer lies between
-/// the canvas's sides wherever the canvas starts, its edges at fractions of a point included, and
-/// moving it never fails.
 #[test]
 fn a_scene_shrunk_to_the_canvas_width_lies_between_its_sides() {
     let (pan, zoom) = (egui::vec2(-120.0, 60.0), 2.0);

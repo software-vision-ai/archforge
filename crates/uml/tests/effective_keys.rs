@@ -1,8 +1,3 @@
-//! Effective result keys and records (AR-642): the whole tuple decides, even when every hash
-//! collides; source order, repeats and display paths do not; a counterpart is the one match or
-//! none; accounted bytes count every string and collection, findings' included (AR-599), and each
-//! key allocation once; a key table makes each key once (AR-874).
-
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -15,40 +10,32 @@ use archforge_uml::effective::{
 use archforge_uml::findings::{Finding, FindingStatus, Site};
 use archforge_uml::{CLASS, OPERATION, PROPERTY};
 
-/// The display path these names, written with `::` between them, make.
 fn at(shown: &str) -> Path {
     shown.split("::").collect()
 }
 
-/// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
     Uuid([n; 16])
 }
 
-/// A class element's key with these sources.
 fn class(sources: &[u8]) -> Arc<LocalKey> {
     Arc::new(LocalKey::new(Role::Element, CLASS, None, sources.iter().map(|n| id(*n))))
 }
 
-/// A hasher that gives every key the same hash.
 #[derive(Default)]
 struct Collide;
 
 impl Hasher for Collide {
-    /// The same hash for every key.
     fn finish(&self) -> u64 {
         7
     }
-    /// Ignores what a key writes.
     fn write(&mut self, _: &[u8]) {}
 }
 
-/// A working-revision context of package 2 in project 1.
 fn working(history: u64, revision: u64) -> ResultContext {
     ResultContext { project: id(1), inspected: Inspected::Working { history, revision }, package: id(2) }
 }
 
-/// A result holding these elements, each named "Order" and owned at the given display path.
 fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
     let origins = Origins { local: true, ..Origins::default() };
     let element =
@@ -64,8 +51,6 @@ fn result(elements: &[(&Arc<LocalKey>, &str)]) -> EffectiveResult {
     }
 }
 
-/// Each part of a key alone tells it apart in a table whose hashes all collide, and an equal key
-/// built again, or with its sources shuffled and repeated, finds its entry.
 #[test]
 fn the_whole_tuple_decides_even_when_every_hash_collides() {
     let member = |role, metatype, parent: Option<&Arc<LocalKey>>, sources: &[u8]| {
@@ -91,7 +76,6 @@ fn the_whole_tuple_decides_even_when_every_hash_collides() {
     assert_eq!((&shuffled, shuffled.sources()), (&keys[6], &[id(20), id(21)][..]), "source order and repeats leave the key alone");
 }
 
-/// The project, the revision (its history included) and the package each decide a result key.
 #[test]
 fn the_context_is_part_of_a_result_key() {
     let key = |context| ResultKey { context, local: class(&[10]) };
@@ -103,8 +87,6 @@ fn the_context_is_part_of_a_result_key() {
     assert_ne!(key(version("abc")), key(version("abd")));
 }
 
-/// A counterpart among elements, members and relationships is the one match, whatever its display
-/// path, and never a guess.
 #[test]
 fn a_counterpart_is_the_one_match_or_none() {
     let (order, invoice) = (class(&[10]), class(&[11]));
@@ -119,9 +101,6 @@ fn a_counterpart_is_the_one_match_or_none() {
     assert_eq!((counterpart(&order, &held), counterpart(&line, &held)), (Some(&order), Some(&line)), "members and relationships");
 }
 
-/// Every string, name, source, record, end, route edge and finding adds its bytes, and each key allocation once:
-/// a contribution's result and its parents to the root, and a fresh end, but not a shared one, nor
-/// an end outside, which holds no key.
 #[test]
 fn accounted_bytes_count_every_string_and_each_key_once() {
     let base = result(&[(&class(&[10]), "Sales")]);
@@ -147,23 +126,16 @@ fn accounted_bytes_count_every_string_and_each_key_once() {
         paths,
         inspected: commit(),
     });
-    // A display path holds its names and the list of them: "Commerce" more in two paths, the
-    // source's two names and the member's one.
     let name = size_of::<Box<str>>();
     let paths = 2 * (name + 8) + (2 * name + 10);
-    // The finding's two paths: three names and the lists of them.
     let found = 5 + 6 + 5 + 3 * name;
-    let (strings, sources, one) = (paths + 5 + 4 + 4 + found + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes()); // keys of one source
+    let (strings, sources, one) = (paths + 5 + 4 + 4 + found + 4, 4 * size_of::<Uuid>(), class(&[10]).accounted_bytes());
     let records = size_of::<Record>() + 5 + (name + 5) + size_of::<Contribution>() + size_of::<RouteEdge>() + size_of::<Relationship>();
     let records = records + size_of::<Finding>() + 2 * size_of::<Site>();
-    // The second name, "Line", and two more names held: the element's two, the member's one.
     let records = records + 4 + 2 * size_of::<Box<str>>();
     assert_eq!(longer.accounted_bytes(), base.accounted_bytes() + strings + sources + records + 6 * one + 3 * size_of::<End>());
 }
 
-/// A key table gives an equal key the allocation it made first, in any source order and with
-/// repeats, a member's too under that one parent; a key that differs anywhere, its parent among
-/// them, is a new one.
 #[test]
 fn a_key_table_makes_each_key_once() {
     let mut keys = Keys::default();

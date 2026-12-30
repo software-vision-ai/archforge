@@ -1,15 +1,3 @@
-//! A classifier's or a package's constraints in Properties (AR-133): the section `Constraints · n`
-//! with its `+`, a row per constraint reading `name {expression}` with its pencil (a double click
-//! opens it too), and the editor: Name and Language (an editable select: plain text, OCL, English
-//! or any label typed), the Expression in a field of several lines, the Constrained elements as
-//! chips with a `+` that picks more from the model, and, while a UML structure diagram is open, how
-//! that diagram shows it, Linked note or Braces. The editor says the text is stored as written and
-//! never evaluated. Nothing is written before Apply, which is one undo step: the model's
-//! constraint (`uml.constraint.add` or `.set`) with how the open diagram shows it
-//! (`uml.constraint.show`). An empty expression is refused under the constrained elements, the
-//! field ringed, the editor kept open and the model untouched. The bin removes the constraint, the
-//! arrows move it among its context's.
-
 use archforge_engine::{EngineError, Reason};
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::constraints::{self, Form};
@@ -24,14 +12,10 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{Combo, ComboOut, FIELD, PAD, ROW, control_cx, icon_button_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
-/// The longest language typed, and the longest expression.
 const MAX_LANGUAGE: usize = 64;
 const MAX_EXPRESSION: usize = 16 * 1024;
-/// The languages the Language select offers, kept as written like any language typed: they are
-/// the model's text, not the interface's, so they are not translated.
 const LANGUAGES: [&str; 2] = ["OCL", "English"];
 
-/// A constraint being edited: the constraint, or none for one about to be added to `context`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConstraintEdit {
     pub target: Option<Uuid>,
@@ -39,15 +23,10 @@ pub struct ConstraintEdit {
     pub name: String,
     pub language: String,
     pub expression: String,
-    /// The constrained elements' ids, in order.
     pub elements: Vec<Uuid>,
-    /// How the open diagram shows it, and whether the user chose that: until then a new
-    /// constraint's form follows its text.
     pub form: Form,
     pub form_chosen: bool,
     pub refused: Option<String>,
-    /// Where the refusal sits: under the constrained elements for the expression, under the form for
-    /// the diagram, else at the card's foot.
     pub refused_at: Option<&'static str>,
     pub opened: bool,
 }
@@ -56,7 +35,6 @@ fn name_of(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The UML structure diagram open in the centre.
 fn open_diagram(cx: &Ctx) -> Option<Obj> {
     let store = cx.session.as_ref()?.doc();
     let d = store.by_uuid(cx.canvas.active?)?;
@@ -64,14 +42,12 @@ fn open_diagram(cx: &Ctx) -> Option<Obj> {
     (store.is_alive(d) && kind.as_deref() == Some(archforge_uml::STRUCTURE_DIAGRAM)).then_some(d)
 }
 
-/// A fresh name for a new constraint of `context`: `Constraint 1`, or the next free number.
 fn fresh_name(store: &Store, context: Obj) -> String {
     let taken: Vec<String> = constraints::constraints_of(store, context).into_iter().map(|c| name_of(store, c).to_lowercase()).collect();
     let word = tr("Constraint");
     (1..=1000).map(|n| format!("{word} {n}")).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or(word)
 }
 
-/// Opens the editor on `target`, or on a new constraint of `context`.
 pub fn open(cx: &mut Ctx, context: Uuid, target: Option<Uuid>) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(ctx) = store.by_uuid(context) else { return };
@@ -108,15 +84,12 @@ pub fn open(cx: &mut Ctx, context: Uuid, target: Option<Uuid>) {
     cx.panels.menu = None;
 }
 
-/// The row a constraint reads as: its name and its expression in braces, on one line.
 pub fn row_text(store: &Store, c: Obj) -> String {
     let braces = constraints::braces(store, c).replace('\n', " ");
     let name = name_of(store, c);
     if name.is_empty() { braces } else { format!("{name} {braces}") }
 }
 
-/// The section `Constraints · n` of `context`'s panel at `y`, with its rows and the editor; gives
-/// the y under it.
 pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, context: Obj, context_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -159,8 +132,6 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     y + 10.0
 }
 
-/// What the element menu offers: every element a constraint may name that the editor does not
-/// name yet, as its name reads (a member after its classifier, `Order.total`), with its kind.
 fn offered(store: &Store, chosen: &[Uuid]) -> Vec<(Uuid, String, String)> {
     let mut out: Vec<(Uuid, String, String)> = store
         .alive()
@@ -178,7 +149,6 @@ fn offered(store: &Store, chosen: &[Uuid]) -> Vec<(Uuid, String, String)> {
     out
 }
 
-/// An element as a chip or the menu names it: a member after its owner, `Order.total`.
 fn element_label(store: &Store, o: Obj) -> String {
     let name = name_of(store, o);
     let owner = store.container(o).ok().flatten().map(|(c, _)| c).filter(|c| store.class_of(*c).is_ok_and(archforge_uml::is_classifier));
@@ -188,7 +158,6 @@ fn element_label(store: &Store, o: Obj) -> String {
     }
 }
 
-/// The kind of `o` in a word, as the element menu notes it.
 fn kind_word(store: &Store, o: Obj) -> String {
     let Ok(class) = store.class_of(o) else { return String::new() };
     match class {
@@ -202,7 +171,6 @@ fn kind_word(store: &Store, o: Obj) -> String {
     }
 }
 
-/// A field of several lines with its label; gives whether it has the keyboard.
 fn expression_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width: f32, text: &mut String, refused: bool) -> f32 {
     let paint = ui.painter().clone();
     let id = "workspace.properties.constraint.expression";
@@ -233,8 +201,6 @@ fn expression_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2
     field.bottom() - at.y
 }
 
-/// The constrained elements' chips, each with its ✕ while more than one is left, and the `+` that
-/// opens the element menu; gives the height drawn and the `+`'s rectangle.
 fn chips(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, edit: &mut ConstraintEdit) -> (f32, Rect) {
     let paint = ui.painter().clone();
     ux::text(&paint, at, &tr("Constrained elements"), types::CAPTION, p.text_secondary, Some(width.max(0.0)));
@@ -295,7 +261,6 @@ fn chips(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, e
     (y + FIELD - at.y, add)
 }
 
-/// The segmented control of how the open diagram shows the constraint; gives its height.
 fn presentation(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, edit: &mut ConstraintEdit) -> f32 {
     let paint = ui.painter().clone();
     ux::text(&paint, at, &tr("On this diagram"), types::CAPTION, p.text_secondary, Some(width.max(0.0)));
@@ -330,7 +295,6 @@ fn presentation(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width:
     17.0 + FIELD
 }
 
-/// The refusal box under a field: the danger's tint, its icon and the reason; gives its height.
 fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, why: &str) -> f32 {
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 40.0).max(0.0)), 6);
     let r = Rect::from_min_size(at, vec2(width.max(0.0), g.size().y + 20.0));
@@ -340,7 +304,6 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, w
     r.height()
 }
 
-/// The constraint editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -368,7 +331,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         take,
         false,
     );
-    // The language: plain text when empty, a preset picked, or any label typed.
     let current = if edit.language.is_empty() { None } else { LANGUAGES.iter().position(|l| *l == edit.language) };
     let (label, placeholder, pick, pick_name, hint, clear) =
         (tr("Language"), tr("Plain text"), tr("Pick a language"), tr("Pick the constraint's language"), tr("Or type any language"), tr("Plain text"));
@@ -404,7 +366,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let (Some(why), Some("expression")) = (edit.refused.clone(), edit.refused_at) {
         cy += refusal_box(&paint, p, at(0.0, cy), inner, &why) + 12.0;
     }
-    // A new constraint's form follows its text until the user picks one.
     if !edit.form_chosen {
         edit.form = constraints::form_for(&edit.expression, edit.elements.len());
     }
@@ -483,7 +444,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::CONSTRAINT, card);
-    // The element menu last, over the card.
     if cx.panels.menu == Some(menus::CONSTRAINT_ELEMENT)
         && let Some(store) = cx.session.as_ref().map(|s| s.doc())
     {
@@ -502,7 +462,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.constraint = Some(edit.clone());
     }
-    // Enter in the name writes; in the expression it is a new line.
     if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.constraint = None;
@@ -517,8 +476,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open constraint editor's card, with `at` naming the field it is said
-/// under; the editor stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.constraint.as_mut()) {
         e.refused = Some(why);
@@ -526,7 +483,6 @@ fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     }
 }
 
-/// Selects the context again once the editor has done its work.
 fn reselect(cx: &mut Ctx, context: Uuid) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.constraint = None;
@@ -534,8 +490,6 @@ fn reselect(cx: &mut Ctx, context: Uuid) {
     let _ = archforge_shell_api::panels::run_cx(cx, "view.select", json!({ "ids": [context.to_string()] }));
 }
 
-/// The editor's bin: removes the constraint and selects its context again, or says why not in the
-/// editor.
 fn remove_constraint(cx: &mut Ctx, edit: &ConstraintEdit) {
     let target = edit.target.map(|t| t.to_string()).unwrap_or_default();
     match archforge_shell_api::panels::run_cx(cx, "element.remove", json!({ "ids": [target] })) {
@@ -544,8 +498,6 @@ fn remove_constraint(cx: &mut Ctx, edit: &ConstraintEdit) {
     }
 }
 
-/// Moves the edited constraint one place `up` or down among its context's constraints; at either
-/// end nothing happens, and a refusal is said in the editor.
 fn move_constraint(cx: &mut Ctx, edit: &ConstraintEdit, up: bool) {
     let Some(target) = edit.target else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -559,8 +511,6 @@ fn move_constraint(cx: &mut Ctx, edit: &ConstraintEdit, up: bool) {
     }
 }
 
-/// Writes the editor as one undo step: the constraint, and how the open diagram shows it (a new
-/// one always, one already there or one whose form was picked), or says why not.
 fn commit(cx: &mut Ctx, edit: &ConstraintEdit) {
     if constraints::expression_problem(&edit.expression).is_some() {
         refuse(cx, tr("Type an expression. A constraint without one states no rule."), Some("expression"));
@@ -601,23 +551,18 @@ fn commit(cx: &mut Ctx, edit: &ConstraintEdit) {
     match result {
         Ok(_) => reselect(cx, context),
         Err(e) => {
-            // Braces with nothing to sit by are said under the form's buttons, any other refusal under Apply.
             let braces = matches!(&e, EngineError::Failed { error, .. } if error.reason == Some(Reason::BracesNoElement));
             refuse(cx, archforge_shell_api::panels::refusal(cx.notation_uis, &e), braces.then_some("show"));
         }
     }
 }
 
-/// Drops an editor whose context or constraint is gone.
 pub(crate) fn retain_valid(edit: &mut Option<ConstraintEdit>, store: &Store) {
     if edit.as_ref().is_some_and(|e| store.by_uuid(e.context).is_none() || e.target.is_some_and(|t| store.by_uuid(t).is_none())) {
         *edit = None;
     }
 }
 
-/// What a removal says of the constraints it changes, after `lead` (`Payment deleted`): the one it
-/// changed and what it constrains now, the one that went with it, or how many changed; nothing
-/// when it changes none (AR-133).
 pub(crate) fn dropped_text(store: &Store, dropped: &[constraints::Dropped]) -> Option<String> {
     let name = |c: Obj| {
         let n = name_of(store, c);

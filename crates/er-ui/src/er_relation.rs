@@ -1,11 +1,3 @@
-//! A relationship's Properties (from the design's frame "ER ·
-//! Properties · Relationship drawn" and its panel-state cards): the name and Identifying, the two
-//! ends with their cardinality buttons and roles, and the Foreign key section with its switch,
-//! Points to, the key pairs (parent key column · child column), On delete / On update and, under
-//! More, Deferrable and Match. A parent without a primary key gets the card that offers to add an
-//! id column or to choose key columns. Every change goes through the `er.*` commands; the foreign
-//! key's columns come and go with the switch in one undo step.
-
 use archforge_er::{Cardinality, Deferrability, MatchType, ReferentialAction};
 use archforge_mof::{Obj, Store, Uuid, Value, same_name};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -22,12 +14,9 @@ use archforge_shell_api::panels::{
     FIELD, FieldOut, PAD, ROW, check_cx, control_cx, edit_field_cx, focus_ring, name_field_cx, run_cx, section_cx, select_field_cx,
 };
 
-/// A cardinality button's size and pitch.
 const END_BUTTON: Vec2 = vec2(40.0, 26.0);
 const END_PITCH: f32 = 46.0;
-/// The ends a row offers, in the design's order.
 const ENDS: [Cardinality; 4] = [Cardinality::ZeroOrOne, Cardinality::ExactlyOne, Cardinality::ZeroOrMore, Cardinality::OneOrMore];
-/// The referential actions, in the engine's order, with their words.
 const ACTIONS: [(ReferentialAction, &str, &str); 5] = [
     (ReferentialAction::NoAction, "no-action", "No action"),
     (ReferentialAction::Restrict, "restrict", "Restrict"),
@@ -43,7 +32,6 @@ const DEFERRABLE: [(Deferrability, &str, &str); 3] = [
 const MATCH: [(MatchType, &str, &str); 3] =
     [(MatchType::Simple, "simple", "Simple"), (MatchType::Full, "full", "Full"), (MatchType::Partial, "partial", "Partial")];
 
-/// A role being typed: the relationship, which end, the text so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoleEdit {
     pub target: Uuid,
@@ -51,7 +39,6 @@ pub struct RoleEdit {
     pub text: String,
 }
 
-/// What the panel reads of a relationship once per frame.
 struct Rel {
     id: Uuid,
     from: Obj,
@@ -60,13 +47,11 @@ struct Rel {
     to_end: Cardinality,
     roles: [String; 2],
     identifying: bool,
-    /// The parent (the one side) and the child (the many side) as the cardinalities say.
     parent: Obj,
     child: Obj,
     fk: Option<Fk>,
 }
 
-/// The foreign key that realises the relationship.
 struct Fk {
     obj: Obj,
     id: Uuid,
@@ -112,7 +97,6 @@ fn read(store: &Store, rel: Obj) -> Option<Rel> {
             matching: enum_of(store, f, k::MATCH, MatchType::from_index, MatchType::Simple),
         })
     });
-    // The child holds the key: the foreign key's entity when there is one, else the many side.
     let (parent, child) = match fk.as_ref().and_then(|f| archforge_er::rules::entity_of(store, f.obj)) {
         Some(c) if c == from => (to, from),
         Some(_) => (from, to),
@@ -142,8 +126,6 @@ fn cardinality_word(c: Cardinality) -> &'static str {
     }
 }
 
-/// Takes a command's result: a refusal goes to the notice; after a success the relationship is
-/// selected again, since commands that make columns or keys select what they made.
 fn apply(cx: &mut Ctx, rel: Uuid, result: Result<serde_json::Value, String>) {
     match result {
         Ok(_) => {
@@ -157,7 +139,6 @@ fn apply(cx: &mut Ctx, rel: Uuid, result: Result<serde_json::Value, String>) {
     }
 }
 
-/// Draws a relationship's Properties under the heading, from `y`.
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -166,7 +147,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         Some(s) => (name(s.doc(), rel.from), name(s.doc(), rel.to), name(s.doc(), rel.parent), name(s.doc(), rel.child)),
         None => return,
     };
-    // Relationship: name and Identifying.
     name_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, subject, "er.relationship.rename", "relationship");
     y += 17.0 + FIELD + 12.0;
     let mut identifying = rel.identifying;
@@ -175,7 +155,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         set_identifying(cx, &rel, identifying);
     }
     y += 32.0;
-    // Ends.
     y = section_cx(cx, ui, p, r, y, &tr("Ends"), None).unwrap_or(y + 50.0) - 6.0;
     for (i, (entity_name, current)) in [(from_name.clone(), rel.from_end), (to_name.clone(), rel.to_end)].into_iter().enumerate() {
         let caption = fmt(&tr("{entity} end"), &[("entity", &entity_name)]);
@@ -219,13 +198,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         role_field(cx, ui, p, pos2(r.left() + PAD, y), width, &rel, i);
         y += 17.0 + FIELD + 14.0;
     }
-    // Foreign key.
     y += 4.0;
     foreign_key(cx, ui, p, r, y, &rel, &parent_name, &child_name);
 }
 
-/// A role field: typed in place, committed on Enter or when the keyboard leaves it; Escape brings
-/// the role back.
 fn role_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width: f32, rel: &Rel, end: usize) {
     let mut text = match er(cx.notation_states).and_then(|er| er.role.as_ref()) {
         Some(e) if e.target == rel.id && e.end == end => e.text.clone(),
@@ -259,15 +235,11 @@ fn role_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, widt
     }
 }
 
-/// What the Foreign key section reads of the store once per frame, owned so the drawing may
-/// change the context.
 struct FkView {
     fk_id: String,
     key: Option<Uuid>,
     key_word: String,
-    /// The keys of the parent the foreign key may point at: id, kind, name, columns.
     keys: Vec<(Uuid, String, String, String)>,
-    /// The parent key column against the child column, by name.
     pairs: Vec<(String, String)>,
     columns: Vec<String>,
     any_nullable: bool,
@@ -275,8 +247,6 @@ struct FkView {
     on_update: ReferentialAction,
     deferrable: Deferrability,
     matching: MatchType,
-    /// The open pair's menu: its rows, the columns they stand for, and the heading before the
-    /// child's other columns.
     pair_menu: Option<(usize, Vec<Item>, Vec<Uuid>, String)>,
 }
 
@@ -303,7 +273,6 @@ fn fk_view(store: &Store, rel: &Rel, fk: &Fk, open_pair: Option<usize>, child_na
         key_columns.iter().enumerate().map(|(i, kc)| (name(store, *kc), fk.columns.get(i).map(|c| name(store, *c)).unwrap_or_default())).collect();
     let pair_menu = open_pair.and_then(|i| {
         let kc = *key_columns.get(i)?;
-        // Compared as `er.foreign-key` compares them: without a length, and a domain by its base type.
         let wanted = archforge_er::rules::type_of(store, kc);
         let current = fk.columns.get(i).copied();
         let mut items = Vec::new();
@@ -348,8 +317,6 @@ fn word_of<T: PartialEq + Copy>(table: &[(T, &'static str, &'static str)], value
     table.iter().find(|(v, _, _)| *v == value).map(|(_, w, l)| (*w, tr(l))).unwrap_or(("", String::new()))
 }
 
-/// The Foreign key section: its header with the tag and the switch, then the key, the pairs, the
-/// actions and More; or the card for a parent without a key.
 fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, rel: &Rel, parent_name: &str, child_name: &str) {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -392,11 +359,9 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
     };
     let open_pair = cx.panels.menu.and_then(|m| m.index_in(menus::PAIR));
     let Some(v) = cx.session.as_ref().map(|s| fk_view(s.doc(), rel, fk, open_pair, child_name)) else { return };
-    // Points to.
     let points =
         select_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, "workspace.properties.points-to", &tr("Points to"), &v.key_word, menus::POINTS);
     y += 17.0 + FIELD + 14.0;
-    // The pairs: the parent's key columns against the child's.
     let half = ((width - 8.0) / 2.0).max(0.0);
     ux::text(&paint, pos2(r.left() + PAD, y), parent_name, types::CAPTION, p.text_secondary, Some(half));
     ux::text(&paint, pos2(r.left() + PAD + half + 8.0, y), child_name, types::CAPTION, p.text_secondary, Some(half));
@@ -412,7 +377,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         paint.rect_filled(field, 6.0, p.field);
         ux::text_mid(&paint, field.left() + 8.0, field.center().y, child_col, types::SMALL, p.text, Some((half - 36.0).max(0.0)));
         ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-        // A screen reader names the select by the parent's column beside it, and what it shows.
         let said = format!("{parent_name}.{parent_col}: {child_col}");
         let resp = control_cx(cx, ui, &format!("workspace.properties.pair.{i}"), "select", field, true).accessible_name(said);
         focus_ring(&paint, p, field, 6.0, &resp);
@@ -423,7 +387,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         y += ROW;
     }
     y += 8.0;
-    // On delete and On update.
     let (delete_word, update_word) = (word_of(&ACTIONS, v.on_delete).1, word_of(&ACTIONS, v.on_update).1);
     let on_delete =
         select_field_cx(cx, ui, p, pos2(r.left() + PAD, y), half, "workspace.properties.on-delete", &tr("On delete"), &delete_word, menus::ON_DELETE);
@@ -439,7 +402,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         menus::ON_UPDATE,
     );
     y += 17.0 + FIELD + 14.0;
-    // More: Deferrable, and Match when it can matter.
     let more = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 24.0));
     let open = er(cx.notation_states).is_some_and(|er| er.more_open);
     ux::icon_in(
@@ -478,7 +440,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
                 Some(select_field_cx(cx, ui, p, pos2(r.left() + PAD, y), width, "workspace.properties.match", &tr("Match"), &word, menus::MATCH));
         }
     }
-    // The open menu, over the rest.
     match cx.panels.menu {
         Some(menus::POINTS) => {
             let items: Vec<Item> = v
@@ -497,7 +458,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         }
         Some(m) if m.index_in(menus::PAIR).is_some() => {
             let i = m.index;
-            // The rows are read at the frame's start, so a menu just opened draws next frame.
             let Some((_, items, targets, heading)) = v.pair_menu.as_ref() else {
                 if i >= v.pairs.len() {
                     cx.panels.menu = None;
@@ -563,7 +523,6 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
     }
 }
 
-/// The card for a parent without a primary key, with its two offers.
 fn parent_without_key(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, rel: &Rel, parent_name: &str, child_name: &str) {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -588,7 +547,6 @@ fn parent_without_key(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
             match key {
                 "add-id" => add_id_column(cx, rel, parent_name),
                 _ => {
-                    // The parent's Properties, where its columns are made key columns.
                     if let Some(id) = cx.session.as_ref().and_then(|s| s.doc().uuid(rel.parent).ok()) {
                         let out = run_cx(cx, "view.select", json!({ "ids": [id.to_string()] }));
                         apply(cx, rel.id, out);
@@ -601,8 +559,6 @@ fn parent_without_key(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
     }
 }
 
-/// Makes the relationship identifying or not: the foreign key's columns join or leave the
-/// child's primary key, then the flag follows, as one step.
 fn set_identifying(cx: &mut Ctx, rel: &Rel, on: bool) {
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
@@ -639,8 +595,6 @@ fn set_identifying(cx: &mut Ctx, rel: &Rel, on: bool) {
     apply(cx, rel.id, out.map(|o| o.value).map_err(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e)));
 }
 
-/// Adds an `id` column as the parent's primary key, then the foreign key with its new child
-/// columns, as one step.
 fn add_id_column(cx: &mut Ctx, rel: &Rel, _parent_name: &str) {
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
@@ -654,12 +608,10 @@ fn add_id_column(cx: &mut Ctx, rel: &Rel, _parent_name: &str) {
     apply(cx, rel.id, out.map(|o| o.value).map_err(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e)));
 }
 
-/// Turns the foreign key on: the engine adds one child column per parent key column with the key.
 fn add_foreign_key(cx: &mut Ctx, rel: &Rel, _parent_name: &str) {
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
     if archforge_er::rules::primary_key_of(store, rel.parent).is_none() {
-        // Nothing to point at: the card below the switch says so.
         cx.panels.menu = None;
         if let Some(er) = er_mut(cx.notation_states) {
             er.no_key_card = Some(rel.id);
@@ -672,7 +624,6 @@ fn add_foreign_key(cx: &mut Ctx, rel: &Rel, _parent_name: &str) {
     apply(cx, rel.id, out);
 }
 
-/// Turns the foreign key off: the key and its columns go, as one step.
 fn remove_foreign_key(cx: &mut Ctx, rel: &Rel) {
     let Some(fk) = rel.fk.as_ref() else { return };
     let Some(session) = cx.session.as_mut() else { return };
@@ -689,8 +640,6 @@ fn remove_foreign_key(cx: &mut Ctx, rel: &Rel) {
     apply(cx, rel.id, out.map(|o| o.value).map_err(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e)));
 }
 
-/// One row of a menu: its label, a detail at the right, whether it can be picked, whether it is
-/// the current choice.
 struct Item {
     label: String,
     detail: String,
@@ -698,21 +647,16 @@ struct Item {
     on: bool,
 }
 
-/// A menu under `anchor` with rich rows and an optional heading before row `at`; gives the index
-/// picked, closing on a pick or a click elsewhere.
 fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[Item], heading: Option<(usize, String)>) -> Option<usize> {
     let heading_h = if heading.is_some() { 22.0 } else { 0.0 };
     let height = 8.0 + items.len() as f32 * 30.0 + heading_h;
     let width = anchor.width().max(200.0);
     let m = ux::drop_rect(ui, anchor, anchor.right() - width, vec2(width, height));
-    // Over the panel's rows below it, on a layer of its own.
     ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
         menu_body(cx, ui, p, anchor, m, id, items, heading, heading_h)
     })
 }
 
-/// The rows of [`menu`] on its own layer at `m`, with the heading before its row when there is one;
-/// gives the index picked.
 #[allow(clippy::too_many_arguments)]
 fn menu_body(
     cx: &mut Ctx,
@@ -767,7 +711,6 @@ fn menu_body(
     picked
 }
 
-/// Every table text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ACTIONS

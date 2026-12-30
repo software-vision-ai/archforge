@@ -1,14 +1,3 @@
-//! The Appearance panel (the design's frames "ER · Appearance · Entity selected" and "ER ·
-//! Appearance · Relationship selected"): how the selection looks on the diagram open in the centre,
-//! and on that diagram only. A card, a note's included, takes a fill, a border and a text
-//! colour and a border width; a line takes a colour and a width. Each colour is one of the design's
-//! swatches or one of the user's own; Use diagram defaults takes the selection's own look away.
-//! Every change goes through `diagram.style`, one undo step for the whole selection. A line's own
-//! colour shows while the key status is off, which the panel offers to turn off. Lines run
-//! straight, at right angles or curved, as the diagram says or as a line's own look says; right
-//! angles can go around the cards in the way. With nothing selected the panel sets the diagram's
-//! routing (owner decisions), or, on a diagram that can hold notes alone, says to select one (AR-991).
-
 use archforge_diagram::figure::{STICK_LINE, Tone};
 use archforge_diagram::{DIAGRAM, DiagramView, NODE, ProjectView, diagram, edge, node, style};
 use archforge_mof::{Obj, Store, Value};
@@ -26,20 +15,13 @@ use crate::panels::{FIELD, PAD, section};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
-/// The design's swatches after each row's first, which is the diagram's own colour in the theme
-/// shown and takes the row's own colour away.
 const FILLS: [&str; 4] = ["#FFFFFF", "#F5F7FA", "#EBF0FE", "#EAF5F0"];
 const BORDERS: [&str; 4] = ["#DFE5ED", "#9EAFE7", "#A9D3C2", "#1B2B3C"];
 const TEXTS: [&str; 4] = ["#657386", "#C25E0A", "#345EDB", "#27816D"];
 const LINES: [&str; 5] = ["#1B2B3C", "#C25E0A", "#345EDB", "#27816D", "#7A56B5"];
-/// The widths offered for a border or a line.
 const WIDTHS: [f32; 4] = [1.0, 1.5, 2.0, 3.0];
-/// The routings by `Routing` literal, as `diagram.style` names them.
 const ROUTINGS: [&str; 4] = ["as-diagram", "straight", "right-angled", "curved"];
 
-/// The nodes and edges of the open diagram the selection names: the selected nodes and edges
-/// themselves, and the ones that show a selected element. A generalization's line and a note's
-/// link keep the notation's look and are left out.
 fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
     let (Some(session), Some(active)) = (shell.session.as_ref(), shell.canvas.active) else { return (Vec::new(), Vec::new()) };
     let store = session.doc();
@@ -58,8 +40,6 @@ fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
             }
         }
         for e in all_edges.iter().filter(|e| **e == *o || element(**e, edge::ELEMENT) == Some(*o)) {
-            // A line its notation draws in its own fixed look keeps it, and one kept but not drawn, which
-            // no click reaches, takes none.
             let styled = element(*e, edge::ELEMENT)
                 .is_some_and(|el| session.view().of_element(store, el).and_then(|n| n.line(store, el)).is_none_or(|l| l.styled));
             if styled && !session.view().line_hidden(store, *e) && !edges.contains(e) {
@@ -70,19 +50,14 @@ fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
     (nodes, edges)
 }
 
-/// The colours the card of node `n` is drawn in, as its notation describes it; none for a note and a
-/// card without a description.
 fn tone(view: &ProjectView, store: &Store, n: Obj) -> Option<Tone> {
     let e = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref())?;
     let d = archforge_diagram::diagram_of(store, n)?;
     Some(view.of_element(store, e)?.card(store, e, d)?.tone)
 }
 
-/// The colour a node shows for `group` without a look of its own.
 fn default_colour(view: &ProjectView, store: &Store, n: Obj, group: Group, p: &Palette) -> Colour {
     let el = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref());
-    // A tinted card its notation draws takes the card's colours, a stick figure's lines the text's, and
-    // a plain card the surface's.
     match (group, el, tone(view, store, n)) {
         (Group::Fill, _, Some(Tone::Tinted)) => p.card,
         (Group::Border, _, Some(Tone::Tinted)) => p.card_edge,
@@ -96,7 +71,6 @@ fn default_colour(view: &ProjectView, store: &Store, n: Obj, group: Group, p: &P
     }
 }
 
-/// Every target's own colour for `group` (none for the diagram's), or none when they differ.
 fn own(store: &Store, targets: &[Obj], group: Group) -> Option<Option<Colour>> {
     same(targets.iter().map(|o| {
         let prop = if store.class_of(*o).ok() == Some(NODE) { node::STYLE } else { edge::STYLE };
@@ -109,7 +83,6 @@ fn own(store: &Store, targets: &[Obj], group: Group) -> Option<Option<Colour>> {
     }))
 }
 
-/// The diagram's own colour for `group` on the first target, as the row's first swatch shows it.
 fn diagram_colour(view: &ProjectView, store: &Store, targets: &[Obj], group: Group, p: &Palette) -> Colour {
     match targets.first() {
         Some(n) if group != Group::Line => default_colour(view, store, *n, group, p),
@@ -117,9 +90,7 @@ fn diagram_colour(view: &ProjectView, store: &Store, targets: &[Obj], group: Gro
     }
 }
 
-/// The width every target shows, or none when they differ.
 fn shown_width(view: &ProjectView, store: &Store, targets: &[Obj]) -> Option<f32> {
-    // Asked once of each class: its elements are drawn alike, and describing a card reads its rows.
     let mut of_class: Vec<(Option<archforge_mof::ClassId>, f32)> = Vec::new();
     let mut border = |n: Obj| {
         let class = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()).and_then(|e| store.class_of(e).ok());
@@ -142,7 +113,6 @@ fn same<T: PartialEq>(mut each: impl Iterator<Item = T>) -> Option<T> {
     each.all(|x| x == first).then_some(first)
 }
 
-/// Changes one part of every target's look and keeps the rest, one undo step for them all.
 fn change(shell: &mut Shell, targets: &[Obj], group: Option<Group>, colour: Option<&str>, width: Option<f32>) {
     restyle(shell, targets, |params| {
         if let (Some(g), Some(c)) = (group, colour) {
@@ -159,7 +129,6 @@ fn change(shell: &mut Shell, targets: &[Obj], group: Option<Group>, colour: Opti
     });
 }
 
-/// The style property of `o`: a node's, an edge's or a diagram's.
 fn style_prop(store: &Store, o: Obj) -> archforge_mof::PropId {
     match store.class_of(o).ok() {
         Some(c) if c == NODE => node::STYLE,
@@ -168,8 +137,6 @@ fn style_prop(store: &Store, o: Obj) -> archforge_mof::PropId {
     }
 }
 
-/// Whether the look would change on Effective contents shown in the diagram's place, which is
-/// refused, saying why (399-B).
 fn refused(shell: &mut Shell) -> bool {
     let inspecting = shell.canvas.inspecting_effective();
     if inspecting {
@@ -178,7 +145,6 @@ fn refused(shell: &mut Shell) -> bool {
     inspecting
 }
 
-/// Sets every target's look as `edit` changes it from what it is, one undo step for them all.
 fn restyle(shell: &mut Shell, targets: &[Obj], edit: impl Fn(&mut serde_json::Value)) {
     if refused(shell) {
         return;
@@ -213,8 +179,6 @@ fn restyle(shell: &mut Shell, targets: &[Obj], edit: impl Fn(&mut serde_json::Va
     shell.panels.notice = outcome.err().map(|e| crate::panels::refusal(shell.notation_uis, &e));
 }
 
-/// The routing `o`'s own style gives (a `Routing` literal past as-diagram) and whether it avoids
-/// the cards in its way; none when it leaves that to its diagram.
 fn own_routing(store: &Store, o: Obj) -> Option<(usize, bool)> {
     let s = store.get(o, style_prop(store, o)).ok()?.as_ref()?;
     match store.get(s, style::ROUTING).ok()? {
@@ -223,21 +187,15 @@ fn own_routing(store: &Store, o: Obj) -> Option<(usize, bool)> {
     }
 }
 
-/// How the lines of diagram `d` run when they have no routing of their own: straight unless it
-/// says.
 fn diagram_routing(store: &Store, d: Obj) -> (usize, bool) {
     own_routing(store, d).unwrap_or((1, false))
 }
 
-/// The open diagram.
 pub(crate) fn open_diagram(shell: &Shell) -> Option<Obj> {
     let store = shell.session.as_ref()?.doc();
     shell.canvas.active.and_then(|a| store.by_uuid(a)).filter(|d| store.is_alive(*d) && store.class_of(*d).ok() == Some(DIAGRAM))
 }
 
-/// The routing row (Straight, Right-angled, Curved) under its label, and for right angles the
-/// switch that takes the lines around the cards in their way. `current` is the routing every
-/// target shows and whether it avoids, or none when they differ. Gives the y under them.
 #[allow(clippy::too_many_arguments)]
 fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, current: Option<(usize, bool)>, targets: &[Obj]) -> f32 {
     let paint = ui.painter().clone();
@@ -271,7 +229,6 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
         }
     }
     let mut y = at.y + 19.0 + FIELD + 14.0;
-    // Around the cards in the way: only for right angles.
     if let Some((2, avoid)) = current {
         let label = ux::text(&paint, pos2(at.x, y + 2.0), &tr("Route around elements"), types::UI, p.text, Some((width - 48.0).max(0.0)));
         let sw = Rect::from_min_size(pos2(at.x + width - 36.0, label.center().y - 10.0), vec2(36.0, 20.0));
@@ -289,7 +246,6 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
         y += 36.0;
     }
     if let Some(literal) = picked {
-        // Right angles go around the cards unless the targets said otherwise already.
         let avoid = current.is_none_or(|(r, a)| r != 2 || a);
         restyle(shell, targets, |params| {
             params["routing"] = json!(ROUTINGS[literal]);
@@ -299,7 +255,6 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
     y
 }
 
-/// Takes every target's own look away.
 fn defaults(shell: &mut Shell, targets: &[Obj]) {
     if refused(shell) {
         return;
@@ -310,7 +265,6 @@ fn defaults(shell: &mut Shell, targets: &[Obj]) {
     shell.panels.notice = outcome.err().map(|e| crate::panels::refusal(shell.notation_uis, &e));
 }
 
-/// The heading's two lines for the targets: a name and what it is, on this diagram.
 fn heading(uis: &[&'static dyn crate::notation_ui::NotationUi], store: &Store, nodes: &[Obj], edges: &[Obj]) -> (String, String) {
     let all: Vec<Obj> = nodes.iter().chain(edges).copied().collect();
     if all.len() != 1 {
@@ -333,19 +287,16 @@ fn heading(uis: &[&'static dyn crate::notation_ui::NotationUi], store: &Store, n
     }
 }
 
-/// Says what can be selected, whole on as many lines as `width` takes, from `at` down.
 fn hint(paint: &egui::Painter, p: &Palette, at: Pos2, words: &str, width: f32) {
     paint.galley(at, ux::galley_rows(paint, words, types::UI, p.text_muted, Some(width), usize::MAX), p.text_muted.into());
 }
 
-/// Draws the panel body for the selection under the header, from `y` below the panel's top.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let (nodes, edges) = targets(shell);
     if nodes.is_empty() && edges.is_empty() {
         shell.panels.picker = None;
-        // The diagram's own look: how its lines run.
         let Some((store, d)) = shell.session.as_ref().map(|s| s.doc()).zip(open_diagram(shell)) else {
             hint(&paint, p, r.min + vec2(PAD, y), &tr("Select an element or a line on the diagram"), width);
             return;
@@ -353,7 +304,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         let name = store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
         let current = diagram_routing(store, d);
         ux::text(&paint, r.min + vec2(PAD, y), &name, types::CARD_TITLE, p.text, Some(width));
-        // A diagram of a kind that shows nothing of the model never has a line to route.
         if !crate::kinds::shows_model(shell) {
             let kind = crate::kinds::active_kind(shell).map(|k| k.word()).unwrap_or_default();
             ux::text(&paint, r.min + vec2(PAD, y + 26.0), &kind, types::CAPTION, p.text_secondary, Some(width));
@@ -366,7 +316,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         hint(&paint, p, pos2(r.left() + PAD, at + 4.0), &tr("Select an element or a line on the diagram"), width);
         return;
     }
-    // What the targets show now, read before anything changes.
     let Some(session) = shell.session.as_ref() else { return };
     let (store, view) = (session.doc(), session.view());
     let (name, kind) = heading(shell.notation_uis, store, &nodes, &edges);
@@ -374,7 +323,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     let node_width = shown_width(view, store, &nodes);
     let line_colour = (own(store, &edges, Group::Line), diagram_colour(view, store, &edges, Group::Line, p));
     let line_width = shown_width(view, store, &edges);
-    // What each line shows: its own routing, else its diagram's.
     let line_routing = same(edges.iter().map(|e| {
         own_routing(store, *e).unwrap_or_else(|| store.container(*e).ok().flatten().map_or((1, false), |(d, _)| diagram_routing(store, d)))
     }));
@@ -396,7 +344,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         anchors.push((Group::Line, custom));
         at = widths(shell, ui, p, pos2(r.left() + PAD, next), width, "line", &tr("Line width"), line_width, &edges);
         at = routing_row(shell, ui, p, pos2(r.left() + PAD, at), width, line_routing, &edges);
-        // Lines show their key status while it is on; their own colour shows with it off.
         if shell.canvas.key_status {
             if crate::panels::ghost_button(
                 shell,
@@ -412,7 +359,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
             at += 32.0;
         }
     }
-    // Use diagram defaults: the selection's own look goes.
     paint.rect_filled(Rect::from_min_size(pos2(r.left(), at + 4.0), vec2(r.width(), 1.0)), 0.0, p.border);
     let button = Rect::from_min_size(pos2(r.left() + PAD, at + 18.0), vec2(width, 36.0));
     let label = tr("Use diagram defaults");
@@ -428,7 +374,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         let area = ux::text(&paint, pos2(r.left() + PAD, button.bottom() + 10.0), &why, types::CAPTION, p.amber, Some(width));
         widgets::announce(ui, &mut shell.registry, "workspace.appearance.notice", area, &why);
     }
-    // The picker over the panel, under its row's own-colour swatch.
     if let Some(picker) = shell.panels.picker.clone()
         && let Some((_, anchor)) = anchors.iter().find(|(g, _)| *g == picker.group)
     {
@@ -437,9 +382,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     }
 }
 
-/// A row of swatches under its label: the diagram's own colour first, the design's colours, the
-/// user's own colour last. `current` is the targets' own colour (none for the diagram's), or none
-/// when they differ. Gives the y under the row and the own-colour swatch, where the picker opens.
 #[allow(clippy::too_many_arguments)]
 fn swatches(
     shell: &mut Shell,
@@ -472,7 +414,6 @@ fn swatches(
             Swatch::Preset(c) => (format!("workspace.appearance.{}.{}", group.key(), i - 1), (*c).to_string()),
             Swatch::Own => (format!("workspace.appearance.{}.own", group.key()), tr("Your own colour")),
         };
-        // Your own colour opens the picker, so it stays a button.
         let kind = if matches!(swatch, Swatch::Own) { "swatch" } else { "radio" };
         let resp = control(shell, ui, &id, kind, b, true).on_hover_text(hint);
         let on = match swatch {
@@ -518,7 +459,6 @@ fn swatches(
     (at.y + 19.0 + 32.0 + 14.0, own_rect)
 }
 
-/// The own-colour swatch: a disc of every hue.
 fn spectrum(paint: &egui::Painter, centre: Pos2, radius: f32) {
     const SLICES: usize = 24;
     let mut mesh = egui::epaint::Mesh::default();
@@ -534,7 +474,6 @@ fn spectrum(paint: &egui::Painter, centre: Pos2, radius: f32) {
     paint.add(mesh);
 }
 
-/// The width choices under their label; gives the y under them.
 #[allow(clippy::too_many_arguments)]
 fn widths(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, key: &str, label: &str, current: Option<f32>, targets: &[Obj]) -> f32 {
     let paint = ui.painter().clone();
@@ -568,8 +507,6 @@ fn widths(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, k
     at.y + 19.0 + FIELD + 14.0
 }
 
-/// The picker card under `anchor`: a field of saturation across and brightness down, a hue bar,
-/// the colour's code, Cancel and Apply. Nothing changes until Apply; Esc or a click outside cancels.
 fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, panel: Rect, mut picker: Picker, targets: &[Obj]) {
     let size = vec2(240.0, 12.0 + 140.0 + 10.0 + 14.0 + 12.0 + FIELD + 10.0 + FIELD + 12.0);
     let left = (anchor.right() - size.x).clamp(panel.left() + 8.0, (panel.right() - size.x - 8.0).max(panel.left() + 8.0));
@@ -581,7 +518,6 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
         paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
         let inner = card.shrink(12.0);
         let [h, s, v] = picker.hsv;
-        // Saturation across, brightness down, for the hue chosen.
         let field = Rect::from_min_size(inner.min, vec2(inner.width(), 140.0));
         let mut mesh = egui::epaint::Mesh::default();
         const CELLS: usize = 16;
@@ -612,7 +548,6 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
             picker.hsv[2] = 1.0 - ((at.y - field.top()) / field.height().max(1.0)).clamp(0.0, 1.0);
             picker.code = hex(picker.colour());
         }
-        // Every hue, left to right.
         let bar = Rect::from_min_size(pos2(inner.left(), field.bottom() + 10.0), vec2(inner.width(), 14.0));
         let mut mesh = egui::epaint::Mesh::default();
         const STEPS: usize = 36;
@@ -639,7 +574,6 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
             picker.hsv[0] = ((at.x - bar.left()) / bar.width().max(1.0)).clamp(0.0, 1.0);
             picker.code = hex(picker.colour());
         }
-        // The colour's code, typed or as picked.
         let code = Rect::from_min_size(pos2(inner.left(), bar.bottom() + 12.0), vec2(inner.width(), FIELD));
         paint.rect_filled(code, 6.0, p.field);
         paint.circle_filled(pos2(code.left() + 14.0, code.center().y), 7.0, picker.colour());
@@ -684,7 +618,6 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
             Some(p.accent_fill),
             "Apply",
         );
-        // A one-line field gives up the keyboard on Enter in the same frame.
         let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         (apply || enter, cancel)
     });
@@ -701,7 +634,6 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
     }
 }
 
-/// Every text that reaches `tr` through a variable, for the catalogue tests.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Fill", "Border", "Text colour", "Cancel", "Apply"].into_iter()

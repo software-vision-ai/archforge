@@ -1,10 +1,3 @@
-//! Actors on use case diagrams (AR-1073): one dragged from Models is drawn as a stick figure with its name
-//! below, on as many diagrams as needed; what is said of the actor shows on each of them, and a figure's
-//! place, size and look are its diagram's own; its name is typed below it; it is renamed, moved, resized,
-//! coloured, arranged, linked to a note, taken off and deleted by the pointer and by the keyboard, in sight or
-//! not; a structure and an ER diagram refuse one aloud; and an older version shows its figures to look at
-//! alone. Each test names the cases it covers, `case:…`.
-
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
 use super::toolbars::press;
@@ -26,8 +19,6 @@ const LONG: &str = "Member of the reading club for the children of the northern 
 
 type Window = Harness<'static, Shell>;
 
-/// [`library`] with the actor Member in Services, and two use case diagrams of Services, Lending, open, and
-/// Returns. Models shows, with Services unfolded.
 struct Actors {
     h: Window,
     made: BTreeMap<&'static str, String>,
@@ -38,7 +29,6 @@ struct Actors {
 
 fn actors(theme: ThemeKind) -> Actors {
     let (mut h, made) = library(theme, SIZE);
-    // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.state_mut().state.show_explorer(Explorer::Models);
     h.state_mut().state.show_panel(Panel::Properties);
@@ -50,7 +40,6 @@ fn actors(theme: ThemeKind) -> Actors {
     Actors { h, made, member, lending, returns }
 }
 
-/// [`actors`] with a figure of Member at 300, 200 on both diagrams: their nodes on Lending and Returns.
 fn figures(theme: ThemeKind) -> (Actors, [String; 2]) {
     let mut a = actors(theme);
     let nodes = [a.lending.clone(), a.returns.clone()].map(|d| place(&mut a.h, &d, &a.member, 300, 200));
@@ -67,7 +56,6 @@ fn open(h: &mut Window, d: &str) {
     h.run_steps(3);
 }
 
-/// The node an agent gets for `actor` placed on the diagram `d`.
 fn place(h: &mut Window, d: &str, actor: &str, x: i32, y: i32) -> String {
     agent(h, "diagram.place", json!({ "diagram": d, "element": actor, "x": x, "y": y }))["id"].as_str().unwrap().to_string()
 }
@@ -80,11 +68,7 @@ pub(super) fn name_id(node: &str) -> String {
     format!("workspace.canvas.node.{node}.name")
 }
 
-/// The figure drawn in the box of node `node`: the box of its head, its ink, the head's fill and the width
-/// of its lines. The rest of it is drawn too: its arms, its body and its legs, where the design has them under
-/// such a head, in the same ink and width, with a round end at each hand and foot.
 fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
-    /// The circles under `s`, and its lines with their widths and colours.
     fn walk(s: &egui::Shape, circles: &mut Vec<egui::epaint::CircleShape>, lines: &mut Vec<(Vec<egui::Pos2>, f32, Color32)>) {
         match s {
             egui::Shape::Circle(c) => circles.push(*c),
@@ -104,7 +88,6 @@ fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
     let mine: Vec<_> = circles.iter().filter(|c| c.stroke.width > 0.0 && of.contains(c.center)).collect();
     let [one] = mine[..] else { panic!("one head in {of:?}: {circles:?}") };
     let (ink, width) = (one.stroke.color, one.stroke.width);
-    // The design's figure is 44 by 74, its head 9 around 22, 12.
     let at = |x: f32, y: f32| one.center + egui::vec2(x - 22.0, y - 12.0) * (one.radius / 9.0);
     let (hands, hip, feet) = ([at(3.0, 32.0), at(41.0, 32.0)], at(22.0, 48.0), [at(6.0, 72.0), at(38.0, 72.0)]);
     let near = |a: &egui::Pos2, b: &egui::Pos2| a.distance(*b) < 0.05;
@@ -118,9 +101,7 @@ fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
     (egui::Rect::from_center_size(one.center, egui::Vec2::splat(2.0 * one.radius)), ink, one.fill, width)
 }
 
-/// The colour the name of the node `node` is drawn in, on each of its lines.
 fn name_ink(h: &Window, node: &str) -> Color32 {
-    /// The colours of the texts under `s` whose middle is in `at`.
     fn walk(s: &egui::Shape, at: egui::Rect, out: &mut Vec<Color32>) {
         match s {
             egui::Shape::Text(t) if at.contains(egui::Rect::from_min_size(t.pos, t.galley.size()).center()) => {
@@ -139,7 +120,6 @@ fn name_ink(h: &Window, node: &str) -> Color32 {
     ink
 }
 
-/// The names the diagram's nodes show on the open canvas, as drawn, by the node.
 fn shown(h: &Window, node: &str) -> String {
     let at = rect_of(h, &name_id(node)).expand(1.0);
     let mut rows: Vec<(egui::Rect, String)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).map(|(t, r)| (r, t)).collect();
@@ -169,7 +149,6 @@ fn selected(h: &Window) -> Vec<String> {
     s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect()
 }
 
-/// The actors as an agent reads them: the id, the path of the package and the name of each.
 fn listed(h: &mut Window) -> Vec<(String, String, String)> {
     let all = agent(h, "uml.actor.list", json!({}));
     let word = |a: &Json, key: &str| a[key].as_str().unwrap().to_string();
@@ -177,12 +156,10 @@ fn listed(h: &mut Window) -> Vec<(String, String, String)> {
     all["actors"].as_array().unwrap().iter().map(|a| (word(a, "id"), path(a), word(a, "name"))).collect()
 }
 
-/// The nodes of the diagram `d` as an agent reads them.
 fn read(h: &mut Window, d: &str) -> Vec<Json> {
     agent(h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone()
 }
 
-/// Turns the wheel over the canvas, by `by`.
 fn wheel(h: &mut Window, by: egui::Vec2) {
     h.event(egui::Event::PointerMoved(rect_of(h, "workspace.canvas").center()));
     h.event(egui::Event::MouseWheel {
@@ -195,22 +172,16 @@ fn wheel(h: &mut Window, by: egui::Vec2) {
     h.run();
 }
 
-/// Whether the canvas shows the control `id` whole.
 pub(super) fn in_sight(h: &Window, id: &str) -> bool {
     has_id(h, id) && rect_of(h, "workspace.canvas").contains_rect(rect_of(h, id))
 }
 
-/// Replaces the text of the open field by `text`.
 pub(super) fn retype(h: &mut Window, text: &str) {
     key(h, Key::A, Modifiers::COMMAND);
     tap(h, Key::Backspace);
     typed(h, text);
 }
 
-/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`: Member's row dragged onto a use case diagram
-/// draws its stick figure where it was let go, in one undo step, its name below it, both within the node, in the
-/// ink of the theme. On a second diagram it gets a second figure, also in the diagram of a class. The model keeps
-/// one actor and Models one row, and undo and redo take each back and bring it again.
 #[test]
 fn an_actor_dragged_onto_diagrams_is_drawn_on_each() {
     in_both_appearances(|theme| {
@@ -247,9 +218,6 @@ fn an_actor_dragged_onto_diagrams_is_drawn_on_each() {
     });
 }
 
-/// `case:agent-adds-and-places`, `case:actor-placed-twice-by-agent`: an agent adds an actor and places it in one
-/// batch, which the open diagram and Models show at once and one undo takes back. On a structure diagram and a
-/// second time the placing is refused, saying why, and the actor of the same batch is not made either.
 #[test]
 fn an_agent_adds_and_places_an_actor_in_one_step() {
     let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
@@ -277,8 +245,6 @@ fn an_agent_adds_and_places_an_actor_in_one_step() {
     assert_eq!(rows_now(&h), before, "one undo step");
 }
 
-/// `case:actor-placed-twice-by-person`: dropped again, wherever its figure is, scrolled out of sight or beside
-/// another selection, nothing is added; the canvas says so, and the figure there is selected and in sight.
 #[test]
 fn an_actor_dropped_again_is_shown_where_it_is() {
     in_both_appearances(|theme| {
@@ -299,8 +265,6 @@ fn an_actor_dropped_again_is_shown_where_it_is() {
     });
 }
 
-/// `case:rename-shows-everywhere`: a name typed on the canvas, in Models, in Properties or by an agent shows at
-/// once on the open diagram, on the other, in Models, in Properties and in the search, one undo step each.
 #[test]
 fn a_new_name_shows_wherever_the_actor_does() {
     let (Actors { mut h, member, lending, returns, .. }, nodes) = figures(ThemeKind::Light);
@@ -348,9 +312,6 @@ fn a_new_name_shows_wherever_the_actor_does() {
     }
 }
 
-/// `case:rename-in-place-blank`, `case:rename-in-place-taken`: a double click on the name or the figure opens the
-/// name below the figure. An empty name and another actor's are refused there in whole words, and the field stays
-/// open with the keyboard; Escape brings the old name back, a third name is taken. The search has nothing to say.
 #[test]
 fn a_name_typed_below_the_figure_is_refused_there() {
     in_both_appearances(|theme| {
@@ -383,12 +344,8 @@ fn a_name_typed_below_the_figure_is_refused_there() {
     });
 }
 
-/// While a name is typed, its field goes with the figure it stands under: at every moment of a drag of one of the
-/// node's corners or of the figure, at any zoom, for a name on one line, on three, and on two that become one in a
-/// wider node, and also when the name was just refused and stays open. Where the button is let go it does not jump.
 #[test]
 fn the_field_of_a_name_goes_with_its_figure() {
-    // Which corner is dragged, right and bottom being 1, or the figure itself, and how far on the diagram.
     let corner = |x: f32, y: f32| Some(egui::vec2(x, y));
     let drags = [
         (corner(1.0, 1.0), egui::vec2(0.0, 120.0)),
@@ -416,7 +373,6 @@ fn the_field_of_a_name_goes_with_its_figure() {
                     retype(&mut h, "Guest");
                     tap(&mut h, Key::Enter);
                 }
-                // The field, and how far its top is from where the name starts under the feet of the figure drawn.
                 let field = |h: &Window| {
                     assert!(has_id(h, RENAME), "{how}: the field is open");
                     let (field, (head, ..), card) = (rect_of(h, RENAME), head(h, &node), rect_of(h, &node_id(&node)));
@@ -445,8 +401,6 @@ fn the_field_of_a_name_goes_with_its_figure() {
     }
 }
 
-/// `case:name-open-and-actor-removed`: while its name is typed the figure or the actor goes, by an agent, or the
-/// diagram does: the field closes, and what is typed next is no element's name.
 #[test]
 fn a_name_open_when_the_figure_goes_closes() {
     let ways: [fn(&Actors, &str) -> (&'static str, Json); 3] = [
@@ -475,9 +429,6 @@ fn a_name_open_when_the_figure_goes_closes() {
     }
 }
 
-/// A name or a note's text still open when another diagram shows, by its tab, by what else opens one, or as the
-/// tab closes, belongs to the diagram left: its field closes, a text that fits is taken, one refused says why,
-/// and nothing typed on the other diagram renames anything.
 #[test]
 fn a_text_open_when_another_diagram_shows_ends_there() {
     let cases = ["actor", "class", "note"].into_iter().flat_map(|what| ["tab", "opened", "closed"].map(|way| (what, way)));
@@ -540,9 +491,6 @@ fn a_text_open_when_another_diagram_shows_ends_there() {
     }
 }
 
-/// `case:properties-from-the-canvas`: a figure clicked shows in Properties what its row in Models shows, and an
-/// edit there ends as from Models: the name, the owner and the description, each with every figure and the row
-/// following.
 #[test]
 fn a_figure_clicked_shows_its_actor_in_properties() {
     in_both_appearances(|theme| {
@@ -576,10 +524,6 @@ fn a_figure_clicked_shows_its_actor_in_properties() {
     });
 }
 
-/// `case:move-changes-one-view`, `case:actor-figure-resized`: a figure dragged by its lines or its name, nudged,
-/// and dragged by a corner to a wide, a high and the least size changes its own diagram alone. It keeps its
-/// proportions, never vanishes, its name stays below it and within the node, and all of it is there after undo,
-/// redo and opening the project again.
 #[test]
 fn a_figure_is_moved_and_resized_on_its_own_diagram() {
     in_both_appearances(|theme| {
@@ -596,7 +540,6 @@ fn a_figure_is_moved_and_resized_on_its_own_diagram() {
         let before = node_bounds(&h, &nodes[0]);
         tap(&mut h, Key::ArrowRight);
         assert_eq!(node_bounds(&h, &nodes[0]).x, before.x + 1.0, "{theme:?}: nudged");
-        // By the corner at the bottom right, to a size and back over the opposite corner.
         for to in [egui::vec2(330.0, 107.0), egui::vec2(90.0, 420.0), egui::vec2(2.0, 2.0), egui::vec2(300.0, 260.0)] {
             let card = rect_of(&h, &node_id(&nodes[0]));
             let was = node_bounds(&h, &nodes[0]);
@@ -619,9 +562,6 @@ fn a_figure_is_moved_and_resized_on_its_own_diagram() {
     });
 }
 
-/// `case:actor-figure-appearance`: Appearance shows a figure's own colours, its lines in the text's colour and two
-/// wide, and picks others: the border's draw its lines, the fill its head and the text's its name, on this
-/// diagram alone. `diagram.style` does the same. Each is drawn so after undo, redo and opening again.
 #[test]
 fn a_figure_takes_colours_and_a_width_of_its_own() {
     in_both_appearances(|theme| {
@@ -634,7 +574,6 @@ fn a_figure_takes_colours_and_a_width_of_its_own() {
             let on = |i: &usize| filled(h, rect_of(h, &format!("workspace.appearance.border-width.{i}"))) == Some(tint);
             (0..4).filter(on).collect::<Vec<_>>()
         };
-        // The colours of the figure's lines, of its head and of its name, and the lines' width.
         let look = |h: &Window, node: &str| {
             let (_, ink, fill, width) = head(h, node);
             (ink, fill, name_ink(h, node), width)
@@ -673,7 +612,6 @@ fn a_figure_takes_colours_and_a_width_of_its_own() {
     });
 }
 
-/// The colour the box `at` is filled with.
 fn filled(h: &Window, at: egui::Rect) -> Option<Color32> {
     rect_shapes(h)
         .into_iter()
@@ -681,9 +619,6 @@ fn filled(h: &Window, at: egui::Rect) -> Option<Color32> {
         .map(|(_, fill, _)| fill)
 }
 
-/// `case:actor-long-name`: a name of a hundred letters and one in Japanese stand below their figures on three
-/// lines within the node, the last ending in an ellipsis with no character cut; the pointer and a screen reader
-/// read each whole. A short name has no hover while it can be read, and has it from afar.
 #[test]
 fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
     in_both_appearances(|theme| {
@@ -717,8 +652,6 @@ fn a_long_name_ends_in_an_ellipsis_and_is_read_whole() {
     });
 }
 
-/// The face of Japanese and Chinese, and those of Arabic, Hebrew, Thai and Hindi: each a key and its file in the
-/// fonts input.
 const SQUARES: [(&str, &str); 1] = [("cjk", "noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")];
 const OTHERS: [(&str, &str); 4] = [
     ("arabic", "noto-sans-arabic/NotoSansArabic.ttf"),
@@ -727,14 +660,12 @@ const OTHERS: [(&str, &str); 4] = [
     ("hindi", "noto-sans-devanagari/NotoSansDevanagari-Regular.ttf"),
 ];
 
-/// The face in `file` of the fonts input, which the variable CRAFT_FONTS_DIR names, or why there is none.
 fn face(file: &str) -> Result<Vec<u8>, String> {
     let dir = std::env::var_os("CRAFT_FONTS_DIR").ok_or("CRAFT_FONTS_DIR is not set")?;
     let path = std::path::PathBuf::from(dir).join("fonts").join(file);
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Gives the window the glyphs of the `faces`, where the fonts input has them.
 fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
     for (key, file) in faces {
         let Ok(face) = face(file) else { continue };
@@ -745,18 +676,15 @@ fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
     }
 }
 
-/// Gives the window the glyphs of Japanese and Chinese, where the fonts input has them.
 fn with_japanese_and_chinese(h: &mut Window) {
     with_faces(h, &SQUARES);
 }
 
-/// [`with_japanese_and_chinese`], and those of Arabic, Hebrew, Thai and Hindi.
 fn with_many_scripts(h: &mut Window) {
     with_japanese_and_chinese(h);
     with_faces(h, &OTHERS);
 }
 
-/// The lines the name of the figure `node` is drawn on, from the top, each with its box.
 fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
     let at = rect_of(h, &name_id(node)).expand(1.0);
     let mut lines: Vec<(String, egui::Rect)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).collect();
@@ -764,9 +692,6 @@ fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
     lines
 }
 
-/// What is wrong with `lines` as those of the actor's `name` in the node at `card`, on screen, if anything is: put
-/// together, but for the spaces, they are the name, or a start of it before an ellipsis; none is empty or holds
-/// the ellipsis alone; and each lies in the node, unless one character with its ellipsis is wider.
 fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> Option<&'static str> {
     let bare = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let said = bare(&lines.iter().map(|(text, _)| text.as_str()).collect::<String>());
@@ -776,10 +701,8 @@ fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> O
     if lines.iter().any(|(text, r)| r.width() <= 0.0 || bare(text).trim_end_matches('…').is_empty()) {
         return Some("a line without a letter");
     }
-    // With no room at all a line holds one character, so a text on one line then is one: a flag, a letter with marks.
     let one = |text: &str| archforge_diagram::figure::stick_lines(text.trim_end_matches('…'), 0.0, usize::MAX, |_| 1.0).0.len() == 1;
     let across = |r: &egui::Rect| r.left() > card.left() - 0.5 && r.right() < card.right() + 0.5;
-    // The height of a line's box is rounded to a whole pixel, so the box ends up to half of one lower.
     let down = |r: &egui::Rect| r.top() > card.top() - 0.5 && r.bottom() < card.bottom() + 0.501;
     if !lines.iter().all(|(text, r)| down(r) && (across(r) || one(text))) {
         return Some("out of the node");
@@ -787,8 +710,6 @@ fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> O
     None
 }
 
-/// With nothing selected, Appearance says whole, in every language, what can be selected and what its lines go
-/// around, in the panel as wide as it opens and in the narrowest one.
 #[test]
 fn appearance_says_whole_what_can_be_selected() {
     let Actors { mut h, .. } = actors(ThemeKind::Light);
@@ -812,9 +733,6 @@ fn appearance_says_whole_what_can_be_selected() {
     assert!(cut.is_empty(), "cut short: {cut:?}");
 }
 
-/// A new figure is as large as the design's, whatever its actor is called: its node is made high enough for the
-/// lines the name is reckoned to take, without a font. In the real fonts, those of Japanese and Chinese among
-/// them where the fonts input has one, the name is drawn on no more, so it stays within the node.
 #[test]
 fn a_new_figure_keeps_its_size_over_any_name_in_the_real_fonts() {
     let Actors { mut h, made, lending, .. } = actors(ThemeKind::Light);
@@ -853,7 +771,6 @@ fn a_new_figure_keeps_its_size_over_any_name_in_the_real_fonts() {
     }
 }
 
-/// The texts painted while the pointer rests at `at`.
 fn hovered(h: &mut Window, at: egui::Pos2) -> Vec<String> {
     h.event(egui::Event::PointerMoved(at));
     (0..90).for_each(|_| h.step());
@@ -863,9 +780,6 @@ fn hovered(h: &mut Window, at: egui::Pos2) -> Vec<String> {
     texts
 }
 
-/// `case:note-linked-to-actor`, `case:remove-from-diagram`: the toolbar and the Model menu of a use case diagram
-/// offer Link note. A note's handle dragged onto a figure links it, the link ends at the figure and its name and
-/// follows it, and the figure taken away leaves the note, the actor and its other figure.
 #[test]
 fn a_note_is_linked_to_a_figure() {
     in_both_appearances(|theme| {
@@ -897,8 +811,6 @@ fn a_note_is_linked_to_a_figure() {
     });
 }
 
-/// A note's link as it is drawn, its first and its last end, which the index of the diagram `d` holds at the
-/// very same place: so it is taken where it is seen.
 fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
     fn walk(s: &egui::Shape, out: &mut Vec<[egui::Pos2; 2]>) {
         match s {
@@ -916,7 +828,6 @@ fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
     let recorded = rect_of(h, &format!("workspace.canvas.edge.{link}")).shrink(6.0);
     let indexed = egui::Rect::from_two_pos(ends[0], ends[1]);
     assert!(recorded.min.distance(indexed.min) < 0.1 && recorded.max.distance(indexed.max) < 0.1, "drawn {recorded:?}, taken at {indexed:?}");
-    // Its dashes run from the one end to the other, a gap at most before the last.
     let (mut dashes, along) = (Vec::new(), ends[1] - ends[0]);
     h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut dashes));
     let far = |p: &egui::Pos2| (*p - ends[0]).dot(along.normalized());
@@ -927,7 +838,6 @@ fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
     ends
 }
 
-/// Where a link stands `share` of its way along.
 fn along(ends: [egui::Pos2; 2], share: f32) -> egui::Pos2 {
     ends[0] + (ends[1] - ends[0]) * share
 }
@@ -940,21 +850,15 @@ fn linked(h: &mut Window, d: &str, ends: [&str; 2]) -> String {
     agent(h, "diagram.connect", json!({ "diagram": d, "source": ends[0], "target": ends[1] }))["id"].as_str().unwrap().to_string()
 }
 
-/// The id of each line and the ends of it on the diagram `d`.
 fn lines(h: &mut Window, d: &str) -> Vec<String> {
     let edges = agent(h, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone();
     edges.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
 }
 
-/// A place of the canvas that shows nothing.
 fn empty(h: &Window) -> egui::Pos2 {
     rect_of(h, "workspace.canvas").max - egui::vec2(30.0, 220.0)
 }
 
-/// `case:link-picked-along-its-whole-length`, `case:link-from-actor-to-note`, `case:link-long-name`: a link between
-/// a note and an actor is drawn up to the figure or its name, in the same place whichever of the two it starts at,
-/// and a click anywhere on it takes the link and not the actor, whose empty margin it runs through: with the note
-/// at the side, above, below, two units from the node and over its margin. Delete then takes the link alone.
 #[test]
 fn a_notes_link_is_taken_all_along_up_to_the_figure() {
     for name in ["Member", "Notification service", LONG] {
@@ -983,7 +887,6 @@ fn a_notes_link_is_taken_all_along_up_to_the_figure() {
                 drawn.push(on);
             }
             assert_eq!(drawn[0], [drawn[1][1], drawn[1][0]], "{name}, {at:?}: the same line both ways");
-            // Its end touches the figure from the side and above, and the name from below.
             let (head, label) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
             let end = drawn[0][1];
             if at.1 == 600 {
@@ -998,10 +901,6 @@ fn a_notes_link_is_taken_all_along_up_to_the_figure() {
     }
 }
 
-/// `case:seen-through-a-margin`: what shows through the empty margin of a figure is taken there, not that figure:
-/// another figure's hand and the end of its name, a note, each by a click, a right click and a drag, and the
-/// figure as the target of a note's link too; and `case:figure-and-margin-still-select-actor`: where nothing else shows, a figure is
-/// taken by its margin as by its body and its name, and dragged from there.
 #[test]
 fn what_shows_through_a_figures_margin_is_taken_there() {
     let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
@@ -1054,9 +953,6 @@ fn what_shows_through_a_figures_margin_is_taken_there() {
     }
 }
 
-/// `case:link-dragged-in-the-margin`: a drag that starts on a link in the margin of the figure it ends at moves
-/// neither the figure nor the note, as one that starts on it elsewhere; on an exactly level link the notice says
-/// that a note's link does not bend. A drag beside the link moves the figure.
 #[test]
 fn a_drag_on_a_link_in_a_figures_margin_moves_nothing() {
     for (slanted, y) in [(false, 197), (true, 300)] {
@@ -1089,9 +985,6 @@ fn a_drag_on_a_link_in_a_figures_margin_moves_nothing() {
     }
 }
 
-/// `case:link-while-dragging`, `case:link-resized-figure`, `case:link-after-rename`: while a figure or its note is
-/// dragged or a corner of either is, the link ends where it does once the button is let go, at the figure as it is
-/// drawn there, and is taken there; and it follows a new name, taken back and brought back.
 #[test]
 fn a_notes_link_follows_a_drag_a_resize_and_a_rename() {
     let button = |h: &mut Window, pos, pressed| {
@@ -1150,7 +1043,6 @@ fn a_notes_link_follows_a_drag_a_resize_and_a_rename() {
                 undo(&mut h);
             }
         }
-        // The note under the figure: a name on three lines makes the figure smaller, and the link ends at it.
         let (x, y) = (node_bounds(&h, &node).x as i32, node_bounds(&h, &node).y as i32);
         let is = node_bounds(&h, &note);
         agent(&mut h, "diagram.move", json!({ "nodes": [note], "dx": f64::from(x) - is.x, "dy": f64::from(y) + 260.0 - is.y }));
@@ -1168,7 +1060,6 @@ fn a_notes_link_follows_a_drag_a_resize_and_a_rename() {
     }
 }
 
-/// The words of ordinary names.
 const WORDS: [&str; 26] = [
     "Member",
     "Loans",
@@ -1198,19 +1089,11 @@ const WORDS: [&str; 26] = [
     "and",
 ];
 
-/// `count` names of two to six of [`WORDS`], the same in every run.
 fn ordinary_names(count: usize) -> Vec<String> {
     let mut n = super::beside_an_agent::Numbers(1073);
     (0..count).map(|_| (0..2 + n.under(5)).map(|_| WORDS[n.under(WORDS.len())]).collect::<Vec<_>>().join(" ")).collect()
 }
 
-/// Where a figure and its name are drawn, in light of what is worked out without a font ([`Outline`]), which a
-/// link goes by, and a click where nothing is drawn: the figure's box is the drawn figure's, and the lines of the name are drawn from the
-/// highest box down, no more of them than there are boxes, all in the node; for names short, long, broken within a
-/// word and at a hyphen, cut, in Japanese and Greek, of pairs of letters the font draws together, and of many
-/// ordinary words, in nodes wide, high, low and of the least size.
-///
-/// [`Outline`]: archforge_diagram::grid::Outline
 #[test]
 fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
     let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
@@ -1258,7 +1141,6 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
             let (body, boxes) = (on_screen(&outline.body), outline.name.iter().map(on_screen).collect::<Vec<_>>());
             let lines = name_lines(&h, &node);
             let head = head(&h, &node).0;
-            // The head's middle stands 12 of 74 down the figure's box, in its middle; half a unit is allowed.
             let off = (head.center() - egui::pos2(body.center().x, body.top() + body.height() * 12.0 / 74.0)).length();
             let half = 0.5 * zoom + 0.5;
             let within = |inner: egui::Rangef, outer: egui::Rangef| inner.min > outer.min - half && inner.max < outer.max + half;
@@ -1276,7 +1158,6 @@ fn a_figure_is_drawn_where_it_is_reckoned_to_stand() {
     assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The words that random names are made of, in many scripts, with marks, joined letters and signs of their own.
 const SCRIPTS: [&str; 34] = [
     "مدير",
     "النظام",
@@ -1314,16 +1195,9 @@ const SCRIPTS: [&str; 34] = [
     "﷽",
 ];
 
-/// Names of random words of [`SCRIPTS`], joined with spaces, without them and with several, in the real fonts of
-/// Arabic, Hebrew, Thai, Hindi, Japanese and Chinese where the fonts input has them, in nodes of random sizes, many
-/// a multiple of 15 or of 15.3 wide, which is what a Japanese or Chinese character takes in the font and in the
-/// reckoning: at 100 %, at `zooms` random zooms with the canvas moved, and while the figure is dragged at the last of
-/// them, each is drawn as [`wrong_with`] asks and on the very same lines. One name for each of the `rounds` seeds
-/// from `first` on.
 fn names_at_random(first: u64, rounds: u64, zooms: usize) {
     let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
     with_many_scripts(&mut h);
-    // Its texts would lie over the name's.
     h.state_mut().canvas.minimap_open = false;
     let mut faults = 0;
     for seed in first..first + rounds {
@@ -1331,7 +1205,6 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
         let mut n = super::beside_an_agent::Numbers(seed);
         let words = 1 + n.under(6);
         let name = (0..words).map(|_| SCRIPTS[n.under(SCRIPTS.len())]).collect::<Vec<_>>().join([" ", "", "   "][n.under(3)]);
-        // A name holds 128 characters at most.
         let name = name.chars().take(128).collect::<String>().trim_end().to_string();
         let whole = |i: usize| i as f64;
         let widths = [172.0, 15.0 * whole(2 + n.under(20)), 15.3 * whole(4 + n.under(12)), whole(20 + n.under(380))];
@@ -1340,7 +1213,6 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
         agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
         let mut at = vec![(1.0, egui::Vec2::ZERO)];
-        // As far in and as far aside as the figure stays on the canvas.
         let room = rect_of(&h, "workspace.canvas").size() - egui::vec2(120.0, 120.0);
         let most = (room / egui::vec2(width as f32, height as f32)).min_elem().clamp(0.31, 3.0);
         at.extend((0..zooms).map(|_| {
@@ -1361,7 +1233,6 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
             said.get_or_insert(texts);
         };
         for (zoom, pan) in at {
-            // The figure stands at 300, 200 on the diagram: near the top left of the canvas, moved on by `pan`.
             h.state_mut().canvas.zoom = zoom;
             h.state_mut().canvas.pan = egui::vec2(-300.0, -200.0) * zoom + pan;
             h.run();
@@ -1377,7 +1248,6 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
     assert_eq!(faults, 0, "FAULTS {faults}, each on a line of its own");
 }
 
-/// Presses at `from`, drags to each of `to` with `look` at what is drawn there, and lets go at the last.
 fn held(h: &mut Window, from: egui::Pos2, to: &[egui::Pos2], mut look: impl FnMut(&Window)) {
     let button = |h: &mut Window, pos, pressed| {
         h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
@@ -1393,17 +1263,12 @@ fn held(h: &mut Window, from: egui::Pos2, to: &[egui::Pos2], mut look: impl FnMu
     button(h, *to.last().unwrap_or(&from), false);
 }
 
-/// A name in any script and any mix of them is drawn as it is written, in nodes of many sizes, and neither a zoom
-/// nor a drag breaks it anew ([`names_at_random`]; `case:right-to-left-name`, `case:mixed-direction-name`,
-/// `case:letters-with-marks`, `case:long-word`, `case:cut-name`).
 #[test]
 fn a_name_in_any_script_is_drawn_as_it_is_written() {
     names_at_random(1073, 1200, 0);
     names_at_random(5073, 300, 3);
 }
 
-/// The names of [`a_name_in_any_script_is_drawn_as_it_is_written`], many more of them and others every night. It
-/// fails without the fonts of all these scripts: boxes in their place would find hardly any fault.
 #[test]
 #[ignore = "a long run"]
 fn long_run_names_in_any_script() {
@@ -1413,9 +1278,6 @@ fn long_run_names_in_any_script() {
     names_at_random(given("LONG_SEED").unwrap_or(1073), given("LONG_ROUNDS").unwrap_or(20_000), 5);
 }
 
-/// A name that fills its node to the last unit, as a Japanese or Chinese one does in a node as wide as some of its
-/// characters, stays on its lines while the person zooms with the gesture, drags the figure and drags its lower edge, and the
-/// link of a note under it ends, while the figure is dragged, where it does once the button is let go.
 #[test]
 fn a_name_that_just_fits_stays_on_its_lines() {
     let (Actors { mut h, member, lending, .. }, [node, _]) = figures(ThemeKind::Light);
@@ -1426,10 +1288,6 @@ fn a_name_that_just_fits_stays_on_its_lines() {
     let edge = format!("workspace.canvas.edge.{link}");
     for name in ["図書館の会員サービス担当者", "客户服务经理和仓库管理员"] {
         agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
-        // A character takes 15 in the font and 15.3 in the reckoning, and each of these widths is a whole number of
-        // one or the other. A width is read in steps of 1/64, so 107.1 is a hair too narrow for its seventh character
-        // of the reckoning and holds six. The last one, as a corner let go anywhere can leave it, lies between two of
-        // those steps: it is zoomed, and not dragged.
         for width in [76.5_f64, 90.0, 105.0, 107.1, 120.0, 122.4, 150.0, 153.0, 180.0, 119.992_187_5] {
             agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": 149 }));
             h.state_mut().canvas.zoom = 1.0;
@@ -1449,7 +1307,6 @@ fn a_name_that_just_fits_stays_on_its_lines() {
                 h.state_mut().canvas.pan = egui::vec2(-260.0, -160.0) * zoom;
                 h.run();
                 let card = rect_of(&h, &node_id(&node));
-                // How large the name is, and where it is in the node.
                 let stands = |h: &Window| {
                     let (name, card) = (rect_of(h, &name_id(&node)), rect_of(h, &node_id(&node)));
                     (name.size(), name.center() - card.center())
@@ -1480,20 +1337,13 @@ fn a_name_that_just_fits_stays_on_its_lines() {
     }
 }
 
-/// What is seen comes before a figure's empty room (`case:seen-through-a-margin`): the letters of a name take a
-/// click, a double click, a right click, a drag and the end of a note's link all along, and show a cut name whole,
-/// also where a figure placed later has its margin over them, the room of a line its name did not need, or the room
-/// beside a short line. A note over the letters hides them, and takes the pointer there.
 #[test]
 fn the_letters_of_a_name_come_before_another_figures_empty_room() {
-    // The earlier name, the later one, and where it stands beside or over the earlier.
     for (name, later, by) in [
         ("Notification Coordinator", "HR", (125, 0)),
         ("Notification Coordinator HR", "HR", (110, 0)),
         (LONG, "HR", (125, 0)),
-        // The later figure's own name is reckoned on two lines and drawn on the first of them.
         ("HR", "Notification Coordinator", (40, -21)),
-        // The room beside the later name's short second line.
         (LONG, "Regional Administrator HR", (70, 21)),
     ] {
         let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
@@ -1503,7 +1353,6 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
         let far = note(&mut h, &lending, (300, 520));
         h.run();
         let (own, over) = (name_lines(&h, &a), rect_of(&h, &node_id(&b)));
-        // What is drawn of the later one: its figure, and the lines of its name.
         let zoom = h.state().canvas.zoom;
         let drawn = figure_box(&h, &lending, &b).expand(2.0 * zoom);
         let label = rect_of(&h, &name_id(&b));
@@ -1511,7 +1360,6 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
         let words: Vec<egui::Rect> = words.map(|(_, r)| r.expand(1.0)).collect();
         assert!(!words.is_empty());
         let on_b = |at: egui::Pos2| drawn.contains(at) || words.iter().any(|r| r.contains(at));
-        // A line of the earlier name is not one of the later.
         let own: Vec<_> = own.into_iter().filter(|(text, _)| name.contains(text.trim_end_matches('…')) && !later.contains(text.as_str())).collect();
         let mut tried: Vec<egui::Pos2> = Vec::new();
         for (_, line) in &own {
@@ -1551,7 +1399,6 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
             let beside = whole(&mut h, away);
             assert_eq!(whole(&mut h, at), beside + usize::from(name == LONG), "{name:?} under {later:?}: the pointer at {at:?}");
         }
-        // A note over the letters hides them.
         let bounds = node_bounds(&h, &a);
         let cover = note(&mut h, &lending, (bounds.x as i32, bounds.y as i32));
         agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 400, "height": 200 }));
@@ -1563,9 +1410,6 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
     }
 }
 
-/// A note over the letters of a name takes the pointer also where a figure on top of both was reckoned to have a
-/// line of its name that it did not need; and a figure takes a press on itself while its name is typed, also where
-/// letters of another lie under it.
 #[test]
 fn what_hides_letters_takes_the_pointer_there() {
     let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
@@ -1574,7 +1418,6 @@ fn what_hides_letters_takes_the_pointer_there() {
     let under = place(&mut h, &lending, &member, 200, 200);
     let cover = note(&mut h, &lending, (200, 200));
     agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 172, "height": 140 }));
-    // Its name is drawn on one line, over the note, and the second line it was reckoned to take over the letters.
     let over = place(&mut h, &lending, &other, 200, 180);
     h.run();
     let s = h.state().session.as_ref().unwrap();
@@ -1591,7 +1434,6 @@ fn what_hides_letters_takes_the_pointer_there() {
     click(&mut h, at);
     assert_eq!(selected(&h), std::slice::from_ref(&cover), "the note between them at {at:?}, letters {letters:?}, words {words:?}");
 
-    // The later figure's body over the letters of the earlier name.
     agent(&mut h, "diagram.unplace", json!({ "nodes": [cover] }));
     agent(&mut h, "diagram.move", json!({ "nodes": [over], "dx": 0, "dy": 60 }));
     h.run();
@@ -1608,7 +1450,6 @@ fn what_hides_letters_takes_the_pointer_there() {
     assert_eq!((y(&h, &under), y(&h, &over) > 270.0), (200.0, true), "the figure whose name is typed is the one that is dragged");
 }
 
-/// Where the grid holds the figure of `node` on the diagram `d`, its name aside, on screen.
 fn figure_box(h: &Window, d: &str, node: &str) -> egui::Rect {
     let s = h.state().session.as_ref().unwrap();
     let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), s.doc().by_uuid(id(d)).unwrap());
@@ -1618,9 +1459,6 @@ fn figure_box(h: &Window, d: &str, node: &str) -> egui::Rect {
     egui::Rect::from_min_size(min, egui::vec2(body.width as f32, body.height as f32) * zoom)
 }
 
-/// What stands on each line of a name, at every zoom the same: names from right to left and of both directions with
-/// their first words on the first line, letters kept with their marks, a word too long for a line broken between two
-/// characters, and names the font sets on a line less than reckoned.
 #[test]
 fn a_name_breaks_where_it_is_written_to() {
     let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
@@ -1654,8 +1492,6 @@ fn a_name_breaks_where_it_is_written_to() {
     }
 }
 
-/// `case:name-in-any-width`: at every width a drag of the node's edge passes, a name is drawn as [`wrong_with`]
-/// asks, with no line empty and none of only an ellipsis.
 #[test]
 fn a_name_is_drawn_right_at_every_width() {
     let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
@@ -1677,9 +1513,6 @@ fn a_name_is_drawn_right_at_every_width() {
     assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// `case:nothing-taken-beside-a-short-name` (AR-1073): the room beside a name, and beside a short line of it, is
-/// not the figure's. A note under it is taken there, and a note's link is drawn on through it to the name, for
-/// names on one line and on several, short in the last one, and cut.
 #[test]
 fn the_room_beside_a_name_is_not_the_figures() {
     for (name, height) in [
@@ -1716,7 +1549,6 @@ fn the_room_beside_a_name_is_not_the_figures() {
                 assert_eq!(selected(&h), std::slice::from_ref(&member), "{name}: at {on:?} on {line:?}");
             }
         }
-        // Links from all around, near the level of each line: each ends at the figure or right at a line.
         let zoom = h.state().canvas.zoom;
         let aside = note(&mut h, &lending, (640, 400));
         let link = linked(&mut h, &lending, [&aside, &figure]);
@@ -1732,16 +1564,11 @@ fn the_room_beside_a_name_is_not_the_figures() {
     }
 }
 
-/// The title and the lines of the open question before a removal, and whether it offers to take the figure off
-/// the diagram alone.
 fn asked(h: &Window) -> (String, Vec<String>, bool) {
     let lines = painted(h).into_iter().filter(|t| t.contains("disappear")).collect();
     (delete_title(h), lines, has_id(h, "workspace.explorer.delete.unplace"))
 }
 
-/// `case:delete-shown-actor`: the figure's menu, ⇧⌫ on the canvas, Delete in Models and the row's own menu each
-/// ask first and say that two diagrams show the actor. Cancelled nothing goes; confirmed the actor goes with both
-/// figures, in one undo step that brings them back to their places.
 #[test]
 fn deleting_an_actor_on_diagrams_asks_first() {
     in_both_appearances(|theme| {
@@ -1785,8 +1612,6 @@ fn deleting_an_actor_on_diagrams_asks_first() {
     });
 }
 
-/// `case:delete-several-actors`: two figures and a note selected are asked about once with ⇧⌫, on the actors
-/// alone, and go in one undo step; the note stays, as it does beside a class. Delete takes all three off.
 #[test]
 fn several_figures_go_in_one_step() {
     let (Actors { mut h, made, member, lending, .. }, _) = figures(ThemeKind::Light);
@@ -1816,7 +1641,6 @@ fn several_figures_go_in_one_step() {
     assert_eq!(rows_now(&h), before, "in one step too");
 }
 
-/// `case:diagram-removed-keeps-actor`: a diagram deleted in Diagrams takes its figures and no actor.
 #[test]
 fn a_diagram_deleted_keeps_its_actors() {
     let (Actors { mut h, member, lending, returns, .. }, _) = figures(ThemeKind::Light);
@@ -1837,9 +1661,6 @@ fn a_diagram_deleted_keeps_its_actors() {
     assert_eq!(rows_now(&h), before);
 }
 
-/// `case:actor-out-of-sight-and-keys`: with its figure selected and scrolled away by the wheel, the arrows move it,
-/// F2 brings it back into sight with its name open, Delete takes it off the diagram and ⇧⌫ asks to delete the
-/// actor, and all of it is the same for a class on a structure diagram.
 #[test]
 fn the_keys_reach_a_figure_out_of_sight() {
     for actor in [true, false] {
@@ -1888,11 +1709,6 @@ fn the_keys_reach_a_figure_out_of_sight() {
     }
 }
 
-/// The keys pressed in Models are Models' alone, though the canvas had them before (AR-1073): with an actor, a
-/// class or a package selected by its row that the open diagram shows, with its menu open by the right button or
-/// by Shift+F10, with the menu of Models' + open, and with its row folded away, no key changes the diagram or
-/// opens a name or a row on it, whatever is held with it. On the row, F2 opens the name there and Delete asks
-/// there; under a menu both do nothing. A press on the canvas gives it the keys back.
 #[test]
 fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
     let menu_open = |h: &Window| ids(h).iter().any(|i| i.starts_with("workspace.explorer.contextMenu") || i.starts_with("workspace.explorer.add."));
@@ -1962,10 +1778,6 @@ fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
     }
 }
 
-/// Out of sight, Models has no keys (AR-1073): after a click on an actor's row, with its menu open or not, F2, an
-/// arrow, Delete and Backspace act on the figure selected on the canvas as soon as Models is folded away, Diagrams
-/// or Versions shows in its place, each by its icon or without a press by the View menu, or the window has no room
-/// for it. No press on the canvas is needed first.
 #[test]
 fn models_out_of_sight_leaves_its_keys_to_the_canvas() {
     use archforge_ui_egui::{actions, view_menu};
@@ -2018,10 +1830,6 @@ fn models_out_of_sight_leaves_its_keys_to_the_canvas() {
     }
 }
 
-/// What is selected without a row in Models takes the keys it takes on the canvas, though Models was clicked last
-/// (AR-1073): a note, a note's link, a line, several nodes, and an actor and a class that the filter of Models
-/// hides, selected by an agent, or found and opened by the search. Each key does there what it does after a click
-/// on the canvas, and Delete and Backspace take what is selected off the diagram or out of the model.
 #[test]
 fn what_models_does_not_list_keeps_its_keys_on_the_canvas() {
     let keys = [
@@ -2112,9 +1920,6 @@ fn what_models_does_not_list_keeps_its_keys_on_the_canvas() {
     }
 }
 
-/// An actor whose row was clicked and folded away in Models, then found by the search, has its row again there: the
-/// keys act on it, and the figure stays. With a filter that hides the row they are the canvas's, also when the filter
-/// was typed after a click on that very row.
 #[test]
 fn an_actor_found_by_the_search_has_its_keys_where_it_shows() {
     for (filter, first) in [("", false), ("Loan", true), ("Loan", false)] {
@@ -2149,8 +1954,6 @@ fn an_actor_found_by_the_search_has_its_keys_where_it_shows() {
     }
 }
 
-/// An n-ary association being drawn end by end gives its last end back with Backspace after a click on the empty
-/// part of Models, which leaves nothing selected there (AR-1073).
 #[test]
 fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
     let ends = |h: &Window| match uml_of(h.state()).nary.as_ref() {
@@ -2186,8 +1989,6 @@ fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
     }
 }
 
-/// A click on a row of Models and the key after it may come in one frame, as they do when the frame before was
-/// slow: the key is not the canvas's then, whatever was selected before, and the diagram stays as it was.
 #[test]
 fn a_key_right_behind_a_click_in_models_leaves_the_diagram_as_it_is() {
     for (pressed, noted) in [Key::Delete, Key::Backspace, Key::F2].into_iter().flat_map(|k| [(k, false), (k, true)]) {
@@ -2202,7 +2003,6 @@ fn a_key_right_behind_a_click_in_models_leaves_the_diagram_as_it_is() {
         let at = rect_of(&h, &row(&member)).center();
         h.event(egui::Event::PointerMoved(at));
         h.step();
-        // The harness gives each event it is handed a frame of its own; these three share one.
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         let typed = egui::Event::Key { key: pressed, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
         h.input_mut().events.extend([button(true), button(false), typed]);
@@ -2215,7 +2015,6 @@ fn a_key_right_behind_a_click_in_models_leaves_the_diagram_as_it_is() {
     }
 }
 
-/// A tool armed on the canvas is put down with Escape after a click in Models too, which has no use for the key.
 #[test]
 fn escape_after_a_click_in_models_puts_the_tool_down() {
     let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
@@ -2227,8 +2026,6 @@ fn escape_after_a_click_in_models_puts_the_tool_down() {
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select);
 }
 
-/// `case:actor-figures-arranged`: Arrange diagram lays the figures out, long names, a wide and a small one among
-/// them, so that none covers another, one undo step that changes no other diagram.
 #[test]
 fn arrange_lays_the_figures_out() {
     let (Actors { mut h, made, lending, returns, .. }, nodes) = figures(ThemeKind::Light);
@@ -2255,8 +2052,6 @@ fn arrange_lays_the_figures_out() {
     assert_eq!(rows_now(&h), before, "one undo step");
 }
 
-/// `case:actor-in-older-version`: an older version draws the figures as current work does, and a press, a drag, a
-/// corner, a double click, the menu, a key and Appearance change none of them.
 #[test]
 fn an_older_version_shows_its_figures_to_look_at() {
     in_both_appearances(|theme| {
@@ -2300,8 +2095,6 @@ fn an_older_version_shows_its_figures_to_look_at() {
     });
 }
 
-/// In each language a drop that places nothing says why, the undo step is named, and nothing about a figure is
-/// without a name for a screen reader.
 #[test]
 fn figures_speak_every_language() {
     for language in archforge_ui_egui::i18n::LANGUAGES.iter().map(|l| l.code) {

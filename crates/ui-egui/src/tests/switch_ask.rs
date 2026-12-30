@@ -1,5 +1,3 @@
-//! The question before a branch switch and the failure after it (`crate::switch_ask`).
-
 use super::*;
 use crate::SaveError;
 use crate::close_ask::Ask;
@@ -9,22 +7,18 @@ const SWITCH: &str = "switch-ask.switch";
 const CANCEL: &str = "switch-ask.cancel";
 const CLOSE: &str = "switch-ask.close";
 
-/// Asks to switch to `elsewhere` from `main`, and draws the answer.
 fn asking(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     *host.branch_now.lock().unwrap() = Some("main".to_string());
     h.state_mut().ask_switch_branch("elsewhere".to_string()).unwrap();
     h.run_steps(2);
 }
 
-/// Answers the question with `answer`, then lets the switch reach the host.
 fn answered(h: &mut Harness<'static, Shell>, host: &SavingHost, answer: &str) {
     asking(h, host);
     click_id(h, answer);
     h.run_steps(4);
 }
 
-/// Unsaved work asks first, saying where it stays and that undo starts fresh; Cancel does nothing.
-/// Switch goes without saving, and the question's Save version and switch saves first.
 #[test]
 fn unsaved_work_asks_and_each_answer_does_what_it_says() {
     in_both(work_and_earlier, |mut h, host, earlier| {
@@ -57,8 +51,6 @@ fn unsaved_work_asks_and_each_answer_does_what_it_says() {
     });
 }
 
-/// A screen reader finds the question as a dialog named by what it asks, and its buttons by their
-/// words (AR-899).
 #[test]
 fn the_question_is_said_as_a_dialog_by_what_it_asks() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -71,7 +63,6 @@ fn the_question_is_said_as_a_dialog_by_what_it_asks() {
     });
 }
 
-/// No unsaved work: no question, the switch starts at once.
 #[test]
 fn no_unsaved_work_switches_at_once() {
     in_both_appearances(|theme| {
@@ -87,8 +78,6 @@ fn no_unsaved_work_switches_at_once() {
     });
 }
 
-/// The reason a switch failed ends as a sentence before the next one, whether it came with a full stop or not; one that
-/// ends with a command, on a line of its own, stays as it is.
 #[test]
 fn why_a_switch_failed_ends_as_a_sentence() {
     let next = "You are still on main and your work is unchanged.";
@@ -110,7 +99,6 @@ fn why_a_switch_failed_ends_as_a_sentence() {
     }
 }
 
-/// The status bar says Not saved, and Save reaches the project though nothing in it is unsaved.
 #[track_caller]
 fn save_tries_again(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     assert!(!h.state().shown_unsaved() && painted(h).iter().any(|t| t == "Not saved"), "{:?}", painted(h));
@@ -118,8 +106,6 @@ fn save_tries_again(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     assert_eq!(host.saves.lock().unwrap().len(), 1);
 }
 
-/// A save that said an error may have made a version all the same, so once its edit is undone the project may hold more
-/// than the window shows. A switch that fails after that changes nothing about it: Save tries again.
 #[test]
 fn a_failed_switch_does_not_make_a_failed_save_look_saved() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -139,7 +125,6 @@ fn a_failed_switch_does_not_make_a_failed_save_look_saved() {
     });
 }
 
-/// So it is after a restore that could not tell whether it had kept the unsaved work as a version.
 #[test]
 fn a_restore_that_cannot_tell_whether_the_work_was_kept_does_not_look_saved() {
     in_both(work_and_earlier, |mut h, host, earlier| {
@@ -154,8 +139,6 @@ fn a_restore_that_cannot_tell_whether_the_work_was_kept_does_not_look_saved() {
     });
 }
 
-/// A failed save stops the switch and says whether a version was made and that nothing moved; a
-/// switch failing after the save says the work is saved; one that can't write its rows is refused.
 #[test]
 fn a_failed_save_or_switch_says_what_became_of_the_work() {
     let no_version = SaveError::Commit { why: "disk full".into(), version: crate::VersionAfter::None };
@@ -182,7 +165,6 @@ fn a_failed_save_or_switch_says_what_became_of_the_work() {
 
         add_schema(&mut h, "again");
         asking(&mut h, &host);
-        // The host could not write the work: the switch it is asked for is refused.
         *host.write_error.lock().unwrap() = Some("No rows.".into());
         click_id(&mut h, SWITCH);
         h.run_steps(6);
@@ -194,8 +176,6 @@ fn a_failed_save_or_switch_says_what_became_of_the_work() {
     });
 }
 
-/// A switch that fails behind another question says so, as it stood then, once that one closes and
-/// its project shows again; once another session has replaced the one it ended on, it is dropped.
 #[test]
 fn a_failure_waits_for_the_question_up_when_it_ends() {
     in_both(work_and_earlier, |mut h, host, earlier| {
@@ -224,8 +204,6 @@ fn a_failure_waits_for_the_question_up_when_it_ends() {
     });
 }
 
-/// Save answered to another tab's question shows that tab and closes it: a switch failure kept
-/// meanwhile isn't shown over that tab's session, and is shown once its own session shows again.
 #[test]
 fn a_failure_outlasts_saving_and_closing_another_tab() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -251,8 +229,6 @@ fn a_failure_outlasts_saving_and_closing_another_tab() {
     });
 }
 
-/// With a Chat turn running, its question comes first; Stop and go on leads to the question about
-/// unsaved work, and the question about Chat isn't asked again.
 #[test]
 fn chat_is_asked_about_first_and_only_once() {
     in_both_appearances(|theme| {
@@ -272,8 +248,6 @@ fn chat_is_asked_about_first_and_only_once() {
     });
 }
 
-/// While the question is up, typed keys and Undo don't reach the window behind; Escape alone
-/// cancels, with a modifier it does nothing.
 #[test]
 fn keys_stay_with_the_question_and_escape_cancels() {
     in_both_appearances(|theme| {

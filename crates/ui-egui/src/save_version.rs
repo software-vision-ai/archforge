@@ -1,7 +1,3 @@
-//! The Save version dialog (AR-251, page 09 of the design): a review of what changed, a description
-//! and a save of exactly the state reviewed. The review is tied to the session's revision: when
-//! that moves the dialog says so, and Save waits until the summary is of the rows now shown.
-
 use std::path::PathBuf;
 
 use archforge_notations::differences::Area;
@@ -14,39 +10,26 @@ use crate::versions::{last_saved, settled};
 use crate::{SaveState, Shell, widgets};
 
 const WIDTH: f32 = 480.0;
-/// The most characters of a description: the design's.
 const MOST: usize = 200;
 
-/// The dialog while it is open.
 pub struct Dialog {
-    /// The project and session it reviews.
     about: (PathBuf, u64),
     pub(crate) text: String,
-    /// The session's revision the summary is of.
     reviewed: u64,
-    /// The model changed after the dialog opened.
     moved: bool,
-    /// The save asked for, while it runs.
     ticket: Option<u64>,
-    /// Why the last try did not save; what was typed stays.
     error: Option<String>,
-    /// The field has been given the keyboard; Enter gives it up, so it is given back.
     focused: bool,
 }
 
-/// What the dialog is about now: the project shown and its session.
 fn about(shell: &Shell) -> Option<(PathBuf, u64)> {
     shell.project.as_ref().map(|o| (o.path.clone(), shell.session_generation()))
 }
 
-/// Whether Save version… is off only until the list has said: the project is held, or a comparison
-/// or the read after a save is still to answer. A comparison that failed has said.
 pub(crate) fn waiting(shell: &Shell) -> bool {
     shell.is_held() || (!settled(shell) && shell.versions.compare_failed.is_none())
 }
 
-/// Why Save version… is off, when it is: it needs current work with settled changes to save. With
-/// none listed, text typed that waits to be written is why, never "no changes" (AR-381).
 pub(crate) fn off_because(shell: &Shell) -> Option<String> {
     if shell.viewing.is_some() {
         Some(tr("Back to current work to save a version"))
@@ -65,20 +48,16 @@ pub(crate) fn off_because(shell: &Shell) -> Option<String> {
     }
 }
 
-/// Opens the dialog on the state now shown, when Save version… is on.
 pub(crate) fn open(shell: &mut Shell) {
     let (None, Some(about), Some(session)) = (off_because(shell), about(shell), shell.session.as_ref()) else { return };
     let dialog = Dialog { about, text: String::new(), reviewed: session.revision(), moved: false, ticket: None, error: None, focused: false };
     shell.versions.dialog = Some(dialog);
 }
 
-/// Closes the dialog; the button that opened it takes the keyboard back when next drawn.
 fn close(shell: &mut Shell) {
     (shell.versions.dialog, shell.versions.focus_save) = (None, true);
 }
 
-/// Once per frame, whatever is drawn: the dialog goes with its project, session or a hold, follows
-/// a model that moved once the summary is of it, and takes how its save went.
 pub(crate) fn frame(shell: &mut Shell) {
     let now = about(shell);
     let (is_settled, revision) = (settled(shell) && shell.versions.compare_failed.is_none(), shell.session.as_ref().map(|s| s.revision()));
@@ -105,12 +84,10 @@ pub(crate) fn frame(shell: &mut Shell) {
     }
 }
 
-/// Whether Save can go: a description, the summary of the rows now shown, and nothing saving.
 fn can_save(shell: &Shell, d: &Dialog) -> bool {
     !d.text.trim().is_empty() && settled(shell) && shell.versions.working > 0 && d.ticket.is_none() && !shell.is_saving()
 }
 
-/// Saves what was reviewed, under the description typed.
 fn save(shell: &mut Shell) {
     let Some(d) = shell.versions.dialog.as_ref().filter(|d| can_save(shell, d)) else { return };
     let (text, reviewed, before) = (d.text.trim().to_string(), d.reviewed, shell.save_ticket);
@@ -121,8 +98,6 @@ fn save(shell: &mut Shell) {
     }
 }
 
-/// What the review says changed, and since when: model elements, diagrams and skills, each only
-/// when there is one.
 fn summary(shell: &Shell) -> String {
     let count = |area| shell.versions.changes.iter().filter(|d| d.area == area).count() as u64;
     let (model, diagrams, skills) = (count(Area::Model), count(Area::Diagram), count(Area::Skill));
@@ -148,8 +123,6 @@ fn summary(shell: &Shell) -> String {
     }
 }
 
-/// The dialog over the window, when it is open: drawn after the window behind it, as the keys held
-/// back from that window are given back for it.
 pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui) {
     if shell.versions.dialog.is_none() {
         return;
@@ -167,8 +140,6 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui) {
     }
 }
 
-/// What the dialog holds; true when it should close, on Cancel or Escape pressed alone, which waits
-/// for a save under way to answer.
 fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool {
     let Some(d) = shell.versions.dialog.as_ref() else { return true };
     let (moved, error, focused, idle, mut text) = (d.moved, d.error.clone(), d.focused, d.ticket.is_none(), d.text.clone());
@@ -184,7 +155,6 @@ fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool
     let notice = moved.then(|| tr("The model changed while this was open. The summary is up to date again."));
     let warned = error.clone().map(|e| (e, p.danger, p.danger_tint)).or(notice.map(|n| (n, p.text, p.amber_tint)));
     let warning = warned.as_ref().map(|(w, ink, _)| ux::galley_rows(&paint, w, types::SMALL, *ink, Some(inner - 44.0), 4));
-    // The design gives the intro way to a warning, and the hint to a failure.
     let (hint, hint_gap) =
         if error.is_some() { (String::new(), 0.0) } else { (tr("One line, at most 200 characters. It stays in the history."), 20.0) };
     let extra = warning.as_ref().map_or(intro.size().y + 8.0, |g| g.size().y + 12.0 + hint_gap);

@@ -1,10 +1,3 @@
-//! A toy metamodel in exactly the shape the generator will emit for a real one: a `Metamodel`
-//! description built with the `Builder`, one struct per concrete metaclass with every inherited
-//! property flattened into a field, a `Reflect` for each, and the `Slabs`. Twenty metaclasses cut
-//! from UML's kernel: packages, classes with attributes, operations and generalizations,
-//! associations with member ends, multiplicities, comments, literals, primitive types and
-//! enumerations. Tests only (the `testing` feature).
-
 use std::sync::{Arc, LazyLock};
 
 use crate::id::Uuid;
@@ -25,7 +18,6 @@ const fn d(local: u16) -> DataId {
     DataId::new(INDEX, local)
 }
 
-// Data types.
 pub const BOOLEAN: DataId = d(0);
 pub const INTEGER: DataId = d(1);
 pub const REAL: DataId = d(2);
@@ -34,7 +26,6 @@ pub const UNLIMITED: DataId = d(4);
 pub const AGGREGATION_KIND: DataId = d(5);
 pub const DIRECTION_KIND: DataId = d(6);
 
-// Classes, supers before subclasses.
 pub const ELEMENT: ClassId = c(0);
 pub const COMMENT: ClassId = c(1);
 pub const NAMED_ELEMENT: ClassId = c(2);
@@ -56,7 +47,6 @@ pub const PRIMITIVE_TYPE: ClassId = c(17);
 pub const ENUMERATION: ClassId = c(18);
 pub const ENUMERATION_LITERAL: ClassId = c(19);
 
-// Properties, in declaration order.
 pub const ELEMENT_OWNED_ELEMENT: PropId = p(0);
 pub const ELEMENT_OWNED_COMMENT: PropId = p(1);
 pub const COMMENT_BODY: PropId = p(2);
@@ -74,8 +64,6 @@ pub const MULTIPLICITY_LOWER_VALUE: PropId = p(13);
 pub const MULTIPLICITY_UPPER_VALUE: PropId = p(14);
 pub const MULTIPLICITY_IS_ORDERED: PropId = p(15);
 pub const MULTIPLICITY_IS_UNIQUE: PropId = p(16);
-/// A multiplicity's lower bound as a number, derived from its lower value and never stored, as
-/// UML's is: a single data value a reader of cards must leave out.
 pub const MULTIPLICITY_LOWER: PropId = p(17);
 pub const PROPERTY_AGGREGATION: PropId = p(18);
 pub const PROPERTY_ASSOCIATION: PropId = p(19);
@@ -219,8 +207,6 @@ fn build() -> Result<Arc<Metamodel>, MetaError> {
         ASSOCIATION_MEMBER_END,
         PropertySpec::new("memberEnd", ASSOCIATION, TypeRef::Class(PROPERTY)).many().ordered().opposite(PROPERTY_ASSOCIATION),
     )?;
-    // The ends the association owns: a composite subset of the member ends, whose opposite
-    // (Property::association) a pushed end gets through the superset.
     prop(
         &mut b,
         ASSOCIATION_OWNED_END,
@@ -255,7 +241,6 @@ fn build() -> Result<Arc<Metamodel>, MetaError> {
 
 static METAMODEL: LazyLock<Result<Arc<Metamodel>, MetaError>> = LazyLock::new(build);
 
-/// The toy metamodel, as the generator would hand it over.
 pub fn metamodel() -> Result<Arc<Metamodel>, MetaError> {
     METAMODEL.clone()
 }
@@ -264,7 +249,6 @@ pub fn universe() -> Result<Arc<Universe>, MetaError> {
     Ok(Arc::new(Universe::new(vec![metamodel()?])?))
 }
 
-/// A store over the toy with deterministic ids: a counter in the random bits, a fixed time.
 pub fn store() -> Result<Store, MetaError> {
     Ok(Store::new(universe()?, Box::new(ToySlabs::default()), counter_ids()))
 }
@@ -278,8 +262,6 @@ pub fn counter_ids() -> Box<dyn FnMut() -> Uuid + Send> {
         Uuid::v7(1_761_670_800_000, r)
     })
 }
-
-// The generated shape: a struct per concrete metaclass with the inherited fields flattened.
 
 macro_rules! field_get {
     ($self:ident, str $f:ident) => {
@@ -352,7 +334,6 @@ macro_rules! field_type {
     (obj) => { Option<Obj> };
 }
 
-/// Declares a metaclass struct: single-valued fields with their kind and property, then the lists.
 macro_rules! metaclass {
     ($name:ident, $class:expr, { $($kind:ident $f:ident = $p:expr),* $(,)? } , { $($lf:ident = $lp:expr),* $(,)? }) => {
         #[derive(Debug, Clone, Default, PartialEq)]
@@ -431,7 +412,6 @@ metaclass!(PrimitiveTypeObj, PRIMITIVE_TYPE, { str name = NAMED_ELEMENT_NAME }, 
 metaclass!(EnumerationObj, ENUMERATION, { str name = NAMED_ELEMENT_NAME }, { owned_comment = ELEMENT_OWNED_COMMENT, owned_literal = ENUMERATION_OWNED_LITERAL });
 metaclass!(EnumerationLiteralObj, ENUMERATION_LITERAL, { str name = NAMED_ELEMENT_NAME }, { owned_comment = ELEMENT_OWNED_COMMENT });
 
-/// The defaults the metamodel declares, applied at creation.
 trait WithDefaults: Default {
     fn fresh() -> Self;
 }
@@ -470,7 +450,6 @@ plain_defaults!(
     EnumerationLiteralObj
 );
 
-/// One typed slab per concrete metaclass.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ToySlabs {
     pub comments: Vec<CommentObj>,
@@ -576,7 +555,6 @@ impl Slabs for ToySlabs {
             + self.enumeration_literals.capacity() * size_of::<EnumerationLiteralObj>()
     }
 
-    /// Every slab copied, the objects' text shared.
     fn duplicate(&self) -> Box<dyn Slabs> {
         Box::new(self.clone())
     }

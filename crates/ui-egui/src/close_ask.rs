@@ -1,12 +1,3 @@
-//! Closing and quitting with unsaved changes: the question a project's closing asks.
-//! Unsaved changes ask Save, Don't save or Cancel (owner decision); Don't save puts the project
-//! back to its last save. A project whose changes could not be written offers Close without
-//! writing, which asks once more before the changes not yet written are lost (owner decision);
-//! what was written stays, unsaved, for the next opening. Quitting asks about each unsaved
-//! project in turn, and about one that something else changed while an undo waits to be written;
-//! Cancel stops quitting.
-//! It also asks before current work is left while a Chat turn runs (`crate::leaving`).
-
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::home::control;
@@ -14,32 +5,19 @@ use crate::i18n::{fmt, tr};
 use crate::ux::{self, Palette, types};
 use crate::{Shell, WriteError, widgets};
 
-/// The question open over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// The project holds changes not yet saved.
     Unsaved { path: std::path::PathBuf },
-    /// The project's changes could not be written, for `why`.
     CannotWrite { path: std::path::PathBuf, why: String },
-    /// Close without writing, asked once more.
     ConfirmLoss { path: std::path::PathBuf },
-    /// A close or a quit waited for a hold that failed, with nothing unsaved: the person looks first.
     HoldFailed { path: std::path::PathBuf, held: String },
-    /// A Chat turn runs while the work of `path`, as session `generation` holds it, is being left
-    /// for `then`.
     StopChat { path: std::path::PathBuf, generation: u64, then: crate::leaving::Leaving },
-    /// Switching away from the unsaved work of `path`, as session `generation` holds it, or how
-    /// that switch ended.
     Switch { path: std::path::PathBuf, generation: u64, confirm: crate::switch_ask::Confirm },
-    /// Restoring a version over the work of `path`, as session `generation` holds it, is confirmed,
-    /// or how that restore ended.
     Restore { path: std::path::PathBuf, generation: u64, confirm: crate::restore_ask::Confirm },
-    /// A branch of `path` is being named, over the work session `generation` holds.
     Branch { path: std::path::PathBuf, generation: u64, naming: crate::branch_ask::Naming },
 }
 
 impl Ask {
-    /// The project the question is about.
     fn path(&self) -> &std::path::Path {
         match self {
             Ask::Unsaved { path }
@@ -54,17 +32,12 @@ impl Ask {
     }
 }
 
-/// When a failure kept until it can be told (`crate::switch_ask`, `crate::restore_ask`) is told.
 pub(crate) enum Due {
     Now,
     Later,
     Never,
 }
 
-/// When the failure of an operation on the project at `path`, which ended on the session whose
-/// undo history is `ended_on`, is told: now when that project shows with that session and no other
-/// question is up, later while another project shows or a question is, and never once another
-/// session shows for that project.
 pub(crate) fn due(shell: &Shell, path: &std::path::Path, ended_on: Option<u64>) -> Due {
     if shell.project.as_ref().is_none_or(|o| o.path != path) {
         Due::Later
@@ -77,7 +50,6 @@ pub(crate) fn due(shell: &Shell, path: &std::path::Path, ended_on: Option<u64>) 
     }
 }
 
-/// What a button of the question does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Save,
@@ -89,15 +61,12 @@ enum Answer {
     Cancel,
 }
 
-/// Draws the question, when one is open, over everything, and acts on its answer.
 pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let Some(ask) = shell.ask.clone() else { return };
-    // The question belongs to a project still open; one gone takes it along.
     let Some(i) = shell.tab_of(ask.path()) else {
         shell.ask = None;
         return;
     };
-    // Chat's question is about the session it was asked over; another showing now takes it along.
     if matches!(ask, Ask::StopChat { generation, .. } | Ask::Switch { generation, .. } | Ask::Restore { generation, .. } | Ask::Branch { generation, .. } if generation != shell.session_generation())
     {
         shell.ask = None;
@@ -176,7 +145,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         Answer::DontSave => shell.discard_tab(i, true),
         Answer::LoseChanges => shell.discard_tab(i, false),
         Answer::CloseWithoutWriting => shell.ask = Some(Ask::ConfirmLoss { path: ask.path().to_path_buf() }),
-        // Quitting goes on by itself, with nothing left to ask about.
         Answer::GoOn if quitting => {}
         Answer::GoOn => shell.close_tab_now(i),
         Answer::StopAndGoOn => {
@@ -193,8 +161,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     }
 }
 
-/// The question's card: its title, its lines and its buttons, the first primary; gives the answer
-/// clicked.
 #[allow(clippy::too_many_arguments, reason = "the card is drawn from its texts and buttons over the window")]
 fn body(
     shell: &mut Shell,
@@ -209,7 +175,6 @@ fn body(
     let width = 460.0_f32.min(window.width() - 32.0).max(240.0);
     let wrapped: Vec<_> = lines.iter().map(|l| ux::galley_rows(paint, l, types::UI, p.text_secondary, Some(width - 40.0), 6)).collect();
     let text_height: f32 = wrapped.iter().map(|g| g.size().y + 6.0).sum();
-    // The heading holds a name of any length, so it has a second row when it needs one.
     let heading = ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 2);
     let second_row = heading.size().y - ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 1).size().y;
     let size = vec2(width, 120.0 + second_row + text_height);
@@ -224,13 +189,10 @@ fn body(
         paint.galley(pos2(dialog.left() + 20.0, y), g, p.text_secondary.into());
         y += h + 6.0;
     }
-    // Buttons from the right: the primary last on the right, Don't save apart on the left.
     let mut x = dialog.right() - 20.0;
     let mut picked = None;
     for (id, label, answer, primary) in buttons {
         let danger = matches!(answer, Answer::LoseChanges);
-        // Laid out in the ink it is drawn in: a galley keeps the colour it was laid out with, so
-        // the primary's label is the white on its fill.
         let ink = if danger || *primary { p.on_accent } else { p.text };
         let g = ux::galley(paint, label, types::SMALL, ink, None);
         let w = g.size().x + 24.0;

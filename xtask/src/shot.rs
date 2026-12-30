@@ -1,11 +1,3 @@
-//! `cargo xtask shot`: a screenshot and a small copy that is quick to read.
-//!
-//! Renders the window offscreen through the app's `snapshot` example, in the light or dark
-//! appearance at `--size` logical pixels (1440 by 900 by default), showing Home or, with
-//! `--screen <name>`, any screen of the app's one list (`offscreen::SCREENS`), read as `cargo xtask
-//! screens` reads it. The full image is kept under the ignored `plan/shots/`, and beside it a copy
-//! drawn at the scale that keeps its longer edge at most `--max-edge` pixels (1024 by default).
-
 use crate::{screens, util};
 
 const DEFAULT_MAX_EDGE: u32 = 1024;
@@ -20,7 +12,6 @@ pub struct Options {
     pub screen: String,
 }
 
-/// Reads the arguments, `--screen` one of `screens`; an unknown option names the accepted ones.
 pub fn options(args: &[String], screens: &[String]) -> Result<Options, String> {
     let mut o = Options { theme: "light", size: DEFAULT_SIZE, max_edge: DEFAULT_MAX_EDGE, screen: "home".to_string() };
     let positive = |v: &str, what: &str| {
@@ -50,8 +41,6 @@ pub fn options(args: &[String], screens: &[String]) -> Result<Options, String> {
     Ok(o)
 }
 
-/// Renders the window in `o`'s appearance and size at `scale` to the PNG `out`, through the app's
-/// `snapshot` example.
 fn render(o: &Options, out: &std::path::Path, scale: f32) -> Result<(), String> {
     let mut cmd = util::cargo();
     cmd.args(["run", "-q", "-p", "archforge", "--features", "snapshot", "--example", "snapshot", "--"]).arg(out).args([
@@ -109,8 +98,6 @@ mod tests {
         assert!(read(&["--bogus"]).is_err());
     }
 
-    /// `--screen` takes any screen of the app's list, an Effective contents screen among them, and
-    /// refuses a name the list does not hold.
     #[test]
     fn shot_takes_every_screen_of_the_apps_list() {
         let screens = screens::listed().unwrap();

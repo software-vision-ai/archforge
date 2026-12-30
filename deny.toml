@@ -1,5 +1,3 @@
-# Licence allowlist and source policy for `cargo deny check`, which `cargo xtask ci` runs.
-
 [graph]
 all-features = true
 
@@ -19,22 +17,11 @@ allow = [
 ]
 confidence-threshold = 0.9
 
-# The fonts egui bundles, which the program carries and draws with: OFL-1.1 and the Ubuntu Font
-# Licence permit that; ATTRIBUTION.md names the faces and licenses/fonts/ holds the texts.
 [[licenses.exceptions]]
-# Pinned like ATTRIBUTION.toml's rows, so an upgrade is reviewed before the exception covers it.
 crate = "epaint_default_fonts@0.37.0"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]
 
 [advisories]
-# Unmaintained, all but RUSTSEC-2026-0724, with no release Archforge can reach until a parent moves,
-# and reached only through crates Archforge depends on: ttf-parser has no patched release, the
-# zbus family's successor, zbus 6, waits on accesskit_unix and atspi, and on secret-service for the
-# Linux credential store, and chrono has no patched release and comes only through craft-i18n,
-# which we never change. Each comes back when all its parents update.
-# A vulnerability is not ignored here: it is fixed by an upgrade. The one exception is
-# RUSTSEC-2026-0724: zbus 5.19.1, which Archforge has, contains the fix, but the advisory still
-# names only zbus 6.9.0 as fixed. It comes out as soon as the advisory names 5.19.1 too.
 ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25.1, through ab_glyph and sctk-adwaita for winit's Linux window decorations" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.1, through atspi and accesskit_unix for egui-winit's Linux accessibility bridge, and secret-service for the Linux credential store" },
@@ -47,13 +34,8 @@ ignore = [
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
-# Exempts the non-registry dependencies of private crates (publish = false in each): the
-# workspace's own path dependencies, and the craft-libs git dependencies, which follow its main branch
-# and [sources] limits to that one repository. Registry dependencies stay wildcard-denied.
 allow-wildcard-paths = true
 
-# A skill's Preview must never read files or the network for a picture in its text: the Markdown
-# viewer and the egui extras it draws with stay without their loaders.
 [[bans.features]]
 crate = "egui_commonmark"
 deny = ["load-images", "fetch", "svg", "embedded_image", "better_syntax_highlighting", "macros"]
@@ -67,7 +49,6 @@ crate = "egui_extras"
 deny = ["default", "file", "http", "image", "svg", "svg_images", "gif", "webp", "all_loaders", "syntect"]
 
 [sources]
-# Only the default registry and craft-libs.
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = ["https://github.com/storytold/craft-libs"]

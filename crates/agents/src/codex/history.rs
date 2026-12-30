@@ -1,14 +1,3 @@
-//! The conversation's copy: the text messages of a Codex conversation, kept by Archforge in the
-//! conversation's private folder (`codex-history.json`, mode 0600), because every Codex thread is
-//! ephemeral (its history stays out of the shared `CODEX_HOME`, where the sign-in lives). A resumed
-//! conversation starts a new thread and hands it the copy with `thread/inject_items`. The copy
-//! holds what was said, not tool calls or their results.
-//!
-//! Budget: at most [`MAX_MESSAGES`] messages and [`MAX_TEXT_BYTES`] of message text, each message
-//! counted as its text plus [`MESSAGE_OVERHEAD`] bytes and cut at [`MAX_MESSAGE_BYTES`]; the oldest
-//! go first. The open turn's question comes on top until the turn's first answer, so a copy holds
-//! at most [`MAX_COPY_ENTRIES`] messages and is at most [`LARGEST_COPY_BYTES`] long.
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -17,59 +6,34 @@ use serde_json::{Map, Value, json};
 use crate::AgentError;
 use crate::folder::write_private_file;
 
-/// The copy's file in the conversation's folder.
 pub const COPY_FILE: &str = "codex-history.json";
-/// The most messages the history keeps.
 pub const MAX_MESSAGES: usize = 4096;
-/// The most message text the history keeps, in bytes, each message counted with
-/// [`MESSAGE_OVERHEAD`].
 pub const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
-/// What each message counts on top of its text against [`MAX_TEXT_BYTES`].
 pub const MESSAGE_OVERHEAD: usize = 64;
-/// The longest message kept, in bytes; a longer answer is cut at a character boundary, and a longer
-/// question is refused before it is sent.
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
-/// The most messages a copy on disk may hold: the budget and the open turn's question. A copy with
-/// more is damaged; one with exactly this many is trimmed to [`MAX_MESSAGES`] when read.
 pub const MAX_COPY_ENTRIES: usize = MAX_MESSAGES + 1;
-/// The copy's format version.
 const VERSION: u64 = 1;
 
-/// The JSON around the messages and around each message, as `serde_json` writes the copy (its keys
-/// sorted): `{"messages":[` … `],"version":1}` and `{"role":"…","text":"…"}`.
 const HEAD: &str = "{\"messages\":[";
 const TAIL: &str = "],\"version\":1}";
 const ENTRY_WITHOUT_ROLE: usize = "{\"role\":\"\",\"text\":\"\"}".len();
-/// The most bytes JSON writes for one byte of text: a control character as `\u00XX`.
 const ESCAPE_FACTOR: usize = 6;
 
-/// The longest copy the writer can make, in bytes: four assistant messages of
-/// `MAX_MESSAGE_BYTES - MESSAGE_OVERHEAD` bytes fill the text budget exactly (no other split puts
-/// more text in it, as each further message costs [`MESSAGE_OVERHEAD`] of text for fewer bytes of
-/// JSON), the open turn's question adds [`MAX_MESSAGE_BYTES`], and every byte of text is a control
-/// character that JSON writes in six: 31,455,920 bytes.
 pub const LARGEST_COPY_BYTES: usize = HEAD.len()
     + TAIL.len()
     + FULL_MESSAGES * (ENTRY_WITHOUT_ROLE + "assistant".len() + ESCAPE_FACTOR * (MAX_MESSAGE_BYTES - MESSAGE_OVERHEAD))
     + (ENTRY_WITHOUT_ROLE + "user".len() + ESCAPE_FACTOR * MAX_MESSAGE_BYTES)
     + FULL_MESSAGES;
-/// How many messages of the longest size fill the text budget.
 const FULL_MESSAGES: usize = MAX_TEXT_BYTES / MAX_MESSAGE_BYTES;
-/// The longest copy file the reader takes, in bytes: above [`LARGEST_COPY_BYTES`], so every copy the
-/// writer makes reads back. A longer file is damaged.
 pub const MAX_COPY_FILE_BYTES: usize = 32 * 1024 * 1024;
 
-/// Who said a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
-    /// The person.
     User,
-    /// Codex.
     Assistant,
 }
 
 impl Role {
-    /// The role's name in the copy.
     fn as_str(self) -> &'static str {
         match self {
             Role::User => "user",
@@ -78,7 +42,6 @@ impl Role {
     }
 }
 
-/// One message of the conversation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Message {
     pub role: Role,
@@ -86,53 +49,41 @@ pub struct Message {
 }
 
 impl std::fmt::Debug for Message {
-    /// Writes the role and the text's length, never the text.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Message").field("role", &self.role).field("text_bytes", &self.text.len()).finish()
     }
 }
 
 impl Message {
-    /// What the message counts against [`MAX_TEXT_BYTES`].
     fn cost(&self) -> usize {
         self.text.len().saturating_add(MESSAGE_OVERHEAD)
     }
 }
 
-/// The conversation's messages within the budget, and the snapshot taken when a turn began.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct History {
     messages: Vec<Message>,
-    /// The messages before the open turn's question, while the turn is not yet accepted.
     snapshot: Option<Vec<Message>>,
 }
 
 impl std::fmt::Debug for History {
-    /// Writes counts only.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("History").field("messages", &self.messages.len()).field("snapshot", &self.snapshot.as_ref().map(Vec::len)).finish()
     }
 }
 
-/// Why a copy on disk could not be taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Damage(pub(crate) String);
 
 impl History {
-    /// The messages, oldest first, the open turn's question last while it is open.
     pub fn messages(&self) -> &[Message] {
         &self.messages
     }
 
-    /// The messages before the open turn's question (all of them when no turn is open): what a new
-    /// thread is given before the question is sent with `turn/start`.
     pub fn before_turn(&self) -> &[Message] {
         self.snapshot.as_deref().unwrap_or(&self.messages)
     }
 
-    /// Begins a turn: takes a snapshot of the history, then adds the question, which is not trimmed
-    /// until the turn's first answer. Refused while a turn is open, and for a question past
-    /// [`MAX_MESSAGE_BYTES`].
     pub fn begin_turn(&mut self, text: &str) -> Result<(), AgentError> {
         if self.snapshot.is_some() {
             return Err(AgentError::TurnRunning { runtime: crate::RuntimeKind::Codex });
@@ -145,19 +96,16 @@ impl History {
         Ok(())
     }
 
-    /// Puts the snapshot back: the turn was never sent, or Codex refused it.
     pub fn restore(&mut self) {
         if let Some(snapshot) = self.snapshot.take() {
             self.messages = snapshot;
         }
     }
 
-    /// Keeps the question for good: Codex accepted the turn, or may have received it.
     pub fn keep(&mut self) {
         self.snapshot = None;
     }
 
-    /// Adds one of Codex's answers, cut at [`MAX_MESSAGE_BYTES`], then trims to the budget.
     pub fn push_answer(&mut self, text: &str) {
         if text.len() > MAX_MESSAGE_BYTES {
             log::debug!("an answer of {} bytes is cut to {MAX_MESSAGE_BYTES} in the conversation's copy", text.len());
@@ -167,8 +115,6 @@ impl History {
         self.trim();
     }
 
-    /// Drops the oldest messages until at most [`MAX_MESSAGES`] are left and they cost at most
-    /// [`MAX_TEXT_BYTES`].
     pub fn trim(&mut self) {
         let mut cost: usize = self.messages.iter().map(Message::cost).fold(0, usize::saturating_add);
         let mut cut = self.messages.len().saturating_sub(MAX_MESSAGES);
@@ -188,15 +134,11 @@ impl History {
         }
     }
 
-    /// The copy as JSON: `{"messages":[{"role","text"},…],"version":1}`.
     pub(crate) fn to_json(&self) -> String {
         let messages: Vec<Value> = self.messages.iter().map(|m| json!({ "role": m.role.as_str(), "text": m.text })).collect();
         json!({ "messages": messages, "version": VERSION }).to_string()
     }
 
-    /// A copy read from `bytes`: version 1, at most [`MAX_COPY_ENTRIES`] messages, each a known role
-    /// and a text of at most [`MAX_MESSAGE_BYTES`]; then trimmed to the budget (a copy of exactly
-    /// [`MAX_COPY_ENTRIES`] loses its oldest message). Anything else is damaged.
     pub(crate) fn from_json(bytes: &[u8]) -> Result<History, Damage> {
         if !structure_fits(bytes) {
             return Err(Damage(format!("it holds more values than a copy of {MAX_COPY_ENTRIES} messages can")));
@@ -219,10 +161,6 @@ impl History {
         Ok(history)
     }
 
-    /// Reads the copy at `path`: a missing copy is an empty history; a damaged one (not a regular
-    /// file, longer than [`MAX_COPY_FILE_BYTES`], or unreadable as `History::from_json` says) is
-    /// set aside whole under a free `.damaged-<n>` name, whose path is answered beside an empty
-    /// history. Fails only when the copy can be neither read nor set aside.
     pub fn load(path: &Path) -> Result<(History, Option<PathBuf>), AgentError> {
         let meta = match std::fs::symlink_metadata(path) {
             Ok(meta) => meta,
@@ -252,13 +190,11 @@ impl History {
         Ok((History::default(), Some(aside)))
     }
 
-    /// Writes the copy to `path` (atomically, mode 0600).
     pub fn save(&self, path: &Path) -> Result<(), AgentError> {
         write_private_file(path, self.to_json().as_bytes(), "the conversation's copy")
     }
 }
 
-/// One message of a copy, or what is wrong with it.
 fn message(entry: Option<&Map<String, Value>>) -> Result<Message, &'static str> {
     let entry = entry.ok_or("is not an object")?;
     let role = match entry.get("role").and_then(Value::as_str) {
@@ -273,10 +209,6 @@ fn message(entry: Option<&Map<String, Value>>) -> Result<Message, &'static str> 
     Ok(Message { role, text: text.to_owned() })
 }
 
-/// Whether `bytes` hold no more JSON values than a copy can, counted before anything is parsed, so
-/// a file of tiny values cannot make the parser build millions of them: every comma and every
-/// opening bracket or brace outside strings counts, and a copy has three a message (its brace, its
-/// inner comma and the comma after it) and a few around them.
 fn structure_fits(bytes: &[u8]) -> bool {
     let limit = MAX_COPY_ENTRIES.saturating_mul(3).saturating_add(16);
     let (mut in_string, mut escaped, mut count) = (false, false, 0usize);
@@ -305,8 +237,6 @@ fn structure_fits(bytes: &[u8]) -> bool {
     true
 }
 
-/// The file at `path`, refused when longer than [`MAX_COPY_FILE_BYTES`]; never more is read. It is
-/// opened without following a link or blocking, and must be a regular file on the open handle.
 fn read_capped(path: &Path) -> Result<Vec<u8>, Damage> {
     let file = crate::sys::open_regular(path).map_err(|e| Damage(format!("it cannot be opened as a regular file ({e})")))?;
     let mut bytes = Vec::new();
@@ -318,13 +248,8 @@ fn read_capped(path: &Path) -> Result<Vec<u8>, Damage> {
     Ok(bytes)
 }
 
-/// The most `.damaged-<n>` names tried.
 const DAMAGED_TRIES: u32 = 64;
 
-/// Moves the damaged copy at `path` (a folder when `is_dir`) to the first free
-/// `<name>.damaged-<n>`: the name is claimed first by making an empty file (or folder) there
-/// exclusively, so an earlier damaged copy is never replaced, then the copy is renamed over the
-/// claim. Answers the new path.
 fn set_aside(path: &Path, is_dir: bool) -> Result<PathBuf, AgentError> {
     let failed = |problem: String| AgentError::Folder { path: path.to_path_buf(), problem };
     let mut name = path.file_name().ok_or_else(|| failed("names no file".to_owned()))?.to_os_string();
@@ -353,7 +278,6 @@ fn set_aside(path: &Path, is_dir: bool) -> Result<PathBuf, AgentError> {
     Err(failed(format!("is damaged and every name up to .damaged-{DAMAGED_TRIES} is taken")))
 }
 
-/// A question past [`MAX_MESSAGE_BYTES`], refused.
 pub(crate) fn too_long(bytes: usize) -> AgentError {
     AgentError::InvalidSetting { setting: "message", bytes, reason: format!("a message is at most {MAX_MESSAGE_BYTES} bytes") }
 }
@@ -362,7 +286,6 @@ pub(crate) fn too_long(bytes: usize) -> AgentError {
 mod tests {
     use super::*;
 
-    /// A fresh folder in the temporary directory for one test, named with the process id.
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("archforge-history-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -370,7 +293,6 @@ mod tests {
         dir
     }
 
-    /// A history of `n` short answers.
     fn answers(n: usize) -> History {
         let mut history = History::default();
         for i in 0..n {
@@ -379,7 +301,6 @@ mod tests {
         history
     }
 
-    /// The snapshot comes back when the turn is refused; the question stays once kept.
     #[test]
     fn a_turn_restores_its_snapshot_or_keeps_its_question() {
         let mut history = answers(2);
@@ -399,8 +320,6 @@ mod tests {
         assert!(history.messages().last().unwrap().text.len() <= MAX_MESSAGE_BYTES);
     }
 
-    /// The budget holds the count and the text; the open turn's question comes on top until the
-    /// first answer.
     #[test]
     fn the_budget_holds_and_the_question_comes_on_top() {
         let mut history = answers(MAX_MESSAGES);
@@ -419,8 +338,6 @@ mod tests {
         assert_eq!(cost, MAX_TEXT_BYTES);
     }
 
-    /// The longest copy the writer can make is exactly `LARGEST_COPY_BYTES`, the reader's cap is
-    /// above it, and it reads back, trimmed to the budget as at the end of its turn.
     #[test]
     fn the_largest_copy_reads_back() {
         let mut history = History::default();
@@ -441,7 +358,6 @@ mod tests {
         assert_eq!(std::fs::metadata(&path).unwrap().len(), u64::try_from(LARGEST_COPY_BYTES).unwrap());
         let (read, aside) = History::load(&path).unwrap();
         assert_eq!(aside, None, "the largest copy is not damaged");
-        // Read as at the end of its turn: trimmed to the budget, the question kept.
         let mut expected = history.clone();
         expected.trim();
         assert_eq!(read.messages(), expected.messages());
@@ -449,7 +365,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A copy of tiny values is refused before it is parsed; the largest real copies pass the count.
     #[test]
     fn a_copy_of_tiny_values_is_refused_before_parsing() {
         let tiny = format!("{{\"messages\":[{}0],\"version\":1}}", "0,".repeat(1_000_000));
@@ -460,7 +375,6 @@ mod tests {
         assert!(History::from_json(commas_in_text.to_json().as_bytes()).is_ok(), "brackets inside a text do not count");
     }
 
-    /// A copy of exactly 4097 messages loses its oldest; one more is damaged.
     #[test]
     fn a_copy_of_4097_is_trimmed_and_4098_is_damaged() {
         let mut history = answers(MAX_COPY_ENTRIES);
@@ -483,8 +397,6 @@ mod tests {
         }
     }
 
-    /// A damaged copy is set aside whole under a free name; an earlier damaged copy is never
-    /// replaced, and a folder in the copy's place is set aside too.
     #[test]
     fn a_damaged_copy_never_replaces_an_earlier_one() {
         let dir = scratch_dir("damaged");
@@ -502,7 +414,6 @@ mod tests {
         let (_, aside) = History::load(&path).unwrap();
         let aside = aside.unwrap();
         assert!(aside.ends_with(format!("{COPY_FILE}.damaged-3")) && aside.join("inside").is_file());
-        // Too long: never read past the cap.
         let file = std::fs::File::create(&path).unwrap();
         file.set_len(u64::try_from(MAX_COPY_FILE_BYTES).unwrap() + 1).unwrap();
         let (_, aside) = History::load(&path).unwrap();
@@ -511,7 +422,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// `Debug` shows lengths, never a message's text.
     #[test]
     fn debug_never_shows_the_text() {
         let mut history = History::default();

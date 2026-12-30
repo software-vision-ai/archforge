@@ -1,6 +1,3 @@
-//! ER diagrams through the ER session: the diagram commands with the ER policy, refusals that
-//! change nothing, the cascades from the model into the diagrams, the open diagram in the view, the
-//! grid, the sweep, and seeded random sequences over model and diagram commands together.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::{MODEL, model};
@@ -40,8 +37,6 @@ fn alive(st: &Store, id: &str) -> bool {
     st.by_uuid(Uuid::parse(id).unwrap()).is_some_and(|o| st.is_alive(o))
 }
 
-/// A shop schema with Customer and Order, the relationship `places`, and an ER diagram of the
-/// schema showing both entities, the relationship with its name label, and a note.
 struct Sample {
     schema: String,
     customer: String,
@@ -112,7 +107,6 @@ fn round_trip(s: &mut Session, cmd: &str, p: &Json) {
     assert_eq!(picture(s.doc()), after, "redo of {cmd}");
 }
 
-/// An ER diagram is of a schema, shows its entities and connects them by relationships.
 #[test]
 fn the_er_policy_is_what_the_spec_says() {
     let (v, er) = (archforge_diagram::ProjectView::new(ALONE), archforge_er::DIAGRAM_KIND);
@@ -202,14 +196,12 @@ fn refusals_follow_the_er_policy_and_change_nothing() {
     ];
     for (cmd, p) in &refused {
         let e = s.execute(cmd, p).expect_err(&format!("{cmd} {p} was accepted"));
-        // A handler's refusal carries the key; the engine's own refusal names the parameter.
         match &e {
             EngineError::Failed { error, .. } => assert!(error.key.is_some(), "{cmd}: {e}"),
             other => assert!(other.to_string().contains("parameter"), "{cmd}: {other}"),
         }
         assert_eq!((picture(s.doc()), s.view().clone(), s.counter()), before, "{cmd} {p} changed something");
     }
-    // A schema's diagram may show a table of another schema (slice S7).
     let node = run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": elsewhere, "x": 0, "y": 0 }));
     assert!(!node.is_empty());
 }
@@ -219,21 +211,18 @@ fn removing_model_elements_removes_their_views_and_undo_brings_them_back() {
     let mut s = session();
     let sm = sample(&mut s);
     let before = picture(s.doc());
-    // The relationship goes: its edge with the label goes, the nodes stay.
     let out = s.execute("er.relationship.remove", &json!({ "relationship": sm.places })).unwrap();
     assert_eq!(out.value["removed"], 3, "the edge, its label, the relationship");
     assert!(!alive(s.doc(), &sm.edge) && alive(s.doc(), &sm.customer_node));
     no_problems(s.doc());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // The entity goes: its node, the relationship with its edge and label, its attribute.
     let out = s.execute("er.entity.remove", &json!({ "entity": sm.customer })).unwrap();
     assert_eq!(out.value["removed"], 7, "the edge, the label, the relationship, the node, the attribute, the primary key, the entity");
     assert!(!alive(s.doc(), &sm.customer_node) && alive(s.doc(), &sm.order_node) && alive(s.doc(), &sm.diagram));
     no_problems(s.doc());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // The schema goes: the diagram of it goes with everything in it.
     assert_eq!(s.view().open_diagram, Some(obj(s.doc(), &sm.diagram)));
     s.execute("er.schema.remove", &json!({ "schema": sm.schema })).unwrap();
     assert!(s.doc().alive().all(|o| ![DIAGRAM, NODE, EDGE, LABEL].contains(&s.doc().class_of(o).unwrap())));
@@ -241,7 +230,6 @@ fn removing_model_elements_removes_their_views_and_undo_brings_them_back() {
     no_problems(s.doc());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // The mixed delete: a node is not an ER element, an entity and the relationship together are one step.
     let out = s.execute("element.remove", &json!({ "ids": [sm.order, sm.places] })).unwrap();
     assert_eq!(out.value["removed"], 5);
     no_problems(s.doc());
@@ -309,7 +297,6 @@ fn ids_of(s: &Session, class: ClassId) -> Vec<String> {
     s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(class)).map(|o| s.doc().uuid(o).unwrap().to_string()).collect()
 }
 
-/// A random model or diagram call against the store as it is.
 fn random_call(rng: &mut Rng, s: &Session) -> (&'static str, Json) {
     let schemas = ids_of(s, SCHEMA);
     let entities = ids_of(s, ENTITY);
@@ -370,7 +357,6 @@ fn random_sequences_keep_every_rule_and_undo_back_to_the_start() {
 
 #[test]
 fn a_note_linked_to_a_relationships_line_goes_with_every_command_that_removes_the_line() {
-    // Each command, from the sample with the note linked to the line; undo brings both back.
     let link =
         |s: &mut Session, sm: &Sample, edge: &str| run(s, "diagram.link-note", json!({ "diagram": sm.diagram, "note": sm.note, "target": edge }));
     for which in ["remove relationship", "remove entity", "disconnect"] {
@@ -386,7 +372,6 @@ fn a_note_linked_to_a_relationships_line_goes_with_every_command_that_removes_th
         assert!(!alive(s.doc(), &l), "{which}: the link went with the line");
         no_problems(s.doc());
     }
-    // Resolving a many-to-many into a mapping table, and collapsing it back.
     let mut s = session();
     let sm = sample(&mut s);
     run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "id", "type": "BIGINT", "primary_key": true }));
@@ -406,7 +391,6 @@ fn a_note_linked_to_a_relationships_line_goes_with_every_command_that_removes_th
         let t = st.alive().find(|o| st.class_of(*o).ok() == Some(ENTITY) && rules::name_of(st, *o) == "customer_order").expect("the mapping table");
         st.uuid(t).unwrap().to_string()
     };
-    // A note linked to the mapping table's node goes when collapsing removes the table.
     let node = {
         let st = s.doc();
         let t = obj(st, &mapping);

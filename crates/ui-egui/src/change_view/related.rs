@@ -1,7 +1,3 @@
-//! The related changes under the Before and After cards (frame V3.3 of page 09): the other elements
-//! connected to the open one that differ in the same comparison, each with a link that opens it. A
-//! link only moves along the list held, so the comparison stays the one shown and nothing is read.
-
 use std::collections::HashMap;
 
 use archforge_mof::{Universe, Uuid};
@@ -15,20 +11,16 @@ use crate::settings::{control, focus_ring};
 use crate::ux::{self, Palette, types};
 use crate::widgets::egui_id;
 
-/// The room above the card, its inset, the middle of its heading and of its first row, and the distance between rows.
 const ABOVE: f32 = 14.0;
 const INSET: f32 = 20.0;
 const HEAD_MID: f32 = 21.5;
 const FIRST_MID: f32 = 44.0;
 const ROW: f32 = 28.0;
-/// The widest a link gets, and the room between it and its sentence.
 const LINK: f32 = 260.0;
 const BETWEEN: f32 = 12.0;
 
-/// One related change: where its row is in the list of changes, and what happened to it.
 pub(super) type Link = (usize, ChangeKind);
 
-/// The rows of `changes` that `related` names, in that order, as [`index`] finds them.
 pub(super) fn links(changes: &[Difference], related: &[Uuid]) -> Vec<Link> {
     if related.is_empty() {
         return Vec::new();
@@ -37,9 +29,6 @@ pub(super) fn links(changes: &[Difference], related: &[Uuid]) -> Vec<Link> {
     related.iter().filter_map(|id| rows.get(id).copied()).collect()
 }
 
-/// The row of `changes` each element opens from, by its id, built once for many lookups. An element
-/// with rows in two tables is one change, named from a row of the side it is still on; only a model's
-/// rows open, so a diagram's stay out.
 pub(super) fn index(changes: &[Difference]) -> HashMap<Uuid, Link> {
     let mut rows: HashMap<Uuid, Link> = HashMap::new();
     for (i, d) in changes.iter().enumerate().filter(|(_, d)| d.area == Area::Model) {
@@ -54,15 +43,10 @@ pub(super) fn index(changes: &[Difference]) -> HashMap<Uuid, Link> {
     rows
 }
 
-/// How much room `count` links take under the cards: none without any.
 pub(super) fn height(count: usize) -> f32 {
     if count == 0 { 0.0 } else { ABOVE + FIRST_MID + count as f32 * ROW }
 }
 
-/// Draws the card of `links` in `area`, its room above included. Only rows in view, a row past each
-/// end of it, the first, and the link that has the keys with its neighbours are worded and drawn, so a
-/// long list costs a frame only what shows while Tab and Shift+Tab still find the next link, from
-/// wherever the cards are scrolled, and bring it into view, and Enter still opens a link wheeled out of view.
 pub(super) fn draw(shell: &mut Shell, clip: &egui::Ui, p: &Palette, universe: &Universe, area: Rect, links: &[Link]) {
     if links.is_empty() {
         return;
@@ -102,20 +86,15 @@ pub(super) fn draw(shell: &mut Shell, clip: &egui::Ui, p: &Palette, universe: &U
     }
 }
 
-/// Which of `links` has the keyboard, if one does. Ids are made only while something has it, so a
-/// long list costs a frame nothing while nothing does.
 pub(super) fn keyed(shell: &Shell, ctx: &egui::Context, links: &[Link]) -> Option<usize> {
     let keys = ctx.memory(|m| m.focused())?;
     links.iter().position(|(at, _)| shell.versions.changes.get(*at).is_some_and(|d| keys == egui_id(&link_id(d.id))))
 }
 
-/// The automation id of the link to the element `id`.
 fn link_id(id: Uuid) -> String {
     format!("workspace.change-view.related.{id}")
 }
 
-/// Scrolls the cards by what `line` stands out of `view`, so the link the keys just reached shows
-/// whole; the wheel is free again after.
 fn into_view(shell: &mut Shell, ctx: &egui::Context, line: Rect, view: Rect) {
     let by = (line.top() - view.top()).min(0.0) + (line.bottom() - view.bottom()).max(0.0);
     if let Some(o) = shell.versions.element.as_mut().filter(|_| by != 0.0) {
@@ -124,7 +103,6 @@ fn into_view(shell: &mut Shell, ctx: &egui::Context, line: Rect, view: Rect) {
     }
 }
 
-/// What happened to the element called `name`, as a whole sentence in the language shown.
 fn sentence(kind: ChangeKind, name: &str) -> String {
     let template = match kind {
         ChangeKind::Added => tr("{name} was added in this comparison."),

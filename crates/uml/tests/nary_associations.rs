@@ -1,9 +1,3 @@
-//! N-ary associations through the engine (AR-128): made with three and four ends, each one undo
-//! step; a classifier at two ends, told apart by their roles; ends added, removed and moved onto
-//! another class, the legs following on every diagram; removing one of three ends refused unless
-//! made binary, which turns it into a plain association with its line; its ends never
-//! aggregations; Remove from this diagram apart from Delete from the model; saved as rows and read
-//! back identical; binary associations as they were; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -16,7 +10,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -27,7 +20,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -41,19 +33,16 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// The storage's tables and junctions: the core's, the diagrams' and UML's.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     (tables, junctions)
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -61,13 +50,11 @@ fn session() -> S {
     session_over(st)
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes nothing.
 fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was not refused"));
@@ -75,12 +62,10 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -98,7 +83,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -110,8 +94,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// A package `shop` with Customer, Product, Catalog and Store, and two UML structure diagrams of it,
-/// Orders and Again, each showing the four classes.
 struct Shop {
     customer: String,
     product: String,
@@ -141,15 +123,12 @@ fn shop(s: &mut S) -> Shop {
     Shop { customer, product, catalog, store, d, again }
 }
 
-/// The node of `element` on diagram `d`, as an id.
 fn node(s: &S, d: &str, element: &str) -> String {
     let st = s.doc();
     let n = nary::node_in(st, obj(st, d), obj(st, element)).unwrap_or_else(|| panic!("{element} is on {d}"));
     st.uuid(n).unwrap().to_string()
 }
 
-/// Draws an n-ary association between `classes` on diagram `d` as the canvas does, in one batch:
-/// the association, its diamond at (600, 400) and a leg to each end's class. Gives its id.
 fn draw(s: &mut S, d: &str, classes: &[&str]) -> String {
     let cards: Vec<String> = classes.iter().map(|c| node(s, d, c)).collect();
     let classes: Vec<String> = classes.iter().map(|c| c.to_string()).collect();
@@ -170,7 +149,6 @@ fn draw(s: &mut S, d: &str, classes: &[&str]) -> String {
     out.value[0]["id"].as_str().unwrap().to_string()
 }
 
-/// The ends of association `a`: each its role, its class's name and its multiplicity.
 fn ends(s: &S, a: &str) -> Vec<(String, String, String)> {
     let st = s.doc();
     nary::ends(st, obj(st, a))
@@ -182,7 +160,6 @@ fn ends(s: &S, a: &str) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// The legs association `a` draws on diagram `d`: the name of the class each runs to, sorted.
 fn legs(s: &S, d: &str, a: &str) -> Vec<String> {
     let st = s.doc();
     let d = obj(st, d);
@@ -200,7 +177,6 @@ fn legs(s: &S, d: &str, a: &str) -> Vec<String> {
     out
 }
 
-/// Whether diagram `d` shows `element` as a node.
 fn shows(s: &S, d: &str, element: &str) -> bool {
     let st = s.doc();
     nary::node_in(st, obj(st, d), obj(st, element)).is_some()
@@ -210,8 +186,6 @@ fn triple(name: &str, class: &str, m: &str) -> (String, String, String) {
     (name.to_string(), class.to_string(), m.to_string())
 }
 
-/// Made with three ends and with four, each one undo step: its ends named after their classes at
-/// `*`, navigable from none, one identity drawn as a diamond and a leg to each class.
 #[test]
 fn an_n_ary_association_is_made_with_three_or_four_ends_in_one_undo_step() {
     let mut s = session();
@@ -225,7 +199,6 @@ fn an_n_ary_association_is_made_with_three_or_four_ends_in_one_undo_step() {
     for e in nary::ends(st, obj(st, &four)) {
         assert!(!archforge_uml::figures::navigable(st, obj(st, &four), e), "navigable from none");
     }
-    // Drawn as the canvas draws it: one batch, one undo step, the diamond and three legs.
     let before = picture(s.doc());
     let drawn = draw(&mut s, &shop.d, &[&shop.customer, &shop.product, &shop.catalog]);
     assert_eq!(legs(&s, &shop.d, &drawn), ["Catalog", "Customer", "Product"]);
@@ -235,7 +208,6 @@ fn an_n_ary_association_is_made_with_three_or_four_ends_in_one_undo_step() {
     assert_eq!(picture(s.doc()), before, "one undo step takes it all");
     s.redo().unwrap();
     assert_eq!(picture(s.doc()), after);
-    // The list describes it with all its ends and no from or to.
     let listed = s.execute("uml.relationship.list", &json!({ "class": shop.catalog })).unwrap().value;
     let it = listed["relationships"].as_array().unwrap().iter().find(|r| r["id"] == drawn.as_str()).unwrap().clone();
     assert_eq!(it["kind"], "n-ary association");
@@ -243,7 +215,6 @@ fn an_n_ary_association_is_made_with_three_or_four_ends_in_one_undo_step() {
     assert!(it.get("from").is_none());
 }
 
-/// Fewer than three classes, or a data type at an end, are refused, changing nothing.
 #[test]
 fn too_few_ends_and_a_data_type_are_refused() {
     let mut s = session();
@@ -256,8 +227,6 @@ fn too_few_ends_and_a_data_type_are_refused() {
     assert!(why.contains("data type"), "{why}");
 }
 
-/// A metaclass of the hidden UML library is never an end: UML's own, it is refused before
-/// anything is made.
 #[test]
 fn a_metaclass_is_refused_as_an_end() {
     let mut s = session();
@@ -274,8 +243,6 @@ fn a_metaclass_is_refused_as_an_end() {
     assert!(why.contains("UML metaclass Class"), "{why}");
 }
 
-/// Deleting a class at one end of a four-ended association deletes the association with all its
-/// ends, its diamond and its legs, as one step; undo brings them all back.
 #[test]
 fn deleting_a_class_at_an_end_deletes_the_whole_association() {
     let mut s = session();
@@ -295,7 +262,6 @@ fn deleting_a_class_at_an_end_deletes_the_whole_association() {
     assert_eq!(legs(&s, &shop.d, &a), ["Catalog", "Customer", "Product", "Store"]);
 }
 
-/// A class at two ends: each end has its own role, and a role another end has is refused.
 #[test]
 fn a_class_repeats_at_two_ends_with_different_roles() {
     let mut s = session();
@@ -318,7 +284,6 @@ fn a_class_repeats_at_two_ends_with_different_roles() {
     assert!(why.contains("role product already"), "{why}");
 }
 
-/// An n-ary association's ends are never aggregations; the other end fields set as a binary end's.
 #[test]
 fn an_n_ary_end_takes_no_aggregation() {
     let mut s = session();
@@ -338,13 +303,11 @@ fn an_n_ary_end_takes_no_aggregation() {
     assert_eq!((end["ordered"].as_bool(), end["unique"].as_bool(), end["multiplicity"].as_str()), (Some(true), Some(false), Some("1..*")));
 }
 
-/// Adding, removing and moving an end, each one undo step, the legs following on both diagrams.
 #[test]
 fn ends_are_added_removed_and_reconnected_with_their_legs_on_every_diagram() {
     let mut s = session();
     let shop = shop(&mut s);
     let a = draw(&mut s, &shop.d, &[&shop.customer, &shop.product, &shop.catalog]);
-    // The second diagram shows it too.
     s.execute("diagram.place", &json!({ "diagram": shop.again, "element": a, "x": 600.0, "y": 400.0 })).unwrap();
     s.execute("diagram.connect-all", &json!({ "diagram": shop.again })).unwrap();
     assert_eq!(legs(&s, &shop.again, &a), ["Catalog", "Customer", "Product"]);
@@ -362,7 +325,6 @@ fn ends_are_added_removed_and_reconnected_with_their_legs_on_every_diagram() {
     for d in [&shop.d, &shop.again] {
         assert_eq!(legs(&s, d, &a), ["Customer", "Product", "Store"]);
     }
-    // A binary association takes no third end here; nor does an end move onto a data type.
     let binary = run(&mut s, "uml.association.add", json!({ "from": shop.customer, "to": shop.product }));
     let why = refused(&mut s, "uml.association.add-end", json!({ "association": binary, "class": shop.store }));
     assert!(why.contains("has 2 ends"), "{why}");
@@ -372,8 +334,6 @@ fn ends_are_added_removed_and_reconnected_with_their_legs_on_every_diagram() {
     assert!(why.contains("data type"), "{why}");
 }
 
-/// Removing one of three ends is never silent: refused unless made binary, which turns it into a
-/// plain association with a named line where its diamond was, as one undo step.
 #[test]
 fn removing_one_of_three_ends_keeps_them_or_makes_it_binary() {
     let mut s = session();
@@ -395,14 +355,11 @@ fn removing_one_of_three_ends_keeps_them_or_makes_it_binary() {
     assert_eq!(labels.len(), 1, "its name at the middle");
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "one undo step brings the three ends and the diamond back");
-    // With four ends, binary is not said.
     run(&mut s, "uml.association.add-end", json!({ "association": a, "class": shop.store }));
     let why = refused(&mut s, "uml.association.remove-end", json!({ "association": a, "end": 0, "binary": true }));
     assert!(why.contains("stays n-ary"), "{why}");
 }
 
-/// An end removed takes the links on it and a constraint that named only it, leaving no link or
-/// reference behind; undo brings them all back.
 #[test]
 fn a_removed_end_takes_its_links_and_its_own_constraint_along() {
     let mut s = session();
@@ -411,7 +368,6 @@ fn a_removed_end_takes_its_links_and_its_own_constraint_along() {
     let end = s.doc().uuid(nary::ends(s.doc(), obj(s.doc(), &a))[3]).unwrap().to_string();
     let only = run(&mut s, "uml.constraint.add", json!({ "context": shop.store, "expression": "size > 0", "constrained": [end] }));
     let both = run(&mut s, "uml.constraint.add", json!({ "context": shop.store, "expression": "open", "constrained": [end, shop.store] }));
-    // A trace from the end to Customer, as a file may hold one.
     let (tables, junctions) = tables();
     let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut st = store(1 << 40);
@@ -433,9 +389,6 @@ fn a_removed_end_takes_its_links_and_its_own_constraint_along() {
     assert_eq!(picture(s.doc()), before, "undo brings the end, its link and its constraint back");
 }
 
-/// Remove from this diagram takes the diamond and its legs off one diagram, the model kept; Delete
-/// from the model takes the association, its ends and every diamond and leg; an end alone is not
-/// deleted with element.remove.
 #[test]
 fn remove_from_this_diagram_and_delete_from_the_model_keep_their_meanings() {
     let mut s = session();
@@ -460,7 +413,6 @@ fn remove_from_this_diagram_and_delete_from_the_model_keep_their_meanings() {
     assert!(alive(&s, &shop.customer), "its classes stay");
 }
 
-/// A class's card taken off a diagram takes its legs; placed again, connect-all draws them back.
 #[test]
 fn a_class_card_takes_its_legs_and_brings_them_back() {
     let mut s = session();
@@ -474,7 +426,6 @@ fn a_class_card_takes_its_legs_and_brings_them_back() {
     assert_eq!(legs(&s, &shop.d, &a), ["Catalog", "Customer", "Product"]);
 }
 
-/// Binary associations are as they were: two ends, a line, never a diamond.
 #[test]
 fn a_binary_association_is_still_a_line() {
     let mut s = session();
@@ -491,8 +442,6 @@ fn a_binary_association_is_still_a_line() {
     run(&mut s, "uml.association.set-end", json!({ "association": b, "end": 0, "multiplicity": "1" }));
 }
 
-/// An n-ary association, its ends, diamonds and legs on two diagrams, saved as rows, read back
-/// identical.
 #[test]
 fn an_n_ary_association_is_saved_and_read_back_identical() {
     let mut s = session();
@@ -512,7 +461,6 @@ fn an_n_ary_association_is_saved_and_read_back_identical() {
     }
 }
 
-/// The sweep over the n-ary commands breaks nothing.
 #[test]
 fn the_sweep_over_n_ary_associations_breaks_nothing() {
     let mut s = session();

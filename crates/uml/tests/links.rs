@@ -1,12 +1,3 @@
-//! Links through the engine (AR-964): a link of a binary or an n-ary association joins one object
-//! at each end, an object at its own end's type or a classifier specializing it, one object at
-//! several ends a link to itself; it is moved onto another object, listed, and removed with its
-//! slots, and an object removed takes the links at it along, each one undo step. A link is no
-//! object: it is never listed, counted or named as one. What does not fit is refused with its reason
-//! typed, changing nothing, and an association or an end a link has stays while it does. No object
-//! ever holds a slot for an association's end, and a qualified end's link holds no qualifier value.
-//! A diagram draws a link by its association's line, or its diamond and legs, with its ends' names
-//! and its own underlined where one end alone is adorned (AR-965).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{Card, EndMark, Line, Tone};
@@ -21,7 +12,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -32,7 +22,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML, its ids counted up from `start`.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -46,7 +35,6 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// A session over a store with the project's Model, named Family.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -54,13 +42,11 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -78,7 +64,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// The refusal of `cmd`, which changes neither the model nor its history.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     let (before, undo) = (picture(s.doc()), s.undo_label().map(str::to_string));
     match s.execute(cmd, &p) {
@@ -92,8 +77,6 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     }
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it
-/// made it. Gives the id it made or named.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -105,37 +88,26 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The id of `o`.
 fn id_of(st: &Store, o: Obj) -> String {
     st.uuid(o).unwrap().to_string()
 }
 
-/// How many live elements of `class` the model holds.
 fn count(st: &Store, class: archforge_mof::ClassId) -> usize {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).count()
 }
 
-/// The ends of the link `link`, each as its end's id and its object's name.
 fn ends_of(st: &Store, link: &str) -> Vec<(String, String)> {
     links::link_ends(st, obj(st, link)).into_iter().map(|(e, o)| (id_of(st, e), o.map(|o| objects::header(st, o)).unwrap_or_default())).collect()
 }
 
-/// The links `uml.link.list` gives for `p`.
 fn listed(s: &mut S, p: Json) -> Vec<Json> {
     s.execute("uml.link.list", &p).unwrap().value["links"].as_array().unwrap().clone()
 }
 
-/// A family in the package Family: the classes Person, Employee specializing it, and Dog; the
-/// association parenthood from Person (role father) to Person (role son); the 3-ary association
-/// walk among Person, Person and Dog; the association class Ownership from Person to Dog; the
-/// association registry from Person to Dog, its Person end qualified by tag : String; and the
-/// objects don : Person, jim : Employee, rex : Dog and loose, classified by nothing, with Home, a
-/// second package, holding sue : Person.
 struct Family {
     family: String,
     home: String,
@@ -180,10 +152,6 @@ fn family(s: &mut S) -> Family {
     Family { family, home, person, parenthood, father, son, walk, ownership, registry, don, jim, rex, loose, sue }
 }
 
-/// A link of parenthood joins don and jim, as one undo step, in don's package: an anonymous
-/// InstanceSpecification the association classifies, holding a slot for each end, in the ends'
-/// order, each naming its object by one InstanceValue typed by the end's type. jim, an Employee,
-/// sits at an end that takes a Person. The link is no object.
 #[test]
 fn a_link_joins_two_objects_along_a_binary_association_as_one_undo_step() {
     let mut s = session();
@@ -209,9 +177,6 @@ fn a_link_joins_two_objects_along_a_binary_association_as_one_undo_step() {
     assert_eq!(objects_listed, 4, "don, jim, rex and loose; never the link");
 }
 
-/// `uml.link.list` gives each link's id, its association and its ends in the association's order,
-/// each end and its object as `{id, name}` with the id of the slot that holds it: a package's links
-/// in its order, every package's, or the links at one object.
 #[test]
 fn uml_link_list_gives_each_link_with_its_association_and_ends() {
     let mut s = session();
@@ -247,9 +212,6 @@ fn uml_link_list_gives_each_link_with_its_association_and_ends() {
     assert!(listed(&mut s, json!({ "package": f.family, "object": f.sue })).is_empty(), "each filter narrows");
 }
 
-/// A link of a 3-ary association has an object at each of its three ends, given as `{end, object}`
-/// items in any order, each end by its place or its id, and keeps them in the ends' order; a link
-/// from an object to itself has it at two ends.
 #[test]
 fn a_link_of_an_nary_association_and_a_link_to_itself() {
     let mut s = session();
@@ -271,8 +233,6 @@ fn a_link_of_an_nary_association_and_a_link_to_itself() {
     assert_eq!(links::links_of(st, obj(st, &f.don)).len(), 2, "the walk and the link to itself, each once");
 }
 
-/// An object at an end is an instance of the end's type, or of a classifier specializing it: a
-/// Dog, an object classified by nothing, a class and a link are refused at a Person end, each typed.
 #[test]
 fn what_does_not_fit_an_end_is_refused_typed() {
     let mut s = session();
@@ -293,9 +253,6 @@ fn what_does_not_fit_an_end_is_refused_typed() {
     assert!(matches!(refused.reason, Some(Reason::NotAnObject { kind: "link", .. })), "an object command takes no link: {:?}", refused.reason);
 }
 
-/// An object a link has at an end keeps fitting it: reclassified so it is no instance of the end's
-/// type, nor of one specializing it, it is refused, typed as the misfit, and keeps its classifiers;
-/// reclassified as another that still fits, as jim from Employee to Person, it changes.
 #[test]
 fn reclassifying_an_object_a_link_has_keeps_it_fitting_its_end() {
     let mut s = session();
@@ -315,10 +272,6 @@ fn reclassifying_an_object_a_link_has_keeps_it_fitting_its_end() {
     assert_eq!(objects::header(st, obj(st, &f.jim)), "jim : Person", "a Person still fits the son end");
 }
 
-/// An end typed by an interface takes the objects of a class realizing it, as an interface has no
-/// direct instances: ace, a Retriever realizing Runner, and bo, a Hound specializing Retriever, at an
-/// end typed by Walker, which Runner specializes. It takes no object of a class that realizes
-/// nothing, and ace reclassified so is refused while the link has it there.
 #[test]
 fn an_end_typed_by_an_interface_takes_an_object_of_a_class_realizing_it() {
     let mut s = session();
@@ -343,8 +296,6 @@ fn an_end_typed_by_an_interface_takes_an_object_of_a_class_realizing_it() {
     one_step(&mut s, "uml.object.set", json!({ "object": ace, "classifiers": [hound] }));
 }
 
-/// A link has one object at each end: fewer or more are refused, typed with how many the
-/// association takes; so is an end given twice, one at no place, and an item with another key.
 #[test]
 fn another_number_of_objects_than_ends_is_refused_typed() {
     let mut s = session();
@@ -366,8 +317,6 @@ fn another_number_of_objects_than_ends_is_refused_typed() {
     assert!(matches!(refused.reason, Some(Reason::UnknownKey { .. })), "{:?}", refused.reason);
 }
 
-/// What a link is of is an association or an association class, whose link is a link object
-/// (AR-946): a class is refused as none.
 #[test]
 fn what_is_no_association_is_refused_typed() {
     let mut s = session();
@@ -379,8 +328,6 @@ fn what_is_no_association_is_refused_typed() {
     assert!(links::is_link_object(s.doc(), obj(s.doc(), &owned)));
 }
 
-/// A link along a qualified end holds no qualifier value: a slot for each end and nothing else,
-/// and a call that gives qualifier values is refused as an unknown parameter, changing nothing (D6).
 #[test]
 fn a_qualified_end_links_with_no_qualifier_value() {
     let mut s = session();
@@ -397,9 +344,6 @@ fn a_qualified_end_links_with_no_qualifier_value() {
     assert_eq!(picture(s.doc()), before, "nothing changed");
 }
 
-/// An end of a link moves onto another object as one undo step, its slot naming the new one alone;
-/// onto the object there already it changes nothing; an object that does not fit, a place past the
-/// last end and what is no link are refused, typed.
 #[test]
 fn reconnect_moves_an_end_onto_another_object_as_one_undo_step() {
     let mut s = session();
@@ -422,9 +366,6 @@ fn reconnect_moves_an_end_onto_another_object_as_one_undo_step() {
     assert_eq!(refused.reason, Some(Reason::NotA { kind: "link", name: "don".into() }));
 }
 
-/// An object removed takes the links at it along, with their slots and values, one at it twice
-/// once, and leaves the objects at their other ends; undone, all comes back as it was. A link
-/// removed goes with its slots and values alone.
 #[test]
 fn removing_an_object_removes_its_links_and_undo_restores_them() {
     let mut s = session();
@@ -450,9 +391,6 @@ fn removing_an_object_removes_its_links_and_undo_restores_them() {
     assert!(links::links_of(st, obj(st, &f.sue)).is_empty(), "sue stays, with no link");
 }
 
-/// An association a link stays classified by stays, refused naming the links by their text, typed,
-/// and so does an n-ary association's end a link has an object at (AR-940); an end's bounds change
-/// whatever its links hold; with its links removed, the association goes.
 #[test]
 fn an_association_a_link_has_stays_until_its_links_go() {
     let mut s = session();
@@ -463,7 +401,6 @@ fn an_association_a_link_has_stays_until_its_links_go() {
     let classified = Reason::ObjectsClassified { name: "parenthood".into(), objects: named, count: 1, kind: Instance::Link };
     assert_eq!(refused.reason, Some(classified), "{}", refused.message);
     assert_eq!(refused.message, "parenthood classifies the link don —father/son— jim; remove it first");
-    // An end's bounds count the links at an object, never a link's values: they change freely.
     run(&mut s, "uml.association.set-end", json!({ "association": f.parenthood, "end": 1, "multiplicity": "2..*" }));
     run(&mut s, "uml.link.add", json!({ "association": f.walk, "ends": [f.don, f.jim, f.rex] }));
     let refused = refusal(&mut s, "uml.association.remove-end", json!({ "association": f.walk, "end": 2, "binary": true }));
@@ -474,10 +411,6 @@ fn an_association_a_link_has_stays_until_its_links_go() {
     assert!(s.doc().by_uuid(Uuid::parse(&f.parenthood).unwrap()).is_none_or(|a| !s.doc().is_alive(a)), "parenthood went");
 }
 
-/// An end with links under it is moved onto no other class, refused naming the links by their
-/// text, typed, under `class`: parenthood's son with `uml.relationship.reconnect` and walk's dog end
-/// with `uml.association.reconnect-end`; two links that read alike are counted. Moved onto the class
-/// it has, nothing is refused (AR-940).
 #[test]
 fn moving_an_end_with_links_under_it_is_refused_naming_the_links() {
     let mut s = session();
@@ -502,9 +435,6 @@ fn moving_an_end_with_links_under_it_is_refused_naming_the_links() {
     run(&mut s, "uml.relationship.reconnect", json!({ "relationship": f.parenthood, "end": "target", "class": f.person }));
 }
 
-/// No object ever holds a slot for an association's end: after links of a binary, an n-ary and a
-/// qualified association, a link to itself and a reconnection, every slot of an end is a link's and
-/// no object holds one.
 #[test]
 fn no_object_ever_holds_a_slot_for_an_association_end() {
     let mut s = session();
@@ -538,8 +468,6 @@ fn no_object_ever_holds_a_slot_for_an_association_end() {
     assert_eq!(named, 9, "each end's slot names its object by one value");
 }
 
-/// A link is no object: no instance its association lists, no object of its package, and the
-/// type of the element it is in a refusal is a link (AR-969, AR-970).
 #[test]
 fn a_link_is_neither_an_object_nor_an_instance_of_its_association() {
     let mut s = session();
@@ -555,12 +483,6 @@ fn a_link_is_neither_an_object_nor_an_instance_of_its_association() {
     assert_eq!(names, ["don", "sue"], "a Person's own instances are objects, never the link");
 }
 
-/// A link reads by its ends (AR-968): a binary one its objects with their ends' roles between
-/// them, in the association's order, `don —father/son— jim`, the slash kept where one end has no
-/// role and the association's name where neither has, a dash alone with no name either; a link to
-/// itself names its object twice; an anonymous object reads by its header; a 3-ary one is its
-/// association's name with its objects in parentheses; and an end a file left without an object
-/// reads `?`.
 #[test]
 fn a_link_reads_by_its_ends_and_their_roles() {
     let mut s = session();
@@ -590,7 +512,6 @@ fn a_link_reads_by_its_ends_and_their_roles() {
     for (id, text) in &made {
         assert_eq!(links::row_text(st, obj(st, id)), *text);
     }
-    // jim's end left without an object, as a file may leave it.
     let (first, _) = &made[0];
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect::<Vec<_>>();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect::<Vec<_>>();
@@ -603,7 +524,6 @@ fn a_link_reads_by_its_ends_and_their_roles() {
     assert_eq!(links::row_text(&st, obj(&st, first)), "don —father/son— ?");
 }
 
-/// A class diagram of Family's package showing `shown`, side by side, each with its node.
 fn diagram(s: &mut S, f: &Family, shown: &[&str]) -> (String, Vec<String>) {
     let d = run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": f.family, "name": "Objects" }));
     let nodes = shown.iter().enumerate().map(|(i, o)| place(s, &d, o, i)).collect();
@@ -626,7 +546,6 @@ fn line(s: &S, element: &str) -> Line {
     UmlNotation.line(s.doc(), obj(s.doc(), element)).unwrap()
 }
 
-/// What a line writes: the text beside each end, and its title, underlined.
 fn words(line: &Line) -> ([Option<&str>; 2], Option<String>) {
     let [from, to] = &line.ends;
     ([from.text.as_deref(), to.text.as_deref()], line.title.as_ref().map(|t| t.text().into_owned()))
@@ -636,7 +555,6 @@ fn role(s: &mut S, association: &str, end: usize, role: &str) {
     run(s, "uml.association.set-end", json!({ "association": association, "end": end, "role": role }));
 }
 
-/// UML's Figure 9.30: a link whose two ends have names shows both, and no name of its own.
 #[test]
 fn a_link_with_both_ends_named_shows_the_two_names_alone() {
     let mut s = session();
@@ -652,8 +570,6 @@ fn a_link_with_both_ends_named_shows_the_two_names_alone() {
     assert_eq!(UmlNotation.text_slots(SLOT), ["to_end"]);
 }
 
-/// A link shows its association's name, as an instance's, while exactly one end is adorned, with no
-/// step of its own: the name is worked out of what is drawn.
 #[test]
 fn a_links_name_comes_and_goes_with_the_names_of_its_ends() {
     let mut s = session();
@@ -671,8 +587,6 @@ fn a_links_name_comes_and_goes_with_the_names_of_its_ends() {
     assert_eq!(words(&line(&s, &link)).1.as_deref(), Some(":"), "an association with no name");
 }
 
-/// A link keeps its association's arrows and diamonds, each adorning its end as a name does, and
-/// none of its multiplicities, modifiers or qualifiers.
 #[test]
 fn a_link_keeps_its_associations_marks_and_none_of_its_other_words() {
     let mut s = session();
@@ -704,8 +618,6 @@ fn diamond(s: &S, link: &str, d: &str) -> Card {
     UmlNotation.card(s.doc(), obj(s.doc(), link), obj(s.doc(), d)).unwrap()
 }
 
-/// A link of a 3-ary association is a diamond with a leg to each object, its name shown on a
-/// diagram that draws exactly one adorned leg, so two diagrams of one link may differ.
 #[test]
 fn an_nary_links_name_follows_the_legs_each_diagram_shows() {
     let mut s = session();
@@ -744,7 +656,6 @@ fn an_nary_links_name_follows_the_legs_each_diagram_shows() {
     assert!(UmlNotation.drawn_as_card(st, obj(st, &walk)) && !UmlNotation.line_handles(st, obj(st, &slots[0])));
 }
 
-/// The associations that could join `objects`, each with the objects' names in its ends' order.
 fn offered(s: &S, objects: &[&str]) -> Vec<(String, Vec<String>)> {
     let st = s.doc();
     let objects: Vec<Obj> = objects.iter().map(|o| obj(st, o)).collect();
@@ -752,8 +663,6 @@ fn offered(s: &S, objects: &[&str]) -> Vec<(String, Vec<String>)> {
     links::offers(st, &objects).iter().map(|o| (named(&o.association), o.ends.iter().map(named).collect())).collect()
 }
 
-/// Two objects are offered every association whose ends take them, in Models' order, swapped only
-/// when nothing else fits, an association class among them, whose link is a link object.
 #[test]
 fn offers_are_the_associations_whose_ends_take_the_objects() {
     let mut s = session();
@@ -778,8 +687,6 @@ fn offers_are_the_associations_whose_ends_take_the_objects() {
     assert!(offered(&s, &[&f.rex, &f.rex]).is_empty());
 }
 
-/// Each of three objects sits at the first end that leaves the others a place; an end typed by an
-/// interface takes an object of a class realizing it.
 #[test]
 fn offers_seat_three_objects_at_the_ends_that_take_them() {
     let mut s = session();
@@ -803,8 +710,6 @@ fn offers_seat_three_objects_at_the_ends_that_take_them() {
     assert_eq!(offered(&s, &[&f.don, &f.rex])[2], ("keeps".to_string(), vec!["don".to_string(), "rex".to_string()]));
 }
 
-/// An end's candidates are exactly the objects `uml.link.reconnect` puts there, in Models' order: an
-/// instance of the end's type or of a class specializing it, from any package, and never a link.
 #[test]
 fn an_ends_candidates_are_the_objects_reconnect_takes() {
     let mut s = session();
@@ -821,7 +726,6 @@ fn an_ends_candidates_are_the_objects_reconnect_takes() {
     }
 }
 
-/// An association is named, or else said by its ends, each by its role, or its type when it has none.
 #[test]
 fn an_association_without_a_name_is_said_by_its_ends() {
     let mut s = session();
@@ -834,7 +738,6 @@ fn an_association_without_a_name_is_said_by_its_ends() {
     assert_eq!(said(&s, &f.parenthood), "father/Person");
 }
 
-/// The edges of `element`, each as its diagram and the elements its two nodes show.
 fn edges(s: &S, element: &str) -> Vec<(String, [String; 2])> {
     use archforge_diagram::{edge, node};
     let st = s.doc();
@@ -847,8 +750,6 @@ fn views(st: &Store) -> [usize; 3] {
     [archforge_diagram::NODE, archforge_diagram::EDGE, archforge_diagram::LABEL].map(|class| count(st, class))
 }
 
-/// A link's end moved onto another object takes its line or leg along on every diagram, its bends
-/// dropped, and off a diagram that does not show that object, as one undo step.
 #[test]
 fn a_reconnected_links_line_and_leg_follow_on_every_diagram() {
     let mut s = session();
@@ -874,8 +775,6 @@ fn a_reconnected_links_line_and_leg_follow_on_every_diagram() {
     assert_eq!(nary::diamonds(st, obj(st, &walk)).len(), 2, "and both diamonds");
 }
 
-/// A link removed and an object removed leave no line, no diamond and no leg behind, and an object's
-/// card taken off its diagram takes the lines at it alone; each is one undo step.
 #[test]
 fn removing_and_unplacing_leave_nothing_of_a_link_behind() {
     let mut s = session();
@@ -904,7 +803,6 @@ fn removing_and_unplacing_leave_nothing_of_a_link_behind() {
     assert_eq!(links::all_links(s.doc()).len(), 2, "the model keeps both links");
 }
 
-/// `s`'s model as a file may hold it, with `package` beside the root package instead of in it.
 fn with_loose_package(s: &S, package: &str) -> S {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -918,8 +816,6 @@ fn with_loose_package(s: &S, package: &str) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Removing a package hands its links up to its parent, so their line, diamond and legs stay on
-/// another package's diagram; one with no parent takes its links and all that draws them.
 #[test]
 fn a_removed_package_takes_the_lines_of_the_links_it_does_not_hand_up() {
     let mut s = session();
@@ -941,8 +837,6 @@ fn a_removed_package_takes_the_lines_of_the_links_it_does_not_hand_up() {
     assert_eq!(views(s.doc()), drawn);
 }
 
-/// `diagram.connect-all` draws the links between the objects shown and the legs of an n-ary link
-/// whose diamond is shown; an object and its slots draw no line.
 #[test]
 fn connect_all_draws_the_links_between_the_objects_shown() {
     let mut s = session();

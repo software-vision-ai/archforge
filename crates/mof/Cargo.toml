@@ -9,7 +9,6 @@ repository.workspace = true
 publish = false
 
 [features]
-# The toy metamodel in the shape the generator emits, for tests; never shipped.
 testing = []
 
 [dependencies]

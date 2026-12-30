@@ -1,11 +1,3 @@
-//! A table's keys in Properties (from the design's panel state
-//! "Editing a unique constraint"): the Keys section lists the primary key and the unique
-//! constraints; `+` starts a unique constraint, a click on a row opens the key editor in its place
-//! (name, the columns in key order with a grip and a remove, Add a column, Nulls distinct for a
-//! unique constraint; remove, cancel and apply as icons). Apply is the one step that goes to undo,
-//! through `er.primary-key.set`, `er.unique.add` or `er.unique.set`; the bin runs
-//! `er.primary-key.remove` or `er.unique.remove`.
-
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -20,7 +12,6 @@ use archforge_shell_api::panels::{
 };
 use archforge_shell_api::widgets;
 
-/// A key being edited: the key, or none for a unique constraint about to be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyEdit {
     pub target: Option<Uuid>,
@@ -30,11 +21,9 @@ pub struct KeyEdit {
     pub columns: Vec<Uuid>,
     pub nulls_distinct: bool,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once.
     pub opened: bool,
 }
 
-/// One key as the panel lists it.
 pub struct KeyRow {
     pub id: Uuid,
     pub primary: bool,
@@ -47,7 +36,6 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The keys of a table: the primary key first, then the unique constraints.
 pub fn rows(store: &Store, e: Obj) -> Vec<KeyRow> {
     let row = |k: Obj, primary: bool| {
         Some(KeyRow {
@@ -66,7 +54,6 @@ pub fn rows(store: &Store, e: Obj) -> Vec<KeyRow> {
     out
 }
 
-/// Opens the editor on a key, or on a unique constraint to add to `entity`.
 pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&KeyRow>) {
     if let Some(er) = er_mut(cx.notation_states) {
         er.key = Some(match target {
@@ -95,7 +82,6 @@ pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&KeyRow>) {
     cx.panels.menu = None;
 }
 
-/// The Keys section with its rows and the editor; gives the y under it.
 pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, entity: Obj, entity_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -117,8 +103,6 @@ pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.key.row.{}", key.id);
-        // A key without a name is called what its badge stands for; a screen reader says it of one
-        // with a name too.
         let kind = if key.primary { tr("Primary key") } else { tr("Unique") };
         let (label, word) = if key.name.is_empty() { (kind, String::new()) } else { (key.name.clone(), kind) };
         let columns = key.columns.iter().map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
@@ -144,13 +128,11 @@ pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
     y
 }
 
-/// The key editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.key.clone()) else { return y };
-    // The table's columns, named, for the rows and the menu.
     let all_columns: Vec<(Uuid, String, String)> = match cx.session.as_ref().and_then(|s| s.doc().by_uuid(edit.entity).map(|e| (s.doc(), e))) {
         Some((store, e)) => store
             .list(e, archforge_er::entity::ATTRIBUTE)
@@ -214,7 +196,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         }
         cy += 32.0;
     }
-    // Add a column: the table's columns not in the key yet.
     let add = Rect::from_min_size(at(0.0, cy), vec2(inner, FIELD));
     paint.rect_filled(add, 6.0, p.field);
     let label = tr("Add a column");
@@ -265,7 +246,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     {
         edit.columns.remove(i);
     }
-    // The column menu, over the card.
     if cx.panels.menu == Some(menus::KEY_COLUMN) {
         let free: Vec<&(Uuid, String, String)> = all_columns.iter().filter(|(c, _, _)| !edit.columns.contains(c)).collect();
         let items: Vec<String> = free.iter().map(|(_, n, t)| if t.is_empty() { n.clone() } else { format!("{n} · {t}") }).collect();
@@ -304,14 +284,12 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open key editor's card, which stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String) {
     if let Some(k) = er_mut(cx.notation_states).and_then(|er| er.key.as_mut()) {
         k.refused = Some(why);
     }
 }
 
-/// Writes the key through the commands.
 fn commit(cx: &mut Ctx, edit: &KeyEdit) {
     let columns: Vec<String> = edit.columns.iter().map(Uuid::to_string).collect();
     let name = edit.name.trim().to_string();
@@ -330,7 +308,6 @@ fn commit(cx: &mut Ctx, edit: &KeyEdit) {
                 er.key = None;
             }
             cx.panels.notice = None;
-            // The command selected the key; the table is what the panel shows.
             let entity = edit.entity.to_string();
             if let Err(e) = run_cx(cx, "view.select", json!({ "ids": [entity] })) {
                 cx.panels.notice = Some(e);
@@ -340,7 +317,6 @@ fn commit(cx: &mut Ctx, edit: &KeyEdit) {
     }
 }
 
-/// Every hover text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add unique constraint", "Remove", "Cancel", "Apply"].into_iter()

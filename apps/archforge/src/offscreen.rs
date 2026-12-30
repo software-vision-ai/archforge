@@ -1,7 +1,3 @@
-//! Offscreen rendering of the window, behind the app's `snapshot` feature (and in its tests): a
-//! fresh shell with the screens parts the app registers, in the headless harness, drawn once
-//! settled and rendered to RGBA.
-
 mod drawn_links;
 mod link_objects;
 #[cfg(test)]
@@ -14,796 +10,280 @@ mod structure_guide;
 mod uml_samples;
 mod versions;
 
+use archforge_er_ui::snapshot::er_state::er_mut;
+use archforge_er_ui::snapshot::{er_indexes, er_keys, er_place, er_table};
 use archforge_ui_egui::testing;
 use archforge_ui_egui::theme::ThemeKind;
 use archforge_ui_egui::{Folder, Services, Shell};
-// ER's screens' modules, as their crate's `snapshot` lists them for the tool.
-use archforge_er_ui::snapshot::er_state::er_mut;
-use archforge_er_ui::snapshot::{er_indexes, er_keys, er_place, er_table};
-// UML's screens' modules, as their crate's `snapshot` lists them for the tool.
 use archforge_uml_ui::snapshot::uml_state::{menus, uml_mut};
 use archforge_uml_ui::snapshot::{
     uml_bindings, uml_classifier, uml_constraints, uml_convert, uml_inline, uml_nary, uml_objects, uml_package_nav, uml_panel, uml_profiles,
     uml_qualifiers, uml_relate, uml_stereotypes, uml_templates, uml_ui,
 };
 
-/// Declares [`Screen`] and [`SCREENS`] from one list, so every screen has its name and its place
-/// in the list.
 macro_rules! screens {
     ($($(#[$doc:meta])* $name:literal => $screen:ident,)*) => {
-        /// What a render shows.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Screen {
             $($(#[$doc])* $screen,)*
         }
 
-        /// Every screen with the name the snapshot example's `--screen`, `cargo xtask screens` and
-        /// the user manual's pictures take it by, in order.
         pub const SCREENS: &[(&str, Screen)] = &[$(($name, Screen::$screen),)*];
     };
 }
 
-// One row per screen, `"<name>" => <Screen>,`, under its doc comment: `cargo xtask screens` reads
-// the names here and refuses a row in any other shape.
 screens! {
     "home" => Home,
-    /// Home with a pinned folder and four recent projects, shown as a gallery.
     "home-gallery" => HomeGallery,
-    /// The same with its search open, nothing typed yet.
     "home-search" => HomeSearch,
-    /// Home with the Settings dialog open, a name entered.
     "home-settings" => HomeSettings,
-    /// Home with About Archforge open, its support destinations not set up yet.
     "home-about" => HomeAbout,
-    /// Settings → AI Agents with both programs found and nothing set up yet (A2).
     "settings-ai-agents-empty" => SettingsAgentsEmpty,
-    /// The same with Claude's program missing, its install steps shown, and Codex on an API key
-    /// (A3), checked.
     "settings-ai-agents-missing" => SettingsAgentsMissing,
-    /// The same ready: Claude's key saved, Codex signed in with ChatGPT, Chat allowed the model,
-    /// checked (A4).
     "settings-ai-agents-ready" => SettingsAgentsReady,
-    /// The same with Claude's key refused by its provider and Codex's sign-in expired, checked
-    /// (A5).
     "settings-ai-agents-refused" => SettingsAgentsRefused,
-    /// The same with Codex signing in with a device code (A6).
     "settings-ai-agents-device-code" => SettingsAgentsDeviceCode,
-    /// The same on a system without a secure store: no key can be saved, Codex's ChatGPT sign-in
-    /// still works (A7).
     "settings-ai-agents-no-store" => SettingsAgentsNoStore,
-    /// The same on a system agents do not run on yet (A8).
     "settings-ai-agents-not-available" => SettingsAgentsNotAvailable,
-    /// Home when no Dolt Archforge can use is found: the notice with Install Dolt and Look again.
     "home-dolt-missing" => HomeDoltMissing,
-    /// Home after a recent project could not be opened: why, on the card at the window's foot.
     "home-cannot-open" => HomeCannotOpen,
-    /// The New project dialog over Home, a name typed and the usual folder.
     "new-project" => NewProject,
-    /// The same after a creation failed for want of Dolt.
     "new-project-failed" => NewProjectFailed,
-    /// The same with a folder chosen with Change… in place of the usual one.
     "new-project-folder" => NewProjectFolder,
-    /// The workspace of a project just created.
     "workspace" => Workspace,
-    /// The same after `+` added the first schema, its name open for typing.
     "workspace-schema" => WorkspaceSchema,
-    /// A table with columns selected, its Properties shown.
     "workspace-table" => WorkspaceTable,
-    /// The same table with the Skills tab open on it, a skill on the schema inherited.
     "workspace-skills" => WorkspaceSkills,
-    /// The table's naming skill open in its tab, its Markdown in Write.
     "workspace-skill-tab" => WorkspaceSkillTab,
-    /// The same skill in Preview.
     "workspace-skill-preview" => WorkspaceSkillPreview,
-    /// The same Preview with a link clicked, its confirmation open.
     "workspace-skill-link" => WorkspaceSkillLink,
-    /// A skill just made with the Skills panel's +: its tab, the template, the name selected.
     "workspace-skill-new" => WorkspaceSkillNew,
-    /// The same table with the key editor open on its unique constraint.
     "workspace-key-editor" => WorkspaceKeyEditor,
-    /// The same table with the column editor open on its email column, More open.
     "workspace-column-editor" => WorkspaceColumnEditor,
-    /// The same table with the index editor open on its index, More open.
     "workspace-index-editor" => WorkspaceIndexEditor,
-    /// An empty diagram with Party and its subtypes Person and Company drawn, Party selected
-    /// (slice S6).
     "workspace-subtypes" => WorkspaceSubtypes,
-    /// The table's schema selected, with a domain and an enum type in its Types section and in
-    /// the Models tree.
     "workspace-schema-types" => WorkspaceSchemaTypes,
-    /// The table's schema selected, with a sequence owned by its key and a view in its Sequences
-    /// and Views sections and in the Models tree (slice S7).
     "workspace-schema-objects" => WorkspaceSchemaObjects,
-    /// The diagram of two tables with a table of the CRM schema placed beside them, dimmed and
-    /// dashed, its relationship to Order drawn (slice S7).
     "workspace-cross-schema" => WorkspaceCrossSchema,
-    /// The diagram of two tables with Invoice and Product placed so that their lines from Customer
-    /// would cross Order: right-angled lines go around it.
     "workspace-routing" => WorkspaceRouting,
-    /// A class diagram of a package with three classes, the package open in the tree
-    ///.
     "workspace-class-diagram" => WorkspaceClassDiagram,
-    /// The sample class model to read: members, every line kind and end.
     "workspace-class-diagram-read" => WorkspaceClassDiagramRead,
-    /// New diagram's first step: a card for each kind, UML structure diagram chosen.
     "workspace-new-diagram-kind" => WorkspaceNewDiagramKind,
-    /// New diagram's second step for a UML structure diagram: a card for each of its types, Class
-    /// diagram chosen (AR-957).
     "workspace-new-diagram-type" => WorkspaceNewDiagramType,
-    /// New diagram's last step for a class diagram: its name and the root package.
     "workspace-new-diagram-details" => WorkspaceNewDiagramDetails,
-    /// New diagram's first step with the UML use case diagram chosen, the last of the cards.
     "workspace-new-diagram-use-case" => WorkspaceNewDiagramUseCase,
-    /// New diagram's second and last step for a UML use case diagram: its Context, the package
-    /// Services, and its name, suggested from it.
     "workspace-new-diagram-use-case-details" => WorkspaceNewDiagramUseCaseDetails,
-    /// The same with the list of its Context open at the class Desk of Services, chosen (AR-992): each
-    /// element's icon, path and kind, another Desk in Shop, a path folded from its front, and a new
-    /// package last.
     "workspace-new-diagram-context" => WorkspaceNewDiagramContext,
-    /// The same once an agent has removed that class (AR-993): the name is kept, the Context is empty and
-    /// asks for one, and the message says by its row which of the two named Desk is gone.
     "workspace-new-diagram-context-removed" => WorkspaceNewDiagramContextRemoved,
-    /// Delete pressed on the class Desk of Services, which has a use case diagram of its own and one of
-    /// the class nested in it: the question names both (AR-992).
     "workspace-delete-context" => WorkspaceDeleteContext,
-    /// A UML use case diagram of the package Services open with a note on it, in its own group of
-    /// the Diagrams explorer beside a class diagram's.
     "workspace-use-case-diagram" => WorkspaceUseCaseDiagram,
-    /// The same with Services open in Models: the package Loans it holds, then its actors Member and
-    /// Student member, then its class Desk; Member selected, its Properties open (AR-1071).
     "workspace-actors" => WorkspaceActors,
-    /// The same with Member described and its Owner's list open: two packages Counter told apart by
-    /// their paths, which are longer than Properties is wide (AR-1072).
     "workspace-actor-properties" => WorkspaceActorProperties,
-    /// The same use case diagram with actors on it (AR-1073): Member, selected and linked to the note,
-    /// Student member, and one whose name takes more lines than there are, cut with an ellipsis.
     "workspace-actor-figures" => WorkspaceActorFigures,
-    /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
-    /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
     "workspace-inside-package" => WorkspaceInsidePackage,
-    /// The same showing Sales's Effective contents (399-A): the band with Sales's path and the scope
-    /// sentence, the toggle pressed, and the toolbar's tools that would change the model off.
     "workspace-effective" => WorkspaceEffective,
-    /// The same with Sales merging Shared, whose Order has currency, and Order's result selected:
-    /// Properties lists its sources, Sales's own Order and Shared's merged one, each with what it
-    /// gives the result (399-D, FigCraft E2).
     "workspace-effective-sources" => WorkspaceEffectiveSources,
-    /// The same with Shared's Order on Shared's own diagram, after Open editable source on it:
-    /// Shared's diagram in a tab of its own, Order selected, Return to Effective contents named for
-    /// Sales and the sentence that Sales's tab still shows them (399-H, FigCraft E7).
     "workspace-effective-source-opened" => WorkspaceEffectiveSourceOpened,
-    /// The sources screen after Open editable source on Sales's own Order, which only Sales's
-    /// diagram shows: Order selected in Models and Properties, and Leave Effective contents offered
-    /// under the band (399-H, Decision 23).
     "workspace-effective-source-leave" => WorkspaceEffectiveSourceLeave,
-    /// The sources screen with Shared's Order on Shared details, Shared's, and on Integration
-    /// detail, the root's, neither open nor Shared's default, after Open editable source on it: the
-    /// chooser among the two at the canvas's right, under the band (399-I, FigCraft E12).
     "workspace-effective-source-choose" => WorkspaceEffectiveSourceChoose,
-    /// The sources screen on the model saved as a version, the version shown (399-J, FigCraft E10):
-    /// the band names it by its date and says it is read only and that its sources stay in it, and
-    /// each source of Order offers Open read-only source.
     "workspace-effective-version" => WorkspaceEffectiveVersion,
-    /// The same after Open read-only source on Shared's Order (FigCraft E11): the version's Shared
-    /// diagram in a tab of its own, Order selected, and the sentence under the path naming the
-    /// version, read only, and that Sales remains open in Effective contents.
     "workspace-effective-version-source" => WorkspaceEffectiveVersionSource,
-    /// FigCraft E2 (399-M): Sales's own diagram, Sales overview, showing its Effective contents,
-    /// Models folded: Order merged from Shared's, Invoice placed nowhere and Money imported from
-    /// Finance, the band not fully verified with one unresolved check, the two Orders' constraints
-    /// one opaque check, and Order's result selected, Properties listing its two sources.
     "workspace-effective-whole" => WorkspaceEffectiveWhole,
-    /// FigCraft E3 (399-M): an empty Sales's own diagram showing No effective contents.
     "workspace-effective-empty" => WorkspaceEffectiveEmpty,
-    /// FigCraft E4 (399-M): the E2 screen after Invoice is renamed, UML's worker held, so the tab
-    /// stays refreshing over its last scene, dimmed.
     "workspace-effective-refreshing" => WorkspaceEffectiveRefreshing,
-    /// FigCraft E5 (399-M): the E2 model past the result's records limit: Effective contents
-    /// unavailable, the limit named, no Try again.
     "workspace-effective-limit" => WorkspaceEffectiveLimit,
-    /// FigCraft E6 (399-M): the E2 model whose calculation ran past its deadline: Could not update
-    /// effective contents, with Try again.
     "workspace-effective-failed" => WorkspaceEffectiveFailed,
-    /// FigCraft E8 (399-M): from the E2 screen, Shared's Order opened on Shared overview, an
-    /// attribute added to it, then Return to Effective contents, UML's worker held: Sales's tab
-    /// active and refreshing, Shared overview still open.
     "workspace-effective-returned" => WorkspaceEffectiveReturned,
-    /// FigCraft E9 (399-M): the E2 screen in a window of 1024 × 768, whatever size is asked for.
     "workspace-effective-narrow" => WorkspaceEffectiveNarrow,
-    /// FigCraft E13 (399-M): the chooser's screen after Shared details is picked: Shared details
-    /// in a tab of its own, Order selected, Return to Effective contents offered.
     "workspace-effective-source-chosen" => WorkspaceEffectiveSourceChosen,
-    /// FigCraft E13b (399-M): the chooser's screen after Integration detail is picked: Integration
-    /// detail, the model root's, in a tab of its own, Order selected, Return to Effective contents
-    /// offered.
     "workspace-effective-source-chosen-integration" => WorkspaceEffectiveSourceChosenIntegration,
-    /// The root's diagram with Sales selected and Properties' Parent package menu open (AR-102).
     "workspace-package-parent" => WorkspacePackageParent,
-    /// The root's diagram with Sales selected and Properties' Default diagram menu open on its two
-    /// diagrams, Sales and Sales overview (AR-584).
     "workspace-package-default" => WorkspacePackageDefault,
-    /// The root's diagram zoomed out to 10 %, its notice saying no package is above (AR-110).
     "workspace-package-top" => WorkspacePackageTop,
-    /// Inside Sales after a zoom out passed over a deleted diagram, Sales overview, the way in: the
-    /// notice says which was deleted and where the return went (AR-670).
     "workspace-package-returned" => WorkspacePackageReturned,
-    /// The root's diagram with packages of other branches beside Sales and Billing, each with its
-    /// owning path under its card, a long one folded at its front (AR-565).
     "workspace-package-paths" => WorkspacePackagePaths,
-    /// The root's diagram with a package's card placed over Customer, which is drawn in front of
-    /// the card (AR-570) and lies wholly inside its preview, so the package shows by its name alone;
-    /// Invoice lies partly over Sales's preview, which stays (AR-571).
     "workspace-package-overlap" => WorkspacePackageOverlap,
-    /// The root's diagram with three more packages under Sales and Billing, whose previews say
-    /// why they show no thumbnail (AR-583): Fresh has no diagram yet, Lost has one but no default,
-    /// and Foreign's default is another package's diagram.
     "workspace-package-defaults" => WorkspacePackageDefaults,
-    /// The same with Lost selected (396-K): its card and Foreign's badged, and Properties' Default
-    /// diagram offering Choose… and New diagram under it, the problem listed under Problems.
     "workspace-package-default-fix" => WorkspacePackageDefaultFix,
-    /// A project whose stored merges close a cycle, Sales merging Shared and Shared merging Sales
-    /// back, opened on Shared details: the invalid-model banner with the cycle's two merges
-    /// (AR-632).
     "workspace-invalid-model" => WorkspaceInvalidModel,
-    /// The Diagrams explorer with its groups: a package diagram of Sales, a class diagram and an
-    /// object diagram of its nested package Orders, each saying its type (AR-957), the class
-    /// diagram open, its type in Properties; and an ER diagram.
     "workspace-diagrams" => WorkspaceDiagrams,
-    /// The same with Sales details added beside Sales, Sales's default, and Delete pressed on
-    /// Sales: the default-deletion dialog, its replacement not chosen yet (AR-646).
     "workspace-diagram-delete-default" => WorkspaceDiagramDeleteDefault,
-    /// Each type's toolbar (AR-961), with the Diagrams explorer and Properties saying the type of
-    /// the diagram open: the class diagram Orders with its classes and their association, the
-    /// classifier tool, Package and Relationship on its toolbar.
     "workspace-toolbar-class" => WorkspaceToolbarClass,
-    /// The package diagram Sales with its packages, an import and a dependency between them:
-    /// Package and Relationship on its toolbar, then More tools.
     "workspace-toolbar-package" => WorkspaceToolbarPackage,
-    /// The same with More tools open: the classifier tool's kinds and Object, which the package
-    /// diagram's toolbar leaves out.
     "workspace-toolbar-package-more" => WorkspaceToolbarPackageMore,
-    /// The object diagram Orders at checkout, empty: Object and the classifier tool on its toolbar,
-    /// then More tools.
     "workspace-toolbar-object" => WorkspaceToolbarObject,
-    /// The same with More tools open: Package and the Relationship tool's kinds, which the object
-    /// diagram's toolbar leaves out.
     "workspace-toolbar-object-more" => WorkspaceToolbarObjectMore,
-    /// The sample class model with Chat ready (B2): the intro, the context chips, the composer
-    /// with Claude's badge, Allow changes off.
     "workspace-chat" => WorkspaceChat,
-    /// The same with no agent set up (B1): Configure agent.
     "workspace-chat-empty" => WorkspaceChatEmpty,
-    /// A reply streaming after two reads, Stop in the composer (B3).
     "workspace-chat-streaming" => WorkspaceChatStreaming,
-    /// A turn that read and changed five classes, its changes one undo step with Undo this turn's
-    /// changes (B4).
     "workspace-chat-changes" => WorkspaceChatChanges,
-    /// A reply stopped part way, kept (B5).
     "workspace-chat-stopped" => WorkspaceChatStopped,
-    /// A turn the provider's rate limit stopped, with the time it can send again (B6a).
     "workspace-chat-rate-limited" => WorkspaceChatRateLimited,
-    /// A turn whose connection was lost, its question back in the composer (B6b).
     "workspace-chat-network-lost" => WorkspaceChatNetworkLost,
-    /// A turn whose model is not available, Open Settings (B6c).
     "workspace-chat-model-unavailable" => WorkspaceChatModelUnavailable,
-    /// The project's conversations, the open one marked (B7).
     "workspace-chat-history" => WorkspaceChatHistory,
-    /// The history with the pointer on Review the checkout package: its bin, and its menu open with
-    /// Delete conversation reached (B7a).
     "workspace-chat-delete-menu" => WorkspaceChatDeleteMenu,
-    /// The confirmation of deleting Review the checkout package (B7b).
     "workspace-chat-delete-confirm" => WorkspaceChatDeleteConfirm,
-    /// Review the checkout package deleted: the history without it, and the toast with Undo (B7c).
     "workspace-chat-deleted" => WorkspaceChatDeleted,
-    /// A class diagram of three cards: a new class with its first operation at the default size, one
-    /// grown to show its members, and two made short by hand saying the rows they hide.
     "workspace-class-sizing" => WorkspaceClassSizing,
-    /// The sample class model with Order selected: its Properties, Abstract and its members
-    ///.
     "workspace-class-members" => WorkspaceClassMembers,
-    /// The same with Customer's operation rename open in its editor, its parameter on a row.
     "workspace-member-editor" => WorkspaceMemberEditor,
-    /// The sample class model with Catalog selected and a new attribute typed on its card.
     "workspace-inline-member" => WorkspaceInlineMember,
-    /// The sample class model with the association "paid by" selected: its line's end handles and
-    /// its Properties with both ends.
     "workspace-association" => WorkspaceAssociation,
-    /// The same with its Payment end's multiplicity presets open, the current one ticked.
     "workspace-multiplicity-presets" => WorkspaceMultiplicityPresets,
-    /// The same with `5..2` typed into the Payment end's multiplicity and refused under it.
     "workspace-multiplicity-refused" => WorkspaceMultiplicityRefused,
-    /// The sample class model with the Relationship tool active and its kinds' menu open.
     "workspace-relate-kinds" => WorkspaceRelateKinds,
-    /// A package of interfaces: Payable with its members, selected in Properties, Refundable
-    /// specializing it, and Invoice associated with it.
     "workspace-interface" => WorkspaceInterface,
-    /// A package of enumerations: OrderStatus with its four literals, selected in Properties and
-    /// open in Models, Priority with none, and the class Order whose attributes they type.
     "workspace-enumeration" => WorkspaceEnumeration,
-    /// A package of values: the data type Money with its attributes and operation, selected in
-    /// Properties and open in Models, Price specializing it, and the class Order whose attribute
-    /// and operation it types.
     "workspace-data-type" => WorkspaceDataType,
-    /// A package of codes: the primitive types Sku and Gtin, Gtin specializing Sku, and the class
-    /// Product whose attributes and operation they type; Sku selected in Properties, the package
-    /// open in Models.
     "workspace-primitive-type" => WorkspacePrimitiveType,
-    /// The same at a working zoom with a literal's draft row open at the end of OrderStatus's
-    /// card, "Returned" typed, Properties listing the literals with their pencils.
     "workspace-literals" => WorkspaceLiterals,
-    /// The class diagram of `workspace-interface` with the classifier tool's menu open: its kinds,
-    /// Interface the current one, then Object under a hairline (AR-945).
     "workspace-classifier-kinds" => WorkspaceClassifierKinds,
-    /// Two classes, Order and Invoice, each realizing the interface Payable: Order's realization
-    /// selected with its class and interface in Properties, and the Relationship tool showing
-    /// Interface realization.
     "workspace-realization" => WorkspaceRealization,
-    /// Two classes, Customer and Product, joined by the association class Review, its card with
-    /// two attributes above its line's middle and tied to it: Review selected, its ends, attributes
-    /// and operations in Properties, and the Relationship tool showing Association class.
     "workspace-association-class" => WorkspaceAssociationClass,
-    /// The class Order with its attributes' modifiers on its card (`{readOnly}`, a derived total
-    /// with its default, a status defaulting to a literal, ordered lines) and its association to
-    /// OrderLine whose end says `/items 0..* = none {ordered}`; Order selected with the attribute
-    /// editor open on total, its modifiers in Properties (AR-126).
     "workspace-modifiers" => WorkspaceModifiers,
-    /// The sample class model with PricingService final, `{final}` after its name on its card, and
-    /// Payment selected after No subclasses was refused on it: Properties names its subclass
-    /// CardPayment and offers to select the generalization (AR-137).
     "workspace-final" => WorkspaceFinal,
-    /// The sample class model with Order's total() leaf (`+ total() : Money {leaf}`) and
-    /// PricingService final and leaf (`{final, leaf}` after its name), CardPayment's amount
-    /// redefining Payment's; Payment selected with its attribute editor open on amount, No
-    /// redefinition (leaf) refused there, naming CardPayment::amount (AR-138).
     "workspace-leaf" => WorkspaceLeaf,
-    /// The sample class model with BankTransfer and WalletPayment beside CardPayment, the three
-    /// generalizations to Payment grouped in the set method {complete, disjoint}, its dashed line
-    /// across them and its label beside it; the set selected, its Properties open (AR-129).
     "workspace-generalization-sets" => WorkspaceGeneralizationSets,
-    /// The sample class model with the package Snapshots open in Models: the classes Person and
-    /// Employee, then the objects don : Person, open onto its slots name = "Don" and age = 42,
-    /// : Person, jim : Person, Employee and the anonymous, unclassified `:`; don selected, its
-    /// Properties open (AR-969).
     "workspace-objects" => WorkspaceObjects,
-    /// The same with jim selected and its Classifiers `+` open on the model's classifiers it does
-    /// not have (AR-969).
     "workspace-object-classifiers" => WorkspaceObjectClassifiers,
-    /// The same with Person selected, its Properties scrolled to their end, Instances · 3: don :
-    /// Person, : Person and jim : Person, Employee (AR-970).
     "workspace-instances" => WorkspaceInstances,
-    /// The same with 57 more of Person's objects in the package Crowd, Instances · 60, their
-    /// title near the top of Properties and the rows going on below it, each of Crowd's with
-    /// Crowd after its header (AR-970).
     "workspace-instances-many" => WorkspaceInstancesMany,
-    /// The same with the class Dog and the object rex : Dog in Snapshots, and its links after its
-    /// objects, each by its ends: don —father/son— jim, don —father/son— don and walk(don, jim,
-    /// rex); the package Crowd open below it on p00 : Person, p01 : Person and p00 —father/son—
-    /// p01; don —father/son— jim selected, its Properties open (AR-968).
     "workspace-links" => WorkspaceLinks,
-    /// Objects as cards on Snapshots's object diagram at 100 %, each by its underlined title, Party
-    /// abstract and so slanted: don : Person, : Person, jim : Person, Employee, acme : Party, :
-    /// Party, the anonymous and unclassified :, rex with no classifier, a card narrowed until its
-    /// name is cut, one until its classifiers are, : Person, Employee on a card of the same width,
-    /// and boss : Person of the package Payroll, dimmed (AR-942).
     "workspace-object-cards" => WorkspaceObjectCards,
-    /// The same at 45 %, where a card shows its title alone, at 60 %, and at 200 % with Models and
-    /// Properties folded.
     "workspace-object-cards-afar" => WorkspaceObjectCardsAfar,
     "workspace-object-cards-small" => WorkspaceObjectCardsSmall,
     "workspace-object-cards-large" => WorkspaceObjectCardsLarge,
-    /// The same at 100 % with don selected.
     "workspace-object-cards-selected" => WorkspaceObjectCardsSelected,
-    /// Figure 9.29 of UML 2.5.1 rebuilt on Places's object diagram at 200 %, Models and Properties
-    /// folded: myAddress : Address with streetName = "S. Crown Street" and, its type shown,
-    /// streetNumber : Integer = 381 (AR-953).
     "workspace-object-slots" => WorkspaceObjectSlots,
-    /// Objects with values on Family's object diagram at 100 %, Models and Properties folded: don : Employee with the inherited
-    /// ^name and ^streetName : String, whose long value is cut at the card's edge, salary :
-    /// Integer, scores of three values and nickname null; the same values whole on the wider card of
-    /// jim; sue's card made short, the rows it cannot show counted; and ann, with no value and so no
-    /// row (AR-953).
     "workspace-object-slots-cut" => WorkspaceObjectSlotsCut,
-    /// The same at 45 %, where a card shows its title alone.
     "workspace-object-slots-afar" => WorkspaceObjectSlotsAfar,
-    /// Figure 9.28 of UML 2.5.1 rebuilt on Places's object diagram at 200 %, Models and Properties
-    /// folded: streetName : String = "S. Crown Street", its value after its title, small and in
-    /// the secondary ink, on a card placed to fit both (AR-926).
     "workspace-object-value" => WorkspaceObjectValue,
-    /// Objects with a value of each kind at 100 %: the figure's, deliveryStreetName : String with the
-    /// same value on a narrower card, its name cut before its value, streetNumber : Integer = 381, delivered : Boolean = true, an
-    /// anonymous : Colour = red and total, of no classifier, = price * quantity (AR-926).
     "workspace-object-values" => WorkspaceObjectValues,
-    /// The same with streetNumber selected and `three hundred` typed for its Value, refused under
-    /// the field, which keeps it (AR-926).
     "workspace-object-value-refused" => WorkspaceObjectValueRefused,
-    /// rex : Dog selected on Kennel's object diagram, its Properties listing a line for each
-    /// attribute Dog has or inherits: name, status and tags with values, tags two of them, nickname
-    /// null, age and ^alive left out, risk with a read-only Expression, and chip, left over for an
-    /// attribute Dog does not have (AR-954).
     "workspace-slot-editor" => WorkspaceSlotEditor,
-    /// The same with `old` refused for age, kept in its field with the reason, and a third tag being
-    /// typed, with what its field does with quotes under it (AR-954).
     "workspace-slot-editor-typing" => WorkspaceSlotEditorTyping,
-    /// The same with Replace… pressed on risk, a value typed in its field and not yet written
-    /// (AR-954).
     "workspace-slot-editor-replace" => WorkspaceSlotEditorReplace,
-    /// The same in the narrowest Properties, with two attributes of long names, one with a long value
-    /// (AR-954).
     "workspace-slot-editor-narrow" => WorkspaceSlotEditorNarrow,
-    /// The same with rex's home, an Address, set field by field (AR-949): its card writes `home = (street
-    /// = "Crown Street 14", city = "Springfield")`, and its Properties list the line of home with a line
-    /// for each field of its data value under it, stood in.
     "workspace-slot-editor-nested" => WorkspaceSlotEditorNested,
-    /// The same with the street of rex's home being typed in its field (AR-949).
     "workspace-slot-editor-nested-typing" => WorkspaceSlotEditorNestedTyping,
-    /// rex : Dog selected on Family's object diagram, the list of its owner open: not shown, then jim,
-    /// ticked, ann, sue, one without a name by its header and tom (AR-963).
     "workspace-object-picker" => WorkspaceObjectPicker,
-    /// The same with `emp` typed, which leaves ann and sue, the first reached (AR-963).
     "workspace-object-picker-filtered" => WorkspaceObjectPickerFiltered,
-    /// The same object, the list of one more walker open, without the two it has (AR-963).
     "workspace-object-picker-several" => WorkspaceObjectPickerSeveral,
-    /// The same object, the list of its vet open and saying that Vet has no object yet (AR-963).
     "workspace-object-picker-none" => WorkspaceObjectPickerNone,
-    /// The list of its owner with two objects named jim, told apart by their packages, and two
-    /// without a name in one package, counted (AR-963).
     "workspace-object-picker-alike" => WorkspaceObjectPickerAlike,
-    /// The same in the narrowest Properties (AR-963).
     "workspace-object-picker-narrow" => WorkspaceObjectPickerNarrow,
-    /// Figure 9.30 of UML 2.5.1 rebuilt from the toolbar on Links's object diagram at 200 %, Models
-    /// and Properties folded: Don : Person and Josh : Person, the link between them with father and
-    /// son at its ends and no name (AR-965).
     "workspace-link-figure" => WorkspaceLinkFigure,
-    /// A link with one end adorned, from : Window to medium : Area at 200 %: an arrow and outline at
-    /// the Area, and so : frames underlined at the middle of its line (AR-965).
     "workspace-link-adorned" => WorkspaceLinkAdorned,
-    /// A link of three at 140 %: its diamond with a leg to y2025 : Year, bears : Team and ana :
-    /// Player, each with its end's name (AR-965).
     "workspace-link-nary" => WorkspaceLinkNary,
-    /// The Link tool dragged from Don to Josh where three associations fit: the menu at Josh, a row
-    /// for each with the object it puts at each end (AR-965).
     "workspace-link-choosing" => WorkspaceLinkChoosing,
-    /// The link of three being clicked: y2025 and bears picked, the pointer on ana, the hint bar
-    /// saying what comes next (AR-965).
     "workspace-link-drawing" => WorkspaceLinkDrawing,
-    /// The link of frames from : Window to medium : Area as its drawing leaves it, selected, its
-    /// Properties open: the association, then the object at each end (AR-966).
     "workspace-link-properties" => WorkspaceLinkProperties,
-    /// The same of the link of three, an end a row (AR-966).
     "workspace-link-nary-properties" => WorkspaceLinkNaryProperties,
-    /// The link of parenthood from Don to Josh, the list of its son open: the Persons, Josh ticked, and
-    /// Amy, an Employee, but not Rex, a Dog (AR-966).
     "workspace-link-end" => WorkspaceLinkEnd,
-    /// The association class Job between Person and Company with its card, and under it the Link
-    /// tool dragged from don : Person to acme : Company: the link object's line, its card above it,
-    /// Link object in its eyebrow, : Job its header and salary = 52000 its row, tied to the line
-    /// as Job's card is to Job's (AR-946).
     "workspace-link-object" => WorkspaceLinkObject,
-    /// Figure 9.31 of UML 2.5.1 rebuilt on Shapes's object diagram at 200 %, Models and Properties
-    /// folded: : Window with size = medium on its card, and medium : Area beside it (AR-960).
     "workspace-slot-row-figure" => WorkspaceSlotRowFigure,
-    /// Figure 9.32 of UML 2.5.1, the same two objects with the size drawn as a path: no row on the
-    /// card, and a solid line with an open arrow and size at medium (AR-960).
     "workspace-slot-path-figure" => WorkspaceSlotPathFigure,
-    /// : Window whose size is drawn as a path to medium : Area, a solid line with an open arrow and
-    /// size at medium, the card listing no row for it, beside the link of frames between the same two
-    /// objects, which writes : frames for the path (AR-951).
     "workspace-slot-path" => WorkspaceSlotPath,
-    /// The same, the path selected, its Properties saying Slot size of : Window: the object holding
-    /// the slot, the object its value names and the check that draws it as a path (AR-951).
     "workspace-slot-path-properties" => WorkspaceSlotPathProperties,
-    /// The same, : Window selected, its slot editor ticking Show as path on this diagram (AR-951).
     "workspace-slot-path-check" => WorkspaceSlotPathCheck,
-    /// The same, : Window's panes holding medium, drawn as a path, and small, taken off the diagram
-    /// that shows it: : Window selected, its slot editor's check for panes with a dash (AR-951).
     "workspace-slot-path-mixed" => WorkspaceSlotPathMixed,
-    /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
-    /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
-    /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
     "workspace-qualifiers" => WorkspaceQualifiers,
-    /// The same, a second qualifier lineNo : String applied on the Order end and refused in place:
-    /// the name ringed and the reason in a tinted box, nothing written (AR-127).
     "workspace-qualifier-refused" => WorkspaceQualifierRefused,
-    /// The sample class model with the enumeration Priority nested in Order: Models lists it under
-    /// Order, `nested` after its name; on the diagram its card is tied to Order's by the line ending
-    /// in ⊕ at Order; it is selected, Properties showing its Owner, Order (AR-132, D2).
     "workspace-nested-classifiers" => WorkspaceNestedClassifiers,
-    /// The sample class model with the packages Sales and Shared beside it, the class
-    /// CurrencyConverter in Shared, and Sales's dependency on it selected: Properties names its
-    /// client and supplier by kind and owning path (AR-702, R1).
     "workspace-dependency" => WorkspaceDependency,
-    /// The same with Sales's dependency on Shared, Pricing lookup, under review to become a public
-    /// package import: what it does and the name it removes, Apply on beside the words that nothing
-    /// has changed yet (402-N1, R5; 402-N3).
     "workspace-dependency-convert" => WorkspaceDependencyConvert,
-    /// The same review of Sales's dependency on Shared's CurrencyConverter: a package import joins
-    /// two packages, refused in words, Apply off (402-N1, R5 refusal).
     "workspace-dependency-convert-refused" => WorkspaceDependencyConvertRefused,
-    /// The review of Pricing lookup to become a public import, with Sales's private import of
-    /// Shared reused in its place: its values, Private kept, and the three diagrams that show
-    /// either line (402-N2, R8 Private).
     "workspace-dependency-convert-survivor" => WorkspaceDependencyConvertSurvivor,
-    /// The same with Public chosen as the import's final visibility, listed as a change to it
-    /// (402-N2, R8 Public).
     "workspace-dependency-convert-survivor-public" => WorkspaceDependencyConvertSurvivorPublic,
-    /// The review of Pricing lookup reusing the import after an agent renamed it: at once no longer
-    /// what was reviewed, said in place of the body with Refresh conversion review, Apply off
-    /// (402-N3, R9).
     "workspace-dependency-convert-stale" => WorkspaceDependencyConvertStale,
-    /// The same review applied: closed, the import reused selected in Properties, and the toast
-    /// naming the change with Undo (402-N3, R10).
     "workspace-dependency-convert-applied" => WorkspaceDependencyConvertApplied,
-    /// The sample class model with the packages Sales and Shared beside it, each holding a class
-    /// CurrencyConverter, and Sales's public import of Shared selected: Properties names its
-    /// importing and imported package by kind and owning path, its Visibility, Public, and the
-    /// finding that names it, Shared's CurrencyConverter hidden by Sales's own (400-14).
     "workspace-package-import" => WorkspacePackageImport,
-    /// The same import under review to become a dependency from its Properties' Change kind: no
-    /// Visibility to choose, what the import stops doing, its availability and its passing on, and
-    /// its Visibility removed (402-N5).
     "workspace-package-import-convert" => WorkspacePackageImportConvert,
-    /// The sample class model with the packages Sales and Shared beside it, each holding a class
-    /// Order with an attribute total, typed Integer in Sales and untyped in Shared, and Sales's merge
-    /// of Shared selected: Properties names its receiving and merged package by kind and owning
-    /// path, its validation, not fully verified with its two findings counted, and the findings,
-    /// the totals' types and the merge rule that needs them (401-20).
     "workspace-package-merge" => WorkspacePackageMerge,
-    /// The same merge under review to become a public package import from its Properties' Change
-    /// kind: its Visibility chosen, what the import does and what the merge stops doing, no member
-    /// deleted (402-N5).
     "workspace-package-merge-convert" => WorkspacePackageMergeConvert,
-    /// The sample class model with four dependencies from Order to Customer, as a project of an
-    /// earlier version may hold: places, whose line the diagram shows, audits and two without a
-    /// name. Drawn again, the canvas lists each to choose one (402-J2).
     "workspace-relationship-reuse" => WorkspaceRelationshipReuse,
-    /// The sample class model with a dependency from Order let go on empty canvas right of the
-    /// diagram: the canvas asks Create supplier, In Commerce platform, Class or Package, with
-    /// nothing written yet (402-I1).
     "workspace-dependency-supplier" => WorkspaceDependencySupplier,
-    /// The same chooser once Order is removed while it is open: Class and Package are off, and it
-    /// says the source element is no longer available and nothing was created (402-I2).
     "workspace-dependency-supplier-gone" => WorkspaceDependencySupplierGone,
-    /// The sample class model with Repository a template of T : Class and Key : DataType =
-    /// Integer, its signature box over its card's top-right corner; Repository selected with the
-    /// template parameter editor open on Key (AR-130, C1).
     "workspace-template" => WorkspaceTemplate,
-    /// The same, the editor's Kind menu open: the supported kinds, Data type ticked, then Value and
-    /// Operation disabled, saying not yet (AR-130, C4).
     "workspace-template-kinds" => WorkspaceTemplateKinds,
-    /// The same, OrderRepository binding Key to Integer, and Key's removal refused under the rows
-    /// with Show the binding (AR-130, C5).
     "workspace-template-in-use" => WorkspaceTemplateInUse,
-    /// The sample class model with the profile Persistence beside Commerce, which applies it: its
-    /// diagram open with the «stereotype» cards Entity, Id and Reference under the «metaclass» cards
-    /// Class, Property and Association, joined by extensions; Models open on Persistence; Entity
-    /// selected, its Properties showing Extends and its properties, the editor open on cached
-    /// (AR-134, F1).
     "workspace-profiles" => WorkspaceProfiles,
-    /// The sample with Persistence applied to Commerce and used there: Commerce selected, Unapply
-    /// refused under its Applied profiles, the five uses counted (AR-134, F6).
     "workspace-profile-refused" => WorkspaceProfileRefused,
-    /// OrderRepository binds Repository, T to Order and Key to Integer: its dashed line labelled
-    /// `«bind» <T -> Order, Key -> Integer>` selected, Properties showing the binding and its
-    /// substitutions (AR-131, C2).
     "workspace-template-binding" => WorkspaceTemplateBinding,
-    /// A binding being drawn from OrderRepository to Repository: its draft in Properties, Key on its
-    /// default, Apply pressed with T still without an argument and the refusal said (AR-131, C3).
     "workspace-template-binding-new" => WorkspaceTemplateBindingNew,
-    /// The sample class model's diagram Recommendations, Customer and Product side by side and
-    /// Catalog under them, the Relationship tool drawing an n-ary association: Customer and Product
-    /// picked, the preview diamond between them, the pointer on Catalog, the gesture hint counting
-    /// two ends and Properties showing the draft (AR-128, A3).
     "workspace-nary-drawing" => WorkspaceNaryDrawing,
-    /// The same diagram with the n-ary association recommends drawn, selected, its diamond and legs
-    /// in the accent, Properties showing its ends with the editor open on its Catalog end (AR-128,
-    /// A4).
     "workspace-nary" => WorkspaceNary,
-    /// The same, the bin of the Catalog end pressed: Properties asks to keep three ends or make it
-    /// binary, Keep 3 ends focused (AR-128, A5).
     "workspace-nary-binary" => WorkspaceNaryBinary,
-    /// The sample with Persistence applied and used: Commerce's diagram showing the stereotype
-    /// values, Order selected, its Stereotypes section with «Entity», table set to orders and cached
-    /// at its default, the cards reading «Entity», `«Id» + id : Integer` and «Reference» on places
-    /// (AR-135, F3).
     "workspace-stereotypes" => WorkspaceStereotypes,
-    /// The same, the Stereotypes picker open on Order: Entity applied and ticked, Auditable to
-    /// apply, then Id, Reference and Tracked disabled with why (AR-135, F4).
     "workspace-stereotype-picker" => WorkspaceStereotypePicker,
-    /// The user manual's class-model guide, first step: the root package's diagram Commerce with
-    /// Customer (its name typed) and Order, a draft row open on Order's card with `number :
-    /// Integer` typed.
     "workspace-guide-classes" => GuideClasses,
-    /// The guide with Order's number and pay() typed, the Relationship tool active and its kinds'
-    /// menu open, Association ticked.
     "workspace-guide-relate-kinds" => GuideRelateKinds,
-    /// The guide with the association places drawn from Customer to Order, its ends set, selected
-    /// with both ends in Properties.
     "workspace-guide-association" => GuideAssociation,
-    /// The guide after the association, the classifier tool's kinds menu open: Class ticked, the
-    /// keys on Enumeration.
     "workspace-guide-classifier-kinds" => GuideClassifierKinds,
-    /// The guide with the enumeration OrderStatus beside Order: three literals, a draft row at its
-    /// end with "Cancelled" typed, its literals in Properties.
     "workspace-guide-literals" => GuideLiterals,
-    /// The guide with the data type Money, which types Order's total, selected; Order's status
-    /// typed by OrderStatus.
     "workspace-guide-data-type" => GuideDataType,
-    /// The guide with the primitive type Email, which types Customer's email, selected.
     "workspace-guide-primitive-type" => GuidePrimitiveType,
-    /// The guide with the interface Payable and Order's realization of it, the realization
-    /// selected.
     "workspace-guide-realization" => GuideRealization,
-    /// The guide with the class Product and the association class OrderLine between Order and
-    /// Product, OrderLine selected.
     "workspace-guide-association-class" => GuideAssociationClass,
-    /// The guide with Order's number read only and its status defaulting to Placed, Order
-    /// selected and the attribute editor open on status.
     "workspace-guide-modifiers" => GuideModifiers,
-    /// The guide with Order's two constraints (AR-133): positiveNumber in braces under its card and
-    /// paidInFull as a constraint note linked to Order and OrderStatus, Order selected and the
-    /// constraint editor open on paidInFull.
     "workspace-guide-constraints" => GuideConstraints,
-    /// The guide's finished model: the whole diagram, nothing selected, Properties folded away.
     "workspace-guide-result" => GuideResult,
-    /// The user manual's further sections (AR-141), on the guide's finished model: Order's static
-    /// operation nextNumber() underlined on its card, Order selected and the operation editor open
-    /// on it, Static ticked.
     "workspace-guide-static" => GuideStatic,
-    /// The guide's association places qualified at Customer's end by number : Integer, Order's end
-    /// at 0..1 per qualifier value; places selected with the qualifier editor open on number.
     "workspace-guide-qualifier" => GuideQualifier,
-    /// The guide's diagram Recommendations: the n-ary association recommends joining Customer,
-    /// Product and Catalog by a diamond, selected, the editor open on its Catalog end.
     "workspace-guide-nary" => GuideNary,
-    /// The guide's diagram Payments: CardPayment, BankTransfer and WalletPayment specialising
-    /// Payment, grouped in the generalization set method {complete, disjoint}, the set selected.
     "workspace-guide-generalization-set" => GuideGeneralizationSet,
-    /// The same with CardPayment final and Payment's amount leaf: Payment selected and the
-    /// attribute editor open on amount, No redefinition (leaf) ticked.
     "workspace-guide-final-leaf" => GuideFinalLeaf,
-    /// The guide's enumeration OrderStatus moved inside Order: its card tied to Order's by the line
-    /// ending in ⊕, OrderStatus selected with its Owner, Models listing it under Order.
     "workspace-guide-nested" => GuideNested,
-    /// The guide's diagram Storage: Repository a template of T : Class and Key : DataType = Integer
-    /// with items : T [*] and find(key : Key) : T, selected, the parameter editor open on Key.
     "workspace-guide-template" => GuideTemplate,
-    /// The same with OrderRepository binding Repository, T to Order and Key on its default: the
-    /// binding selected, its substitutions in Properties.
     "workspace-guide-template-binding" => GuideTemplateBinding,
-    /// The guide's profile Persistence with the stereotype Entity, extending Class, with the
-    /// property table : String: the profile's diagram open, Entity selected, Models open on
-    /// Persistence.
     "workspace-guide-profile" => GuideProfile,
-    /// The guide's root package applying Persistence and Order carrying «Entity» with table set to
-    /// orders: Commerce showing the stereotype values, Order selected, its Stereotypes section open.
     "workspace-guide-stereotype" => GuideStereotype,
-    /// The user manual's UML structure walkthrough (409-B), the shop Commerce platform as its first
-    /// section leaves it: the root's diagram, a mixed overview of the packages Sales, Shared and
-    /// Operations in a row, each card's Diagram preview and its owning path under it, and Order,
-    /// Customer and the package Payments from their branches under them; Models open on the three
-    /// packages, Properties folded away.
     "workspace-guide-structure-overview" => GuideStructureOverview,
-    /// The same overview just before Customer moves to Shared (409-B): its card let go wholly inside
-    /// Shared's preview, which gives way to Shared's name, Customer still Sales's, selected, its
-    /// Owner menu open in Properties.
     "workspace-guide-structure-owner" => GuideStructureOwner,
-    /// Inside Payments, gone into from the overview through Sales overview, which was chosen as
-    /// Sales's default (409-C): Delete diagram on Sales overview has opened the default-deletion
-    /// dialog over Diagrams, Sales chosen to take its place and the dialog saying what will happen.
     "workspace-guide-default-replacement" => GuideDefaultReplacement,
-    /// The same once Sales overview was deleted with Sales as its replacement and Payments was
-    /// zoomed out past 10 % (409-C): the overview again, the notice under the path bar saying that
-    /// Sales overview, the way in, was deleted and naming Commerce platform; Sales's card shows
-    /// Sales again.
     "workspace-guide-default-missing" => GuideDefaultMissing,
-    /// The overview with Order's dependency Pricing lookup on the package Shared, drawn with the
-    /// Relationship tool and selected, Properties naming its client and supplier by kind and path
-    /// (409-D); a dependency from Payments let go on empty canvas under it has opened the chooser,
-    /// Create supplier, In Commerce platform, Class or Package.
     "workspace-guide-dependency-supplier" => GuideDependencySupplier,
-    /// Pricing lookup moved by its end from Order onto Sales, so Sales depends on Shared, under
-    /// review to become a public package import from its Properties' Change kind (409-D): what the
-    /// import does, its name removed, and the overview's line kept with its layout, its label
-    /// removed.
     "workspace-guide-conversion-review" => GuideConversionReview,
-    /// The overview with Pricing lookup turned into Sales's public import of Shared and
-    /// CurrencyConverter made private (409-E): the import selected, its line labelled «import»,
-    /// Models open on Shared's classifiers, and the import's Visibility menu open in Properties on
-    /// Public and Private, the arrow keys on Private.
     "workspace-guide-import-visibility" => GuideImportVisibility,
-    /// The same with the import made private, a package access, and Operations's merge of Shared
-    /// drawn with the Relationship tool and selected (409-E): Operations's own Customer has an
-    /// address and a name with no type, so Properties' Validation says the merge is not fully
-    /// verified and lists its two findings.
     "workspace-guide-merge-findings" => GuideMergeFindings,
-    /// Operations's own diagram showing its Effective contents once its merge of Shared is drawn
-    /// (409-F): phone added with no type to Shared's Customer, opened from the merged Customer's
-    /// source, then Return to Effective contents, the result published again, Models folded; the
-    /// merged Customer selected, its card reading name : Type unresolved and phone with no type,
-    /// the band not fully verified with name's unresolved type, and Properties listing its two
-    /// sources, Local and Merged, each with what it gives.
     "workspace-guide-effective-sources" => GuideEffectiveSources,
-    /// The same moment just after Return to Effective contents, UML's worker held (409-F): the tab
-    /// refreshing over its last scene, dimmed, before phone, the band's findings pending, Models
-    /// open on phone under Shared's Customer and Properties saying to select a result.
     "workspace-guide-effective-stale" => GuideEffectiveStale,
-    /// The sample class model edited, unsaved, and its close asking Save, Don't save or Cancel
-    ///.
     "workspace-close-ask" => WorkspaceCloseAsk,
-    /// Versions over the chapter's example, two versions saved and email renamed contact and
-    /// Customer moved since: Working changes, History, and the chip saying unsaved changes.
     "workspace-versions" => WorkspaceVersions,
-    /// The same with the version chip's list open.
     "workspace-version-list" => WorkspaceVersionList,
-    /// The same with the details of Added email in the centre.
     "workspace-version-details" => WorkspaceVersionDetails,
-    /// The same viewing Added Customer: the banner, the tinted chip and Back to current work.
     "workspace-version-viewing" => WorkspaceVersionViewing,
-    /// email renamed contact alone, the attribute's two sides open from Working changes.
     "workspace-change-element" => WorkspaceChangeElement,
-    /// Customer moved alone, the diagram's two sides open from Working changes.
     "workspace-change-diagram" => WorkspaceChangeDiagram,
-    /// The same as Versions with the question Restore this version? asked of Added Customer.
     "workspace-restore-ask" => WorkspaceRestoreAsk,
-    /// The same on the branch Contact details, where the rename is saved: Branches open with
-    /// main, History with the divider above the versions shared with main.
     "workspace-branches" => WorkspaceBranches,
-    /// The wiki's versions tutorial in the project Versions tryout: Added Customer saved alone, email
-    /// added since, its two sides open from Working changes.
     "workspace-guide-version-change" => GuideVersionChange,
-    /// The same viewing Added Customer: the banner, the tinted chip and Back to current work.
     "workspace-guide-version-viewing" => GuideVersionViewing,
-    /// The wiki's Before and After page: Added email saved too, email renamed contact since, the
-    /// attribute's two sides open from Working changes.
     "workspace-guide-change-element" => GuideChangeElement,
-    /// The same with the rename saved as Renamed email: the Compare page with Added Customer as
-    /// Before and Added email as After.
     "workspace-guide-compare" => GuideCompare,
-    /// The same with Customer's box moved since Renamed email, the diagram's two sides open from
-    /// Working changes.
     "workspace-guide-change-diagram" => GuideChangeDiagram,
-    /// The routing sample with the top bar's search open on "order".
     "workspace-search" => WorkspaceSearch,
-    /// The Diagrams explorer with the diagram "dbo" open, its one table Company placed and its key
-    /// column selected: the owner's screen of 2026-10-31.
     "workspace-column-selected" => WorkspaceColumnSelected,
-    /// The diagram of two tables with a mapping table between Order and Tag selected: its
-    /// Properties offer to collapse it, Order's key column shows its link mark.
     "workspace-mapping-table" => WorkspaceMappingTable,
-    /// A first diagram of a schema, just created and open, empty.
     "workspace-diagram-empty" => WorkspaceDiagramEmpty,
-    /// A diagram of two tables and their relationship, the first table selected.
     "workspace-diagram" => WorkspaceDiagram,
-    /// The same with a removal's toast and its Undo, clear of the minimap.
     "workspace-toast" => WorkspaceToast,
-    /// The filled diagram with its schema selected, export skills on the project and the schema,
-    /// and File → Generate… open over it.
     "workspace-generate" => WorkspaceGenerate,
-    /// The same with the Appearance panel open on the first table, its fill and border its own.
     "workspace-appearance" => WorkspaceAppearance,
-    /// The same with the relationship selected and its own width.
     "workspace-appearance-line" => WorkspaceAppearanceLine,
-    /// The first table's Appearance with the picker open on its fill.
     "workspace-appearance-picker" => WorkspaceAppearancePicker,
-    /// An empty diagram with its first entity just placed, its name open for typing.
     "workspace-entity-new" => WorkspaceEntityNew,
-    /// The diagram of two tables with the Relationship tool active and the cardinality popover open.
     "workspace-cardinality" => WorkspaceCardinality,
-    /// The same diagram with the relationship selected, its Properties shown.
     "workspace-relationship" => WorkspaceRelationship,
 }
 
 impl Screen {
-    /// The screen `name` names in [`SCREENS`], if any.
     pub fn named(name: &str) -> Option<Screen> {
         SCREENS.iter().find(|(n, _)| *n == name).map(|(_, screen)| *screen)
     }
 
-    /// The window size, in logical pixels, the screen is drawn at whatever size is asked for: E9's
-    /// narrow window, and one tall enough for every line of an object's Slots. None for every other
-    /// screen, drawn at the size asked for.
     fn size(self) -> Option<(f32, f32)> {
         match self {
             Screen::WorkspaceEffectiveNarrow => Some((1024.0, 768.0)),
@@ -813,13 +293,10 @@ impl Screen {
     }
 }
 
-/// Renders Home at `width` by `height` logical pixels, `scale` pixels a point, in `theme`:
-/// `(width, height, rgba)` in pixels.
 pub fn render(width: f32, height: f32, scale: f32, theme: ThemeKind) -> Result<(u32, u32, Vec<u8>), String> {
     render_screen(width, height, scale, theme, Screen::Home)
 }
 
-/// [`render`] of a given screen, at a size of its own if it has one (E9's narrow window).
 pub fn render_screen(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) -> Result<(u32, u32, Vec<u8>), String> {
     let mut harness = drawn(width, height, scale, theme, screen)?;
     let image = harness.render()?;
@@ -827,9 +304,6 @@ pub fn render_screen(width: f32, height: f32, scale: f32, theme: ThemeKind, scre
     Ok((w, h, image.into_raw()))
 }
 
-/// The window of `screen` built and drawn, with no picture taken: every model change and view the
-/// screen makes has run, so a screen that cannot be built fails here, before any rendering. A
-/// screen with a size of its own ([`Screen::size`]) is drawn at it instead of `width` by `height`.
 fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) -> Result<egui_kittest::Harness<'static, Shell>, String> {
     let (width, height) = screen.size().unwrap_or((width, height));
     let (mut shell, hover) = prepared(theme, screen)?;
@@ -837,8 +311,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, height)).with_pixels_per_point(scale).build_ui_state(
         |ui, shell: &mut Shell| {
             shell.logic(ui.ctx());
-            // The harness frames its ui with an 8 px margin; the shell draws on the whole window,
-            // as it does in the application.
             let window = ui.ctx().content_rect();
             let mut full = ui.new_child(egui::UiBuilder::new().max_rect(window));
             full.set_clip_rect(window);
@@ -847,8 +319,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         shell,
     );
     harness.run();
-    // The editor's bin pressed once the panel has brought the editor into view, as a person
-    // presses it: the refusal and Show the binding take its place, in view (AR-130).
     if screen == Screen::WorkspaceTemplateInUse {
         testing::cx(harness.state_mut(), uml_samples::remove_sample);
         harness.run();
@@ -910,8 +380,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if screen == Screen::WorkspaceEffectiveSourceLeave {
         source_opened(&mut harness, "Sales")?;
     }
-    // A change the held worker never answers, so the tab stays refreshing over its last scene: on
-    // Sales's own tab (E4), or on Shared's, then Return to Effective contents (E8).
     if matches!(screen, Screen::WorkspaceEffectiveRefreshing | Screen::WorkspaceEffectiveReturned) {
         effective_held(harness.state_mut())?;
         if screen == Screen::WorkspaceEffectiveRefreshing {
@@ -925,13 +393,11 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
             testing::run(harness.state_mut(), "uml.attribute.add", p)?;
             harness.run();
             versions::click(&mut harness, "workspace.canvas.effective.return")?;
-            // The pointer leaves the window, so no control shows it hovered.
             harness.event(egui::Event::PointerGone);
             harness.run();
         }
         effective_refreshing(&harness)?;
     }
-    // The version shown opens on Sales's authored diagram, which then shows its Effective contents.
     if matches!(screen, Screen::WorkspaceEffectiveVersion | Screen::WorkspaceEffectiveVersionSource) {
         versions::view_kept(&mut harness)?;
         sample_effective(harness.state_mut())?;
@@ -941,9 +407,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if screen == Screen::WorkspaceEffectiveVersionSource {
         source_opened(&mut harness, "Shared")?;
     }
-    // The review opened once Properties shows the relationship, as Change kind opens it, the kind
-    // and visibility chosen as the user chooses them (402-N1, 402-N5), and a final visibility
-    // (402-N2): an import becomes a dependency, the others a public import.
     let converted = [Screen::WorkspaceDependencyConvert, Screen::WorkspaceDependencyConvertRefused, Screen::WorkspacePackageMergeConvert];
     if SURVIVOR.contains(&screen) || converted.contains(&screen) || screen == Screen::WorkspacePackageImportConvert {
         let shell = harness.state_mut();
@@ -957,8 +420,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
         }
         harness.run();
     }
-    // An agent's rename, which the open review shows at once as needing updating, or Apply pressed
-    // as the user presses it (402-N3).
     if screen == Screen::WorkspaceDependencyConvertStale {
         let s = harness.state().session.as_ref().ok_or("no project is open")?;
         let d = s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).ok_or("nothing is selected")?;
@@ -968,7 +429,6 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if screen == Screen::WorkspaceDependencyConvertApplied {
         versions::click(&mut harness, &format!("{}.apply", uml_convert::ID))?;
     }
-    // The pointer over a control the screen names, as the design draws it there.
     if let Some(id) = hover
         && let Some(w) = harness.state().widgets().iter().find(|w| w.id == id)
     {
@@ -979,15 +439,11 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     Ok(harness)
 }
 
-/// Builds a Chat state of page 07 through the panel's own steps, over the fake host and the
-/// conversations kept in memory.
 fn chat_screen(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_ui_egui::chat::{ChatEvent, ChatFailure, FailureKind, TurnEnd};
     use archforge_ui_egui::chat_fixture as fx;
     use archforge_ui_egui::chat_store::{Anchor, AnchorRole, ToolFacts, ToolStatus};
     let rig = fx::sample(shell, screen != Screen::WorkspaceChatEmpty, uml_ui::open_sample, (archforge_uml::CLASS, "Order"))?;
-    // A tool row as the channel words it, for the states whose reads are drawn as the design has
-    // them; the changes of B4 go through the channel itself.
     let row = |shell: &mut Shell, command: &str, target: Option<(&str, &str)>, read: &[(&str, u32)], detail: Option<&str>| {
         let mut anchors: Vec<Anchor> = Vec::new();
         if let Some((metaclass, name)) = target {
@@ -1103,7 +559,6 @@ fn chat_screen(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             let ids = fx::history(shell, &rig)?;
             let review = *ids.get(2).ok_or("the history has no third conversation")?;
             if screen == Screen::WorkspaceChatDeleteMenu {
-                // Opened at the pointer near the window's right edge, so it opens to its left.
                 let at = egui::pos2(1452.0, 292.0);
                 shell.chat_panel.row_menu = Some(archforge_ui_egui::chat_delete::RowMenu { chat: review, row: 2, at, reached: Some(1) });
             } else {
@@ -1120,8 +575,6 @@ fn chat_screen(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// The shell of `screen` in `theme`, its project, model and view as the screen shows them, and the
-/// control the pointer rests on, if any.
 fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>), String> {
     archforge_ui_egui::i18n::set_language("en");
     let n = std::sync::atomic::AtomicU64::new(0);
@@ -1141,7 +594,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             shell.state.remember(name, std::path::Path::new(&format!("/Users/robin/Documents/Archforge/{name}.archforge")), now - ago);
         }
         if screen == Screen::HomeCannotOpen {
-            // The banner closed, so the recent projects are in the window.
             shell.state.home_banner_closed = true;
             shell.open_error = Some("the folder holds no Archforge project, or its files are damaged".into());
         } else {
@@ -1158,12 +610,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         archforge_ui_egui::support::open(&mut shell);
     }
     sample_agents(&mut shell, screen);
-    // Every screen has the agents host the app has: the programs found, nothing set up, so the
-    // status bar shows Chat's agent access as the app does.
     if shell.services.agents.is_none() {
         use archforge_ui_egui::ai_agents::{Look, Provider, fake};
         let look = Look { claude: fake::found(Provider::Claude), codex: fake::found(Provider::Codex), ..Look::default() };
-        // Built from the default with its public fields set, since its others are the shell's own.
         let mut host = fake::Fake::default();
         host.look = std::sync::Mutex::new(look);
         shell.services.agents = Some(std::sync::Arc::new(host));
@@ -1193,7 +642,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     ) {
         shell.services.projects_folder =
             Some(Folder { path: "/Users/robin/Documents/Archforge".into(), names: ["Documents", "Archforge"].map(String::from).into() });
-        // The wiki's versions pages make a project of their own, as their reader does.
         let name = if versions::GUIDE.contains(&screen) { "Versions tryout" } else { "Commerce platform" };
         shell.open_project(archforge_ui_egui::Opened {
             name: name.into(),
@@ -1219,13 +667,11 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
                 d.folder = Some("/Volumes/Work/Clients/Acme".into());
             }
         }
-        // Change… as a host with a folder picker shows it.
         if screen == Screen::NewProjectFolder {
             shell.services.pick_folder = Some(std::sync::Arc::new(|_| archforge_ui_egui::Picked::at_once(None)));
         }
     }
     if screen == Screen::WorkspaceSchema {
-        // The session first, as the first frame would make it, then the schema the + adds.
         testing::adopt_project(&mut shell);
         archforge_ui_egui::explorer::add(&mut shell, "schema");
     }
@@ -1359,7 +805,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
                 use archforge_ui_egui::diagrams::{Field, Of, Step};
                 (edit.kind, edit.ty, edit.of, edit.name) = (archforge_uml::USE_CASE_DIAGRAM, None, Of::Element(desk), "Desk".into());
                 (edit.step, edit.menu) = (Step::Details, Some(Field::Owner));
-                // The dialog's own list, whose marked row the panels do not have.
                 edit.owners.menu.reached = Some(("workspace.new-diagram.schema".into(), row));
             }
         }
@@ -1418,11 +863,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if screen == Screen::WorkspaceEffectiveSourceChoose || CHOSEN.contains(&screen) {
             sample_several_show(&mut shell)?;
         }
-        // Models folded, as FigCraft's E13 and E13b have it.
         shell.state.explorer_collapsed |= CHOSEN.contains(&screen);
         sample_effective(&mut shell)?;
     }
-    // FigCraft's E2 to E9 on the E2 fixture, Models folded as the frames have it (399-M).
     let whole = [
         Screen::WorkspaceEffectiveWhole,
         Screen::WorkspaceEffectiveEmpty,
@@ -1599,8 +1042,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if screen == Screen::WorkspaceRealization {
         testing::adopt_project(&mut shell);
         sample_realizations(&mut shell)?;
-        // The Relationship tool armed after the line was selected, as a click on it leaves the
-        // selection: the toolbar shows Interface realization active beside its Properties.
         shell.canvas.tool = archforge_ui_egui::canvas::Tool::Connect("relationship");
         if let Some(uml) = uml_mut(testing::notation_states(&mut shell)) {
             uml.relation = uml_relate::Relate::Realization;
@@ -1609,7 +1050,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if screen == Screen::WorkspaceAssociationClass {
         testing::adopt_project(&mut shell);
         sample_association_class(&mut shell)?;
-        // The Relationship tool armed after the element was selected, as the realization's screen.
         shell.canvas.tool = archforge_ui_egui::canvas::Tool::Connect("relationship");
         if let Some(uml) = uml_mut(testing::notation_states(&mut shell)) {
             uml.relation = uml_relate::Relate::AssociationClass;
@@ -1808,7 +1248,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             inline.edit.name = "code".into();
             inline.ty = "Integer".into();
         }
-        // Catalog at a working zoom near the canvas's top left.
         let at = shell.session.as_ref().and_then(|s| {
             let store = s.doc();
             let n = archforge_diagram::views_of(store, store.by_uuid(class)?).2.into_iter().next()?;
@@ -1908,8 +1347,6 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     Ok((shell, hover))
 }
 
-/// Settings → AI Agents over Home, in the state `screen` shows, from the fake agents host: what
-/// its look finds, Codex's account, and what Check connection or a sign-in says.
 fn sample_agents(shell: &mut Shell, screen: Screen) {
     use archforge_ui_egui::ai_agents::{
         AccountError, CodexAccount, CodexSignIn, Key, LoginEvent, LoginWay, Look, Program, Provider, Store, System, fake,
@@ -1959,7 +1396,6 @@ fn sample_agents(shell: &mut Shell, screen: Screen) {
         }
         _ => {}
     }
-    // Built from the default with its public fields set, since its others are the shell's own.
     let mut host = fake::Fake::default();
     host.system = if screen == Screen::SettingsAgentsNotAvailable { System::NotYet } else { System::Supported };
     host.look = std::sync::Mutex::new(look.clone());
@@ -1972,7 +1408,6 @@ fn sample_agents(shell: &mut Shell, screen: Screen) {
     host.test = std::sync::Mutex::new(Err(AccountError::KeyRefused { detail: "401, invalid key".into() }));
     let host = std::sync::Arc::new(host);
     shell.services.agents = Some(host.clone());
-    // What the look at start found, as its answer leaves it.
     shell.agents.set_look(look);
     shell.agents.codex = Some(Ok(account));
     if screen == Screen::SettingsAgentsRefused {
@@ -1987,9 +1422,6 @@ fn sample_agents(shell: &mut Shell, screen: Screen) {
     archforge_ui_egui::settings::open_at(shell, archforge_ui_egui::settings::Section::Agents);
 }
 
-/// A schema "Shop" with a table "Customer" of three columns, the table selected; with `skills`,
-/// a naming skill on the schema and one on the table, the Skills tab open. The first refused
-/// step is the error, so a sample never renders half-built.
 fn sample_table(shell: &mut Shell, skills: bool) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2035,8 +1467,6 @@ fn sample_table(shell: &mut Shell, skills: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes the table's naming skill out in Markdown and opens it in its tab, in Preview when
-/// `preview`.
 fn sample_skill_tab(shell: &mut Shell, preview: bool) -> Result<(), String> {
     use serde_json::json;
     const TEXT: &str = "# Customer naming\n\nName every column of **Customer** in `snake_case`, and keep each name under 30 characters.\n\n## Keys\n\n- The primary key is `customer_id`.\n- A foreign key to another table is named `<table>_id`.\n\n## Words\n\n> Prefer plain words over abbreviations: `address`, not `addr`.\n\n1. Singular table names: `Customer`, not `Customers`.\n2. No prefixes such as `tbl_` or `t_`.\n";
@@ -2056,8 +1486,6 @@ fn sample_skill_tab(shell: &mut Shell, preview: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds a domain and an enum type to the sample table's schema, puts email on the domain and a
-/// status column on the enum type, and selects the schema.
 fn sample_types(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2084,8 +1512,6 @@ fn sample_types(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds Tag to the filled diagram, a many-to-many line from Order to it, and resolves the line into
-/// the mapping table Order_Tag, which stays selected.
 fn sample_mapping_table(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2120,8 +1546,6 @@ fn sample_mapping_table(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A schema "dbo" with its diagram open in the Diagrams explorer, Company on it, its key column
-/// selected.
 fn sample_column_selected(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2149,8 +1573,6 @@ fn sample_column_selected(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the first table of the open diagram its own fill and border, and the relationship its own
-/// width, then opens Appearance on the table, on the relationship, or on the table with the picker.
 fn sample_appearance(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2184,7 +1606,6 @@ fn sample_appearance(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// A sequence owned by the sample table's key and a view of its schema; the schema selected.
 fn sample_objects(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2209,7 +1630,6 @@ fn sample_objects(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A CRM schema whose Account each Order of the shop belongs to, placed on the shop's diagram.
 fn sample_cross_schema(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2245,13 +1665,10 @@ fn sample_cross_schema(shell: &mut Shell) -> Result<(), String> {
     run(session, "diagram.label", json!({ "edge": edge, "kind": "name", "at": "middle" }))?;
     run(session, "view.select", json!({ "ids": [order] }))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
-    // The three tables framed on the canvas.
     shell.canvas.pan = egui::vec2(-150.0, -280.0);
     Ok(())
 }
 
-/// Selects a class of the sample class model and shows its Properties: Order, or Customer with its
-/// operation open in the editor.
 fn sample_class_members(shell: &mut Shell, editor: bool) -> Result<(), String> {
     let name = if editor { "Customer" } else { "Order" };
     let (class, op) = {
@@ -2271,8 +1688,6 @@ fn sample_class_members(shell: &mut Shell, editor: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, PricingService made final and Payment selected with No subclasses
-/// refused on it, as a click on it leaves Properties (AR-137).
 fn sample_final(shell: &mut Shell) -> Result<(), String> {
     let id = |shell: &Shell, name: &str| -> Result<archforge_mof::Uuid, String> {
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
@@ -2291,16 +1706,12 @@ fn sample_final(shell: &mut Shell) -> Result<(), String> {
     if let Some(uml) = uml_mut(testing::notation_states(shell)) {
         uml.final_refused = Some(payment);
     }
-    // At full size, PricingService over Payment and CardPayment, so its `{final}` reads.
     shell.canvas.fit_pending = false;
     shell.canvas.zoom = 1.0;
     shell.canvas.pan = egui::vec2(260.0 - 1040.0, 60.0 - 80.0);
     Ok(())
 }
 
-/// The n-ary association's screens (AR-128): the sample's Recommendations diagram at 100 %, the
-/// draft of Customer and Product on it, or recommends drawn and selected with the Catalog end's
-/// editor or the question its removal asks. Gives the control the pointer rests on.
 fn sample_nary(shell: &mut Shell, screen: Screen) -> Result<Option<String>, String> {
     let drawn = screen != Screen::WorkspaceNaryDrawing;
     let ids = testing::cx(shell, |cx| uml_nary::put_recommends(cx, drawn))?;
@@ -2337,13 +1748,10 @@ fn sample_nary(shell: &mut Shell, screen: Screen) -> Result<Option<String>, Stri
     Ok(None)
 }
 
-/// In the sample class model, Priority nested in Order, placed under it with the ⊕ line, selected
-/// with its Properties open and its row in Models in sight (AR-132, D2).
 fn sample_nested(shell: &mut Shell) -> Result<(), String> {
     let (priority, order) = testing::cx(shell, uml_ui::put_nested_priority)?;
     testing::run(shell, "view.select", serde_json::json!({ "ids": [priority] }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
-    // At 80 %, Priority's card over Order's, the ⊕ line between them in sight.
     let store = shell.session.as_ref().ok_or("no project is open")?.doc();
     let order = store.by_uuid(archforge_mof::Uuid::parse(&order).ok_or("Order's id")?).ok_or("Order")?;
     let node = archforge_diagram::views_of(store, order).2.into_iter().next().ok_or("Order's card")?;
@@ -2355,9 +1763,6 @@ fn sample_nested(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Sales's dependency on Shared's CurrencyConverter beside the sample, selected, Properties open
-/// (AR-702, R1); with `on_package`, Sales's dependency on Shared, Pricing lookup, selected instead
-/// (402-N1). Gives Sales, Shared and the dependency selected.
 fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<[String; 3], String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
@@ -2374,7 +1779,6 @@ fn sample_dependency(shell: &mut Shell, on_package: bool) -> Result<[String; 3],
     Ok([sales, shared, d])
 }
 
-/// The screens of a conversion that reuses an existing import (402-N2), stale or applied (402-N3).
 const SURVIVOR: [Screen; 4] = [
     Screen::WorkspaceDependencyConvertSurvivor,
     Screen::WorkspaceDependencyConvertSurvivorPublic,
@@ -2382,10 +1786,6 @@ const SURVIVOR: [Screen; 4] = [
     Screen::WorkspaceDependencyConvertApplied,
 ];
 
-/// Beside [`sample_dependency`]'s Sales, Shared and Pricing lookup, Sales's private import of
-/// Shared and the three diagrams R7 names: Sales overview in Sales showing both lines, Shared
-/// overview in Shared only the dependency's, Integration view in the root only the import's
-/// (402-N2). The dependency stays selected.
 fn sample_survivor(shell: &mut Shell, [sales, shared, d]: [String; 3]) -> Result<(), String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let at = shell.session.as_ref().ok_or("no project is open")?.token();
@@ -2411,8 +1811,6 @@ fn sample_survivor(shell: &mut Shell, [sales, shared, d]: [String; 3]) -> Result
     Ok(())
 }
 
-/// Sales's public import of Shared beside the sample, each holding a class CurrencyConverter, so
-/// Sales's own hides Shared's: the import selected, Properties open (400-14).
 fn sample_package_import(shell: &mut Shell) -> Result<(), String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
@@ -2430,9 +1828,6 @@ fn sample_package_import(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Sales's merge of Shared beside the sample, each holding a class Order with an attribute total,
-/// typed Integer in Sales's and untyped in Shared's, so the merge is not fully verified: the merge
-/// selected, Properties open (401-20).
 fn sample_package_merge(shell: &mut Shell) -> Result<(), String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let sales = id(testing::run(shell, "uml.package.add", serde_json::json!({ "name": "Sales" }))?)?;
@@ -2451,10 +1846,6 @@ fn sample_package_merge(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Four dependencies from Order to Customer in the sample, `places` drawn on the diagram, `audits`
-/// and two without a name each first made to another class, then moved onto Customer as the model
-/// is read again, as a project of an earlier version may hold them; the Relationship tool then
-/// draws one more from Order to Customer, and the canvas lists the four to choose one (402-J2).
 fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
     let id = |v: serde_json::Value| v["id"].as_str().map(str::to_string).ok_or_else(|| "a sample element has no id".to_string());
     let d = shell.canvas.active.ok_or("no diagram is open")?;
@@ -2480,7 +1871,6 @@ fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let old = shell.session.take().ok_or("no project is open")?;
     let rows = archforge_mof::rows::snapshot(old.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
-    // Ids made from here on, none here, at a later time than the shell's.
     let mut n = 0u64;
     let ids = Box::new(move || {
         n += 1;
@@ -2511,8 +1901,6 @@ fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
     shell.canvas.reuse.as_ref().map(|_| ()).ok_or_else(|| format!("the four are not offered: {said}"))
 }
 
-/// A dependency from Order in the sample let go on empty canvas right of the diagram, which asks
-/// what its new supplier is, Class or Package, writing nothing (402-I1).
 fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
     let d = shell.canvas.active.ok_or("no diagram is open")?;
     let (diagram, order, at) = {
@@ -2540,8 +1928,6 @@ fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
     open.then_some(()).ok_or_else(|| format!("no supplier is asked for: {:?}", shell.canvas.notice))
 }
 
-/// The profile Persistence of F1 in the sample: its diagram open with Entity selected and the
-/// editor on cached; or, `refused`, Commerce selected with Unapply refused for its uses (F6).
 fn sample_profiles(shell: &mut Shell, refused: bool) -> Result<(), String> {
     let (commerce, persistence, entity) = testing::cx(shell, |cx| uml_profiles::put_profiles(cx, refused))?;
     let id = |s: &str| archforge_mof::Uuid::parse(s).ok_or_else(|| "an id".to_string());
@@ -2577,9 +1963,6 @@ fn sample_profiles(shell: &mut Shell, refused: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, BankTransfer and WalletPayment beside CardPayment, the three
-/// generalizations to Payment grouped in the set method {complete, disjoint}, the set selected with
-/// its Properties open, Payment and its three kinds in sight (AR-129).
 fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
     let (gens, _) = testing::cx(shell, uml_ui::put_payment_kinds)?;
     let out = testing::run(
@@ -2599,17 +1982,6 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, the package Snapshots with the classes Person (name : String, age :
-/// Integer) and Employee, and the objects don : Person, : Person, jim : Person, Employee and `:`;
-/// don's slots name = "Don" and age = 42 set in the store, and the project opened again from that
-/// model. Snapshots and don are open in Models; don is selected, or
-/// for `WorkspaceObjectClassifiers` jim with its Classifiers `+` open (AR-969), or Person for
-/// `WorkspaceInstances`, and for `WorkspaceInstancesMany` too, with the package Crowd holding p00
-/// : Person to p56 : Person (AR-970). For `WorkspaceLinks`, Snapshots holds the class Dog and the
-/// object rex : Dog too, the association parenthood from Person, role father, to Person, role
-/// son, the 3-ary association walk among Person, Person and Dog, and the links don —father/son—
-/// jim, selected, don —father/son— don and walk(don, jim, rex); the package Crowd, open, holds p00
-/// : Person, p01 : Person and the link p00 —father/son— p01; don stays folded (AR-968).
 fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_uml::values::Value as Said;
     use serde_json::json;
@@ -2636,7 +2008,6 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             run(session, "uml.object.add", json!({ "package": crowd, "name": format!("p{i:02}"), "classifiers": [&person] }))?;
         }
     }
-    // The links (AR-968), and the package Crowd that holds one, opened below.
     let mut links = None;
     if screen == Screen::WorkspaceLinks {
         let dog = run(session, "uml.class.add", json!({ "package": snapshots, "name": "Dog" }))?;
@@ -2672,7 +2043,6 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let uuid = |id: &str| archforge_mof::Uuid::parse(id).ok_or_else(|| "the sample's ids".to_string());
     let (snapshots, don) = (uuid(&snapshots)?, uuid(objects.first().ok_or("don")?)?);
     shell.explorer.expanded.insert(snapshots);
-    // don stays folded among the links, so Crowd's link shows below them.
     if links.is_none() {
         shell.explorer.expanded.insert(don);
     }
@@ -2698,9 +2068,6 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// The package Snapshots with the classes Person and Employee, the abstract Party and the objects
-/// `WorkspaceObjectCards` lists, each placed on its object diagram, which is open at the screen's
-/// zoom; don selected for `WorkspaceObjectCardsSelected`.
 fn sample_object_cards(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -2716,8 +2083,6 @@ fn sample_object_cards(shell: &mut Shell, screen: Screen) -> Result<(), String> 
     run("uml.class.set", json!({ "class": party, "abstract": true }))?;
     let diagram = run("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": snapshots, "name": "Objects" }))?;
     run("diagram.set-type", json!({ "diagram": diagram, "type": archforge_uml::OBJECT_DIAGRAM_TYPE }))?;
-    // Each object's package, name and classifiers, where its card is, and its width where it is not
-    // the title's own.
     type Placed<'a> = (&'a str, &'a str, &'a [&'a str], (f64, f64), Option<f64>);
     let both: &[&str] = &[&person, &employee];
     let cards: [Placed<'_>; 11] = [
@@ -2755,22 +2120,18 @@ fn sample_object_cards(shell: &mut Shell, screen: Screen) -> Result<(), String> 
         Screen::WorkspaceObjectCardsLarge => 2.0,
         _ => 1.0,
     };
-    // The first row stays clear of the path bar when it draws nearer the top.
     shell.canvas.pan = egui::vec2(0.0, (1.0 - shell.canvas.zoom).max(0.0) * 100.0);
     let large = screen == Screen::WorkspaceObjectCardsLarge;
     (shell.state.explorer_collapsed, shell.state.panel_collapsed) = (large, large);
     Ok(())
 }
 
-/// Runs `command` in the sample's project and gives the id it answers with.
 fn sample_run(shell: &mut Shell, command: &str, params: serde_json::Value) -> Result<String, String> {
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
     Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
 }
 
-/// The sample's project opened again from its model with `change` made to it, as a file may have what
-/// no command makes.
 fn sample_filed(shell: &mut Shell, change: impl FnOnce(&mut archforge_mof::Store) -> Result<(), String>) -> Result<(), String> {
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
@@ -2798,7 +2159,6 @@ fn sample_filed(shell: &mut Shell, change: impl FnOnce(&mut archforge_mof::Store
     Ok(())
 }
 
-/// Gives `object` a slot of `feature` holding `value`, for [`sample_filed`].
 fn sample_slot(
     st: &mut archforge_mof::Store,
     object: archforge_mof::Obj,
@@ -2813,7 +2173,6 @@ fn sample_slot(
     Ok(())
 }
 
-/// The sample saved, its `diagram` open at `zoom` with nothing selected, Models and Properties folded.
 fn sample_open(shell: &mut Shell, diagram: &str, zoom: f32, pan: egui::Vec2) -> Result<(), String> {
     shell.session.as_mut().ok_or("the sample needs a session")?.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     archforge_ui_egui::canvas::open(shell, archforge_mof::Uuid::parse(diagram).ok_or("the sample's ids")?);
@@ -2824,9 +2183,6 @@ fn sample_open(shell: &mut Shell, diagram: &str, zoom: f32, pan: egui::Vec2) -> 
     Ok(())
 }
 
-/// The package Places with the class Address, its streetName : String and streetNumber : Integer,
-/// and the object myAddress with a value of each, on the object diagram `WorkspaceObjectSlots`
-/// shows: UML 2.5.1's Figure 9.29.
 fn sample_figure_9_29(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let places = sample_run(shell, "uml.package.add", json!({ "name": "Places" }))?;
@@ -2846,8 +2202,6 @@ fn sample_figure_9_29(shell: &mut Shell) -> Result<(), String> {
     sample_open(shell, &diagram, 2.0, egui::Vec2::ZERO)
 }
 
-/// The package Family with Employee, a Person, and the objects `WorkspaceObjectSlotsCut` lists, each
-/// placed on its object diagram before its values are set, so its card grew to hold them.
 fn sample_object_slots(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use serde_json::json;
     let family = sample_run(shell, "uml.package.add", json!({ "name": "Family" }))?;
@@ -2897,8 +2251,6 @@ fn sample_object_slots(shell: &mut Shell, screen: Screen) -> Result<(), String> 
     sample_open(shell, &diagram, zoom, egui::vec2(0.0, (1.0 - zoom) * 100.0))
 }
 
-/// Properties scrolled so the selected classifier's Instances begin near the body's top, their
-/// title and first rows in view, or as far as the body goes (AR-970).
 fn instances_in_view(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     let first = {
         let session = h.state().session.as_ref().ok_or("the screen needs a session")?;
@@ -2909,15 +2261,11 @@ fn instances_in_view(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<()
     };
     let body = h.state().panels.body.ok_or("Properties drew no body")?;
     let row = testing::registry(h.state()).laid_out(archforge_ui_egui::widgets::egui_id(&first)).ok_or("the first instance was not laid out")?;
-    // The section's title sits 44 points above its first row.
     h.state_mut().panels.scroll += row.top() - body.top() - 56.0;
     h.run();
     Ok(())
 }
 
-/// In the sample class model, Repository made a template of T and Key, selected, with the editor
-/// open on Key; its Kind menu open for `WorkspaceTemplateKinds`; for `WorkspaceTemplateInUse`
-/// OrderRepository binding it, Key's removal refused once the editor is drawn ([`drawn`]) (AR-130).
 fn sample_template(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let in_use = screen == Screen::WorkspaceTemplateInUse;
     let (repo, [_, key]) = testing::cx(shell, |cx| uml_ui::put_repository(cx, in_use))?;
@@ -2933,10 +2281,6 @@ fn sample_template(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, Repository a template bound by OrderRepository (AR-131): the binding
-/// selected for `WorkspaceTemplateBinding`; for `WorkspaceTemplateBindingNew` the binding removed
-/// again and a new one's draft opened from OrderRepository's card to Repository's, Apply pressed
-/// with T still to pick.
 fn sample_binding(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let (repo, _) = testing::cx(shell, |cx| uml_ui::put_repository(cx, true))?;
     let d = shell.canvas.active.ok_or("the sample's diagram")?;
@@ -2972,9 +2316,6 @@ fn sample_binding(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, Order's composition to OrderLine named contains, its OrderLine end
-/// `line` at 0..1, its Order end qualified by lineNo : Integer, selected with the qualifier editor
-/// open on lineNo; or, `refused`, a second lineNo applied there and refused (AR-127).
 fn sample_qualifiers(shell: &mut Shell, refused: bool) -> Result<(), String> {
     use serde_json::json;
     let a_id = {
@@ -3009,10 +2350,6 @@ fn sample_qualifiers(shell: &mut Shell, refused: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// In the sample class model, Order's total() and PricingService made leaf, PricingService final
-/// too, CardPayment given an amount that redefines Payment's, and Payment selected with its
-/// attribute editor open on amount after No redefinition was refused there, as a click on it
-/// leaves the editor (AR-138).
 fn sample_leaf(shell: &mut Shell) -> Result<(), String> {
     use archforge_mof::Obj;
     use uml_panel::{MemberEdit, MemberKind, command_of, edit_of, write_in_sight};
@@ -3056,15 +2393,12 @@ fn sample_leaf(shell: &mut Shell) -> Result<(), String> {
     if let Some(uml) = uml_mut(testing::notation_states(shell)) {
         uml.member = Some(MemberEdit { refused, refused_at: Some("leaf"), opened: false, ..amount_edit });
     }
-    // Order, PricingService, Payment and CardPayment in sight, so `{leaf}` reads on Order's total()
-    // and `{final, leaf}` after PricingService's name.
     shell.canvas.fit_pending = false;
     shell.canvas.zoom = 0.75;
     shell.canvas.pan = egui::vec2(20.0 - 560.0 * 0.75, 40.0 - 80.0 * 0.75);
     Ok(())
 }
 
-/// A package, Commerce, with Order, Customer and Payment on its class diagram; Order selected.
 fn sample_class_diagram(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3088,7 +2422,6 @@ fn sample_class_diagram(shell: &mut Shell) -> Result<(), String> {
         return Err("the sample's ids".into());
     };
     shell.explorer.expanded.insert(package);
-    // The model's root package, which holds it, open too.
     if let Some(root) = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok())) {
         shell.explorer.expanded.insert(root);
     }
@@ -3096,8 +2429,6 @@ fn sample_class_diagram(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// The package Services with its class diagram, Library services, and its use case diagram, Member
-/// services, open with a note on it, the Diagrams explorer showing. Gives Services.
 fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3119,15 +2450,11 @@ fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, Str
     Ok(services)
 }
 
-/// Opens the list `menu` of the element selected in Properties, which would end it as one of the element
-/// shown before.
 fn open_list(shell: &mut Shell, menu: archforge_shell_api::notation_ui::MenuId) {
     let selected = shell.session.as_ref().and_then(|s| s.doc().uuid(*s.view().selection.first()?).ok());
     (shell.panels.editors_for, shell.panels.menu) = (selected, Some(menu));
 }
 
-/// In the package `services` the package Loans, the class Desk and the actors Member, selected, and
-/// Student member, with Services open in Models. Gives Member.
 fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let package = services.to_string();
@@ -3154,8 +2481,6 @@ fn sample_actors(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<ser
     Ok(member)
 }
 
-/// The actor `member` described and selected, and two packages Counter, each in a work package whose name
-/// begins as the other's does.
 fn sample_owners(shell: &mut Shell, member: &serde_json::Value) -> Result<(), String> {
     use serde_json::json;
     for number in ["1.1", "1.1.1"] {
@@ -3169,8 +2494,6 @@ fn sample_owners(shell: &mut Shell, member: &serde_json::Value) -> Result<(), St
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
-/// The use case diagram open shows the actors of the package `services`, `member` selected and linked to
-/// the diagram's note, and one more with a name too long for its three lines.
 fn sample_actor_figures(shell: &mut Shell, services: archforge_mof::Uuid, member: &serde_json::Value) -> Result<(), String> {
     use serde_json::json;
     let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
@@ -3189,10 +2512,6 @@ fn sample_actor_figures(shell: &mut Shell, services: archforge_mof::Uuid, member
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
-/// What a use case diagram may be of, beside the package `services`: in it the classes Desk, with Drawer
-/// nested in it, and Loan, the association class Booking between the two, the interface Catalogue and
-/// packages one in another; in Shop another class Desk. Desk and Drawer have a use case diagram each.
-/// Gives Desk, selected, and its row in New diagram's Context.
 fn sample_contexts(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(archforge_mof::Uuid, usize), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3222,9 +2541,6 @@ fn sample_contexts(shell: &mut Shell, services: archforge_mof::Uuid) -> Result<(
     Ok((desk, row))
 }
 
-/// The root package's class diagram with Customer and two packages, Sales and Billing, each with
-/// its own diagram; Sales holds Order, OrderLine and a package Payments. Sales is selected, or,
-/// `inside`, its diagram is open.
 fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3241,14 +2557,11 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
     for (name, x) in [("Sales", 420), ("Billing", 760)] {
         let p = run(session, "uml.package.add", json!({ "name": name, "parent": root }))?;
         run(session, "diagram.place", json!({ "diagram": top, "element": p, "x": x, "y": 120, "width": w, "height": h }))?;
-        // Each package's own diagram, named like it and its default (AR-581).
         let own = run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": p, "name": name }))?;
         if name == "Sales" {
             (sales, inner) = (p, own);
         }
     }
-    // Sales's own diagram, which its card shows as a thumbnail (AR-113): two classes with their
-    // attributes, the association between them, and its own package Payments with a class.
     let mut classes = Vec::new();
     for (name, x, attributes) in [("Order", 80, ["id", "placedAt"].as_slice()), ("OrderLine", 420, ["quantity"].as_slice())] {
         let c = run(session, "uml.class.add", json!({ "package": sales, "name": name }))?;
@@ -3276,8 +2589,6 @@ fn sample_packages(shell: &mut Shell, inside: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The diagram open, a package's own, showing the package's Effective contents as its toggle enters
-/// them (399-A), with the path the band shows already published, as the package's result reads it.
 fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     use archforge_shell_api::effective::{Aside, EffectiveView, Fit, Showing, Standing};
     let tab = shell.canvas.active.ok_or_else(|| "the sample needs a diagram open".to_string())?;
@@ -3297,9 +2608,6 @@ fn sample_effective(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Sales, its own diagram open, merging Shared, a package under the root whose Order has currency:
-/// Sales's Order and Shared's are one result (399-D). With `placed`, Shared has its own diagram,
-/// its default, with its Order on it (399-H).
 fn sample_merged_order(shell: &mut Shell, placed: bool) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3328,9 +2636,6 @@ fn sample_merged_order(shell: &mut Shell, placed: bool) -> Result<(), String> {
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
-/// Shared's Order on two diagrams, neither Shared's default (399-I, FigCraft E12): Shared's own
-/// diagram, its default, without it, then Shared details, Shared's, and Integration detail, the
-/// root's, each with it.
 fn sample_several_show(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3360,13 +2665,6 @@ fn sample_several_show(shell: &mut Shell) -> Result<(), String> {
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
 }
 
-/// FigCraft's E2 fixture, as the effective tests' `whole_package` builds it, its own diagram Sales
-/// overview open: Sales holds Order, with placedAt : Date and total() : Money, placed on Sales
-/// overview, and Invoice, with number : String, placed nowhere; Sales merges Shared, whose Order
-/// has id : Integer, and imports Finance, which holds Money with amount : Real; Date is the root's
-/// own primitive type. Each Order holds a constraint `positive` with its own expression, one check
-/// UML cannot evaluate (399-E2). For E3, Sales and Sales overview alone; for E8, Shared's Order
-/// also on Shared's own diagram, Shared overview.
 fn sample_whole(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3418,8 +2716,6 @@ fn sample_whole(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// Selects the result of the open tab's scene whose card is named `name`, as a click on the card
-/// would (399-C2), and draws the frame that shows it in Properties (399-D).
 fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name: &str) -> Result<(), String> {
     use archforge_shell_api::effective::{Drawing, Showing, Standing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -3436,8 +2732,6 @@ fn effective_selected(harness: &mut egui_kittest::Harness<'static, Shell>, name:
     Ok(())
 }
 
-/// Presses Open editable source on the Order of the package named `package`, a source of the result
-/// selected (399-H), and draws the frames that show where it went.
 fn source_opened(harness: &mut egui_kittest::Harness<'static, Shell>, package: &str) -> Result<(), String> {
     let order = class_in(harness.state(), package, "Order")?;
     versions::click(harness, &format!("workspace.canvas.effective.source.{order}.open"))?;
@@ -3447,7 +2741,6 @@ fn source_opened(harness: &mut egui_kittest::Harness<'static, Shell>, package: &
     Ok(())
 }
 
-/// The class named `name` in the package named `package`.
 fn class_in(shell: &Shell, package: &str, name: &str) -> Result<archforge_mof::Uuid, String> {
     let store = shell.session.as_ref().ok_or("the sample needs a session")?.doc();
     let held = |o: &archforge_mof::Obj| {
@@ -3458,17 +2751,13 @@ fn class_in(shell: &Shell, package: &str, name: &str) -> Result<archforge_mof::U
     store.alive().find(|o| class(o) && held(o)).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {package}'s {name}"))
 }
 
-/// The chooser's screens after a row is picked (FigCraft E13 and E13b).
 const CHOSEN: [Screen; 2] = [Screen::WorkspaceEffectiveSourceChosen, Screen::WorkspaceEffectiveSourceChosenIntegration];
 
-/// Picks the chooser's row of the diagram named `diagram` (399-I), and draws the frames that show
-/// where it went: that diagram, active.
 fn source_chosen(harness: &mut egui_kittest::Harness<'static, Shell>, diagram: &str) -> Result<(), String> {
     let store = harness.state().session.as_ref().ok_or("the sample needs a session")?.doc();
     let named = |o: &archforge_mof::Obj| store.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM) && archforge_core::name_of(store, *o) == diagram;
     let d = store.alive().find(named).and_then(|o| store.uuid(o).ok()).ok_or_else(|| format!("the sample needs {diagram}"))?;
     versions::click(harness, &format!("workspace.canvas.effective.chooser.row.{d}"))?;
-    // The pointer leaves the window, so no control shows it hovered.
     harness.event(egui::Event::PointerGone);
     for _ in 0..3 {
         harness.run();
@@ -3476,8 +2765,6 @@ fn source_chosen(harness: &mut egui_kittest::Harness<'static, Shell>, diagram: &
     if harness.state().canvas.active == Some(d) { Ok(()) } else { Err(format!("{diagram} did not open")) }
 }
 
-/// Draws frames until the open tab shows the scene of its Effective contents, fitted into view, as
-/// UML's worker answers (399-C1); fails after ten seconds.
 fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     use archforge_shell_api::effective::{Fit, Showing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -3493,8 +2780,6 @@ fn effective_drawn(harness: &mut egui_kittest::Harness<'static, Shell>) -> Resul
     Err("the Effective contents were not drawn".into())
 }
 
-/// Draws frames until the open tab's Effective contents no longer read as updating, as UML's
-/// worker answers: empty, failed, or a scene; fails after ten seconds.
 fn effective_answered(harness: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     use archforge_shell_api::effective::{Showing, Standing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -3510,13 +2795,6 @@ fn effective_answered(harness: &mut egui_kittest::Harness<'static, Shell>) -> Re
     Err("the Effective contents never answered".into())
 }
 
-/// UML's effective worker for `screen`, its jobs run on the thread that asks before the request
-/// returns (craft-host's `InlineJobs`): UML's resolver, or for the Limit and Failed screens the
-/// result-records limit reached and the deadline passed. The worker the app makes runs each job on
-/// a thread of its own, whose answer wakes the window whenever that thread finishes: here, at any
-/// step of the `Harness::run` going then, the one after a press that asks (the toggle, Return to
-/// Effective contents) among them, which then needs more steps than the harness allows. Answered on
-/// the frame that asked, a result is published on the next, however loaded the machine is.
 fn effective_inline(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_uml::limits::{LimitReached, Resource};
     use archforge_uml_ui::snapshot::effective::{Failure, Worker, resolve_frozen};
@@ -3535,10 +2813,6 @@ fn effective_inline(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// UML's worker from here on holding every request until it is cancelled, so a tab asking stays
-/// updating (FigCraft E4, E8). It waits on the cancel flag in short sleeps, never spinning, and
-/// gives up after a minute. Its jobs keep a thread of their own, unlike [`effective_inline`]'s: one
-/// waits for a cancel only a later frame gives, and a job cancelled never wakes the window.
 fn effective_held(shell: &mut Shell) -> Result<(), String> {
     use archforge_uml_ui::snapshot::effective::{Failure, Worker};
     let uml = uml_mut(testing::notation_states(shell)).ok_or("the shell's notations hold no UML")?;
@@ -3552,8 +2826,6 @@ fn effective_held(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the active tab shows its Effective contents updating over the last scene drawn, as a
-/// change makes it; an error naming how it stands otherwise.
 fn effective_refreshing(harness: &egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     use archforge_shell_api::effective::{Showing, Standing};
     let tab = harness.state().canvas.active.ok_or("no tab is open")?;
@@ -3563,8 +2835,6 @@ fn effective_refreshing(harness: &egui_kittest::Harness<'static, Shell>) -> Resu
     }
 }
 
-/// A second UML structure diagram of Sales, the package selected, named Sales overview: Sales's own
-/// diagram stays its default (AR-584).
 fn sample_second_diagram(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3577,8 +2847,6 @@ fn sample_second_diagram(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Two packages of other branches placed on the open diagram, the root's, under Sales and Billing
-/// (AR-565): Archive in Operations, and one in a long branch, whose path folds at its front.
 fn sample_package_paths(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
@@ -3603,9 +2871,6 @@ fn sample_package_paths(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Archive placed on the open diagram after Customer, its card over Customer's (AR-570),
-/// whose preview Customer lies wholly inside; and a class Invoice partly over Sales's preview
-/// (AR-571).
 fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
@@ -3626,10 +2891,6 @@ fn sample_package_overlap(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Sales and Shared, each holding Order with the attribute id : Integer, and Shared's diagram Shared
-/// details showing its Order; Sales merges Shared, and Shared merges Sales back, stored as a project
-/// from an earlier version or edited by hand may hold it, which no edit makes (AR-632). The project
-/// is opened again from that model, as a project so stored opens, on Shared details.
 fn sample_invalid_model(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3675,10 +2936,6 @@ fn sample_invalid_model(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Three packages placed on the open diagram, the root's, under Sales and Billing (AR-583): Fresh
-/// with no diagram yet; Lost with a diagram of its own but, as no command leaves it, no binding
-/// naming its default; and Foreign, whose binding names Lost's diagram. The project is opened again
-/// from that model, as a project saved so opens. Gives Lost's id.
 fn sample_package_defaults(shell: &mut Shell) -> Result<String, String> {
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
@@ -3701,7 +2958,6 @@ fn sample_package_defaults(shell: &mut Shell) -> Result<String, String> {
         made.push(p);
     }
     run(session, "view.select", json!({ "ids": [] }))?;
-    // Saved, so it closes without asking.
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
@@ -3729,8 +2985,6 @@ fn sample_package_defaults(shell: &mut Shell) -> Result<String, String> {
     Ok(made[1].clone())
 }
 
-/// A schema and two packages, Orders inside Sales, each with its diagram; the Orders diagram open
-/// in the Diagrams explorer, which groups them by kind.
 fn sample_diagrams(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3758,12 +3012,6 @@ fn sample_diagrams(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A diagram of each type of a UML structure diagram (AR-961): the package diagram Sales showing
-/// its packages Orders, Billing and Shipping, Orders importing Billing and Shipping depending on
-/// Orders; the class diagram Orders showing Customer, Order and OrderLine, Order with its
-/// attributes, joined by associations; and the object diagram Orders at checkout, empty. Opens the
-/// one of type `ty`, nothing selected, with the Diagrams explorer and Properties, which show its
-/// type.
 fn sample_type_toolbars(shell: &mut Shell, ty: &str) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3828,8 +3076,6 @@ fn sample_type_toolbars(shell: &mut Shell, ty: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Over the Diagrams explorer's sample, a second diagram of Sales, Sales details, and the
-/// default-deletion dialog opened on Sales, Sales's default, as Delete on its row opens it.
 fn sample_default_delete(shell: &mut Shell) -> Result<(), String> {
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
     let st = session.doc();
@@ -3848,9 +3094,6 @@ fn sample_default_delete(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package, Billing, on its class diagram: ReviewInvoice new with its first operation, Invoice
-/// as tall as its members, Order made shorter by hand than its members need, Payment shorter than
-/// its header and a row.
 fn sample_class_sizing(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3886,7 +3129,6 @@ fn sample_class_sizing(shell: &mut Shell) -> Result<(), String> {
         return Err("the sample's ids".into());
     };
     shell.explorer.expanded.insert(package);
-    // The model's root package, which holds it, open too.
     if let Some(root) = shell.session.as_ref().and_then(|s| archforge_uml::commands::root_package(s.doc()).and_then(|r| s.doc().uuid(r).ok())) {
         shell.explorer.expanded.insert(root);
     }
@@ -3894,9 +3136,6 @@ fn sample_class_sizing(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Payments on its own class diagram: the interface Payable with an attribute and two
-/// operations, Refundable specializing it, and the class Invoice with a directed association
-/// "settles" to it; Payable selected, its Properties shown.
 fn sample_interfaces(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3951,9 +3190,6 @@ fn sample_interfaces(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Orders on its own class diagram: the enumeration OrderStatus with the literals Placed,
-/// Paid, Shipped and Cancelled, the enumeration Priority with none yet, and the class Order whose
-/// attributes they type; OrderStatus selected, open in Models, its Properties shown.
 fn sample_enumerations(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -3995,9 +3231,6 @@ fn sample_enumerations(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Payments on its own class diagram: the data type Money with the attributes amount and
-/// currency and the operation add, Price specializing it with a tax rate, and the class Order whose
-/// total and refund it types; Money selected, open in Models, its Properties shown.
 fn sample_data_types(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4049,10 +3282,6 @@ fn sample_data_types(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Catalog on its own class diagram: the primitive types Sku and Gtin, Gtin specializing
-/// Sku, and the class Product whose sku, gtin and price they and a built-in type type, and whose
-/// operation find takes a Sku; Sku described, selected, the package open in Models, its Properties
-/// shown.
 fn sample_primitive_types(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4081,7 +3310,6 @@ fn sample_primitive_types(shell: &mut Shell) -> Result<(), String> {
         run(session, "diagram.place", json!({ "diagram": diagram, "element": element, "x": x, "y": y, "width": w + 40.0, "height": height }))?;
     }
     run(session, "diagram.connect-all", json!({ "diagram": diagram }))?;
-    // Sku's description, kept as a comment it owns (AR-186), shows under its name in Properties.
     run(session, "element.describe", json!({ "element": sku, "text": "The shop's own product code." }))?;
     run(session, "view.select", json!({ "ids": [] }))?;
     session.mark_saved().map_err(|e| e.to_string())?;
@@ -4100,8 +3328,6 @@ fn sample_primitive_types(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// OrderStatus's card at a working zoom near the canvas's top left, with a literal's draft row
-/// open at its end and "Returned" typed in it.
 fn literal_draft(shell: &mut Shell) -> Result<(), String> {
     let (status, bounds) = {
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
@@ -4124,9 +3350,6 @@ fn literal_draft(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Payments on its diagram: the interface Payable with two operations, realized by the
-/// classes Order, beside it, and Invoice, below it; Order's realization selected, Properties
-/// shown.
 fn sample_realizations(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4153,8 +3376,6 @@ fn sample_realizations(shell: &mut Shell) -> Result<(), String> {
     let realized = run(session, "uml.realization.add", json!({ "class": order, "interface": payable }))?;
     run(session, "uml.realization.add", json!({ "class": invoice, "interface": payable }))?;
     let (w, _) = archforge_uml::CLASS_SIZE;
-    // Order and Payable side by side, the same height, so Order's line runs straight; Invoice under
-    // Payable, its line straight up.
     let top = uml_ui::members_height(2, 2);
     for (element, x, y, height) in [(&order, 80, 140, top), (&payable, 560, 140, top), (&invoice, 560, 460, uml_ui::members_height(2, 0))] {
         run(session, "diagram.place", json!({ "diagram": diagram, "element": element, "x": x, "y": y, "width": w + 40.0, "height": height }))?;
@@ -4174,9 +3395,6 @@ fn sample_realizations(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Reviews: the classes Customer and Product side by side, the association class Review
-/// between them with its attributes stars and text and its operation publish, its card above its
-/// line's middle; Review selected, its Properties shown and the package open in Models.
 fn sample_association_class(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4216,12 +3434,6 @@ fn sample_association_class(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A package Orders: the class Order with `id : Integer {readOnly}`, a derived `total : Money = 0`,
-/// `status : OrderStatus = Placed` and `lines : OrderLine [1..*] {ordered}`, and the operations
-/// `create() : Order`, static and so underlined (AR-136), and `place()`; the data type Money,
-/// the enumeration OrderStatus and the class OrderLine, Order associated with it, its end at
-/// OrderLine `/items 0..* = none {ordered}`. Order selected, the attribute editor open on total in
-/// Properties, the package open in Models (AR-126).
 fn sample_modifiers(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4243,7 +3455,6 @@ fn sample_modifiers(shell: &mut Shell) -> Result<(), String> {
     let total = run(session, "uml.attribute.add", json!({ "class": order, "name": "total", "type": money, "default": "0", "derived": true }))?;
     run(session, "uml.attribute.add", json!({ "class": order, "name": "status", "type": status, "default": "Placed" }))?;
     run(session, "uml.attribute.add", json!({ "class": order, "name": "lines", "type": line, "multiplicity": "1..*", "ordered": true }))?;
-    // A static operation, underlined on the card (AR-136).
     run(session, "uml.operation.add", json!({ "class": order, "name": "create", "returns": order, "static": true }))?;
     run(session, "uml.operation.add", json!({ "class": order, "name": "place" }))?;
     let holds = run(session, "uml.association.add", json!({ "from": order, "to": line, "kind": "directed" }))?;
@@ -4255,7 +3466,6 @@ fn sample_modifiers(shell: &mut Shell) -> Result<(), String> {
     let (w, _) = archforge_uml::CLASS_SIZE;
     let order_height = uml_ui::members_height(4, 2);
     let line_height = uml_ui::members_height(1, 0);
-    // OrderLine's middle level with Order's, so the line between them runs straight.
     let line_y = (120.0 + (order_height - line_height) / 2.0).round();
     for (element, x, y, width, height) in [
         (&order, 80.0, 120.0, w + 80.0, order_height),
@@ -4286,8 +3496,6 @@ fn sample_modifiers(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// How far the user manual's class-model guide has come in `screen`, from 1 (the first classes)
-/// to 12 (the finished model); none for a screen that is not the guide's.
 fn guide_step(screen: Screen) -> Option<u8> {
     Some(match screen {
         Screen::GuideClasses => 1,
@@ -4306,10 +3514,6 @@ fn guide_step(screen: Screen) -> Option<u8> {
     })
 }
 
-/// The user manual's class-model guide as it stands after `step` (see [`guide_step`]): one
-/// diagram, Commerce, of the root package, built up as the chapter builds it, with the screen's
-/// selection, open menu or draft row, and the view on the cards the step is about. Nothing is
-/// saved yet, so the status bar shows unsaved changes, as the reader's own window does.
 fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4322,7 +3526,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
     let customer = run(session, "uml.class.add", json!({ "package": root, "name": "Customer" }))?;
     run(session, "uml.attribute.add", json!({ "class": customer, "name": "name", "type": "String" }))?;
     let order = run(session, "uml.class.add", json!({ "package": root, "name": "Order" }))?;
-    // What each step selects, and every card with its place, width and height.
     let mut selected = None;
     let mut cards: Vec<(String, f64, f64, f64, f64)> = Vec::new();
     let (w, _) = archforge_uml::CLASS_SIZE;
@@ -4331,7 +3534,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
     let mut status = String::new();
     let mut status_literals = 0;
     let mut places = String::new();
-    // The cards the step is about, besides Order.
     let mut about = vec![customer.clone()];
     if step >= 2 {
         run(session, "uml.attribute.add", json!({ "class": order, "name": "number", "type": "Integer", "read_only": step >= 10 }))?;
@@ -4406,7 +3608,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
         for end in [0, 1] {
             run(session, "uml.association.set-end", json!({ "association": line, "end": end, "multiplicity": "*" }))?;
         }
-        // Product's middle level with Order's, so the line between them runs straight.
         let (order_height, product_height) = (uml_ui::members_height(3, 1), uml_ui::members_height(1, 0));
         cards.push((product.clone(), 1040.0, (220.0 + (order_height - product_height) / 2.0).round(), w, product_height));
         cards.push((line.clone(), 790.0, -20.0, w, uml_ui::members_height(1, 0)));
@@ -4416,7 +3617,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
         }
     }
     if step >= 5 {
-        // The draft row of step 5 needs a slot below the literals there are.
         let slots = if step == 5 { status_literals + 1 } else { status_literals };
         cards.push((status.clone(), 420.0, 500.0, w, uml_ui::literals_height(slots)));
         if step == 5 {
@@ -4424,9 +3624,7 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
             about = vec![status.clone()];
         }
     }
-    // Step 1's draft row needs a slot on Order's card.
     let order_height = uml_ui::members_height(order_rows.0.max(1), order_rows.1);
-    // Customer's middle level with Order's, so the association between them runs straight.
     let customer_height = uml_ui::members_height(customer_rows, 0);
     cards.push((customer.clone(), 0.0, (220.0 + (order_height - customer_height) / 2.0).round(), w, customer_height));
     cards.push((order.clone(), 480.0, 220.0, w + 60.0, order_height));
@@ -4434,7 +3632,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
         run(session, "diagram.place", json!({ "diagram": diagram, "element": element, "x": x, "y": y, "width": width, "height": height }))?;
     }
     run(session, "diagram.connect-all", json!({ "diagram": diagram }))?;
-    // The association's name at its line's middle, where drawing it puts it.
     if let Some(p) = archforge_mof::Uuid::parse(&places) {
         let store = session.doc();
         let edge = store.by_uuid(p).and_then(|l| archforge_diagram::views_of(store, l).1.first().copied()).and_then(|e| store.uuid(e).ok());
@@ -4442,8 +3639,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
             run(session, "diagram.label", json!({ "edge": edge.to_string(), "kind": "name", "at": "middle" }))?;
         }
     }
-    // Order's rules (AR-133): a short one in braces under its card, a long one naming OrderStatus
-    // too as a note linked to both.
     let mut paid = String::new();
     if step >= 11 {
         let positive =
@@ -4472,7 +3667,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
         about = vec![status.clone(), paid.clone()];
     }
     run(session, "view.select", json!({ "ids": [] }))?;
-    // Left unsaved, as the reader's project is while they work: the status bar says so.
     let id = |s: &str| archforge_mof::Uuid::parse(s).ok_or_else(|| "the sample's ids".to_string());
     let (root, diagram, order) = (id(&root)?, id(&diagram)?, id(&order)?);
     let mut view = vec![order];
@@ -4483,8 +3677,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
     archforge_ui_egui::canvas::open(shell, diagram);
     testing::run(shell, "view.select", json!({ "ids": selected.into_iter().collect::<Vec<_>>() }))?;
     shell.state.show_panel(archforge_ui_egui::state::Panel::Properties);
-    // The view: Order and the cards the step is about, at a zoom that reads; the finished model
-    // whole.
     let zoom = match step {
         1..=4 | 7 => 0.8,
         5 => 0.9,
@@ -4552,9 +3744,6 @@ fn sample_guide(shell: &mut Shell, step: u8) -> Result<(), String> {
     Ok(())
 }
 
-/// The user manual's further class-model sections (AR-141): the guide's finished model (step 12)
-/// with Properties open again, the screen's feature added as its section adds it, its selection or
-/// editor, and the view on what the section is about.
 fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     use archforge_mof::Uuid;
     use serde_json::{Value, json};
@@ -4572,7 +3761,6 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             .ok_or_else(|| format!("the guide has no {name}"))?;
         store.uuid(o).map_err(|e| e.to_string())
     };
-    // An element's card on the open diagram.
     let node = |shell: &Shell, element: Uuid| -> Result<Uuid, String> {
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
         let d = shell.canvas.active.and_then(|d| store.by_uuid(d)).ok_or("no diagram is open")?;
@@ -4587,7 +3775,6 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let root = id(&run(shell, "uml.model.root", json!({}))?)?;
     let (order, customer) = (find(shell, None, "Order")?, find(shell, None, "Customer")?);
     let w = archforge_uml::CLASS_SIZE.0;
-    // A class diagram of the root package, opened.
     let new_diagram = |shell: &mut Shell, name: &str| -> Result<Uuid, String> {
         let d = id(&run(shell, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": name }))?)?;
         archforge_ui_egui::canvas::open(shell, d);
@@ -4602,8 +3789,6 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         .and_then(|v| id(&v))
     };
     let select = |shell: &mut Shell, ids: &[Uuid]| run(shell, "view.select", json!({ "ids": ids.iter().map(Uuid::to_string).collect::<Vec<_>>() }));
-    // Order's rule's braces under its card again, where showing them put them, once the card has
-    // grown.
     let braces_under_order = |shell: &mut Shell| -> Result<(), String> {
         let n = node(shell, order)?;
         let (d, rule) = (shell.canvas.active.ok_or("no diagram is open")?, find(shell, Some(archforge_uml::CONSTRAINT), "positiveNumber")?);
@@ -4616,7 +3801,6 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         )?;
         Ok(())
     };
-    // Order's card made taller for `rows` (attributes, operations).
     let grow_order = |shell: &mut Shell, rows: (usize, usize)| -> Result<(), String> {
         let n = node(shell, order)?;
         let height = uml_ui::members_height(rows.0, rows.1);
@@ -4640,7 +3824,6 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             let q =
                 id(&run(shell, "uml.qualifier.add", json!({ "association": places.to_string(), "end": 0, "name": "number", "type": "Integer" }))?)?;
             run(shell, "uml.association.set-end", json!({ "association": places.to_string(), "end": 1, "multiplicity": "0..1" }))?;
-            // Customer a little further left, so the box leaves room for the line's labels.
             let n = node(shell, customer)?;
             run(shell, "diagram.move", json!({ "nodes": [n.to_string()], "dx": -100.0, "dy": 0.0 }))?;
             select(shell, &[places])?;
@@ -4768,15 +3951,11 @@ fn sample_guide_more(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// Zooms the open diagram to `zoom` with the cards of `elements` centred in the part of the canvas
-/// a 1440 by 900 window leaves free beside Models and Properties, above the toolbar and the
-/// minimap.
 fn guide_view(shell: &mut Shell, elements: &[archforge_mof::Uuid], zoom: f32) -> Result<(), String> {
     let store = shell.session.as_ref().ok_or("no project is open")?.doc();
     let mut bounds: Option<egui::Rect> = None;
     for e in elements {
         let o = store.by_uuid(*e).ok_or("an element of the guide is gone")?;
-        // Its card on the open diagram, or its first.
         let cards = archforge_diagram::views_of(store, o).2;
         let open = shell.canvas.active.and_then(|d| store.by_uuid(d));
         let on_open = cards.iter().copied().find(|n| open.is_some() && archforge_diagram::diagram_of(store, *n) == open);
@@ -4786,8 +3965,6 @@ fn guide_view(shell: &mut Shell, elements: &[archforge_mof::Uuid], zoom: f32) ->
         bounds = Some(bounds.map_or(r, |all| all.union(r)));
     }
     let b = bounds.ok_or("the guide's view has no cards")?;
-    // The free canvas's middle: 700 points wide, its top clear of the path bar, its foot of the
-    // toolbar.
     let middle = egui::vec2(350.0, 330.0);
     shell.canvas.fit_pending = false;
     shell.canvas.zoom = zoom;
@@ -4795,8 +3972,6 @@ fn guide_view(shell: &mut Shell, elements: &[archforge_mof::Uuid], zoom: f32) ->
     Ok(())
 }
 
-/// Invoice above right and Product right of Order, each related to Customer, so the straight or
-/// plain right-angled way runs through Order; the diagram's lines go around the tables.
 fn sample_routing(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4838,11 +4013,6 @@ fn sample_routing(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// A schema "Shop schema" with its diagram open: empty, as the journey's first diagram; or with
-/// Customer and Order placed, the relationship `places` between them and Customer selected, as
-/// the design's ER frame.
-/// Export skills on the project and on the sample's schema, the schema selected, and File →
-/// Generate… open for it.
 fn sample_generate(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4901,15 +4071,12 @@ fn sample_diagram(shell: &mut Shell, filled: bool) -> Result<(), String> {
     archforge_ui_egui::canvas::open(shell, id);
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
     run(session, "view.select", json!({ "ids": [select] }))?;
-    // The canvas fits the diagram on its first frame; the sample wants the design's 100 %.
     shell.canvas.fit_pending = false;
     shell.canvas.zoom = 1.0;
     shell.canvas.pan = egui::Vec2::ZERO;
     Ok(())
 }
 
-/// Party with its subtypes Person and Company on the empty sample diagram, drawn as the design's
-/// "Subtypes" card, Party selected.
 fn sample_subtypes(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4946,8 +4113,6 @@ fn sample_subtypes(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// The first entity of the empty sample diagram, placed by the Entity tool with its name open for
-/// typing, as the design's "First entity named in place".
 fn sample_new_entity(shell: &mut Shell) -> Result<(), String> {
     use serde_json::json;
     let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
@@ -4979,7 +4144,6 @@ fn sample_new_entity(shell: &mut Shell) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// The user manual's guide screens, the walkthrough's twelve and Going further's ten.
     const GUIDE: [Screen; 22] = [
         Screen::GuideClasses,
         Screen::GuideRelateKinds,
@@ -5005,10 +4169,6 @@ mod tests {
         Screen::GuideStereotype,
     ];
 
-    /// Every guide screen the release attaches, in both appearances, builds its model and view
-    /// and draws its window without a refusal, so a command or a lookup that fails shows here
-    /// rather than when the release renders the gallery. The picture itself needs a GPU and is
-    /// not taken.
     #[test]
     fn every_guide_screen_builds_and_draws_in_both_appearances() {
         for screen in GUIDE {
@@ -5021,12 +4181,6 @@ mod tests {
         }
     }
 
-    /// Every screen records, in both appearances, the automation ids `offscreen/automation-ids.tsv`
-    /// lists under its name, with the same kinds and in the same order, and each id's toolkit id is
-    /// the id salted with "automation": moving the registry, or a screen's code, keeps every id
-    /// agents and tests find controls by. The list holds every screen of [`SCREENS`] by its name, and
-    /// nothing else. Every control a screen reader finds has a name, whether it is recorded or not
-    /// ([`testing::unnamed`], AR-899).
     #[test]
     fn every_screen_records_the_automation_ids_listed() {
         let mut listed: std::collections::BTreeMap<&str, Vec<(&str, &str)>> = std::collections::BTreeMap::new();
@@ -5061,8 +4215,6 @@ mod tests {
         }
     }
 
-    /// The picture of New diagram's Context shows its list open at the class it is of: that row is the one
-    /// marked, as the control over it says.
     #[test]
     fn the_context_screen_marks_the_class_it_is_of() {
         use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -5074,7 +4226,6 @@ mod tests {
         }
     }
 
-    /// The picture of the Context removed asks for another and says which class is gone.
     #[test]
     fn the_context_removed_screen_asks_for_another() {
         for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5086,9 +4237,6 @@ mod tests {
         }
     }
 
-    /// Every screen whose canvas shows a UML structure diagram at 1440 × 900, whatever its type and
-    /// the panels beside it, keeps the minimap and its zoom open beside the toolbar, unless the
-    /// screen folded the minimap or shows Effective contents, which show neither (AR-961).
     #[test]
     fn every_uml_screen_keeps_the_minimap_and_zoom_open_at_1440_by_900() {
         let mut checked = 0;
@@ -5119,9 +4267,6 @@ mod tests {
         assert!(closed.is_empty(), "screens without the minimap or its zoom: {closed:#?}");
     }
 
-    /// Each Effective contents screen that draws a result records every card and line of its scene
-    /// as a control of its own, each by an id the fixture lists under that screen, so agents and
-    /// tests reach a result by its id, not only by what a screen reader says of it.
     #[test]
     fn every_result_drawn_has_an_automation_id_listed() {
         use archforge_shell_api::effective::{Drawing, Showing, Standing};

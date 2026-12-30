@@ -1,14 +1,9 @@
-//! The version tool: the version lives in one place, `[workspace.package]` in the
-//! workspace manifest. `cargo xtask version` prints it; `cargo xtask version <x.y.z>` (or a pre-release, `<x.y.z>-rc.1`) sets it and
-//! refreshes the lockfile.
-
 use crate::util;
 
 fn manifest() -> Result<String, String> {
     std::fs::read_to_string(util::root().join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))
 }
 
-/// The line index and value of the workspace version.
 fn find(text: &str) -> Option<(usize, String)> {
     let mut in_package = false;
     for (i, line) in text.lines().enumerate() {
@@ -23,8 +18,6 @@ fn find(text: &str) -> Option<(usize, String)> {
     None
 }
 
-/// `x.y.z`, or a pre-release of it, `x.y.z-rc.1`: the suffix is dot-separated letters, digits and
-/// hyphens, as semantic versioning has it.
 pub fn valid(v: &str) -> bool {
     let (numbers, pre) = match v.split_once('-') {
         Some((n, p)) => (n, Some(p)),
@@ -33,7 +26,6 @@ pub fn valid(v: &str) -> bool {
     let parts: Vec<&str> = numbers.split('.').collect();
     let numbers_ok =
         parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0')));
-    // As semantic versioning (and Cargo) has it, a numeric identifier carries no leading zero.
     let identifier = |id: &str| {
         let numeric = id.chars().all(|c| c.is_ascii_digit());
         !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !(numeric && id.len() > 1 && id.starts_with('0'))
@@ -79,7 +71,6 @@ mod tests {
         let text = "[package]\nversion = \"9.9.9\"\n[workspace.package]\nversion = \"1.2.3\"\n";
         assert_eq!(find(text), Some((3, "1.2.3".to_string())));
         assert!(valid("1.2.3") && !valid("1.2") && !valid("01.2.3") && !valid("1.2.x"));
-        // A pre-release: dot-separated letters, digits and hyphens after the dash.
         assert!(valid("0.2.0-rc.1") && valid("1.0.0-beta") && !valid("0.2.0-") && !valid("0.2.0-rc..1") && !valid("0.2.0-rc_1"));
         assert!(!valid("0.2.0-rc.01") && valid("0.2.0-rc.0") && valid("0.2.0-0a"), "no leading zero in a numeric identifier");
     }

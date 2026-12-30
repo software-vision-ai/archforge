@@ -1,11 +1,3 @@
-//! Objects through the engine (AR-962): an object added to a package, named or anonymous, and
-//! classified by none, one or several of the model's classifiers, an abstract class and a built-in
-//! type among them; renamed, moved and reclassified, each one undo step; listed; removed with its
-//! slots by `element.remove`. A classifier no object takes, a name another object of the package
-//! has whatever the case, and a value a reclassification would strand are refused, each with its
-//! reason typed, changing nothing. A stereotype application stays out of reach. An object is placed
-//! on a package's diagram as a card headed by its underlined title (AR-942), its value after it
-//! (AR-926).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{CARD_HEADER, CARD_INSET, CardTitle, Text, TitleClassifier, Tone};
@@ -22,7 +14,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -33,7 +24,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -47,12 +37,10 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -60,8 +48,6 @@ fn session() -> S {
     session_over(st)
 }
 
-/// `s`'s model copied, as saving and reopening copies it, for a test to give objects slots
-/// straight in the store.
 fn reopened(s: &S, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -71,13 +57,11 @@ fn reopened(s: &S, start: u64) -> Store {
     st
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes neither the model nor its history.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     let (before, undo) = (picture(s.doc()), s.undo_label().map(str::to_string));
     match s.execute(cmd, &p) {
@@ -91,12 +75,10 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     }
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -114,8 +96,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it
-/// made it. Gives the id it made or named.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -127,21 +107,17 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// The objects `uml.object.list` gives for `package`.
 fn listed(s: &mut S, package: &str) -> Vec<Json> {
     let out = s.execute("uml.object.list", &json!({ "package": package })).unwrap();
     out.value["objects"].as_array().unwrap().clone()
 }
 
-/// The ids of the classifiers the object `object` of `package` is listed with.
 fn classifiers(s: &mut S, package: &str, object: &str) -> Vec<String> {
     let listed = listed(s, package);
     let it = listed.iter().find(|o| o["id"] == json!(object)).unwrap();
     it["classifiers"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect()
 }
 
-/// A slot of `instance` for `feature` holding `given`, each typed by the feature's type, as a file
-/// may give one.
 fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj {
     let s = st.create(SLOT).unwrap();
     st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
@@ -154,7 +130,6 @@ fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj
     s
 }
 
-/// The slots `instance` holds, each with its feature and its number of values.
 fn slots(st: &Store, instance: Obj) -> Vec<(Obj, Obj, usize)> {
     st.list(instance, instance_specification::SLOT)
         .unwrap()
@@ -164,12 +139,6 @@ fn slots(st: &Store, instance: Obj) -> Vec<(Obj, Obj, usize)> {
         .collect()
 }
 
-/// A model with the packages Sales and Billing; in Sales the abstract class Person (name : String,
-/// age : Integer, friend : Person [0..1]), Customer specializing it (loyalty : Integer) and Order,
-/// the interface Payable, the data type Money, the enumeration Status, the primitive type Code, the
-/// association places from Customer to Order and the association class Line between Order and
-/// Customer; the built-in Integer; the profile Persistence with the stereotype Entity, extending
-/// Class.
 struct Shop {
     sales: String,
     billing: String,
@@ -237,9 +206,6 @@ fn shop(s: &mut S) -> Shop {
     }
 }
 
-/// An object is added anonymous, with no classifier, or named, with one or two; the new one is
-/// selected, and the list gives the package's objects in its order, each with its name and its
-/// classifiers as `{id, name}`.
 #[test]
 fn an_object_is_added_named_or_anonymous_with_no_one_or_two_classifiers_and_listed() {
     let mut s = session();
@@ -260,9 +226,6 @@ fn an_object_is_added_named_or_anonymous_with_no_one_or_two_classifiers_and_list
     assert!([&nobody, &don, &eve].iter().all(|o| objects::is_object(st, obj(st, o))), "each is an object");
 }
 
-/// Every kind of classifier the model has classifies an object, an abstract class and a built-in
-/// type among them, in the order given; the classifiers as the list gives them, `{id, name}`, are
-/// taken back as they are.
 #[test]
 fn every_kind_of_classifier_classifies_an_object_an_abstract_class_and_a_built_in_type_among_them() {
     let mut s = session();
@@ -276,12 +239,6 @@ fn every_kind_of_classifier_classifies_an_object_an_abstract_class_and_a_built_i
     assert_eq!(classifiers(&mut s, &w.sales, &o), reversed);
 }
 
-/// Every classifier refused, by `uml.object.add` and by `uml.object.set` alike, carries its reason
-/// typed beside the English, under `classifiers`, changing nothing: a stereotype, which is applied
-/// and classifies no object; an association, alone or beside a class, as a link is not made yet;
-/// another kind of element; one named twice; more than 32; an id malformed, of nothing, or of an
-/// element gone; an empty id; an item that is no id; an item with a key other than `id` and `name`;
-/// a template parameter's own classifier; and a UML metaclass.
 #[test]
 fn every_classifier_refused_carries_its_reason_typed() {
     let mut s = session();
@@ -319,10 +276,6 @@ fn every_classifier_refused_carries_its_reason_typed() {
     }
 }
 
-/// An object's name is told apart, whatever the case, from the other objects of its package by
-/// `uml.object.add`, `uml.object.rename` and `uml.object.move`, typed as a name an object has; it
-/// may be a class's, and objects without a name never clash. Renamed in another case it keeps its
-/// place; renamed to nothing it is anonymous, its name free again.
 #[test]
 fn an_objects_name_is_told_apart_from_its_packages_objects_whatever_the_case_never_from_a_class() {
     let mut s = session();
@@ -351,9 +304,6 @@ fn an_objects_name_is_told_apart_from_its_packages_objects_whatever_the_case_nev
     run(&mut s, "uml.object.move", json!({ "object": other, "package": w.sales }));
 }
 
-/// An object moves into another package keeping its id, name and classifiers, as one undo step,
-/// selected; into its own package it changes nothing. An id that names no object is refused for
-/// what it names: a class as no object, a stereotype application as one.
 #[test]
 fn an_object_moves_to_another_package_keeping_its_name_and_classifiers() {
     let mut s = session();
@@ -381,11 +331,6 @@ fn an_object_moves_to_another_package_keeping_its_name_and_classifiers() {
     }
 }
 
-/// `uml.object.set` replaces an object's classifiers, as one undo step; left out, they are kept
-/// and nothing changes. A slot a new classifier still has, owned or inherited, stays; one only the
-/// classifiers it had have goes with them when empty, and refuses the change while it holds a value,
-/// typed as a property set on the object; a slot none of the classifiers it had has is no change of
-/// this one's and stays.
 #[test]
 fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() {
     let mut s = session();
@@ -402,8 +347,6 @@ fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() 
     one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [] }));
     assert!(classifiers(&mut s, &w.sales, &don).is_empty());
     run(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.customer] }));
-    // Slots, as a file gives them: don's age (Person's, inherited) and loyalty (Customer's) set and
-    // name empty; carol's loyalty empty; odd's loyalty set, though Payable has none.
     let mut st = reopened(&s, 1 << 40);
     let o = |st: &Store, id: &str| obj(st, id);
     let (age, loyalty, name) = (o(&st, &w.age), o(&st, &w.loyalty), o(&st, &w.name));
@@ -431,9 +374,6 @@ fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() 
     assert_eq!(slots(s.doc(), x).len(), 1, "a slot Payable did not have either is no change of this one's");
 }
 
-/// `element.remove` removes an object with its slots and their values, as one undo step; with the
-/// class that classifies it, or the attribute it sets, it goes in the same step. A stereotype
-/// application's instance stays out of reach, as UML does not remove it on its own.
 #[test]
 fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
     let mut s = session();
@@ -456,24 +396,16 @@ fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "undo brings them back with their slots and values");
     s.redo().unwrap();
-    // An attribute goes with the object that sets it, and a classifier with the object it
-    // classifies, each in one step.
     run(&mut s, "element.remove", json!({ "ids": [w.loyalty, fay] }));
     assert!(!s.doc().is_alive(f) && !s.doc().is_alive(loyalty));
     let gil = run(&mut s, "uml.object.add", json!({ "package": w.billing, "name": "gil", "classifiers": [w.money] }));
     run(&mut s, "element.remove", json!({ "ids": [w.money, gil] }));
-    // A stereotype application's instance is no object to remove.
     run(&mut s, "uml.profile.apply", json!({ "package": w.sales, "profile": w.persistence }));
     let application = run(&mut s, "uml.stereotype.apply", json!({ "element": w.order, "stereotype": w.entity }));
     let e = refusal(&mut s, "element.remove", json!({ "ids": [application] }));
     assert!(matches!(e.reason, Some(Reason::ElementNotRemovable { .. })), "{}", e.message);
 }
 
-/// An object's header names it, then its classifiers in their order (AR-969): `don : Customer`,
-/// `eve : Customer, Payable`; anonymous, `: Customer`, or `:` with no classifier; named and
-/// unclassified, its name alone. A slot reads its feature, then its values as a card writes them,
-/// in their order, a String's in quotes, an instance's by its name; an empty one ends at `=`. Each
-/// slot is found with its object, a stereotype application's with none.
 #[test]
 fn an_objects_header_and_its_slots_read_as_its_row_and_card_say_them() {
     let mut s = session();
@@ -517,9 +449,6 @@ fn an_objects_header_and_its_slots_read_as_its_row_and_card_say_them() {
     assert_eq!(objects::object_of(st, held[0]), None, "an application's slot is no object's");
 }
 
-/// An object's title slants the names of its abstract classifiers alone, whatever their kind: UML
-/// keeps a class's and an association class's abstractness in one property and every other kind's
-/// in another.
 #[test]
 fn an_objects_title_slants_the_abstract_classifiers_of_every_kind() {
     let mut s = session();
@@ -542,17 +471,11 @@ fn an_objects_title_slants_the_abstract_classifiers_of_every_kind() {
     }
 }
 
-/// The ids `uml.object.instances` gives for `classifier`, in its order.
 fn instances(s: &mut S, classifier: &str) -> Vec<String> {
     let out = s.execute("uml.object.instances", &json!({ "classifier": classifier })).unwrap();
     out.value["objects"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap().to_string()).collect()
 }
 
-/// A classifier's instances are the objects that name it among their classifiers (AR-970): an
-/// object of two classifiers under each, a subclass's object under the subclass alone, a literal,
-/// a stereotype application and an instance no package holds never. They come by package, in Models' order, then in each
-/// package's order, whatever order they were made or moved in; each is said with its id, its name,
-/// its header and its package. A reclassification takes one away as one undo step.
 #[test]
 fn a_classifiers_instances_are_the_objects_it_classifies_itself_by_package_then_in_its_order() {
     let mut s = session();
@@ -600,7 +523,6 @@ fn a_classifiers_instances_are_the_objects_it_classifies_itself_by_package_then_
     assert_eq!(instances(&mut s, &w.payable), [don.as_str(), eve.as_str(), odd.as_str()]);
     s.undo().unwrap();
     assert_eq!(instances(&mut s, &w.customer), [don.as_str(), eve.as_str(), gil.as_str(), fay.as_str()], "undo gives don back");
-    // An instance no package holds, as a file may keep one, is no object.
     let mut st = reopened(&s, 1 << 42);
     let stray = st.create(INSTANCE_SPECIFICATION).unwrap();
     st.push(stray, instance_specification::CLASSIFIER, Value::Ref(obj(&st, &w.customer))).unwrap();
@@ -608,10 +530,6 @@ fn a_classifiers_instances_are_the_objects_it_classifies_itself_by_package_then_
     assert_eq!(objects::instances_of(&st, obj(&st, &w.customer)).len(), 4);
 }
 
-/// `uml.object.instances` answers for every kind of classifier an object may have, a built-in
-/// type and an association class among them, and refuses anything else under `classifier` with
-/// its reason typed, as a classifier list does: a package, a stereotype, an association, an id
-/// that is none or names nothing.
 #[test]
 fn instances_are_asked_of_a_classifier_and_anything_else_is_refused_typed() {
     let mut s = session();
@@ -633,18 +551,14 @@ fn instances_are_asked_of_a_classifier_and_anything_else_is_refused_typed() {
     }
 }
 
-/// The nodes `diagram.get` gives for the diagram `d`.
 fn nodes(s: &mut S, d: &str) -> Vec<Json> {
     s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"].as_array().unwrap().clone()
 }
 
-/// A structure diagram of `package`.
 fn diagram(s: &mut S, package: &str) -> String {
     run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": package, "name": "Objects" }))
 }
 
-/// An object placed on a package's diagram is one step: undone its node is gone, redone the same
-/// node stands again. The diagram lists the card by the object's header, the title it draws.
 #[test]
 fn an_object_is_placed_on_a_packages_diagram_and_listed_by_its_header() {
     let mut s = session();
@@ -668,8 +582,6 @@ fn an_object_is_placed_on_a_packages_diagram_and_listed_by_its_header() {
     assert_eq!(nodes(&mut s, &d).len(), 3, "its node goes with it");
 }
 
-/// An object's card: Object over its title, with no compartment and so no taller than its header;
-/// an outsider's says whose it is.
 #[test]
 fn an_objects_card_is_its_header_alone() {
     let mut s = session();
@@ -687,9 +599,6 @@ fn an_objects_card_is_its_header_alone() {
     assert_eq!((card(&here).tone, card(&here).slanted, card(&here).braces), (Tone::Plain, false, None));
 }
 
-/// A structure diagram shows an InstanceSpecification as an object alone: a link and a
-/// stereotype's application are outside every diagram, an enumeration's literal is of a kind no
-/// diagram shows, and a profile's diagram shows no object. None of them draws a card.
 #[test]
 fn only_an_object_is_placed_and_never_on_a_profiles_diagram() {
     let mut s = session();
@@ -719,9 +628,6 @@ fn only_an_object_is_placed_and_never_on_a_profiles_diagram() {
     assert_eq!([&don, &link, &application, &literal].map(|id| drawn(id)), [true, false, false, false]);
 }
 
-/// A new object's card is a quarter wider than its header, never narrower than 120 nor wider than a
-/// node may be, and as tall as its header; a width and a height named still win, and a longer name
-/// later leaves the card as it was placed.
 #[test]
 fn a_new_objects_card_is_sized_by_its_header() {
     let mut s = session();
@@ -749,15 +655,12 @@ fn a_new_objects_card_is_sized_by_its_header() {
     assert_eq!(nodes(&mut s, &d)[0]["width"], json!(needs.ceil()), "a rename keeps the card's size");
 }
 
-/// The id of the built-in type `name`, which an attribute of Order typed by it makes when there is none.
 fn built_in(s: &mut S, w: &Shop, name: &str) -> String {
     run(s, "uml.attribute.add", json!({ "class": w.order, "name": format!("a{name}"), "type": name }));
     let types = s.execute("uml.type.list", &json!({})).unwrap().value["types"].clone();
     types.as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["id"].as_str().unwrap().to_string()
 }
 
-/// What the object `o` specifies, as it is kept: its value read back, the name of its type and its
-/// metaclass; none for none.
 fn specified(s: &S, o: &str) -> Option<(Given, String, ClassId)> {
     let st = s.doc();
     let v = objects::specification(st, obj(st, o))?;
@@ -765,16 +668,10 @@ fn specified(s: &S, o: &str) -> Option<(Given, String, ClassId)> {
     Some((values::stored(st, v).unwrap(), ty, st.class_of(v).unwrap()))
 }
 
-/// The specification `uml.object.list` gives for the object `o` of `package`.
 fn listed_value(s: &mut S, package: &str, o: &str) -> Json {
     listed(s, package).into_iter().find(|it| it["id"] == json!(o)).unwrap()["specification"].clone()
 }
 
-/// An object's value (UML 2.5.1 §9.9.9.5, AR-926) is set, read back and cleared, each one undo step:
-/// kept in its own specification, read by the first of its classifiers whose type reads it and typed
-/// by that one, a String's text needing no quotes, an enumeration's literal by its name, any other
-/// classifier's, and an unclassified object's, as an expression's text. Written again, the same value
-/// specification keeps it; the card writes it after `=` (Fig 9.28), and the list gives it as typed.
 #[test]
 fn an_objects_value_is_set_read_back_and_cleared() {
     let mut s = session();
@@ -825,9 +722,6 @@ fn an_objects_value_is_set_read_back_and_cleared() {
     assert_eq!(listed_value(&mut s, &w.sales, &status), json!("open"));
 }
 
-/// A value no classifier of the object reads, so of a type that conforms to none of them (UML 2.5.1
-/// §9.8.3), is refused under `specification` with its reason typed, naming its classifiers, and so is
-/// one too long or past a whole number's limit; each changes nothing.
 #[test]
 fn a_value_of_none_of_the_objects_classifiers_is_refused_typed() {
     let mut s = session();
@@ -873,10 +767,6 @@ fn a_value_of_none_of_the_objects_classifiers_is_refused_typed() {
     assert_eq!(e.reason, Some(unfit("7", &["Boolean"])), "read in the classifiers given with it");
 }
 
-/// Reclassified, an object keeps its value while its type is, or specializes, one of the new
-/// classifiers, or none is given; else the value is read again in theirs and retyped, in place where
-/// it reads the same, and where none
-/// reads it the change is refused, typed, naming the value kept and those classifiers.
 #[test]
 fn a_reclassified_object_keeps_a_value_that_conforms_and_refuses_one_that_fits_none() {
     let mut s = session();
@@ -911,9 +801,6 @@ fn a_reclassified_object_keeps_a_value_that_conforms_and_refuses_one_that_fits_n
     assert_eq!(specified(&s, &name), None, "cleared with the change");
 }
 
-/// A new object's card is wide enough for its title and its value whole: Fig 9.28's
-/// `streetName : String = "S. Crown Street"` about 440 units, as its design was drawn; a value longer
-/// than a row is cut in the title, as a row is.
 #[test]
 fn a_new_objects_card_fits_its_title_and_its_value() {
     let mut s = session();

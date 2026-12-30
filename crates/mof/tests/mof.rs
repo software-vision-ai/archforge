@@ -1,7 +1,3 @@
-//! The MOF core over the toy metamodel: the universe's resolution, every op and its inverse, each
-//! refusal naming its key and changing nothing, containment, opposites, subsets, derived unions,
-//! destroy with referrers, indexes exact against a rebuild, random sequences with undo back to the
-//! identical store, the changes the store counts, and the store as the engine's document.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{CommandError, Ctx, Document, EngineError, Facts, Options, Params, Registry, Session, View, always, cmd};
@@ -19,9 +15,6 @@ fn store() -> Store {
     toy::store().unwrap()
 }
 
-/// A package with a class that has a typed attribute (with its two multiplicity literals), an
-/// operation with a parameter, a generalization to a second class, an association between two
-/// attributes, and a comment.
 struct Sample {
     pkg: Obj,
     class: Obj,
@@ -78,7 +71,6 @@ fn sample(st: &mut Store) -> Sample {
     Sample { pkg, class, other, attr, other_attr, lower, op, param, generalization, assoc, comment }
 }
 
-/// Everything observable about a store, for exact comparisons.
 #[derive(Debug, Clone, PartialEq)]
 struct Picture {
     objects: Vec<(Obj, archforge_mof::ClassId, Option<(Obj, archforge_mof::PropId)>, Vec<(archforge_mof::PropId, Vec<Value>)>)>,
@@ -127,7 +119,6 @@ fn the_universe_resolves_inheritance_subsets_unions_and_names() {
     assert_eq!(class.subsetted[&CLASS_OWNED_ATTRIBUTE], vec![CLASS_FEATURE], "feature is the one stored property ownedAttribute subsets");
     assert_eq!(u.prop(PROPERTY_ASSOCIATION).unwrap().opposite, Some(ASSOCIATION_MEMBER_END));
     assert_eq!(u.prop_name(CLASS_IS_ABSTRACT), "Class::isAbstract");
-    // A broken metamodel is refused.
     let mut b = archforge_mof::Builder::new(2, "archforge:bad", "bad", "1", "x");
     let a = b.class("A", false, &[], "").unwrap();
     assert!(b.class("A", false, &[], "").is_err(), "twice");
@@ -154,19 +145,16 @@ fn creating_setting_and_containing_follow_mof() {
     assert_eq!(st.get(sm.class, CLASS_IS_ABSTRACT).unwrap(), Value::Bool(false), "the default");
     assert_eq!(st.get(sm.attr, MULTIPLICITY_IS_UNIQUE).unwrap(), Value::Bool(true));
     assert!(st.contains(sm.pkg, sm.lower) && !st.contains(sm.lower, sm.pkg));
-    // Moving a contained element unlinks it from its old container.
     st.push(sm.other, CLASS_OWNED_ATTRIBUTE, Value::Ref(sm.attr)).unwrap();
     assert_eq!(st.container(sm.attr).unwrap(), Some((sm.other, CLASS_OWNED_ATTRIBUTE)));
     assert_eq!(st.list(sm.class, CLASS_OWNED_ATTRIBUTE).unwrap(), vec![], "gone from the old owner");
     assert_eq!(st.list(sm.class, CLASS_FEATURE).unwrap(), vec![Value::Ref(sm.op)], "and from the superset it was only in through that");
-    // Setting the other end of an opposite moves it: the association loses the old end.
     let assoc2 = st.create(ASSOCIATION).unwrap();
     st.set(sm.attr, PROPERTY_ASSOCIATION, Value::Ref(assoc2)).unwrap();
     assert_eq!(st.list(sm.assoc, ASSOCIATION_MEMBER_END).unwrap(), vec![Value::Ref(sm.other_attr)]);
     assert_eq!(st.list(assoc2, ASSOCIATION_MEMBER_END).unwrap(), vec![Value::Ref(sm.attr)]);
     st.set(sm.attr, PROPERTY_ASSOCIATION, Value::Null).unwrap();
     assert_eq!(st.list(assoc2, ASSOCIATION_MEMBER_END).unwrap(), vec![]);
-    // Names, by index.
     assert_eq!(st.by_name(NAMED_ELEMENT_NAME, "CUSTOMER"), vec![sm.class]);
     st.set(sm.class, NAMED_ELEMENT_NAME, s("Buyer")).unwrap();
     assert!(st.by_name(NAMED_ELEMENT_NAME, "customer").is_empty());
@@ -251,7 +239,6 @@ fn a_containment_cycle_is_refused_and_changes_nothing() {
     assert_eq!(st.push(innermost, PACKAGE_PACKAGED_ELEMENT, Value::Ref(outer)), Err(Invalid::Cycle));
     assert_eq!(st.push(inner, PACKAGE_PACKAGED_ELEMENT, Value::Ref(outer)), Err(Invalid::Cycle));
     assert_eq!(picture(&st), before);
-    // Moving the innermost up is fine, and it leaves its old container.
     st.push(outer, PACKAGE_PACKAGED_ELEMENT, Value::Ref(innermost)).unwrap();
     assert_eq!(st.list(inner, PACKAGE_PACKAGED_ELEMENT).unwrap(), vec![]);
     assert_eq!(st.container(innermost).unwrap(), Some((outer, PACKAGE_PACKAGED_ELEMENT)));
@@ -261,8 +248,6 @@ fn a_containment_cycle_is_refused_and_changes_nothing() {
 fn destroy_takes_the_subtree_repairs_references_and_refuses_required_ones() {
     let mut st = store();
     let sm = sample(&mut st);
-    // Party is the type of Customer.id (optional: dropped) and the general of a generalization
-    // (required: refused).
     assert!(matches!(st.destroy(sm.other), Err(Invalid::InUse { by, .. }) if by == sm.generalization));
     st.remove_at(sm.class, CLASS_GENERALIZATION, 0).unwrap();
     st.destroy(sm.generalization).unwrap();
@@ -273,7 +258,6 @@ fn destroy_takes_the_subtree_repairs_references_and_refuses_required_ones() {
     assert_eq!(st.list(sm.pkg, PACKAGE_PACKAGED_ELEMENT).unwrap(), vec![Value::Ref(sm.class), Value::Ref(sm.assoc)]);
     assert!(!st.is_alive(sm.other) && !st.is_alive(sm.other_attr));
     assert!(st.referrers(sm.other).is_empty());
-    // Destroying the class takes its attribute, literals, operation, parameter and comment.
     let gone = st.destroy(sm.class).unwrap();
     assert_eq!(gone, 7);
     assert_eq!(st.list(sm.assoc, ASSOCIATION_MEMBER_END).unwrap(), vec![]);
@@ -282,10 +266,6 @@ fn destroy_takes_the_subtree_repairs_references_and_refuses_required_ones() {
     assert!(matches!(st.get(sm.param, NAMED_ELEMENT_NAME), Err(Invalid::Dead(_))));
 }
 
-/// An id whose object is gone, destroyed or its making undone, may be taken by a new object made
-/// with `create_with_uuid`, as a diagram type tag made again under its fixed id is (AR-956); an id
-/// a live object holds is refused. The id names the live object, whichever came back last: undoing
-/// the new one's making, then the old one's going, brings the old one back under it.
 #[test]
 fn an_id_whose_object_is_gone_may_be_taken_again() {
     let mut st = store();
@@ -306,10 +286,6 @@ fn an_id_whose_object_is_gone_may_be_taken_again() {
     assert_eq!(st.by_uuid(id), Some(first), "the first is back under its id");
 }
 
-/// What a step makes has the id the step fixes, whatever the store's own ids are: the same object on
-/// two branches. A step taken again gives a new object the same id once the first is gone, and the
-/// next one, the same on both branches again, while it is alive. Undone and done again, it is the
-/// store there was.
 #[test]
 fn a_step_makes_the_same_object_on_every_branch() {
     let step = Digest::of("a step").with(&[7; 16]);
@@ -328,7 +304,6 @@ fn a_step_makes_the_same_object_on_every_branch() {
         assert_eq!(picture(st), after);
         let ids = [first, second].map(|o| st.uuid(o).unwrap());
         assert_eq!(ids[0], step.element());
-        // Gone, its id is the one the step takes again, though the next one is alive.
         st.destroy(first).unwrap();
         let again = st.create_once(CLASS, step).unwrap();
         assert_eq!((st.uuid(again), st.by_uuid(ids[0])), (Ok(ids[0]), Some(again)));
@@ -340,7 +315,6 @@ fn a_step_makes_the_same_object_on_every_branch() {
     assert_ne!(step.element(), Digest::of("another step").with(&[7; 16]).element());
 }
 
-/// Applies the delta's inverse and checks the picture is exactly the one before.
 fn undo_and_check(st: &mut Store, before: &Picture, delta: &Delta) {
     st.apply(&Store::invert(delta)).unwrap();
     assert_eq!(&picture(st), before);
@@ -399,7 +373,6 @@ fn every_change_undoes_and_redoes_to_the_identical_store() {
         st.apply(&delta).unwrap();
         deltas.push(delta);
     }
-    // All the way back to the sample, then to nothing, and forward again.
     for d in deltas.iter().rev() {
         st.apply(&Store::invert(d)).unwrap();
     }
@@ -414,9 +387,6 @@ fn every_change_undoes_and_redoes_to_the_identical_store() {
     assert_eq!(st.live(), 1, "only the association's replacement end is left after the package went");
 }
 
-/// The store counts every change it applies, an undo and a redo included, so a reader that
-/// keeps what it worked out at one count knows it is still the store's; a change refused before it
-/// is applied leaves the count as it was.
 #[test]
 fn the_store_counts_the_changes_it_applies() {
     let mut st = store();
@@ -438,12 +408,6 @@ fn the_store_counts_the_changes_it_applies() {
     assert!(st.changes() > undone, "a redo counts");
 }
 
-/// A reader of the state before a change, inside the recording that holds it, sees that state: the
-/// change's ops since the mark are taken back, read past and applied again, so the store, its
-/// recording and its count of changes end exactly as they were, an object the change made or
-/// destroyed included; and the count that state was read at is no later state's, so what a reader kept
-/// by it is never taken for one. Outside a recording, or with no op since the mark, it reads the store
-/// as it is.
 #[test]
 fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
     let mut st = store();
@@ -481,9 +445,6 @@ fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
     assert_eq!(st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), s("Customer"), "the recording undoes whole");
 }
 
-/// Ops since a mark that cannot all be taken back, as a raw change past the recording leaves them,
-/// leave the store as it was, its count of changes too, and read nothing: the first is taken back
-/// and applied again before the second refuses.
 #[test]
 fn ops_that_cannot_be_taken_back_leave_the_store_and_its_count_as_they_were() {
     let mut st = store();
@@ -491,7 +452,6 @@ fn ops_that_cannot_be_taken_back_leave_the_store_and_its_count_as_they_were() {
     st.begin();
     st.set(x.class, CLASS_IS_ABSTRACT, Value::Bool(true)).unwrap();
     st.set(x.class, NAMED_ELEMENT_NAME, s("Buyer")).unwrap();
-    // Past the recording: the flag as the recording does not hold it.
     st.apply_delta(&Delta(vec![Op::Set { obj: x.class, prop: CLASS_IS_ABSTRACT, old: Value::Bool(true), new: Value::Bool(false) }])).unwrap();
     let (before, count) = (picture(&st), st.changes());
     let mut read = false;
@@ -543,7 +503,6 @@ fn validate_reports_missing_values_and_duplicate_names() {
     st.set(b, NAMED_ELEMENT_NAME, s("Invoice")).unwrap();
     assert_eq!(st.validate_all(), vec![]);
     assert_eq!(st.first_problem(), None);
-    // Siblings named with nothing never clash, for either check.
     for _ in 0..2 {
         let c = st.create(CLASS).unwrap();
         st.set(c, NAMED_ELEMENT_NAME, s("")).unwrap();
@@ -555,8 +514,6 @@ fn validate_reports_missing_values_and_duplicate_names() {
 
 #[test]
 fn the_first_problem_is_found_in_time_linear_in_the_model() {
-    // Many objects of one name in different containers are fine; many of one name among siblings
-    // are reported at the second. Either way each object is looked at once.
     let mut st = store();
     let mut pkgs = Vec::new();
     for _ in 0..20_000 {
@@ -574,16 +531,12 @@ fn the_first_problem_is_found_in_time_linear_in_the_model() {
         st.push(pkgs[0], PACKAGE_PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
     }
     assert!(matches!(st.first_problem(), Some(Problem::DuplicateName { .. })));
-    // A class named by a rule of its own is left out of the siblings' check.
     assert_eq!(st.first_problem_by(|c| (c != CLASS).then_some(NameKind::Class(c))), None);
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
-/// With kinds, only siblings of one kind must be named apart, and the one-name question asks the
-/// same rule as the whole-model check (AR-208).
 #[test]
 fn siblings_of_different_kinds_may_share_a_name_and_one_name_is_asked_by_the_same_rule() {
-    // Packages and classes are kinds of their own; enumerations count as classes.
     let kind = |c| match c {
         c if c == CLASS || c == ENUMERATION => Some(NameKind::Group("classifier")),
         c if c == PACKAGE => Some(NameKind::Class(c)),
@@ -599,7 +552,6 @@ fn siblings_of_different_kinds_may_share_a_name_and_one_name_is_asked_by_the_sam
     };
     let sub = named(&mut st, PACKAGE, "Billing");
     let class = named(&mut st, CLASS, "billing");
-    // Free (none): never checked, whatever its name.
     named(&mut st, ASSOCIATION, "BILLING");
     named(&mut st, ASSOCIATION, "Billing");
     assert_eq!(st.first_problem_by(kind), None, "a package and a class may share a name");
@@ -633,7 +585,6 @@ impl Rng {
     }
 }
 
-/// One random edit against the store as it is; refusals are fine, panics are not.
 fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     let of = |st: &Store, class| -> Vec<Obj> { st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).collect() };
     let classes = of(st, CLASS);
@@ -721,8 +672,6 @@ fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
                 st.destroy(c)?;
             }
         }
-        // An end owned by an association, which makes it a member end with the association as
-        // its own; then an owned or member end let go.
         14 => {
             if let (Some(p), Some(a)) = (rng.pick(&props), rng.pick(&assocs)) {
                 st.push(a, ASSOCIATION_OWNED_END, Value::Ref(p))?;
@@ -746,7 +695,6 @@ fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// The indexes rebuilt from scratch, to compare with the ones kept.
 fn rebuilt_indexes(st: &Store) -> (Vec<(Obj, Obj, archforge_mof::PropId)>, Vec<(archforge_mof::PropId, String, Obj)>) {
     let u = st.universe();
     let mut refs = Vec::new();
@@ -803,7 +751,6 @@ fn random_sequences_keep_the_store_consistent_and_undo_exactly() {
                 (Ok(()), Some(d)) => history.push((before, d)),
                 (Ok(()), None) => {}
                 (Err(_), Some(d)) => {
-                    // A refused edit left ops behind: the engine rolls them back; here we do.
                     st.apply(&Store::invert(&d)).unwrap();
                     assert_eq!(picture(&st), before, "seed {seed} step {i}: rollback");
                 }
@@ -811,7 +758,6 @@ fn random_sequences_keep_the_store_consistent_and_undo_exactly() {
             }
             assert_eq!(kept_indexes(&st), rebuilt_indexes(&st), "seed {seed} step {i}: indexes");
             ends_agree(&st);
-            // Every live contained object is in its container's list, and the other way round.
             for o in st.alive() {
                 if let Some((c, p)) = st.container(o).unwrap() {
                     assert!(st.is_alive(c), "seed {seed} step {i}: {o} is in a dead container");
@@ -835,8 +781,6 @@ fn random_sequences_keep_the_store_consistent_and_undo_exactly() {
         assert_eq!(kept_indexes(&st), rebuilt_indexes(&st));
     }
 }
-
-// The store as the engine's document, through a few toy commands.
 
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Selection(Vec<Obj>);
@@ -889,7 +833,6 @@ fn delete(ctx: &mut C<'_>, p: &Params) -> Result<Json, CommandError> {
     Ok(json!({ "removed": n }))
 }
 
-/// Renames, then panics: the rename must be rolled back.
 #[allow(clippy::panic)]
 fn explode(ctx: &mut C<'_>, p: &Params) -> Result<Json, CommandError> {
     let o = obj(ctx, p, "element")?;
@@ -897,7 +840,6 @@ fn explode(ctx: &mut C<'_>, p: &Params) -> Result<Json, CommandError> {
     panic!("boom")
 }
 
-/// Renames, then fails: likewise.
 fn half(ctx: &mut C<'_>, p: &Params) -> Result<Json, CommandError> {
     let o = obj(ctx, p, "element")?;
     ctx.doc.set(o, NAMED_ELEMENT_NAME, s("half done")).map_err(fail)?;
@@ -942,25 +884,21 @@ fn the_store_is_the_engines_document() {
     let c_obj = s.doc().by_uuid(archforge_mof::Uuid::parse(&c).unwrap()).unwrap();
     assert_eq!(s.view().0, vec![c_obj]);
     let before = picture(s.doc());
-    // A panic and a failure after a change: both rolled back exactly.
     assert!(matches!(s.execute("element.explode", &json!({ "element": c })), Err(EngineError::Internal { message, .. }) if message == "boom"));
     assert_eq!(picture(s.doc()), before);
     assert!(matches!(s.execute("element.half", &json!({ "element": c })), Err(EngineError::Failed { .. })));
     assert_eq!(picture(s.doc()), before);
     assert_eq!(s.doc().by_name(NAMED_ELEMENT_NAME, "customer"), vec![c_obj]);
-    // Undo and redo through the engine.
     s.execute("element.rename", &json!({ "element": c, "name": "Buyer" })).unwrap();
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
     s.redo().unwrap();
     assert_eq!(s.doc().by_name(NAMED_ELEMENT_NAME, "buyer"), vec![c_obj]);
-    // Deleting drops the selection; undoing brings the element back under the same uuid.
     s.execute("element.delete", &json!({ "element": c })).unwrap();
     assert!(s.view().0.is_empty());
     s.undo().unwrap();
     assert_eq!(s.doc().by_uuid(archforge_mof::Uuid::parse(&c).unwrap()), Some(c_obj));
     assert_eq!(s.doc().by_name(NAMED_ELEMENT_NAME, "buyer"), vec![c_obj]);
-    // A batch that fails half way changes nothing.
     let before = picture(s.doc());
     let r = s.batch("two", |b| {
         b.execute("class.add", &json!({ "name": "Order", "package": pkg }))?;
@@ -969,7 +907,6 @@ fn the_store_is_the_engines_document() {
     });
     assert!(r.is_err());
     assert_eq!(picture(s.doc()), before);
-    // A gesture: preview over preview, then commit as one step.
     s.begin_interaction("element.rename").unwrap();
     s.preview(&json!({ "element": c, "name": "B" })).unwrap();
     s.preview(&json!({ "element": c, "name": "Bu" })).unwrap();
@@ -979,14 +916,12 @@ fn the_store_is_the_engines_document() {
     assert!(s.doc().by_name(NAMED_ELEMENT_NAME, "bu").is_empty());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "one step for the whole gesture");
-    // The adversarial sweep, with ids of every kind.
     let calls = archforge_engine::testing::sweep_with(&mut s, &[&pkg, &c, "not-an-id"], picture).unwrap();
     assert!(calls > 200, "{calls}");
     let infos = s.registry().infos(&Facts { doc: s.doc(), view: s.view(), can_undo: s.can_undo(), can_redo: s.can_redo() });
     assert!(infos.iter().any(|i| i.id == "class.add"));
 }
 
-/// Release only: a million objects, ten thousand edits with undo, under the spike's targets.
 #[test]
 #[ignore = "run with --release for the numbers"]
 fn a_million_objects_edit_and_undo_inside_a_frame() {
@@ -1097,12 +1032,10 @@ fn a_composite_with_an_opposite_keeps_both_ends_when_a_child_moves() {
     assert_eq!(st.list(a, CLASS_OWNED_ATTRIBUTE).unwrap(), vec![]);
     assert_eq!(st.list(a, CLASS_FEATURE).unwrap(), vec![], "and the subsetted list of the old owner");
     assert_eq!(st.list(b, CLASS_FEATURE).unwrap(), vec![Value::Ref(p)]);
-    // Setting the opposite end moves the child the other way.
     st.set(p, PROPERTY_CLASS, Value::Ref(a)).unwrap();
     assert_eq!(st.container(p).unwrap(), Some((a, CLASS_OWNED_ATTRIBUTE)));
     assert_eq!(st.list(b, CLASS_OWNED_ATTRIBUTE).unwrap(), vec![]);
     assert_eq!(st.list(a, CLASS_FEATURE).unwrap(), vec![Value::Ref(p)]);
-    // Unsetting it takes the child out of its container.
     st.set(p, PROPERTY_CLASS, Value::Null).unwrap();
     assert_eq!(st.container(p).unwrap(), None);
     assert_eq!(st.list(a, CLASS_OWNED_ATTRIBUTE).unwrap(), vec![]);
@@ -1113,19 +1046,15 @@ fn a_composite_with_an_opposite_keeps_both_ends_when_a_child_moves() {
 #[test]
 fn the_universe_refuses_inheritance_cycles_across_metamodels_and_non_unique_references() {
     use archforge_mof::{Builder, PropertySpec, Universe};
-    // A(2) extends B(3), B extends C(3), C extends B: no class inherits from itself directly.
     let mut m3 = Builder::new(3, "archforge:three", "three", "1", "x");
     let b = m3.class("B", false, &[], "").unwrap();
     let c = m3.class("C", false, &[b], "").unwrap();
     let mut m2 = Builder::new(2, "archforge:two", "two", "1", "x");
     m2.class("A", false, &[b], "").unwrap();
-    // The cycle is closed through a super that is declared later in another metamodel: the builder
-    // cannot see it, the universe must.
     let mut m4 = Builder::new(4, "archforge:four", "four", "1", "x");
     let d = m4.class("D", false, &[c], "").unwrap();
     let _ = d;
     let m3 = m3.finish();
-    // Build a metamodel whose class extends one of a later metamodel that extends it back.
     let mut m5 = Builder::new(5, "archforge:five", "five", "1", "x");
     let e = m5.class("E", false, &[archforge_mof::ClassId::new(6, 0)], "").unwrap();
     let mut m6 = Builder::new(6, "archforge:six", "six", "1", "x");
@@ -1141,15 +1070,11 @@ fn the_universe_refuses_inheritance_cycles_across_metamodels_and_non_unique_refe
 
 #[test]
 fn a_refused_change_half_way_is_taken_back() {
-    // An association whose memberEnd is full: setting a property's association must fail after
-    // the property was already unlinked from nothing and leave everything as it was.
     let mut st = store();
     let a = st.create(CLASS).unwrap();
     let p = st.create(PROPERTY).unwrap();
     st.push(a, CLASS_OWNED_ATTRIBUTE, Value::Ref(p)).unwrap();
     let before = picture(&st);
-    // A dead target refused inside insert after the pre-checks: simulate through a type that does
-    // not conform to the subsetted list (feature takes NamedElement, ownedAttribute Property).
     let lit = st.create(LITERAL_INTEGER).unwrap();
     assert!(st.push(a, CLASS_OWNED_ATTRIBUTE, Value::Ref(lit)).is_err());
     st.destroy(lit).unwrap();
@@ -1157,8 +1082,6 @@ fn a_refused_change_half_way_is_taken_back() {
     assert!(st.corrupt().is_none());
 }
 
-/// Every association's member ends point back at it, every end that points at an association is
-/// among its member ends, and its owned ends are member ends.
 fn ends_agree(st: &Store) {
     for o in st.alive() {
         let class = st.class_of(o).unwrap();
@@ -1185,7 +1108,6 @@ fn a_value_pushed_into_a_subset_list_sets_the_supersets_opposite_and_lets_go_of_
     let b = st.create(ASSOCIATION).unwrap();
     let end = st.create(PROPERTY).unwrap();
     let before = picture(&st);
-    // Pushed into ownedEnd: in memberEnd too, and the end's association is set.
     st.begin();
     st.push(a, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
     let delta = st.end().unwrap();
@@ -1194,33 +1116,26 @@ fn a_value_pushed_into_a_subset_list_sets_the_supersets_opposite_and_lets_go_of_
     ends_agree(&st);
     undo_and_check(&mut st, &before, &delta);
     st.push(a, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
-    // Moved to another association's owned ends: the first lets go of it in both lists.
     st.push(b, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
     assert_eq!(st.list(a, ASSOCIATION_MEMBER_END).unwrap(), vec![]);
     assert_eq!(st.list(a, ASSOCIATION_OWNED_END).unwrap(), vec![]);
     assert_eq!(st.get(end, PROPERTY_ASSOCIATION).unwrap(), Value::Ref(b));
     ends_agree(&st);
-    // Its association set to the first: it leaves the second's member ends and, with them, its
-    // owned ends.
     st.set(end, PROPERTY_ASSOCIATION, Value::Ref(a)).unwrap();
     assert_eq!(st.list(b, ASSOCIATION_OWNED_END).unwrap(), vec![]);
     assert_eq!(st.list(a, ASSOCIATION_MEMBER_END).unwrap(), vec![Value::Ref(end)]);
     ends_agree(&st);
-    // Owned again, then taken out of the owned ends: it leaves the member ends, and its
-    // association is unset.
     st.push(a, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
     ends_agree(&st);
     st.remove_value(a, ASSOCIATION_OWNED_END, &Value::Ref(end)).unwrap();
     assert_eq!(st.list(a, ASSOCIATION_MEMBER_END).unwrap(), vec![]);
     assert_eq!(st.get(end, PROPERTY_ASSOCIATION).unwrap(), Value::Null);
     ends_agree(&st);
-    // Owned, then taken out of the member ends: it leaves the owned ends too.
     st.push(b, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
     st.remove_value(b, ASSOCIATION_MEMBER_END, &Value::Ref(end)).unwrap();
     assert_eq!(st.list(b, ASSOCIATION_OWNED_END).unwrap(), vec![]);
     assert_eq!(st.get(end, PROPERTY_ASSOCIATION).unwrap(), Value::Null);
     ends_agree(&st);
-    // Owned, then its association destroyed: the end goes with it, nothing dangles.
     st.push(b, ASSOCIATION_OWNED_END, Value::Ref(end)).unwrap();
     st.destroy(b).unwrap();
     assert!(!st.is_alive(end));

@@ -1,13 +1,3 @@
-//! What talks to a provider or runs the codex program for Settings: the test message, Codex's
-//! account, its ChatGPT sign-in and sign-out. Each runs on a tracked thread of the host's, stops
-//! when Archforge quits, and is joined then.
-//!
-//! The test message runs without agent access: no tool server at all, in a scratch conversation
-//! folder (`test-<16 hex>` in the private workspace) removed when it ends. The account calls each
-//! start a short-lived `codex app-server` with the ChatGPT sign-in's store, Codex's own files in
-//! the private `CODEX_HOME` ([`archforge_agents::codex::CredentialStore::File`]), in a scratch
-//! folder the adapter removes.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -21,20 +11,13 @@ use archforge_ui_egui::ai_agents::{AccountError, CodexAccount, CodexSignIn, Logi
 
 use super::Inner;
 
-/// The test message: one short message, asking for one word back.
 const TEST_MESSAGE: &str = "Reply with the single word OK.";
-/// How long the test message may take, and each account request.
 const TEST_BUDGET: Duration = Duration::from_secs(120);
 const REQUEST: Duration = Duration::from_secs(10);
-/// How long a sign-in waits for the person to finish in the browser.
 pub(super) const SIGN_IN_BUDGET: Duration = Duration::from_secs(15 * 60);
-/// How long one wait for an event lasts, between looks at the quitting and cancel flags.
 const TICK: Duration = Duration::from_millis(100);
-/// The minutes a device code lasts, as Codex gives them.
 const DEVICE_CODE_MINUTES: u32 = 15;
 
-/// An adapter's failure as the page shows it: a refused key is the provider's refusal, anything
-/// else in the adapter's words.
 fn account_error(e: &AgentError) -> AccountError {
     match e.kind() {
         ErrorKind::InvalidCredential => AccountError::KeyRefused { detail: e.to_string() },
@@ -42,14 +25,12 @@ fn account_error(e: &AgentError) -> AccountError {
     }
 }
 
-/// A scratch conversation folder for one test message, removed when dropped.
 struct Scratch {
     workspace: Workspace,
     id: ConversationId,
 }
 
 impl Scratch {
-    /// A new folder `test-<16 hex>` in the private workspace.
     fn new(inner: &Inner) -> Result<(Scratch, archforge_agents::ConversationFolder), AccountError> {
         let failed = |e: AgentError| AccountError::Failed { detail: e.to_string() };
         let workspace = Workspace::open(&inner.workspace).map_err(failed)?;
@@ -60,7 +41,6 @@ impl Scratch {
 }
 
 impl Drop for Scratch {
-    /// Removes the folder and everything in it.
     fn drop(&mut self) {
         if let Err(e) = self.workspace.remove_conversation(&self.id) {
             log::warn!("the test message's folder {:?} could not be removed: {e}", self.id.as_str());
@@ -68,14 +48,12 @@ impl Drop for Scratch {
     }
 }
 
-/// `bytes` random bytes as lowercase hexadecimal.
 fn hex(bytes: usize) -> Result<String, AccountError> {
     let mut b = vec![0u8; bytes];
     getrandom::fill(&mut b).map_err(|e| AccountError::Failed { detail: format!("the system's random source failed: {e}") })?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// A random version-4 UUID, a test message's session id.
 fn uuid() -> Result<SessionId, AccountError> {
     let h = hex(16)?;
     let text = format!(
@@ -89,16 +67,11 @@ fn uuid() -> Result<SessionId, AccountError> {
     SessionId::new(&text).map_err(|e| AccountError::Failed { detail: e.to_string() })
 }
 
-/// Sends the test message to `provider` with `model`, without agent access, and waits for its
-/// answer: within [`TEST_BUDGET`], given up at once when Archforge quits.
 pub fn test_message(inner: &Arc<Inner>, provider: Provider, model: &str, sign_in: CodexSignIn) -> Result<(), AccountError> {
     let failed = |e: AgentError| account_error(&e);
     let runtime = inner.runtime(super::kind(provider)).map_err(failed)?;
     let (scratch, folder) = Scratch::new(inner)?;
-    // The key's read may have waited on the store's prompt past a quit: nothing starts then.
     let closing = || if inner.quitting() { Err(AccountError::Failed { detail: "Archforge is closing".into() }) } else { Ok(()) };
-    // No key, or no store to hold one: there is nothing to test with. A store that refused (locked,
-    // a prompt declined) says so.
     let key = |p: Provider| {
         inner.key(p).map_err(|e| match e {
             archforge_secrets::SecretError::NotFound { .. } | archforge_secrets::SecretError::NoSecureStore { .. } => AccountError::NoCredential,
@@ -141,7 +114,6 @@ pub fn test_message(inner: &Arc<Inner>, provider: Provider, model: &str, sign_in
     answer
 }
 
-/// One turn of the test message: sent, then its events read until the turn ends.
 fn turn(inner: &Inner, program: &mut dyn AgentSession) -> Result<(), AccountError> {
     program.send(TEST_MESSAGE).map_err(|e| account_error(&e))?;
     let deadline = Instant::now() + TEST_BUDGET;
@@ -166,9 +138,6 @@ fn turn(inner: &Inner, program: &mut dyn AgentSession) -> Result<(), AccountErro
     Err(AccountError::Failed { detail: format!("no answer within {} seconds", TEST_BUDGET.as_secs()) })
 }
 
-/// A short-lived codex program for the account, with the ChatGPT sign-in's store (Codex's own files
-/// in the private `CODEX_HOME`, never the secure store, which is not opened); none once Archforge
-/// quits.
 fn account_program(inner: &Inner) -> Result<Program, AccountError> {
     if inner.quitting() {
         return Err(AccountError::Failed { detail: "Archforge is closing".into() });
@@ -177,21 +146,18 @@ fn account_program(inner: &Inner) -> Result<Program, AccountError> {
     let runtime = inner.runtime(RuntimeKind::Codex).map_err(failed)?;
     let workspace = Workspace::open(&inner.workspace).map_err(failed)?;
     let home = CodexHome::open(&workspace).map_err(failed)?;
-    // The program's look (its version probe) may have run past a quit: no program starts then.
     if inner.quitting() {
         return Err(AccountError::Failed { detail: "Archforge is closing".into() });
     }
     Program::start(&runtime, &workspace, &home, Auth::ChatGpt.store(), Limits::default(), REQUEST, REQUEST).map_err(failed)
 }
 
-/// Ends a short-lived codex program.
 fn finish(mut program: Program) {
     if let Err(e) = program.shutdown(Duration::from_secs(1)) {
         log::warn!("the codex account program did not shut down cleanly: {e}");
     }
 }
 
-/// Who Codex is signed in as, from a short-lived codex program; sends nothing.
 pub fn read(inner: &Arc<Inner>) -> Result<CodexAccount, AccountError> {
     let mut program = account_program(inner)?;
     let state = program.read(false, REQUEST);
@@ -199,21 +165,15 @@ pub fn read(inner: &Arc<Inner>) -> Result<CodexAccount, AccountError> {
     let account = match state {
         Ok(state) => match state.account {
             Some(Account::ChatGpt { email, plan }) => CodexAccount::SignedIn { email: email.unwrap_or_default(), plan },
-            // An API key kept by the codex program is not a ChatGPT sign-in.
             Some(Account::ApiKey | Account::Other { .. }) | None => CodexAccount::NotSignedIn,
         },
         Err(e) if e.kind() == ErrorKind::SignInExpired => CodexAccount::Expired { email: String::new() },
         Err(e) => return Err(AccountError::Failed { detail: e.to_string() }),
     };
-    // Whether Codex is signed in, never who.
     log::info!("Codex's account was read: {}", if matches!(account, CodexAccount::SignedIn { .. }) { "signed in" } else { "not signed in" });
     Ok(account)
 }
 
-/// Signs Codex in with ChatGPT: the browser page or the device code goes to the window, then the
-/// sign-in's end is awaited within [`SIGN_IN_BUDGET`]. The window hears how it ended: signed in,
-/// or why not (not finished in time, cancelled by the codex program, or another failure); only a
-/// cancel the person asked for, or Archforge quitting, ends it without a word, as nobody waits.
 pub fn sign_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Sender<LoginEvent>) {
     let result = signed_in(inner, way, cancel, tx);
     let event = match result {
@@ -224,7 +184,6 @@ pub fn sign_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Send
     let _ = tx.send(event);
 }
 
-/// [`sign_in`]'s work: the account once signed in, none when cancelled.
 fn signed_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Sender<LoginEvent>) -> Result<Option<CodexAccount>, AccountError> {
     let failed = |e: AgentError| AccountError::Failed { detail: e.to_string() };
     let mut program = account_program(inner)?;
@@ -243,7 +202,6 @@ fn signed_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Sender
     };
     let budget = Duration::from_millis(inner.sign_in_millis.load(Ordering::SeqCst));
     let deadline = Instant::now() + budget;
-    // Asked to stop here: by the person's cancel, or Archforge quitting.
     let stopped = || cancel.load(Ordering::SeqCst) || inner.quitting();
     let outcome = loop {
         let timed_out = Instant::now() >= deadline;
@@ -273,7 +231,6 @@ fn signed_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Sender
                 _ => Some(CodexAccount::NotSignedIn),
             })
         }
-        // A cancel nobody here asked for is the codex program's: the window is told.
         LoginOutcome::Cancelled if stopped() => Ok(None),
         LoginOutcome::Cancelled => Err(AccountError::SignInCancelled),
         LoginOutcome::Failed { detail } => Err(AccountError::Failed { detail }),
@@ -286,7 +243,6 @@ fn signed_in(inner: &Arc<Inner>, way: LoginWay, cancel: &AtomicBool, tx: &Sender
     answer
 }
 
-/// Signs Codex out.
 pub fn sign_out(inner: &Arc<Inner>) -> Result<(), AccountError> {
     let mut program = account_program(inner)?;
     let done = program.logout(REQUEST).map_err(|e| AccountError::Failed { detail: e.to_string() });

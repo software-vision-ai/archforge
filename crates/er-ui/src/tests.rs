@@ -1,12 +1,3 @@
-//! ER's screens tested without the shell (ADR 0005, "Tests follow the plugin"): what ER's own code
-//! decides, driven through ER's interfaces over the shell's interfaces' test context
-//! (`archforge_shell_api::testing`). A test opens a project's session in a context given ER alone,
-//! runs commands through the narrow context as the shell's panels do, and reads ER's refusals as
-//! the panels say them, in the chosen language.
-//!
-//! What the shell does around ER's screens (its canvas, Models, menus, the Properties panel) is
-//! tested with the whole window in the app.
-
 use archforge_mof::Uuid;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::set_language;
@@ -15,10 +6,8 @@ use archforge_shell_api::testing::TestContext;
 
 use crate::er_ui::ErUi;
 
-/// ER alone, as a test context is given it.
 static UIS: &[&dyn NotationUi] = &[&ErUi];
 
-/// Ids for a test's model: version 7 from a counter, no clock.
 fn test_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n: u64 = 0;
     Box::new(move || {
@@ -29,8 +18,6 @@ fn test_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A test context given ER, in English, with a new project's session open, as the shell opens
-/// one.
 fn context() -> TestContext {
     set_language("en");
     let mut tc = TestContext::new(UIS).unwrap();
@@ -38,24 +25,16 @@ fn context() -> TestContext {
     tc
 }
 
-/// The problems ER finds in `store`, as the shell lists them; ER finds them afresh at any revision.
 fn problems(store: &archforge_mof::Store) -> Vec<archforge_shell_api::notation_ui::Problem> {
     let mut out = Vec::new();
     ErUi.problems(UIS, store, archforge_engine::Revision { history: 0, revision: 0 }, &mut out);
     out
 }
 
-/// Runs the command `cmd` through the narrow context, as the shell's panels do: a refusal is said
-/// as the panel says it.
 fn run(tc: &mut TestContext, cmd: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
     tc.cx(|cx: &mut Ctx| archforge_shell_api::panels::run_cx(cx, cmd, params))
 }
 
-/// An ER command's id, key columns and constraint name refused are said in the chosen language,
-/// never in the engine's English: no id, as the id of what the parameter takes, or of no element,
-/// an element of another kind by its name, a subtype's among them, a key's columns too many, no ids or one given twice,
-/// by the column's name (AR-544), and a constraint name the schema has; a kind ER does not name is left to the other
-/// rows (AR-438).
 #[test]
 fn an_er_id_key_column_or_constraint_name_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -80,7 +59,6 @@ fn an_er_id_key_column_or_constraint_name_refused_is_said_in_the_chosen_language
     assert_eq!(refused(tc, "er.entity.rename", json!({ "entity": column, "name": "X" })), not_table);
     let not_key = fmt(&not_a, &[("name", "Kunde"), ("what", &tr_ctx("refusal", "a key"))]);
     assert_eq!(refused(tc, "er.foreign-key.add", json!({ "entity": table, "key": table })), not_key);
-    // A subtype link, the interface's word for the link from a subtype to its supertype.
     let no_subtype = fmt(&no_id, &[("what", &tr_ctx("refusal", "a subtype"))]);
     assert_eq!(refused(tc, "er.generalization.remove", json!({ "generalization": "" })), no_subtype);
     let not_subtype = fmt(&not_a, &[("name", "Kunde"), ("what", &tr_ctx("refusal", "a subtype"))]);
@@ -95,15 +73,10 @@ fn an_er_id_key_column_or_constraint_name_refused_is_said_in_the_chosen_language
     let taken = fmt(&tr("There is {what} named {name} already."), &[("what", &tr_ctx("refusal", "a constraint")), ("name", "uq_nummer")]);
     let clash = json!({ "entity": table, "columns": [column], "name": "UQ_NUMMER" });
     assert_eq!(refused(tc, "er.unique.add", clash).to_lowercase(), taken.to_lowercase());
-    // A kind ER does not name, though the catalogues have its word, is not ER's to say.
     assert_eq!(crate::er_said::said(UIS, &Reason::NotA { kind: "attribute", name: "x".into() }), None);
     set_language("en");
 }
 
-/// A key's columns refused are said in the chosen language, never in the engine's English: none,
-/// for a primary key and a unique constraint, a column of another table, a key column a foreign key
-/// needs and no primary key to remove; a column that may be null in a primary key, which the rules
-/// type, too (AR-492).
 #[test]
 fn an_er_keys_columns_refused_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -129,14 +102,10 @@ fn an_er_keys_columns_refused_are_said_in_the_chosen_language() {
     assert_eq!(refused("er.primary-key.remove", json!({ "entity": order })), "Bestellung hat keinen Primärschlüssel.");
     let nullable = crate::er_said::said(UIS, &Reason::NullableKeyColumn { name: "notiz".into() });
     assert_eq!(nullable.as_deref(), Some("notiz darf leer sein, was eine Primärschlüsselspalte nie darf."));
-    // At least two columns is no rule of a key's.
     assert_eq!(crate::er_said::said(UIS, &Reason::TooFew { kind: "key column", min: 2 }), None);
     set_language("en");
 }
 
-/// A key's column given twice is said by the column's name in the chosen language: refused when a
-/// primary key or a unique constraint lists it twice, and as the key rules' problem the Problems
-/// panel says, which no document holds, as a key's columns are a list without repeats (AR-544).
 #[test]
 fn an_er_key_column_given_twice_is_said_by_its_name_in_the_chosen_language() {
     use serde_json::json;
@@ -159,9 +128,6 @@ fn an_er_key_column_given_twice_is_said_by_its_name_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A foreign key's column given twice is said by the column's name in the foreign key's own words in
-/// the chosen language, not a key's: refused when adding a foreign key and when pointing one at
-/// another key (AR-544).
 #[test]
 fn an_er_foreign_key_column_given_twice_is_said_as_the_foreign_keys_in_the_chosen_language() {
     use serde_json::json;
@@ -184,10 +150,6 @@ fn an_er_foreign_key_column_given_twice_is_said_as_the_foreign_keys_in_the_chose
     set_language("en");
 }
 
-/// The key a foreign key points at, refused, is said in the chosen language, never in the engine's
-/// English: a key of another table, a table without a primary key, the key it points at already
-/// and identifying relationships that would run in a cycle; a key without columns, which only a
-/// loaded document holds, too (AR-501).
 #[test]
 fn the_key_a_foreign_key_points_at_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -235,15 +197,10 @@ fn the_key_a_foreign_key_points_at_refused_is_said_in_the_chosen_language() {
     }
     let no_columns = crate::er_said::said(UIS, &Reason::NoKeyColumns { table: "Lager".into() });
     assert_eq!(no_columns.as_deref(), Some("Der Schlüssel von Lager hat keine Spalten, auf die verwiesen werden kann."));
-    // Another kind pointed at again is not a foreign key's.
     assert_eq!(crate::er_said::said(UIS, &Reason::Again { relationship: "index" }), None);
     set_language("en");
 }
 
-/// A foreign key's columns, refused, are said in the chosen language, never in the engine's
-/// English: not as many as the key's, types that differ, a column without a type on either side,
-/// and a column's new type that would break a foreign key; none, too many and one twice, which
-/// only a loaded document holds, too (AR-502).
 #[test]
 fn a_foreign_keys_columns_refused_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -286,18 +243,11 @@ fn a_foreign_keys_columns_refused_are_said_in_the_chosen_language() {
     ] {
         assert_eq!(crate::er_said::said(UIS, &reason).as_deref(), Some(said));
     }
-    // Two columns without a type never differ: that is left to the engine's English.
     let untyped = Reason::TypesDiffer { column: "a".into(), target: "b".into(), types: Box::new([None, None]) };
     assert_eq!(crate::er_said::said(UIS, &untyped), None);
     set_language("en");
 }
 
-/// A foreign key's actions and relationship, refused, are said in the chosen language, never in
-/// the engine's English: set null on a column that may never be null, from adding a foreign key and
-/// from setting its actions, a relationship that does not join the two tables, a column outside
-/// the primary key under an identifying relationship, and a column made not null under a set-null
-/// foreign key; a key that is none and one without columns, which only a loaded document holds,
-/// too (AR-503).
 #[test]
 fn a_foreign_keys_actions_and_relationship_refused_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -359,10 +309,6 @@ fn a_foreign_keys_actions_and_relationship_refused_are_said_in_the_chosen_langua
     set_language("en");
 }
 
-/// A subtype refused is said in the chosen language, never in the engine's English: a table its own
-/// subtype, tables of two schemas, a subtype with a supertype already, a circle, identifying keys in
-/// a cycle, a discriminator of another table and a part of a subtype's key changed on its own; a
-/// chain too deep too (AR-506).
 #[test]
 fn a_subtype_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -404,16 +350,10 @@ fn a_subtype_refused_is_said_in_the_chosen_language() {
     }
     let deep = crate::er_said::said(UIS, &Reason::TooDeep { kind: "subtype", max: 32 });
     assert_eq!(deep.as_deref(), Some("Untertypen würden hier tiefer als 32 Ebenen reichen."));
-    // A cycle of another relationship is not a subtype's.
     assert_eq!(crate::er_said::said(UIS, &Reason::Cycle { relationship: "foreign key" }), None);
     set_language("en");
 }
 
-/// A relationship refused is said in the chosen language, never in the engine's English:
-/// identifying or a key to point at without the foreign key, a foreign key for many to many, a
-/// table with itself without a role or identifying itself, a key of another table, a parent without
-/// a primary key, roles against the name rule or without a letter, and a subtype's key changed
-/// (AR-504).
 #[test]
 fn a_relationship_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -488,15 +428,9 @@ fn a_relationship_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A domain or an enum type that columns take, and an enum type's literals refused, are said in the
-/// chosen language: the type with its first columns, singular and plural, a list the engine cut
-/// ending in an ellipsis; none, too many, no list
-/// of names, a literal that is no name with why in the same words (an empty one on its own), and
-/// one twice, also as a problem of a loaded enum type (AR-498).
 #[test]
 fn an_er_type_in_use_and_its_literals_refused_are_said_in_the_chosen_language() {
     use archforge_engine::{Reason, TypeInUse};
-    // A context given ER registers ER's catalogues; nothing runs on its session.
     let _context = context();
     set_language("de");
     let in_use = |name: &str, columns: &[&str], count| {
@@ -521,7 +455,6 @@ fn an_er_type_in_use_and_its_literals_refused_are_said_in_the_chosen_language() 
     ] {
         assert_eq!(archforge_shell_api::panels::said(UIS, &reason).as_deref(), Some(said), "{reason:?}");
     }
-    // A loaded enum type's literal twice, which no command makes, is a problem in the same words.
     let mut n = 0u64;
     let ids = Box::new(move || {
         n += 1;
@@ -538,13 +471,9 @@ fn an_er_type_in_use_and_its_literals_refused_are_said_in_the_chosen_language() 
     set_language("en");
 }
 
-/// An index's columns refused are said in the chosen language: none, too many, one twice, an item
-/// of another shape, and an index column with both a column and an expression or with neither, also
-/// as a problem of a loaded index without columns (AR-500).
 #[test]
 fn an_er_indexs_columns_refused_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
-    // A context given ER registers ER's catalogues; nothing runs on its session.
     let _context = context();
     set_language("de");
     for (reason, said) in [
@@ -563,7 +492,6 @@ fn an_er_indexs_columns_refused_are_said_in_the_chosen_language() {
     ] {
         assert_eq!(archforge_shell_api::panels::said(UIS, &reason).as_deref(), Some(said), "{reason:?}");
     }
-    // A loaded index without columns, which no command makes, is a problem in the same words.
     let mut n = 0u64;
     let ids = Box::new(move || {
         n += 1;

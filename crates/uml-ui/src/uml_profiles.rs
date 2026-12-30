@@ -1,14 +1,3 @@
-//! Profiles and stereotypes in the shell (AR-134, design page 08, frames F1, F2, F5 and F6):
-//! Models' New ▸ on a package (Package, Profile, then the classifiers, Actor and Object) and on a profile
-//! (Stereotype), each made as one undo step and named in place; a profile's and a stereotype's rows
-//! with what they are muted after them (`profile`, `extends Class`), and a package's applied
-//! profiles after its name; a profile's Properties with its stereotypes and its diagram; a
-//! stereotype's with its name and profile, Extends (the metaclasses a stereotype can extend, the
-//! others listed disabled with why) and its properties through the member editor; and a package's Applied
-//! profiles with `+`, Unapply refused while elements use the profile, the uses counted and a button
-//! that selects them. The rules are the model's (`archforge_uml::profiles`): the shell asks them
-//! and says their answers in the user's words.
-
 use archforge_engine::{InUse, Named, Used};
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::profiles::{self, Uses};
@@ -26,40 +15,29 @@ use archforge_shell_api::notation_ui::{NotationUi, Row, Subject, Tree};
 use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx};
 use archforge_shell_api::state::Explorer;
 
-/// The ids of a stereotype's Properties (F1).
 pub(crate) const STEREOTYPE_PROFILE_ID: &str = "workspace.properties.stereotype.profile";
 pub const EXTENDS_ADD_ID: &str = "workspace.properties.stereotype.extends.add";
 pub const EXTENDS_ROW_ID: &str = "workspace.properties.stereotype.extends";
 pub const EXTENSION_ID: &str = "workspace.properties.stereotype.extension";
-/// The ids of a profile's Properties.
 pub(crate) const STEREOTYPES_ADD_ID: &str = "workspace.properties.profile.stereotypes.add";
 pub(crate) const STEREOTYPE_ROW_ID: &str = "workspace.properties.profile.stereotype";
 pub(crate) const DIAGRAM_ID: &str = "workspace.properties.profile.diagram";
-/// The ids of a package's Applied profiles (F5, F6).
 pub const APPLIED_ADD_ID: &str = "workspace.properties.package.profiles.add";
 pub const APPLIED_ROW_ID: &str = "workspace.properties.package.profile";
 pub const APPLIED_EDIT_ID: &str = "workspace.properties.package.profileEditor";
 pub const USES_ID: &str = "workspace.properties.package.profileRefusal";
 
-/// What applying a profile means, and what a stereotype's properties take, under their sections:
-/// too long for a line of code, so named here and listed for the catalogue in [`texts`].
 const APPLIED_HELP: &str = "Elements inside {name}, and inside its packages, can use the stereotypes of the applied profiles. Applying is one undo step; it adds no stereotype by itself.";
 const TYPES_HELP: &str = "Types: primitive types, enumerations and data types of the model. Renaming {name} keeps every application; removing it is refused while elements use it.";
 
-/// The kinds Models' New ▸ makes in a package (F2): a package and a profile, then the classifiers.
 const PACKAGE_KINDS: [&str; 2] = ["package", "profile"];
-/// The key of New ▸ Object in a package (AR-969).
 const OBJECT_KIND: &str = "object";
-/// The key New ▸ and Models' `+` offer an actor by (AR-1071).
 pub(crate) const ACTOR_KIND: &str = "actor";
 
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// An editor open in a stereotype's Extends or a package's Applied profiles: the element whose
-/// section it is, the row it edits (a metaclass's name, a profile's id), what it is set to, and
-/// whether it was just opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileEdit {
     pub owner: Uuid,
@@ -68,8 +46,6 @@ pub struct ProfileEdit {
     pub opened: bool,
 }
 
-/// Drops the editor once its element is gone, or the row it edits: the metaclass extended no longer,
-/// the profile applied no longer.
 pub(crate) fn retain_valid(edit: &mut Option<ProfileEdit>, store: &Store) {
     let shown = |e: &ProfileEdit| {
         let Some(owner) = store.by_uuid(e.owner) else { return false };
@@ -82,8 +58,6 @@ pub(crate) fn retain_valid(edit: &mut Option<ProfileEdit>, store: &Store) {
     }
 }
 
-/// A refusal shown under a section of Profiles' panels (F6): the element whose section it is, the
-/// reason in the user's words, and the elements in use, which a button selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileRefusal {
     pub owner: Uuid,
@@ -91,12 +65,6 @@ pub struct ProfileRefusal {
     pub uses: Vec<Uuid>,
 }
 
-// What the shell says of uses.
-
-/// An element a stereotype is used on, in words: its name, or, when it has none, its kind with its
-/// article, as `a generalization` (AR-807), as the notations of `uis` name it; a kind the
-/// catalogues don't name is `an element`, as the model names an element of a kind it has no word
-/// for.
 pub(crate) fn element_text(uis: &[&'static dyn NotationUi], named: &Named) -> String {
     match named {
         Named::Name(name) => name.clone(),
@@ -104,8 +72,6 @@ pub(crate) fn element_text(uis: &[&'static dyn NotationUi], named: &Named) -> St
     }
 }
 
-/// The elements a stereotype is used on, in words: one element ([`element_text`], by the notations
-/// of `uis`), two joined, or how many, `n`, when none is named.
 fn on_text(uis: &[&'static dyn NotationUi], names: &[Named], n: usize) -> String {
     match names {
         [one] => element_text(uis, one),
@@ -114,16 +80,11 @@ fn on_text(uis: &[&'static dyn NotationUi], names: &[Named], n: usize) -> String
     }
 }
 
-/// What is in use and its uses, in the user's words, as `Persistence is in use in Commerce: «Entity»
-/// on Order and Customer, «Id» on 2 elements. Remove those first.`: what Profiles' panels say before
-/// asking, and what a refusal of the engine's says (AR-437). An element without a name is named by
-/// its kind as the notations of `uis` name it ([`element_text`]).
 pub(crate) fn in_use(uis: &[&'static dyn NotationUi], used: &InUse) -> String {
     let on = |(s, names, n): &(String, Vec<Named>, usize)| {
         fmt(&tr("«{stereotype}» on {elements}"), &[("stereotype", s), ("elements", &on_text(uis, names, *n))])
     };
     let uses = used.uses.iter().map(on).collect::<Vec<_>>().join(", ");
-    // A sentence names its two parts by its own keys, so each part is given under every key it goes by.
     let (template, first, second) = match &used.what {
         Used::Element(name) | Used::Moved(name) => (tr("{name} is in use: {uses}. Remove those first."), name, name),
         Used::ProfileIn { profile, package } => (tr("{profile} is in use in {package}: {uses}. Remove those first."), profile, package),
@@ -143,19 +104,14 @@ pub(crate) fn in_use(uis: &[&'static dyn NotationUi], used: &InUse) -> String {
     fmt(&template, &[("profile", first), ("stereotype", first), ("name", second), ("package", second), ("metaclass", second), ("uses", &uses)])
 }
 
-/// `uses` of `what`, in the user's words, an element without a name by its kind as the notations of
-/// `uis` name it.
 fn uses_said(uis: &[&'static dyn NotationUi], store: &Store, what: Used, uses: &Uses) -> String {
     in_use(uis, &InUse { what, uses: profiles::uses_named(store, uses) })
 }
 
-/// The ids of the elements in use.
 fn use_ids(store: &Store, uses: &Uses) -> Vec<Uuid> {
     uses.elements().into_iter().filter_map(|e| store.uuid(e).ok()).collect()
 }
 
-/// Why `obj` may not be removed for its uses, in the user's words, an element without a name by its
-/// kind as the notations of `uis` name it; none when the uses allow it.
 pub fn removal_refusal(uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
     match profiles::removal_problem(store, obj)?.reason? {
         archforge_engine::Reason::InUse(used) => Some(in_use(uis, &used)),
@@ -163,23 +119,16 @@ pub fn removal_refusal(uis: &[&'static dyn NotationUi], store: &Store, obj: Obj)
     }
 }
 
-// Models.
-
-/// What a profile's or a stereotype's row says after its name: `profile`, `extends Class,
-/// Property`, or `extends nothing yet`.
 fn stereotype_note(store: &Store, s: Obj) -> String {
     let extended = profiles::extended(store, s);
     if extended.is_empty() { tr("extends nothing yet") } else { fmt(&tr("extends {metaclasses}"), &[("metaclasses", &extended.join(", "))]) }
 }
 
-/// What a package's row says after its name when it applies profiles: `applies Persistence`.
 pub(crate) fn package_note(store: &Store, package: Obj) -> Option<String> {
     let applied: Vec<String> = profiles::applied(store, package).into_iter().map(|(_, p)| name(store, p)).collect();
     (!applied.is_empty()).then(|| fmt(&tr("applies {profiles}"), &[("profiles", &applied.join(", "))]))
 }
 
-/// A profile's rows at `depth`: the profile, `profile` after its name, then, when open, its
-/// stereotypes, each `extends …` after its name with its properties under it.
 pub(crate) fn profile_rows(store: &Store, profile: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut under = Vec::new();
     if t.open(profile) {
@@ -205,8 +154,6 @@ pub(crate) fn profile_rows(store: &Store, profile: Obj, depth: u8, t: &Tree<'_>)
     out
 }
 
-/// A stereotype's rows: itself, draggable onto its profile's diagram, then, when open, its
-/// properties with their types.
 fn stereotype_rows(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut members = Vec::new();
     if t.filtering() || t.open(s) {
@@ -237,7 +184,6 @@ fn stereotype_rows(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     out
 }
 
-/// The rows of a profile and its stereotypes that open, for Expand all.
 pub(crate) fn foldable(store: &Store, profile: Obj) -> Vec<Obj> {
     let stereotypes = profiles::stereotypes(store, profile);
     let mut out: Vec<Obj> = if stereotypes.is_empty() { Vec::new() } else { vec![profile] };
@@ -245,8 +191,6 @@ pub(crate) fn foldable(store: &Store, profile: Obj) -> Vec<Obj> {
     out
 }
 
-/// What Models' New ▸ offers on a package (F2) or a profile: a package, a profile, the
-/// classifiers, an actor (AR-1071) and an object (AR-969) in a package; a stereotype in a profile.
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
     let owner = name(store, o);
     let heading = fmt(&tr("New in {name}"), &[("name", &owner)]);
@@ -278,13 +222,9 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
     })
 }
 
-/// Makes what New ▸ `key` names inside the package or profile `o`, named afresh among what it holds
-/// of that kind, or an object with no name, as one undo step; Models opens the rows above it and its
-/// name for typing.
 pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String>> {
     let store = cx.session.as_ref()?.doc();
     let id = store.uuid(o).ok()?.to_string();
-    // An object is made anonymous and unclassified, its name typed in place (AR-969).
     if key == OBJECT_KIND && store.class_of(o).ok() == Some(archforge_uml::PACKAGE) {
         return Some(made_in_place(cx, "uml.object.add", json!({ "package": id }), String::new()));
     }
@@ -329,8 +269,6 @@ pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String
     Some(made_in_place(cx, cmd, params(&stem), stem))
 }
 
-/// Runs `cmd` and opens the new element's name for typing in Models, its rows above open: the
-/// shell does both once the call returns ([`Request::NameInModels`]).
 fn made_in_place(cx: &mut Ctx, cmd: &str, params: serde_json::Value, fresh: String) -> Result<Uuid, String> {
     let out = run_cx(cx, cmd, params)?;
     let id = out.get("id").and_then(|v| v.as_str()).and_then(Uuid::parse).ok_or_else(|| tr("The model could not be opened"))?;
@@ -346,10 +284,6 @@ fn made_in_place(cx: &mut Ctx, cmd: &str, params: serde_json::Value, fresh: Stri
     Ok(id)
 }
 
-// Properties.
-
-/// A pickable or refused row of a profile menu: its words, the detail at its right (a reason, the
-/// profile it is from), whether it may be picked, whether it is ticked, and the whole reason.
 #[derive(Clone)]
 struct Pick {
     label: String,
@@ -359,9 +293,6 @@ struct Pick {
     why: Option<String>,
 }
 
-/// A menu under `anchor` of `rows` headed `heading`, the refused ones muted with their reason on
-/// hover and for screen readers; the arrows walk the live rows, Enter picks, Escape or a press
-/// elsewhere closes. Gives the row picked.
 fn pick_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, heading: &str, rows: &[Pick]) -> Option<usize> {
     let window = ui.ctx().content_rect();
     let width = 260.0_f32.max(anchor.width()).min((window.width() - 16.0).max(anchor.width()));
@@ -464,7 +395,6 @@ fn pick_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, h
     picked
 }
 
-/// A muted line of help at `y`, `width` wide; gives the y under it.
 fn help(ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, text: &str) -> f32 {
     let paint = ui.painter();
     let g = ux::galley_rows(paint, text, types::CAPTION, p.text_muted, Some(width.max(0.0)), 6);
@@ -473,8 +403,6 @@ fn help(ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, text: &str) -
     y + tall + 14.0
 }
 
-/// A row of a section: its icon, its label and its edit button, a click selecting `select`; gives
-/// whether the edit button was pressed.
 #[allow(clippy::too_many_arguments, reason = "a row is drawn for its section, label and marks")]
 pub(crate) fn row(
     cx: &mut Ctx,
@@ -502,8 +430,6 @@ pub(crate) fn row(
     (resp.clicked(), edited || (edit && resp.double_clicked()))
 }
 
-/// The refusal under a section (F6): the danger's tint, its warning and the reason, then a button
-/// that selects the elements in use; gives the y under it.
 fn refusal(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, r: &ProfileRefusal) -> f32 {
     let paint = ui.painter().clone();
     let text = ux::galley_rows(&paint, &r.why, types::SMALL, p.text, Some((width - 42.0).max(0.0)), 8);
@@ -534,10 +460,6 @@ fn refusal(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f
     y
 }
 
-/// A package's Applied profiles at `y` (F5, F6): its title with the count and a `+` whose menu
-/// lists every profile of the model, those applied ticked and disabled; a row per applied profile
-/// with its edit button, whose editor unapplies it; a refusal under the rows, the uses counted, and
-/// what applying means. Gives the y under it.
 pub(crate) fn applied_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, package: Obj, package_id: Uuid) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let applied: Vec<(Uuid, String)> =
@@ -615,8 +537,6 @@ pub(crate) fn applied_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
     y + 6.0
 }
 
-/// The editor of an applied profile's row: its name, Unapply (the bin) and Cancel. Unapply refused
-/// for uses closes the editor and shows the refusal under the rows (F6). Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its package and profile")]
 fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, package: Uuid, profile: Uuid, label: &str) -> f32 {
     let own = cx.registry.drawn();
@@ -655,8 +575,6 @@ fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, w
     card.bottom() + 8.0
 }
 
-/// Unapplies `profile` from `package`, or, while elements inside use it, shows why with the uses
-/// counted (F6), changing nothing.
 pub fn unapply_profile(cx: &mut Ctx, package: Uuid, profile: Uuid) {
     let refused = cx.session.as_ref().and_then(|s| {
         let store = s.doc();
@@ -685,8 +603,6 @@ pub fn unapply_profile(cx: &mut Ctx, package: Uuid, profile: Uuid) {
     }
 }
 
-/// A profile's panel: its name, its stereotypes with a `+` that makes one named in place in
-/// Models, its diagram's button, and its applied profiles where it is a package's too.
 pub(crate) fn profile_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
     let (Some(profile), Some(profile_id)) = (subject.obj, subject.id) else { return };
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -747,8 +663,6 @@ pub(crate) fn profile_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
     );
 }
 
-/// The metaclasses a stereotype may extend as the menu offers them, by UML's names, then those it
-/// cannot extend yet, refused.
 fn extends_rows(extended: &[String], current: Option<&str>) -> Vec<(String, Pick)> {
     let offered = profiles::METACLASSES.iter().map(|(n, _)| {
         let taken = extended.iter().any(|e| e == n) && Some(*n) != current;
@@ -771,9 +685,6 @@ fn extends_rows(extended: &[String], current: Option<&str>) -> Vec<(String, Pick
     offered.chain(not_yet).collect()
 }
 
-/// A stereotype's panel (F1): Name and Profile side by side, Extends · n with its `+` and its rows,
-/// each with an editor, the metaclasses explained; then Properties · n through the member editor,
-/// the types explained.
 pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
     let (Some(s), Some(s_id)) = (subject.obj, subject.id) else { return };
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -796,7 +707,6 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
         menus::STEREOTYPE_PROFILE,
     );
     let mut y = y + 17.0 + FIELD + 16.0;
-    // Extends.
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let extended = profiles::extended(store, s);
     let own = name(store, s);
@@ -833,11 +743,9 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
         width,
         &tr("Offered: the metaclasses a stereotype can extend. Other metaclasses are listed, disabled, as ones it can't extend yet."),
     );
-    // Properties, through the member editor.
     let below = crate::uml_panel::members_section(cx, ui, p, r, y, s, s_id, crate::uml_panel::MemberKind::Attribute);
     let said = fmt(&tr(TYPES_HELP), &[("name", &own)]);
     help(ui, p, left, below, width, &said);
-    // The menus last, over the sections.
     if cx.panels.menu == Some(menus::STEREOTYPE_PROFILE) {
         let names: Vec<String> = all.iter().map(|(_, n)| n.clone()).collect();
         if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, STEREOTYPE_PROFILE_ID, &names)
@@ -861,8 +769,6 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
     }
 }
 
-/// The editor of an extension's row: the metaclass (a select of those offered), the bin that drops
-/// it, Cancel and Apply. Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its stereotype and its row")]
 fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: f32, width: f32, s: Uuid, extended: &[String]) -> f32 {
     let own = cx.registry.drawn();
@@ -934,9 +840,6 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
     card.bottom() + 8.0
 }
 
-/// Whether Enter was pressed for no control, menu or chord, as after a pick with the mouse: it then
-/// applies the editor it follows. A control presses itself with it, a field keeps its own, and a
-/// key held down was pressed for something else.
 fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
     let pressed = ui.input(|i| {
         let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
@@ -946,8 +849,6 @@ fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
     pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
 }
 
-/// Sets what stereotype `s` extends to `names`, or, when dropping `dropped` strands uses, shows why
-/// with the uses counted, changing nothing.
 fn set_extends(cx: &mut Ctx, s: Uuid, names: &[String], dropped: Option<&str>) {
     let refused = dropped.and_then(|m| {
         if names.iter().any(|n| n == m) {
@@ -980,7 +881,6 @@ fn set_extends(cx: &mut Ctx, s: Uuid, names: &[String], dropped: Option<&str>) {
     }
 }
 
-/// Moves stereotype `s` to profile `to`, or, while elements use it, shows why.
 fn move_stereotype(cx: &mut Ctx, s: Uuid, to: Uuid) {
     let refused = cx.session.as_ref().and_then(|session| {
         let store = session.doc();
@@ -1004,11 +904,6 @@ fn move_stereotype(cx: &mut Ctx, s: Uuid, to: Uuid) {
     }
 }
 
-// The profile's diagram.
-
-/// Opens the profile's diagram, made when it has none and filled with every stereotype, every
-/// metaclass they extend and the extensions between them, what it lacked placed as one undo step
-/// (`uml.profile.diagram`).
 pub fn open_profile_diagram(cx: &mut Ctx, profile: Uuid) -> Result<(), String> {
     let out = run_cx(cx, "uml.profile.diagram", json!({ "profile": profile.to_string() }))?;
     let d = out.get("id").and_then(|v| v.as_str()).and_then(Uuid::parse).ok_or_else(|| tr("The model could not be opened"))?;
@@ -1016,8 +911,6 @@ pub fn open_profile_diagram(cx: &mut Ctx, profile: Uuid) -> Result<(), String> {
     Ok(())
 }
 
-/// A stereotype dropped on its profile's diagram: its card, the cards of the metaclasses it extends
-/// the diagram lacks, and the extensions, as one undo step; on any other diagram it is refused.
 pub(crate) fn drop_stereotype(cx: &mut Ctx, d: Obj, s: Obj, at: (f64, f64)) {
     let Some(store) = cx.session.as_ref().map(|x| x.doc()) else { return };
     let of = store.get(d, archforge_diagram::diagram::ELEMENT).ok().and_then(|v| v.as_ref());
@@ -1050,18 +943,11 @@ pub(crate) fn drop_stereotype(cx: &mut Ctx, d: Obj, s: Obj, at: (f64, f64)) {
     }
 }
 
-/// The words this module hands to `tr` by a name rather than a literal, for the catalogue's
-/// coverage test: the sections' `+` hints and the editors' buttons.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Apply profile", "Add stereotype", "Add extended metaclass", "Unapply profile", APPLIED_HELP, TYPES_HELP].into_iter()
 }
 
-/// In the sample class model, the profile Persistence of F1 in the root package beside Commerce:
-/// Entity extending Class with `table : String` and `cached : Boolean = false`, Id extending
-/// Property and Reference extending Association with `lazy : Boolean = true`; Commerce applies it.
-/// With `uses`, the stereotypes are applied (AR-135): «Entity» on Order and Customer, «Id» on their
-/// id attributes, «Reference» on places (F6). Gives (Commerce, Persistence, Entity) ids.
 #[cfg(any(test, feature = "snapshot"))]
 pub fn put_profiles(cx: &mut Ctx, uses: bool) -> Result<(String, String, String), String> {
     let id = |v: serde_json::Value| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
@@ -1091,9 +977,6 @@ pub fn put_profiles(cx: &mut Ctx, uses: bool) -> Result<(String, String, String)
     Ok((commerce, persistence, entity))
 }
 
-/// The sample's stereotype applications (F6), made as the window makes them
-/// (`uml.stereotype.apply`): «Entity» on Order and Customer, «Id» on their id attributes,
-/// «Reference» on places.
 #[cfg(any(test, feature = "snapshot"))]
 fn apply_samples(cx: &mut Ctx) -> Result<(), String> {
     let session = cx.session.as_mut().ok_or("the sample needs a session")?;
@@ -1126,15 +1009,10 @@ mod tests {
     use archforge_shell_api::testing::TestContext;
     use serde_json::json;
 
-    /// UML alone, as a test context is given it.
     static UIS: &[&dyn NotationUi] = &[&crate::uml_ui::UmlUi];
 
-    /// The delete dialog names a stereotype application on an element with no name by its kind
-    /// (AR-807): deleting a class names «Trace» on its unnamed association, which goes with it, in
-    /// English and in German.
     #[test]
     fn the_delete_dialog_names_an_unnamed_element_by_its_kind() {
-        // A test context registers UML's catalogues, whose rows this says, as the app's shell does.
         let test = TestContext::new(UIS).unwrap();
         let mut n: u128 = 0;
         let ids = Box::new(move || {

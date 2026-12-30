@@ -1,4 +1,3 @@
-/// Only what changes nothing stays on the canvas; every other action goes.
 #[test]
 fn only_looking_stays_on_the_canvas() {
     use crate::editing::{Action, Gesture, only_looks};
@@ -18,8 +17,6 @@ fn only_looking_stays_on_the_canvas() {
         Action::EditNote(id),
         Action::ResetEnd(id, 0),
         Action::ResetRoute(id),
-        // Whatever a diagram's kind makes of a press: a UML n-ary association's next end, Add end,
-        // or a menu of its own.
         Action::Own(Box::new(|_| {})),
     ];
     assert!(!edits.iter().any(only_looks));

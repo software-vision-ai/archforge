@@ -1,11 +1,3 @@
-//! Pages of an effective result (AR-657): 99, 100 and 101 members; the same order for any
-//! insertion order; a cursor of another context, request, version commit, list or result, or one
-//! that does not read, refused; a 24-level merge diamond paged within the budget, its first and
-//! last page alike; routes through a cycle walked once each; a list the budget cut short never
-//! complete; a merge edge in two carrier lists one edge (AR-873); paths ordered as agents read them
-//! (399-L); a deep merge lattice's pages each costing their own routes, asked alone or read in turn
-//! (AR-878).
-
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -21,24 +13,20 @@ use archforge_uml::findings::{Finding, FindingStatus};
 use archforge_uml::limits::{Budget, MAX_WORK};
 use archforge_uml::{CLASS, PROPERTY};
 
-/// The display path these names, written with `::` between them, make.
 fn at(shown: &str) -> Path {
     shown.split("::").collect()
 }
 
-/// A UUID from `n`, ordered as `n`.
 fn id(n: u64) -> Uuid {
     let mut bytes = [0u8; 16];
     bytes[8..].copy_from_slice(&n.to_be_bytes());
     Uuid(bytes)
 }
 
-/// The working context of package 2 in project 1 at revision `revision`.
 fn context(revision: u64) -> ResultContext {
     ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision }, package: id(2) }
 }
 
-/// An empty result in `context`.
 fn result(context: ResultContext) -> EffectiveResult {
     EffectiveResult {
         header: Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: at("Model::Sales") },
@@ -51,14 +39,10 @@ fn result(context: ResultContext) -> EffectiveResult {
     }
 }
 
-/// The class element Order.
 fn order() -> Arc<LocalKey> {
     Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(10)]))
 }
 
-/// `n` members of Order and of Invoice, the source of each its number from 1000, in an order
-/// mixed by `mix`: Invoice's under "Model::Sales::Invoice", which comes first, Order's under
-/// "Model::Sales::Order".
 fn with_members(n: u64, mix: impl Fn(&mut Vec<u64>)) -> EffectiveResult {
     let mut out = result(context(1));
     let (order, invoice) = (order(), Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(11)])));
@@ -78,7 +62,6 @@ fn with_members(n: u64, mix: impl Fn(&mut Vec<u64>)) -> EffectiveResult {
     out
 }
 
-/// Every member of `result` paged 100 at a time from the first page, with the pages.
 fn all_members(result: &EffectiveResult) -> (Vec<String>, Vec<Page<&Record>>) {
     let (mut names, mut pages, mut cursor) = (Vec::new(), Vec::new(), None::<String>);
     loop {
@@ -92,8 +75,6 @@ fn all_members(result: &EffectiveResult) -> (Vec<String>, Vec<Page<&Record>>) {
     }
 }
 
-/// 99 and 100 members are one page with no cursor after it; 101 are two, the second with the
-/// last one, each page with the total and complete.
 #[test]
 fn ninety_nine_a_hundred_and_a_hundred_and_one_members() {
     for (n, sizes) in [(99, vec![99]), (100, vec![100]), (101, vec![100, 1])] {
@@ -106,8 +87,6 @@ fn ninety_nine_a_hundred_and_a_hundred_and_one_members() {
     }
 }
 
-/// The members come by owning path, then source UUID, in whatever order the result holds them:
-/// Invoice's before Order's, each by its source's number.
 #[test]
 fn the_order_is_the_same_for_any_insertion_order() {
     let (first, _) = all_members(&with_members(101, |_| ()));
@@ -117,7 +96,6 @@ fn the_order_is_the_same_for_any_insertion_order() {
     for mix in mixes {
         assert_eq!(all_members(&with_members(101, mix)).0, first);
     }
-    // Findings: by owning path, then the sources, whatever order the result holds them in.
     let finding = |path: &str, subject: u64| Finding {
         rule: "merge.property.C1",
         status: FindingStatus::Violation,
@@ -133,9 +111,6 @@ fn the_order_is_the_same_for_any_insertion_order() {
     assert_eq!(pages::findings(&r, 7, None, 100).unwrap().entries.into_iter().cloned().collect::<Vec<_>>(), first);
 }
 
-/// Members and a result's sources come by their paths as agents read them, joined by `::`, so
-/// `Model::Sales-EU` comes before `Model::Sales::Order` ('-' before ':'), as before paths were kept
-/// by their names (399-L); paths that read alike, by their names.
 #[test]
 fn paths_order_as_agents_read_them() {
     let mut r = result(ResultContext { package: id(100), ..context(1) });
@@ -155,10 +130,6 @@ fn paths_order_as_agents_read_them() {
     assert_eq!((whole.to_string() == split.to_string(), split < whole), (true, true), "read alike, by their names");
 }
 
-/// A cursor is answered only for the result it was given for: another revision, project,
-/// package, version commit or request is expired, as is one that does not read or points past
-/// the list; one of another list or another result's sources is refused as such; a page size
-/// outside 1 to 100 is refused. Each refusal answers nothing.
 #[test]
 fn a_cursor_of_another_context_request_or_commit_is_expired() {
     let r = with_members(101, |_| ());
@@ -181,7 +152,6 @@ fn a_cursor_of_another_context_request_or_commit_is_expired() {
         let got = pages::members(other, 7, Some(&cursor.word()), 100);
         assert_eq!(got.map(|p| p.offset), Err(Refusal::ExpiredResult), "{:?}", other.header.context);
     }
-    // A shown version's cursor is bound to its commit.
     let shown = at(version("4f2a9c"));
     let theirs = pages::members(&shown, 7, None, 100).unwrap().next.unwrap();
     assert_eq!(ResultCursor::read(&theirs.word()), Some(theirs.clone()), "a version's cursor reads back");
@@ -205,10 +175,6 @@ fn a_cursor_of_another_context_request_or_commit_is_expired() {
     assert_eq!((page.entries.len(), page.next.map(|c| (c.list, c.offset))), (1, Some((List::Members, 1))));
 }
 
-/// A merge chain of `levels` diamonds below package 100: each level's package merges an A and a
-/// B package, the A merge's UUID the smaller, both of which merge the next level's package; the
-/// member u, a source in the last package, contributes to Order's member by both of the top's
-/// merges, and Order's own id too. So u has 2^levels routes.
 fn diamond(levels: u64) -> (EffectiveResult, Arc<LocalKey>) {
     let mut r = result(ResultContext { package: id(100), ..context(1) });
     let level = |i: u64| id(100 + 10 * i);
@@ -247,9 +213,6 @@ fn diamond(levels: u64) -> (EffectiveResult, Arc<LocalKey>) {
     (r, member)
 }
 
-/// A 24-level diamond chain pages its 2^24 routes within the budget: the first page and the last
-/// alike cost a few hundred units, never the routes before them, every route a whole path of 48
-/// merges in UUID order, and the total exact and complete.
 #[test]
 fn a_twenty_four_level_diamond_chain_pages_its_routes_within_the_budget() {
     let (r, member) = diamond(24);
@@ -274,13 +237,10 @@ fn a_twenty_four_level_diamond_chain_pages_its_routes_within_the_budget() {
     assert_eq!(page.entries[0].route, through(2, 4), "all through B last");
     let past = ResultCursor { offset: routes + 2, ..last.clone() };
     assert_eq!(pages::sources(&r, 7, &member, Some(&past.word()), 100, &mut Budget::new()).map(|p| p.total), Err(Refusal::ExpiredResult));
-    // A cursor of these sources is no other result's.
     let order_key = order();
     assert_eq!(pages::sources(&r, 7, &order_key, Some(&last.word()), 100, &mut Budget::new()).map(|p| p.total), Err(Refusal::OtherList));
 }
 
-/// A list the budget cuts short answers the routes it found, never complete, with a cursor where
-/// it stopped: whether the routes could not be counted at all, or the page was not filled.
 #[test]
 fn a_list_cut_short_by_the_budget_is_not_complete() {
     let (r, member) = diamond(24);
@@ -289,17 +249,12 @@ fn a_list_cut_short_by_the_budget_is_not_complete() {
         budget.spend(MAX_WORK - left).unwrap();
         let page = pages::sources(&r, 7, &member, None, 100, &mut budget).unwrap();
         assert!(!page.complete, "{left}");
-        // Order's own id comes before u's routes, which 60 units cannot count, though they would
-        // walk to a few, and 300 cannot all walk.
         let found = if left == 60 { 1..2 } else { 2..100 };
         assert!(found.contains(&page.entries.len()), "{left}: {}", page.entries.len());
         assert_eq!(page.next.map(|c| c.offset), Some(page.entries.len()), "{left}");
     }
 }
 
-/// The merge chain of `levels` diamonds below package 100, as [`diamond`] builds it, whose last
-/// package merges `sources` packages, each holding a source of Order's member u, which comes by
-/// both of the top's merges: u has `sources` sources, each by 2^levels routes (AR-878).
 fn lattice(levels: u64, sources: u64) -> (EffectiveResult, Arc<LocalKey>) {
     let mut r = result(ResultContext { package: id(100), ..context(1) });
     let level = |i: u64| id(100 + 10 * i);
@@ -337,11 +292,6 @@ fn lattice(levels: u64, sources: u64) -> (EffectiveResult, Arc<LocalKey>) {
     (r, member)
 }
 
-/// The routes of 101 sources, each coming by 128 ways, page 100 at a time: each page asked alone
-/// costs less than the edges of its 100 whole routes of 15 merges, wherever it is, reading the
-/// edges once for each of the two ways in, for each source it lists and for its routes, never the
-/// routes or sources before it (AR-878). Counting every source again for each page cost each over
-/// 23,000 units.
 #[test]
 fn every_page_of_a_deep_lattices_routes_costs_its_own_routes() {
     let (r, member) = lattice(7, 101);
@@ -363,9 +313,6 @@ fn every_page_of_a_deep_lattices_routes_costs_its_own_routes() {
     assert!(spent.iter().all(|units| *units < 100 * 15), "{spent:?}");
 }
 
-/// Up to `pages` pages of the routes of `member`'s sources in `r`, `size` at a time from `cursor`,
-/// read in turn through one `Routes`, each the same as that page asked alone: the units each spent
-/// read in turn and asked alone.
 fn in_turn(r: &EffectiveResult, member: &LocalKey, mut cursor: Option<String>, size: usize, pages: usize) -> Vec<(u64, u64)> {
     let mut routes = pages::Routes::new(r, 7, member, &mut Budget::new());
     let mut spent = Vec::new();
@@ -382,10 +329,6 @@ fn in_turn(r: &EffectiveResult, member: &LocalKey, mut cursor: Option<String>, s
     spent
 }
 
-/// Read in turn through one `Routes`, each page is the one asked alone, and each after the first
-/// resumes in the source the one before it ended in and costs less than asking alone: the routes of
-/// 101 sources each coming by 128 ways, the last two pages of the 24-level diamond chain's 2^24,
-/// and routes walked past a cycle one at a time. A cursor of another place reads its own page.
 #[test]
 fn routes_read_in_turn_resume_where_the_last_page_ended() {
     let (r, member) = lattice(7, 101);
@@ -405,8 +348,6 @@ fn routes_read_in_turn_resume_where_the_last_page_ended() {
     assert!(spent.len() == 2 && spent[1].0 < spent[1].1, "{spent:?}");
 }
 
-/// Routes through a cycle are each walked once, passing no package twice, and their total is
-/// exact: Sales merges X, X and Y merge each other, and both merge T, where the source is.
 #[test]
 fn routes_through_a_cycle_pass_no_package_twice() {
     let mut r = result(context(1));
@@ -428,9 +369,6 @@ fn routes_through_a_cycle_pass_no_package_twice() {
     assert_eq!(in_turn(&r, &member, None, 1, usize::MAX).len(), 2, "read in turn, one at a time");
 }
 
-/// A route deeper than the depth cap is cut short, never counted or walked past it: a chain of
-/// 300 merges answers no route of its end's source, not complete, and so does the chain with a
-/// cycle at its top, whose routes are walked.
 #[test]
 fn a_route_past_the_depth_cap_is_cut_short() {
     let mut r = result(context(1));
@@ -446,7 +384,6 @@ fn a_route_past_the_depth_cap_is_cut_short() {
     let page = pages::sources(&r, 7, &member, None, 100, &mut budget).unwrap();
     assert_eq!((page.entries.len(), page.complete, page.next.map(|c| c.offset)), (0, false, Some(0)));
     assert!(budget.spent() <= 256, "counting stops at the cap: {} units", budget.spent());
-    // A cycle on the way, X and Y merging each other, which the walk passes once: still cut at the cap.
     let (x, y) = (id(4000), id(4001));
     r.provenance.routes[0].to = x;
     for (relationship, from, to) in [(8000, x, y), (8001, y, x), (8002, x, package(1))] {
@@ -456,11 +393,6 @@ fn a_route_past_the_depth_cap_is_cut_short() {
     assert_eq!((page.entries.len(), page.complete), (0, false), "walked, not counted, and cut");
 }
 
-/// No route passes the receiving package again: Sales merges B, B merges Sales back and Sales
-/// merges C, where the source is, entering by both of Sales's merges. By B there is no route, since
-/// [Sales→B, B→Sales, Sales→C] passes Sales twice, so the only route is [Sales→C]; with B merging C
-/// as well, B's route is [Sales→B, B→C]. Meeting Sales again ends the way at once: the 50 merges
-/// below Sales's first merge, D1 to D50, which reach no source, are never counted or walked.
 #[test]
 fn no_route_passes_the_receiving_package_again() {
     let mut r = result(context(1));
@@ -471,7 +403,6 @@ fn no_route_passes_the_receiving_package_again() {
     }
     let d = |i: u64| if i == 0 { sales } else { id(30_000 + i) };
     for i in 0..50 {
-        // Sales's merge into D1 comes before its others, by UUID.
         let relationship = if i == 0 { id(50) } else { id(20_000 + i) };
         r.provenance.routes.push(RouteEdge { relationship, kind: RouteKind::Merge, from: d(i), to: d(i + 1) });
     }
@@ -492,8 +423,6 @@ fn no_route_passes_the_receiving_package_again() {
     assert_eq!(routes(&r), (vec![vec![sales_b, b_c], vec![sales_c]], 2, true));
 }
 
-/// A root carried by two lists of merge edges that share one, Sales's [Sales→P2, P2→P1] and P2's
-/// [P2→P1], as a record that two packages' merges make is (AR-873), pages each route once.
 #[test]
 fn a_merge_edge_in_two_carrier_lists_is_one_edge() {
     let mut r = result(context(1));

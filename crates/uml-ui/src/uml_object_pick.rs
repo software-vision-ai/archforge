@@ -1,9 +1,3 @@
-//! The list that gives an attribute a value which is an object (AR-963), or a link's end another object
-//! (AR-966): the objects it takes ([`Pick::takes`]), each by its header, `jim : Employee`. Objects that
-//! read alike, whatever the case, say the package that holds each too, and, where one package holds
-//! several, which of them each is, `Family, 2 of 3`: no row shows an id. [`crate::uml_slots`] and
-//! [`crate::uml_links`] open the list and write what is picked.
-
 use std::collections::HashMap;
 
 use archforge_engine::Revision;
@@ -19,14 +13,12 @@ use archforge_shell_api::panels::{self, Filtered, PATH_SEP};
 use archforge_shell_api::search::Typed;
 use archforge_shell_api::widgets::egui_id;
 
-/// The key of the row `not shown` in its automation id, where an object's row has the object's id.
 pub const NOT_SHOWN: &str = "not-shown";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     object: Uuid,
     header: String,
-    /// What tells it from the objects that read alike, its parts from the top; empty when none does.
     note: Vec<String>,
 }
 
@@ -36,8 +28,6 @@ impl Row {
     }
 }
 
-/// The objects an attribute or an end takes, read from the whole model once for a state of it, an
-/// interface language and that feature, and the places of those `filter` leaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Offered {
     read_for: (Revision, &'static str, Uuid),
@@ -46,16 +36,12 @@ struct Offered {
     left: Vec<usize>,
 }
 
-/// What the open list keeps between frames.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Picker {
     filter: MenuFilter,
     offered: Option<Offered>,
-    /// It was opened and is not drawn yet.
     opened: bool,
-    /// It was typed into this frame ([`take_keys`]).
     typed: bool,
-    /// The object whose row the keys reached or the pointer went down on.
     aimed: Option<Uuid>,
 }
 
@@ -95,34 +81,23 @@ impl Offered {
     }
 }
 
-/// The value the open list is for, and what it offers.
 pub(crate) struct Pick<'a> {
-    /// The attribute, or a link's end.
     pub feature: Uuid,
-    /// The objects the feature takes.
     pub takes: fn(&Store, Obj) -> Vec<Obj>,
-    /// The name of the feature's type.
     pub of: &'a str,
-    /// The select the list hangs from, by its id, and where it is.
     pub id: &'a str,
     pub at: Rect,
-    /// The object the value is, ticked in the list, which opens at it.
     pub current: Option<Uuid>,
-    /// The objects the attribute has at its other places and takes once only: the list leaves them out.
     pub taken: &'a [Uuid],
-    /// Whether the first row is `not shown`, while nothing is typed and there is an object to pick.
     pub offers_not_shown: bool,
 }
 
-/// Readies the list that opens with the next frame.
 pub(crate) fn open(cx: &mut Ctx) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.picker = Picker { opened: true, ..Picker::default() };
     }
 }
 
-/// Takes the keys of the open list before the select it hangs from sees them: what is typed filters it, a
-/// space too, which is no press of the select; Tab leaves it.
 pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.picker.typed = uml.picker.filter.take(ui);
@@ -133,13 +108,11 @@ pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
     }
 }
 
-/// What is picked from the open list.
 pub(crate) enum Picked {
     NotShown,
     Object(Uuid),
 }
 
-/// Draws the open list of `pick`. Gives what is picked.
 pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) -> Option<Picked> {
     let session = cx.session.as_ref()?;
     let mut picker = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.picker))?;
@@ -173,7 +146,6 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     if opened || typed {
         let reached = if opened { current } else { (filtering && !left.is_empty()).then_some(0) };
         panels::menu_reach(cx.panels, pick.id, reached);
-        // That row is drawn first: an Enter typed with it was pressed before anyone saw which it is.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
     let shown: Vec<(String, Vec<String>, String)> = offers_not_shown

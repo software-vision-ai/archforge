@@ -1,4 +1,4 @@
-diagram 1 from XMI (FNV-1a 64 4ad693da0cd73ae3)
+diagram 1 from XMI (FNV-1a 64 525bff3bbdfa9a8c)
 classes: 9 (7 concrete, 2 abstract)
 properties: 37 (1 derived or derived unions without a field, 9 composite, 0 with an opposite)
 data types: 7 (2 enumerations)

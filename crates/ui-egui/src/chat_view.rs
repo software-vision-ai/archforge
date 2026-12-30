@@ -1,11 +1,3 @@
-//! The Chat panel as page 07 of the design draws it (frames B1 to B7): the empty state that sends
-//! the person to Settings, the conversation with its question bubbles, tool rows, replies and
-//! cards, the composer with its context chips, provider badge and Send or Stop, the read-only
-//! switch, and the history of the project's conversations.
-//!
-//! Drawing changes nothing itself: it gathers what the person asked for ([`Act`]) and
-//! [`crate::chat_panel`] does it once the panel is drawn.
-
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::ai_agents::Provider;
@@ -17,22 +9,16 @@ use crate::settings::{Look, button, control};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
-/// The panel's inner width's margins, the gap between a turn's entries, and between turns.
 const PAD: f32 = 16.0;
 const ENTRY_GAP: f32 = 6.0;
 const TURN_GAP: f32 = 12.0;
-/// The composer's lines: two at least, six at most.
 const MIN_LINES: usize = 2;
 const MAX_LINES: usize = 6;
-/// A history row's height, and how far apart the rows are.
 const ROW: f32 = 48.0;
 const ROW_PITCH: f32 = 50.0;
-/// Why a control waits while a reply runs.
 const WAIT: &str = "Stop the reply first";
-/// The transcript's own Tab stop (AR-487).
 const TRANSCRIPT: &str = "workspace.chat.transcript";
 
-/// What the person asked for while the panel was drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Act {
     Send,
@@ -47,23 +33,17 @@ pub(crate) enum Act {
     History,
     New,
     Open(archforge_mof::Uuid),
-    /// The bin, ⌫ or Delete on a history row, or its menu's item: the confirmation opens.
     Delete(archforge_mof::Uuid, usize),
-    /// A history row's menu opens at the place given.
     Menu(archforge_mof::Uuid, usize, egui::Pos2),
     Link(String),
-    /// Enter while a reply runs: it waits.
     Waiting,
 }
 
-/// Every text this module passes to `tr` through a variable, for the catalogue tests.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     [WAIT, "Conversations", "New conversation", "Send", "Stop", "Remove", "Agent and model", "Allow changes to the model"].into_iter()
 }
 
-/// The panel header's own buttons, left of its collapse button: the history and, once an agent is
-/// set up, New conversation.
 pub(crate) fn header(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let busy = shell.chat_panel.chat.as_ref().is_some_and(Chat::busy);
     let paint = ui.painter().clone();
@@ -75,9 +55,6 @@ pub(crate) fn header(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
     let provider = shell.chat_panel.chat.as_ref().map_or(shell.state.agents.default_agent, |c| c.provider);
     let shown = crate::chat_panel::set_up(shell, provider) == Some(true) || shell.chat_panel.chat.as_ref().is_some_and(|c| !c.turns.is_empty());
-    // The last row deleted: the keyboard goes to New conversation, or the history when it is hidden.
-    // Asked until it holds: a dialog closing this frame still keeps the keyboard from what is
-    // behind it.
     if shell.chat_panel.focus == Some(crate::chat_delete::FocusTo::New) {
         let to = crate::widgets::egui_id(if shown { "workspace.chat.new" } else { "workspace.chat.history" });
         if ui.memory(|m| m.has_focus(to)) || shell.chat_panel.focus_tries == 0 {
@@ -96,7 +73,6 @@ pub(crate) fn header(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     run(shell, ui.ctx(), acts);
 }
 
-/// A quiet icon button of the header, filled while `on`; one that waits for a reply says so.
 #[allow(clippy::too_many_arguments)]
 fn quiet_button(
     shell: &mut Shell,
@@ -123,7 +99,6 @@ fn quiet_button(
     !busy && resp.clicked()
 }
 
-/// Draws the panel's body under its header, from `y`.
 pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) {
     crate::chat_panel::showing(shell);
     let body = Rect::from_min_max(pos2(r.left(), r.top() + y - 14.0), r.max);
@@ -135,7 +110,6 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
             let provider = panel.chat.as_ref().map_or(shell.state.agents.default_agent, |c| c.provider);
             let started = panel.chat.as_ref().is_some_and(|c| !c.turns.is_empty() || c.step.busy());
             match crate::chat_panel::set_up(shell, provider) {
-                // The keys are being read: nothing to say yet.
                 None if !started => {}
                 Some(false) if !started => empty(shell, ui, p, body, &mut acts),
                 _ => conversation(shell, ui, p, body, &mut panel, &mut acts),
@@ -162,7 +136,6 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     run(shell, ui.ctx(), acts);
 }
 
-/// The place of the conversation `id` in the history as last read.
 fn rows_index(shell: &Shell, id: archforge_mof::Uuid) -> Option<usize> {
     match &shell.chat_panel.history {
         Some(Ok(rows)) => rows.iter().position(|l| l.id == id),
@@ -170,7 +143,6 @@ fn rows_index(shell: &Shell, id: archforge_mof::Uuid) -> Option<usize> {
     }
 }
 
-/// Does what was asked, the panel back in the shell.
 fn run(shell: &mut Shell, ctx: &egui::Context, acts: Vec<Act>) {
     for act in acts {
         match act {
@@ -193,8 +165,6 @@ fn run(shell: &mut Shell, ctx: &egui::Context, acts: Vec<Act>) {
             }
             Act::Delete(id, row) => crate::chat_delete::ask(shell, id, row),
             Act::Menu(id, row, at) => {
-                // The menu takes the keys while it is open: the row gives the keyboard up, and has
-                // it back when the menu closes with Escape.
                 ctx.memory_mut(|m| {
                     if let Some(f) = m.focused() {
                         m.surrender_focus(f);
@@ -210,7 +180,6 @@ fn run(shell: &mut Shell, ctx: &egui::Context, acts: Vec<Act>) {
     }
 }
 
-/// B1: no agent set up, Configure agent opens Settings on AI Agents.
 fn empty(shell: &mut Shell, ui: &egui::Ui, p: &Palette, body: Rect, acts: &mut Vec<Act>) {
     let paint = ui.painter().clone();
     let width = (body.width() - 2.0 * PAD).max(0.0);
@@ -223,7 +192,6 @@ fn empty(shell: &mut Shell, ui: &egui::Ui, p: &Palette, body: Rect, acts: &mut V
     let mut y = top + 32.0;
     paint.galley(pos2(body.center().x - title.size().x / 2.0, y), title.clone(), p.text.into());
     y += title.size().y + 10.0;
-    // Centred lines are placed by their middle.
     paint.galley(pos2(body.center().x, y), lines.clone(), p.text_secondary.into());
     y += lines.size().y + 10.0;
     let label = tr("Configure agent");
@@ -234,7 +202,6 @@ fn empty(shell: &mut Shell, ui: &egui::Ui, p: &Palette, body: Rect, acts: &mut V
     }
 }
 
-/// `text` laid out centred in `width`.
 fn centred(paint: &egui::Painter, text: &str, ty: ux::Type, color: ux::Colour, width: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_string(),
@@ -245,14 +212,12 @@ fn centred(paint: &egui::Painter, text: &str, ty: ux::Type, color: ux::Colour, w
     paint.layout_job(job)
 }
 
-/// The conversation and the composer under it (B2 to B6).
 fn conversation(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel: &mut Panel, acts: &mut Vec<Act>) {
     let Some(chat) = panel.chat.as_mut() else { return };
     let busy = chat.busy();
     let left = body.left() + PAD;
     let width = (body.width() - 2.0 * PAD).max(0.0);
     let bottom = body.bottom() - 12.0;
-    // From the foot up: the switch, the composer, the notice, the chips, a refusal.
     let switch = Rect::from_min_size(pos2(left, bottom - 28.0), vec2(width, 28.0));
     allow_switch(shell, ui, p, switch, chat, busy, acts);
     let lines = composer_lines(ui, &panel.draft, width - 20.0);
@@ -280,12 +245,10 @@ fn conversation(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, p
         top_of_foot -= g.size().y + 8.0;
         paint.galley(pos2(left, top_of_foot), g, p.danger.into());
     }
-    // The timeline above, scrolled.
     let area = Rect::from_min_max(pos2(body.left(), body.top() + 16.0), pos2(body.right(), (top_of_foot - 16.0).max(body.top() + 16.0)));
     timeline(shell, ui, p, area, panel, acts);
 }
 
-/// How many lines the composer shows for `draft` wrapped at `width`: two to six.
 fn composer_lines(ui: &egui::Ui, draft: &str, width: f32) -> usize {
     if draft.is_empty() {
         return MIN_LINES;
@@ -299,8 +262,6 @@ fn composer_lines(ui: &egui::Ui, draft: &str, width: f32) -> usize {
     rows.clamp(MIN_LINES, MAX_LINES)
 }
 
-/// The read-only switch, Allow changes to the model: a lock while off, a pencil in the accent
-/// while on. It waits while a reply runs.
 fn allow_switch(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, chat: &Chat, busy: bool, acts: &mut Vec<Act>) {
     let paint = ui.painter().clone();
     let on = chat.allow_changes;
@@ -329,15 +290,12 @@ fn allow_switch(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, chat: &C
     }
 }
 
-/// The context chips, flowing from the left, their foot at `bottom`; gives their top. A removed
-/// chip stays removed for the conversation.
 fn chip_rows(shell: &mut Shell, ui: &egui::Ui, p: &Palette, left: f32, width: f32, bottom: f32, chat: &Chat, acts: &mut Vec<Act>) -> f32 {
     let paint = ui.painter().clone();
     let chips: Vec<crate::chat_panel::ChipView> = crate::chat_panel::chips(shell).into_iter().filter(|c| !chat.removed.contains(&c.chip)).collect();
     if chips.is_empty() {
         return bottom + 8.0;
     }
-    // Laid out first, then placed bottom-up.
     let mut rows: Vec<Vec<(f32, usize)>> = vec![Vec::new()];
     let mut x = 0.0;
     for (i, c) in chips.iter().enumerate() {
@@ -380,7 +338,6 @@ fn chip_rows(shell: &mut Shell, ui: &egui::Ui, p: &Palette, left: f32, width: f3
     top
 }
 
-/// The composer: the text, the provider badge and Send, or Stop while a reply runs.
 fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &mut Panel, acts: &mut Vec<Act>) {
     let Some(chat) = panel.chat.as_ref() else { return };
     let busy = chat.busy();
@@ -391,9 +348,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     let eid = crate::widgets::egui_id(id);
     let focused = ui.ctx().memory(|m| m.has_focus(eid));
     paint.rect_stroke(r, 10.0, Stroke::new(1.0, if focused { p.focus } else { p.border }), StrokeKind::Inside);
-    // Enter sends, Shift+Enter starts a new line; while a reply runs Enter waits. Enter is matched
-    // exactly, on the press's own modifiers rather than on those held as the frame ends, which can
-    // differ: a press with any modifier more is the field's (a new line, or nothing).
     let send = crate::actions::Keys { modifiers: egui::Modifiers::NONE, key: egui::Key::Enter };
     if focused && ui.input_mut(|i| crate::actions::take(i, &send)) {
         acts.push(if busy { Act::Waiting } else { Act::Send });
@@ -411,7 +365,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
     child.set_clip_rect(text_rect.intersect(ui.clip_rect()));
-    // The question's lines at the design's 19-point pitch.
     let ink = p.text;
     let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = egui::text::LayoutJob::single_section(
@@ -432,7 +385,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
             .interactive(!viewing)
             .hint_text(egui::RichText::new(hint).color(p.text_muted).font(types::UI.font()))
             .desired_rows(MIN_LINES)
-            // Shift+Enter starts a new line; Enter alone sends, taken above.
             .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
             .desired_width(text_rect.width())
             .char_limit(crate::chat_panel::QUESTION_BYTES + 1);
@@ -443,7 +395,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
         }
     });
     let Some(chat) = panel.chat.as_ref() else { return };
-    // The badge: the agent and its model; its menu picks another for the next question.
     let row = Rect::from_min_size(pos2(r.left() + 10.0, r.bottom() - 8.0 - 28.0), vec2(r.width() - 18.0, 28.0));
     let label = chat.model_label();
     let label_g = ux::galley(&paint, &label, types::SMALL, p.text_secondary, Some((row.width() - 80.0).max(0.0)));
@@ -464,7 +415,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
         badge_menu(shell, ui, p, badge, panel, acts);
     }
     let Some(chat) = panel.chat.as_ref() else { return };
-    // Send, or Stop while a reply runs.
     let b = Rect::from_min_size(pos2(row.right() - 28.0, row.top()), Vec2::splat(28.0));
     if running {
         let stopping = chat.turns.last().is_some_and(|t| t.stopping);
@@ -478,7 +428,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
             acts.push(Act::Stop);
         }
     } else {
-        // Drawn ready, as the design has it; with nothing typed it sends nothing.
         let ready = !busy && !viewing && !panel.draft.trim().is_empty();
         let resp = control(shell, ui, "workspace.chat.send", "button", b, !busy && !viewing).on_hover_text(if busy { tr(WAIT) } else { tr("Send") });
         let off = if busy { Some(tr(WAIT)) } else { viewing.then(|| crate::home::off_words(shell)) };
@@ -493,8 +442,6 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     }
 }
 
-/// The badge's menu, above it: the conversation's agent's models, and the other agent's too
-/// before the first question. The model in use is ticked.
 fn badge_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, badge: Rect, panel: &mut Panel, acts: &mut Vec<Act>) {
     let Some(chat) = panel.chat.as_ref() else { return };
     let agents: Vec<Provider> = if chat.turns.is_empty() { Provider::ALL.to_vec() } else { vec![chat.provider] };
@@ -549,9 +496,6 @@ fn badge_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, badge: Rect, panel:
     }
 }
 
-/// Frame V5.5: that conversations stay on the branch where they started and, when `empty`, that
-/// this branch has none yet and how to start one, at `at`; a status node reads it whole. Gives the
-/// height drawn.
 fn branch_note(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, empty: bool) -> f32 {
     let paint = ui.painter().clone();
     let note = tr("Conversations stay on the branch where they started.");
@@ -569,8 +513,6 @@ fn branch_note(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, wi
     h
 }
 
-/// The conversation's timeline in `area`, scrolled; it follows the end while the person has not
-/// scrolled up, by the wheel or the keys.
 fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel: &mut Panel, acts: &mut Vec<Act>) {
     let look = (shell.state.theme.is_dark(), shell.fonts.drawn());
     let left = area.left() + PAD;
@@ -582,7 +524,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
     let project = shell.project.as_ref().map(|p| p.name.clone()).unwrap_or_default();
     let now = crate::chat_panel::clock(shell).now;
     let uis = shell.notation_uis;
-    // Laid out in content coordinates from the top, then moved by the scroll.
     let drawn = panel.scroll;
     let top = area.top() - drawn;
     let mut y = top;
@@ -607,7 +548,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
         if n > 0 {
             y += TURN_GAP;
         }
-        // The question, unless it went back to the composer.
         if !turn.returned {
             let g = ux::galley_rows(&paint, &turn.question, types::UI, p.text, Some(width - 20.0), 400);
             let bubble = Rect::from_min_size(pos2(left, y), vec2(width, g.size().y + 16.0));
@@ -618,7 +558,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
         y += ux::text(&paint, pos2(left, y), speaker, types::CAPTION_STRONG, p.text_muted, Some(width)).height();
         let streaming_at = turn.streaming.as_ref().map(|(at, _)| *at);
         let count = turn.items.len();
-        // The turn's changes follow its last tool row, before the reply that sums them up.
         let card_at = turn.items.iter().rposition(|i| matches!(i, Item::Tool(_)));
         let refusal = crate::chat_panel::undo_refusal(shell, origin.as_deref(), turn).map(crate::chat_panel::UndoRefusal::words);
         let mut card_drawn = false;
@@ -655,7 +594,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
             let more = trn("{n} more call is not shown", "{n} more calls are not shown", turn.rows_dropped);
             y += ux::text(&paint, pos2(left + 20.0, y), &more, types::SMALL, p.text_muted, Some(width - 20.0)).height();
         }
-        // The turn's changes when no tool row came before them, then how it ended.
         if !card_drawn && let Some(change) = turn.change.clone() {
             y += ENTRY_GAP;
             y += changes_card(shell, &clip, p, pos2(left, y), width, turn, &change, refusal, acts);
@@ -675,8 +613,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
                 let retry_now = n == last && crate::chat_panel::retryable(turn, now);
                 y += failure_card(shell, &clip, p, pos2(left, y), width, turn, f, provider, &model_now, retry_now, n == last, now, acts);
             }
-            // The agent's program retries the provider (AR-224): said, with Stop still there; once
-            // Stop is asked, it no longer says it tries again.
             TurnState::Running if turn.retrying.is_some() && !turn.stopping => {
                 y += ENTRY_GAP;
                 y += retry_line(&paint, p, pos2(left, y), width, speaker, turn.retrying);
@@ -710,9 +646,6 @@ fn timeline(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, area: Rect, panel
     crate::settings::focus_ring(&paint, p, area.shrink(3.0), 6.0, &stop);
 }
 
-/// The transcript's own Tab stop over `area`, before its links (AR-487): it takes the keyboard for
-/// the page keys with no link or button in it, never a click, and a screen reader hears it as the
-/// conversation's log.
 fn transcript_stop(shell: &mut Shell, ui: &egui::Ui, area: Rect) -> egui::Response {
     crate::widgets::record_visible(ui, &mut shell.registry, TRANSCRIPT, "panel", area);
     let resp = ui.interact(area, crate::widgets::egui_id(TRANSCRIPT), egui::Sense::FOCUSABLE);
@@ -723,15 +656,8 @@ fn transcript_stop(shell: &mut Shell, ui: &egui::Ui, area: Rect) -> egui::Respon
     resp
 }
 
-/// The conversation follows the keyboard (AR-477), laid out at the scroll `drawn` in `area` with
-/// `room` to scroll. While it or one of its controls has the keyboard and no link's confirmation
-/// is open, Page Up and Page Down scroll it by what shows less a line, Home and End to either end
-/// (the composer keeps its keys); a control the keyboard has just come to, by Tab or a screen
-/// reader, is brought into view from there. Off its end, what comes in after leaves the place.
 fn transcript_keys(shell: &mut Shell, ui: &egui::Ui, (area, room): (Rect, f32), panel: &mut Panel, drawn: f32) {
     let focused = ui.memory(|m| m.focused());
-    // The transcript's own stop (AR-487) takes the keys too, but is laid out outside the stretch
-    // `now` looks in, as it is no control of it to bring into view.
     let own = focused.is_some_and(|id| id == crate::widgets::egui_id(TRANSCRIPT));
     let now = focused.and_then(|id| Some((id, shell.registry.laid_out(id)?)));
     let was = std::mem::replace(&mut panel.held, now.map(|(id, _)| id));
@@ -740,7 +666,6 @@ fn transcript_keys(shell: &mut Shell, ui: &egui::Ui, (area, room): (Rect, f32), 
     if (now.is_some() || own) && panel.link.is_none() {
         crate::version_details::page_keys(ui, &mut panel.scroll, (area.height() - types::UI.line).max(types::UI.line));
     }
-    // End's far offset becomes the real end before any place is worked out from it.
     panel.scroll = panel.scroll.clamp(0.0, room);
     if let Some((_, at)) = now.filter(|(id, _)| Some(*id) != was) {
         panel.scroll += crate::panels::into_view(area, at.translate(vec2(0.0, drawn - panel.scroll)));
@@ -750,9 +675,6 @@ fn transcript_keys(shell: &mut Shell, ui: &egui::Ui, (area, room): (Rect, f32), 
     }
 }
 
-/// A reply rendered at `at`, `width` wide, its layout kept in `laid` until the width, appearance or
-/// fonts (`look`) change; its links are controls that ask before they open, laid out where it does
-/// not show too, so Tab reaches them and the transcript follows (AR-477). Gives its height.
 #[allow(clippy::too_many_arguments)]
 fn reply(
     shell: &mut Shell,
@@ -767,7 +689,6 @@ fn reply(
     acts: &mut Vec<Act>,
 ) -> f32 {
     let fresh = laid.as_ref().is_none_or(|l| (l.width - width).abs() > 0.5 || l.look != look);
-    // A streaming reply's layout is dropped with each piece of text that comes in.
     if fresh {
         let r = crate::chat_markdown::render(text, p, width);
         let job = std::sync::Arc::new(r.job);
@@ -776,7 +697,6 @@ fn reply(
         *laid = Some(Laid { width, look, job, height: galley.size().y, links });
     }
     let Some(l) = laid.as_ref() else { return 0.0 };
-    // Its text is drawn only while it shows; its links are controls either way.
     if ui.clip_rect().intersects(Rect::from_min_size(at, vec2(width, l.height))) {
         ui.painter().galley(at, ui.painter().layout_job((*l.job).clone()), p.text.into());
     }
@@ -793,8 +713,6 @@ fn reply(
     l.height
 }
 
-/// Where the link over the bytes `range` of a reply laid out as `galley` is, from its top-left
-/// corner: its first row, as far as it goes on it.
 fn link_rect(galley: &egui::Galley, range: std::ops::Range<usize>) -> Rect {
     let char_at = |byte: usize| galley.job.text.get(..byte).map_or(0, |s| s.chars().count());
     let a = galley.pos_from_cursor(egui::text::CCursor::new(char_at(range.start)));
@@ -803,8 +721,6 @@ fn link_rect(galley: &egui::Galley, range: std::ops::Range<usize>) -> Rect {
     Rect::from_min_max(a.min, pos2(right.max(a.min.x + 4.0), a.max.y))
 }
 
-/// A tool row: its icon, its words, the elements counted as the notations `uis` count them, and its
-/// detail. Gives its height.
 fn tool_row(
     paint: &egui::Painter,
     p: &Palette,
@@ -830,14 +746,11 @@ fn tool_row(
     22.0
 }
 
-/// How a stopped or interrupted turn ended: the stop mark and a line. Gives its height.
 fn ended_line(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, words: &str) -> f32 {
     ux::icon_in(paint, Rect::from_min_size(pos2(at.x, at.y + 1.0), Vec2::splat(14.0)), &icons::STOP, p.text_muted);
     ux::text(paint, pos2(at.x + 20.0, at.y), words, types::SMALL, p.text_muted, Some((width - 20.0).max(0.0))).height().max(16.0)
 }
 
-/// The line of a running turn whose agent's program retries the provider: the attempt, and of how
-/// many, as far as the program said them (an attempt of 0 is none said). Gives its height.
 fn retry_line(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, agent: &str, retrying: Option<(u32, Option<u32>)>) -> f32 {
     let words = match retrying {
         Some((n, Some(max))) if n > 0 && max >= n => fmt(
@@ -856,9 +769,6 @@ fn retry_line(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, ag
     h
 }
 
-/// The card of a turn's changes to the model (B4): how many, made as one step of the undo
-/// history unless another change came during the turn, and Undo this turn's changes while a turn
-/// of one step is on top; else why not. Undone, it says one step only for a turn of one.
 #[allow(clippy::too_many_arguments)]
 fn changes_card(
     shell: &mut Shell,
@@ -878,7 +788,6 @@ fn changes_card(
             trn("{n} change to the model", "{n} changes to the model", n),
             refusal.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| tr("Made in this turn, as one step of the project's undo history.")),
         ),
-        // One step only when the turn was one: a turn of several, taken back step by step, was not.
         ChangeState::Undone => (
             trn("{n} change undone", "{n} changes undone", n),
             if change.span.is_some_and(|s| s.steps == 1) {
@@ -918,10 +827,6 @@ fn changes_card(
     h
 }
 
-/// A failed turn's card: rate limited and the time it can send again, the connection lost and the
-/// question back in the composer, a conversation not started yet as its folder is being removed,
-/// no answer (amber, Send again), or what Settings must fix (danger, Open Settings). Gives its
-/// height.
 #[allow(clippy::too_many_arguments)]
 fn failure_card(
     shell: &mut Shell,
@@ -1012,7 +917,6 @@ fn failure_card(
             settings = true;
             (true, tr("Sign-in expired"), fmt(&tr("{agent}'s sign-in has expired. Sign in again in Settings, then send again."), &[("agent", agent)]))
         }
-        // Its folder was being removed after a deletion of it, so its program did not start (AR-225).
         FailureKind::Other if turn.removing => (false, tr("Not started yet"), tr("This conversation is being removed. Try again in a moment.")),
         FailureKind::Other => (false, tr("No answer"), format!("{}{nothing}", fmt(&tr("{agent} stopped before answering."), &[("agent", agent)]))),
     };
@@ -1021,8 +925,6 @@ fn failure_card(
     } else {
         body
     };
-    // Send again: on the last turn when it can go; for a model not available, once another model
-    // is chosen in the badge.
     let model_changed = turn.model != model_now;
     let offer_retry = last && turn.change.is_none() && (!settings || (f.kind == FailureKind::ModelUnavailable && model_changed));
     let waits = f.kind == FailureKind::RateLimited && !retry_now;
@@ -1070,7 +972,6 @@ fn failure_card(
     h
 }
 
-/// B7: the project's conversations, newest first, the open one marked; a click opens one.
 fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel: &mut Panel, acts: &mut Vec<Act>) {
     let paint = ui.painter().clone();
     let left = body.left() + 8.0;
@@ -1101,14 +1002,11 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
             y += h + 8.0;
         }
         Some(Ok(rows)) => {
-            // The rows scroll under the eyebrow; the footnote follows the last.
             let area = Rect::from_min_max(pos2(body.left(), y), body.max);
             let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(area));
             clip.set_clip_rect(area.intersect(ui.clip_rect()));
             let paint = clip.painter().clone();
             let top = y;
-            // The confirmation holds the keyboard on a modal layer. A row's menu gives it up, and a
-            // screen reader can still put it on a row under the menu.
             let free = panel.row_menu.is_none();
             history_keys(&clip, (&mut panel.history_held, &mut panel.history_scroll), free, rows, area);
             y -= panel.history_scroll;
@@ -1122,8 +1020,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                     Some(crate::chat_delete::FocusTo::Chat(id)) => id == listed.id,
                     _ => false,
                 };
-                // The readable row past either edge is laid out too, so that Tab and Shift+Tab reach
-                // it; only what shows is listed.
                 if !clip.clip_rect().intersects(r) && !wanted && !past.contains(&Some(i)) {
                     continue;
                 }
@@ -1136,8 +1032,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                     Ok(row) => {
                         let resp = control(shell, &clip, &row_id, "row", r, true);
                         let _ = resp.clone().accessible_name(&row.title);
-                        // Asked until it holds: a dialog closing this frame still keeps the
-                        // keyboard from the rows.
                         if wanted {
                             if resp.has_focus() || panel.focus_tries == 0 {
                                 focus_found = true;
@@ -1146,8 +1040,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                                 resp.request_focus();
                             }
                         }
-                        // The keyboard is on the row or its bin while its marks show: the pointer last
-                        // used leaves a focus moved for it unmarked, as the row then looks.
                         let keyboard = crate::settings::keyboard_last(clip.ctx());
                         let bin_focused = clip.memory(|m| m.has_focus(crate::widgets::egui_id(&bin_id)));
                         let with_bin = pointed || (keyboard && (resp.has_focus() || bin_focused));
@@ -1157,7 +1049,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                         } else if pointed {
                             paint.rect_filled(r, 6.0, p.page);
                         }
-                        // The title shortens to make room for the bin.
                         let text_w = if with_bin { width - 20.0 - 34.0 } else { width - 20.0 };
                         ux::text(&paint, r.min + vec2(10.0, 8.0), &row.title, types::UI, if selected { p.accent } else { p.text }, Some(text_w));
                         let meta = fmt(
@@ -1173,9 +1064,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                         if with_bin && crate::chat_delete::bin(shell, &clip, p, &paint, &bin_id, bin, refused.as_deref()) {
                             acts.push(Act::Delete(row.id, i));
                         }
-                        // On the focused row: ⌫ or Delete asks, the menu key or ⇧F10 opens its menu;
-                        // ⇧F10 exactly, so not with Alt or Control more (`consume_key` lets Alt through),
-                        // and the others pressed alone.
                         if resp.has_focus() && panel.ask.is_none() && panel.row_menu.is_none() {
                             let shift_f10 = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };
                             let (delete, menu) = clip.input_mut(|k| {
@@ -1194,14 +1082,12 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                             let at = clip.input(|k| k.pointer.interact_pos()).unwrap_or(r.center());
                             acts.push(Act::Menu(row.id, i, at));
                         }
-                        // A click on a disabled bin opens nothing.
                         let on_bin = with_bin && clip.input(|k| k.pointer.interact_pos()).is_some_and(|at| bin.contains(at));
                         if resp.clicked() && !on_bin {
                             acts.push(Act::Open(row.id));
                         }
                     }
                     Err(why) => {
-                        // A row that cannot be read takes no keyboard: the request is given up.
                         focus_found |= wanted;
                         let words = fmt(&tr("This conversation cannot be read: {why}"), &[("why", why)]);
                         let text_w = if pointed { width - 20.0 - 34.0 } else { width - 20.0 };
@@ -1212,11 +1098,9 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
                     }
                 }
             }
-            // Tab hands the keyboard on as the rows are laid out: the next frame brings it into view.
             if clip.memory(|m| m.focused()) != panel.history_held {
                 clip.ctx().request_repaint();
             }
-            // A row the keyboard was to go to that the list no longer holds: it goes nowhere.
             let target = panel.focus.is_some_and(|f| match f {
                 crate::chat_delete::FocusTo::Row(at) => at < rows.len(),
                 crate::chat_delete::FocusTo::Chat(id) => rows.iter().any(|l| l.id == id),
@@ -1250,9 +1134,6 @@ fn history(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, body: Rect, panel:
     crate::settings::wrapped(&paint, pos2(left + 10.0, y + 10.0), width - 20.0, &foot, types::CAPTION, p.text_muted, 4);
 }
 
-/// The rows of the history, laid out `ROW_PITCH` apart from `first`, that can be read and are the
-/// nearest past the top and the bottom of `clip`, across rows that cannot be read, which take no
-/// keyboard: Tab and Shift+Tab reach the next row there that does (AR-482).
 fn past_edges(rows: &[crate::chat_store::Listed], clip: Rect, first: f32) -> [Option<usize>; 2] {
     let top = |i: usize| first + i as f32 * ROW_PITCH;
     let readable = |i: &usize| rows.get(*i).is_some_and(|l| l.entry.is_ok());
@@ -1260,12 +1141,6 @@ fn past_edges(rows: &[crate::chat_store::Listed], clip: Rect, first: f32) -> [Op
     [above, (0..rows.len()).filter(readable).find(|&i| top(i) > clip.bottom())]
 }
 
-/// The history's `rows` follow the keyboard (AR-482), before they are laid out in `area` from its
-/// top, scrolled by `scroll`: while a row has the keyboard and the keys are `free` (no row's menu is
-/// open), Page Up and Page Down move it by what shows less a row and Home and End to the first row
-/// and the last; the row these keys went to, at either end too, or the row the keyboard has come
-/// to since the list last drew (`held`), by Tab or a screen reader, is brought whole into view. A
-/// row that cannot be read takes no keyboard.
 fn history_keys(ui: &egui::Ui, (held, scroll): (&mut Option<egui::Id>, &mut f32), free: bool, rows: &[crate::chat_store::Listed], area: Rect) {
     let id = |i: usize| crate::widgets::egui_id(&format!("workspace.chat.history.{i}"));
     let live = rows.iter().enumerate().filter(|(_, l)| l.entry.is_ok()).map(|(i, _)| i).collect::<Vec<_>>();
@@ -1280,16 +1155,10 @@ fn history_keys(ui: &egui::Ui, (held, scroll): (&mut Option<egui::Id>, &mut f32)
     let came = live.iter().copied().find(|&i| Some(id(i)) == now).filter(|_| moved);
     if let Some(i) = to.or(came) {
         let r = Rect::from_min_size(pos2(area.left(), area.top() + i as f32 * ROW_PITCH - *scroll), vec2(area.width(), ROW));
-        // The first row starts at the list's top edge, where the scroll ends.
         *scroll = (*scroll + crate::panels::into_view(area, r)).max(0.0);
     }
 }
 
-/// The place in `live`, the readable rows' places in the history, that Page Up, Page Down, Home or
-/// End moves the keyboard to from `live[at]`, by where [`crate::version_details::page_keys`] takes
-/// its top in a list showing `view`: going down, the last row whose top is at or above it, going
-/// up, the first at or below it, and at least the next readable row that way; a key that goes
-/// nowhere, Home on the first row, gives `at`. None when no such key was pressed.
 fn paged(ui: &egui::Ui, live: &[usize], at: usize, view: f32) -> Option<usize> {
     let top = |i: usize| i as f32 * ROW_PITCH;
     let from = top(*live.get(at)?);

@@ -1,7 +1,3 @@
-//! Properties' body and the keyboard over UML's editors (AR-470): Tab goes on past the fold and the
-//! body follows the control it lands on, an editor brought into view goes no further, and the page
-//! keys scroll the body while one of its controls has the keyboard.
-
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::{Queryable, by};
 
@@ -15,8 +11,6 @@ const NAME: &str = "workspace.properties.name";
 
 const ABSTRACT: &str = "workspace.properties.class.abstract";
 
-/// The sample's Order with twenty more attributes in Properties, at the ordinary window height:
-/// its Constraints section starts below the fold, more than a page down.
 fn long_class(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
     let order = named(&h, archforge_uml::CLASS, "Order").to_string();
@@ -31,14 +25,11 @@ fn long_class(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// The control that has the keyboard, if the body laid it out: whether it is wholly in view.
 fn held_in_view(h: &Harness<'static, Shell>) -> Option<bool> {
     let at = archforge_ui_egui::testing::registry(h.state()).laid_out(h.ctx.memory(|m| m.focused())?)?;
     Some(h.state().panels.body.unwrap().contains_rect(at))
 }
 
-/// Presses Tab, with `modifiers`, until `id` has the keyboard; every control of the body it lands
-/// on by the way is in view.
 fn tab_to(h: &mut Harness<'static, Shell>, id: &str, modifiers: Modifiers) {
     for _ in 0..200 {
         if h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id))) {
@@ -50,15 +41,10 @@ fn tab_to(h: &mut Harness<'static, Shell>, id: &str, modifiers: Modifiers) {
     panic!("Tab never reached {id}");
 }
 
-/// How far the body is scrolled.
 fn scroll(h: &Harness<'static, Shell>) -> f32 {
     h.state().panels.scroll
 }
 
-/// Tab reaches the Constraints `+` below the fold and the body brings it into view, listed and
-/// focused for a screen reader, and Tab on past the body leaves it there; Enter opens its editor,
-/// brought into view; Tab reaches the editor's Apply, Space presses it, and Shift+Tab goes back up to the Name field: by the keyboard
-/// alone.
 #[test]
 fn tab_goes_on_past_the_fold_and_the_body_follows() {
     in_both_appearances(|theme| {
@@ -90,8 +76,6 @@ fn tab_goes_on_past_the_fold_and_the_body_follows() {
     });
 }
 
-/// The last attribute's pencil in full view, by Tab, and its editor opened by Enter: as the key
-/// goes down only, or with Tab pressed as it goes up, the frame that brings the editor into view.
 fn attribute_editor(theme: ThemeKind, tab: bool) -> Harness<'static, Shell> {
     let mut h = long_class(theme);
     let body = h.state().panels.body.unwrap();
@@ -111,10 +95,6 @@ fn attribute_editor(theme: ThemeKind, tab: bool) -> Harness<'static, Shell> {
     h
 }
 
-/// The attribute's editor takes the keyboard into its name field in the frame that brings it into
-/// view, and Tab pressed then moves on from there: each time to a control laid out before that
-/// scroll. The body takes the scroll into account and goes no further than the editor took it,
-/// which puts the card's foot 8 above the body's, 12 under Apply.
 #[test]
 fn tab_as_an_editor_comes_into_view_goes_no_further() {
     in_both_appearances(|theme| {
@@ -129,8 +109,6 @@ fn tab_as_an_editor_comes_into_view_goes_no_further() {
     });
 }
 
-/// A control the pointer gives the keyboard to stays where it is, and the frame that follows the
-/// keyboard asks for the next one, which draws the body where it went.
 #[test]
 fn the_body_follows_the_keyboard_only_and_asks_for_its_frame() {
     in_both_appearances(|theme| {
@@ -143,17 +121,12 @@ fn the_body_follows_the_keyboard_only_and_asks_for_its_frame() {
         assert!(field.top() < body.top() && field.bottom() > body.top() + 4.0, "{theme:?}: the Name field is cut by the body's top");
         click(&mut h, egui::pos2(field.center().x, field.bottom() - 2.0));
         assert_eq!((held_in_view(&h), scroll(&h)), (Some(false), cut), "{theme:?}: a click gives it the keyboard and moves nothing");
-        // The keyboard moved by the program, as by a screen reader, with no key or pointer event.
         h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(ADD)));
         h.step();
         assert!(scroll(&h) > cut && h.ctx.has_requested_repaint(), "{theme:?}: the body moved and asks to be drawn again");
     });
 }
 
-/// Page Down and Page Up move the body by a page and End and Home to its ends, while a control of
-/// the body has the keyboard: not from a text field, which keeps its keys, nor with the keyboard
-/// elsewhere or nowhere, with a menu open, the in-window menu bar's too, also in the frame a click
-/// of the pointer or a screen reader opens it in, or with the control key held.
 #[test]
 fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
     in_both_appearances(|theme| {
@@ -167,7 +140,6 @@ fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
         tab_to(&mut h, "workspace.tools.select", Modifiers::NONE);
         key(&mut h, Key::PageDown, Modifiers::NONE);
         assert_eq!(scroll(&h), 0.0, "{theme:?}: with the keyboard on the canvas tools");
-        // The Name field keeps End and Home: what is typed after them lands at its ends.
         tab_to(&mut h, NAME, Modifiers::NONE);
         for (key_, typed, reads) in [(Key::End, "y", "Ordery"), (Key::Home, "x", "xOrdery"), (Key::PageDown, "", "xOrdery")] {
             key(&mut h, key_, Modifiers::NONE);
@@ -186,7 +158,6 @@ fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
         tab_to(&mut h, ABSTRACT, Modifiers::NONE);
         key(&mut h, Key::PageDown, Modifiers::CTRL.plus(Modifiers::COMMAND));
         assert_eq!(scroll(&h), 0.0, "{theme:?}: with the control key as Windows and Linux send it");
-        // The in-window menu bar opened by F10 leaves the keyboard on the check box; its keys are its own.
         h.state_mut().in_window_menu = true;
         key(&mut h, Key::F10, Modifiers::NONE);
         assert!(archforge_ui_egui::testing::open_menu(h.state()).is_some(), "{theme:?}: F10 opens the bar's first menu");
@@ -202,7 +173,6 @@ fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
             key(&mut h, key_, Modifiers::NONE);
             assert_eq!(scroll(&h), reaches, "{theme:?}: {key_:?} with the keyboard on a check box of the body");
         }
-        // Nor in the frame of the click that opens the bar, by the pointer or a screen reader (AR-518).
         for pointer in [true, false] {
             open_file_with(&mut h, Key::End, Modifiers::NONE, pointer);
             assert_eq!(scroll(&h), 0.0, "{theme:?}: with the click that opens the menu bar, by the pointer: {pointer}");
@@ -212,10 +182,6 @@ fn the_page_keys_scroll_the_body_while_it_has_the_keyboard() {
     });
 }
 
-/// A classifier's and a package's Visibility chosen by the keyboard alone (400-17b), light and dark:
-/// Tab reaches the select, Enter opens its menu, the arrows walk down to Private and Enter takes it,
-/// one undo step that changes nothing else, no other menu open; back on the select, Space opens the
-/// menu again and Escape closes it, nothing changed.
 #[test]
 fn a_classifiers_or_a_packages_visibility_is_chosen_by_the_keyboard() {
     use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
@@ -238,7 +204,6 @@ fn a_classifiers_or_a_packages_visibility_is_chosen_by_the_keyboard() {
             key(&mut h, Key::Enter, Modifiers::NONE);
             assert_eq!(visibility(&h), Some(archforge_uml::VisibilityKind::Private), "{theme:?} {id}: Enter took Private");
             assert_eq!(h.state().panels.menu, None, "{theme:?} {id}: the menu closed, and no other opened");
-            // Nothing else changed: the one step undone gives back the model as it was.
             let s = h.state_mut().session.as_mut().unwrap();
             assert_eq!(s.undo_label(), Some(label), "{theme:?} {id}");
             s.undo().unwrap();
@@ -255,7 +220,6 @@ fn a_classifiers_or_a_packages_visibility_is_chosen_by_the_keyboard() {
     });
 }
 
-/// Redoes the step just undone and draws the frames it starts.
 fn redo_last(h: &mut Harness<'static, Shell>) {
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();

@@ -1,15 +1,3 @@
-//! The menu bar in the title strip on Windows and Linux: the groups of the table below, each a popup
-//! of rows from the table of actions. macOS keeps its native menu, so `Shell::in_window_menu` is false
-//! there and nothing here draws. A row chosen waits for the next frame's start, as a native item does.
-//! F10 reaches the bar from the keys: the arrows walk groups and rows, off or not, wrapping, Enter or Space runs a row that can act.
-//! Alt with a title's letter opens its menu, and with a menu open a row's letter, alone or with Alt, runs the row if it can act.
-//! To a screen reader the bar is a menu bar, the open menu its title's menu, and the row under the keys has its focus.
-//! A press away from the bar and its open menu only closes the menu, and so does the window losing the focus.
-//! Each title and row has an access letter, its catalogue row in the `access` context keyed by the title's
-//! `menu.<group>` or the row's action id: underlined while Alt alone is held or the keys walk a menu, as
-//! Windows shows them, and the AccessKit access key of its node, which the Windows and Linux adapters do
-//! not report to a screen reader yet.
-
 use std::sync::Arc;
 
 pub(crate) use archforge_shell_api::menu_bar::ends_cx;
@@ -28,16 +16,12 @@ use crate::i18n::{fmt, tr, tr_ctx};
 use crate::ux::{self, Palette, types};
 use crate::widgets;
 
-/// One menu of the bar.
 struct Group {
-    /// Part of its automation id, never shown.
     id: &'static str,
     title: fn() -> String,
-    /// Runs of actions now, set apart by a divider.
     sections: fn(&Shell) -> Vec<Vec<&'static str>>,
 }
 
-/// The bar's menus, left to right. On these systems Quit and About live here, as the design has it.
 static GROUPS: &[Group] = &[
     Group { id: "file", title: || tr("File"), sections: actions::file_menu },
     Group { id: "edit", title: || tr("Edit"), sections: |_| EDIT_MENU.iter().map(|s| s.to_vec()).collect() },
@@ -47,10 +31,8 @@ static GROUPS: &[Group] = &[
     Group { id: "help", title: || tr("Help"), sections: |_| vec![vec![ABOUT]] },
 ];
 
-/// The Edit menu's rows by section.
 static EDIT_MENU: [&[&str]; 3] = [&[UNDO, REDO], &[CUT, COPY, PASTE], &[SELECT_ALL]];
 
-/// The catalogues' context of the access letters.
 const ACCESS: &str = "access";
 
 const GROUP_HEIGHT: f32 = 24.0;
@@ -60,49 +42,30 @@ const MENU_WIDTH: f32 = 300.0;
 const MENU_PAD: f32 = 4.0;
 const ROW: f32 = 30.0;
 const DIVIDER: f32 = 9.0;
-/// The start of the id the open menu's scroll is kept by, among the menus' (`panels::State::menu_scroll`).
 const SCROLL: &str = "strip.menu.";
 
-/// The bar between frames: the group open, by id, and the action of a row chosen, waiting to run.
 #[derive(Default)]
 pub(crate) struct Bar {
     pub(crate) open: Option<&'static str>,
     pub(crate) chosen: Option<&'static str>,
-    /// The row the keys are on; none leaves the highlight to the pointer.
     pub(crate) row: Option<&'static str>,
-    /// What had the keyboard focus before the menu opened: egui drops the focus on Esc, so it comes back here.
     pub(crate) back: Option<egui::Id>,
-    /// The text `back` had selected, when it is a field: a field that loses the focus drops it.
     pub(crate) selected: Option<egui::text::CCursorRange>,
-    /// Where the bar was drawn last.
     rect: Option<Rect>,
-    /// Where a control off the bar that refuses while an edit is open was drawn the frame before
-    /// ([`refuses_edits_at`]): a press on it holds the field as a press on the bar does.
     refusing: Option<Rect>,
-    /// Where that control is drawn this frame, `refusing` from the next: a control not drawn
-    /// holds nothing.
     refusing_now: Option<Rect>,
-    /// Whether a press of this frame landed on the bar or on its open menu.
     pub(crate) pressed: bool,
-    /// The inline editor the bar keeps open after taking its keyboard, until the menu closes.
     pub(crate) held: Option<egui::Id>,
-    /// Whether a click on the open menu's own title closed it: the keyboard goes back, as after Esc,
-    /// once that click is over, since a field gives up a focus handed to it during a click elsewhere.
     closed_by_title: bool,
-    /// The row the keys were on when the open menu was last drawn: a row they move to is scrolled
-    /// into sight once, so the wheel still scrolls a menu while the keys stay on a row.
     sighted: Option<&'static str>,
 }
 
 impl Bar {
-    /// The bar's hold, for the narrow context, over this bar.
     pub(crate) fn hold(&mut self) -> Hold<'_> {
         Hold { open: self.open, chosen: self.chosen, back: self.back, rect: self.rect, refusing: self.refusing, held: &mut self.held }
     }
 }
 
-/// Once a frame: runs the row chosen, then closes a menu the window lost the focus under, as Esc
-/// closes it, and one a dialog now covers or the bar no longer draws.
 pub(crate) fn keep_valid(shell: &mut Shell, ctx: &egui::Context) {
     shell.menu_bar.pressed = false;
     shell.menu_bar.refusing = shell.menu_bar.refusing_now.take();
@@ -111,16 +74,12 @@ pub(crate) fn keep_valid(shell: &mut Shell, ctx: &egui::Context) {
         give_back(shell, ctx);
     }
     if let Some(id) = shell.menu_bar.chosen.take() {
-        // A pointer's click on the row took the keyboard, and its selection, from the field the
-        // menu was opened on.
         if id.starts_with("edit.") && shell.menu_bar.back.is_some() {
             give_back(shell, ctx);
             crate::edit_menu::note(shell, ctx);
         }
         actions::run(shell, id);
     }
-    // A menu closed by its own title, with no row chosen, gives the keyboard back and leaves the name
-    // typed in place as it was; once, so a name that went meanwhile takes no keyboard later.
     if shell.menu_bar.open.is_none() && !on_bar(shell, ctx) {
         let by_title = std::mem::take(&mut shell.menu_bar.closed_by_title);
         if shell.menu_bar.held.take().is_some() || by_title {
@@ -130,13 +89,11 @@ pub(crate) fn keep_valid(shell: &mut Shell, ctx: &egui::Context) {
     if shell.menu_bar.open.is_some() && !(shell.in_window_menu && actions::free(shell)) {
         shell.menu_bar.open = None;
     }
-    // A menu closed opens at its top again.
     if shell.menu_bar.open.is_none() {
         forget_scroll(shell);
     }
 }
 
-/// The bar's part of the menus' scroll forgotten: a menu of the bar opens at its top.
 fn forget_scroll(shell: &mut Shell) {
     shell.menu_bar.sighted = None;
     if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(SCROLL)) {
@@ -144,7 +101,6 @@ fn forget_scroll(shell: &mut Shell) {
     }
 }
 
-/// Gives the field the menu was opened on the keyboard back, with the text it had selected.
 fn give_back(shell: &Shell, ctx: &egui::Context) {
     let Some(back) = shell.menu_bar.back else { return };
     if let (Some(range), Some(mut field)) = (shell.menu_bar.selected, TextEditState::load(ctx, back)) {
@@ -154,36 +110,24 @@ fn give_back(shell: &Shell, ctx: &egui::Context) {
     ctx.memory_mut(|m| m.request_focus(back));
 }
 
-/// Whether the pointer is down on the bar, or let go on it this frame.
 fn on_bar(shell: &Shell, ctx: &egui::Context) -> bool {
     on(shell.menu_bar.rect, ctx)
 }
 
-/// Marks `rect` as a control drawn this frame that refuses while an edit is open: from the next
-/// frame a press on it holds a focused inline editor open, with its text, rather than ending it, so
-/// the control finds the edit and refuses it, and the editor takes its keyboard back after.
 pub(crate) fn refuses_edits_at(shell: &mut Shell, rect: Rect) {
     shell.menu_bar.refusing_now = Some(rect);
 }
 
-/// [`ends_cx`] over the whole shell, for code not on the narrow context yet.
 pub(crate) fn ends(shell: &mut Shell, ctx: &egui::Context, id: egui::Id, lost: bool, focused: bool) -> bool {
     shell.cx(|cx| ends_cx(cx, ctx, id, lost, focused))
 }
 
-/// Whether a title of the bar is clicked in this frame, by the pointer or by a screen reader, so that
-/// its menu opens, or closes, as the strip is drawn. Known as the frame starts, so that the shortcuts
-/// and `Shell::ui` hold the frame's keys before anything behind the bar reads them (AR-518). A title
-/// that has the keyboard opens on its own Space or Enter, which a hold would take from it; there
-/// nothing behind the bar has the keyboard. Only a bar drawn has titles to click.
 pub(crate) fn clicked(ctx: &egui::Context) -> bool {
     let pointer = ctx.interaction_snapshot(|s| s.clicked);
     let title = |g: &Group| widgets::egui_id(&format!("strip.menu.{}", g.id));
     GROUPS.iter().map(title).any(|t| pointer == Some(t) || ctx.input(|i| i.has_accesskit_action_request(t, egui::accesskit::Action::Click)))
 }
 
-/// Takes a press of `key` with no modifier at all; a key held down counts again only when `repeats`.
-/// Not `consume_key`, which lets Shift through: Shift+F10 opens the row menus of the explorer and Chat.
 pub(crate) fn press(ctx: &egui::Context, key: egui::Key, repeats: bool) -> bool {
     ctx.input_mut(|i| {
         let found = i.events.iter().position(|e| {
@@ -194,8 +138,6 @@ pub(crate) fn press(ctx: &egui::Context, key: egui::Key, repeats: bool) -> bool 
     })
 }
 
-/// The next row of `group` after `from`, off or not, going down or up and wrapping; from no row,
-/// the first that way. A row off is reached so that its reason is, and takes no Enter.
 fn step(shell: &Shell, group: &Group, from: Option<&str>, down: bool) -> Option<&'static str> {
     let mut rows: Vec<&'static str> = (group.sections)(shell).concat();
     if !down {
@@ -205,18 +147,11 @@ fn step(shell: &Shell, group: &Group, from: Option<&str>, down: bool) -> Option<
     rows.get(start % rows.len().max(1)).copied()
 }
 
-/// The row a menu opens on from the keys: the first that can act, or the first when none can, so
-/// that a menu with every row off still says a row.
 fn first(shell: &Shell, group: &Group) -> Option<&'static str> {
     let rows = (group.sections)(shell).concat();
     rows.iter().find(|id| actions::available(shell, id)).or(rows.first()).copied()
 }
 
-/// Puts a screen reader's focus on the row under the keys, as the active descendant of what has
-/// the keyboard: the field the menu was opened on, or else the window. The keyboard itself never
-/// moves, so the field keeps its text, its selection and the name typed in place. Called once the
-/// frame is drawn, when the field and the row are both known to the reader: a row is one only
-/// while its menu is open.
 pub(crate) fn say_row(shell: &Shell, ctx: &egui::Context) {
     let row = shell.menu_bar.row.map(|id| widgets::egui_id(&format!("strip.menu.row.{id}")));
     let Some(row) = row.filter(|row| ctx.has_accesskit_node(*row)) else { return };
@@ -224,10 +159,6 @@ pub(crate) fn say_row(shell: &Shell, ctx: &egui::Context) {
     ctx.accesskit_node_builder(holder, |node| node.set_active_descendant(row.accesskit_id()));
 }
 
-/// The keys of the bar, before anything behind it can read them: F10 opens the first menu and Alt
-/// with a title's letter that title's, when the bar can open at all, and with a menu open F10 or Esc
-/// closes it, handing the focus back, the arrows move, and Enter or Space, or a row's letter, runs
-/// the row if it can act.
 pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) {
     use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, F10, Space};
     let Some(at) = GROUPS.iter().position(|g| shell.menu_bar.open == Some(g.id)) else {
@@ -236,7 +167,6 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) {
         if !(shell.in_window_menu && actions::free(shell)) {
             return;
         }
-        // An Alt letter no title has opens nothing and types nothing, as on Windows.
         let opens = if press(ctx, F10, false) {
             GROUPS.first()
         } else {
@@ -248,7 +178,6 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) {
         }
         return;
     };
-    // Tab and the arrows were read for the focus before this frame began; it stays where it was.
     ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
     let from = shell.menu_bar.row;
     let across = if press(ctx, ArrowRight, true) {
@@ -277,16 +206,13 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) {
         && let Some(id) = (GROUPS[at].sections)(shell).concat().into_iter().find(|id| letter(id) == Some(c))
         && actions::available(shell, id)
     {
-        // A letter no row has, or a row's that is off, does nothing.
         choose(shell, ctx, id);
     }
 }
 
-/// Chooses the row `id` from the keys: the menu closes at once and the row runs on the next frame.
 fn choose(shell: &mut Shell, ctx: &egui::Context, id: &'static str) {
     shell.menu_bar.chosen = Some(id);
     shell.menu_bar.open = None;
-    // Another menu's row finds a field committed, a name typed in place too, as after a click.
     if !id.starts_with("edit.")
         && let Some(back) = shell.menu_bar.back
     {
@@ -294,10 +220,6 @@ fn choose(shell: &mut Shell, ctx: &egui::Context, id: &'static str) {
     }
 }
 
-/// Takes the first press of a letter key A to Z in `input` with Alt alone held, or with nothing held
-/// either when `bare`, and the text it typed, which follows it, so no field drawn later types it;
-/// its letter, unless it is a held key's repeat, which counts for nothing. Ctrl+Alt, as AltGr comes
-/// on Windows, Shift, and the command key make another key's press, which stays in the input.
 fn take_letter(input: &mut egui::InputState, bare: bool) -> Option<char> {
     let ours =
         |held: &egui::Modifiers| actions::held_exactly(*held, egui::Modifiers::ALT) || (bare && actions::held_exactly(*held, egui::Modifiers::NONE));
@@ -312,8 +234,6 @@ fn take_letter(input: &mut egui::InputState, bare: bool) -> Option<char> {
     one_letter(key.name()).filter(|_| !repeat)
 }
 
-/// The keys of `keys` written for Windows and Linux, such as "Ctrl+Shift+G" or "Ctrl+Alt+←", in the
-/// catalogue's words; an arrow key is drawn as its arrow.
 pub(crate) fn chord(keys: &Keys) -> String {
     let mut parts = vec![tr("Ctrl")];
     if keys.modifiers.alt {
@@ -331,9 +251,6 @@ pub(crate) fn chord(keys: &Keys) -> String {
     parts.join("+")
 }
 
-/// Draws the bar in `strip` from `start` and the open group's menu; a press elsewhere closes it and
-/// reaches nothing else, and a click on the open menu's own title closes it too, giving the keyboard back.
-/// The titles are the items of a menu bar to a screen reader.
 pub(crate) fn show(shell: &mut Shell, ui: &egui::Ui, p: &Palette, strip: Rect, start: f32) {
     if !shell.in_window_menu {
         return;
@@ -387,7 +304,6 @@ pub(crate) fn show(shell: &mut Shell, ui: &egui::Ui, p: &Palette, strip: Rect, s
     }
 }
 
-/// The four parts of `window` around `bar`, which together leave out the bar alone.
 fn around(window: Rect, bar: Rect) -> [Rect; 4] {
     let (above, below) =
         (Rect::from_min_max(window.min, pos2(window.right(), bar.top())), Rect::from_min_max(pos2(window.left(), bar.bottom()), window.max));
@@ -398,20 +314,12 @@ fn around(window: Rect, bar: Rect) -> [Rect; 4] {
     [above, below, left, right]
 }
 
-/// The menu of `group` at `at`, kept inside the window: its rectangle and the row picked this frame.
-/// Its rows shrink to fit, down to a line of text; a menu longer still scrolls with the wheel over
-/// it, as the panels' menus do, and a row the keys move to is scrolled into sight.
-/// To a screen reader its rows are a menu under `title`, the group's item in the bar.
-/// Its layer covers the window around the bar, under the rows, so a press away from both lands on
-/// the layer: nothing behind the menu is pressed, dragged or pointed at, and the release that
-/// follows finds the layer gone and reaches nothing either.
 fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: egui::Id, at: egui::Pos2) -> (Rect, Option<&'static str>) {
     let sections = (group.sections)(shell);
     let window = ui.ctx().content_rect();
     let room = window.bottom() - at.y - 8.0;
     let (count, dividers) = (sections.iter().map(Vec::len).sum::<usize>() as f32, sections.len().saturating_sub(1) as f32 * DIVIDER);
     let pitch = ((room - 2.0 * MENU_PAD - dividers) / count).clamp(types::SMALL.line, ROW);
-    // Each row's top and each divider's (no row), from the menu's top edge.
     let mut tops = Vec::new();
     let mut y = MENU_PAD;
     for (n, section) in sections.iter().enumerate() {
@@ -435,13 +343,11 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
         offset = archforge_shell_api::panels::menu_into_sight(offset, height, MENU_PAD, (top, top + pitch));
     }
     let offset = offset.clamp(0.0, full - height);
-    // Another menu of the bar's scroll goes, so each opens at its top; one that fits keeps none.
     forget_scroll(shell);
     shell.menu_bar.sighted = shell.menu_bar.row;
     if offset > 0.0 {
         shell.panels.menu_scroll = Some((scroll, offset));
     }
-    // A pointer moving over the menu takes the highlight back from the keys.
     if ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO && i.pointer.hover_pos().is_some_and(|at| m.contains(at))) {
         shell.menu_bar.row = None;
     }
@@ -450,13 +356,9 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);
         paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        // Sensing both, so it wins over what lies behind at its parts' edges too; never the keyboard,
-        // which also keeps the parts from a screen reader.
         for (n, part) in around(window, shell.menu_bar.rect.unwrap_or(Rect::NOTHING)).into_iter().enumerate() {
             ui.interact(part, widgets::egui_id(&format!("strip.menu.away.{n}")), Sense::CLICK | Sense::DRAG);
         }
-        // The rows in sight, inside the padding; one scrolled out, or only touching the padding's
-        // edge, as the one beside a row the keys bring to the edge does, is neither drawn nor said.
         let inside = m.shrink2(vec2(0.0, MENU_PAD));
         let mut ui = ui.new_child(egui::UiBuilder::new().accessibility_role(egui::accesskit::Role::Menu).accessibility_parent(title));
         ui.set_clip_rect(inside.intersect(ui.clip_rect()));
@@ -481,9 +383,6 @@ fn popup(shell: &mut Shell, ui: &egui::Ui, p: &Palette, group: &Group, title: eg
     (m, picked)
 }
 
-/// One row, a menu item with its name and keys, highlighted under the keys or else the pointer; off,
-/// it says why on hover and under the keys, and to a screen reader always, and takes no click. True
-/// when clicked.
 fn draw_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) -> bool {
     let paint = ui.painter();
     let label = actions::label(shell, id);
@@ -500,8 +399,6 @@ fn draw_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) 
             node.set_disabled();
             node.set_description(why.as_str());
         });
-        // The keys bring no pointer, so under them the reason shows by itself, beside the menu:
-        // the rows the arrows go to next stay in sight.
         if keyed {
             let beside = egui::Popup::from_response(&resp).kind(egui::PopupKind::Tooltip).align(egui::RectAlign::RIGHT_START);
             beside.show(|ui| ui.label(why.as_str()));
@@ -509,7 +406,6 @@ fn draw_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) 
         let resp = if keyed { resp } else { resp.on_hover_text(why) };
         resp.accessible_name(label.as_str())
     };
-    // A menu item to a screen reader whether it can act or not, as the row menus' rows are.
     ui.ctx().accesskit_node_builder(widgets::egui_id(&auto), |node| {
         node.set_role(egui::accesskit::Role::MenuItem);
         if keyed {
@@ -531,22 +427,15 @@ fn draw_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) 
     live && resp.clicked()
 }
 
-/// The access letter of `key`, a title's `menu.<group>` or a row's action id, in the language shown:
-/// its catalogue row, one letter A to Z, as only those have a key of their own. None for anything
-/// else, such as a missing row, which reads as its key.
 fn letter(key: &str) -> Option<char> {
     one_letter(&tr_ctx(ACCESS, key))
 }
 
-/// The letter `text` is when it is one letter A to Z and nothing else.
 fn one_letter(text: &str) -> Option<char> {
     let mut chars = text.chars();
     chars.next().filter(|c| c.is_ascii_uppercase() && chars.next().is_none())
 }
 
-/// What a title or row shows for `label`, and where in it the letter of `key` is: the first character
-/// that is the letter in either case, or else the letter in brackets after the label, in the
-/// catalogue's words, as a label with no such letter, Japanese or Chinese say, shows it.
 fn marked(label: &str, key: &str) -> (String, Option<usize>) {
     let Some(letter) = letter(key) else { return (label.to_string(), None) };
     match label.chars().position(|c| c.to_ascii_uppercase() == letter) {
@@ -559,13 +448,11 @@ fn marked(label: &str, key: &str) -> (String, Option<usize>) {
     }
 }
 
-/// `label` laid out in the bar's text, as `marked` gives it, with where its letter is.
 fn lettered(paint: &egui::Painter, label: &str, key: &str, ink: Colour, width: Option<f32>) -> (Arc<egui::Galley>, Option<usize>) {
     let (text, at) = marked(label, key);
     (ux::galley(paint, &text, types::SMALL, ink, width), at)
 }
 
-/// Draws a text of `lettered` from `top_left`, its letter underlined while `cued`.
 fn paint_lettered(paint: &egui::Painter, top_left: egui::Pos2, (text, at): (Arc<egui::Galley>, Option<usize>), ink: Colour, cued: bool) {
     if let Some(at) = at.filter(|_| cued) {
         ux::underline_char(paint, top_left, &text, at, types::SMALL, ink);
@@ -573,14 +460,10 @@ fn paint_lettered(paint: &egui::Painter, top_left: egui::Pos2, (text, at): (Arc<
     paint.galley(top_left, text, ink.into());
 }
 
-/// Whether the letters show: while Alt alone is held, or the keys walk an open menu, as on Windows.
-/// Every way a menu closes leaves `row` as it was, so the menu being open is asked too.
 fn cued(shell: &Shell, ctx: &egui::Context) -> bool {
     (shell.menu_bar.open.is_some() && shell.menu_bar.row.is_some()) || ctx.input(|i| i.modifiers.matches_exact(egui::Modifiers::ALT))
 }
 
-/// Every set of rows a menu of the bar can show at once, by its group's id: the Model menu once per
-/// diagram kind of `kinds`, File with Settings… and Exit, as in the window.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn every_menu(kinds: &[&'static dyn crate::kinds::DiagramKind]) -> Vec<(&'static str, Vec<&'static str>)> {
     let fixed = [("file", actions::FILE_MENU.concat()), ("edit", EDIT_MENU.concat()), ("view", crate::view_menu::VIEW_MENU.concat())];
@@ -588,8 +471,6 @@ pub(crate) fn every_menu(kinds: &[&'static dyn crate::kinds::DiagramKind]) -> Ve
     fixed.into_iter().chain(crate::model_menu::every_menu(kinds).into_iter().map(|rows| ("model", rows))).chain(rest).collect()
 }
 
-/// The keys of every access letter, with the diagram kinds `kinds`: each title's and each row's,
-/// once.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn access_keys(kinds: &[&'static dyn crate::kinds::DiagramKind]) -> Vec<String> {
     let rows = every_menu(kinds).into_iter().flat_map(|(_, rows)| rows).map(String::from);
@@ -599,8 +480,6 @@ pub(crate) fn access_keys(kinds: &[&'static dyn crate::kinds::DiagramKind]) -> V
     keys
 }
 
-/// A row that shows and hides something, as View's panel rows do: a check box to a screen reader,
-/// checked while its thing shows, and then with a tick at its right. Any other row stays as it is.
 fn tick(shell: &Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) {
     let Some(on) = actions::ticked(shell, id) else { return };
     ui.ctx().accesskit_node_builder(widgets::egui_id(&format!("strip.menu.row.{id}")), |node| {
@@ -612,7 +491,6 @@ fn tick(shell: &Shell, ui: &egui::Ui, p: &Palette, id: &str, row: Rect) {
     }
 }
 
-/// Why the row of the action `id` is off, in words: the first thing that keeps it off.
 pub(crate) fn why_off(shell: &Shell, id: &str) -> String {
     let no_project = shell.session.is_none() || shell.active.is_none();
     match id {
@@ -624,7 +502,6 @@ pub(crate) fn why_off(shell: &Shell, id: &str) -> String {
         CLOSE if shell.active.and_then(|i| shell.tabs.get(i)).is_some_and(|t| t.closing.is_some()) => tr("The project is busy"),
         _ if id.starts_with("model.") => crate::model_menu::why_off(shell),
         _ if id.starts_with("versions.") => versions_off(shell, id),
-        // Off only for want of a field or of selected text, held or viewing a version as well.
         CUT | COPY | PASTE => tr("Nothing to act on here"),
         _ if id.starts_with("view.") => crate::view_menu::why_off(shell, id),
         _ if id.starts_with("edit.") && shell.is_held() => tr("The project is busy"),
@@ -633,10 +510,6 @@ pub(crate) fn why_off(shell: &Shell, id: &str) -> String {
     }
 }
 
-/// Why the Versions menu's row `id` is off: no project, then the row's own reason, then a hold.
-/// Compare… follows what `version_details::can_compare` decides: with no host it is not available,
-/// with its page open it is already showing, after a failed read it says so, and it says No versions
-/// yet only of a list read empty and known to be current; otherwise Loading.
 fn versions_off(shell: &Shell, id: &str) -> String {
     if shell.session.is_none() || shell.project.is_none() || shell.active.is_none() {
         return tr("Open or go back to a project first");
@@ -646,8 +519,6 @@ fn versions_off(shell: &Shell, id: &str) -> String {
     {
         return why;
     }
-    // An empty list says there are no versions only while it is known to be current, as
-    // `version_details::to_compare` trusts a list only then.
     let none_yet = shell.versions.page.as_ref().is_some_and(|p| p.versions.is_empty()) && crate::versions::last_known(&shell.versions);
     match id {
         BACK if shell.version_in_view().is_none() => tr("Current work is showing"),
@@ -672,7 +543,6 @@ mod tests {
     use crate::actions::tests::{shell, tab};
     use std::sync::mpsc::channel;
 
-    /// The keys are written as the design writes them.
     #[test]
     fn keys_are_written_as_the_design_has_them() {
         crate::i18n::set_language("en");
@@ -683,9 +553,6 @@ mod tests {
         assert_eq!(text(NEW), None);
     }
 
-    /// In every language each title and row has a letter A to Z, the titles each their own across the
-    /// bar and the rows each their own within every set a menu can show; a label with letters of its
-    /// own holds it, so only Japanese and Chinese show it in brackets.
     #[test]
     fn every_title_and_row_has_its_own_letter_in_every_language() {
         let (mut s, ..) = shell();
@@ -709,8 +576,6 @@ mod tests {
         }
     }
 
-    /// The letter is the first character that is it in either case, else it shows in brackets after
-    /// the label; a key with no letter marks nothing.
     #[test]
     fn the_letter_is_marked_in_the_label_or_after_it() {
         crate::i18n::set_language("en");
@@ -725,10 +590,6 @@ mod tests {
         assert_eq!(marked(&tr("Exit"), "app.quit"), ("Beenden".to_string(), Some(0)), "German's own letter");
     }
 
-    /// A letter's press with Alt alone, or with nothing held when bare, is taken with the text that
-    /// follows it, and a repeat is taken too but counts for nothing (AR-538). With Shift, AltGr
-    /// (Ctrl+Alt), the command key of either shape, or nothing when not bare, it stays with its text,
-    /// and so do a digit, a release and a text that does not follow it.
     #[test]
     fn a_letters_press_is_taken_with_its_text_only_with_alt_or_bare() {
         use egui::{Event, Key, Modifiers as M};
@@ -755,7 +616,6 @@ mod tests {
         }
     }
 
-    /// The parts around the bar cover every point of the window but the bar's own.
     #[test]
     fn the_parts_around_the_bar_leave_out_the_bar_alone() {
         let (window, bar) = (Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0)), Rect::from_min_max(pos2(200.0, 4.0), pos2(500.0, 28.0)));
@@ -765,7 +625,6 @@ mod tests {
         assert_eq!([(201.0, 5.0), (350.0, 16.0), (499.0, 27.0)].map(|(x, y)| covered(x, y)), [0; 3], "the bar's own points on none");
     }
 
-    /// Each row off names the first thing that keeps it off, falling back to the general words.
     #[test]
     fn a_row_off_says_why() {
         crate::i18n::set_language("en");
@@ -801,7 +660,6 @@ mod tests {
         );
     }
 
-    /// A Versions row off says first that there is no project, then its own reason, then the hold.
     #[test]
     fn a_versions_row_off_says_why() {
         crate::i18n::set_language("en");

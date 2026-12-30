@@ -1,25 +1,18 @@
-//! A property's value, and the kinds of value a data type takes.
-
 use std::fmt;
 use std::sync::Arc;
 
 use crate::store::Obj;
 
-/// The most characters a string value may hold (CMOF constraint 14.4 \[4\]).
 pub const MAX_STRING: usize = 65_535;
 
-/// One value of a property: a data value, a reference, or nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Null,
     Bool(bool),
     Int(i64),
-    /// Always finite.
     Real(f64),
     Str(Arc<str>),
-    /// None is `*`.
     Unlimited(Option<u64>),
-    /// The index of a literal in its enumeration.
     Enum(u32),
     Ref(Obj),
 }
@@ -49,7 +42,6 @@ impl Value {
         matches!(self, Value::Null)
     }
 
-    /// What the value is, for error messages.
     pub fn kind(&self) -> &'static str {
         match self {
             Value::Null => "nothing",
@@ -63,7 +55,6 @@ impl Value {
         }
     }
 
-    /// An estimate of the bytes the value holds beyond its own size.
     pub fn heap_bytes(&self) -> usize {
         match self {
             Value::Str(s) => s.len(),

@@ -1,16 +1,3 @@
-//! Works a merge out again from the versions themselves, where the two sides have several newest
-//! common versions.
-//!
-//! Dolt compares such a merge with a version it makes up from the common ones, and that may hold what
-//! no version held. Here two common versions are merged from the versions they come from, row by row
-//! and in a row cell by cell. Of three or more, each two are merged like that, and a row is the one of
-//! the version that wins against each of the others: merged one after the other, a clash of two could go
-//! unseen, or a row come out that none of them has. Then the two sides are merged from that. An element
-//! on which two common versions clash, of which none of three wins a row, or that a reference to nothing
-//! begins or ends at, has no one state both sides come from: it is *open*. The merge is right when each
-//! open element is alike on both sides, nothing else clashes, no reference breaks, and the rows are the
-//! ones Dolt stored.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -20,47 +7,37 @@ use crate::chat::is_chat_table;
 use crate::held::{ANCHORS, OWNER, PARTS, REST_COLUMNS, RESTS, WORK};
 use crate::model::ModelSchema;
 
-/// The most characters of an element's name in a message.
 const NAME_CHARS: usize = 60;
-/// How many owners up a name is looked for.
 const OWNERS_UP: usize = 32;
 
-/// What a clash is about: an element, or a row that belongs to the whole project, as a setting.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Element {
     Part(Box<[u8]>),
-    /// Such a row, by its table and its key.
     Project(String, Box<[u8]>),
 }
 
 pub(super) type Elements = BTreeSet<Element>;
 
-/// Where in its columns a table says which row is which, whose it is and what it refers to.
 #[derive(Debug, Clone, PartialEq)]
 struct Columns {
     names: Vec<String>,
     key: Vec<usize>,
-    /// None for a table whose rows belong to the whole project.
     element: Option<usize>,
     refers: Vec<usize>,
 }
 
-/// A table as one version holds it, its rows by their keys.
 #[derive(Debug, PartialEq)]
 pub(super) struct Table {
     columns: Columns,
     rows: HashMap<Box<[u8]>, Row>,
 }
 
-/// The model's tables and the settings as one version holds them. Versions share what is the same.
 pub(super) type State = BTreeMap<String, Rc<Table>>;
 
-/// The bytes in column `at` of `row`; none where it is empty.
 fn cell(row: &Row, at: usize) -> Option<&[u8]> {
     row.get(at)?.as_deref()
 }
 
-/// The key of `row`: its cells in the columns `key`, each after its length.
 fn key_of(row: &Row, key: &[usize]) -> Box<[u8]> {
     let mut out = Vec::with_capacity(24);
     for at in key {
@@ -72,8 +49,6 @@ fn key_of(row: &Row, key: &[usize]) -> Box<[u8]> {
 }
 
 impl Columns {
-    /// The columns `names` of `table`, when it is one of the model's or the settings and they are
-    /// those Archforge gives it: a table that only one of the versions has is compared with no other.
     fn of(schema: &ModelSchema, table: &str, names: Vec<String>) -> Result<Columns, Stop> {
         let foreign = || Stop::Wrong(Wrong::Shape(format!("the table {table} is not one of this Archforge's")));
         let at = |name: &str| names.iter().position(|n| n == name).ok_or_else(|| Stop::other_columns(table));
@@ -89,14 +64,12 @@ impl Columns {
 }
 
 impl Table {
-    /// Whose the row `row` of this table, called `name`, is.
     fn whose(&self, name: &str, key: &[u8], row: &Row) -> Element {
         let part = self.columns.element.and_then(|at| cell(row, at));
         part.map_or_else(|| Element::Project(name.to_string(), key.into()), |id| Element::Part(id.into()))
     }
 }
 
-/// One row of the merge of `x` and `y`, which both come from `base`; none where the two clash.
 fn row_of(x: Option<&Row>, y: Option<&Row>, base: Option<&Row>) -> Option<Option<Row>> {
     if x == y || y == base {
         return Some(x.cloned());
@@ -113,10 +86,6 @@ fn row_of(x: Option<&Row>, y: Option<&Row>, base: Option<&Row>) -> Option<Option
     cells.collect::<Option<Row>>().map(Some)
 }
 
-/// Merges `x` and `y`, which both come from `base`. `unknown` are the elements `base` has no one
-/// state of. Gives the rows and the elements left open: those that clash, those of `unknown` that are
-/// not alike on both sides, and those a reference to nothing begins or ends at. Of an open element
-/// the rows are any, and nothing may be read from them.
 fn meet(x: &State, y: &State, base: &State, unknown: &Elements) -> Result<(State, Elements), Stop> {
     let (mut merged, mut open) = (State::new(), Elements::new());
     let names: BTreeSet<&String> = x.keys().chain(y.keys()).chain(base.keys()).collect();
@@ -154,12 +123,6 @@ fn meet(x: &State, y: &State, base: &State, unknown: &Elements) -> Result<(State
     Ok(with_broken(merged, open))
 }
 
-/// The one state of three or more versions that hold `states`. `pairs` has what each two of them, by
-/// their places, merge into. A row is the one of the version that wins against each of the others:
-/// merged with any of them, its own row comes out. So every row is one a version has, and a row a side
-/// has and no version had counts as changed. Beside the rows it gives the elements left open: those two
-/// of the versions clash on, those no version wins a row of, and those a reference to nothing begins or
-/// ends at.
 fn winning(states: &[State], pairs: &[([usize; 2], (State, Elements))]) -> (State, Elements) {
     let mut merged = State::new();
     let mut open: Elements = pairs.iter().flat_map(|(_, (_, open))| open).cloned().collect();
@@ -193,7 +156,6 @@ fn winning(states: &[State], pairs: &[([usize; 2], (State, Elements))]) -> (Stat
     with_broken(merged, open)
 }
 
-/// `state` with the elements `open` in it, and with them those a reference to nothing begins or ends at.
 fn with_broken(state: State, mut open: Elements) -> (State, Elements) {
     loop {
         let broken = broken_references(&state, &open);
@@ -204,8 +166,6 @@ fn with_broken(state: State, mut open: Elements) -> (State, Elements) {
     }
 }
 
-/// The elements that refer to what is not in `state`, and what they refer to, unless both are
-/// `open`. A rest refers to an anchor with the digest it names.
 fn broken_references(state: &State, open: &Elements) -> Elements {
     let ids = |table: &str| state.get(table).into_iter().flat_map(|t| t.rows.values());
     let parts: HashSet<&[u8]> = ids(PARTS).filter_map(|row| cell(row, 0)).collect();
@@ -229,7 +189,6 @@ fn broken_references(state: &State, open: &Elements) -> Elements {
     out
 }
 
-/// Whose rows `worked_out` and `stored` do not hold alike.
 fn differing(worked_out: &State, stored: &State) -> Result<Elements, Stop> {
     let mut out = Elements::new();
     let names: BTreeSet<&String> = worked_out.keys().chain(stored.keys()).collect();
@@ -251,14 +210,11 @@ fn differing(worked_out: &State, stored: &State) -> Result<Elements, Stop> {
     Ok(out)
 }
 
-/// What a person calls `element`: its name, or the one of the nearest owner that has one, in the
-/// first of `states` that holds it.
 fn name_in(states: &[State], element: &Element) -> String {
     let Element::Part(id) = element else { return "the project's settings".into() };
     let named = |state: &State, id: &[u8]| {
         state.iter().filter(|(_, t)| t.columns.element.is_some()).find_map(|(_, t)| {
             let at = t.columns.names.iter().position(|n| n == "name")?;
-            // Only an element's own table has a name in it, keyed by the id alone.
             let row = t.rows.get(&key_of(&[Some(id.into())].into(), &[0]))?;
             let name = String::from_utf8_lossy(cell(row, at)?).into_owned();
             (!name.trim().is_empty()).then_some(name)
@@ -285,8 +241,6 @@ fn name_in(states: &[State], element: &Element) -> String {
 }
 
 impl Judge<'_> {
-    /// Refuses the merge `merge` of `one` and `other` unless it is right: one with a single newest
-    /// common version is, as Dolt makes nothing up for it.
     pub(super) fn check_merge(&mut self, merge: &str, one: &str, other: &str) -> Result<(), Stop> {
         let common = self.common(one, other)?;
         if common.len() == 1 {
@@ -317,7 +271,6 @@ impl Judge<'_> {
         Err(Stop::Wrong(Wrong::Clash(names)))
     }
 
-    /// The newest versions both `one` and `other` come from.
     pub(super) fn common(&mut self, one: &str, other: &str) -> Result<Vec<String>, Stop> {
         let query = format!("SELECT merge_base FROM DOLT_MERGE_BASES('{one}', '{other}')");
         let mut all = self.hashes(&query)?;
@@ -328,12 +281,8 @@ impl Judge<'_> {
         Ok(all)
     }
 
-    /// One state for the versions `all`, and the elements that have none. It is worked out once for a
-    /// merge and those after it: branches that keep taking one another come from the same versions time
-    /// after time, and each of those from the ones before by several ways, twice as many at every step.
     fn folded(&mut self, all: &[String]) -> Result<(State, Elements), Stop> {
         let versions = all.join(",");
-        // The versions stay held with it, so that others share their rows.
         self.used.extend(all.iter().chain([&versions]).cloned());
         if let Some(folded) = self.folds.get(&versions) {
             return Ok(folded.clone());
@@ -343,8 +292,6 @@ impl Judge<'_> {
         Ok(folded)
     }
 
-    /// Works out [`Judge::folded`]: two versions are merged from the common ones of their own, and of more
-    /// each two are, and one of them has to win ([`winning`]).
     fn fold(&mut self, all: &[String]) -> Result<(State, Elements), Stop> {
         let states = all.iter().map(|version| self.state(version)).collect::<Result<Vec<_>, _>>()?;
         self.looked.folded += usize::from(all.len() > 1);
@@ -368,7 +315,6 @@ impl Judge<'_> {
         }
     }
 
-    /// The model and the settings as the version `commit` holds them.
     fn state(&mut self, commit: &str) -> Result<State, Stop> {
         self.used.insert(commit.to_string());
         if let Some((state, _)) = self.states.get(commit) {
@@ -380,7 +326,6 @@ impl Judge<'_> {
             let quoted = name.replace('`', "``");
             let answer = self.read(&format!("SELECT * FROM `{quoted}` AS OF '{commit}'"))?;
             if answer.rows.is_empty() {
-                // A table may be empty. That it reads as empty is asked in another way as well.
                 let count = self.read(&format!("SELECT COUNT(*) FROM `{quoted}` AS OF '{commit}'"))?;
                 if count.rows.first().and_then(|row| cell(row, 0)) != Some(b"0") {
                     return Err(Stop::Unread(format!("the table {name} of the version {commit} reads as empty and is not")));
@@ -408,9 +353,6 @@ impl Judge<'_> {
         Ok(state)
     }
 
-    /// The tables of the version `commit` that are judged: all but the conversations', Dolt's own and
-    /// the marks of unsaved work, which say nothing of the model. A view is none: Dolt lists the views
-    /// there are now with every version.
     fn tables(&mut self, commit: &str) -> Result<Vec<String>, Stop> {
         let mut names = Vec::new();
         for row in &self.read(&format!("SHOW FULL TABLES AS OF '{commit}'"))?.rows {
@@ -419,7 +361,6 @@ impl Judge<'_> {
             }
             names.extend(text(row, 0)?.filter(|name| !is_chat_table(name) && !name.starts_with("dolt_") && name != WORK));
         }
-        // Every version since the project was made holds its settings.
         if !names.iter().any(|name| name == "settings") {
             return Err(Stop::Unread(format!("the version {commit} reads as empty")));
         }

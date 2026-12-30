@@ -9,7 +9,6 @@ repository.workspace = true
 publish = false
 
 [features]
-# A way for the tests of other crates to shape a branch.
 testing = []
 
 [dependencies]
@@ -22,8 +21,6 @@ log.workspace = true
 mysql.workspace = true
 
 [dev-dependencies]
-# A model to write and read back: the fake notation's, which names no real notation (ADR 0005).
-# ER's and UML's own saved models are tested in the app (`apps/archforge/tests/saved_model.rs`).
 archforge-notations = { workspace = true, features = ["testing"] }
 archforge-secrets = { workspace = true, features = ["testing"] }
 serde_json.workspace = true

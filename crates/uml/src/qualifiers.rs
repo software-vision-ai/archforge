@@ -1,20 +1,3 @@
-//! Qualifiers of an association's ends (AR-127): UML's `Property::qualifier`, an ordered list of
-//! properties an association end owns, each with a name, a type and a multiplicity. The end that
-//! owns them is the qualified end, where the qualifier box is drawn beside the class the end is
-//! typed by (owner decision: the Order end of Order to OrderLine); the other end's multiplicity
-//! then counts the instances one qualified instance and one qualifier value pick.
-//!
-//! A qualifier is never an attribute of a classifier and never an end's role: it is a property of
-//! its own, owned by the end through `qualifier` (composite, its opposite `associationEnd`), so
-//! the attribute commands refuse it, a card never lists it and an end's role is never one. Only an
-//! association's or an association class's end is qualified (UML 2.5.1, 9.9.17,
-//! `qualified_is_association_end`). Its name is told apart from its end's other qualifiers'
-//! whatever the case (owner decision), and an end holds at most [`MAX_QUALIFIERS`]. Its type is
-//! named as a member's is: a type's id or a built-in type's name. Nothing about a qualifier depends
-//! on the classes at the association's ends, so renaming or reconnecting the association keeps
-//! them; a reconnection refused for its own reasons leaves them as they were. Removed through
-//! `element.remove`; an association that goes takes them with its ends.
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Value};
@@ -26,10 +9,7 @@ use crate::{ASSOCIATION, ASSOCIATION_CLASS, PROPERTY, property, typed_element};
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The most qualifiers one end holds: a box is drawn on every frame, so its rows never grow with
-/// what the model holds.
 pub const MAX_QUALIFIERS: usize = 32;
-/// Why the qualifier commands are not available.
 pub const NO_ASSOCIATIONS: &str = "There is no association or association class yet.";
 
 fn has_associations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
@@ -40,12 +20,10 @@ fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-/// The qualifiers of association end `end`, in its order.
 pub fn qualifiers<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Vec<Obj> {
     store.list(end, property::QUALIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|q| store.is_alive(*q)).collect()
 }
 
-/// The association end that owns qualifier `q`: its container through `qualifier`.
 pub fn qualified_end(store: &Store, q: Obj) -> Option<Obj> {
     if store.class_of(q).ok() != Some(PROPERTY) {
         return None;
@@ -56,13 +34,10 @@ pub fn qualified_end(store: &Store, q: Obj) -> Option<Obj> {
     }
 }
 
-/// Whether `o` is a qualifier of an association's end.
 pub fn is_qualifier(store: &Store, o: Obj) -> bool {
     qualified_end(store, o).is_some()
 }
 
-/// The association or association class whose end owns qualifier `q`, and which of its two ends
-/// that is.
 pub fn association_of(store: &Store, q: Obj) -> Option<(Obj, usize)> {
     let end = qualified_end(store, q)?;
     let a = one(store, end, property::ASSOCIATION)?;
@@ -70,17 +45,11 @@ pub fn association_of(store: &Store, q: Obj) -> Option<(Obj, usize)> {
     Some((a, i))
 }
 
-/// The qualifier of `end`, other than `except`, that a qualifier named `name` would clash with:
-/// an end's qualifiers, the properties it holds, are told apart whatever the case by the shared
-/// rule ([`crate::names`]). The commands and the shell ask this one rule.
 pub fn name_clash(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> Option<Obj> {
     crate::names::clash(store, end, PROPERTY, name, except)
 }
 
-/// A qualifier as its box and Properties list it: `lineNo : Integer`, the multiplicity in
-/// brackets when it is not one, as an attribute's is.
 pub fn qualifier_text<S: crate::reads::Reads + ?Sized>(store: &S, q: Obj) -> String {
-    // Each name clipped as it is read: the text is cut to 200 characters.
     let mut out = crate::figures::clipped_name(store, q);
     if let Some(t) = one(store, q, typed_element::TYPE) {
         out.push_str(&format!(" : {}", crate::figures::clipped_name(store, t)));
@@ -92,7 +61,6 @@ pub fn qualifier_text<S: crate::reads::Reads + ?Sized>(store: &S, q: Obj) -> Str
     out.chars().take(200).collect()
 }
 
-/// End `end`'s qualifiers as the reads give them: each with its id, name, type and multiplicity.
 pub fn qualifiers_json(store: &Store, end: Obj) -> Json {
     Json::Array(
         qualifiers(store, end)
@@ -109,8 +77,6 @@ pub fn qualifiers_json(store: &Store, end: Obj) -> Json {
     )
 }
 
-/// A qualifier's name on `end`: a name, none of the end's other qualifiers' whatever the case. A
-/// clash names the name typed and the end's role and class.
 fn check_name(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     if let Some(p) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
         return Err(refuse("name", format!("the name {p}")).because(p.reason));
@@ -131,12 +97,10 @@ fn check_name(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> Resul
     Ok(())
 }
 
-/// The bounds typed under `multiplicity`, refused when they do not read.
 fn check_multiplicity(p: &Params) -> Result<(), CommandError> {
     crate::members::parse_multiplicity(text(p, "multiplicity")).map(|_| ()).map_err(|why| crate::members::unread_multiplicity("multiplicity", &why))
 }
 
-/// The qualifier under `key`, with the end that owns it.
 fn qualifier_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let q = id_of(store, p, key, PROPERTY, "a qualifier")?;
     let end = qualified_end(store, q).ok_or_else(|| {
@@ -148,14 +112,10 @@ fn qualifier_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), Comm
     Ok((q, end))
 }
 
-/// `uml.qualifier.add`: a qualifier of one end of an association or an association class, its
-/// name free among the end's qualifiers whatever the case, at the place `at` asks for (from 0 to
-/// their count) or, at -1, at the end.
 fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx.doc, p, "association", ASSOCIATION, "")
         .or_else(|_| id_of(ctx.doc, p, "association", ASSOCIATION_CLASS, ""))
         .map_err(|_| refuse_unseen("association", format!("{} is no association or association class", short(text(p, "association")))))?;
-    // An n-ary association's ends take no qualifier here (AR-128): the box belongs to a binary line.
     let ends = crate::figures::member_ends(ctx.doc, a).ok_or_else(|| {
         refuse_unseen(
             "association",
@@ -197,9 +157,6 @@ fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, q)?, "end": uuid_of(ctx.doc, end)? }))
 }
 
-/// `uml.qualifier.set`: a qualifier's name, type and multiplicity changed, everything checked
-/// before anything changes. A field the call leaves out keeps what the qualifier has; an empty type
-/// or multiplicity clears it.
 fn qualifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     let (q, end) = qualifier_of(ctx.doc, p, "qualifier")?;
     let name = match p.str("name") {
@@ -222,8 +179,6 @@ fn qualifier_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, q)? }))
 }
 
-/// `uml.qualifier.move`: a qualifier to the place `at` among its end's qualifiers, from 0 to their
-/// count less one, -1 for the last; a place past the last is refused, not taken as the last.
 fn qualifier_move(ctx: &mut C<'_>, p: &Params) -> R {
     let (q, end) = qualifier_of(ctx.doc, p, "qualifier")?;
     let all = qualifiers(ctx.doc, end);
@@ -243,7 +198,6 @@ fn qualifier_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, q)? }))
 }
 
-/// The qualifiers' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

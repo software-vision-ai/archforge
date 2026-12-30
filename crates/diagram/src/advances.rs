@@ -1,10 +1,3 @@
-//! How wide a card's title is where no font is at hand: the engine sizes a new card by its title,
-//! and only the window lays text out. The advance of each character the table holds is the design's
-//! own, Inter's, so a new card fits its title; a shell test holds the table to the font's file and
-//! new cards to their titles as drawn.
-
-/// The advances of the characters [`covered`] places, in thousandths of the text's size, rounded
-/// up: Inter's regular and semibold faces, the styles a title is set in.
 const REGULAR: [u16; COVERED_LEN] = [
     282, 288, 466, 634, 642, 982, 645, 300, 365, 365, 501, 662, 289, 460, 289, 361, 631, 407, 610, 618, 646, 594, 621, 566, 619, 621, 289, 302, 662,
     662, 662, 512, 966, 690, 655, 731, 722, 602, 591, 747, 744, 269, 571, 672, 566, 904, 754, 765, 639, 765, 644, 642, 646, 745, 690, 986, 683, 679,
@@ -40,11 +33,8 @@ const SEMIBOLD: [u16; COVERED_LEN] = [
     448, 583, 550, 262, 262, 262, 938, 916, 613, 570, 613, 589, 605,
 ];
 
-/// How many characters the tables hold.
 const COVERED_LEN: usize = 415;
 
-/// The place of `c` in the tables: Latin with its accented letters, and Cyrillic; none for a
-/// character they do not hold.
 fn covered(c: char) -> Option<usize> {
     let (first, before) = match c {
         ' '..='~' => (' ', 0),
@@ -55,24 +45,17 @@ fn covered(c: char) -> Option<usize> {
     usize::try_from(u32::from(c).saturating_sub(u32::from(first))).ok().map(|at| at.saturating_add(before))
 }
 
-/// The advance of a Chinese, Japanese or Korean character: its full square.
 const SQUARE: u16 = 1000;
-/// The advance taken for any other character the tables do not hold: the widest letter Inter has.
 const WIDEST: u16 = 1400;
-/// What Inter's kerning adds at most between an underscore and the next character, and before a
-/// `j`. Between letters it takes away far more than it adds, and [`KERNING`] makes up for the rest.
 const AFTER_UNDERSCORE: u16 = 34;
 const UNDERSCORE_TO_J: u16 = 97;
-/// The share a text is widened by for the few pairs of letters Inter sets apart.
 const KERNING: f32 = 1.02;
 
-/// The advance of `c`, in thousandths of the text's size, never under what is drawn.
 fn advance(c: char, semibold: bool) -> u16 {
     let table = if semibold { &SEMIBOLD } else { &REGULAR };
     match covered(c).and_then(|at| table.get(at)) {
         Some(a) => *a,
         None => match c {
-            // An accent written after its letter is drawn over it.
             '\u{300}'..='\u{36f}' => 0,
             '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}' => SQUARE,
             _ => WIDEST,
@@ -80,8 +63,6 @@ fn advance(c: char, semibold: bool) -> u16 {
     }
 }
 
-/// How wide `text` is at `size`, regular or semibold: as wide as it is drawn or a little wider,
-/// never narrower.
 pub(crate) fn width(text: &str, semibold: bool, size: f32) -> f32 {
     let mut thousandths = 0.0;
     let mut before = None;

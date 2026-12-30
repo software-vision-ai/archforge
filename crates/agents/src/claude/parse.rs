@@ -1,12 +1,3 @@
-//! Claude Code's stream-json output turned into neutral [`SessionEvent`]s.
-//!
-//! Every line is hostile until read: a line that is empty, not JSON, too deep, not an object,
-//! untyped, of an unknown type or missing the fields its type needs becomes
-//! [`SessionEvent::Ignored`] and is counted; nothing here panics or allocates by a size the input
-//! declares. The outcome of a turn is read from `result.is_error` and the error category fields
-//! (`assistant.error`, `api_error`, `api_error_status`, `api_retry.error`), never from
-//! `result.subtype`, which says `success` for failed API calls.
-
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
@@ -14,27 +5,16 @@ use serde_json::{Map, Value};
 use crate::session::{SessionEvent, Skipped, ToolServer, TurnOutcome, Usage};
 use crate::{AgentError, Dropped, ErrorKind};
 
-/// The longest id, model, tool or server name an event keeps, in bytes.
 pub const MAX_NAME_BYTES: usize = 256;
-/// The longest tool result summary an event keeps, in bytes.
 pub const MAX_SUMMARY_BYTES: usize = 2 * 1024;
-/// The longest tool input an event keeps, as JSON text, in bytes.
 pub const MAX_INPUT_BYTES: usize = 64 * 1024;
-/// The longest error detail kept from the runtime's own words, in bytes.
 const MAX_ERROR_TEXT_BYTES: usize = 1024;
-/// The most tools a `Started` event lists.
 const MAX_TOOLS: usize = 4096;
-/// The most tool servers a `Started` event lists.
 const MAX_SERVERS: usize = 64;
-/// The most tool calls remembered by id within one turn, to name their results.
 const MAX_OPEN_CALLS: usize = 1024;
-/// The longest unknown type name kept for an `Ignored` event, in bytes.
 const MAX_KIND_BYTES: usize = 48;
-/// The prefix of the request ids this adapter gives its stop requests.
 pub(crate) const STOP_REQUEST_PREFIX: &str = "archforge-stop-";
 
-/// Reads Claude Code's output lines one by one and keeps what a turn needs across lines: the error
-/// category seen before the `result`, whether a stop was asked for, and the names of tool calls.
 pub struct ClaudeParser {
     max_line_bytes: usize,
     skipped: u64,
@@ -44,7 +24,6 @@ pub struct ClaudeParser {
 }
 
 impl std::fmt::Debug for ClaudeParser {
-    /// Writes counts only: the turn's state holds the runtime's own words.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ClaudeParser")
             .field("skipped", &self.skipped)
@@ -55,40 +34,30 @@ impl std::fmt::Debug for ClaudeParser {
     }
 }
 
-/// What the parser has learned about the running turn.
 #[derive(Debug, Default)]
 struct TurnState {
-    /// The category of a synthetic error message or a rejected rate limit, with its words.
     error: Option<(ErrorKind, String)>,
-    /// Why the last retry happened.
     last_retry: Option<ErrorKind>,
-    /// A stop was asked for in this turn.
     stop_requested: bool,
 }
 
 impl ClaudeParser {
-    /// A parser that skips lines longer than `max_line_bytes`.
     pub fn new(max_line_bytes: usize) -> ClaudeParser {
         ClaudeParser { max_line_bytes, skipped: 0, turn: TurnState::default(), tool_names: HashMap::new(), stop_refused: false }
     }
 
-    /// How many lines were skipped so far.
     pub fn skipped(&self) -> u64 {
         self.skipped
     }
 
-    /// Notes that the running turn was asked to stop, so its failed `result` reads as stopped.
     pub fn stop_requested(&mut self) {
         self.turn.stop_requested = true;
     }
 
-    /// Whether the runtime refused a stop request since the last call (the session then falls back
-    /// to an interrupt signal).
     pub(crate) fn take_stop_refused(&mut self) -> bool {
         std::mem::take(&mut self.stop_refused)
     }
 
-    /// The event for a line the process reader dropped.
     pub fn dropped(&mut self, why: Dropped) -> SessionEvent {
         self.skip(match why {
             Dropped::TooLong { bytes } => Skipped::TooLong { bytes },
@@ -96,7 +65,6 @@ impl ClaudeParser {
         })
     }
 
-    /// The events one line of output means, in order; most lines mean none or one.
     pub fn line(&mut self, line: &str) -> Vec<SessionEvent> {
         if line.len() > self.max_line_bytes {
             return vec![self.skip(Skipped::TooLong { bytes: u64::try_from(line.len()).unwrap_or(u64::MAX) })];
@@ -104,7 +72,6 @@ impl ClaudeParser {
         if line.trim().is_empty() {
             return vec![self.skip(Skipped::Empty)];
         }
-        // serde_json refuses nesting past 128 levels with an error, never a stack overflow.
         let value: Value = match serde_json::from_str(line) {
             Ok(value) => value,
             Err(_) => return vec![self.skip(Skipped::NotJson { bytes: line.len() })],
@@ -133,14 +100,11 @@ impl ClaudeParser {
         }
     }
 
-    /// A skipped line, counted.
     fn skip(&mut self, why: Skipped) -> SessionEvent {
         self.skipped = self.skipped.saturating_add(1);
         SessionEvent::Ignored(why)
     }
 
-    /// `system` lines: `init` starts the session, `api_retry` is a retry, `status` and
-    /// `ui_invalidate` are progress nobody shows.
     fn system(&mut self, object: &Map<String, Value>) -> Vec<SessionEvent> {
         let subtype = object.get("subtype").and_then(Value::as_str).unwrap_or_default();
         match subtype {
@@ -148,7 +112,6 @@ impl ClaudeParser {
             "api_retry" => {
                 let status = object.get("error_status").and_then(Value::as_u64);
                 let category = object.get("error").and_then(Value::as_str).unwrap_or("unknown");
-                // A retry with no HTTP status never reached the provider (observed, no network).
                 let kind = if status.is_none() && category == "unknown" { ErrorKind::Network } else { kind_of(category, None, status) };
                 self.turn.last_retry = Some(kind);
                 let attempt = object.get("attempt").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
@@ -167,8 +130,6 @@ impl ClaudeParser {
         }
     }
 
-    /// `stream_event` lines: only the text deltas of the answer matter; tool input arrives whole in
-    /// the `assistant` message.
     fn stream_event(&mut self, object: &Map<String, Value>) -> Vec<SessionEvent> {
         let Some(event) = object.get("event").and_then(Value::as_object) else {
             return vec![self.skip(Skipped::Malformed { kind: "stream_event", reason: "it has no event object" })];
@@ -183,8 +144,6 @@ impl ClaudeParser {
         }
     }
 
-    /// `assistant` lines: a complete message (its text, then its tool calls), or a synthetic message
-    /// carrying the error category the coming `result` fails with.
     fn assistant(&mut self, object: &Map<String, Value>) -> Vec<SessionEvent> {
         let Some(message) = object.get("message").and_then(Value::as_object) else {
             return vec![self.skip(Skipped::Malformed { kind: "assistant", reason: "it has no message object" })];
@@ -227,8 +186,6 @@ impl ClaudeParser {
         events
     }
 
-    /// `user` lines the runtime writes: the results of tool calls. The interrupt notice and replayed
-    /// text mean nothing here.
     fn user(&mut self, object: &Map<String, Value>) -> Vec<SessionEvent> {
         let Some(message) = object.get("message").and_then(Value::as_object) else {
             return vec![self.skip(Skipped::Malformed { kind: "user", reason: "it has no message object" })];
@@ -248,7 +205,6 @@ impl ClaudeParser {
         events
     }
 
-    /// The `result` line that ends every turn.
     fn result(&mut self, object: &Map<String, Value>) -> SessionEvent {
         let turn = std::mem::take(&mut self.turn);
         self.tool_names.clear();
@@ -257,7 +213,6 @@ impl ClaudeParser {
             Some(false) => TurnOutcome::Completed,
             is_error => {
                 let aborted = object.get("terminal_reason").and_then(Value::as_str) == Some("aborted_streaming");
-                // A real category that came during a stop is still shown as the failure it was.
                 if aborted || (turn.stop_requested && turn.error.is_none()) {
                     TurnOutcome::Stopped
                 } else if is_error.is_none() {
@@ -270,7 +225,6 @@ impl ClaudeParser {
         SessionEvent::TurnFinished { outcome, usage }
     }
 
-    /// `rate_limit_event`: a rejected limit is the category the turn fails with.
     fn rate_limit(&mut self, object: &Map<String, Value>) {
         let status = object.get("rate_limit_info").and_then(Value::as_object).and_then(|i| i.get("status")).and_then(Value::as_str);
         if status == Some("rejected") {
@@ -278,7 +232,6 @@ impl ClaudeParser {
         }
     }
 
-    /// `control_response`: a refused stop request of ours falls back to the interrupt signal.
     fn control_response(&mut self, object: &Map<String, Value>) {
         let response = object.get("response").and_then(Value::as_object);
         let ours = response.and_then(|r| r.get("request_id")).and_then(Value::as_str).is_some_and(|id| id.starts_with(STOP_REQUEST_PREFIX));
@@ -289,7 +242,6 @@ impl ClaudeParser {
     }
 }
 
-/// The `Started` event of an `init` line.
 fn started(object: &Map<String, Value>) -> SessionEvent {
     let text = |key: &str| capped(object.get(key).and_then(Value::as_str).unwrap_or_default(), MAX_NAME_BYTES);
     let tools: Vec<String> = object
@@ -326,8 +278,6 @@ fn started(object: &Map<String, Value>) -> SessionEvent {
     SessionEvent::Started { session_id: text("session_id"), model: text("model"), tools, servers }
 }
 
-/// The error a failed `result` carries: the category seen before it in the turn, else the HTTP
-/// status the result names, else why the last retry happened, else Other.
 fn failure(object: &Map<String, Value>, turn: TurnState) -> AgentError {
     let status = object.get("api_error_status").and_then(Value::as_u64);
     let api_error = object.get("api_error").and_then(Value::as_str);
@@ -348,8 +298,6 @@ fn failure(object: &Map<String, Value>, turn: TurnState) -> AgentError {
     AgentError::reported(kind, &describe("error", api_error, status, &words))
 }
 
-/// The neutral category of one of Claude's error categories, with its `api_error` and HTTP status
-/// where known (the spike's error mapping, AR-196).
 pub fn kind_of(category: &str, api_error: Option<&str>, status: Option<u64>) -> ErrorKind {
     match category {
         "authentication_failed" | "cloud_credential_error" => ErrorKind::InvalidCredential,
@@ -361,7 +309,6 @@ pub fn kind_of(category: &str, api_error: Option<&str>, status: Option<u64>) -> 
     }
 }
 
-/// The category an HTTP status from the provider means, where it means one.
 fn status_kind(status: u64) -> Option<ErrorKind> {
     match status {
         401 | 403 => Some(ErrorKind::InvalidCredential),
@@ -371,7 +318,6 @@ fn status_kind(status: u64) -> Option<ErrorKind> {
     }
 }
 
-/// An error's detail: the category fields, then the runtime's words for the log.
 fn describe(category: &str, api_error: Option<&str>, status: Option<u64>, words: &str) -> String {
     let mut text = format!("claude reported {}", kind_name(category));
     if let Some(api_error) = api_error {
@@ -387,7 +333,6 @@ fn describe(category: &str, api_error: Option<&str>, status: Option<u64>, words:
     text
 }
 
-/// The token counts of a `usage` object; missing or odd counts are zero.
 fn usage(value: Option<&Value>) -> Usage {
     let count = |key: &str| value.and_then(|u| u.get(key)).and_then(Value::as_u64).unwrap_or(0);
     Usage {
@@ -398,8 +343,6 @@ fn usage(value: Option<&Value>) -> Usage {
     }
 }
 
-/// The text of `content`: a string, or the `text` of each text block of a list, one per line;
-/// other blocks are named by their type. Capped at `max` bytes.
 fn joined_text(content: Option<&Value>, max: usize) -> String {
     match content {
         Some(Value::String(text)) => capped(text, max),
@@ -424,7 +367,6 @@ fn joined_text(content: Option<&Value>, max: usize) -> String {
     }
 }
 
-/// `mcp__<server>__<tool>` split into its server and tool; any other name is a tool alone.
 fn split_tool(name: &str) -> (Option<String>, String) {
     match name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
         Some((server, tool)) if !server.is_empty() && !tool.is_empty() => (Some(capped(server, MAX_NAME_BYTES)), capped(tool, MAX_NAME_BYTES)),
@@ -432,15 +374,12 @@ fn split_tool(name: &str) -> (Option<String>, String) {
     }
 }
 
-/// A type or category name from the input, safe to log: cut to a few bytes and kept to letters,
-/// digits, `_`, `/` and `-`.
 fn kind_name(name: &str) -> String {
     let kept: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '-')).collect();
     let kept = capped(&kept, MAX_KIND_BYTES);
     if kept.is_empty() { "<unnamed>".to_owned() } else { kept }
 }
 
-/// `text` cut to at most `max` bytes at a character boundary, with an ellipsis when cut.
 pub(crate) fn capped(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();
@@ -459,8 +398,6 @@ pub(crate) fn capped(text: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
-    /// Each documented category lands in its neutral category; the HTTP status decides only when
-    /// the category does not.
     #[test]
     fn categories_map_to_neutral_kinds() {
         let cases = [
@@ -485,7 +422,6 @@ mod tests {
         }
     }
 
-    /// Names are cut at character boundaries and kept safe for the log.
     #[test]
     fn names_are_capped_and_cleaned() {
         assert_eq!(capped("ééé", 3), "é…");

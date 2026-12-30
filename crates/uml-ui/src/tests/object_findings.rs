@@ -1,6 +1,3 @@
-//! What a snapshot has provably wrong against its class model, as the window says it (AR-939): on the
-//! object or the link, in plain words, and nothing where the model cannot tell.
-
 use archforge_mof::{Uuid, Value};
 use archforge_shell_api::testing::TestContext;
 use archforge_uml::findings::{FindingStatus, shared};
@@ -12,8 +9,6 @@ use serde_json::{Value as Json, json};
 use super::slots::{filed, slot, zoo};
 use super::{links_model, run, set_language, uml_problems};
 
-/// What the window says of the element `id`, in English and in German, and the number of elements it
-/// says something of.
 fn said(tc: &TestContext, id: Uuid) -> ([Vec<String>; 2], usize) {
     let element = tc.session.as_ref().unwrap().doc().by_uuid(id).unwrap();
     let said = ["en", "de"].map(|language| {
@@ -24,8 +19,6 @@ fn said(tc: &TestContext, id: Uuid) -> ([Vec<String>; 2], usize) {
     (said, uml_problems(tc).len())
 }
 
-/// Every rule of an object's slots, after edits to its class and, for two slots of one attribute and
-/// one no classifier has, a file: each on the object, and nothing else is marked.
 #[test]
 fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
     let (mut tc, made) = zoo();
@@ -71,8 +64,6 @@ fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
     assert_eq!(marked, 1, "nothing on the class, its attributes or tess");
 }
 
-/// A link to an object that is none of its end's type is marked on the link, so on its line; more
-/// links at an object than the end across allows, don's two where he has one son, on the object.
 #[test]
 fn a_link_is_marked_for_its_objects_type_and_an_object_for_its_links() {
     let (mut tc, made) = links_model();
@@ -103,9 +94,6 @@ fn a_link_is_marked_for_its_objects_type_and_an_object_for_its_links() {
     assert_eq!(marked, 2, "don and the link");
 }
 
-/// A link's end that names other than one object, p00's son beside a null, and a line of a link that
-/// ends at the card of another object than its end names, don's line to jim drawn to rex, as a file or
-/// a merge leaves them, are marked on the link (AR-946).
 #[test]
 fn a_links_end_without_one_object_and_its_line_elsewhere_are_marked_on_the_link() {
     let (mut tc, made) = links_model();
@@ -148,9 +136,6 @@ fn a_links_end_without_one_object_and_its_line_elsewhere_are_marked_on_the_link(
     assert_eq!(marked, 3, "the two links, and don for his two sons");
 }
 
-/// A link's line at an object's card where its end is not given yet, don's line to jim after a file
-/// took the son's slot away, is marked on the link as ending at jim though that end names no object
-/// (AR-946).
 #[test]
 fn a_links_line_at_an_end_not_given_yet_is_marked_on_the_link() {
     let (mut tc, made) = links_model();
@@ -178,8 +163,6 @@ fn a_links_line_at_an_end_not_given_yet_is_marked_on_the_link() {
     );
 }
 
-/// A leg of the 3-ary link walk that a file left starting at another walk's diamond, though it ends at
-/// don's card, is marked on walk as starting there, not at its own diamond (AR-946).
 #[test]
 fn a_leg_off_its_own_diamond_is_marked_on_the_link() {
     let (mut tc, made) = links_model();
@@ -226,10 +209,6 @@ fn a_leg_off_its_own_diamond_is_marked_on_the_link() {
     );
 }
 
-/// The 3-ary link walk's legs at a note, which shows nothing, are each marked on walk by the side they
-/// are at: the one a file left starting at the note, though it ends at don's card, as off its own
-/// diamond, and the one a file left ending at the note, though it starts at walk's diamond, as ending
-/// there; the note is said by its text (AR-946).
 #[test]
 fn a_legs_side_at_a_note_is_told_apart_on_the_link() {
     let (mut tc, made) = links_model();
@@ -274,10 +253,6 @@ fn a_legs_side_at_a_note_is_told_apart_on_the_link() {
     );
 }
 
-/// A leg of the 3-ary link walk that a file left with both of its sides on jim's card, which is neither
-/// walk's diamond nor don's card, the object its end names, is marked on walk twice, once for each
-/// side, each in its own words: off its own diamond at its start, and ending at jim's card though its
-/// end names don (AR-946).
 #[test]
 fn a_legs_two_sides_on_one_wrong_card_are_each_marked_on_the_link() {
     let (mut tc, made) = links_model();
@@ -322,9 +297,6 @@ fn a_legs_two_sides_on_one_wrong_card_are_each_marked_on_the_link() {
     );
 }
 
-/// A leg of the 3-ary link walk that a file left starting at a card of another diagram, and the line
-/// of the link don-jim left ending at that leg, a line, so that neither can be drawn, are each marked
-/// on their link as having no card at that end, a leg's start as not at its own diamond (AR-946).
 #[test]
 fn a_line_without_a_card_at_an_end_is_marked_on_the_link() {
     let (mut tc, made) = links_model();
@@ -376,8 +348,6 @@ fn a_line_without_a_card_at_an_end_is_marked_on_the_link() {
     );
 }
 
-/// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
-/// read, and the window says nothing of them.
 #[test]
 fn a_value_the_model_cannot_check_is_not_marked() {
     let (mut tc, made) = zoo();
@@ -390,9 +360,6 @@ fn a_value_the_model_cannot_check_is_not_marked() {
     assert_eq!(said(&tc, made["rex"]), (Default::default(), 0));
 }
 
-/// An object's own value of none of its classifiers, which a file may hold, is marked on the object with
-/// its value and its classifiers (AR-926): tess's 7, which is no Dog, and nemo's, which is none of Dog
-/// and Old.
 #[test]
 fn an_objects_value_of_none_of_its_classifiers_is_marked_on_it() {
     let (mut tc, made) = zoo();

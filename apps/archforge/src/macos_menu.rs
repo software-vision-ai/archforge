@@ -1,10 +1,3 @@
-//! The native menu bar on macOS, built from the table of actions: the application menu (with the
-//! system's Services, Hide, Hide Others and Show All), File, Edit, View, Model and Versions, in the
-//! design's order, then Window with the system's own Minimise and Zoom, made the application's
-//! windows menu so macOS adds its own rows below them, and last Help, made the application's help
-//! menu so macOS adds its search field. Each item from the table is enabled while its action can act, and its keys are the
-//! table's. Choosing an item wakes the window, so it acts with the pointer and keyboard still. When
-//! it cannot be built, the window works without it.
 #![cfg(target_os = "macos")]
 
 use std::str::FromStr;
@@ -19,16 +12,13 @@ use archforge_ui_egui::i18n::{tr, tr_ctx};
 use archforge_ui_egui::model_menu;
 use archforge_ui_egui::view_menu::VIEW_MENU;
 
-/// A run of actions, set apart from the next by a separator.
 type Group = &'static [&'static str];
-/// Every item, by the action it runs: the plain ones, and those with a tick.
 #[derive(Default)]
 struct Items {
     plain: Vec<(&'static str, MenuItem)>,
     ticked: Vec<(&'static str, CheckMenuItem)>,
 }
 
-/// The menus of the bar, left to right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Title {
     App,
@@ -43,16 +33,12 @@ enum Title {
 
 const BAR: [Title; 8] = [Title::App, Title::File, Title::Edit, Title::View, Title::Model, Title::Versions, Title::Window, Title::Help];
 
-/// What the system makes of a menu of the bar once the bar is the application's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
-    /// The windows menu, to which macOS adds its own rows.
     Windows,
-    /// The help menu, to which macOS adds its search field.
     Help,
 }
 
-/// The role the system gives the menu `title`, if any.
 fn role(title: Title) -> Option<Role> {
     match title {
         Title::Window => Some(Role::Windows),
@@ -60,15 +46,12 @@ fn role(title: Title) -> Option<Role> {
         Title::App | Title::File | Title::Edit | Title::View | Title::Model | Title::Versions => None,
     }
 }
-/// A row of the application menu: an action of the table, or one of the system's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AppRow {
     Table(&'static str),
     System(System),
 }
 
-/// The system's own rows of the application menu, which act without the table of actions and which
-/// Archforge never turns off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum System {
     Services,
@@ -77,8 +60,6 @@ enum System {
     ShowAll,
 }
 
-/// The application menu in the system's usual order, a separator between groups: About, Settings,
-/// Services, the three that hide and show applications, Quit.
 const APP: [&[AppRow]; 5] = [
     &[AppRow::Table(ABOUT)],
     &[AppRow::Table(SETTINGS)],
@@ -93,14 +74,10 @@ pub struct NativeMenu {
     chosen: Receiver<MenuEvent>,
     items: Items,
     model: Submenu,
-    /// The rows `model` holds, by section; none until the first frame fills it.
     model_rows: Vec<Vec<&'static str>>,
-    /// Whether the last rebuild of `model` failed, so a failure is logged once, not every frame.
     failing: bool,
 }
 
-/// The keys of `keys` as the menu bar writes them, by the key's symbol or, for a key such as an
-/// arrow whose symbol the menu bar has no word for, by its name; `None` when it has neither.
 fn accelerator(keys: &Keys) -> Option<Accelerator> {
     let alt = if keys.modifiers.alt { "Alt+" } else { "" };
     let shift = if keys.modifiers.shift { "Shift+" } else { "" };
@@ -108,21 +85,18 @@ fn accelerator(keys: &Keys) -> Option<Accelerator> {
     with(keys.key.symbol_or_name()).or_else(|| with(keys.key.name()))
 }
 
-/// The table's item for action `id`, off until the first frame asks; recorded in `items`.
 fn item(shell: &Shell, id: &'static str, items: &mut Items) -> MenuItem {
     let new = MenuItem::with_id(id, actions::label(shell, id), false, actions::keys(id).and_then(accelerator));
     items.plain.push((id, new.clone()));
     new
 }
 
-/// As `item`, for an action that shows and hides something: an item that can wear a tick.
 fn ticked_item(shell: &Shell, id: &'static str, items: &mut Items) -> CheckMenuItem {
     let new = CheckMenuItem::with_id(id, actions::label(shell, id), false, false, actions::keys(id).and_then(accelerator));
     items.ticked.push((id, new.clone()));
     new
 }
 
-/// Appends `groups` to `menu`, with a separator between groups; an action with a tick gets an item that shows it.
 fn append_groups<G: AsRef<[&'static str]>>(shell: &Shell, menu: &Submenu, groups: &[G], items: &mut Items) -> Result<(), muda::Error> {
     for (n, group) in groups.iter().enumerate() {
         if n > 0 {
@@ -138,8 +112,6 @@ fn append_groups<G: AsRef<[&'static str]>>(shell: &Shell, menu: &Submenu, groups
     Ok(())
 }
 
-/// The system's own item `row`, in the catalogues' words, with the keys muda gives it: ⌘H for
-/// Hide and ⌥⌘H for Hide Others. Services is the submenu macOS fills with its services.
 fn system_item(row: System) -> PredefinedMenuItem {
     match row {
         System::Services => PredefinedMenuItem::services(Some(&tr("Services"))),
@@ -149,12 +121,10 @@ fn system_item(row: System) -> PredefinedMenuItem {
     }
 }
 
-/// `APP`'s rows from the top, `None` for the separator between two groups.
 fn app_rows() -> impl Iterator<Item = Option<AppRow>> {
     APP.iter().enumerate().flat_map(|(n, group)| (n > 0).then_some(None).into_iter().chain(group.iter().map(|&row| Some(row))))
 }
 
-/// The application menu with `APP`'s rows, those of the table recorded in `items`.
 fn app_menu(shell: &Shell, items: &mut Items) -> Result<Submenu, muda::Error> {
     let menu = Submenu::new("Archforge", true);
     for row in app_rows() {
@@ -167,19 +137,14 @@ fn app_menu(shell: &Shell, items: &mut Items) -> Result<Submenu, muda::Error> {
     Ok(menu)
 }
 
-/// The Window menu's items, in its order: the system's own, which act on the window without the
-/// table of actions, Minimise with the system's ⌘M.
 fn window_items() -> [PredefinedMenuItem; 2] {
     [PredefinedMenuItem::minimize(Some(&tr("Minimise"))), PredefinedMenuItem::zoom(Some(&tr_ctx("window", "Zoom")))]
 }
 
-/// The Help menu's title, in the catalogues' words. The menu has no rows of its own yet: macOS adds
-/// its search field once it is the help menu.
 fn help_title() -> String {
     tr("Help")
 }
 
-/// The menu `title` with its items, recorded in `items`; for Model, `model`, which the first frame fills.
 fn submenu(shell: &Shell, title: Title, model: &Submenu, items: &mut Items) -> Result<Submenu, muda::Error> {
     let filled = |name: String, groups: &[&[&'static str]], items: &mut Items| {
         let menu = Submenu::new(name, true);
@@ -204,10 +169,6 @@ fn submenu(shell: &Shell, title: Title, model: &Submenu, items: &mut Items) -> R
     }
 }
 
-/// Makes the bar the application's with `install`, then hands each menu among `menus` that has a
-/// `role` to `register` with that role: muda finds those menus only through the bar the application
-/// already shows. macOS then adds its own rows below Window's Minimise and Zoom, and its search field
-/// to Help.
 fn install_and_register<M>(menus: &[(Title, M)], install: impl FnOnce(), mut register: impl FnMut(Role, &M)) {
     install();
     for (title, menu) in menus {
@@ -217,7 +178,6 @@ fn install_and_register<M>(menus: &[(Title, M)], install: impl FnOnce(), mut reg
     }
 }
 
-/// Gives `menu` its `role` in the application, which macOS reads from then on.
 fn register(role: Role, menu: &Submenu) {
     match role {
         Role::Windows => menu.set_as_windows_menu_for_nsapp(),
@@ -225,7 +185,6 @@ fn register(role: Role, menu: &Submenu) {
     }
 }
 
-/// Builds the menu bar and installs it for the application; `ctx` is the window a chosen item wakes.
 pub fn build(shell: &Shell, ctx: egui::Context) -> Result<NativeMenu, String> {
     let err = |e: muda::Error| e.to_string();
     let menu = Menu::new();
@@ -238,16 +197,11 @@ pub fn build(shell: &Shell, ctx: egui::Context) -> Result<NativeMenu, String> {
         menus.push((title, built));
     }
     let (sender, chosen) = channel();
-    // Before the menu can fire: muda keeps the first answer it finds for good, and once a handler
-    // is set its own receiver gets nothing.
     MenuEvent::set_event_handler(Some(forward(sender, ctx)));
     install_and_register(&menus, || menu.init_for_nsapp(), register);
     Ok(NativeMenu { _menu: menu, chosen, items, model, model_rows: Vec::new(), failing: false })
 }
 
-/// What the menu bar calls for each chosen item: queues it for the next frame and wakes the window,
-/// since egui draws a frame only on input or a repaint request. The item is queued first, so the
-/// frame the wake brings finds it. A send fails only once the window is gone: nothing to wake.
 fn forward(sender: Sender<MenuEvent>, ctx: egui::Context) -> impl Fn(MenuEvent) + Send + Sync + 'static {
     move |event| {
         if sender.send(event).is_ok() {
@@ -256,7 +210,6 @@ fn forward(sender: Sender<MenuEvent>, ctx: egui::Context) -> impl Fn(MenuEvent) 
     }
 }
 
-/// Runs every item waiting in `chosen`, in the order they were chosen.
 fn run_chosen(chosen: &Receiver<MenuEvent>, shell: &mut Shell) {
     while let Ok(event) = chosen.try_recv() {
         actions::run(shell, event.id().0.as_str());
@@ -264,9 +217,6 @@ fn run_chosen(chosen: &Receiver<MenuEvent>, shell: &mut Shell) {
 }
 
 impl NativeMenu {
-    /// Runs the items chosen since the last frame, then fits Model to the diagram, enables each for
-    /// what the shell can do now and ticks those whose thing shows: the system flips a tick when
-    /// its item is chosen, so each is set again from the shell.
     pub fn frame(&mut self, shell: &mut Shell) {
         run_chosen(&self.chosen, shell);
         self.follow_diagram(shell);
@@ -279,7 +229,6 @@ impl NativeMenu {
         }
     }
 
-    /// Rebuilds the Model menu when the diagram's rows have changed, again each frame while that fails.
     fn follow_diagram(&mut self, shell: &Shell) {
         let rows = model_menu::sections(shell);
         if rows == self.model_rows {
@@ -292,8 +241,6 @@ impl NativeMenu {
     }
 }
 
-/// The rows the Model menu holds after a rebuild of `rows`: all of them when it worked, none when it
-/// failed, so the next frame tries again. Only the first of failures in a row is logged.
 fn settle(rows: Vec<Vec<&'static str>>, built: Result<(), muda::Error>, failing: &mut bool) -> Vec<Vec<&'static str>> {
     if !*failing && let Err(e) = &built {
         log::warn!("the Model menu could not be rebuilt, trying again: {e}");
@@ -302,9 +249,6 @@ fn settle(rows: Vec<Vec<&'static str>>, built: Result<(), muda::Error>, failing:
     if *failing { Vec::new() } else { rows }
 }
 
-// The queue and the wake, free of the operating system's menu bar: building a real `Menu` needs the
-// main thread, and the call from a click to `forward` is the system's. Release checklist item 5
-// covers that part.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,35 +265,28 @@ mod tests {
     use archforge_ui_egui::view_menu::{APPEARANCE, CHAT, DIAGRAMS, MINIMAP, MODELS, PROPERTIES, SKILLS, WHOLE, ZOOM_IN, ZOOM_OUT};
 
     const ITEMS: [&str; 14] = [ABOUT, SETTINGS, QUIT, NEW, OPEN, CLOSE, SAVE, GENERATE, UNDO, REDO, CUT, COPY, PASTE, SELECT_ALL];
-    /// The Versions menu's items, after the rest.
     const VERSION_ITEMS: [&str; 8] = [SAVE_VERSION, VERSIONS, COMPARE, NEW_BRANCH, BRANCHES, OLDER, NEWER, BACK];
-    /// The View menu's items.
     const VIEW_ITEMS: [&str; 12] =
         [FIND, ZOOM_IN, ZOOM_OUT, WHOLE, MINIMAP, DIAGRAMS, MODELS, archforge_ui_egui::view_menu::VERSIONS, CHAT, APPEARANCE, PROPERTIES, SKILLS];
 
-    /// The event the menu bar sends when the item `id` is chosen.
     fn event(id: &str) -> MenuEvent {
         MenuEvent { id: MenuId::new(id) }
     }
 
-    /// A host that counts the saves asked of it; the saves never finish.
     #[derive(Default)]
     struct CountingHost(AtomicUsize);
 
     impl ProjectHost for CountingHost {
-        /// Never answers: no test here creates a project.
         fn create(&self, _folder: &Path, _name: &str) -> Receiver<Result<Opened, CreateError>> {
             channel().1
         }
 
-        /// Counts the save and never answers.
         fn save(&self, _project: &Path, _description: Option<String>, _by: SavedBy) -> Receiver<Result<Saved, SaveError>> {
             self.0.fetch_add(1, Ordering::SeqCst);
             channel().1
         }
     }
 
-    /// A shell with a project open and a picker and host that count their calls.
     fn shell_with_project() -> (Shell, Arc<CountingHost>, Arc<AtomicUsize>) {
         let host = Arc::new(CountingHost::default());
         let picks = Arc::new(AtomicUsize::new(0));
@@ -373,15 +310,12 @@ mod tests {
         (shell, host, picks)
     }
 
-    /// Chooses `item` as the menu bar does, then runs what the woken frame finds.
     fn choose(item: &str, shell: &mut Shell) {
         let (sender, chosen) = channel();
         forward(sender, egui::Context::default())(event(item));
         run_chosen(&chosen, shell);
     }
 
-    /// The menus hold every item the table should give them, each with a name, and with the keys of
-    /// the design's map.
     #[test]
     fn the_menus_are_the_tables_with_the_designs_keys() {
         let (shell, ..) = shell_with_project();
@@ -429,8 +363,6 @@ mod tests {
         }
     }
 
-    /// A Model menu that failed to rebuild is tried again on the next frame, as no real rows are
-    /// empty; once it works its rows are kept.
     #[test]
     fn a_failed_rebuild_of_model_is_tried_again() {
         let (rows, mut failing) = (vec![vec!["model.note", "model.link"]], false);
@@ -438,9 +370,6 @@ mod tests {
         assert_eq!((settle(rows.clone(), Ok(()), &mut failing), failing), (rows, false));
     }
 
-    /// The application menu holds About, Settings…, Services, Hide Archforge, Hide Others, Show All
-    /// and Quit Archforge in the system's usual order and groups, the system's rows in the
-    /// catalogues' words; what each does is seen by hand (release checklist item 5).
     #[test]
     fn the_application_menu_has_the_systems_rows_in_their_usual_order() {
         use AppRow::{System as Own, Table};
@@ -457,8 +386,6 @@ mod tests {
         }
     }
 
-    /// Window follows Versions, and Window holds the system's Minimise and then Zoom, in the
-    /// catalogues' words.
     #[test]
     fn a_window_menu_of_minimise_and_zoom_follows_versions() {
         use Title::{App, Edit, File, Help, Model, Versions, View, Window};
@@ -469,10 +396,6 @@ mod tests {
         }
     }
 
-    /// The bar is the application's before Window becomes its windows menu and Help its help menu,
-    /// as muda finds those menus only through the bar the application shows, and each is found by
-    /// its title wherever it stands; the rows and the search field macOS then adds are seen by hand
-    /// (release checklist item 5).
     #[test]
     fn window_and_help_get_their_roles_once_the_bar_is_installed() {
         let menus = [(Title::Help, 1), (Title::Versions, 2), (Title::Window, 3), (Title::Model, 4)];
@@ -481,8 +404,6 @@ mod tests {
         assert_eq!(steps.into_inner(), vec![None, Some((Role::Help, 1)), Some((Role::Windows, 3))]);
     }
 
-    /// The bar ends in Help, after Window, titled in the catalogues' words; its search field is the
-    /// system's, seen by hand (release checklist item 5), as a real menu needs the main thread.
     #[test]
     fn the_bar_ends_in_a_help_menu_in_the_catalogues_words() {
         assert_eq!(BAR.last(), Some(&Title::Help));
@@ -492,8 +413,6 @@ mod tests {
         }
     }
 
-    /// The bug of AR-243: without the wake the item waited for the next input. The queue is read
-    /// inside the wake, so an item queued only after it would be missed here, as by its frame.
     #[test]
     fn every_item_wakes_the_window_and_is_waiting_when_it_wakes() {
         for item in ITEMS.into_iter().chain(VERSION_ITEMS).chain(VIEW_ITEMS) {
@@ -511,7 +430,6 @@ mod tests {
         }
     }
 
-    /// About opens its dialog, and nothing else.
     #[test]
     fn about_opens_its_dialog() {
         let (mut shell, ..) = shell_with_project();
@@ -520,7 +438,6 @@ mod tests {
         assert!(shell.generate.is_none(), "only About was chosen");
     }
 
-    /// Generate… opens its dialog, and nothing else.
     #[test]
     fn generate_opens_its_dialog() {
         let (mut shell, ..) = shell_with_project();
@@ -529,7 +446,6 @@ mod tests {
         assert!(shell.about.is_none(), "only Generate was chosen");
     }
 
-    /// Open project… asks the picker once, and saves nothing.
     #[test]
     fn open_asks_for_a_project() {
         let (mut shell, host, picks) = shell_with_project();
@@ -538,7 +454,6 @@ mod tests {
         assert_eq!(host.0.load(Ordering::SeqCst), 0, "only Open was chosen");
     }
 
-    /// Save asks the host once for unsaved work, and opens no picker.
     #[test]
     fn save_asks_the_host_to_save() {
         let (mut shell, host, picks) = shell_with_project();
@@ -550,7 +465,6 @@ mod tests {
         assert_eq!(picks.load(Ordering::SeqCst), 0, "only Save was chosen");
     }
 
-    /// With nothing unsaved, Quit closes the window in the frame that runs it.
     #[test]
     fn quit_closes_the_window_on_the_next_frame() {
         let mut shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &crate::SCREENS);

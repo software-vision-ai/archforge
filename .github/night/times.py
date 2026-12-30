@@ -1,32 +1,21 @@
-"""Writes how long each job of this Night run took, beside the runs on main before it.
-
-    python3 .github/night/times.py
-
-It needs `gh` with a token that reads the repository's Actions, and the variables GitHub sets in a
-job. A job that took far longer than usual gets a warning, and so does one that ran before and is
-gone. Neither fails the run: GitHub's machines differ, and speed.py is what judges Archforge's speed.
-"""
-
 import json
 import os
 import statistics
 import subprocess
 from datetime import datetime
 
-EARLIER = 10  # Runs to compare with.
-FEWEST = 3  # Earlier times a job needs before one can be called unusual: its seeds change every night.
-OWN = "The time each job took"  # The job this runs in, which has no time yet.
-SLOWER, MINUTES = 1.5, 5  # Far longer: this many times the usual, and by at least this many minutes.
+EARLIER = 10
+FEWEST = 3
+OWN = "The time each job took"
+SLOWER, MINUTES = 1.5, 5
 
 
 def api(path):
-    """What GitHub answers for `path` of the repository."""
     out = subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"], stdout=subprocess.PIPE, text=True, check=True).stdout
     return json.loads(out)
 
 
 def minutes(run):
-    """The jobs of `run` that ended by themselves: {name: (minutes, how they ended)}."""
     at = datetime.fromisoformat
     jobs = api(f"actions/runs/{run}/jobs?per_page=100")["jobs"]
     ended = [j for j in jobs if j["conclusion"] in ("success", "failure") and j["name"] != OWN]
@@ -34,7 +23,6 @@ def minutes(run):
 
 
 def table(now, before, gate):
-    """The table as Markdown lines, and the warnings. `gate` says whether this run has the gate."""
     rows, warnings = ["| Job | Minutes | Usually | |", "| --- | ---: | ---: | --- |"], []
     for name, (took, how) in sorted(now.items()):
         usual = [run[name][0] for run in before if name in run]

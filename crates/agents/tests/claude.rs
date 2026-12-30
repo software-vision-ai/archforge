@@ -1,15 +1,3 @@
-//! The Claude adapter against the AR-196 transcripts and against fake `claude` programs: shell
-//! scripts that answer `--version` as Claude Code 2.1.317 does and then replay a transcript or do
-//! what a test needs. No test starts an installed `claude` or uses a real key, but the one ignored
-//! round trip at the end, which needs the owner's OK.
-//!
-//! The transcripts in `tests/fixtures/` come from the spike (`docs/agent-runtimes/README.md` on the
-//! AR-196 branch): one JSON object a line, `{"t", "dir": in|out|err|close|sig|exit|note, "line"}`,
-//! where `close` is the end of input (stdin closed) and carries no line.
-//! `observed-*` were recorded from Claude Code 2.1.317 and sanitised (paths under
-//! `/tmp/archforge-agent/`, the host name `host.example`, the installation id zeroed, colour escapes
-//! removed); `doc-*` were written from the documentation and start with a `note` line saying so;
-//! `synthetic-hostile-lines.jsonl` holds made-up lines every parser must survive.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -28,15 +16,9 @@ use archforge_agents::{
 use archforge_secrets::Secret;
 use serde_json::Value;
 
-/// A key no output of the adapter may ever show, as long as a real one and of its alphabet, so no
-/// cap of the adapter is longer than it.
 const CANARY: &str = "sk-ant-api03-CANARY-9e4b1c7a0d2f_canary-canary-canary-canary-canary-canary-canary-canary-canary-canary-xyzAA";
-/// The conversation's UUID in the tests.
 const SESSION: &str = "7f3c2a10-0000-4000-8000-0000000000d1";
 
-// --- helpers -------------------------------------------------------------------------------------
-
-/// Every log line any test wrote, to look for the key in.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 struct Capture;
@@ -51,7 +33,6 @@ impl log::Log for Capture {
     fn flush(&self) {}
 }
 
-/// Sends every log line of this test binary to [`LOG`].
 fn capture_logs() {
     static LOGGER: Capture = Capture;
     if log::set_logger(&LOGGER).is_ok() {
@@ -59,13 +40,11 @@ fn capture_logs() {
     }
 }
 
-/// One line of a transcript.
 struct Record {
     dir: String,
     line: String,
 }
 
-/// The transcript `name` under `tests/fixtures/`.
 fn fixture(name: &str) -> Vec<Record> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -78,7 +57,6 @@ fn fixture(name: &str) -> Vec<Record> {
         .collect()
 }
 
-/// Every Claude transcript.
 const CLAUDE_FIXTURES: [&str; 10] = [
     "claude/doc-api-errors.jsonl",
     "claude/doc-permission-denied.jsonl",
@@ -92,8 +70,6 @@ const CLAUDE_FIXTURES: [&str; 10] = [
     "claude/observed-resume-unknown-session.jsonl",
 ];
 
-/// The events the parser makes of a transcript's output; a stop request or a signal on the input
-/// side is told to the parser as the session would.
 fn parse(name: &str) -> (Vec<SessionEvent>, u64) {
     let mut parser = ClaudeParser::new(Limits::default().max_line_bytes);
     let mut events = Vec::new();
@@ -108,7 +84,6 @@ fn parse(name: &str) -> (Vec<SessionEvent>, u64) {
     (events, parser.skipped())
 }
 
-/// The outcomes of every finished turn among `events`.
 fn outcomes(events: &[SessionEvent]) -> Vec<&TurnOutcome> {
     events
         .iter()
@@ -119,7 +94,6 @@ fn outcomes(events: &[SessionEvent]) -> Vec<&TurnOutcome> {
         .collect()
 }
 
-/// The kind of a failed outcome.
 fn failed_kind(outcome: &TurnOutcome) -> Option<ErrorKind> {
     match outcome {
         TurnOutcome::Failed(e) => Some(e.kind()),
@@ -127,7 +101,6 @@ fn failed_kind(outcome: &TurnOutcome) -> Option<ErrorKind> {
     }
 }
 
-/// A fresh folder in the temporary directory for one test, named with the process id.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("archforge-claude-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -135,14 +108,10 @@ fn scratch(name: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
-/// `text` quoted for the shell.
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// A fake `claude` at `base/bin/claude` that answers `--version`, writes its arguments to
-/// `base/args`, its environment to `base/env` and every input line it reads to `base/stdin`, and
-/// otherwise runs `body`; found through the override, with a fresh conversation folder.
 fn fake_claude(base: &Path, body: &str) -> (Runtime, ConversationFolder) {
     let program = base.join("bin/claude");
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -168,10 +137,6 @@ fn fake_claude(base: &Path, body: &str) -> (Runtime, ConversationFolder) {
     (runtime, folder)
 }
 
-/// A shell body that replays a transcript: output lines are printed, the error stream's lines
-/// written to it, each input line waited for (and recorded), the end of input (`close`) waited
-/// for, a signal waited for in a loop of built-ins (`a_refused_stop_request_falls_back_to_sigint`
-/// says why), and the exit code kept.
 fn replay(name: &str) -> String {
     let mut body = String::from("got=\ntrap 'got=1' INT\n");
     for record in fixture(name) {
@@ -188,10 +153,8 @@ fn replay(name: &str) -> String {
     body
 }
 
-/// The token file the tests' bridge is given; it need not exist.
 const TOKEN_FILE: &str = "/Users/person/Library/Application Support/Archforge/control-47000-0123456789abcdef.token";
 
-// The bridge of the tests: an `archforge-cli` that need not exist, read-only unless `allow`.
 fn bridge(allow: bool) -> Bridge {
     Bridge {
         cli: PathBuf::from("/opt/archforge/bin/archforge-cli"),
@@ -202,7 +165,6 @@ fn bridge(allow: bool) -> Bridge {
     }
 }
 
-/// A configuration for a new conversation with `sonnet`.
 fn config(allow: bool) -> ClaudeConfig {
     ClaudeConfig {
         session: SessionId::new(SESSION).unwrap(),
@@ -213,13 +175,10 @@ fn config(allow: bool) -> ClaudeConfig {
     }
 }
 
-/// The canary as a secret.
 fn canary() -> Secret {
     Secret::new(CANARY.to_owned()).unwrap()
 }
 
-/// Events until (and with) the first that `stop` accepts, within five seconds; a failure names the
-/// calling line, so it says which awaited event did not come.
 #[track_caller]
 fn events_until(session: &mut ClaudeSession, stop: impl Fn(&SessionEvent) -> bool) -> Vec<SessionEvent> {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -236,12 +195,10 @@ fn events_until(session: &mut ClaudeSession, stop: impl Fn(&SessionEvent) -> boo
     panic!("the awaited event did not come within five seconds: {events:?}");
 }
 
-/// Whether `event` ends a turn.
 fn turn_end(event: &SessionEvent) -> bool {
     matches!(event, SessionEvent::TurnFinished { .. })
 }
 
-/// The lines the fake read from its input, waiting up to five seconds for `count` of them.
 fn stdin_lines(base: &Path, count: usize) -> Vec<String> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -254,10 +211,6 @@ fn stdin_lines(base: &Path, count: usize) -> Vec<String> {
     }
 }
 
-// --- the parser over the transcripts -------------------------------------------------------------
-
-/// A read-only turn: live text, one Archforge tool call and its result, the answer, and the token
-/// counts without a cost.
 #[test]
 fn a_turn_with_a_tool_call_reads_in_order() {
     let (events, skipped) = parse("claude/doc-turn-with-mcp-tool.jsonl");
@@ -289,7 +242,6 @@ fn a_turn_with_a_tool_call_reads_in_order() {
     assert_eq!(rest.len(), 8);
 }
 
-/// A tool `dontAsk` denied finishes as not ok, and the turn still completes.
 #[test]
 fn a_denied_tool_finishes_not_ok() {
     let (events, skipped) = parse("claude/doc-permission-denied.jsonl");
@@ -302,8 +254,6 @@ fn a_denied_tool_finishes_not_ok() {
     assert_eq!(outcomes(&events), vec![&TurnOutcome::Completed]);
 }
 
-/// Each API failure lands in its category from the category fields, although every one of those
-/// results says `subtype: success`; retries are neutral progress with their attempt count.
 #[test]
 fn api_failures_map_by_category_never_by_subtype() {
     let (events, skipped) = parse("claude/doc-api-errors.jsonl");
@@ -330,13 +280,9 @@ fn api_failures_map_by_category_never_by_subtype() {
         retries,
         vec![(1, Some(10), ErrorKind::RateLimited), (2, Some(10), ErrorKind::RateLimited), (1, Some(10), ErrorKind::ModelUnavailable)]
     );
-    // The synthetic error messages are not shown as answers.
     assert!(!events.iter().any(|e| matches!(e, SessionEvent::MessageDone { .. })));
 }
 
-/// The observed runs: a keyless turn is an invalid credential, retries without a network are
-/// network progress and their end a network failure, both stops end as stopped, an unknown resume
-/// is Other, and every observed line is understood.
 #[test]
 fn the_observed_runs_map_as_the_spike_found() {
     let expect: [(&str, &[Option<ErrorKind>], usize); 7] = [
@@ -368,7 +314,6 @@ fn the_observed_runs_map_as_the_spike_found() {
     assert!(error.to_string().contains("connection_failed"), "{error}");
 }
 
-/// Every transcript parses without a panic, and every observed one without a skipped line.
 #[test]
 fn every_transcript_parses() {
     for name in CLAUDE_FIXTURES {
@@ -383,8 +328,6 @@ fn every_transcript_parses() {
     }
 }
 
-/// Hostile lines become typed events or are skipped and counted; nothing panics, nothing is held
-/// past the cap.
 #[test]
 fn hostile_lines_are_typed_or_skipped_and_counted() {
     let lines: Vec<String> = fixture("synthetic-hostile-lines.jsonl").into_iter().filter(|r| r.dir == "out").map(|r| r.line).collect();
@@ -395,7 +338,6 @@ fn hostile_lines_are_typed_or_skipped_and_counted() {
     assert_eq!(events[2], vec![SessionEvent::Ignored(Skipped::NotAnObject)]);
     assert_eq!(events[3], vec![SessionEvent::Ignored(Skipped::NotAnObject)]);
     assert_eq!(events[4], vec![SessionEvent::Ignored(Skipped::Unknown { kind: "brand_new_event".into() })]);
-    // A result with no fields still ends the turn, as a failure that says so.
     assert!(
         matches!(&events[5][..], [SessionEvent::TurnFinished { outcome: TurnOutcome::Failed(e), usage }] if e.kind() == ErrorKind::Other && *usage == Usage::default())
     );
@@ -406,17 +348,14 @@ fn hostile_lines_are_typed_or_skipped_and_counted() {
     assert_eq!(events[10], Vec::new(), "a stray control response that is not ours changes nothing");
     assert_eq!(parser.skipped(), 8);
 
-    // The oversized text, repeated past the cap, is skipped by its length alone.
     let mut small = ClaudeParser::new(1024);
     let big = lines[8].replace("AAAA", &"A".repeat(400));
     assert!(big.len() > 1024);
     assert_eq!(small.line(&big), vec![SessionEvent::Ignored(Skipped::TooLong { bytes: big.len() as u64 })]);
-    // Lines the reader dropped (past its cap, or the raw bytes 0xFF 0xFE) are counted too.
     assert_eq!(small.dropped(Dropped::NotText { bytes: 2 }), SessionEvent::Ignored(Skipped::NotText { bytes: 2 }));
     assert_eq!(small.dropped(Dropped::TooLong { bytes: 9_000_000 }), SessionEvent::Ignored(Skipped::TooLong { bytes: 9_000_000 }));
     assert_eq!(small.skipped(), 3);
 
-    // Odd shapes inside known types never panic.
     let mut parser = ClaudeParser::new(1 << 20);
     for line in [
         r#"{"type":"system"}"#,
@@ -435,9 +374,6 @@ fn hostile_lines_are_typed_or_skipped_and_counted() {
     }
 }
 
-// --- arguments and the tool server configuration -------------------------------------------------
-
-/// The command line is the spike's, with the model on every start and the session id or resume.
 #[test]
 fn the_command_line_names_the_model_and_the_session() {
     let mcp = Path::new("/tmp/archforge-agent/conversation-x/claude-mcp.json");
@@ -475,9 +411,6 @@ fn the_command_line_names_the_model_and_the_session() {
     assert_eq!(text(command_line(&resume, mcp)), expected(["--resume", SESSION]), "a resume names the model again");
 }
 
-/// The configuration starts the bridge with the conversation's token file, read-only unless changes
-/// are allowed, blanks the key for it, names no server at all without a bridge, and refuses what
-/// `archforge-cli` would refuse.
 #[test]
 fn the_tool_server_configuration_is_read_only_unless_allowed() {
     let read_only: Value = serde_json::from_str(&mcp_config(Some(&bridge(false))).unwrap()).unwrap();
@@ -509,11 +442,6 @@ fn the_tool_server_configuration_is_read_only_unless_allowed() {
     }
 }
 
-// --- sessions against fake runtimes --------------------------------------------------------------
-
-/// The key reaches `claude` only as `ANTHROPIC_API_KEY` in its environment: never on its command
-/// line, in the tool server configuration (where it is blanked), an event, an error, a `Debug`
-/// output or a log line, even when the runtime echoes it back on every stream.
 #[test]
 fn the_key_reaches_only_the_runtime_environment() {
     capture_logs();
@@ -536,7 +464,6 @@ exit 3"#;
     let mut session = ClaudeSession::start(&runtime, &folder, cfg, canary()).unwrap();
     assert!(!format!("{session:?}").contains(CANARY));
     session.send("hello").unwrap();
-    // Between the error line and the result, the turn's state holds the error's words.
     let mut events = events_until(&mut session, |e| matches!(e, SessionEvent::TextDelta { text } if text == "marker"));
     assert!(!format!("{session:?}").contains(&CANARY[..20]), "{session:?}");
     session.stop().unwrap();
@@ -577,8 +504,6 @@ exit 3"#;
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A replayed turn end to end through `spawn`: the message goes out as one stream-json line, the
-/// events come back in order, and the runtime stays up until shut down.
 #[test]
 fn a_replayed_turn_runs_end_to_end() {
     let base = scratch("replay");
@@ -605,7 +530,6 @@ fn a_replayed_turn_runs_end_to_end() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// Stop sends the `interrupt` control request: the turn ends as stopped, the runtime stays up.
 #[test]
 fn stop_sends_the_interrupt_control_request() {
     let base = scratch("stop");
@@ -629,14 +553,6 @@ fn stop_sends_the_interrupt_control_request() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A refused stop request falls back to SIGINT to the runtime, which ends the turn. The fake waits
-/// for the signal in a loop of built-in commands, not in `read`: the system shell defers a trap
-/// whose signal comes just before `read` blocks until the next input line, which a stopped turn
-/// never sends (AR-406). Nor does the loop start a program such as `sleep`: macOS's `/bin/sh`
-/// (bash 3.2) now and then loses a trapped SIGINT that comes while it runs programs in a loop, and
-/// the turn then never ends (a probe lost 7 of 5,300 signals so and none of 7,000 in a loop of
-/// built-ins). The loop spins only from the refusal to the signal, which the session sends as soon
-/// as it reads the refusal.
 #[test]
 fn a_refused_stop_request_falls_back_to_sigint() {
     let base = scratch("sigint");
@@ -659,8 +575,6 @@ fn a_refused_stop_request_falls_back_to_sigint() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A runtime that ends during a turn fails the turn and ends the session with the reason; one too
-/// old for a flag is a missing runtime.
 #[test]
 fn an_end_during_a_turn_fails_it() {
     let base = scratch("crash");
@@ -685,7 +599,6 @@ fn an_end_during_a_turn_fails_it() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// Only a Claude runtime is driven by the Claude adapter.
 #[test]
 fn settings_are_refused_before_anything_starts() {
     let base = scratch("refuse");
@@ -697,8 +610,6 @@ fn settings_are_refused_before_anything_starts() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A key in the bridge's settings (pasted into the origin label) is refused before anything is
-/// written, as it would stand on the bridge's command line.
 #[test]
 fn a_key_in_the_tool_server_configuration_is_refused() {
     let base = scratch("origin-key");
@@ -712,7 +623,6 @@ fn a_key_in_the_tool_server_configuration_is_refused() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A link planted where the configuration goes is replaced, never written through.
 #[test]
 fn the_configuration_never_follows_a_link() {
     let base = scratch("link");
@@ -731,8 +641,6 @@ fn the_configuration_never_follows_a_link() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A runtime writing only lines that mean nothing cannot hold `next_event` past its timeout, so
-/// `stop` and `shutdown` stay reachable.
 #[test]
 fn lines_that_mean_nothing_cannot_hold_next_event() {
     let base = scratch("noise");
@@ -751,18 +659,6 @@ fn lines_that_mean_nothing_cannot_hold_next_event() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-// --- the real round trip -------------------------------------------------------------------------
-
-/// One real turn with an installed Claude Code, a real key and a running Archforge. Ignored: it
-/// costs a little and needs the owner's OK. To run it, start Archforge with `--control <port>`,
-/// build `archforge-cli`, and run
-/// `read -rs ARCHFORGE_LIVE_KEY && export ARCHFORGE_LIVE_KEY` (so the key stays out of the shell's
-/// history), then `ARCHFORGE_LIVE_PORT=<port> ARCHFORGE_LIVE_CLI=<abs path to archforge-cli>
-/// ARCHFORGE_LIVE_TOKEN_FILE=<abs path to control-<port>.token in the settings folder>
-/// cargo test -p archforge-agents --test claude -- --ignored --nocapture`.
-/// It checks the spike's open round-trip items 1, 2, 4 and 5: the event order with a real tool
-/// call, whether `init` comes once per process or per turn, that the bridge does not see the key
-/// (look at its environment by hand), and a resume with "Allow changes" switched on.
 #[test]
 #[ignore = "a real round trip: needs a real key, a running Archforge and the owner's OK"]
 fn a_real_round_trip() {

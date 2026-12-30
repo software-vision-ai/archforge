@@ -1,30 +1,21 @@
-//! How Archforge judges the merges a branch comes from before it reads it: every way a bad merge
-//! may come into a project, every way a branch is read, versions that come from many, copies whose
-//! history was cut, reads that fail, and what is remembered.
-
 use archforge_project::{Error, JudgingFault, fail_judging, judging_goes_well};
 
 use super::crossed::{BY, Crossed, edited};
 use super::merging::sorted;
 use super::*;
 
-/// The number of the rule the merges are judged by, as the file of what is remembered begins.
 const RULE: &str = "2";
 
-/// The commit `dolt --branch=… reset --hard` in the message `said` goes back to.
 fn back(said: &str) -> &str {
     let after = said.split_once(" reset --hard ").unwrap_or_else(|| panic!("no way back: {said}")).1;
     after.lines().next().unwrap()
 }
 
-/// The merge the message `said` names.
 pub(super) fn merge(said: &str) -> &str {
     let named = said.lines().find_map(|line| line.strip_prefix("That takes the branch back to before the merge ")?.strip_suffix('.'));
     named.unwrap_or_else(|| panic!("no merge is named: {said}"))
 }
 
-/// Goes every way Archforge has to what `branch` holds, and gives what each said; what `head`, its
-/// newest version, holds is asked for in the last two.
 fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let name = |of: &str| SafeBranch::typed(&format!("{of} {}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).unwrap();
@@ -32,9 +23,6 @@ fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     let (at, head) = (SafeBranch::typed(branch).unwrap(), x.head(branch));
     p.set_current_branch(at.clone());
     let opened = p.prepare_model(schema).map_err(|e| e.to_string());
-    // With work of its own, as when that came in while the project was open: the version the new branch starts at
-    // is judged. Beside a merge that is not finished that is the one before it, which may be good when the merge
-    // is what keeps the branch from being read.
     p.go_by_what_is_there().unwrap();
     let made = name("work");
     let from_work = p.create_branch_from_work(&made, Some(&x.first), schema).map(|_| ()).map_err(|e| e.to_string());
@@ -60,14 +48,10 @@ fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     ]
 }
 
-/// The names of the branches there are.
 fn branches(project: &Project) -> Vec<String> {
     working(project).query("SELECT name FROM dolt_branches ORDER BY name").unwrap()
 }
 
-/// Case 102: however a bad merge comes into a branch, no way reads the branch, each says how to go
-/// back, to the branch's own version from before it, and nothing changes. Taken back, or given up
-/// before it was finished, the branch is read by every way.
 #[test]
 fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     let x = Crossed::new("Ways");
@@ -78,7 +62,6 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
         assert_eq!(x.before(merge(&x.refused(branch)))[0], to, "{what}: the merge taken back");
         for (way, said) in ways(&x, branch) {
             let said = said.expect_err(&format!("{what}: {way} reads it"));
-            // A version is of every branch that comes from it, so its way back is the one of any of them.
             let right = way == "a branch from its version" || back(&said) == to;
             assert!(said.contains("had changed Loose.") && right, "{what}: {way} says {said}");
         }
@@ -120,8 +103,6 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.on("forward", &format!("CALL DOLT_RESET('--hard', '{main}')"));
     taken("taken back further", "forward", &x.first);
 
-    // A merge that is not finished: what stands on the branch is of no version yet, so its versions
-    // can be read and the branch cannot.
     x.branch("open", "one");
     x.on("open", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'other')");
     let before = state_of(&x.project, "open");
@@ -138,10 +119,6 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.project.close().unwrap();
 }
 
-/// A branch that comes from a bad merge has another one on it that is not finished. The way back ends in a
-/// reset, which would throw that one away. So whatever reads the branch or a version of it says to finish
-/// or give up that one first, by the branch's name, and gives no way back. Another branch at the same
-/// version has its own way back all the while, and once the merge is given up so has the first.
 #[test]
 fn no_way_back_is_given_while_a_merge_on_the_branch_is_not_finished() {
     let x = Crossed::new("Not finished");
@@ -173,9 +150,6 @@ fn no_way_back_is_given_while_a_merge_on_the_branch_is_not_finished() {
     x.project.close().unwrap();
 }
 
-/// The project's settings are judged as the model is. Two branches crossed over the project's name, which
-/// one had taken out and the other changed, and one has the old name by now. Only by hand, as Archforge
-/// never takes a setting out; where both change one, Dolt refuses the merge itself.
 #[test]
 fn a_clash_over_the_projects_settings_is_refused_and_named() {
     let x = Crossed::new("Settings");
@@ -210,9 +184,6 @@ fn a_clash_over_the_projects_settings_is_refused_and_named() {
     x.project.close().unwrap();
 }
 
-/// Makes branches named `{name}-0` and on from the newest version of `main`, one for each of `clash`:
-/// it saves that and goes back to what `main` has. What it saved stays on `{name}-0-saved` and on. The
-/// branches from the number `first` on then take what every other had saved.
 fn crossed_by_all(x: &Crossed, name: &str, clash: &[rows::Rows], first: usize) {
     let all: Vec<String> = (0..clash.len()).map(|n| format!("{name}-{n}")).collect();
     for (branch, clash) in all.iter().zip(clash) {
@@ -226,24 +197,18 @@ fn crossed_by_all(x: &Crossed, name: &str, clash: &[rows::Rows], first: usize) {
     }
 }
 
-/// How many newest versions both `one` and `other` come from.
 fn common(x: &Crossed, one: &str, other: &str) -> usize {
     let query = format!("SELECT COUNT(*) FROM DOLT_MERGE_BASES('{}', '{}')", x.head(one), x.head(other));
     working(&x.project).query_first(query).unwrap().unwrap()
 }
 
-/// Of more than two common versions each two are merged, and so are common versions that come from
-/// several themselves. Where nothing clashes among them the merge is taken; where something does, it is
-/// taken when both sides have that alike and refused when they do not.
 #[test]
 fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     let x = Crossed::new("Many");
     let class = |name: &str, n: u64| edited(&x.schema, &x.first, &[("uml.class.add", json!({ "package": x.o["P"], "name": name }))], n << 42);
     let changed = edited(&x.schema, &x.first, &[("uml.class.set", json!({ "class": x.o["Loose"], "abstract": true }))], 1 << 45);
-    // Three that do not clash.
     crossed_by_all(&x, "calm", &[class("C0", 1), class("C1", 2), class("C2", 3)], 0);
     assert_eq!(common(&x, "calm-0", "calm-1"), 3);
-    // Each has taken back what it had made itself and has what the two others made.
     let made = |of: &str| {
         let names = "SELECT GROUP_CONCAT(name ORDER BY name) FROM uml_class WHERE name IN ('C0', 'C1', 'C2')";
         x.project.first_on_branch(of, names).unwrap()
@@ -253,7 +218,6 @@ fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     let looked = x.judged("calm-0").unwrap();
     assert_eq!((looked.several, looked.clashing), (1, 0), "{looked:?}");
     assert_eq!(made("calm-0"), "C2", "what either took back is gone");
-    // Three of which the last two clash.
     crossed_by_all(&x, "loud", &[class("L0", 4), x.gone.clone(), changed.clone()], 1);
     assert_eq!(common(&x, "loud-1", "loud-2"), 3);
     x.save("loud-1", &x.first);
@@ -267,8 +231,6 @@ fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     x.takes("apart", "loud-2");
     assert!(x.refused("apart").contains("had changed Loose."), "{}", x.refused("apart"));
 
-    // Two that crossed twice, so that the two versions they come from come from two themselves: over
-    // Loose and then over Moves, or over nothing.
     for (name, clashes) in [("deep", true), ("still", false)] {
         crossed_by_all(&x, name, &if clashes { [x.gone.clone(), changed.clone()] } else { [class("D0", 5), class("D1", 6)] }, 0);
         let [one, other] = [0, 1].map(|n| format!("{name}-{n}"));
@@ -276,7 +238,6 @@ fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
         let second = [("element.remove", moves), ("uml.class.set", json!({ "class": x.o["Moves"], "abstract": true }))];
         let mut has = Vec::new();
         for (n, (branch, clash)) in [&one, &other].into_iter().zip(second).enumerate() {
-            // Something of its own, so that neither only moves forward to the other.
             let own = class(&format!("Own{n}"), 7 + n as u64);
             let marked = if clashes { edited(&x.schema, &own, &[clash], 1 << 46) } else { class(&format!("Owned{n}"), 9 + n as u64) };
             x.save(branch, &marked);
@@ -304,9 +265,6 @@ fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     x.project.close().unwrap();
 }
 
-/// Three branches take one another round after round, so any two come from the three of the round before,
-/// and each two of those from the three before them, by twice as many ways every round. What three come to
-/// is worked out once. A bad merge on top is still refused, and a good one taken.
 #[test]
 fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
     let x = Crossed::new("Rounds");
@@ -327,7 +285,6 @@ fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
     let [one, other] = [0, 1].map(|n| format!("{ROUNDS}-{n}"));
     assert_eq!(common(&x, &one, &other), 3);
     let looked = x.judged(&one).unwrap();
-    // Its own two of the last round, and all six of each before that but the first, where two come from one.
     assert_eq!((looked.several, looked.clashing), (2 + 6 * (ROUNDS - 2), 0), "{looked:?}");
     assert_eq!(looked.folded, 4 * (ROUNDS - 1), "the three of each round but the last, and each two of them, once: {looked:?}");
 
@@ -342,10 +299,6 @@ fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
     x.project.close().unwrap();
 }
 
-/// Commits what the three `branches` hold again and again, each time by another message, until the names
-/// of three of these versions, one of each branch, have stood in every one of the six orders. Gives a
-/// branch at each of the three for every order. The first branch's versions are the oldest and the last
-/// one's the newest, whatever their names, as Dolt goes by that.
 fn in_every_order(x: &Crossed, branches: [&str; 3]) -> Vec<[String; 3]> {
     let mut made: [Vec<(String, String)>; 3] = Default::default();
     let mut orders = BTreeMap::new();
@@ -372,8 +325,6 @@ fn in_every_order(x: &Crossed, branches: [&str; 3]) -> Vec<[String; 3]> {
     orders.into_values().collect()
 }
 
-/// Merges `from` into a copy of `into`; what Archforge says to it when Dolt takes it, and none when Dolt
-/// refuses it. Neither refusal changes anything.
 fn copy_takes(x: &Crossed, into: &str, from: &str) -> Option<Result<rows::Rows, String>> {
     let copy = format!("{into}-takes-{from}");
     x.branch(&copy, into);
@@ -396,11 +347,6 @@ fn copy_takes(x: &Crossed, into: &str, from: &str) -> Option<Result<rows::Rows, 
     })
 }
 
-/// Case 121: a clash of two of three common versions is not hidden by the third, whatever their names.
-/// One changed a view's text and what it is kept as, the two others came from one that changed the text
-/// alone and changed it back and once more. Merged one after the other the first two make what the third
-/// then changes without a clash, and the outcome is what one side has by now: so its work on the view
-/// would count as none, and the other side's removal be taken.
 #[test]
 fn a_clash_of_two_of_three_common_versions_is_seen_whatever_their_names() {
     let mut x = Crossed::new("Three");
@@ -446,10 +392,6 @@ fn a_clash_of_two_of_three_common_versions_is_seen_whatever_their_names() {
     x.project.close().unwrap();
 }
 
-/// Cases 122 and 123: three common versions that each changed another element have one state, and what
-/// either side does since is taken, with all three changes there. Where two of them changed different
-/// parts of one element it has none: the merge is taken while both sides have that element alike and
-/// refused once one has changed it further. So it is whatever the names of the versions.
 #[test]
 fn three_common_versions_have_one_state_where_one_of_them_has_the_last_word() {
     let x = Crossed::new("Last word");
@@ -487,7 +429,6 @@ fn three_common_versions_have_one_state_where_one_of_them_has_the_last_word() {
                 let taken = copy_takes(&x, into, from).expect("Dolt takes it").unwrap_or_else(|e| panic!("{what} {n}: {e}"));
                 assert!(sorted(&taken) == both(class("Mine")), "{what} {n}: another result");
             }
-            // Now the element at stake.
             let further = format!("{what}-further-{n}");
             x.branch(&further, &one);
             let mine = rows_on(&x.project, &x.schema, &one);
@@ -508,8 +449,6 @@ fn three_common_versions_have_one_state_where_one_of_them_has_the_last_word() {
     x.project.close().unwrap();
 }
 
-/// A merge whose versions hold other columns than this Archforge's, or a table of the person's own,
-/// cannot be worked out again and is refused, though the branch has the right tables by now.
 #[test]
 fn a_merge_that_cannot_be_worked_out_is_refused() {
     for (n, (change, back_again, why)) in [
@@ -535,8 +474,6 @@ fn a_merge_that_cannot_be_worked_out_is_refused() {
     }
 }
 
-/// A table that only one of the two sides has is compared with no other, and is refused all the same
-/// when it has a column too many: Archforge could not read it either.
 #[test]
 fn a_table_only_one_side_has_is_refused_with_a_column_too_many() {
     let x = Crossed::new("One side");
@@ -557,9 +494,6 @@ fn a_table_only_one_side_has_is_refused_with_a_column_too_many() {
     x.project.close().unwrap();
 }
 
-/// A view the person made in the project's database is no table of the model: Dolt lists it with every
-/// version, also with those that never had it. A good merge stays good, with the view committed or not,
-/// and a bad one stays bad.
 #[test]
 fn a_view_of_the_persons_own_changes_nothing_in_the_judging() {
     let x = Crossed::new("View");
@@ -586,13 +520,10 @@ fn a_view_of_the_persons_own_changes_nothing_in_the_judging() {
     x.project.close().unwrap();
 }
 
-/// The read to fail after the one that came after `well` good ones: each of the first, which look at the
-/// history, and then some of those of the tables, which are many and alike. With `EVERY_READ` set, each.
 fn next_read(well: usize) -> usize {
     if well < 8 || std::env::var_os("EVERY_READ").is_some() { well + 1 } else { well + 53 }
 }
 
-/// Runs Dolt's command line in `dir` with settings of its own; the answer and what it wrote.
 pub(super) fn typed(env: &Env, dir: &Path, args: &[&str]) -> (bool, String) {
     let home = Home::prepare(&env.base.join("typed")).unwrap();
     let mut command = Command::new(env.dolt.path());
@@ -601,13 +532,11 @@ pub(super) fn typed(env: &Env, dir: &Path, args: &[&str]) -> (bool, String) {
     (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
-/// [`typed`], which must go well.
 pub(super) fn dolt(env: &Env, dir: &Path, args: &[&str]) {
     let (well, said) = typed(env, dir, args);
     assert!(well, "dolt {}: {said}", args.join(" "));
 }
 
-/// The folder `from` with all it holds, copied to `to`, but for `but` at its top.
 pub(super) fn copied(from: &Path, to: &Path, but: &str) {
     std::fs::create_dir(to).unwrap();
     std::fs::set_permissions(to, std::fs::metadata(from).unwrap().permissions()).unwrap();
@@ -617,8 +546,6 @@ pub(super) fn copied(from: &Path, to: &Path, but: &str) {
     }
 }
 
-/// The depth a clone of `branch` needs to have every version it comes from: how far the farthest is,
-/// each by its shortest way.
 fn depth(project: &Project, branch: &str) -> usize {
     let head = project.head_of(branch).unwrap();
     let log: Vec<(String, Option<String>)> =
@@ -634,7 +561,6 @@ fn depth(project: &Project, branch: &str) -> usize {
     depth
 }
 
-/// What a copy says of itself: good, a bad merge, or that its history was cut. Anything else fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Says {
     Taken,
@@ -654,16 +580,9 @@ fn says(project: &Project, schema: &ModelSchema, what: &str) -> Says {
     }
 }
 
-/// Copies made with `dolt clone --depth`, at every depth, of a branch with a bad merge and of one with
-/// a good merge, both with a save on top, with everything that could be remembered in them: nothing,
-/// one version alone, both sides of the merge without the merge, and all that is good. A cut copy is
-/// refused as such unless its newest version was judged with its whole history. It never calls the
-/// good merge bad and never takes the bad one. Read after read is made to fail in them as well, in each
-/// way, and says the same or that the history was cut.
 #[test]
 fn a_copy_whose_history_was_cut_says_so() {
     let x = Crossed::new("Cut");
-    // A good merge of two branches that crossed: by then both have Loose as it was at first.
     x.branch("bad", "one");
     x.branch("good", "one");
     x.branch("side", "other");
@@ -737,8 +656,6 @@ fn a_copy_whose_history_was_cut_says_so() {
                     assert!(!now.contains(&newest), "{what}: the bad branch is remembered as good");
                 }
             }
-            // A read that fails in a cut copy is the cut history's, whatever is remembered. An answer may
-            // be empty anyway, and then it is no failure.
             if !is_whole && depth.is_some_and(|depth| depth % 3 == 1 || std::env::var_os("EVERY_READ").is_some()) {
                 for set in &sets[..3] {
                     for fault in [JudgingFault::Refused, JudgingFault::Lost, JudgingFault::Empty] {
@@ -765,10 +682,6 @@ fn a_copy_whose_history_was_cut_says_so() {
     }
 }
 
-/// Each read of the judging fails in turn, refused, with the connection lost or with an empty answer, in
-/// a project with its whole history, on a good merge and on a bad one. The branch is not read, the
-/// reason is the read's own and gives no command, the merge is not called bad, and nothing is
-/// remembered. Once the read works again, the answer is the right one.
 #[test]
 fn a_read_that_fails_says_nothing_of_the_merge() {
     let x = Crossed::new("Reads");
@@ -795,14 +708,11 @@ fn a_read_that_fails_says_nothing_of_the_merge() {
                     Err(Error::MergesUnchecked { why }) => {
                         let said = Error::MergesUnchecked { why: why.clone() }.to_string();
                         assert!(!why.is_empty() && said.contains(&why) && said.contains("could not be checked"), "{case}: {said}");
-                        // Of several words each: a version's name can hold "cut", and a lost connection may
-                        // have been "reset by peer".
                         let of_the_merge = ["dolt ", "reset --hard", "lost something", "history was cut"];
                         assert!(!of_the_merge.iter().any(|words| said.contains(words)), "{case}: {said}");
                         assert!(!memory.exists(), "{case}: something is remembered");
                         *failed.entry((branch, format!("{fault:?}"))).or_insert(0) += 1;
                     }
-                    // A table without a row, and a list that has none, read as empty either way.
                     Ok(_) if fault == JudgingFault::Empty && branch == "good" => {}
                     Err(Error::BadMerge { .. }) if fault == JudgingFault::Empty && branch == "one" => {}
                     other => panic!("{case}: {other:?}"),
@@ -814,7 +724,6 @@ fn a_read_that_fails_says_nothing_of_the_merge() {
         }
     }
     assert_eq!(failed.len(), 6, "{failed:?}");
-    // On opening too: refused, and opened once the read works.
     _ = std::fs::remove_file(&memory);
     x.project.set_current_branch(SafeBranch::typed("good").unwrap());
     fail_judging(x.project.path(), 3, JudgingFault::Lost);
@@ -824,8 +733,6 @@ fn a_read_that_fails_says_nothing_of_the_merge() {
     x.project.close().unwrap();
 }
 
-/// What is remembered only saves time. Lost, damaged, of another rule, a link, or naming a version that
-/// is gone, it changes no answer; nor does it with more branches than it remembers.
 #[test]
 fn what_is_remembered_changes_no_answer() {
     let x = Crossed::new("Memory");
@@ -873,7 +780,6 @@ fn what_is_remembered_changes_no_answer() {
     }
     std::fs::remove_file(&memory).unwrap();
     right("lost");
-    // A link is not followed, and what it points at stays.
     let elsewhere = x.env.base.join("elsewhere");
     std::fs::write(&elsewhere, &whole).unwrap();
     std::fs::remove_file(&memory).unwrap();
@@ -881,7 +787,6 @@ fn what_is_remembered_changes_no_answer() {
     assert_eq!(x.judged("good").unwrap(), looked, "a link");
     assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), whole);
 
-    // Seventy branches, each with a version of its own, one after the other.
     std::fs::remove_file(&memory).unwrap();
     right("before the many");
     for n in 0..70 {

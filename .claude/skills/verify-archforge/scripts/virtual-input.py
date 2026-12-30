@@ -18,10 +18,9 @@ only keyboard, and the app misses the first character of about half of them.
 import array, os, select, socket, struct, sys, time
 
 BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
-MODS = {"shift": 1, "ctrl": 4, "alt": 8}  # the modifier bits of the keymap below
+MODS = {"shift": 1, "ctrl": 4, "alt": 8}
 KEYMAP = (b'xkb_keymap { xkb_keycodes { include "evdev+aliases(qwerty)" }; xkb_types { include "complete" }; '
           b'xkb_compat { include "complete" }; xkb_symbols { include "pc+us+inet(evdev)" }; };\0')
-# A new object takes the next free number, so these follow the order of the requests in main.
 DISPLAY, REGISTRY, SYNC, SEAT, POINTERS, POINTER, KEYBOARDS, KEYBOARD = range(1, 9)
 
 
@@ -43,7 +42,6 @@ class Wayland:
         self.send(REGISTRY, 0, f"II{padded}sII", name, len(text), text, 1, new)
 
     def read(self):
-        """The events that have arrived; exits once the compositor is gone or refuses a request."""
         try:
             chunk = self.sock.recv(65536)
         except ConnectionResetError:
@@ -75,7 +73,6 @@ def play(way, size, steps):
     try:
         run(way, size, steps)
     except Exception:
-        # A refused step must not leave a button or a key down for the next request.
         for button in list(held):
             run(way, size, f"up {button}")
         run(way, size, "mods")
@@ -89,8 +86,8 @@ def run(way, size, steps):
             x, y = (round(float(a)) for a in args)
             if not (0 <= x < size[0] and 0 <= y < size[1]):
                 raise ValueError(f"({x}, {y}) is outside the {size[0]}x{size[1]} screen")
-            way.send(POINTER, 1, "IIIII", now(), x, y, *size)  # motion_absolute
-            way.send(POINTER, 4)  # frame
+            way.send(POINTER, 1, "IIIII", now(), x, y, *size)
+            way.send(POINTER, 4)
         elif verb in ("down", "up"):
             way.send(POINTER, 2, "III", now(), BUTTONS[args[0]], int(verb == "down"))
             (held.add if verb == "down" else held.discard)(args[0])
@@ -99,8 +96,8 @@ def run(way, size, steps):
             for axis, notches in ((1, int(args[0])), (0, int(args[1]))):
                 for _ in range(abs(notches)):
                     sign = 1 if notches > 0 else -1
-                    way.send(POINTER, 5, "I", 0)  # axis_source: wheel
-                    way.send(POINTER, 7, "IIii", now(), axis, sign * 15 * 256, sign)  # axis_discrete
+                    way.send(POINTER, 5, "I", 0)
+                    way.send(POINTER, 7, "IIii", now(), axis, sign * 15 * 256, sign)
                     way.send(POINTER, 4)
                     time.sleep(0.03)
         elif verb == "mods":
@@ -113,7 +110,7 @@ def run(way, size, steps):
 
 def serve(path, size):
     way = Wayland()
-    way.send(DISPLAY, 1, "I", REGISTRY)  # get_registry
+    way.send(DISPLAY, 1, "I", REGISTRY)
     way.send(DISPLAY, 0, "I", SYNC)
     names, synced = {}, False
     while not synced:

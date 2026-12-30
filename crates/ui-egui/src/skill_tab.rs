@@ -1,12 +1,3 @@
-//! A skill open in its own tab in the centre, beside the diagrams (the design's frame "Skills · A
-//! skill open in its own tab, edited as Markdown"): the skill's name and where it sits, the
-//! formatting toolbar, the Write / Preview switch, and its text. Write edits the Markdown source,
-//! styled as it is typed (`crate::markdown`); Preview draws the page it makes. The text is kept
-//! through `skill.set-body` once typing pauses, when the tab closes, on Save and before the
-//! project is parked or the window quits; each keeping is one undo step. Above the text sit the
-//! skill's name, as the page's title, and where it sits. The Skills panel lists the skills; its +
-//! makes one and opens it here, its name ready to type.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -20,29 +11,20 @@ use crate::markdown::{self, Format};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
-/// How long typing pauses before the text is kept, in seconds.
 const IDLE: f64 = 0.8;
-/// The page's margins and its column's widest.
 const MARGIN: f32 = 56.0;
 const COLUMN: f32 = 760.0;
-/// A toolbar button's side and the gap after it.
 const BUTTON: f32 = 28.0;
 const GAP: f32 = 8.0;
 
-/// Whether `doc`'s text waits to be kept: it changed since the store last had it, and the store
-/// has not already refused it as it stands.
 fn pending(doc: &Doc) -> bool {
     doc.text != doc.saved && doc.refused.as_ref().is_none_or(|(t, _)| *t != doc.text)
 }
 
-/// Opens a skill in its tab, added when it has none.
 pub fn open(shell: &mut Shell, id: Uuid) {
     shell.cx(|cx| open_cx(cx, id));
 }
 
-/// The text a new skill starts from, shaped as an agent's skill is, in the interface's language:
-/// a header with its name and a description that says when to read it, the name as the title, a
-/// line on what it is for, then Rules and Examples, each with a hint to write over.
 pub fn template(name: &str) -> String {
     format!(
         "---\nname: {slug}\ndescription: \"{when}\"\n---\n\n# {name}\n\n{purpose}\n\n## {rules}\n\n- {rule}\n- {another}\n\n## {examples}\n\n- {good}\n- {bad}\n",
@@ -58,9 +40,6 @@ pub fn template(name: &str) -> String {
     )
 }
 
-/// `text` following a rename, or none when nothing in it names the skill: the header's
-/// `name: <old>` becomes `name: <new>` (as slugs), and a title `# <old>` (the first line after the
-/// header) becomes `# <new>`. Any other text is left as it is.
 pub fn retitle(text: &str, old: &str, new: &str) -> Option<String> {
     let header = markdown::body_start(text);
     let (old_slug, new_slug) = (markdown::slug(old), markdown::slug(new));
@@ -93,8 +72,6 @@ pub fn retitle(text: &str, old: &str, new: &str) -> Option<String> {
     changed.then_some(out)
 }
 
-/// Makes a skill on `subject` (the model when none) under a fresh name, its text the template, and
-/// opens it in its tab, the name selected for typing.
 pub fn create(shell: &mut Shell, subject: Option<Uuid>) {
     let Some(session) = shell.session.as_mut() else { return };
     let store = session.doc();
@@ -106,7 +83,6 @@ pub fn create(shell: &mut Shell, subject: Option<Uuid>) {
     let subject_id = subject.map(|s| s.to_string()).unwrap_or_default();
     match session.execute("skill.add", &json!({ "subject": subject_id, "name": name, "body": template(&name) })) {
         Ok(out) => {
-            // skill.add selects the new skill; the panel stays on the element it sits on.
             let ids: Vec<String> = subject.into_iter().map(|s| s.to_string()).collect();
             let _ = session.execute("view.select", &json!({ "ids": ids }));
             let Some(id) = out.value["id"].as_str().and_then(Uuid::parse) else { return };
@@ -119,9 +95,6 @@ pub fn create(shell: &mut Shell, subject: Option<Uuid>) {
     }
 }
 
-/// Keeps every open skill's text the store does not have yet: the ones whose typing paused, or
-/// all of them when `force`, or only `only`'s when given. A text the store took back, through
-/// undo or another editor, replaces one with nothing waiting.
 pub fn sync(shell: &mut Shell, now: f64, force: bool, only: Option<Uuid>) {
     let Some(session) = shell.session.as_mut() else { return };
     for doc in shell.canvas.skills.iter_mut().filter(|d| only.is_none_or(|o| o == d.skill)) {
@@ -144,28 +117,23 @@ pub fn sync(shell: &mut Shell, now: f64, force: bool, only: Option<Uuid>) {
     }
 }
 
-/// The open skills' texts the store would not take, for the log at exit: how many and how long.
 pub fn unkept(state: &crate::canvas::State) -> Vec<(Uuid, usize)> {
     state.skills.iter().filter(|d| d.text != d.saved).map(|d| (d.skill, d.text.chars().count())).collect()
 }
 
-/// Why a project cannot close while a skill's text in it is refused.
 pub fn unkept_reason() -> String {
     tr("A skill's text could not be kept; its tab says why.")
 }
 
-/// Whether some open skill has text waiting to be kept.
 pub fn waiting(shell: &Shell) -> bool {
     shell.canvas.skills.iter().any(pending)
 }
 
-/// Drops the texts of skills whose tab closed.
 pub fn retain_valid(state: &mut crate::canvas::State) {
     let tabs = state.tabs.clone();
     state.skills.retain(|d| tabs.contains(&d.skill));
 }
 
-/// Where the skill sits, as the line under its name.
 fn place(store: &Store, s: Obj) -> String {
     match archforge_core::skills::subject_of(store, s) {
         Some(o) => fmt(&tr("Skill · on {subject}"), &[("subject", &crate::diagrams::subject_name(store, o))]),
@@ -173,8 +141,6 @@ fn place(store: &Store, s: Obj) -> String {
     }
 }
 
-/// Above the text: the name as the title with the bin at its right, and where the skill sits.
-/// Gives the y under them.
 #[allow(clippy::too_many_arguments)]
 fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f32, mut y: f32, i: usize, s: Obj) -> f32 {
     let paint = ui.painter().clone();
@@ -184,7 +150,6 @@ fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f
     let place = place(store, s);
     let id = shell.canvas.skills[i].skill;
 
-    // The name, typed in place as the title.
     let name_id = widgets::egui_id("workspace.skill.name");
     let typing = ctx.memory(|m| m.has_focus(name_id));
     if !typing && !shell.canvas.skills[i].focus_name {
@@ -228,7 +193,6 @@ fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f
             Some(Err(e)) => Some(crate::panels::refusal(shell.notation_uis, &e)),
             _ => None,
         };
-        // The text's title follows the name, kept at the next frame.
         if doc.settings_refused.is_none()
             && let Some(text) = retitle(&doc.text, &stored, name.trim())
         {
@@ -254,7 +218,6 @@ fn header(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, left: f32, width: f
     y + 4.0
 }
 
-/// Draws the open skill over `r`, the centre under the tab strip.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.surface);
@@ -269,7 +232,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
         return;
     }
 
-    // The toolbar, and the Write / Preview switch at its right.
     let editor_id = widgets::egui_id("workspace.skill.text");
     let preview = shell.canvas.skills[i].preview;
     let mut pressed: Option<Format> = None;
@@ -290,7 +252,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
         }
         x += BUTTON + GAP;
     }
-    // Write and Preview as a pencil and an eye, their words on hover.
     let switch = Rect::from_min_size(pos2(left + width - 76.0, y - 1.0), vec2(76.0, 30.0));
     paint.rect_filled(switch, 8.0, p.page);
     let mut choose: Option<bool> = None;
@@ -332,8 +293,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
         let now = ui.input(|inp| inp.time);
         sync(shell, now, true, Some(id));
         let full = shell.canvas.skills[i].text.clone();
-        // The header is for the agent that reads the skill: the page shows its description as the
-        // lead, then the text under it.
         let text = full.get(markdown::body_start(&full)..).unwrap_or_default().to_string();
         widgets::record_visible(ui, &mut shell.registry, "workspace.skill.page", "text", page);
         let mut page = page;
@@ -355,8 +314,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
         egui::ScrollArea::vertical().id_salt(("workspace.skill.preview", id)).auto_shrink([false, false]).show(&mut child, |ui| {
             egui_commonmark::CommonMarkViewer::new().show(ui, &mut shell.markdown, &text);
         });
-        // A link the page asks to open waits for the confirmation; only a web or mail address
-        // that shows what it is gets that far.
         let asked: Vec<String> = ui.ctx().output_mut(|o| {
             let mut asked = Vec::new();
             let mut n = 0;
@@ -381,8 +338,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
     write(shell, ui, &mut child, p, page, i, editor_id, pressed);
 }
 
-/// The page's look in Preview: the shell's faces and colours in place of egui's. The viewer sizes
-/// its headings between Body and Heading, and marks strong text by its colour alone.
 fn preview_style(style: &mut egui::Style, p: &Palette) {
     use egui::{FontId, TextStyle};
     style.text_styles.insert(TextStyle::Body, types::BODY.font());
@@ -396,13 +351,9 @@ fn preview_style(style: &mut egui::Style, p: &Palette) {
     v.hyperlink_color = p.accent.into();
     v.code_bg_color = p.page.into();
     v.widgets.noninteractive.bg_stroke.color = p.border.into();
-    // A link's target shows on hover, whatever its words say.
     style.url_in_tooltip = true;
 }
 
-/// The link to offer to open, or none: a web address with a host and no user part before it, or a
-/// mail address whose only fields are subject, body, cc and bcc, with no hidden character or
-/// space anywhere in it.
 fn openable(url: &str) -> Option<String> {
     let url = url.trim();
     if url.is_empty() || url.chars().any(|c| archforge_core::skills::hidden(c) || c.is_whitespace()) {
@@ -424,7 +375,6 @@ fn openable(url: &str) -> Option<String> {
     None
 }
 
-/// The site a link leads to, as the confirmation names it: a web address's host, a mail address.
 fn site_of(url: &str) -> String {
     let lower = url.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
@@ -434,8 +384,6 @@ fn site_of(url: &str) -> String {
     rest.split('?').next().unwrap_or_default().to_string()
 }
 
-/// The confirmation over the page before a link opens: the address in full, Cancel and Open.
-/// Esc cancels; nothing opens without the click on Open.
 fn confirm_link(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rect, i: usize) {
     let Some(url) = shell.canvas.skills[i].link.clone() else { return };
     let prefix = format!("workspace.skill.link.{}", shell.canvas.skills[i].skill);
@@ -447,14 +395,9 @@ fn confirm_link(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rect, i: us
     }
 }
 
-/// The card that asks before `url` opens, over the top of `page`: the site on a line of its own,
-/// the whole address under it, Cancel and Open, its controls `{ids}.cancel` and `{ids}.open`.
-/// Gives true for Open, false for Cancel or Esc, none while it waits; it opens nothing itself.
 pub(crate) fn link_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rect, layer: &str, ids: &str, url: &str) -> Option<bool> {
     let width = page.width().clamp(0.0, 420.0);
     let inner = (width - 32.0).max(0.0);
-    // The site on a line of its own, its end kept when it is long, since the end names it; then the
-    // whole address over up to three rows.
     let site = site_of(url);
     let site = if site.chars().count() > 44 { format!("…{}", site.chars().skip(site.chars().count() - 43).collect::<String>()) } else { site };
     let paint = ui.painter();
@@ -473,7 +416,6 @@ pub(crate) fn link_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rec
     let height = 16.0 + 24.0 + site_g.size().y + 4.0 + url_g.size().y + 14.0 + crate::panels::FIELD + 16.0;
     let card = Rect::from_min_size(pos2(page.center().x - width / 2.0, page.top() + 24.0), vec2(width, height));
     let area = egui::Area::new(widgets::egui_id(layer)).order(egui::Order::Foreground).fixed_pos(card.min).show(ui.ctx(), |ui| {
-        // The card takes every click on it, so none reaches a link under it.
         widgets::catch(ui, card, widgets::egui_id(&format!("{ids}.card")));
         let paint = ui.painter().clone();
         paint.rect_filled(card, 8.0, p.surface);
@@ -519,15 +461,10 @@ pub(crate) fn link_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rec
     }
 }
 
-/// Whether ⌘ (Ctrl on other systems) is held and nothing else, as the actions' keys are matched.
 fn command_alone(held: egui::Modifiers) -> bool {
     crate::actions::held_exactly(held, egui::Modifiers::COMMAND)
 }
 
-/// Takes this frame's first press of ⌘B, ⌘I or ⌘K (Ctrl on other systems) and gives its format.
-/// Matched exactly: `consume_key` lets an extra Shift or Alt through, which would make ⇧⌘B bold.
-/// A press of K that is the link chord with more held is dropped: the text field reads any K with
-/// Control as "delete to the end of the paragraph", so Ctrl Shift K would delete on Windows and Linux.
 fn chord(inp: &mut egui::InputState) -> Option<Format> {
     let more = |held: &egui::Modifiers| held.ctrl && held.command && !command_alone(*held);
     inp.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::K, pressed: true, modifiers, .. } if more(modifiers)));
@@ -544,8 +481,6 @@ fn chord(inp: &mut egui::InputState) -> Option<Format> {
     Some(format)
 }
 
-/// The source, styled as it is typed, with the toolbar's edit and its shortcuts applied: ⌘B, ⌘I
-/// and ⌘K, each with exactly that modifier.
 #[allow(clippy::too_many_arguments)]
 fn write(shell: &mut Shell, ui: &egui::Ui, child: &mut egui::Ui, p: &Palette, page: Rect, i: usize, editor_id: egui::Id, pressed: Option<Format>) {
     let ctx = ui.ctx().clone();
@@ -611,7 +546,6 @@ fn write(shell: &mut Shell, ui: &egui::Ui, child: &mut egui::Ui, p: &Palette, pa
     }
 }
 
-/// A toolbar button's mark: a letter in the look it gives, or an icon.
 fn glyph(paint: &egui::Painter, b: Rect, f: Format, ink: ux::Colour) {
     let letter = |text: &str, strong: bool, italic: bool| {
         let ty = if strong { types::UI_STRONG } else { types::UI };
@@ -632,7 +566,6 @@ fn glyph(paint: &egui::Painter, b: Rect, f: Format, ink: ux::Colour) {
     }
 }
 
-/// Every text that reaches `tr` through a variable, for the catalogue tests.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     Format::ALL.iter().map(|(_, _, hint)| *hint).chain(["Write", "Preview", "Open link", "Remove"])
@@ -666,9 +599,6 @@ mod tests {
         assert_eq!(markdown::body_start("---\nname: x\n"), 0, "an unclosed header is text");
     }
 
-    /// A chord's press is taken out of the frame's input, in the shape a macOS keyboard sends and
-    /// in the others'; the rest stays, a press with Shift or with Control and ⌘ included. Only a K
-    /// the field would read as a deletion goes too (AR-450).
     #[test]
     fn a_chord_takes_its_own_press_and_leaves_the_rest() {
         use egui::{Key, Modifiers};
@@ -695,8 +625,6 @@ mod tests {
         assert_eq!(inp.events, kept);
     }
 
-    /// A text waits to be kept while it differs from the one the store has, unless the store
-    /// already refused it as it stands; a change after the refusal waits again.
     #[test]
     fn a_text_waits_to_be_kept_until_kept_or_refused_as_it_stands() {
         let doc = |text: &str, refused: Option<&str>| Doc {

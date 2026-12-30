@@ -1,11 +1,3 @@
-//! Nested classifiers in the shell (AR-132, design page 08, frames D1 to D4): Properties' Owner
-//! select in Package's place on every classifier, which moves the classifier under a package or a
-//! classifier (`uml.classifier.set-owner`, one undo step) and lists every owner that cannot take
-//! it disabled with the reason, those nested in it never; the Nested classifiers section of a
-//! class or an interface, whose `+` offers the kinds Models' New inside ▸ offers; and the making
-//! of one, named in place in Models. The rules are the model's (`archforge_uml::nesting`): the
-//! shell only asks them and says their answers in the user's words.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::nesting::{self, OwnerProblem};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
@@ -20,18 +12,12 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
 use archforge_shell_api::state::Explorer;
 
-/// The Owner select's id; its menu's rows add `.{i}` (D3).
 pub const OWNER_ID: &str = "workspace.properties.class.owner";
-/// The Nested classifiers section's `+`, its menu's rows `.{kind}`, and its rows `.{id}` under
-/// [`NESTED_ROW_ID`] (D1).
 pub const NESTED_ADD_ID: &str = "workspace.properties.class.nested.add";
 pub const NESTED_ROW_ID: &str = "workspace.properties.class.nested";
 
-/// The kinds a classifier may nest, in the menus' order: those Models' New inside ▸ and the
-/// section's `+` offer.
 pub(crate) const KINDS: [Classifier; 4] = [Classifier::Class, Classifier::Interface, Classifier::Enumeration, Classifier::DataType];
 
-/// The key `uml.nested.add` takes for a kind.
 fn command_kind(kind: Classifier) -> &'static str {
     match kind {
         Classifier::Interface => "interface",
@@ -45,14 +31,10 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// Whether `o` owns nested classifiers: a class, an interface or an association class.
 pub(crate) fn owns(store: &Store, o: Obj) -> bool {
     store.class_of(o).is_ok_and(nesting::can_own)
 }
 
-/// An owner's path as the Owner select shows it, by its names from the top: a package's from the
-/// root, a classifier's the classifiers that nest it and its own name (D3 names a class alone, its
-/// kind beside it), so a path folded from its front keeps the owner's own name.
 pub(crate) fn owner_parts(store: &Store, o: Obj) -> Vec<String> {
     if store.class_of(o).ok() == Some(archforge_uml::PACKAGE) {
         return crate::uml_panel::package_parts(store, o);
@@ -62,9 +44,6 @@ pub(crate) fn owner_parts(store: &Store, o: Obj) -> Vec<String> {
     parts
 }
 
-/// What an owner is, as the Owner menu says it at its row's right (package, class, interface),
-/// and what an element its name clashes with is: a classifier, the one kind a classifier's name
-/// clashes with (AR-208).
 fn kind_word(store: &Store, o: Obj) -> String {
     match store.class_of(o).ok() {
         Some(c) if c == archforge_uml::PACKAGE => return tr("package"),
@@ -85,8 +64,6 @@ fn kind_word(store: &Store, o: Obj) -> String {
     }
 }
 
-/// Why `c` may not go under `owner`, short for the menu row's right and whole for its tooltip and
-/// its description, in the user's words.
 pub(crate) fn reason(store: &Store, c: Obj, owner: Obj, problem: &OwnerProblem) -> (String, String) {
     let (own, to) = (name(store, c), name(store, owner));
     match problem {
@@ -104,7 +81,6 @@ pub(crate) fn reason(store: &Store, c: Obj, owner: Obj, problem: &OwnerProblem) 
         ),
         OwnerProblem::NameTaken(s) => {
             let taken = name(store, *s);
-            // The clashing element said by its kind, `class Priority`, for a package owner too.
             let short = fmt(&tr("{kind} {name} already holds that name"), &[("kind", &kind_word(store, *s)), ("name", &taken)]);
             (short, fmt(&tr("{owner} already owns a member named {name}."), &[("owner", &to), ("name", &taken)]))
         }
@@ -116,8 +92,6 @@ pub(crate) fn reason(store: &Store, c: Obj, owner: Obj, problem: &OwnerProblem) 
     }
 }
 
-/// One row of the Owner menu: the owner, its path, its kind, whether it owns the classifier now,
-/// and why it may not, short and whole, when it may not.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnerRow {
     pub owner: Obj,
@@ -128,8 +102,6 @@ pub struct OwnerRow {
     pub why: Option<(String, String)>,
 }
 
-/// The Owner menu's rows for `c` (D3): every owner that may take it, in the model's order, then,
-/// after them, those that may not, each with its reason; those nested in `c` never.
 pub fn owner_rows(store: &Store, c: Obj) -> Vec<OwnerRow> {
     let current = nesting::owner_of(store, c);
     let rows: Vec<OwnerRow> = nesting::candidates(store, c)
@@ -149,14 +121,11 @@ pub fn owner_rows(store: &Store, c: Obj) -> Vec<OwnerRow> {
     open.into_iter().chain(shut).collect()
 }
 
-/// The Owner select at `at`, `width` wide (D2, D3): the owner's path, folded from its front so its
-/// own name shows, the whole path its tooltip and accessible name; a click opens its menu.
 pub(crate) fn owner_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: f32, class: Obj) -> Rect {
     let here = cx.session.as_ref().and_then(|s| nesting::owner_of(s.doc(), class).map(|o| owner_parts(s.doc(), o))).unwrap_or_default();
     archforge_shell_api::panels::path_select_field_cx(cx, ui, p, at, width, OWNER_ID, &tr("Owner"), &here, menus::CLASS_OWNER)
 }
 
-/// What the Owner explains under its field for a nested classifier (D2).
 pub(crate) fn owner_help(store: &Store, class: Obj) -> Option<String> {
     nesting::is_nested(store, class).then(|| {
         fmt(
@@ -166,11 +135,6 @@ pub(crate) fn owner_help(store: &Store, class: Obj) -> Option<String> {
     })
 }
 
-/// The Owner menu under `field` while it is open (D3): its OWNER heading, the owners that may take
-/// the classifier with their kind at the right and the current one ticked, a line, then those that
-/// may not, muted, each with its short reason, the whole reason on hover and for screen readers.
-/// The arrow keys walk the rows that may be picked, Enter picks, Escape or a press elsewhere
-/// closes; a pick moves the classifier there as one undo step.
 pub(crate) fn owner_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, class: Obj, class_id: Uuid) {
     if cx.panels.menu != Some(menus::CLASS_OWNER) {
         return;
@@ -213,7 +177,6 @@ pub(crate) fn owner_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, 
     }
 }
 
-/// The Owner menu's frame and rows; gives the row picked.
 fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[OwnerRow], open: usize, heading: f32) -> Option<usize> {
     let paint = ui.painter().clone();
     ux::shadow(&paint, m, 8.0, p.shadow);
@@ -227,7 +190,6 @@ fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[Ow
         p.text_muted,
         Some(m.width() - 28.0),
     );
-    // The arrows walk the rows that may be picked; Enter picks.
     let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == OWNER_ID).map(|(_, i)| *i);
     let (down, up, enter) = ui.input_mut(|i| {
         (
@@ -245,7 +207,6 @@ fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[Ow
     }
     cx.panels.menu_reached = reached.map(|i| (OWNER_ID.to_string(), i));
     let list = Rect::from_min_max(pos2(m.left(), m.top() + 4.0 + heading), pos2(m.right(), m.bottom() - 4.0));
-    // Its rows scroll with the wheel over it, and a row the arrows reach comes into sight.
     let gap = |i: usize| if i >= open && open > 0 && open < rows.len() { 9.0 } else { 0.0 };
     let total = rows.len() as f32 * 30.0 + gap(rows.len());
     let most = (total - list.height()).max(0.0);
@@ -281,7 +242,6 @@ fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[Ow
         let resp = match &row.why {
             None => control_cx(cx, ui, &id, "menu-item", r.intersect(list), true).accessible_name(format!("{path} · {}", row.kind)),
             Some((_, whole)) => {
-                // Disabled, it says why on hover and to a screen reader.
                 archforge_shell_api::widgets::record_visible(ui, cx.registry, &id, "menu-item", r.intersect(list));
                 let resp = ui.interact(r.intersect(list), archforge_shell_api::widgets::egui_id(&id), Sense::hover());
                 ui.ctx().accesskit_node_builder(archforge_shell_api::widgets::egui_id(&id), |node| {
@@ -315,7 +275,6 @@ fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[Ow
         let fits = |t: &str| ux::galley(&clipped, t, types::SMALL, ink, None).size().x <= room;
         let (shown, folded) = ux::cut_front(&row.parts, PATH_SEP, fits);
         ux::text_mid(&clipped, r.left() + 10.0, r.center().y, &shown, types::SMALL, ink, Some(room));
-        // A path folded from its front says itself whole on hover.
         let resp = if folded && live { resp.on_hover_text(path.as_str()) } else { resp };
         if live && (resp.clicked() || (enter && reached == Some(i))) {
             picked = Some(i);
@@ -324,14 +283,9 @@ fn owner_menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, m: Rect, rows: &[Ow
     picked
 }
 
-/// Makes a classifier of `kind` nested in `owner`, named afresh among everything the owner holds
-/// (`Enumeration 1`), as one undo step, selected; Models opens the rows above it and its name for
-/// typing there (D1), so it is named in place whichever way it was asked for.
 pub fn add_nested(cx: &mut Ctx, owner: Uuid, kind: Classifier) -> Result<Uuid, String> {
     let store = cx.session.as_ref().map(|s| s.doc()).ok_or_else(|| tr("The model could not be opened"))?;
     let o = store.by_uuid(owner).ok_or_else(|| tr("The model could not be opened"))?;
-    // Free among everything the owner holds: a nested classifier clashes only with its other
-    // classifiers (`archforge_uml::names`), but a default name its members have reads as theirs.
     let taken = nesting::names_under(store, o).into_iter().map(|c| name(store, c));
     let fresh = fresh_name(kind.stem(), taken, false).ok_or_else(|| tr("No free name is left"))?;
     let out = run_cx(cx, "uml.nested.add", json!({ "owner": owner.to_string(), "kind": command_kind(kind), "name": fresh }))?;
@@ -348,10 +302,6 @@ pub fn add_nested(cx: &mut Ctx, owner: Uuid, kind: Classifier) -> Result<Uuid, S
     Ok(id)
 }
 
-/// The Nested classifiers section of a class or an interface at `y` (D1): its title with the
-/// count and a `+` whose menu offers the kinds Models' New inside ▸ does, then a row a nested
-/// classifier, its icon and name, a click selecting it; none yet says where to add one. Gives the
-/// y under it.
 pub(crate) fn nested_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, class: Obj, class_id: Uuid) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let own = name(store, class);
@@ -403,9 +353,6 @@ pub(crate) fn nested_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
     y + 10.0
 }
 
-/// What Models' New inside ▸ offers on `o` (D1): the kinds it may nest, live; or, on an enumeration,
-/// a data type or a primitive type, the row disabled with why. None on anything that is no
-/// classifier.
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
     let kind = Classifier::of(store, o)?;
     if archforge_uml::members::is_built_in(store, o) {
@@ -428,7 +375,6 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
     })
 }
 
-/// A kind with its article, as a sentence says it: an enumeration, a data type.
 fn a_kind(kind: Classifier) -> String {
     match kind {
         Classifier::Enumeration => tr("an enumeration"),
@@ -440,15 +386,12 @@ fn a_kind(kind: Classifier) -> String {
     }
 }
 
-/// Makes the kind `key` inside `o`, as New inside ▸ picks it.
 pub(crate) fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String>> {
     let kind = KINDS.into_iter().find(|k| k.key() == key)?;
     let id = cx.session.as_ref()?.doc().uuid(o).ok()?;
     Some(add_nested(cx, id, kind))
 }
 
-/// The words this module hands to `tr` by a name rather than a literal, for the catalogue's
-/// coverage test: the section's `+` hint.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add nested classifier"].into_iter()

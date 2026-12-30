@@ -1,32 +1,20 @@
-//! Who a process is: its start time and its command line, read through the operating system.
-//! Absence is decided positively; a helper that fails is an error, never "no such process", so
-//! recovery never takes a live process for a dead one. A zombie (killed, not yet reaped) counts as
-//! absent.
-
 use crate::Error;
 
-/// A running process as recovery sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Identity {
-    /// When it started, as the operating system says it: compared exactly, never interpreted.
     pub started: String,
     pub args: Args,
 }
 
-/// A process's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Args {
-    /// The arguments one by one (Linux, Windows).
     List(Vec<String>),
-    /// The arguments joined with spaces, as `ps` prints them (macOS and the other unixes).
     #[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
     Joined(String),
-    /// Unreadable: too long, or another user's process. Neither dolt nor ours.
     Unknown,
 }
 
 impl Identity {
-    /// Whether the process is a `dolt sql-server`, by any path.
     pub fn is_dolt_server(&self) -> bool {
         match &self.args {
             Args::List(a) => match (a.first(), a.get(1)) {
@@ -45,10 +33,6 @@ impl Identity {
         }
     }
 
-    /// Whether the command line is `expected`, the one this crate started: exactly so for a list. A
-    /// joined line is compared as `ps` writes `expected`, since `ps` rewrites every character
-    /// outside ASCII; like the joining itself, that form is not one-to-one (a line spelling `M-C`
-    /// out reads as the byte it stands for), so a random run folder name stays part of the proof.
     pub fn is(&self, expected: &[String]) -> bool {
         match &self.args {
             Args::List(a) => a == expected,
@@ -58,12 +42,6 @@ impl Identity {
     }
 }
 
-/// `text` as `ps` prints it in the C locale, measured on macOS 27.2: a byte of a character outside
-/// ASCII becomes `M^` and a letter (0x80 to 0x9f), `\240` (0xa0) or `M-` and a sign (above);
-/// printable ASCII stays, and a control character, which no path of this crate holds, is left as
-/// it is and so never matches. Under a UTF-8 locale `ps` keeps such characters, but only where
-/// that locale exists: asked for one the machine lacks, it writes this form again, and the C
-/// locale is always there.
 #[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
 pub(crate) fn ps_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -78,42 +56,25 @@ pub(crate) fn ps_text(text: &str) -> String {
     out
 }
 
-/// The last component of a path written with `/` or `\`.
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-/// The identity of `pid`; `None` when no such process exists or it is a zombie.
 pub(crate) fn identity(pid: u32) -> Result<Option<Identity>, Error> {
     platform::identity(pid)
 }
 
-/// The most of a list of processes that is read: the 900 processes of a busy desktop took 190 KiB.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 const LIST_CAP: u64 = 4 << 20;
-/// The most entries of `/proc` a list goes through.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const MOST_ENTRIES: usize = 1 << 17;
-/// The most of a command line read from `/proc`; a longer one is nobody's.
 #[cfg_attr(windows, allow(dead_code))]
 const CMDLINE_CAP: u64 = 4096;
 
-/// The ids of the processes whose command line is exactly `command`: not one that only begins
-/// with it, holds it or differs in a character. For finding a server whose process id nobody
-/// recorded. The answer only proposes. By the time it is read a process may have ended and its
-/// id gone to another program, and where the list is of joined lines it is not one-to-one (see
-/// [`Identity::is`]; blanks around a line do not count, so a command line that begins or ends
-/// with one is never found): before any signal a caller proves each id again, through
-/// [`identity`] and [`Identity::is`]. A list that fails, is cut short or is too long to be read
-/// whole is an error, never "none"; an empty `command` is no process's. On unix only this user's
-/// processes are looked at. A server run by another user is out of scope: this crate starts
-/// every server itself, as the user Archforge runs as, and could not stop another user's.
 pub(crate) fn running(command: &[String]) -> Result<Vec<u32>, Error> {
     platform::running(command)
 }
 
-/// A list's output, if its helper succeeded and the output is whole: one that filled `cap` may
-/// have lost its end, and a process with it.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn whole(helper: &std::path::Path, out: crate::runner::Output, cap: u64) -> Result<crate::runner::Output, Error> {
     if !out.success {
@@ -126,9 +87,6 @@ fn whole(helper: &std::path::Path, out: crate::runner::Output, cap: u64) -> Resu
     Ok(out)
 }
 
-/// `ps -o pid=,args=` output: the ids of the lines whose command line is `wanted`, a command line
-/// as `ps` writes it. A line that cannot be read is no process. `None` for a list that does not
-/// end with a line's end: a whole one does, and is never empty, since `ps` lists itself.
 #[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
 pub(crate) fn parse_ps_list(out: &str, wanted: &str) -> Option<Vec<u32>> {
     let pid = |line: &str| {
@@ -138,23 +96,15 @@ pub(crate) fn parse_ps_list(out: &str, wanted: &str) -> Option<Vec<u32>> {
     out.ends_with('\n').then(|| out.lines().filter_map(pid).collect())
 }
 
-/// "No such process": what reading a file of a process under `/proc` fails with when the process
-/// ended after the file was opened (3 on Linux and macOS alike).
 #[cfg(unix)]
 const ESRCH: i32 = 3;
 
-/// Whether `e`, from a look at a process's entry under a `/proc` or from opening or reading one of
-/// its files, says that the process ended: its entry is gone (`NotFound`), or it ended between the
-/// open and the read (`ESRCH`). Any other failure says nothing about the process.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn ended(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(ESRCH)
 }
 
-/// `path`, a file of a process under a `/proc`, read up to [`CMDLINE_CAP`] and one byte more, so
-/// that a longer one is recognised without being read whole. `None` when the process ended, before
-/// the open or during the read (see [`ended`]); any other failure as it came.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn read_proc(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
@@ -175,9 +125,6 @@ fn read_proc(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// The identity of `pid` as `proc`, a `/proc`, shows it: the state and start time in its `stat`,
-/// the command line in its `cmdline`. `None` when it is a zombie or ended before or while either
-/// was read; any other failure is an error.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn proc_identity(proc: &std::path::Path, pid: u32) -> Result<Option<Identity>, Error> {
@@ -206,11 +153,6 @@ fn proc_identity(proc: &std::path::Path, pid: u32) -> Result<Option<Identity>, E
     Ok(Some(Identity { started, args }))
 }
 
-/// The ids under `proc`, a `/proc`, of this user's processes whose `cmdline` is `command`, going
-/// through at most `most` entries in at most `within`. This user's are those owned as `self`
-/// there is: another user's is never opened. A process that ended meanwhile is none (see
-/// [`ended`]), as is one that may not be read; any other failure is an error, and so is a
-/// `command` longer than what is read of a command line, which could not be told from a longer one.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn scan_proc(proc: &std::path::Path, command: &[String], most: usize, within: std::time::Duration) -> Result<Vec<u32>, Error> {
@@ -239,14 +181,12 @@ pub(crate) fn scan_proc(proc: &std::path::Path, command: &[String], most: usize,
         match owner() {
             Ok(uid) if uid == me => {}
             Ok(_) => continue,
-            // One that ended has no owner to read any more.
             Err(e) if ended(&e) => continue,
             Err(e) => return Err(Error::io("cannot read", entry.path(), e)),
         }
         let file = entry.path().join("cmdline");
         match read_proc(&file) {
             Ok(Some(bytes)) if !command.is_empty() && parse_cmdline(&bytes).is_some_and(|line| line == command) => pids.push(pid),
-            // Another command line, or a process that ended meanwhile.
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
             Err(e) => return Err(Error::io("cannot read", &file, e)),
@@ -255,8 +195,6 @@ pub(crate) fn scan_proc(proc: &std::path::Path, command: &[String], most: usize,
     Ok(pids)
 }
 
-/// PowerShell's JSON for every process, one object or a list of them: the ids of those whose
-/// command line splits into `command`. `None` for an answer that cannot be read.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn parse_cim_list(json: &str, command: &[String]) -> Option<Vec<u32>> {
     let all = match serde_json::from_str(json.trim()).ok()? {
@@ -283,12 +221,10 @@ mod platform {
     use super::Identity;
     use crate::Error;
 
-    /// The identity of `pid` as `/proc` shows it.
     pub fn identity(pid: u32) -> Result<Option<Identity>, Error> {
         super::proc_identity(Path::new("/proc"), pid)
     }
 
-    /// This user's processes as `/proc` lists them, within a helper's budget.
     pub fn running(command: &[String]) -> Result<Vec<u32>, Error> {
         super::scan_proc(Path::new("/proc"), command, super::MOST_ENTRIES, crate::runner::HELPER_BUDGET)
     }
@@ -317,7 +253,6 @@ mod platform {
         parse_ps(&out.stdout).ok_or_else(|| runner::failed(ps, &out))
     }
 
-    /// This user's processes, with or without a terminal, in the locale [`identity`] reads them in.
     pub fn running(command: &[String]) -> Result<Vec<u32>, Error> {
         let ps = Path::new("/bin/ps");
         let args = [OsStr::new("-xww"), OsStr::new("-o"), OsStr::new("pid=,args=")];
@@ -325,9 +260,6 @@ mod platform {
         super::parse_ps_list(&out.stdout, &super::ps_text(&command.join(" "))).ok_or_else(|| runner::failed(ps, &out))
     }
 
-    /// `ps` prints start times in the local zone and language, which change while a process runs
-    /// (travel, a new time zone): a fixed zone and the C locale keep a start time the same, and the
-    /// C locale writes a command line the one way [`super::ps_text`] knows.
     pub fn env() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
         let mut env = runner::base_env();
         env.push(("TZ".into(), "UTC0".into()));
@@ -344,8 +276,6 @@ mod platform {
             assert!(env.iter().any(|(k, v)| k == "LC_ALL" && v == "C"));
         }
 
-        /// A running process whose arguments hold characters outside ASCII, each kind of byte `ps`
-        /// rewrites among them, is the command line it was started with, and no other.
         #[test]
         fn a_command_line_outside_ascii_is_recognised_as_started() {
             let odd = "é ü Ä\u{a0}…😀 M-C \\240";
@@ -353,7 +283,6 @@ mod platform {
             let line = |last: &str| ["/bin/sh", "-c", "read x", last].map(String::from);
             let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let mut id = super::identity(child.id()).unwrap().unwrap();
-            // Between fork and exec the child still shows this test's command line.
             while !id.is(&line(odd)) && std::time::Instant::now() < until {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 id = super::identity(child.id()).unwrap().unwrap();
@@ -365,7 +294,6 @@ mod platform {
             assert!(!other);
         }
 
-        /// The same process reads the same start time whatever this process's zone says.
         #[test]
         fn a_start_time_does_not_move_with_the_time_zone() {
             let me = std::process::id();
@@ -391,11 +319,6 @@ mod platform {
     use crate::Error;
     use crate::runner;
 
-    /// What a query starts with: it answers in UTF-8, for a command line outside ASCII, which
-    /// PowerShell would write in the console's code page (AR-468); without progress records, which
-    /// would read as a failure; and with Windows' own modules alone, as looking through every
-    /// module installed for `Get-CimInstance` can take longer than [`runner::POWERSHELL_BUDGET`].
-    /// A PowerShell an administrator restricted may not set the encoding: it answers in its own.
     const PLAIN: &str = "$ProgressPreference='SilentlyContinue'; try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $env:PSModulePath = \"$PSHOME\\Modules\";";
 
     pub fn identity(pid: u32) -> Result<Option<Identity>, Error> {
@@ -408,8 +331,6 @@ mod platform {
         cim_answer(&out).ok_or_else(|| runner::failed(&ps, &out))
     }
 
-    /// One query for every process the query shows; the command line looked for is no part of it,
-    /// so the query's own process is never an answer.
     pub fn running(command: &[String]) -> Result<Vec<u32>, Error> {
         let ps = runner::system32(r"WindowsPowerShell\v1.0\powershell.exe");
         let script = format!("{PLAIN} Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress");
@@ -423,8 +344,6 @@ mod platform {
     }
 }
 
-/// `ps -o state=,lstart=,args=` output: the state token, exactly 24 characters of start time, then
-/// the command line. `Some(None)` for a zombie; `None` when it cannot be read.
 #[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
 pub(crate) fn parse_ps(out: &str) -> Option<Option<Identity>> {
     let line = out.lines().find(|l| !l.trim().is_empty())?.trim_start();
@@ -441,8 +360,6 @@ pub(crate) fn parse_ps(out: &str) -> Option<Option<Identity>> {
     Some(Some(Identity { started, args: Args::Joined(args.to_string()) }))
 }
 
-/// `/proc/<pid>/stat`: the state (field 3) and the start time (field 22), counted after the last
-/// `)`, since the process name may itself hold `)` and spaces.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_stat(stat: &str) -> Option<(char, String)> {
     let rest = stat.get(stat.rfind(')')? + 1..)?;
@@ -452,9 +369,6 @@ pub(crate) fn parse_stat(stat: &str) -> Option<(char, String)> {
     Some((state, (*started).to_string()))
 }
 
-/// `/proc/<pid>/cmdline`: NUL-separated arguments. `None` for one that is not UTF-8: read with
-/// the bytes that are not replaced, it would be the line of a command that holds the replacement
-/// character there, and no command this crate starts is anything but UTF-8.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_cmdline(bytes: &[u8]) -> Option<Vec<String>> {
     let mut args = bytes.split(|b| *b == 0).map(|a| std::str::from_utf8(a).ok().map(String::from)).collect::<Option<Vec<String>>>()?;
@@ -464,16 +378,11 @@ pub(crate) fn parse_cmdline(bytes: &[u8]) -> Option<Vec<String>> {
     Some(args)
 }
 
-/// Whether a Windows command line may be compared: one that holds the replacement character may
-/// have held something else there (half a surrogate pair, which cannot be written in UTF-8).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn comparable(line: &str) -> bool {
     !line.contains(char::REPLACEMENT_CHARACTER)
 }
 
-/// What PowerShell's answer means: absent only for a clean exit with nothing on either stream (a
-/// query that failed without failing the exit still writes to stderr), else one process, else
-/// `None` for an answer that cannot be read.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn cim_answer(out: &crate::runner::Output) -> Option<Option<Identity>> {
     if !out.success || !out.stderr.trim().is_empty() {
@@ -485,7 +394,6 @@ pub(crate) fn cim_answer(out: &crate::runner::Output) -> Option<Option<Identity>
     parse_cim(&out.stdout).map(Some)
 }
 
-/// PowerShell's JSON for one process. CreationDate is kept as its raw JSON text.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn parse_cim(json: &str) -> Option<Identity> {
     let v: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
@@ -497,15 +405,11 @@ pub(crate) fn parse_cim(json: &str) -> Option<Identity> {
     Some(Identity { started, args })
 }
 
-/// Splits a Windows command line as programs receive it: the program name up to its closing quote
-/// or the first blank, then arguments where `2n` backslashes before a quote are `n` backslashes and
-/// the quote toggles quoting, `2n+1` are `n` and a literal quote, and `""` inside quotes is a quote.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn split_windows(line: &str) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
     let mut args = Vec::new();
     let mut i = 0;
-    // The program name: no escapes.
     let mut program = String::new();
     if chars.first() == Some(&'"') {
         i = 1;
@@ -578,32 +482,24 @@ pub(crate) fn split_windows(line: &str) -> Vec<String> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A step of reading a process under a `/proc`, where a test can put a failure.
     #[cfg(unix)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Step {
-        /// The look at its entry, for its owner.
         Look,
-        /// The open of one of its files.
         Open,
-        /// The read of a file opened.
         Read,
     }
 
     #[cfg(unix)]
     thread_local! {
-        /// The failures this thread's reads under a `/proc` meet in the place of a step, each once:
-        /// the path, the step and the error number.
         static FAULTS: std::cell::RefCell<Vec<(std::path::PathBuf, Step, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
-    /// Makes `step` on `path` fail with the error number `errno` the next time this thread comes to it.
     #[cfg(unix)]
     pub(crate) fn fail(path: impl Into<std::path::PathBuf>, step: Step, errno: i32) {
         FAULTS.with_borrow_mut(|f| f.push((path.into(), step, errno)));
     }
 
-    /// The failure put in the place of `step` on `path`, if any, which it then uses up.
     #[cfg(unix)]
     pub(super) fn injected(path: &std::path::Path, step: Step) -> std::io::Result<()> {
         FAULTS.with_borrow_mut(|f| match f.iter().position(|(p, s, _)| p == path && *s == step) {
@@ -612,7 +508,6 @@ pub(crate) mod tests {
         })
     }
 
-    /// The failures put in place that no step came to, which are then dropped.
     #[cfg(unix)]
     pub(crate) fn unmet() -> Vec<(std::path::PathBuf, Step, i32)> {
         FAULTS.with_borrow_mut(std::mem::take)
@@ -635,8 +530,6 @@ pub(crate) mod tests {
         assert_eq!(parse_ps("S    Tue Oct 28\n"), None);
     }
 
-    /// The expected line takes the form `ps` gives it, byte kind by byte kind, and a joined line
-    /// matches only the command whose form it is.
     #[test]
     fn a_command_line_is_written_as_ps_writes_it() {
         assert_eq!(ps_text("/bin/dolt sql-server --config /a b\\c~/server.yaml"), "/bin/dolt sql-server --config /a b\\c~/server.yaml");
@@ -648,9 +541,6 @@ pub(crate) mod tests {
         assert!(!joined.is(&["/e/dolt".into(), "sql-server".into()]));
     }
 
-    /// A running process is found by its whole command line, characters outside ASCII and
-    /// all, and by no line that begins with it, goes on past it or differs in a character.
-    /// The list's own helper is no answer: the process is the only one found.
     #[cfg(unix)]
     #[test]
     fn a_running_process_is_found_by_its_exact_command_line_only() {
@@ -658,7 +548,6 @@ pub(crate) mod tests {
         let unique = format!("é ü {}", crate::secret::random_name(12).unwrap());
         let line = |more: &[&str]| ["/bin/sh", "-c", "read x", &unique].iter().chain(more).map(|a| a.to_string()).collect::<Vec<_>>();
         let mut child = std::process::Command::new("/bin/sh").args(&line(&[])[1..]).stdin(std::process::Stdio::piped()).spawn().unwrap();
-        // Between fork and exec the child still shows this test's command line.
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut found = running(&line(&[])).unwrap();
         while found.is_empty() && std::time::Instant::now() < until {
@@ -668,7 +557,6 @@ pub(crate) mod tests {
         let longer = running(&line(&["more"])).unwrap();
         let shorter = running(&line(&[])[..3]).unwrap();
         let other = running(&["/bin/sh", "-c", "read x", &unique.replace('ü', "u")].map(String::from)).unwrap();
-        // Its input closes, so it ends by itself: nothing here sent it a signal.
         drop(child.stdin.take());
         let status = child.wait().unwrap();
         assert_eq!(found, [child.id()]);
@@ -676,8 +564,6 @@ pub(crate) mod tests {
         assert_eq!((status.signal(), running(&line(&[])).unwrap()), (None, Vec::new()), "and it is not found once it ended");
     }
 
-    /// Each line of the list is one process: only the exact line counts, the id column may be
-    /// padded, and what cannot be an id is no process.
     #[test]
     fn a_list_from_ps_gives_the_ids_of_exact_lines_only() {
         let wanted = ps_text("/é/dolt sql-server --config /r/af-abcdefgh/server.yaml");
@@ -691,7 +577,6 @@ pub(crate) mod tests {
         assert_eq!((parse_ps_list("", &wanted), parse_ps_list(&format!("7 {wanted}"), &wanted)), (None, None), "a list cut short");
     }
 
-    /// A list whose helper failed, or that filled what is read of it, is an error, not a list.
     #[test]
     fn a_list_that_failed_or_was_cut_is_an_error() {
         let out = |success, stdout: &str| crate::runner::Output { code: Some(0), success, stdout: stdout.into(), stderr: String::new() };
@@ -701,9 +586,6 @@ pub(crate) mod tests {
         assert!(matches!(whole(ps, out(false, "123"), 4), Err(Error::HelperFailed { status, .. }) if status == "exit 0"));
     }
 
-    /// A `/proc` made for the test: only a numbered entry of this user whose whole command line is
-    /// the one looked for is found, bytes outside ASCII included; an entry without a command line
-    /// is a process that ended; too many entries, too long a time or a line is an error.
     #[cfg(unix)]
     #[test]
     fn a_scan_of_proc_gives_the_ids_of_exact_command_lines_only() {
@@ -717,13 +599,10 @@ pub(crate) mod tests {
             std::fs::write(dir.0.join(name).join("cmdline"), cmdline).unwrap();
         }
         std::fs::create_dir(dir.0.join("47")).unwrap();
-        // A command that holds the replacement character, and a process with a byte that is no
-        // UTF-8 in its place, which a lossy reading would turn into that character.
         for (name, cmdline) in [("51", "/r/\u{fffd}/dolt\0".as_bytes()), ("52", b"/r/\xff/dolt\0")] {
             std::fs::create_dir(dir.0.join(name)).unwrap();
             std::fs::write(dir.0.join(name).join("cmdline"), cmdline).unwrap();
         }
-        // A process that may not be read is passed over (when this test's user is not one who may).
         std::fs::create_dir(dir.0.join("49")).unwrap();
         std::fs::write(dir.0.join("49/cmdline"), exact).unwrap();
         std::fs::set_permissions(dir.0.join("49/cmdline"), std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
@@ -739,10 +618,8 @@ pub(crate) mod tests {
         assert!(matches!(scan(&command, 9, long), Err(Error::HelperFailed { status, .. }) if status == "too long"));
         assert!(matches!(scan(&command, 100, std::time::Duration::ZERO), Err(Error::HelperTimedOut { .. })));
         assert!(matches!(scan_proc(&dir.0.join("none"), &command, 100, long), Err(Error::Io { .. })));
-        // Anything but "it ended" stops the scan: here a folder where the command line should be.
         std::fs::create_dir_all(dir.0.join("48").join("cmdline")).unwrap();
         assert!(matches!(scan(&command, 100, long), Err(Error::Io { .. })));
-        // With another user as the list's own, here the owner of `/`, none of them is this user's.
         std::fs::remove_dir_all(dir.0.join("48")).unwrap();
         std::fs::remove_dir_all(dir.0.join("self")).unwrap();
         std::os::unix::fs::symlink("/", dir.0.join("self")).unwrap();
@@ -750,10 +627,6 @@ pub(crate) mod tests {
         assert_eq!(scan(&command, 100, long).unwrap(), if root { vec![41] } else { Vec::new() });
     }
 
-    /// A process that ends while a `/proc` made for the test is read has ended, never failed,
-    /// whatever step it ends at: the look at its owner or the open of a file, which then find no
-    /// entry, or the read of a file opened, which then fails with ESRCH. The list goes on with the
-    /// others, and the process has no identity. Any other failure at those steps is an error.
     #[cfg(unix)]
     #[test]
     fn a_process_that_ends_while_proc_is_read_has_ended() {
@@ -762,7 +635,6 @@ pub(crate) mod tests {
         let dir = crate::home::tests::Scratch::new("proc-ended");
         let command = ["/r/dolt", "sql-server", "--config", "/r/af-abcdefgh/server.yaml"].map(String::from);
         std::fs::create_dir(dir.0.join("self")).unwrap();
-        // 45 is a zombie: Linux shows it with no command line.
         for (pid, state, cmdline) in [("41", 'S', true), ("42", 'S', true), ("43", 'S', true), ("44", 'S', true), ("45", 'Z', false)] {
             std::fs::create_dir(dir.0.join(pid)).unwrap();
             let stat = format!("{pid} (dolt) {state} 1 {pid} {pid} 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 10");
@@ -776,7 +648,6 @@ pub(crate) mod tests {
             Ok::<_, Error>(pids)
         };
         assert_eq!(scan().unwrap(), [41, 42, 43, 44]);
-        // 41 runs on; 42 to 44 end while the list reads them, each at another step.
         fail(at("42", "cmdline"), Step::Read, ESRCH);
         fail(at("43", "cmdline"), Step::Open, ENOENT);
         fail(entry("44"), Step::Look, ENOENT);
@@ -801,9 +672,6 @@ pub(crate) mod tests {
         assert_eq!((proc_identity(&dir.0, 45).unwrap(), proc_identity(&dir.0, 46).unwrap()), (None, None), "a zombie, and no such process");
     }
 
-    /// PowerShell's list: one object or many, a process without a command line, a quoted program
-    /// with blanks; a line that goes on, stops short or is another's is not found, and an answer
-    /// that is not such a list is none.
     #[test]
     fn a_list_from_cim_gives_the_ids_of_exact_command_lines_only() {
         let command = [r"C:\Program Files\Archforge\dolt.exe", "sql-server", "--config", r"C:\r\af-abcdefgh\server.yaml"].map(String::from);
@@ -821,7 +689,6 @@ pub(crate) mod tests {
         assert_eq!(parse_cim_list(&format!("[{}]", rows.join(",")), &command), Some(vec![7]));
         assert_eq!(parse_cim_list(&rows[0], &command), Some(vec![7]), "one process comes as one object");
         assert_eq!(parse_cim_list(&format!("[{}]", row("4", "null")), &command), Some(Vec::new()));
-        // A line with the replacement character may have held something else there: never found.
         assert_eq!(parse_cim_list(&row("7", "\"C:\\\\\u{fffd}.exe\""), &["C:\\\u{fffd}.exe".to_string()]), Some(Vec::new()));
         assert_eq!(parse_cim_list(&row("7", "\"C:\\\\x.exe\""), &["C:\\x.exe".to_string()]), Some(vec![7]));
         for bad in [
@@ -853,7 +720,6 @@ pub(crate) mod tests {
             Some(outside.args.clone()),
             "Linux reads the bytes themselves"
         );
-        // A byte that is no UTF-8 is not read as the replacement character a command may hold.
         assert_eq!(parse_cmdline("/r/\u{fffd}/x\0".as_bytes()), Some(vec!["/r/\u{fffd}/x".to_string()]));
         assert_eq!(parse_cmdline(b"/r/\xff/x\0"), None);
         assert!(outside.is(&["/é ü/dolt".into(), "sql-server".into()]) && outside.is_dolt_server());

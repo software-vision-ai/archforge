@@ -1,14 +1,3 @@
-//! About Archforge: what Archforge is, and how to support its development through
-//! GitHub Sponsors or Ko-fi. It opens from the bar's Help button and, on macOS, from the
-//! application menu.
-//!
-//! A destination opens its provider's own page in the browser, through the window's link
-//! opening; payment happens there and Archforge never sees it. Only an approved HTTPS address
-//! of the provider is opened: a destination the host has not set up, or one that is not such an
-//! address, says Not set up yet and takes no click. A contribution unlocks nothing, and the
-//! dialog never opens by itself. Done, the close button and Escape close it; the open project
-//! stays as it was.
-
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
@@ -19,30 +8,22 @@ use crate::{Shell, widgets};
 const WIDTH: f32 = 560.0;
 const HEIGHT: f32 = 460.0;
 const PAD: f32 = 32.0;
-/// The least distance from the window's edges when the window is smaller than the dialog.
 const EDGE: f32 = 16.0;
 const ROW: f32 = 64.0;
-/// Where the body starts below the dialog's top, and how tall it is: Support Archforge to the end
-/// of the payment note, with a little room under it.
 const BODY_TOP: f32 = 108.0;
 const BODY_HEIGHT: f32 = 274.0;
 
-/// Where support goes, as the host sets it up: each an address on the provider's own site, or
-/// none while its account is not ready.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Destinations {
     pub github_sponsors: Option<String>,
     pub ko_fi: Option<String>,
 }
 
-/// The dialog while it is open.
 #[derive(Debug, Default)]
 pub struct Dialog;
 
 pub fn open(shell: &mut Shell) {
     if shell.about.is_none() {
-        // The bar's search closes: its list would otherwise take Enter and the arrows behind the
-        // dialog.
         if shell.home_search.open {
             crate::home_search::close(shell);
         }
@@ -50,17 +31,12 @@ pub fn open(shell: &mut Shell) {
     }
 }
 
-/// Escape pressed alone while the dialog is open closes it and goes no further: the shell asks
-/// before drawing the window behind, whose editors would otherwise read the same key and drop their
-/// drafts. With a modifier it does nothing, the window behind holding no keys while About is up.
 pub(crate) fn dismiss_key(shell: &mut Shell, ctx: &egui::Context) {
     if shell.about.is_some() && ctx.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape)) {
         shell.about = None;
     }
 }
 
-/// `url` when it is an HTTPS address on `site` naming one account there (letters, digits, `-`
-/// and `_`), else none: nothing else is ever opened from this dialog.
 pub fn approved<'a>(url: Option<&'a str>, site: &str) -> Option<&'a str> {
     let url = url?;
     let handle = url.strip_prefix(site)?;
@@ -91,8 +67,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let area = egui::Area::new(egui::Id::unique("about")).role(egui::accesskit::Role::Dialog).accessible_name(tr("About Archforge"));
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
-        // The veil takes every click behind the dialog; it and the frame take no keyboard focus,
-        // so Tab goes from the close button to the destinations and Done.
         ui.painter().rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, ui.scope_id().with("about.veil"));
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), HEIGHT.min(window.height() - 2.0 * EDGE).max(0.0));
@@ -104,13 +78,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         widgets::catch(ui, frame, ui.scope_id().with("about.frame"));
         let at = |x: f32, y: f32| frame.min + vec2(x, y);
         let inner = (frame.width() - 2.0 * PAD).max(0.0);
-        // The header: its icon, the title and its line, and the close button.
         let tile = Rect::from_min_size(at(PAD, PAD), Vec2::splat(40.0));
         paint.rect_filled(tile, 10.0, p.accent_tint);
         ux::icon_in_tile(&paint, tile, &icons::HELP, p.accent);
         let room = (frame.width() - 88.0 - 72.0).max(0.0);
         ux::text(&paint, at(88.0, 30.0), &tr("About Archforge"), types::SECTION, p.text, Some(room));
-        // The line sits below the close button, so it may run to the inner edge.
         let line_room = (frame.width() - 88.0 - PAD).max(0.0);
         ux::text(&paint, at(88.0, 61.0), &tr("Free and open source modelling of software systems."), types::BODY, p.text_secondary, Some(line_room));
         let x = Rect::from_min_size(at(frame.width() - 60.0, 28.0), Vec2::splat(32.0));
@@ -120,16 +92,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         }
         ux::icon(&paint, x.min + vec2(9.0, 9.0), &icons::CLOSE, 14.0, p.text_secondary);
         close |= resp.clicked();
-        // Between the header and the footer, the body: it scrolls when the window is too short to
-        // show it all, so the destinations and the note never run under Done.
         let body = Rect::from_min_max(pos2(frame.left(), frame.top() + BODY_TOP), pos2(frame.right(), (frame.bottom() - 84.0).max(frame.top() + BODY_TOP)));
         let mut part = ui.new_child(egui::UiBuilder::new().max_rect(body));
         egui::ScrollArea::vertical().id_salt(widgets::egui_id("about.body")).auto_shrink([false, false]).max_height(body.height()).show(&mut part, |ui| {
             let (area, _) = ui.allocate_exact_size(vec2(body.width(), BODY_HEIGHT), Sense::hover());
             let paint = ui.painter().clone();
-            // Offsets as the design gives them, from the dialog's top.
             let bt = |x: f32, y: f32| area.min + vec2(x, y - BODY_TOP);
-            // Support: why, then the two destinations.
             ux::text(&paint, bt(PAD, 108.0), &tr("Support Archforge"), types::UI_STRONG, p.text, Some(inner));
             let why = ux::galley_rows(
                 &paint,
@@ -175,7 +143,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             );
             paint.galley(bt(PAD, 332.0), note, p.text_muted.into());
         });
-        // Done, at the footer's right.
         paint.rect_filled(Rect::from_min_size(pos2(frame.left(), frame.bottom() - 84.0), vec2(frame.width(), 1.0)), 0.0, p.border);
         let done = Rect::from_min_size(pos2(frame.right() - PAD - 104.0, frame.bottom() - 62.0), vec2(104.0, 40.0));
         let label = tr("Done");
@@ -192,7 +159,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     }
 }
 
-/// Draws `label` in the strong interface style and `color`, centred in `r` and cut to its width.
 fn centred(paint: &egui::Painter, r: Rect, label: &str, color: Colour) {
     let g = ux::galley(paint, label, types::UI_STRONG, color, Some(r.width() - 8.0));
     paint.galley(r.center() - g.size() / 2.0, g, color.into());

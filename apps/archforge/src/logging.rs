@@ -1,11 +1,3 @@
-//! The logger, behind the `log` facade.
-//!
-//! Writes to standard error and to `logs/archforge.log` in the settings directory, rotating at
-//! `MAX_BYTES` and keeping `GENERATIONS` older files. Records logged before the directory is known
-//! are buffered (up to `BUFFER` records) and written once it is. Directives come from `RUST_LOG`
-//! (a level, or `target=level` pairs separated by commas). No path in here panics: every write
-//! error is swallowed, so a closed standard-error stream cannot abort the process.
-
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -132,7 +124,6 @@ fn seconds() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Installs the logger. Call it first in `main`, after a `--version` query has been answered.
 pub fn init() {
     let spec = std::env::var("RUST_LOG").unwrap_or_default();
     let (default, directives) = parse_directives(&spec);
@@ -144,7 +135,6 @@ pub fn init() {
     }
 }
 
-/// Points the file sink at `dir` and flushes the records buffered so far.
 pub fn set_dir(dir: &Path) {
     let Some(logger) = LOGGER.get() else { return };
     let Ok(mut sink) = logger.sink.lock() else { return };

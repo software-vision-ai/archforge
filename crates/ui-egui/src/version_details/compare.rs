@@ -1,9 +1,3 @@
-//! The Compare page in the centre, in place of a version's details (frames V3.1 and V3.2 of page 09
-//! of the design and section 6 of `docs/design/versioning.md`): Before and After in a band, in the
-//! direction Swap reverses. Each select opens a list of the versions already read and the other
-//! branches, under the band; under it [`results`] says what the two sides differ by: a version and
-//! current work, or two versions, another branch's latest version being one.
-
 use egui::accesskit::Role;
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -19,25 +13,20 @@ use crate::{BranchEntry, Shell, VersionEntry, widgets};
 
 pub(crate) mod results;
 
-/// The band's height, a select's size at its widest and its narrowest.
 const STRIP: f32 = 56.0;
 const SELECT: f32 = 250.0;
 const SELECT_NARROW: f32 = 60.0;
 const SELECT_HEIGHT: f32 = 28.0;
-/// The room between a label and its select, on the Before and the After side.
 const BEFORE_GAP: f32 = 14.0;
 const AFTER_GAP: f32 = 12.0;
-/// The room on each side of Swap, and before the direction at the end of the band.
 const AROUND_SWAP: f32 = 12.0;
 const BEFORE_DIRECTION: f32 = 16.0;
-/// A dropdown's width, its group's heading, a row, and how many rows it shows before scrolling.
 const LIST: f32 = 340.0;
 const HEADING: f32 = 26.0;
 const ROW: f32 = 30.0;
 const MOST_ROWS: usize = 10;
 const LIST_ID: &str = "workspace.version-compare.list";
 
-/// One side of a comparison: another branch stands for its latest version, as listed.
 #[derive(Clone)]
 enum Side {
     Version(VersionEntry),
@@ -46,9 +35,6 @@ enum Side {
 }
 
 impl PartialEq for Side {
-    /// A version is the same side by its hash and a branch by its stored name, whatever else a later
-    /// read says of it, such as unsaved work: two branches may share their latest version. Which
-    /// version a side reads is [`Side::version`].
     fn eq(&self, other: &Side) -> bool {
         match (self, other) {
             (Side::Version(a), Side::Version(b)) => a.hash == b.hash,
@@ -59,7 +45,6 @@ impl PartialEq for Side {
 }
 
 impl Side {
-    /// What the select shows for this side.
     fn words(&self, clock: Clock) -> String {
         match self {
             Side::Version(entry) => dated(entry, clock),
@@ -68,7 +53,6 @@ impl Side {
         }
     }
 
-    /// The version this side reads, none for current work.
     fn version(&self) -> Option<&String> {
         match self {
             Side::Version(v) => Some(&v.hash),
@@ -78,7 +62,6 @@ impl Side {
     }
 }
 
-/// The two sides on the page, Before first.
 #[derive(Clone)]
 pub(super) struct Pair {
     before: Side,
@@ -86,9 +69,6 @@ pub(super) struct Pair {
     dropdown: Option<Dropdown>,
 }
 
-/// A select's list while it is open: which side it is for, the option the keys are on, kept as
-/// itself so a page of versions read meanwhile does not move it to another row, and how far it has
-/// scrolled.
 #[derive(Clone)]
 struct Dropdown {
     after: bool,
@@ -96,8 +76,6 @@ struct Dropdown {
     scroll: TreeScroll,
 }
 
-/// Puts the page in place of the details open, with their version before current work, always the
-/// default pair however it was left. What was said of those details ends with them.
 pub(super) fn open(shell: &mut Shell) {
     (shell.canvas.notice, shell.versions.selected) = (None, None);
     if let Some(d) = shell.versions.details.as_mut() {
@@ -105,7 +83,6 @@ pub(super) fn open(shell: &mut Shell) {
     }
 }
 
-/// The branch `from` of the project shown is now `to`: a side that is on it says and reads that name.
 pub(crate) fn branch_renamed(shell: &mut Shell, from: &str, to: &str) {
     let shown = shell.services.projects.as_ref().map_or_else(|| to.to_string(), |host| host.branch_shown(to));
     let pair = shell.versions.details.as_mut().and_then(|d| d.compare.as_mut());
@@ -118,8 +95,6 @@ pub(crate) fn branch_renamed(shell: &mut Shell, from: &str, to: &str) {
     }
 }
 
-/// Draws the page in the centre `r`: the way back, the band and what was said since it opened, as
-/// this covers the canvas that says it. The details go with the page, so whatever ends them ends it.
 pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let Some(pair) = shell.versions.details.as_ref().and_then(|d| d.compare.clone()) else { return };
     if breadcrumb(shell, ui, p, r, "workspace.version-compare.close", &tr("Compare")).0 {
@@ -154,7 +129,6 @@ pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let (x, side) = (swap_at.right() + AROUND_SWAP, ("workspace.version-compare.after", after.as_str(), true));
     let second = select(shell, ui, p, (x, mid), side, (&pair.after.words(clock), select_width), AFTER_GAP);
     let end = second.right();
-    // Left out where the window has no room: the labels already say which side is which.
     if end + BEFORE_DIRECTION + width(&direction) <= right {
         let shown = ux::text_mid(&paint, right - width(&direction), mid, &direction, types::SMALL, p.text_muted, None);
         let _ = control(shell, ui, "workspace.version-compare.direction", "status", shown, false).accessible_name(&direction);
@@ -167,40 +141,32 @@ pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The dropdown open on the page, if any.
 fn dropdown_of(shell: &Shell) -> Option<&Dropdown> {
     shell.versions.details.as_ref()?.compare.as_ref()?.dropdown.as_ref()
 }
 
-/// The page's pair, to change.
 fn pair_mut(shell: &mut Shell) -> Option<&mut Pair> {
     shell.versions.details.as_mut()?.compare.as_mut()
 }
 
-/// The versions already read, newest first: the list reads none of its own.
 fn listed(shell: &Shell) -> &[VersionEntry] {
     shell.versions.page.as_ref().map_or(&[], |page| &page.versions)
 }
 
-/// The other branches with a version to compare, as the Branches section last read them.
 fn others(shell: &Shell) -> Vec<BranchEntry> {
     let branches = shell.versions.branches.iter().flatten();
     branches.filter(|b| !b.current && b.latest_version.is_some()).cloned().collect()
 }
 
-/// A list's rows: current work, the versions read, then, when there are any, the heading Another
-/// branch and the other branches. Gives the rows and the heading's row.
 fn rows_of(versions: &[VersionEntry], branches: &[BranchEntry]) -> (usize, Option<usize>) {
     let heading = (!branches.is_empty()).then_some(versions.len() + 1);
     (heading.map_or(versions.len() + 1, |at| at + 1 + branches.len()), heading)
 }
 
-/// The row the keys are on in a select's open list; any list open holds the window's keys.
 pub(crate) fn highlight(shell: &Shell) -> Option<usize> {
     Some(row_of(&dropdown_of(shell)?.highlight, listed(shell), &others(shell)))
 }
 
-/// The row of `side` in a list ([`rows_of`]); the first, current work, for an option no longer listed.
 fn row_of(side: &Side, versions: &[VersionEntry], branches: &[BranchEntry]) -> usize {
     let found = match side {
         Side::CurrentWork => None,
@@ -210,8 +176,6 @@ fn row_of(side: &Side, versions: &[VersionEntry], branches: &[BranchEntry]) -> u
     found.unwrap_or(0)
 }
 
-/// Once a frame, before any key is read and on Home too: a list closes when the project or the
-/// page leaves the centre or a dialog covers it, as one nobody can see must not go on taking the keys.
 pub(crate) fn keep(shell: &mut Shell) {
     if (shell.project.is_none() || shell.state.explorer != Explorer::SourceControl || crate::version_chip::dialog_open(shell))
         && let Some(pair) = pair_mut(shell)
@@ -220,7 +184,6 @@ pub(crate) fn keep(shell: &mut Shell) {
     }
 }
 
-/// Opens the list of a side on the row it holds, or closes the list already open on that side.
 fn toggle(shell: &mut Shell, after: bool) {
     let (versions, branches) = (listed(shell).to_vec(), others(shell));
     let Some(pair) = pair_mut(shell) else { return };
@@ -230,7 +193,6 @@ fn toggle(shell: &mut Shell, after: bool) {
     pair.dropdown = (!same).then(|| Dropdown { after, highlight, scroll: TreeScroll::default() });
 }
 
-/// Row `n` of the list ([`rows_of`]); none for the heading.
 fn side_at(versions: &[VersionEntry], branches: &[BranchEntry], n: usize) -> Option<Side> {
     match n.checked_sub(1) {
         None => Some(Side::CurrentWork),
@@ -239,7 +201,6 @@ fn side_at(versions: &[VersionEntry], branches: &[BranchEntry], n: usize) -> Opt
     }
 }
 
-/// Puts row `n` on the side the list was opened for and closes it.
 fn pick(shell: &mut Shell, n: usize) {
     let side = side_at(listed(shell), &others(shell), n);
     if let (Some(pair), Some(side)) = (pair_mut(shell), side)
@@ -249,8 +210,6 @@ fn pick(shell: &mut Shell, n: usize) {
     }
 }
 
-/// The keys of an open list, before the window behind can read any of them: the arrows move, Enter
-/// or Space picks, and Esc or Tab closes it. Gives whether a list was open, keys or none.
 pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) -> bool {
     use egui::Key::{ArrowDown, ArrowUp, Enter, Escape, Space, Tab};
     let (versions, branches) = (listed(shell).to_vec(), others(shell));
@@ -264,7 +223,6 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) -> bool {
     let Some(d) = pair.dropdown.as_mut() else { return false };
     let (down, up) = (press(ArrowDown, true), press(ArrowUp, true));
     let moved = |at: usize| (at + usize::from(down)).min(rows - 1).saturating_sub(usize::from(up));
-    // The heading is no row to pick: the keys pass over it, the way they were going.
     let was = row_of(&d.highlight, &versions, &branches);
     let at = Some(moved(was)).filter(|at| Some(*at) != heading).unwrap_or_else(|| moved(moved(was)));
     d.highlight = side_at(&versions, &branches, at).unwrap_or(Side::CurrentWork);
@@ -274,9 +232,6 @@ pub(crate) fn keys(shell: &mut Shell, ctx: &egui::Context) -> bool {
     true
 }
 
-/// The open list under the select `field`: This branch, current work and the versions read,
-/// reading on as its end comes into view, what could not be read, and Another branch with each
-/// other branch. `held` is the row marked.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, held: &Side, mut d: Dropdown) {
     let (versions, branches, clock) = (listed(shell).to_vec(), others(shell), crate::chat_panel::clock(shell));
     let ((rows, heading), failed) = (rows_of(&versions, &branches), shell.versions.more_failed.clone());
@@ -295,7 +250,6 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, held: &Side,
         ux::text_mid(&paint, r.left() + 14.0, r.top() + 15.0, &group, types::EYEBROW_SMALL, p.text_secondary, None);
         let (first, bottom) = (r.top() + HEADING, r.bottom() - 4.0 - footer);
         let tree = Rect::from_min_max(pos2(r.left(), first), pos2(r.right() - 1.0, bottom + 8.0));
-        // The highlight's place stands for its row: scroll_tree follows a row when its id changes.
         let lit = row_of(&d.highlight, &versions, &branches);
         let follow = Some((lit, archforge_mof::Uuid((lit as u128).to_be_bytes())));
         let offset = scroll_tree(ui, p, tree, first, rows, ROW, 0.0, true, follow, &mut d.scroll);
@@ -354,9 +308,6 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, held: &Side,
     }
 }
 
-/// Beside the Another branch heading, in `r`, that the branches listed are only the first ones,
-/// as the Branches section says under its own; read whole on hover and by a screen reader where it
-/// is cut.
 fn cut_note(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let Some(listed) = shell.versions.branches.as_ref().filter(|_| shell.versions.branches_cut) else { return };
     let words = crate::i18n::fmt(&tr("Only the first {n} branches are listed."), &[("n", &listed.len().to_string())]);
@@ -366,7 +317,6 @@ fn cut_note(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let _ = control(shell, ui, &format!("{LIST_ID}.cut"), "status", r, false).on_hover_text(&words).accessible_name(words.as_str());
 }
 
-/// Under the rows: that the next versions could not be read, why on hover, and Retry.
 fn failure_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, why: &str) {
     let (words, label) = (tr("The next versions couldn't be read."), tr("Retry"));
     let width = (ux::galley(ui.painter(), &label, types::UI, p.text, None).size().x + 20.0).ceil();
@@ -378,9 +328,6 @@ fn failure_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, why: &str
     }
 }
 
-/// A select at `x` on the line `mid`, a press toggling its list: its label, then what it holds in a
-/// field `width` wide, the gap apart; `after` says which side. While open the select keeps the
-/// keyboard, asked for each frame, and Esc is kept from dropping it. Gives its field.
 fn select(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -417,7 +364,6 @@ fn select(
     field
 }
 
-/// The Swap button in `at`; gives whether it was pressed.
 fn swap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Rect) -> bool {
     let words = tr("Swap Before and After");
     let resp = control(shell, ui, "workspace.version-compare.swap", "button", at, true).on_hover_text(&words);

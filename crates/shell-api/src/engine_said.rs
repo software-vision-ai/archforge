@@ -1,25 +1,8 @@
-//! The engine's own refusals in the user's words (AR-440): a command not available now, by the
-//! reason its availability check gives, with a catalogue row keyed by each reason, the shell's own
-//! here and a notation's by its own hook (AR-786); a gesture under way, a session that could not be
-//! put back after a failure, and undo or redo inside another change as plain sentences; and the
-//! errors only a mistake in the program reaches (a parameter the engine refuses before the command
-//! runs, a command that stopped on an internal error) as one sentence, so no engine text reaches
-//! the user. The engine's own typed refusal, a change made for a revision of the model other than
-//! the one it would run on (AR-574), is said here too, as is a default diagram's replacement
-//! refused (AR-640, AR-641). A diagram that stays because a binding names it as its element's
-//! default (AR-578) is said by the notation whose diagrams take a default, as are those only its
-//! commands give ([`NotationUi::said`]).
-
 use archforge_engine::{EngineError, Reason};
 
 use crate::i18n::{fmt, tr};
 use crate::notation_ui::NotationUi;
 
-/// Why a command is not available now, in the user's words, by the reason its availability check
-/// gives: the shell's own for the engine's, the skills' and the diagrams' commands, then the one
-/// notation of `uis` whose command it is
-/// ([`NotationUi::disabled`]); none for a reason the
-/// catalogues don't hold, which the engine's English then says.
 pub fn disabled(uis: &[&'static dyn NotationUi], reason: &str) -> Option<String> {
     Some(match reason {
         archforge_engine::cmd::edit::NOTHING_TO_UNDO => tr("There is nothing to undo."),
@@ -32,12 +15,6 @@ pub fn disabled(uis: &[&'static dyn NotationUi], reason: &str) -> Option<String>
     })
 }
 
-/// A refusal the engine or the diagrams' commands type in the user's words: a change made for
-/// another revision of the model than the one it would run on, or for none, and a default
-/// diagram's replacement that is the diagram removed, is no other diagram of the same kind of its
-/// package, or is named for a diagram that is no default (AR-640), or is given both as another
-/// diagram and as a new one, or a new one's name that is no text (AR-641); none for another reason,
-/// a diagram a binding keeps among them, which the notation whose diagrams take a default says.
 pub(crate) fn reason(reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::StaleRevision { expected: Some(_), .. } => {
@@ -60,10 +37,6 @@ pub(crate) fn reason(reason: &Reason) -> Option<String> {
     })
 }
 
-/// An engine error that is neither a handler's refusal nor a command not available nor read-only,
-/// in the user's words: a gesture under way, a session that could not be put back after a failure
-/// and undo or redo inside another change each as its sentence, any other as an internal error,
-/// its English kept for the log.
 pub(crate) fn said(e: &EngineError) -> String {
     match e {
         EngineError::InteractionRunning => tr("Another change is still under way. Try again once it ends."),

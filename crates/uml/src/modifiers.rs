@@ -1,27 +1,3 @@
-//! A property's modifiers (AR-126): its default value; whether it is derived, read only, ordered and
-//! unique, and leaf (AR-138); and the properties it subsets and redefines. They are set with the attribute commands
-//! and with `uml.association.set-end`, never on their own, and kept in the property's own UML
-//! fields: `defaultValue`, `isDerived`, `isReadOnly`, `isOrdered`, `isUnique`, `isLeaf`,
-//! `subsettedProperty` and `redefinedProperty`. Static stays where it was, beside them.
-//!
-//! A default value is typed as text and read by the property's type: an Integer's as a whole
-//! number, a Real's as a number, a Boolean's as true or false, an UnlimitedNatural's as a whole
-//! number of 0 or more or `*`, a String's as any text, an enumeration's as one of its literals,
-//! kept as an InstanceValue that refers to the literal; any other type, or none, takes the text as
-//! an opaque expression's body ([`crate::values`]). A default that does not read is refused, naming
-//! the value and the form its type accepts.
-//!
-//! Subsets offers the other properties of the property's context and of the classifiers that
-//! context specializes, whose type the property's type conforms to, whose upper bound is not below
-//! the property's, and whose name differs from the property's (UML 2.5.1, 9.9.17). Redefines
-//! offers the properties of the classifiers the context specializes alone, those the property is
-//! consistent with: a conforming type, a multiplicity whose bounds both lie within the target's,
-//! and composite wherever the target is, never a leaf property, which nothing may redefine; a
-//! property is made leaf only while nothing redefines it. An attribute's context is its classifier; an association
-//! end's is the classifier at the association's other end, so the properties of a classifier are
-//! its attributes and the ends that face it. A property without a name is never offered: it could
-//! not be named in the braces.
-
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -33,47 +9,35 @@ use crate::{
 };
 use archforge_engine::{CommandError, Params, Reason, TargetRule};
 
-/// The most properties one property subsets, and the most it redefines.
 pub const MAX_TARGETS: usize = 32;
-/// The most properties a refusal lists as the accepted ones.
 const LISTED: usize = 12;
 
-/// The live element `o` names under the single reference `prop`, when it names one.
 fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-/// The live elements `o` lists under `prop`, in their order.
 fn list(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-/// The boolean `prop` of `o`, `otherwise` when it is unset.
 fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId, otherwise: bool) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(otherwise)
 }
 
-/// The default of `p` as it is typed: a number, true or false, `*`, a String's text with each inner
-/// `"` written `\"`, a literal's name or an expression's text; empty when it has none.
 pub fn default_text(store: &Store, p: Obj) -> String {
     one(store, p, property::DEFAULT_VALUE).map(|v| values::text(store, v)).unwrap_or_default()
 }
 
-/// The default of `p` as a card writes it after `=`: a String's text, its inner quotes escaped, in
-/// double quotes, any other as it is typed; none when it has none.
 pub fn default_shown(store: &Store, p: Obj) -> Option<String> {
     default_within(store, p, usize::MAX)
 }
 
-/// [`default_shown`] holding at most `chars` characters of its text, in its quotes for a String:
-/// a row cut shorter reads no more of it ([`values::text_within`]).
 pub fn default_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: usize) -> Option<String> {
     let v = one(store, p, property::DEFAULT_VALUE)?;
     let text = values::text_within(store, v, chars);
     (!text.is_empty()).then(|| if store.class_of(v).ok() == Some(LITERAL_STRING) { format!("\"{text}\"") } else { text })
 }
 
-/// Gives `p` the default `value`, typed by `p`'s type, replacing the one it had; none takes it away.
 pub fn set_default(store: &mut Store, p: Obj, value: Option<&values::Value>) -> Result<(), CommandError> {
     if let Some(old) = one(store, p, property::DEFAULT_VALUE) {
         store.destroy(old).map_err(fail)?;
@@ -83,8 +47,6 @@ pub fn set_default(store: &mut Store, p: Obj, value: Option<&values::Value>) -> 
     store.set(p, property::DEFAULT_VALUE, Value::Ref(o)).map_err(fail)
 }
 
-/// Gives `p` the type `ty`, none taking it away, and its default the same type: a default kept
-/// across a type change is typed as its property is.
 pub fn set_type(store: &mut Store, p: Obj, ty: Option<Obj>) -> Result<(), CommandError> {
     let ty = ty.map_or(Value::Null, Value::Ref);
     if let Some(d) = one(store, p, property::DEFAULT_VALUE) {
@@ -93,8 +55,6 @@ pub fn set_type(store: &mut Store, p: Obj, ty: Option<Obj>) -> Result<(), Comman
     store.set(p, typed_element::TYPE, ty).map_err(fail)
 }
 
-/// A property's bounds: its lower one, and its upper one (none: many); one each when it names
-/// none, as UML has it.
 pub fn bounds<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (u64, Option<u64>) {
     let lower = match one(store, p, multiplicity_element::LOWER_VALUE).map(|v| store.get(v, literal_integer::VALUE)) {
         Some(Ok(Value::Int(n))) => u64::try_from(n).unwrap_or(0),
@@ -107,18 +67,14 @@ pub fn bounds<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (u64, Optio
     (lower, upper)
 }
 
-/// Whether `p` holds more than one value: its upper bound is above 1 or many. Ordered and unique
-/// say something only then.
 pub fn multi_valued<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> bool {
     bounds(store, p).1.is_none_or(|u| u > 1)
 }
 
-/// Whether `p` is composite: an end whose aggregation is composite.
 pub fn is_composite(store: &Store, p: Obj) -> bool {
     matches!(store.get(p, property::AGGREGATION), Ok(Value::Enum(2)))
 }
 
-/// The modifier flags of `p`: derived, read only, ordered and unique.
 pub fn flags<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (bool, bool, bool, bool) {
     (
         flag(store, p, property::IS_DERIVED, false),
@@ -128,26 +84,18 @@ pub fn flags<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> (bool, bool,
     )
 }
 
-/// The properties `p` subsets, in their order.
 pub fn subsets(store: &Store, p: Obj) -> Vec<Obj> {
     list(store, p, property::SUBSETTED_PROPERTY)
 }
 
-/// The properties `p` redefines, in their order.
 pub fn redefines(store: &Store, p: Obj) -> Vec<Obj> {
     list(store, p, property::REDEFINED_PROPERTY)
 }
 
-/// The words in braces a card writes after `p`: what differs from the usual. Leaf (AR-138) and read
-/// only always; ordered and nonunique only for a multi-valued property, where they say something;
-/// then each property it subsets and each it redefines, by name.
 pub fn braces(store: &Store, p: Obj) -> Vec<String> {
     braces_within(store, p, usize::MAX)
 }
 
-/// [`braces`] as a row cut at `chars` characters shows them: each name held to `chars` characters,
-/// read by reference, and no more properties read once the words held fill `chars`, which a row
-/// cut there writes the same as all of them.
 pub fn braces_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: usize) -> Vec<String> {
     let held = |t: Obj| {
         let name = crate::figures::shared_name(store, t).unwrap_or_default();
@@ -168,11 +116,8 @@ pub fn braces_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: 
     if multi && !unique {
         out.push("nonunique".into());
     }
-    // The properties it subsets, then those it redefines, walked in place, one by one, as far as
-    // the row needs them: neither list is copied.
     let live = |prop| store.walk(p, prop).filter_map(|v| v.as_ref()).filter(|t| store.is_alive(*t));
     let named = live(property::SUBSETTED_PROPERTY).map(|t| ("subsets", t)).chain(live(property::REDEFINED_PROPERTY).map(|t| ("redefines", t)));
-    // The words held so far, with the `, ` after each.
     let mut written = out.iter().map(|w| w.chars().count().saturating_add(2)).fold(0, usize::saturating_add);
     for (word, t) in named {
         if written > chars {
@@ -185,24 +130,18 @@ pub fn braces_within<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj, chars: 
     out
 }
 
-/// What follows a property's multiplicity on a card or beside its end: ` = default` when it has
-/// one, then ` {…}` when [`braces`] has anything to say; empty otherwise.
 pub fn suffix(store: &Store, p: Obj) -> String {
     crate::figures::modifier_text(default_shown(store, p).as_deref(), &braces(store, p))
 }
 
-/// Whether `p` is derived: a card writes `/` before its name.
 pub fn is_derived<S: crate::reads::Reads + ?Sized>(store: &S, p: Obj) -> bool {
     flag(store, p, property::IS_DERIVED, false)
 }
 
-/// The association `p` is an end of, when it is one.
 fn association_of(store: &Store, p: Obj) -> Option<Obj> {
     one(store, p, property::ASSOCIATION)
 }
 
-/// A property's context: an attribute's classifier, or the classifiers at an association end's
-/// other ends.
 pub fn context_of(store: &Store, p: Obj) -> Vec<Obj> {
     match association_of(store, p) {
         Some(a) => {
@@ -214,8 +153,6 @@ pub fn context_of(store: &Store, p: Obj) -> Vec<Obj> {
     }
 }
 
-/// The properties of classifier `c`: its attributes, and the association ends whose context it is,
-/// those across from an end at `c`.
 pub fn properties_of(store: &Store, c: Obj) -> Vec<Obj> {
     let mut out = crate::members::attributes(store, c);
     for (src, prop) in store.referrers(c) {
@@ -230,8 +167,6 @@ pub fn properties_of(store: &Store, c: Obj) -> Vec<Obj> {
     out
 }
 
-/// The classifiers `c` specializes, directly or through others, each once, `c` itself not among
-/// them.
 pub fn generals_of(store: &Store, c: Obj) -> Vec<Obj> {
     let mut seen = std::collections::BTreeSet::from([c]);
     let mut stack = crate::relations::generals(store, c);
@@ -245,9 +180,6 @@ pub fn generals_of(store: &Store, c: Obj) -> Vec<Obj> {
     out
 }
 
-/// A property as its subsets and redefines are checked against: the property itself (none while
-/// it is being added), its context, its type (none for no type, or for a built-in type not made
-/// yet, which no property has yet either), its bounds, whether it is composite, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shape {
     pub itself: Option<Obj>,
@@ -260,7 +192,6 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// The shape `p` has in the model.
     pub fn of(store: &Store, p: Obj) -> Shape {
         let (lower, upper) = bounds(store, p);
         Shape {
@@ -274,7 +205,6 @@ impl Shape {
         }
     }
 
-    /// The classifiers whose properties Subsets offers: the context, then what it specializes.
     fn subset_owners(&self, store: &Store) -> Vec<Obj> {
         let mut out = self.context.clone();
         for c in &self.context {
@@ -285,7 +215,6 @@ impl Shape {
         out
     }
 
-    /// The classifiers whose properties Redefines offers: what the context specializes.
     fn redefine_owners(&self, store: &Store) -> Vec<Obj> {
         let mut out = Vec::new();
         for c in &self.context {
@@ -296,8 +225,6 @@ impl Shape {
         out
     }
 
-    /// Whether this shape's type conforms to `target`'s: an untyped target takes any type; a typed
-    /// one the same type or one that specializes it.
     fn conforms(&self, store: &Store, target: Obj) -> bool {
         match (one(store, target, typed_element::TYPE), self.ty) {
             (None, _) => true,
@@ -307,15 +234,12 @@ impl Shape {
     }
 }
 
-/// The properties of some classifiers, each once, in their order: where a shape's targets must
-/// be, built once per check or listing.
 struct Reach {
     order: Vec<Obj>,
     set: std::collections::BTreeSet<Obj>,
 }
 
 impl Reach {
-    /// The properties of `owners`, each classifier's walked once.
     fn of(store: &Store, owners: &[Obj]) -> Reach {
         let mut set = std::collections::BTreeSet::new();
         let order = owners.iter().flat_map(|c| properties_of(store, *c)).filter(|p| set.insert(*p)).collect();
@@ -323,37 +247,22 @@ impl Reach {
     }
 }
 
-/// Why a property may not be subset or redefined by a shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetProblem {
-    /// Not a property at all.
     NotAProperty,
-    /// The property itself.
     Itself,
-    /// It has no name to be named by in the braces.
     Unnamed,
-    /// Not a property of the context or of what the context specializes (Subsets), or not one of
-    /// what the context specializes (Redefines).
     OutOfReach,
-    /// The same name, whatever the case: a subset takes another.
     SameName,
-    /// It subsets the property already, directly or through others: subsets never run round a
-    /// cycle.
     Cycle,
-    /// Its type is not one the shape's type conforms to.
     Type,
-    /// Its upper bound is below the shape's.
     Upper,
-    /// The shape's bounds do not both lie within its bounds.
     Multiplicity,
-    /// It is composite and the shape is not.
     Composite,
-    /// It is leaf (`isLeaf`): nothing may redefine it (AR-138).
     Leaf,
 }
 
 impl TargetProblem {
-    /// Why, as a refusal says it after the target's id and name, with the rule.
     pub fn why(self, redefining: bool) -> &'static str {
         match (self, redefining) {
             (TargetProblem::NotAProperty, _) => "is not a property; an attribute or an association's end is",
@@ -378,7 +287,6 @@ impl TargetProblem {
         }
     }
 
-    /// The rule broken, typed for an interface to say.
     pub fn rule(self) -> TargetRule {
         match self {
             TargetProblem::NotAProperty => TargetRule::NotAProperty,
@@ -396,9 +304,6 @@ impl TargetProblem {
     }
 }
 
-/// The refusal of `t` as a property `shape` subsets or, `redefining`, redefines, for `problem`:
-/// under `subsets` or `redefines`, naming `t` by its id and name, why, and what `shape` may name
-/// instead, its reason typed.
 fn target_refusal(store: &Store, shape: &Shape, t: Obj, problem: TargetProblem, redefining: bool) -> CommandError {
     let (key, verb, may) = if redefining {
         ("redefines", "redefine", redefines_candidates(store, shape))
@@ -410,7 +315,6 @@ fn target_refusal(store: &Store, shape: &Shape, t: Obj, problem: TargetProblem, 
     refuse(key, said).because(Reason::TargetBreaks { name: name.into(), rule: problem.rule(), redefining })
 }
 
-/// Whether `t` is a property, with a name, other than the shape's own.
 fn basic_problem(store: &Store, shape: &Shape, t: Obj) -> Option<TargetProblem> {
     if store.class_of(t).ok() != Some(PROPERTY) || !store.is_alive(t) {
         return Some(TargetProblem::NotAProperty);
@@ -421,8 +325,6 @@ fn basic_problem(store: &Store, shape: &Shape, t: Obj) -> Option<TargetProblem> 
     name_of(store, t).trim().is_empty().then_some(TargetProblem::Unnamed)
 }
 
-/// Why `shape` may not subset `t`, when it may not, its targets in `reach`. With `named` false the
-/// name rule is left out, for a list a shell filters by the name being typed.
 fn subsets_problem_in(store: &Store, shape: &Shape, t: Obj, reach: &Reach, named: bool) -> Option<TargetProblem> {
     if let Some(p) = basic_problem(store, shape, t) {
         return Some(p);
@@ -448,8 +350,6 @@ fn subsets_problem_in(store: &Store, shape: &Shape, t: Obj, reach: &Reach, named
     above.then_some(TargetProblem::Upper)
 }
 
-/// Whether `from` subsets `to`, directly or through the properties it subsets, and so on: a
-/// seen-set bounds the walk, so a cycle the model holds already never hangs it.
 fn subsets_reaches(store: &Store, from: Obj, to: Obj) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     let mut stack = subsets(store, from);
@@ -464,7 +364,6 @@ fn subsets_reaches(store: &Store, from: Obj, to: Obj) -> bool {
     false
 }
 
-/// Why `shape` may not redefine `t`, when it may not, its targets in `reach`.
 fn redefines_problem_in(store: &Store, shape: &Shape, t: Obj, reach: &Reach) -> Option<TargetProblem> {
     if let Some(p) = basic_problem(store, shape, t) {
         return Some(p);
@@ -490,45 +389,33 @@ fn redefines_problem_in(store: &Store, shape: &Shape, t: Obj, reach: &Reach) -> 
     crate::relations::is_leaf(store, t).then_some(TargetProblem::Leaf)
 }
 
-/// Why `shape` may not subset `t`, when it may not.
 pub fn subsets_problem(store: &Store, shape: &Shape, t: Obj) -> Option<TargetProblem> {
     subsets_problem_in(store, shape, t, &Reach::of(store, &shape.subset_owners(store)), true)
 }
 
-/// Why `shape` may not redefine `t`, when it may not.
 pub fn redefines_problem(store: &Store, shape: &Shape, t: Obj) -> Option<TargetProblem> {
     redefines_problem_in(store, shape, t, &Reach::of(store, &shape.redefine_owners(store)))
 }
 
-/// The properties `shape` may subset, each once, in the order of its classifiers, the context
-/// first; each classifier's properties are walked once.
 pub fn subsets_candidates(store: &Store, shape: &Shape) -> Vec<Obj> {
     subsets_candidates_named(store, shape, true)
 }
 
-/// [`subsets_candidates`], with the name rule left out when `named` is false: the shell keeps
-/// that list while a name is typed and drops the property named alike itself.
 pub fn subsets_candidates_named(store: &Store, shape: &Shape, named: bool) -> Vec<Obj> {
     let reach = Reach::of(store, &shape.subset_owners(store));
     reach.order.iter().copied().filter(|t| subsets_problem_in(store, shape, *t, &reach, named).is_none()).collect()
 }
 
-/// The properties `shape` may redefine, each once, in the order of the classifiers its context
-/// specializes; each classifier's properties are walked once.
 pub fn redefines_candidates(store: &Store, shape: &Shape) -> Vec<Obj> {
     let reach = Reach::of(store, &shape.redefine_owners(store));
     reach.order.iter().copied().filter(|t| redefines_problem_in(store, shape, *t, &reach).is_none()).collect()
 }
 
-/// The properties `shape` could redefine but for their being leaf (AR-138), in the order of
-/// [`redefines_candidates`]: a shell shows them with the reason they may not be picked.
 pub fn redefines_leaf(store: &Store, shape: &Shape) -> Vec<Obj> {
     let reach = Reach::of(store, &shape.redefine_owners(store));
     reach.order.iter().copied().filter(|t| redefines_problem_in(store, shape, *t, &reach) == Some(TargetProblem::Leaf)).collect()
 }
 
-/// `targets` as a refusal lists the accepted ones: at most [`LISTED`] as `name (Class)`, then how
-/// many more; "none" when there are none.
 fn listed(store: &Store, targets: &[Obj]) -> String {
     if targets.is_empty() {
         return "none".into();
@@ -545,7 +432,6 @@ fn listed(store: &Store, targets: &[Obj]) -> String {
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
 }
 
-/// A property's modifiers as a command sets them, read and checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Modifiers {
     pub default: Option<values::Value>,
@@ -558,10 +444,6 @@ pub struct Modifiers {
     pub redefines: Vec<Obj>,
 }
 
-/// The properties under `key`, `"subsets"` or `"redefines"`, at most [`MAX_TARGETS`], each a live
-/// element named once: each item an id as text, or an object with its `id`, as the reads give them
-/// (`{id, name}`). A refusal carries its reason typed, the list's kind of property in it; an
-/// empty id is refused as no id given, never as no element with that id.
 fn targets(store: &Store, items: &[Json], key: &str) -> Result<Vec<Obj>, CommandError> {
     let kind = if key == "redefines" { "redefined property" } else { "subsetted property" };
     if items.len() > MAX_TARGETS {
@@ -596,17 +478,6 @@ fn targets(store: &Store, items: &[Json], key: &str) -> Result<Vec<Obj>, Command
     Ok(out)
 }
 
-/// The modifiers the parameters ask of a property shaped `shape`, checked before anything
-/// changes; `current` is the property as the model has it (none while it is being added), and a
-/// modifier the call leaves out keeps its value there (a new property's the usual: no default,
-/// unique, nothing else). A default left out is kept as stored; one typed, or kept under a new type,
-/// is read by the shape's type, and one that fitted the old type but not a new one refuses the type
-/// change, naming the default, never clearing it; a null one, as a file may hold it, stays while no
-/// text is typed for it (AR-952). Every target is checked against the new shape
-/// except one the property had that the rules no longer allowed already, which never blocks an
-/// unrelated edit; a refusal names the target, why, and the properties it may name instead. Leaf
-/// is taken only while nothing redefines the property (AR-138). Every refusal carries its reason
-/// typed.
 pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> Result<Modifiers, CommandError> {
     let stored = current.map(|c| default_text(store, c)).unwrap_or_default();
     let type_changed = current.is_some_and(|c| one(store, c, typed_element::TYPE) != shape.ty);
@@ -619,16 +490,12 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
         refuse("type", said).because(Reason::DefaultUnfit { value: value.into(), ty: named.map(Into::into) })
     };
     let default = match (p.str("default"), current) {
-        // Left out under the same type: the stored value as it is, never read again, so one that
-        // would not read back never blocks another edit.
         (None, Some(c)) if !type_changed => stored_default(store, c),
-        // Left out under a new type: the kept default must fit it, read again from its own text.
         (None, Some(c)) => {
             one(store, c, property::DEFAULT_VALUE).map_or(Ok(None), |v| values::reread(store, form, v)).map_err(|_| type_refusal(&stored))?
         }
         (None, None) => None,
         (Some(typed), _) => match values::parse(store, form, typed) {
-            // A null default has no text, so the empty text a read gave for it keeps it.
             Ok(None) => current.and_then(|c| stored_default(store, c)).filter(|d| *d == values::Value::Null),
             Ok(d) => d,
             Err(_) if type_changed && !stored.is_empty() && typed.trim() == stored.trim() => return Err(type_refusal(typed)),
@@ -641,9 +508,6 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
             None => Ok((kept.clone(), kept)),
         }
     };
-    // A target the property had and the rules no longer allowed it already is tolerated, so it
-    // never blocks an unrelated edit; one this call adds, or one it keeps that its new shape breaks
-    // (a multiplicity, an aggregation or a type), is refused.
     let was = current.map(|c| Shape::of(store, c));
     let (subsets_wanted, subsets_had) = list_of("subsets", current.map(|c| subsets(store, c)).unwrap_or_default())?;
     for t in &subsets_wanted {
@@ -680,12 +544,10 @@ pub fn read(store: &Store, p: &Params, shape: &Shape, current: Option<Obj>) -> R
     })
 }
 
-/// The default `p` keeps, as [`values::parse`] would give it back; none when it has none.
 fn stored_default(store: &Store, p: Obj) -> Option<values::Value> {
     values::stored(store, one(store, p, property::DEFAULT_VALUE)?)
 }
 
-/// Replaces the list `prop` of `p` with `want`, in its order.
 fn set_list(store: &mut Store, p: Obj, prop: archforge_mof::PropId, want: &[Obj]) -> Result<(), CommandError> {
     if list(store, p, prop) == want {
         return Ok(());
@@ -699,8 +561,6 @@ fn set_list(store: &mut Store, p: Obj, prop: archforge_mof::PropId, want: &[Obj]
     Ok(())
 }
 
-/// Gives `p` the modifiers `m`, replacing the ones it had; a default the same as the one it has
-/// is left as it is.
 pub fn apply(store: &mut Store, p: Obj, m: &Modifiers) -> Result<(), CommandError> {
     if stored_default(store, p) != m.default {
         set_default(store, p, m.default.as_ref())?;
@@ -716,9 +576,6 @@ pub fn apply(store: &mut Store, p: Obj, m: &Modifiers) -> Result<(), CommandErro
     set_list(store, p, property::REDEFINED_PROPERTY, &m.redefines)
 }
 
-/// Takes from `end`'s Subsets and Redefines the properties the rules no longer allow it, as its
-/// association's ends moved: what a reconnection does in the same step. Gives each dropped one,
-/// with the list it was in (`subsets` or `redefines`).
 pub fn drop_stale(store: &mut Store, end: Obj) -> Result<Vec<(&'static str, Obj)>, CommandError> {
     let shape = Shape::of(store, end);
     let subset_reach = Reach::of(store, &shape.subset_owners(store));
@@ -753,9 +610,6 @@ pub fn drop_stale(store: &mut Store, end: Obj) -> Result<Vec<(&'static str, Obj)
     Ok(dropped)
 }
 
-/// The modifiers of `p` as the query commands give them; the attribute commands and
-/// `uml.association.set-end` take the same `subsets` and `redefines` (`[{id, name}]`) back, so a
-/// read can be copied into a set.
 pub fn json(store: &Store, p: Obj) -> Json {
     let (derived, read_only, ordered, unique) = flags(store, p);
     let named = |ts: Vec<Obj>| -> Vec<Json> {
@@ -774,7 +628,6 @@ pub fn json(store: &Store, p: Obj) -> Json {
     })
 }
 
-/// Merges the modifiers of `p` ([`json()`]) into the object `out`.
 pub fn merge_into(store: &Store, p: Obj, out: &mut Json) {
     if let (Some(fields), Json::Object(m)) = (out.as_object_mut(), json(store, p)) {
         fields.extend(m);

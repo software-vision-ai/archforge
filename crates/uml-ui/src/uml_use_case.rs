@@ -1,8 +1,3 @@
-//! The UML use case diagram's kind (UML 2.5.1, 18) as the shell shows it: its card, its group and
-//! its words, how New diagram makes one, and what its actors do on the canvas (AR-1073): one dragged
-//! from Models is placed as a stick figure (`uml_actor_draw`), is renamed in place, has a menu and is
-//! deleted from the model with ⇧⌫. The kind brings no tool of its own yet.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::canvas::Drawing;
 use archforge_shell_api::cx::Ctx;
@@ -17,11 +12,8 @@ use crate::uml_classifier::Classifier;
 use crate::uml_ui::{UmlKind, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
 
-/// The UML use case diagram in the shell. What it is of, its context, is chosen among the model's
-/// packages and classifiers one may be of ([`archforge_uml::contexts`], AR-992).
 pub struct UmlUseCaseKind;
 
-/// The icon and the word of the element `o` a use case diagram may be of, by its metaclass.
 fn context_face(store: &Store, o: Obj) -> OwnerFace {
     if let Some(kind) = Classifier::of(store, o) {
         return OwnerFace { icon: kind.icon(), word: kind.word() };
@@ -67,7 +59,6 @@ impl DiagramKind for UmlUseCaseKind {
         tr("New UML use case diagram")
     }
 
-    /// An actor joined to a goal inside a system's boundary.
     fn sketch(&self, paint: &Painter, p: &Palette, r: Rect) {
         let at = |x: f32, y: f32| r.center() + vec2(x - 83.0, y - 50.0);
         paint.rect_stroke(Rect::from_min_size(at(66.0, 19.0), vec2(80.0, 66.0)), 0.0, Stroke::new(1.0, p.text_secondary), StrokeKind::Inside);
@@ -115,13 +106,11 @@ impl DiagramKind for UmlUseCaseKind {
         Some(context_face)
     }
 
-    /// A context removed while New diagram is open is never swapped for another: the dialog asks.
     fn owner_gone(&self, called: &str) -> Option<OwnerGone> {
         let why = fmt(&tr("{name} was removed. Choose another context."), &[("name", called)]);
         Some(OwnerGone { ask: tr("Choose a context"), why })
     }
 
-    /// The element selected, or the nearest one holding it that a diagram may be of.
     fn owner_of(&self, store: &Store, selected: Obj) -> Option<Obj> {
         archforge_uml::contexts::nearest(store, selected)
     }
@@ -130,33 +119,26 @@ impl DiagramKind for UmlUseCaseKind {
         UmlKind.add_owner(cx, name)
     }
 
-    /// A package, or the project's root while the model has none, made with the diagram.
     fn new_owner_command(&self, store: &Store, name: &str) -> Option<(&'static str, serde_json::Value)> {
         Some(new_package(store, name))
     }
 
-    /// The diagram is named after its context until the user types a name.
     fn name_follows_owner(&self) -> bool {
         true
     }
 
-    /// The project's, for the root still to be made, which takes it.
     fn new_owner_name(&self, store: &Store) -> Option<String> {
         home_name(store)
     }
 
-    /// An actor takes part in the gestures and deletes from the model with ⇧⌫.
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
         uml_actor_draw::is_actor(store, element)
     }
 
-    /// An actor renames with a double click anywhere on its figure or its name: it has no row to open.
     fn renames_in_place(&self, store: &Store, element: Obj) -> bool {
         uml_actor_draw::is_actor(store, element)
     }
 
-    /// An actor from Models, its figure centred where it was let go. One the diagram shows already is said
-    /// so, selected and brought into view, and nothing is added.
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         cx.canvas.notice = None;
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -182,14 +164,12 @@ impl DiagramKind for UmlUseCaseKind {
         archforge_shell_api::panels::run_cx(cx, "uml.actor.rename", params).map(|_| ())
     }
 
-    /// An actor's name is typed below its figure.
     fn name_field(&self, paint: &Painter, store: &Store, node: Obj, rect: Rect, _: &str, z: f32) -> Option<(Rect, crate::ux::Type)> {
         uml_actor_draw::name_field(paint, store, node, rect, z)
     }
 
     fn open(&self, _: &mut Ctx, _: Uuid, _: Option<usize>) {}
 
-    /// An actor's menu holds the rows every element has.
     fn menu(&self, store: &Store, element: Obj, _: bool) -> Option<Vec<MenuRow>> {
         uml_actor_draw::is_actor(store, element).then(Vec::new)
     }

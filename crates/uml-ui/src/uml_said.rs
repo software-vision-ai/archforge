@@ -1,22 +1,9 @@
-//! The UML commands' refusals in the user's words (AR-786): the typed reasons only UML's commands
-//! give, each in the words of the editor or the canvas that meets it (relationships, templates and
-//! bindings, generalization sets and association ends, profiles and stereotypes, constraints, what
-//! a property subsets or redefines, defaults, packages and their default diagrams, package merges, relationship conversion, its lines and the model's references to it,
-//! objects and links),
-//! a diagram the diagrams' commands keep as a package's default, since only UML's diagrams take one, a merge check that reached its limits, and the
-//! reasons a UML command is not available now, and the kinds of element only UML's commands name
-//! in a refusal (AR-785). Another reason the engine, the diagrams or ER give too is the shell's own
-//! (`panels::said`, `engine_said`). The stored merges that make a model invalid as stored are said
-//! in the same words, as findings the invalid-model banner lists (AR-632).
-
 use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, MultiplicityFault, Reason, ResourceLimit};
 use archforge_mof::Store;
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::{Invalid, NotationUi, Problem};
 
-/// A kind of UML element as a refusal names it, with its article where the language has one, as
-/// `archforge_uml`'s commands alone type it; none for another kind.
 pub(crate) fn a_kind(kind: &str) -> Option<String> {
     Some(match kind {
         "class" => tr_ctx("refusal", "a class"),
@@ -45,10 +32,6 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
     })
 }
 
-/// What is wrong with a package's default-diagram binding, `fault`, and the choice that mends it, or
-/// that a diagram has to be made first when it has none of its own to choose (`own`, AR-1015), in the
-/// user's words: as a refusal says it, and as a package's Diagram preview says it in place
-/// of its thumbnail (AR-583).
 pub(crate) fn binding_fault(fault: BindingFault, own: bool) -> String {
     match fault {
         _ if !own => tr("The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram."),
@@ -68,24 +51,16 @@ pub(crate) fn binding_fault(fault: BindingFault, own: bool) -> String {
     }
 }
 
-/// What stands where a package's default diagram would, for one that has none to take: no diagram of
-/// the kind that can be a default, though it may have others, such as a use case diagram (AR-991).
-/// Properties and the package's Diagram preview both say it.
 pub(crate) fn no_structure_diagram() -> String {
     tr("No UML structure diagram yet")
 }
 
-/// A refusal only UML's commands give, or the diagrams' commands give of a package's default
-/// diagram, in the user's words, a kind of element it names as the notations of `uis` name it; none
-/// for another reason or for a kind of element the catalogues don't name, which the engine's
-/// sentence then says.
 pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
     let types = archforge_uml::members::TYPES;
     Some(match reason {
         Reason::DependsOnItself { kind } => {
             let template = tr("{what} cannot depend on itself.");
             let what = archforge_shell_api::panels::a_kind(uis, kind)?;
-            // A sentence that starts with the kind starts with a capital, as "A class cannot ...".
             let what = if template.starts_with("{what}") {
                 what.chars().take(1).flat_map(char::to_uppercase).chain(what.chars().skip(1)).collect()
             } else {
@@ -123,7 +98,6 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &[("what", &archforge_shell_api::panels::a_kind(uis, kind)?), ("name", name), ("types", types)],
         ),
         Reason::InvalidBinding { fault, own } => binding_fault(*fault, *own),
-        // The diagram commands give these, of the UML structure diagrams UML's packages take as defaults.
         Reason::DefaultDiagramOf { package, fault: None, .. } => fmt(
             &tr("This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first."),
             &[("package", package)],
@@ -140,17 +114,12 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConnectionExists { relationship: "dependency", existing } => {
             fmt(&tr("This connection already exists: the dependency {dependency}. Select the existing relationship."), &[("dependency", existing)])
         }
-        // An import has no name: `existing` gives its packages as its line runs (AR-590).
         Reason::ConnectionExists { relationship: "package import", existing } => {
             fmt(&tr("This connection already exists: the package import {import}. Select the existing relationship."), &[("import", existing)])
         }
-        // A private import is a package access, in a sentence of its own for the languages that
-        // inflect the word (AR-590).
         Reason::ConnectionExists { relationship: "package access", existing } => {
             fmt(&tr("This connection already exists: the package access {import}. Select the existing relationship."), &[("import", existing)])
         }
-        // An import's end that is no package of the model, given or, in a loaded document, kept
-        // (400-3): nothing changes until that end is a package.
         Reason::WrongEnd { relationship: "package import", end, kind } => {
             let what = archforge_shell_api::panels::a_kind(uis, kind)?;
             let text = match end {
@@ -160,13 +129,10 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
                 archforge_engine::End::Target => {
                     tr("The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.")
                 }
-                // An import's ends have a direction; no import command names an undirected one.
                 archforge_engine::End::Any => return None,
             };
             fmt(&text, &[("what", &what)])
         }
-        // A merge's end that is no package of the model, as converting a dependency with a
-        // classifier end to a merge meets it (AR-708).
         Reason::WrongEnd { relationship: "package merge", end, kind } => {
             let what = archforge_shell_api::panels::a_kind(uis, kind)?;
             let text = match end {
@@ -176,13 +142,10 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
                 archforge_engine::End::Target => {
                     tr("The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.")
                 }
-                // A merge's ends have a direction; no merge command names an undirected one.
                 archforge_engine::End::Any => return None,
             };
             fmt(&text, &[("what", &what)])
         }
-        // A relationship converted to the kind it is already (AR-708), a sentence per kind for the
-        // languages that inflect it.
         Reason::SameKind { relationship } => match *relationship {
             "dependency" => tr("This relationship is a dependency already. Choose a package import or a package merge."),
             "package import" => tr("This relationship is a package import already. Choose a dependency or a package merge."),
@@ -190,10 +153,8 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             _ => return None,
         },
         Reason::VisibilityNeeded => tr("A package import is public or private. Choose one of the two; nothing was changed."),
-        // A conversion's line it cannot carry over, as only a damaged document holds (AR-709).
         Reason::InvalidLabelSlot { slot, diagram } => fmt(&invalid_label_slot(), &[("slot", slot), ("diagram", diagram)]),
         Reason::DuplicateAppearanceIntegrity { diagram, edges } => fmt(&shown_twice(), &[("diagram", diagram), ("edges", &edges.join(", "))]),
-        // A reference to a converted relationship the new kind cannot carry (AR-710).
         Reason::UnsupportedReferenceMapping { referrer, field } => fmt(&unsupported_reference(), &[("referrer", referrer), ("field", field)]),
         Reason::InapplicableStereotype { stereotype, metaclass } => {
             fmt(&inapplicable_stereotype(), &[("stereotype", stereotype), ("metaclass", metaclass)])
@@ -201,16 +162,12 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ConflictingStereotype { stereotype, property } => {
             fmt(&conflicting_stereotype(), &[("stereotype", stereotype), ("property", property)])
         }
-        // A conversion applied that is no longer the one reviewed (AR-712).
         Reason::ReviewRequired => review_required(),
-        // A conversion's token applied already, none a preview gave, or one the session cannot
-        // vouch for (AR-713).
         Reason::PreviewSpent { .. } => preview_spent(),
         Reason::PreviewTokenMissing => tr("This conversion has no review to apply. Review it first, then apply it; nothing was changed."),
         Reason::PreviewUnverifiable => {
             tr("This conversion's review can no longer be checked. Review it again before applying it; nothing was changed.")
         }
-        // Several relationships of the new kind a conversion could reuse, none chosen (AR-711).
         Reason::SurvivorNeeded { .. } => survivor_needed(),
         Reason::StaleChoice { candidates } if candidates.is_empty() => {
             tr("The chosen relationship does not join these two elements, or no longer does, and none does now. Nothing was changed.")
@@ -260,11 +217,6 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
     })
 }
 
-/// A package merge refused for breaking a merge rule, the packages of its route named by their
-/// paths, the receiving package first (AR-610): a cycle of merges it would close, by the whole
-/// route, saying how many packages a route too long leaves out before its last, or a package that
-/// holds the other, the route the receiving and the merged package; none for another rule, or a
-/// route that names not both, whose sentence the engine then says.
 fn merge_said(violation: &MergeViolation) -> Option<String> {
     use archforge_uml::package_relationships::{MERGE_ANCESTOR, MERGE_CYCLE, MERGE_DESCENDANT};
     let MergeViolation { rule, route, omitted } = violation;
@@ -278,9 +230,6 @@ fn merge_said(violation: &MergeViolation) -> Option<String> {
     route_said(&template, route, *omitted)
 }
 
-/// `template` said of the packages of `route`, by their paths, the receiving package first:
-/// `{route}` the whole route, saying how many packages a route too long leaves out (`omitted`)
-/// before its last, `{receiving}` and `{merged}` its first two.
 fn route_said(template: &str, route: &[Box<str>], omitted: usize) -> Option<String> {
     let mut hops: Vec<String> = route.iter().map(ToString::to_string).collect();
     if omitted > 0 {
@@ -291,13 +240,6 @@ fn route_said(template: &str, route: &[Box<str>], omitted: usize) -> Option<Stri
     Some(fmt(template, &[("route", &hops.join(" → ")), ("receiving", receiving), ("merged", merged)]))
 }
 
-/// What makes `store` invalid as stored now, for the invalid-model banner (AR-632): its stored
-/// merges that break a merge rule about their two packages alone, as the check a model is opened
-/// with finds them ([`archforge_uml::package_relationships::broken_stored`]), the first
-/// [`InvalidStoredModel::KEPT`] each on the merge itself in the user's words ([`stored_said`]),
-/// with what was found, a cycle of merges or a merge of nested packages, and how many in all; none
-/// when no merge breaks one. A merge that breaks only a rule about what its packages hold is not
-/// among them: its findings stay in Problems.
 pub(crate) fn invalid_stored(store: &Store) -> Option<Invalid> {
     use archforge_uml::package_relationships::broken_stored;
     let (broken, total) = broken_stored(store, InvalidStoredModel::KEPT);
@@ -308,9 +250,6 @@ pub(crate) fn invalid_stored(store: &Store) -> Option<Invalid> {
     Some(Invalid { found: found(broken.iter().map(|(_, v)| v)), findings, total })
 }
 
-/// What the stored merges `broken` break, as the invalid-model banner says it after "Invalid
-/// model ·" and Effective contents say why they are unavailable: a cycle of merges, a merge of
-/// nested packages, or both.
 pub(crate) fn found<'a>(broken: impl Iterator<Item = &'a MergeViolation> + Clone) -> String {
     use archforge_uml::package_relationships::MERGE_CYCLE;
     let cycle = broken.clone().any(|v| v.rule == MERGE_CYCLE);
@@ -322,10 +261,6 @@ pub(crate) fn found<'a>(broken: impl Iterator<Item = &'a MergeViolation> + Clone
     found.join(" ")
 }
 
-/// A stored merge that breaks a merge rule about its two packages alone, as the invalid-model
-/// banner lists it (AR-632), its packages by their paths, the receiving package first: a cycle of
-/// merges by its whole route, or a package that holds the other, with the way to resolve it; none
-/// for another rule, or a route that names not both.
 fn stored_said(violation: &MergeViolation) -> Option<String> {
     use archforge_uml::package_relationships::{MERGE_ANCESTOR, MERGE_CYCLE, MERGE_DESCENDANT};
     let MergeViolation { rule, route, omitted } = violation;
@@ -339,8 +274,6 @@ fn stored_said(violation: &MergeViolation) -> Option<String> {
     route_said(&template, route, *omitted)
 }
 
-/// A merge check that reached one of its limits (AR-627), with the cap, which trying again reaches
-/// as well; none for a limit UML's checks do not name, whose sentence the engine then says.
 fn limit_said(limit: &ResourceLimit) -> Option<String> {
     use archforge_uml::limits::{DEPTH, WORK};
     #[rustfmt::skip]
@@ -352,8 +285,6 @@ fn limit_said(limit: &ResourceLimit) -> Option<String> {
     Some(fmt(&template, &[("cap", &limit.cap.to_string())]))
 }
 
-/// Why a UML command is not available now, in the user's words, by the reason its availability
-/// check gives; none for another reason.
 pub(crate) fn disabled(reason: &str) -> Option<String> {
     use archforge_uml::{
         applications, bindings, commands, constraints, generalization_sets, links, members, nary, nesting, objects, profiles, qualifiers, templates,
@@ -383,9 +314,6 @@ pub(crate) fn disabled(reason: &str) -> Option<String> {
     })
 }
 
-/// A constraint's rule broken, a description's comments too many to find it, or a constraint
-/// command's parameter refused, in the constraint editor's own words where it has them; none for
-/// another reason.
 fn constraint_said(reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::IdEmpty { kind: "constraint" } => tr("No constraint is given. Give its id."),
@@ -410,8 +338,6 @@ fn constraint_said(reason: &Reason) -> Option<String> {
     })
 }
 
-/// A rule broken by the properties a property subsets or redefines, as a list of ids or each
-/// property named, by an element made leaf, or by a property's default; none for another reason.
 fn target_said(reason: &Reason) -> Option<String> {
     const SUBSETTED: &str = "subsetted property";
     const REDEFINED: &str = "redefined property";
@@ -429,8 +355,6 @@ fn target_said(reason: &Reason) -> Option<String> {
     })
 }
 
-/// A profile's or a stereotype's rule broken, an element it names without a name by its kind as the
-/// notations of `uis` name it; none for a reason or a kind the catalogues don't say.
 fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
     let offered = || archforge_uml::profiles::METACLASSES.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
     Some(match reason {
@@ -498,11 +422,6 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
     })
 }
 
-/// A link's refusal (AR-964): what is no association, no link, none of an association's ends or no
-/// object where one is taken; a link given another number of objects than its association has
-/// ends, an object of another classifier at an end, an end given twice or at no place, ends or
-/// objects given in another shape; and an association class, whose link is not made yet. None for
-/// another reason.
 fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::NotA { kind: "association", name } => fmt(&tr("{name} is not an association."), &[("name", name)]),
@@ -534,9 +453,6 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
     })
 }
 
-/// Why the feature named `feature` of the object `object` is neither set nor cleared (AR-952), nor
-/// its type shown (AR-953), nor drawn as a path (AR-951), nor a link's end at it acted on while it
-/// names other than one object (AR-946).
 fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
     use archforge_engine::EndMend::{Clear, Redraw, Set};
     use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, LineEnd, NoPath, NotItsFeature, NotItsValue, SharedName};
@@ -546,11 +462,9 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
         HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
         HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
         HasNoneToShow => tr("The object {object} has no slot for {feature}, so there is no type to show."),
-        // What works: a link object's slots cleared, a plain link drawn anew, any other end set.
         EndShape(Clear) => tr("The link object {object} has several slots for its end {feature}. Clear them first."),
         EndShape(Redraw) => tr("The link {object} has several slots for its end {feature}. Remove the link and draw it again."),
         EndShape(Set) => tr("The link {object} does not name exactly one object at {feature}. Set that end first."),
-        // Said of the whole slot and of one value given alike, whatever keeps each off the diagram.
         NoPath => tr("There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to."),
         LineEnd => tr("The line of the link object {object} shows its end {feature}, so that end is never drawn as a path."),
         NotItsValue => tr("The object {object} does not have that value for {feature}. Give the id of one it has."),
@@ -558,10 +472,6 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
     fmt(&said, &[("object", object), ("feature", feature)])
 }
 
-/// What objects, links or literals hold that stands in the way, named, one or two, or counted, then
-/// what to do first: clear an object's value (AR-952), remove a link (AR-964), remove an object or
-/// change its classifiers (AR-940), and change a literal's values in the file (AR-948); none for
-/// another reason.
 fn objects_said(reason: &Reason) -> Option<String> {
     use archforge_engine::Instance::{Link, Literal, Object};
     let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
@@ -609,8 +519,6 @@ fn objects_said(reason: &Reason) -> Option<String> {
     Some(format!("{} {}", fmt(&said, &args), then))
 }
 
-/// A relationship's rule broken, in the words the canvas says it with; none for a reason or a kind
-/// the catalogues don't say.
 fn relationship_said(reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::SpecializesOnlyItsKind { kind } => match *kind {
@@ -634,9 +542,7 @@ fn relationship_said(reason: &Reason) -> Option<String> {
         }
         Reason::Itself { relationship: "generalization", .. } => tr("A classifier cannot specialize itself"),
         Reason::Itself { relationship: "association class", .. } => tr("An association class does not join itself"),
-        // An import's end moved onto the package at its other end (400-15), public or private.
         Reason::Itself { relationship: "package import", .. } => tr("A package cannot import itself"),
-        // A merge drawn from a package onto itself (AR-633).
         Reason::Itself { relationship: "package merge", .. } => tr("A package cannot merge itself"),
         Reason::Again { relationship: "generalization" } => tr("This one specializes that one already"),
         Reason::Again { relationship: "realization" } => tr("This class realizes that interface already"),
@@ -664,8 +570,6 @@ fn relationship_said(reason: &Reason) -> Option<String> {
     })
 }
 
-/// A template rule broken, in the words the template and binding editors say it with, a kind of
-/// element as the notations of `uis` name it; none for a reason or a kind the catalogues don't say.
 fn template_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
     use archforge_uml::templates::Kind;
     let kind = |noun: &str| Kind::ALL.into_iter().find(|k| k.noun() == noun);
@@ -718,8 +622,6 @@ fn template_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Str
     })
 }
 
-/// A generalization set's or an association end's rule broken, in the words the set menu and the
-/// end editor say it with; none for a reason or a kind the catalogues don't say.
 fn set_and_end_said(reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::TooFew { kind: "generalization", min: 1 } => tr("A set groups at least one generalization."),
@@ -739,8 +641,6 @@ fn set_and_end_said(reason: &Reason) -> Option<String> {
     })
 }
 
-/// A member's rule broken, an attribute's, an operation's parameter's or a literal's, in the words of
-/// the editors that check it before they write; none for another reason.
 fn member_said(reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::MultiplicityUnread(fault) => multiplicity_said(*fault),
@@ -752,7 +652,6 @@ fn member_said(reason: &Reason) -> Option<String> {
     })
 }
 
-/// How a multiplicity as typed does not read, as every field that takes one says it.
 pub(crate) fn multiplicity_said(fault: MultiplicityFault) -> String {
     match fault {
         MultiplicityFault::Malformed => tr("Type a whole number, a range such as 2..5, or *."),
@@ -762,52 +661,40 @@ pub(crate) fn multiplicity_said(fault: MultiplicityFault) -> String {
     }
 }
 
-/// The words for a conversion refused over a label of a text slot neither kind has (AR-709).
-/// Its one line is kept whole for the catalogue check, which reads only one-line calls.
 #[rustfmt::skip]
 fn invalid_label_slot() -> String {
     tr("A line of this relationship on the diagram {diagram} has a label of the unknown text {slot}, which a conversion cannot weigh. Remove that label first; nothing was changed.")
 }
 
-/// The words for a conversion refused over a relationship shown as more than one line in a diagram
-/// (AR-709).
 fn shown_twice() -> String {
     tr("The diagram {diagram} shows this relationship as more than one line: {edges}. Remove the extra lines first; nothing was changed.")
 }
 
-/// The words for a conversion refused over a reference the new kind cannot fill (AR-710).
 #[rustfmt::skip]
 fn unsupported_reference() -> String {
     tr("{referrer} refers to this relationship as its {field}, which the new kind cannot be. Change that reference first; nothing was changed.")
 }
 
-/// The words for a conversion refused over a stereotype that does not extend the new kind (AR-710).
 #[rustfmt::skip]
 fn inapplicable_stereotype() -> String {
     tr("The stereotype «{stereotype}» on this relationship does not extend {metaclass}, the new kind. Remove it from this relationship first; nothing was changed.")
 }
 
-/// The words for a conversion refused because several relationships of the new kind join the two
-/// ends already and none is chosen to reuse (AR-711).
 #[rustfmt::skip]
 fn survivor_needed() -> String {
     tr("Several relationships of the new kind join these two elements in this direction already. Choose the one to reuse in its place; nothing was changed.")
 }
 
-/// The words for a conversion applied after the model changed what its review showed (AR-712).
 #[rustfmt::skip]
 fn review_required() -> String {
     tr("The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.")
 }
 
-/// The words for a conversion applied with a token an apply used already (AR-713).
 #[rustfmt::skip]
 fn preview_spent() -> String {
     tr("This conversion has been applied already, so it is not applied again. Review it again to convert once more; nothing was changed.")
 }
 
-/// The words for a conversion refused over a stereotype the relationship chosen in its place
-/// carries with other values (AR-710).
 #[rustfmt::skip]
 fn conflicting_stereotype() -> String {
     tr("«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.")
@@ -819,10 +706,6 @@ mod tests {
     use archforge_shell_api::i18n::{LANGUAGES, register, set_language};
     use archforge_shell_api::notation_ui::NotationUi;
 
-    /// Only a UML structure diagram can be a package's default (AR-991), so where one is missing,
-    /// or has to be made first, every text says that kind of diagram by its name in every language:
-    /// a package may have a use case diagram already, and another one would not help. A language
-    /// that has no words of its own for one gives the English text, which fails here too.
     #[test]
     fn a_missing_default_names_the_kind_of_diagram_that_can_be_one() {
         assert_eq!(register(crate::uml_ui::UmlUi.catalogues()), Ok(()));

@@ -1,4 +1,3 @@
-# shell-api · English catalogue. Columns: kind, context, key, text (see i18n/mod.rs). Rows go beside related entries.
 str		{name} · {where}	{name} · {where}
 str		Problems · {n}	Problems · {n}
 str		Model · the project's root	Model · the project's root

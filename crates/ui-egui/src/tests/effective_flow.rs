@@ -1,24 +1,12 @@
-//! Reading a scene of Effective contents and wrapping it into rows as wide as the canvas
-//! ([`crate::effective_view::flowed`]) once for each scene, width of the canvas and language, not
-//! each frame (AR-904, AR-910); and a measurement, not a check, of what it costs at the canvas's
-//! limit of 5,000 cards and 5,000 lines, read and wrapped, and kept, beside what reading the
-//! scene's cards and lines alone costs. Run that one in a release build with
-//! `cargo test -p archforge-ui-egui --release --lib effective_flow -- --ignored --nocapture`.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use archforge_shell_api::effective::{Arranged, Inspection, Key, ResultCard, ResultLine};
 
-/// The most cards and lines one view draws (UML's canvas limits).
 const MOST: usize = 5_000;
-/// A frame at 60 Hz.
 const FRAME: Duration = Duration::from_micros(16_667);
 
-/// A scene of `MOST` cards set out as an arrangement sets them, 40 to a row, and the lines that
-/// join them: each card as UML's reads it, with its own key and the words of its origin. It counts
-/// the reads of its cards and of its lines.
 struct Wide {
     card: archforge_diagram::figure::Card,
     line: archforge_diagram::figure::Line,
@@ -28,7 +16,6 @@ struct Wide {
 }
 
 impl Wide {
-    /// Joined by `ends`, which pair the cards' places.
     fn new(ends: Vec<[usize; 2]>) -> Wide {
         let card = archforge_diagram::figure::Card {
             eyebrow: archforge_diagram::figure::Text::said("Class"),
@@ -47,7 +34,6 @@ impl Wide {
         Wide { card, line: archforge_diagram::figure::Line::default(), places, ends, reads: Default::default() }
     }
 
-    /// How often its cards and its lines were read.
     fn reads(&self) -> [usize; 2] {
         self.reads.each_ref().map(|r| r.load(Ordering::SeqCst))
     }
@@ -76,14 +62,10 @@ impl Arranged for Wide {
     }
 }
 
-/// Where `cards` are, in their order.
 fn places(cards: &[ResultCard]) -> Vec<archforge_diagram::Rect> {
     cards.iter().map(|c| c.place).collect()
 }
 
-/// A scene is read and wrapped once for each width of the canvas and language: drawn again on a
-/// canvas as wide, wherever it is, its cards show where its wrap put them and neither they nor its
-/// lines are read again; another width, another language or another scene reads it once more.
 #[test]
 fn a_scene_is_read_once_for_each_width_of_the_canvas_and_language() {
     let canvas = |width: f32| egui::Rect::from_min_size(egui::pos2(300.0, 40.0), egui::vec2(width, 700.0));
@@ -112,7 +94,6 @@ fn a_scene_is_read_once_for_each_width_of_the_canvas_and_language() {
     assert_eq!(other.reads(), [1, 1], "another scene");
 }
 
-/// The median, the fastest and the slowest of 200 runs of `f`, after a few to warm it.
 fn timed<T>(mut f: impl FnMut() -> T) -> (Duration, Duration, Duration) {
     (0..5).for_each(|_| drop(std::hint::black_box(f())));
     let mut took: Vec<Duration> = (0..200)
@@ -130,8 +111,6 @@ fn timed<T>(mut f: impl FnMut() -> T) -> (Duration, Duration, Duration) {
 #[ignore = "a measurement"]
 fn wrapping_5000_cards_into_rows_costs_little_of_a_frame() {
     let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
-    // Lines between neighbours scattered over the scene, by a fixed sequence: some blocks of many
-    // cards, many of one.
     let mut n: u64 = 0x2545_f491_4f6c_dd1d;
     let mut next = move || {
         n ^= n << 13;
@@ -161,7 +140,6 @@ fn wrapping_5000_cards_into_rows_costs_little_of_a_frame() {
         );
         worst = worst.max(wrapped);
     }
-    // Asserted in a release build alone: a debug build runs many times slower.
     if !cfg!(debug_assertions) {
         assert!(worst < FRAME / 20, "wrapping takes {worst:?}, more than a twentieth of a 60 Hz frame");
     }

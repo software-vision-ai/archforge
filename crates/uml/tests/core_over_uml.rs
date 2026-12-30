@@ -1,7 +1,3 @@
-//! The shared core over UML in one store: a Model with a Folder holding a UML Package, comments and
-//! tags on elements of two notations, trace links between UML classes, destroy with links and undo,
-//! the core's rules, and the sweep. These tests live here, with the notation, because a dependency
-//! only ever points down a layer: the core (5) cannot test over UML (6).
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::*;
@@ -19,7 +15,6 @@ fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core and UML together.
 fn store() -> Store {
     let universe = universe_with(vec![archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -107,7 +102,6 @@ fn the_rules_refuse_duplicate_tags_self_links_and_a_second_root() {
         "a folder owns no links"
     );
     assert_eq!(st.live(), before, "every refused link left nothing behind, even the one refused after its object was made");
-    // The rules over the whole store find what was built around them.
     let twin = st.create(TAG).unwrap();
     TagObj::set_name(&mut st, twin, Some("OWNER")).unwrap();
     TagObj::push_element(&mut st, twin, Value::Ref(sm.customer)).unwrap();
@@ -118,7 +112,6 @@ fn the_rules_refuse_duplicate_tags_self_links_and_a_second_root() {
     assert!(found.iter().any(|p| matches!(p, CoreProblem::Roots(r) if r.contains(&second) && r.contains(&sm.model))), "{found:?}");
     FolderObj::push_member(&mut st, sm.folder, Value::Ref(second)).unwrap();
     assert!(problems(&st).contains(&CoreProblem::NestedModel(second)));
-    // A link set through the store alone may point at a link; it goes with the link it points at.
     let l2 = st.create(LINK).unwrap();
     st.set(l2, link::SOURCE, Value::Ref(sm.link)).unwrap();
     st.set(l2, link::TARGET, Value::Ref(sm.folder)).unwrap();
@@ -147,7 +140,6 @@ fn destroying_an_element_takes_its_links_and_undo_brings_all_of_it_back() {
     assert_eq!(st.get(sm.link, link::TARGET).unwrap(), Value::Ref(sm.customer));
     assert_eq!(st.list(sm.comment, comment::ANNOTATED_ELEMENT).unwrap(), vec![Value::Ref(sm.customer)]);
     assert_eq!(st.list(sm.tag, tag::ELEMENT).unwrap(), vec![Value::Ref(sm.customer), Value::Ref(sm.folder)]);
-    // Destroying the folder takes the package, both classes and the link in one go.
     let gone = destroy_with_links(&mut st, sm.folder).unwrap();
     assert_eq!(gone, 5);
     assert_eq!(st.list(sm.model, element::OWNED_ELEMENT).unwrap(), vec![Value::Ref(sm.comment), Value::Ref(sm.tag)]);
@@ -255,17 +247,14 @@ fn the_sweep_finds_nothing_on_the_combined_store() {
 fn every_element_is_named_by_its_own_name_whatever_its_notation() {
     let mut st = store();
     let sm = sample(&mut st);
-    // The core's model and folder, UML's package and classes: each by its own name property.
     assert_eq!(name_of(&st, sm.model), "Shop");
     assert_eq!(name_of(&st, sm.folder), "Domain");
     assert_eq!(name_of(&st, sm.pkg), "sales");
     assert_eq!(name_of(&st, sm.customer), "Customer");
-    // A UML property, an operation and an association end are named the same way.
     let attr = st.create(archforge_uml::PROPERTY).unwrap();
     archforge_uml::PropertyObj::set_name(&mut st, attr, Some("email")).unwrap();
     st.push(sm.customer, archforge_uml::class::OWNED_ATTRIBUTE, Value::Ref(attr)).unwrap();
     assert_eq!(name_of(&st, attr), "email");
-    // What has no name says so: a comment, a tag's link, and an element never named.
     assert_eq!(name_of(&st, sm.comment), "");
     assert_eq!(name_of(&st, sm.link), "");
     let unnamed = st.create(archforge_uml::CLASS).unwrap();

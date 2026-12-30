@@ -1,25 +1,9 @@
-//! `cargo xtask bump`: moves the craft-libs crates in `Cargo.lock` to the newest commit of
-//! craft-libs's main branch, and nothing else.
-//!
-//! The gate never updates the lock file, so craft-libs moves only here, in a pull request of its
-//! own. `cargo update` re-chooses some other packages' dependency lists as it goes (which
-//! `windows-sys` a crate links, for one), so the bump keeps every package that does not come from
-//! craft-libs exactly as the lock had it and checks that the result still resolves. When the
-//! newest main needs another package added, removed or at another version, the bump puts
-//! `Cargo.lock` back as it was and names those packages: that is a dependency change to review on
-//! its own.
-
 use crate::util;
 
-/// The git source whose crates `bump` moves: craft-libs, the only git source `deny.toml` allows.
 pub const SOURCE: &str = "git+https://github.com/storytold/craft-libs";
 
-/// What [`changed_outside`] names, first, when the lock's opening lines (its format version) changed.
 const HEADER: &str = "the lock file's opening lines";
 
-/// One `[[package]]` table of a `Cargo.lock`: its name, its version, its source (none for a crate
-/// of this workspace) and the table's whole text, without the blank lines after it, so the last
-/// table compares equal to itself with a table after it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub name: String,
@@ -29,27 +13,19 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// Whether the entry comes from `source`, a source URL without its query and commit: the URL
-    /// exactly, so `craft-libs-extra` is not `craft-libs`.
     fn comes_from(&self, source: &str) -> bool {
         self.source.as_deref().and_then(|s| s.strip_prefix(source)).is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '#']))
     }
 
-    /// The name, version and source that tell one package of a lock from another.
     fn key(&self) -> (String, String, Option<String>) {
         (self.name.clone(), self.version.clone(), self.source.clone())
     }
 
-    /// The commit a git source locks, the part after `#`; none for any other source.
     fn commit(&self) -> Option<&str> {
         self.source.as_deref().and_then(|s| s.rsplit_once('#')).map(|(_, c)| c)
     }
 }
 
-/// The text of `lock` before its first `[[package]]` table (the comment and the format version),
-/// and the tables in lock order. A table without a name or a version is an error naming it, and so
-/// is any other kind of table (`[[patch.unused]]`, `[metadata]`), which would otherwise be read as
-/// part of the package before it.
 pub fn entries(lock: &str) -> Result<(String, Vec<Entry>), String> {
     if let Some(other) = lock.lines().find(|l| l.starts_with('[') && *l != "[[package]]") {
         return Err(format!("Cargo.lock: bump reads only [[package]] tables, and the lock has {other}"));
@@ -69,7 +45,6 @@ pub fn entries(lock: &str) -> Result<(String, Vec<Entry>), String> {
     Ok((head, out))
 }
 
-/// The names of the packages of `lock` from `source`, each once, in lock order.
 pub fn packages_from(lock: &str, source: &str) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     for e in entries(lock)?.1 {
@@ -80,10 +55,6 @@ pub fn packages_from(lock: &str, source: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The packages outside `source` that `after` adds, drops or has at another version or source than
-/// `before`, as `name version`, sorted and once each, and the lock's opening lines when they
-/// changed. A package whose dependency list alone differs is not named: [`keep_others`] puts its
-/// list back. Empty when only packages from `source` moved.
 pub fn changed_outside(before: &str, after: &str, source: &str) -> Result<Vec<String>, String> {
     let (head_before, before) = entries(before)?;
     let (head_after, after) = entries(after)?;
@@ -103,10 +74,6 @@ pub fn changed_outside(before: &str, after: &str, source: &str) -> Result<Vec<St
     Ok(out)
 }
 
-/// `after` with each package that `before` has at the same name, version and source put back as
-/// `before` has it, and the names of the packages whose text that changed, as `name version` in
-/// lock order. A moved craft-libs crate has a new source, so it stays as `after` has it, and so
-/// does a package `before` lacks. Meant for when [`changed_outside`] is empty.
 pub fn keep_others(before: &str, after: &str) -> Result<(String, Vec<String>), String> {
     let (head, before) = entries(before)?;
     let mut kept = Vec::new();
@@ -127,9 +94,6 @@ pub fn keep_others(before: &str, after: &str) -> Result<(String, Vec<String>), S
     Ok((format!("{head}{}", tables.join("\n")), kept))
 }
 
-/// One line for each package from `source` whose commit differs between `before` and `after`:
-/// `name old -> new` with each commit's first 12 characters, or `(none)` for a package only one
-/// side has. Lock order of `after`, then the packages only `before` has.
 pub fn moves(before: &str, after: &str, source: &str) -> Result<Vec<String>, String> {
     let pick = |lock: &str| entries(lock).map(|(_, list)| list.into_iter().filter(|e| e.comes_from(source)).collect::<Vec<_>>());
     let (before, after) = (pick(before)?, pick(after)?);
@@ -147,9 +111,6 @@ pub fn moves(before: &str, after: &str, source: &str) -> Result<Vec<String>, Str
     Ok(out)
 }
 
-/// What a bump reads, writes and runs: the lock file's text, a write of its bytes, `cargo update`
-/// for the named packages, and the check that the lock resolves as it is. [`run`] gives the real
-/// file and cargo; the tests give their own.
 struct Io<'a> {
     read: &'a dyn Fn() -> Result<String, String>,
     write: &'a dyn Fn(&str) -> Result<(), String>,
@@ -157,9 +118,6 @@ struct Io<'a> {
     check: &'a dyn Fn() -> Result<(), String>,
 }
 
-/// Moves the craft-libs crates in `Cargo.lock` to the newest commit of craft-libs's main, keeps
-/// every other package as the lock had it, and prints which crates moved, from which commit to
-/// which. Once `cargo update` has rewritten the lock, every failure writes it back as it was.
 pub fn run() -> Result<(), String> {
     let path = util::root().join("Cargo.lock");
     let io = Io {
@@ -190,10 +148,6 @@ pub fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// One bump through `io`; the lines to print. A lock checked out with CRLF line endings is read
-/// with LF, as its tables are split on LF, and written with CRLF again. From `cargo update` on,
-/// every failure, that update's own included (cargo may have cut the file short), writes back the
-/// file as it was.
 fn bump(io: &Io) -> Result<Vec<String>, String> {
     let original = (io.read)()?;
     let before = lf(&original);
@@ -222,20 +176,14 @@ fn bump(io: &Io) -> Result<Vec<String>, String> {
     })
 }
 
-/// `text` with CRLF line endings turned into LF.
 fn lf(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
-/// `text`, an LF lock, with the line endings of `original`, the lock as it was read: CRLF when it
-/// had any, so a bump on a CRLF checkout changes only the lines it moves. `original` itself comes
-/// back byte for byte.
 fn endings_of(original: &str, text: &str) -> String {
     if text == original || !original.contains("\r\n") { text.to_string() } else { lf(text).replace('\n', "\r\n") }
 }
 
-/// Runs `step`, the part of a bump from `cargo update` on, which can change the lock. When it
-/// fails, `before` is written back through `write`, and the error says whether that worked.
 fn restoring<T>(before: &str, write: &dyn Fn(&str) -> Result<(), String>, step: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     step().map_err(|refusal| match write(before) {
         Ok(()) => format!("{refusal}\nbump: Cargo.lock is back as it was"),
@@ -243,10 +191,6 @@ fn restoring<T>(before: &str, write: &dyn Fn(&str) -> Result<(), String>, step: 
     })
 }
 
-/// Refuses `after`, the lock `cargo update` wrote, when it adds, drops or moves a package outside
-/// craft-libs; otherwise writes it with every other package as `before` had it and runs `check`,
-/// which says whether that lock resolves as it is. Returns the packages whose dependency lists
-/// were put back. On an error the caller puts `before` back.
 fn settle(
     before: &str,
     after: &str,
@@ -287,7 +231,6 @@ mod tests {
     const NEW: &str = "git+https://github.com/storytold/craft-libs?branch=main#1a2b3c4d5e6f77777777777777777777777777";
     const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
-    /// A lock with a craft-libs crate at `craft`, egui at `egui`, and a workspace crate.
     fn lock(craft: &str, egui: &str) -> String {
         format!(
             "# This file is automatically @generated by Cargo.\nversion = 4\n\n\
@@ -297,9 +240,6 @@ mod tests {
         )
     }
 
-    /// Each table's name, version, source and commit are read, and the craft-libs names once each;
-    /// a CRLF lock reads as its LF text and is written with CRLF again; a table without a version
-    /// is an error, not an empty version, and so is a table of another kind.
     #[test]
     fn the_shared_crates_are_read_from_the_lock_once_each() {
         let twice = format!("{}\n[[package]]\nname = \"craft-atomic\"\nversion = \"0.1.0\"\nsource = \"{OLD}\"\n", lock(OLD, "0.36.2"));
@@ -325,7 +265,6 @@ mod tests {
         assert_eq!(entries(&patched).unwrap_err(), "Cargo.lock: bump reads only [[package]] tables, and the lock has [[patch.unused]]");
     }
 
-    /// A move of the craft-libs commit alone is a bump; it is named crate by crate, old commit to new.
     #[test]
     fn a_craft_libs_move_alone_passes_and_is_named_from_commit_to_commit() {
         let (before, after) = (lock(OLD, "0.36.2"), lock(NEW, "0.36.2"));
@@ -334,7 +273,6 @@ mod tests {
         assert_eq!(moves(&before, &before, SOURCE).unwrap(), Vec::<String>::new(), "nothing moved");
     }
 
-    /// Any other package that changes, appears or goes is named, and so are the lock's opening lines.
     #[test]
     fn any_change_outside_craft_libs_is_named() {
         let before = lock(OLD, "0.36.2");
@@ -359,8 +297,6 @@ mod tests {
         assert_eq!(changed_outside(&before, &format, SOURCE).unwrap(), ["the lock file's opening lines"]);
     }
 
-    /// The other packages' tables come back as the lock had them; the craft-libs tables stay new,
-    /// their own dependency lists included.
     #[test]
     fn the_other_packages_are_kept_as_the_lock_had_them() {
         let before = lock(OLD, "0.36.2");
@@ -369,14 +305,11 @@ mod tests {
         let craft = format!("source = \"{NEW}\"\n");
         let grown = lock(NEW, "0.36.2").replace(&craft, &format!("{craft}dependencies = [\n \"egui\",\n]\n"));
         assert_eq!(keep_others(&before, &grown).unwrap(), (grown.clone(), Vec::new()));
-        // The lock is written back from its tables: the repository's own comes back byte for byte.
-        // Read as `run` reads it, so a CRLF checkout is split into its tables too.
         let real = lf(&std::fs::read_to_string(util::root().join("Cargo.lock")).unwrap());
         assert!(entries(&real).unwrap().1.len() > 100, "the repository's lock is read as its tables");
         assert_eq!(keep_others(&real, &real).unwrap(), (real.clone(), Vec::new()));
     }
 
-    /// A craft-libs crate that only one side has is named with `(none)` on the other.
     #[test]
     fn a_craft_libs_crate_that_comes_or_goes_is_named() {
         let before = lock(OLD, "0.36.2");
@@ -385,8 +318,6 @@ mod tests {
         assert_eq!(moves(&more, &before, SOURCE).unwrap(), ["craft-atomic 1a2b3c4d5e6f -> d40c2be0aaaa", "craft-i18n 1a2b3c4d5e6f -> (none)"]);
     }
 
-    /// A bump that needs another package moved writes nothing and never runs the check; one that
-    /// moves craft-libs alone writes the kept lock first, then checks it.
     #[test]
     fn settle_refuses_before_writing_and_writes_before_checking() {
         let log = RefCell::new(Vec::<String>::new());
@@ -417,8 +348,6 @@ mod tests {
         assert_eq!(*log.borrow(), Vec::<String>::new(), "and is refused before anything is written");
     }
 
-    /// Every failure after `cargo update` writes the old lock back, and the error says whether that
-    /// worked; a success writes nothing.
     #[test]
     fn a_failed_bump_puts_the_old_lock_back() {
         let written = RefCell::new(Vec::<String>::new());
@@ -431,7 +360,6 @@ mod tests {
         let error = restoring("old", &write, || Err::<String, _>("bump: refused".to_string())).unwrap_err();
         assert_eq!(error, "bump: refused\nbump: Cargo.lock is back as it was");
         assert_eq!(*written.borrow(), ["old"]);
-        // The whole path: the kept lock is written, its check fails, and the old lock follows it.
         let (before, relisted) = (lock(OLD, "0.36.2"), lock(NEW, "0.36.2").replace(" \"egui\",\n", ""));
         written.borrow_mut().clear();
         let error = restoring(&before, &write, || settle(&before, &relisted, &write, || Err("no".to_string())).map(|_| String::new())).unwrap_err();
@@ -445,12 +373,8 @@ mod tests {
         );
     }
 
-    /// The whole bump against a lock held in memory: what it prints, and the lock it leaves, on a
-    /// move, a refusal, a check that fails, an update that fails, a CRLF lock and a lock already new.
     #[test]
     fn a_bump_leaves_the_lock_moved_or_as_it_was() {
-        /// Runs a bump on `lock`, where `cargo update` writes `updated` and then fails unless
-        /// `update_ok`, and the check says `resolves`; returns the result and the lock left behind.
         fn bump_on(lock: &str, updated: &str, update_ok: bool, resolves: bool) -> (Result<Vec<String>, String>, String) {
             let file = RefCell::new(lock.to_string());
             let read = || -> Result<String, String> { Ok(file.borrow().clone()) };
@@ -480,7 +404,6 @@ mod tests {
         let (result, left) = bump_on(&old, &relisted, true, false);
         assert!(result.unwrap_err().starts_with("cargo metadata failed\n"));
         assert_eq!(left, old, "a failed check leaves the old lock");
-        // A `cargo update` that fails, untouched lock or cut short, leaves the old lock too.
         for written in [old.as_str(), "# This file is automatically @gen"] {
             let (result, left) = bump_on(&old, written, false, true);
             assert_eq!(result.unwrap_err(), "bump: `cargo update` could not move craft-atomic\nbump: Cargo.lock is back as it was");

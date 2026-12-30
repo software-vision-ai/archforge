@@ -1,26 +1,3 @@
-//! AI Agents: the agent programs Chat runs, Claude (`claude`) and Codex (`codex`), with their keys
-//! and sign-ins, as Settings → AI Agents shows them.
-//!
-//! The shell never touches a program, a key or the system's secure store: the host does, through
-//! one service, [`AgentHost`]. It looks for the programs and keeps the API keys (local work that
-//! sends nothing); it sends the test message and runs Codex's ChatGPT sign-in with its device
-//! code; and it starts, drives, stops and ends Chat's conversations ([`crate::chat`]), giving each
-//! agent access while it runs. Every call returns at once, with a channel the
-//! host answers on from its own thread, or with the conversation's events on the one channel
-//! [`AgentHost::connect`] gave it, so the window never waits.
-//!
-//! The programs are looked for once when Archforge starts (no key is read then: the secure store
-//! is not touched at launch, so it never asks for access unless agents are used). The keys are
-//! read from the store the first time the AI Agents page or Chat needs them, on the host's
-//! thread, and kept until Look again, Check connection, a save or a removal, or a restart. Codex's
-//! account is read the first time the AI Agents page shows or a Codex conversation starts, never
-//! at launch: reading it starts the codex program.
-//! Nothing here sends anything over the network unless the user asks for a test message or a
-//! sign-in. A key goes from the field to the host as a
-//! [`KeyText`], whose bytes are overwritten when it drops; the shell only ever keeps a saved key's
-//! last four characters, never in the preferences.
-//! A failure is always a typed state the page shows, never a panic.
-
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use serde::{Deserialize, Serialize};
@@ -28,21 +5,16 @@ use zeroize::Zeroize;
 
 use crate::i18n::tr;
 
-/// An agent Chat can talk to, by its provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum Provider {
-    /// Anthropic's Claude, through the program `claude`, with an API key only.
     #[default]
     Claude,
-    /// OpenAI's Codex, through the program `codex`, signed in with ChatGPT or with an API key.
     Codex,
 }
 
 impl Provider {
-    /// Every agent, in the order the page lists them.
     pub const ALL: [Provider; 2] = [Provider::Claude, Provider::Codex];
 
-    /// The agent's name: a proper name, the same in every language.
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
@@ -50,7 +22,6 @@ impl Provider {
         }
     }
 
-    /// The program's file name.
     pub fn program(self) -> &'static str {
         match self {
             Provider::Claude => "claude",
@@ -58,7 +29,6 @@ impl Provider {
         }
     }
 
-    /// The agent's part of an automation id.
     pub fn key(self) -> &'static str {
         self.program()
     }
@@ -70,7 +40,6 @@ impl Provider {
         }
     }
 
-    /// The command that installs the program, as its maker's documentation gives it.
     pub fn install_command(self) -> &'static str {
         match self {
             Provider::Claude => "npm install -g @anthropic-ai/claude-code",
@@ -78,7 +47,6 @@ impl Provider {
         }
     }
 
-    /// The maker's installation guide, opened in the browser.
     pub fn install_guide(self) -> &'static str {
         match self {
             Provider::Claude => "https://code.claude.com/docs/en/setup",
@@ -86,19 +54,14 @@ impl Provider {
         }
     }
 
-    /// The models the page offers, as the program takes them (`default` leaves the choice to the
-    /// program), with their names for people.
     pub fn models(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            // Claude Code's model aliases: each stands for the newest model of its family.
             Provider::Claude => &[("default", "The program's default"), ("sonnet", "Sonnet"), ("opus", "Opus"), ("haiku", "Haiku")],
-            // Codex's list is read from the program once its adapter is built (AR-202).
             Provider::Codex => &[("default", "The program's default")],
         }
     }
 }
 
-/// The models' names for people, through the catalogues.
 pub fn model_name(id: &str, provider: Provider) -> String {
     match provider.models().iter().find(|(m, _)| *m == id).map(|(_, n)| *n) {
         Some("The program's default") => tr("The program's default"),
@@ -107,29 +70,28 @@ pub fn model_name(id: &str, provider: Provider) -> String {
     }
 }
 
-/// Whether this system runs agent programs at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum System {
     #[default]
     Supported,
-    /// Agents work on macOS and Linux for now.
     NotYet,
 }
 
-/// What the look found of an agent's program.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Program {
-    /// Not looked for yet in this run.
     #[default]
     NotLooked,
-    /// Found, of a version Archforge accepts; `tested` is false for a version newer than the one
-    /// Archforge was tested with, which is accepted with a warning.
-    Found { version: String, tested: bool },
-    /// Found, older than the oldest version Archforge accepts.
-    TooOld { version: String, floor: String },
-    /// Found, but it cannot be used: why, in the host's words.
-    Unusable { why: String },
-    /// Not on this computer.
+    Found {
+        version: String,
+        tested: bool,
+    },
+    TooOld {
+        version: String,
+        floor: String,
+    },
+    Unusable {
+        why: String,
+    },
     Missing,
 }
 
@@ -139,18 +101,14 @@ impl Program {
     }
 }
 
-/// An agent's API key as the secure store holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Key {
-    /// Not read yet in this run.
     #[default]
     NotRead,
     Absent,
-    /// Saved: only its last four characters are known to the window.
     Saved {
         last4: String,
     },
-    /// The store could not be read: why, in the host's words.
     Unreadable {
         why: String,
     },
@@ -162,17 +120,13 @@ impl Key {
     }
 }
 
-/// The system's secure store, where API keys are kept and nowhere else.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Store {
-    /// Not looked at yet in this run.
     #[default]
     NotLooked,
     MacKeychain,
     SecretService,
-    /// A store of another kind the host names.
     Other,
-    /// None: keys cannot be saved, and nothing falls back. Why, in the host's words.
     Missing {
         why: String,
     },
@@ -184,8 +138,6 @@ impl Store {
     }
 }
 
-/// What this run knows of the store, both programs and both keys. The programs come from one look,
-/// the store and the keys from one read of the store ([`Keys`]). Neither sends anything.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Look {
     pub store: Store,
@@ -218,7 +170,6 @@ impl Look {
     }
 }
 
-/// What one read of the secure store found: the store itself and both keys, by their last four.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Keys {
     pub store: Store,
@@ -226,18 +177,12 @@ pub struct Keys {
     pub codex_key: Key,
 }
 
-/// The most bytes a key may have, as the secure store takes it.
 pub const MAX_KEY_BYTES: usize = 1024;
 
-/// A key as typed or pasted, on its way to the host: its `Debug` prints a redaction, it has no
-/// `Display` and no `Clone`, and its bytes are overwritten when it drops.
 #[derive(Default)]
 pub struct KeyText(String);
 
 impl KeyText {
-    /// The key as it is kept: without its outer spaces and line breaks. Refused when empty, holding
-    /// a space or a control character, or longer than [`MAX_KEY_BYTES`]; the text is overwritten
-    /// either way.
     pub fn new(mut typed: String) -> Result<KeyText, KeyRefusal> {
         let trimmed = typed.trim();
         let verdict = if trimmed.is_empty() {
@@ -253,12 +198,10 @@ impl KeyText {
         verdict
     }
 
-    /// The key, for the one place that hands it to the secure store.
     pub fn expose(&self) -> &str {
         &self.0
     }
 
-    /// The key itself, for a store that takes it by value; nothing is left behind here.
     pub fn take(mut self) -> String {
         std::mem::take(&mut self.0)
     }
@@ -276,7 +219,6 @@ impl std::fmt::Debug for KeyText {
     }
 }
 
-/// Why a typed key was not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyRefusal {
     Empty,
@@ -284,15 +226,11 @@ pub enum KeyRefusal {
     TooLong,
 }
 
-/// The last four characters a saved key is shown by; a key of fewer than twelve characters shows
-/// none, so the mask never gives away much of a short one.
 pub fn last_four(key: &str) -> String {
     let n = key.chars().count();
     if n < 12 { String::new() } else { key.chars().skip(n - 4).collect() }
 }
 
-/// Who Codex is signed in as, as the codex program keeps it. An expired sign-in whose email Codex
-/// did not say has an empty one.
 #[derive(Clone, PartialEq, Eq)]
 pub enum CodexAccount {
     NotSignedIn,
@@ -301,7 +239,6 @@ pub enum CodexAccount {
 }
 
 impl std::fmt::Debug for CodexAccount {
-    /// The state and the plan; an email by its length only.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CodexAccount::NotSignedIn => f.write_str("NotSignedIn"),
@@ -311,51 +248,31 @@ impl std::fmt::Debug for CodexAccount {
     }
 }
 
-/// Why an account call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountError {
-    /// This version cannot do it yet.
     NotAvailableYet,
-    /// The provider refused the key: its own words (status and reason).
     KeyRefused { detail: String },
-    /// The agent has no key or sign-in to use.
     NoCredential,
-    /// A sign-in was not finished in the time it had.
     SignInTimedOut,
-    /// The codex program cancelled a sign-in that nobody here cancelled.
     SignInCancelled,
-    /// Anything else, in the host's words.
     Failed { detail: String },
 }
 
-/// How a sign-in with ChatGPT goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginWay {
-    /// The codex program opens the browser on this computer.
     Browser,
-    /// A code to enter on any device with a browser.
     DeviceCode,
 }
 
-/// What a sign-in says while it runs.
 #[derive(Clone, PartialEq, Eq)]
 pub enum LoginEvent {
-    /// The page the codex program's sign-in waits on, for the window to open in the browser.
-    OpenBrowser {
-        url: String,
-    },
-    /// The code to enter, where, and how many minutes it lasts.
-    DeviceCode {
-        code: String,
-        url: String,
-        minutes: u32,
-    },
+    OpenBrowser { url: String },
+    DeviceCode { code: String, url: String, minutes: u32 },
     Done(CodexAccount),
     Failed(AccountError),
 }
 
 impl std::fmt::Debug for LoginEvent {
-    /// The kind of event; an address and a code by their lengths only, as they hold the sign-in.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LoginEvent::OpenBrowser { url } => f.debug_struct("OpenBrowser").field("url_bytes", &url.len()).finish(),
@@ -368,88 +285,37 @@ impl std::fmt::Debug for LoginEvent {
     }
 }
 
-/// The host's side of AI Agents and Chat, the one service the shell asks.
-///
-/// Local work that sends nothing: finding the programs and keeping the keys in the system's secure
-/// store. Work that talks to a provider or runs the codex program: the test message and Codex's
-/// account. Chat's conversations: each runs its program on a thread of its own, its events reach
-/// the window through the sink [`AgentHost::connect`] gave, and each gets agent access, its own token
-/// on a loopback control channel that is open only while a conversation holds it.
 pub trait AgentHost: Send + Sync {
-    /// Whether this system runs agents; answered at once, without looking at anything.
     fn system(&self) -> System {
         System::Supported
     }
-    /// Looks for both programs; never touches the secure store, so the answer's store and keys
-    /// are left unread.
     fn look(&self) -> Receiver<Look>;
-    /// Opens the secure store and reads which keys are saved, by their last four: the only call
-    /// that reads a key, made the first time the AI Agents page or Chat needs one.
     fn read_keys(&self) -> Receiver<Keys>;
-    /// Saves `key` as `provider`'s, replacing the one saved before; the answer is the key as now
-    /// kept, or why not in the host's words.
     fn save_key(&self, provider: Provider, key: KeyText) -> Receiver<Result<Key, String>>;
-    /// Removes `provider`'s key; the answer is the key as now kept, or why not.
     fn remove_key(&self, provider: Provider) -> Receiver<Result<Key, String>>;
-    /// Sends one short message to `provider` with the model given (Codex signed in as `sign_in`
-    /// says), which costs a little of the plan or the API credit. It runs without agent access, in
-    /// a scratch folder removed after.
     fn test_message(&self, provider: Provider, model: &str, sign_in: CodexSignIn) -> Receiver<Result<(), AccountError>>;
-    /// Who Codex is signed in as, read from the codex program (which it starts); sends nothing.
     fn codex_account_read(&self) -> Receiver<Result<CodexAccount, AccountError>>;
-    /// Starts signing Codex in with ChatGPT.
     fn codex_login_start(&self, way: LoginWay) -> Receiver<LoginEvent>;
-    /// Stops a sign-in under way.
     fn codex_login_cancel(&self);
-    /// Signs Codex out.
     fn codex_logout(&self) -> Receiver<Result<(), AccountError>>;
-    /// Where the conversations' events and agent access's changes go from now on.
     fn connect(&self, sink: crate::chat::EventSink);
-    /// Starts a conversation, with its own agent access, answering at once (the shell asks for one
-    /// only to send a question the person asked in it, through [`crate::chat::start`]): refused
-    /// for a bad id, one already running, one whose private folder is being removed
-    /// ([`AgentHost::forget`]), or past [`crate::chat::MAX_RUNNING`]; the rest (the program found, the key read, the start) comes
-    /// as events, a failure as an end.
     fn start(&self, request: crate::chat::ChatStart) -> Result<(), crate::chat::ChatRefusal>;
-    /// Sends the person's message to the running conversation `chat`.
     fn send(&self, chat: &str, text: String) -> Result<(), crate::chat::ChatRefusal>;
-    /// Stops the turn `chat` runs; the conversation stays up.
     fn stop(&self, chat: &str) -> Result<(), crate::chat::ChatRefusal>;
-    /// Ends the conversation `chat`: its program stops, its token is revoked, and the control
-    /// channel closes with the last conversation that held it.
     fn end(&self, chat: &str) -> Result<(), crate::chat::ChatRefusal>;
-    /// Removes the private folder of the conversation `chat` for good, once it was deleted
-    /// (AR-217): a running program is ended first and waited for, a bounded time; a folder whose
-    /// program has not ended by then is kept. From the call until the folder is set aside for
-    /// removal or kept, a start of `chat` is refused ([`crate::chat::ChatRefusal::Forgetting`]), so
-    /// no new program of it is ended, and a start refused meanwhile keeps the folder (AR-218). The answer says whether there was a folder, or why it
-    /// was not removed.
     fn forget(&self, chat: &str) -> Receiver<Result<bool, String>>;
-    /// [`AgentHost::forget`] once the project answered every one of `answers`, a deletion or a
-    /// restoration still under way when its project closed or Archforge quit, and each let the
-    /// folder go by its [`FolderGoes`]: an Undo pressed before its deletion answered passes both,
-    /// so the folder goes only once the deletion said deleted and the restoration did not bring it
-    /// back (AR-218). They are waited for in order, a bounded time in all; an answer that does not
-    /// come, or keeps the folder, keeps it.
     fn forget_after(&self, chat: &str, answers: Awaited) -> Receiver<Result<bool, String>>;
 }
 
-/// The project's answers a deleted conversation's folder waits for, in the order the project's
-/// writer gives them, each with what in it lets the folder go (AR-218).
 pub type Awaited = Vec<(Receiver<Result<crate::chat_store::Answer, crate::chat_store::Refusal>>, FolderGoes)>;
 
-/// When a deleted conversation's private folder goes, once the project answers (AR-217).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FolderGoes {
-    /// Once its deletion succeeded.
     IfDeleted,
-    /// Once its restoration was refused for a reason other than its being listed: it stays
-    /// deleted, provided its deletion was made, which the deletion's own answer says.
     IfNotRestored,
 }
 
 impl FolderGoes {
-    /// Whether `answer` lets the folder go.
     pub fn decides(self, answer: &Result<crate::chat_store::Answer, crate::chat_store::Refusal>) -> bool {
         use crate::chat_store::{Answer, Refusal};
         match self {
@@ -459,7 +325,6 @@ impl FolderGoes {
     }
 }
 
-/// How Codex signs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CodexSignIn {
     #[default]
@@ -467,9 +332,6 @@ pub enum CodexSignIn {
     ApiKey,
 }
 
-/// The choices of Settings → AI Agents that are kept in the preferences. None of them is a secret:
-/// keys live in the system's secure store alone. A choice an earlier build kept and this one no
-/// longer has (its switch for Chat, AR-237) is skipped when read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentPrefs {
@@ -480,8 +342,6 @@ pub struct AgentPrefs {
 }
 
 impl Default for AgentPrefs {
-    /// Claude as the default agent, each agent on its program's default model, Codex signed in
-    /// with ChatGPT.
     fn default() -> Self {
         Self { default_agent: Provider::Claude, claude_model: "default".into(), codex_model: "default".into(), codex_sign_in: CodexSignIn::ChatGpt }
     }
@@ -502,7 +362,6 @@ impl AgentPrefs {
         }
     }
 
-    /// A model the page does not offer goes back to the program's default, said in the log.
     pub fn sanitize(&mut self) {
         for p in Provider::ALL {
             if !p.models().iter().any(|(m, _)| *m == self.model(p)) {
@@ -513,7 +372,6 @@ impl AgentPrefs {
     }
 }
 
-/// How ready an agent is, as Check connection sums it up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
@@ -530,7 +388,6 @@ pub enum Readiness {
 }
 
 impl Readiness {
-    /// The badge's tone: 0 ready, 1 missing something, 2 refused or expired.
     pub fn tone(self) -> u8 {
         match self {
             Readiness::Ready => 0,
@@ -540,70 +397,45 @@ impl Readiness {
     }
 }
 
-/// What the status badge under Check connection and Send test message says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// Check connection: when (seconds since 1970), and each agent's readiness.
     Checked { at: u64, agents: Vec<(Provider, Readiness)> },
-    /// A test message went and was answered.
     TestAnswered { at: u64, provider: Provider },
-    /// A test message failed.
     TestFailed { at: u64, provider: Provider, error: AccountError },
 }
 
-/// A sign-in under way: how, the host's events, and the device code once it is given.
 pub struct Login {
     pub way: LoginWay,
     rx: Receiver<LoginEvent>,
     pub code: Option<(String, String, u32)>,
 }
 
-/// AI Agents as the window knows it in this run.
 #[derive(Default)]
 pub struct State {
-    /// What the last local look found.
     pub look: Look,
     looking: Option<Receiver<Look>>,
     asked: bool,
-    /// The read of the secure store under way, and whether its answer is in.
     keys_reading: Option<Receiver<Keys>>,
     keys_known: bool,
-    /// The keys saved or removed while the read runs: its answer, older than they are, leaves
-    /// them as they are now.
     changed_while_reading: [bool; 2],
-    /// Codex's account, once read: `None` before.
     pub codex: Option<Result<CodexAccount, AccountError>>,
     reading: Option<Receiver<Result<CodexAccount, AccountError>>>,
-    /// Codex's account is wanted (the AI Agents page shows, or a Codex conversation started): it is
-    /// read once the look has found the program.
     account_wanted: bool,
-    /// Codex's account is to be read again, though it was read before (AR-222): at once when no look
-    /// and no read runs, else once they have answered.
     account_stale: bool,
-    /// The email of the last ChatGPT sign-in known in this run: the codex program reads an expired
-    /// sign-in without one.
     known_email: String,
-    /// A Codex turn ended with an expired sign-in (Codex's own word for it): until a sign-in or a
-    /// sign-out, a read that still says signed in shows it expired, when it names the email known or
-    /// no email was known yet.
     expired_seen: bool,
-    /// Check connection waits for the look, the keys and the account read it started.
     checking: bool,
     pub outcome: Option<Outcome>,
     saving: [Option<Receiver<Result<Key, String>>>; 2],
-    /// Why the last save or removal failed, per agent.
     pub key_error: [Option<String>; 2],
-    /// The provider's refusal of the saved key, from the last test message, until the key changes.
     pub refused: [Option<String>; 2],
     testing: Option<(Provider, Receiver<Result<(), AccountError>>)>,
     pub login: Option<Login>,
     logout: Option<Receiver<Result<(), AccountError>>>,
-    /// Why the last sign-in or sign-out failed.
     pub login_error: Option<AccountError>,
 }
 
 impl State {
-    /// Whether anything is under way: the window looks again soon while it is.
     pub fn busy(&self) -> bool {
         self.looking.is_some()
             || self.keys_reading.is_some()
@@ -618,13 +450,10 @@ impl State {
         self.looking.is_some() || self.keys_reading.is_some()
     }
 
-    /// Whether Codex's account is being read, or waits for the look to read it (the first time, or
-    /// again).
     pub fn reading_account(&self) -> bool {
         self.reading.is_some() || (self.account_wanted && (self.codex.is_none() || self.account_stale) && self.looking.is_some())
     }
 
-    /// Whether the keys have been read from the store in this run.
     pub fn keys_known(&self) -> bool {
         self.keys_known
     }
@@ -645,7 +474,6 @@ impl State {
         self.logout.is_some()
     }
 
-    /// Sets what a look found, as a host's answer does (offscreen screens and tests).
     pub fn set_look(&mut self, look: Look) {
         self.keys_known = look.claude_key != Key::NotRead || look.codex_key != Key::NotRead;
         self.look = look;
@@ -653,8 +481,6 @@ impl State {
     }
 }
 
-/// The look for the programs at start, once, when the host has the service and the system runs
-/// agents. It reads no key: the secure store is left alone until agents are used.
 pub(crate) fn start(shell: &mut crate::Shell) {
     if shell.agents.asked {
         return;
@@ -674,7 +500,6 @@ fn look_programs(shell: &mut crate::Shell) {
     }
 }
 
-/// Starts a read of the keys from the secure store, unless one runs already.
 fn read_keys(shell: &mut crate::Shell) {
     let Some(host) = host(shell) else { return };
     if shell.agents.keys_reading.is_none() {
@@ -683,38 +508,29 @@ fn read_keys(shell: &mut crate::Shell) {
     }
 }
 
-/// Reads the keys from the secure store the first time they are needed (the AI Agents page, or
-/// Chat); afterwards the answer is kept. A local read that sends nothing.
 pub fn need_keys(shell: &mut crate::Shell) {
     if !shell.agents.keys_known {
         read_keys(shell);
     }
 }
 
-/// Looks again for the programs and reads the keys again (Look again); sends nothing.
 pub fn look(shell: &mut crate::Shell) {
     look_programs(shell);
     read_keys(shell);
 }
 
-/// Check connection: the local look and Codex's account read again (once the look has found the
-/// program), then a badge that sums up each agent. It sends nothing.
 pub fn check_connection(shell: &mut crate::Shell) {
     look(shell);
     reread_account(shell);
     shell.agents.checking = shell.agents.looking.is_some() || shell.agents.keys_reading.is_some();
     if !shell.agents.checking {
-        // Nothing to look with: the badge says what is known.
         finish_check(shell);
     }
 }
 
-/// Saves `provider`'s key from what was typed.
 pub fn save_key(shell: &mut crate::Shell, provider: Provider, key: KeyText) {
     let Some(host) = shell.services.agents.clone() else { return };
     let i = provider.index();
-    // One change to a key at a time: a second waits for the first's answer (the key given is
-    // overwritten as it drops).
     if shell.agents.saving[i].is_some() {
         return;
     }
@@ -722,7 +538,6 @@ pub fn save_key(shell: &mut crate::Shell, provider: Provider, key: KeyText) {
     shell.agents.saving[i] = Some(host.save_key(provider, key));
 }
 
-/// Removes `provider`'s key.
 pub fn remove_key(shell: &mut crate::Shell, provider: Provider) {
     let Some(host) = shell.services.agents.clone() else { return };
     let i = provider.index();
@@ -733,9 +548,6 @@ pub fn remove_key(shell: &mut crate::Shell, provider: Provider) {
     shell.agents.saving[i] = Some(host.remove_key(provider));
 }
 
-/// Reads Codex's account the first time it is needed: the AI Agents page shows, or a Codex
-/// conversation starts. Never at launch, as reading it starts the codex program. Once the look has
-/// found the program it is read at once; before, it is read when the look answers.
 pub fn need_account(shell: &mut crate::Shell) {
     if shell.agents.account_wanted {
         return;
@@ -744,21 +556,12 @@ pub fn need_account(shell: &mut crate::Shell) {
     read_account(shell);
 }
 
-/// Reads Codex's account again, though it was read before (AR-222): Check connection, the AI Agents
-/// page opening, and a Codex conversation's "Sign-in expired" card ask it, so a sign-in that
-/// expired while Archforge runs shows so without a restart. A read under way answers for it; while
-/// the look runs, the look's answer starts it. Never at launch, as reading it starts the codex
-/// program.
 pub fn reread_account(shell: &mut crate::Shell) {
     shell.agents.account_wanted = true;
     shell.agents.account_stale = true;
     read_when_idle(shell);
 }
 
-/// A Codex conversation's turn ended with an expired sign-in (its "Sign-in expired" card): Codex's
-/// account shows expired at once, with the email known, and is read again (AR-222). Until a
-/// sign-in or a sign-out, a read that still says signed in as that email shows it expired, as the
-/// codex program may read a sign-in it cannot refresh without trying to.
 pub fn sign_in_expired(shell: &mut crate::Shell) {
     shell.agents.expired_seen = true;
     if let Some(Ok(CodexAccount::SignedIn { email, .. })) = &shell.agents.codex {
@@ -767,8 +570,6 @@ pub fn sign_in_expired(shell: &mut crate::Shell) {
     reread_account(shell);
 }
 
-/// Starts the read again that was asked, once neither the look nor a read runs: a read already
-/// under way may have started before the sign-in changed, so it is read once more after it.
 fn read_when_idle(shell: &mut crate::Shell) {
     if !shell.agents.account_stale || shell.agents.looking.is_some() || shell.agents.reading.is_some() {
         return;
@@ -777,11 +578,6 @@ fn read_when_idle(shell: &mut crate::Shell) {
     read_account(shell);
 }
 
-/// Keeps `account` as Codex's, as the window shows it: an expired sign-in the codex program names
-/// no one for keeps the email known, and one still read as signed in after a turn found it expired
-/// shows expired, as that email or, when no email was known yet, as the first one read; another
-/// account read as signed in clears what the conversation found. Remembers the email; a sign-out
-/// forgets it.
 fn take_account(shell: &mut crate::Shell, account: Result<CodexAccount, AccountError>) {
     let a = &mut shell.agents;
     let account = match account {
@@ -795,7 +591,6 @@ fn take_account(shell: &mut crate::Shell, account: Result<CodexAccount, AccountE
     };
     match &account {
         Ok(CodexAccount::SignedIn { email, .. } | CodexAccount::Expired { email }) if !email.is_empty() => {
-            // Another account read as signed in is not the one a conversation found expired.
             if matches!(&account, Ok(CodexAccount::SignedIn { .. })) && !a.known_email.is_empty() && *email != a.known_email {
                 a.expired_seen = false;
             }
@@ -810,7 +605,6 @@ fn take_account(shell: &mut crate::Shell, account: Result<CodexAccount, AccountE
     a.codex = Some(account);
 }
 
-/// Send test message: one short message to the default agent's provider.
 pub fn send_test(shell: &mut crate::Shell) {
     let Some(accounts) = host(shell) else { return };
     if shell.agents.testing.is_some() {
@@ -821,7 +615,6 @@ pub fn send_test(shell: &mut crate::Shell) {
     shell.agents.testing = Some((p, accounts.test_message(p, &model, shell.state.agents.codex_sign_in)));
 }
 
-/// Starts signing Codex in with ChatGPT.
 pub fn sign_in(shell: &mut crate::Shell, way: LoginWay) {
     let Some(accounts) = host(shell) else { return };
     if shell.agents.login.is_some() {
@@ -831,7 +624,6 @@ pub fn sign_in(shell: &mut crate::Shell, way: LoginWay) {
     shell.agents.login = Some(Login { way, rx: accounts.codex_login_start(way), code: None });
 }
 
-/// Stops the sign-in under way.
 pub fn cancel_sign_in(shell: &mut crate::Shell) {
     if shell.agents.login.take().is_some()
         && let Some(accounts) = host(shell)
@@ -840,16 +632,12 @@ pub fn cancel_sign_in(shell: &mut crate::Shell) {
     }
 }
 
-/// Signs Codex out.
 pub fn sign_out(shell: &mut crate::Shell) {
     let Some(accounts) = host(shell) else { return };
     shell.agents.login_error = None;
     shell.agents.logout = Some(accounts.codex_logout());
 }
 
-/// Keeps the account a sign-in or a sign-out just made: a read of the account that began before it
-/// is dropped unanswered, so its older answer never undoes it, and a read again asked before is
-/// done with. A Check connection that waited only for that read ends now, with the new account.
 fn account_changed(shell: &mut crate::Shell, account: CodexAccount) {
     shell.agents.reading = None;
     shell.agents.account_stale = false;
@@ -859,7 +647,6 @@ fn account_changed(shell: &mut crate::Shell, account: CodexAccount) {
     }
 }
 
-/// Starts reading Codex's account once the look found the program, unless a read runs already.
 fn read_account(shell: &mut crate::Shell) {
     if shell.agents.reading.is_some() || !shell.agents.look.codex.found() {
         return;
@@ -869,7 +656,6 @@ fn read_account(shell: &mut crate::Shell) {
     }
 }
 
-/// How ready `p` is now.
 pub fn readiness(shell: &crate::Shell, p: Provider) -> Readiness {
     let a = &shell.agents;
     match a.look.program(p) {
@@ -902,26 +688,19 @@ pub fn readiness(shell: &crate::Shell, p: Provider) -> Readiness {
     }
 }
 
-/// Ends Check connection: the badge sums up each agent as it is now.
 fn finish_check(shell: &mut crate::Shell) {
     shell.agents.checking = false;
     let agents = Provider::ALL.iter().map(|p| (*p, readiness(shell, *p))).collect();
     shell.agents.outcome = Some(Outcome::Checked { at: crate::home::now(), agents });
 }
 
-/// Takes in what the host has answered; once per frame. A sign-in's page opens in the browser
-/// through `ctx` when it is the codex program's sign-in host; a sign-in or a sign-out done drops an
-/// account read that began before it.
 pub(crate) fn poll(shell: &mut crate::Shell, ctx: &egui::Context) {
     if let Some(rx) = &shell.agents.looking {
         match rx.try_recv() {
             Ok(look) => {
                 shell.agents.looking = None;
-                // The programs only: the store and the keys come from their own read.
                 shell.agents.look.claude = look.claude;
                 shell.agents.look.codex = look.codex;
-                // Codex's account only once it is wanted, never at launch: the first time, or again
-                // when a read again waited for the look.
                 if shell.agents.account_wanted && shell.agents.codex.is_none() {
                     shell.agents.account_stale = true;
                 }
@@ -950,11 +729,9 @@ pub(crate) fn poll(shell: &mut crate::Shell, ctx: &egui::Context) {
             let look = &mut shell.agents.look;
             look.store = keys.store;
             for (p, key) in [(Provider::Claude, keys.claude_key), (Provider::Codex, keys.codex_key)] {
-                // A key saved or removed while the read ran is newer than what the read found.
                 if std::mem::take(&mut shell.agents.changed_while_reading[p.index()]) {
                     continue;
                 }
-                // A key that changed since a refusal is no longer the one refused.
                 if &key != look.key(p) && look.key(p) != &Key::NotRead {
                     shell.agents.refused[p.index()] = None;
                 }
@@ -1031,10 +808,7 @@ pub(crate) fn poll(shell: &mut crate::Shell, ctx: &egui::Context) {
     if let Some(login) = &mut shell.agents.login {
         loop {
             match login.rx.try_recv() {
-                // Only a code of letters, digits and hyphens is shown: nothing that hides or
-                // reorders text reaches the page.
                 Ok(LoginEvent::DeviceCode { code, url, minutes }) if device_code_ok(&code) => login.code = Some((code, url, minutes)),
-                // The browser opens only on the codex program's sign-in host.
                 Ok(LoginEvent::OpenBrowser { url }) => match approved_browser_page(&url) {
                     Some(page) => ctx.open_url(egui::OpenUrl::new_tab(page)),
                     None => {
@@ -1050,7 +824,6 @@ pub(crate) fn poll(shell: &mut crate::Shell, ctx: &egui::Context) {
                     break;
                 }
                 Ok(LoginEvent::Done(account)) => {
-                    // A sign-in made now is not the one found expired.
                     shell.agents.expired_seen = false;
                     account_changed(shell, account);
                     login_over = true;
@@ -1089,29 +862,22 @@ pub(crate) fn poll(shell: &mut crate::Shell, ctx: &egui::Context) {
     }
 }
 
-/// Whether a device code is one the page shows: 1 to 32 ASCII letters, digits and hyphens.
 fn device_code_ok(code: &str) -> bool {
     (1..=32).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// Only the codex program's sign-in page opens from the device code: an HTTPS address on
-/// OpenAI's sign-in host.
 pub fn approved_sign_in_page(url: &str) -> Option<&str> {
     let rest = url.strip_prefix("https://auth.openai.com/")?;
     let ok = rest.len() <= 128 && rest.chars().all(|c| c.is_ascii_alphanumeric() || "/-_".contains(c));
     ok.then_some(url)
 }
 
-/// The page a browser sign-in opens: an HTTPS address on OpenAI's sign-in host, at most 8 KiB of
-/// printable ASCII without spaces (its query names the sign-in), or none.
 pub fn approved_browser_page(url: &str) -> Option<&str> {
     let rest = url.strip_prefix("https://auth.openai.com/")?;
     let ok = url.len() <= 8 * 1024 && rest.bytes().all(|b| b.is_ascii_graphic() && b != b'\\' && b != b'"');
     ok.then_some(url)
 }
 
-/// A host for tests and the offscreen screens: answers each call with what it was set up with,
-/// at once, and counts the calls.
 #[cfg(any(test, feature = "testing"))]
 pub mod fake {
     use std::sync::Mutex;
@@ -1119,7 +885,6 @@ pub mod fake {
 
     use super::*;
 
-    /// The calls made, by kind.
     #[derive(Debug, Default)]
     pub struct Calls {
         pub look: AtomicUsize,
@@ -1139,7 +904,6 @@ pub mod fake {
     }
 
     impl Calls {
-        /// Every call that sends something or runs a program for an account: tests, sign-ins.
         pub fn outward(&self) -> usize {
             self.test.load(Ordering::Relaxed) + self.login.load(Ordering::Relaxed) + self.logout.load(Ordering::Relaxed)
         }
@@ -1154,44 +918,26 @@ pub mod fake {
         }
     }
 
-    /// The fake's answers, and the keys it keeps through the store it was given.
     pub struct Fake {
         pub system: System,
         pub look: Mutex<Look>,
         pub account: Mutex<Result<CodexAccount, AccountError>>,
         pub test: Mutex<Result<(), AccountError>>,
         pub login: Mutex<Vec<LoginEvent>>,
-        /// Keys as the store keeps them: the last four of a key saved; the whole key is dropped.
         pub saved: Mutex<Vec<(Provider, String)>>,
         pub calls: Calls,
-        /// The open sign-ins' senders: a sign-in set up without an ending waits, as a real one
-        /// does until the browser finishes.
         pub(crate) open: Mutex<Vec<std::sync::mpsc::Sender<LoginEvent>>>,
-        /// Holds each read of the keys until [`Fake::release_keys`], as a slow store would.
         pub hold_keys: bool,
         pub(crate) held: Mutex<Vec<(std::sync::mpsc::Sender<Keys>, Keys)>>,
-        /// Where the shell takes the events, once it connected.
         pub sink: Mutex<Option<crate::chat::EventSink>>,
-        /// The conversations started, in order, and the ones running.
         pub started: Mutex<Vec<crate::chat::ChatStart>>,
         pub running: Mutex<Vec<String>>,
-        /// The messages sent, by conversation, in order.
         pub sent: Mutex<Vec<(String, String)>>,
-        /// While set, an end is taken but not said, as a program slow to end would leave it.
         pub hold_ends: std::sync::atomic::AtomicBool,
-        /// The conversations whose private folders were removed, in order.
         pub forgotten: Mutex<Vec<String>>,
-        /// The removals waiting for the project's answers, as the host's threads wait; a start of
-        /// their conversations is refused meanwhile, as the host refuses it.
         pub after: Mutex<Vec<(String, super::Awaited, std::sync::mpsc::Sender<Result<bool, String>>)>>,
-        /// The conversations a start was refused for while their removal waited: their folders are
-        /// kept, as the host keeps them.
         pub wanted: Mutex<Vec<String>>,
-        /// While set, a read of Codex's account is taken but answered only by
-        /// [`Fake::release_account`], with what the account was when it began, as a slow codex
-        /// program would.
         pub hold_account: std::sync::atomic::AtomicBool,
-        /// The account reads held, each with what it read.
         pub held_account: Mutex<Vec<(std::sync::mpsc::Sender<Result<CodexAccount, AccountError>>, Result<CodexAccount, AccountError>)>>,
     }
 
@@ -1241,7 +987,6 @@ pub mod fake {
             let look = lock(&self.look);
             answered(Look { claude: look.claude.clone(), codex: look.codex.clone(), ..Look::default() })
         }
-        /// The keys as the look holds them, answered at once or held until released.
         fn read_keys(&self) -> Receiver<Keys> {
             self.calls.keys.fetch_add(1, Ordering::Relaxed);
             let look = lock(&self.look);
@@ -1269,13 +1014,10 @@ pub mod fake {
             *lock(&self.look).key_mut(provider) = Key::Absent;
             answered(Ok(Key::Absent))
         }
-        /// Keeps the shell's sink, so the fake can emit events.
         fn connect(&self, sink: crate::chat::EventSink) {
             self.calls.connect.fetch_add(1, Ordering::Relaxed);
             *lock(&self.sink) = Some(sink);
         }
-        /// Starts a conversation as the host does: a bad id, one running, one whose folder is
-        /// being removed, or past the cap refused.
         fn start(&self, request: crate::chat::ChatStart) -> Result<(), crate::chat::ChatRefusal> {
             self.calls.start.fetch_add(1, Ordering::Relaxed);
             crate::chat::check_id(&request.chat)?;
@@ -1294,19 +1036,16 @@ pub mod fake {
             lock(&self.started).push(request);
             Ok(())
         }
-        /// Takes a message for a running conversation, and keeps it.
         fn send(&self, chat: &str, text: String) -> Result<(), crate::chat::ChatRefusal> {
             self.calls.send.fetch_add(1, Ordering::Relaxed);
             self.known(chat)?;
             lock(&self.sent).push((chat.to_string(), text));
             Ok(())
         }
-        /// Takes a stop for a running conversation.
         fn stop(&self, chat: &str) -> Result<(), crate::chat::ChatRefusal> {
             self.calls.stop.fetch_add(1, Ordering::Relaxed);
             self.known(chat)
         }
-        /// Ends a running conversation and says so on the sink.
         fn end(&self, chat: &str) -> Result<(), crate::chat::ChatRefusal> {
             self.calls.end.fetch_add(1, Ordering::Relaxed);
             self.known(chat)?;
@@ -1317,13 +1056,11 @@ pub mod fake {
             self.emit(chat, crate::chat::ChatEvent::Ended { failure: None });
             Ok(())
         }
-        /// Keeps `answers` for [`Fake::settle_after`], as the host's thread waits for them.
         fn forget_after(&self, chat: &str, answers: super::Awaited) -> Receiver<Result<bool, String>> {
             let (tx, rx) = std::sync::mpsc::channel();
             lock(&self.after).push((chat.to_string(), answers, tx));
             rx
         }
-        /// Ends the conversation when it runs, then records its folder as removed.
         fn forget(&self, chat: &str) -> Receiver<Result<bool, String>> {
             if let Err(e) = crate::chat::check_id(chat) {
                 return answered(Err(e.to_string()));
@@ -1338,7 +1075,6 @@ pub mod fake {
             self.calls.test.fetch_add(1, Ordering::Relaxed);
             answered(lock(&self.test).clone())
         }
-        /// Reads the account as set up: at once, or held while [`Fake::hold_account`] is set.
         fn codex_account_read(&self) -> Receiver<Result<CodexAccount, AccountError>> {
             self.calls.account.fetch_add(1, Ordering::Relaxed);
             let account = lock(&self.account).clone();
@@ -1369,10 +1105,6 @@ pub mod fake {
     }
 
     impl Fake {
-        /// Takes the project's answers the removals wait for, in order, at most a few seconds
-        /// each, and forgets the folders all of whose answers let them go and whose conversation no
-        /// start was refused for meanwhile, as the host's threads do; their conversations may start
-        /// again.
         pub fn settle_after(&self) {
             let waiting = std::mem::take(&mut *lock(&self.after));
             for (chat, answers, tx) in waiting {
@@ -1394,32 +1126,26 @@ pub mod fake {
     }
 
     impl Fake {
-        /// Refuses a conversation that is not running.
         fn known(&self, chat: &str) -> Result<(), crate::chat::ChatRefusal> {
             if lock(&self.running).iter().any(|c| c == chat) { Ok(()) } else { Err(crate::chat::ChatRefusal::NotRunning) }
         }
 
-        /// Sends `event` of `chat` to the shell, as a running conversation would; false before the
-        /// shell connected or once it is gone.
         pub fn emit(&self, chat: &str, event: crate::chat::ChatEvent) -> bool {
             let sink = lock(&self.sink).clone();
             sink.is_some_and(|s| s.send(crate::chat::HostEvent::Chat { chat: chat.to_string(), event, ticket: crate::chat::Ticket::uncounted() }))
         }
 
-        /// Says agent access opened or closed, as the host does.
         pub fn access(&self, held: bool) -> bool {
             let sink = lock(&self.sink).clone();
             sink.is_some_and(|s| s.send(crate::chat::HostEvent::Access { held }))
         }
 
-        /// Answers the account reads held so far, with what the account was when each began.
         pub fn release_account(&self) {
             for (tx, account) in lock(&self.held_account).drain(..) {
                 let _ = tx.send(account);
             }
         }
 
-        /// Answers the reads of the keys held so far, with what the store held when each began.
         pub fn release_keys(&self) {
             for (tx, keys) in lock(&self.held).drain(..) {
                 let _ = tx.send(keys);
@@ -1427,7 +1153,6 @@ pub mod fake {
         }
     }
 
-    /// A found program of the version Archforge was tested with.
     pub fn found(p: Provider) -> Program {
         Program::Found { version: if p == Provider::Claude { "2.1.317".into() } else { "0.166.0".into() }, tested: true }
     }

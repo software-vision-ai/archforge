@@ -1,15 +1,3 @@
-//! Links in the shell (AR-968): a link is an ordinary row of its package in Models, after the
-//! package's objects, in its order, its label its ends (`don —father/son— jim`,
-//! `archforge_uml::links::row_text`), which the filter matches. It opens onto nothing: its slots
-//! are its ends, which its text says. It has no name, so it never renames in place, and Delete
-//! removes it with its slots, which go unsaid. The search finds a link by the same text, `Link ·
-//! Snapshots` beside it, after the objects, and chosen, it brings into view the object its first end
-//! names (AR-934).
-//!
-//! Its Properties (AR-966) say what it is of and where, `Link of parenthood · in package Snapshots ·
-//! model`, under the same text; then its association, a row that selects it, and its ends, each with
-//! the object there, which the list of [`crate::uml_object_pick`] changes for another the end takes.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::{links, nary, objects};
 use egui::{Rect, pos2, vec2};
@@ -25,7 +13,6 @@ use archforge_shell_api::notation_ui::{Row, Tree, Words};
 use archforge_shell_api::panels::{self, FIELD, PAD, ROW, run_cx, section_cx};
 use archforge_shell_api::widgets::egui_id;
 
-/// The row of a link's association, and the select of each of its ends, with `.{place}`.
 pub const ASSOCIATION_ID: &str = "workspace.properties.link.association";
 pub const END_ID: &str = "workspace.properties.link.end";
 
@@ -33,13 +20,10 @@ pub(crate) fn is_plain_link(store: &Store, o: Obj) -> bool {
     links::is_link(store, o) && !objects::is_object(store, o)
 }
 
-/// The package that holds the link `l`: where it belongs in Models and where `+` adds beside it.
 pub(crate) fn home_of(store: &Store, l: Obj) -> Option<Obj> {
     is_plain_link(store, l).then(|| archforge_uml::commands::package_of(store, l)).flatten()
 }
 
-/// The rows of the links `package` holds, at `depth`, in its order, each its text; a row whose
-/// text holds the filter shows.
 pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     links::links(store, package)
         .into_iter()
@@ -51,14 +35,12 @@ pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<
         .collect()
 }
 
-/// The link whose Properties `o` shows: itself, or the one `o` is a slot of.
 pub(crate) fn shown_by(store: &Store, o: Obj) -> Option<Obj> {
     let slot = store.class_of(o).ok() == Some(archforge_uml::SLOT);
     let l = if slot { store.container(o).ok().flatten()?.0 } else { o };
     is_plain_link(store, l).then_some(l)
 }
 
-/// How Properties names the link `l`, its title its text.
 pub(crate) fn words(store: &Store, l: Obj) -> Words {
     let named = |o: Option<Obj>| o.map(|o| name_of(store, o)).unwrap_or_default();
     let (association, package) = (named(links::association_of(store, l)), named(archforge_uml::commands::package_of(store, l)));
@@ -77,13 +59,10 @@ struct End {
     object: Option<(Uuid, String)>,
 }
 
-/// An association's text, or its kind's word when neither it nor an end of it has one.
 pub(crate) fn association_said(text: String) -> String {
     if text.is_empty() { tr("Association") } else { text }
 }
 
-/// Ends whose labels read alike are counted, `Person, 1 of 2`; one without a role or a type, as a
-/// file may leave it, is said by its place, `End 1` ([`end_labels`]).
 fn ends(store: &Store, l: Obj) -> Vec<End> {
     let held = links::link_ends(store, l);
     let labels = end_labels(store, &held.iter().map(|(e, _)| *e).collect::<Vec<Obj>>());
@@ -98,9 +77,6 @@ fn ends(store: &Store, l: Obj) -> Vec<End> {
     held.into_iter().zip(labels).filter_map(end).collect()
 }
 
-/// How Properties labels each of `ends`, an association's ends in its order, a link's panel and a link
-/// object's slots alike: by its role or else its type's name ([`links::end_word`]), those that read
-/// alike counted, `Person, 1 of 2`, and one with neither, as a file may leave it, by its place, `End 1`.
 pub(crate) fn end_labels(store: &Store, ends: &[Obj]) -> Vec<String> {
     let mut labels: Vec<String> = ends.iter().map(|e| links::end_word(store, *e)).collect();
     for (i, label) in labels.iter_mut().enumerate().filter(|(_, label)| label.is_empty()) {
@@ -117,7 +93,6 @@ pub(crate) fn end_labels(store: &Store, ends: &[Obj]) -> Vec<String> {
     labels
 }
 
-/// What the list of an end's objects was opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Opened {
     link: Uuid,
@@ -162,14 +137,12 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, mut y: f32
         Some((end, field)) => list(cx, ui, p, i, end, link, field),
         None => {
             cx.panels.menu = None;
-            // Or an Enter meant for the list would open it again.
             ui.memory_mut(|m| m.surrender_focus(egui_id(&format!("{END_ID}.{i}"))));
             cx.panels.notice = Some(tr(crate::uml_slots::MEANWHILE));
         }
     }
 }
 
-/// The end's label at the top of `at` and the select of its object under it; gives the select's box.
 fn end_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, i: usize, end: &End, link: Uuid) -> Rect {
     let menu = menus::LINK_END.at(i);
     let was_open = cx.panels.menu == Some(menu);

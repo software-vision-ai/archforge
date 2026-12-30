@@ -1,6 +1,3 @@
-//! The generated UML metamodel over the MOF core: the universe builds, the counts are OMG's, a
-//! class with a typed attribute behaves as UML says through the store, and the generic machinery
-//! (derived unions, opposites, destroy, undo) holds on the real metaclasses.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{CommandError, Ctx, Document, Options, Params, Registry, Session, View, always, cmd};
@@ -65,7 +62,6 @@ fn a_class_with_a_typed_attribute_behaves_as_uml_says() {
     PropertyObj::set_name(&mut st, name, Some("name")).unwrap();
     PropertyObj::set_type_(&mut st, name, Some(string)).unwrap();
     ClassObj::push_owned_attribute(&mut st, customer, Value::Ref(name)).unwrap();
-    // Both ends of ownedAttribute and class, containment, and the derived unions.
     assert_eq!(st.get(name, property::CLASS).unwrap(), Value::Ref(customer));
     assert_eq!(st.container(name).unwrap(), Some((customer, class::OWNED_ATTRIBUTE)));
     assert_eq!(st.list(customer, element::OWNED_ELEMENT).unwrap(), vec![Value::Ref(name)]);
@@ -75,11 +71,8 @@ fn a_class_with_a_typed_attribute_behaves_as_uml_says() {
     assert_eq!(st.get(customer, class::IS_ABSTRACT).unwrap(), Value::Bool(false), "the default");
     assert_eq!(st.get(name, property::AGGREGATION).unwrap(), Value::Enum(AggregationKind::NoneKind.index()));
     assert_eq!(st.by_name(named_element::NAME, "customer"), vec![customer]);
-    // The typed view of the object.
     let obj = st.reflect(customer).unwrap();
     assert_eq!(obj.get(named_element::NAME), Some(s("Customer")));
-    // Destroying the primitive type drops the attribute's type; destroying the class takes the
-    // attribute with it and clears the package's list.
     st.destroy(string).unwrap();
     assert_eq!(st.get(name, typed_element::TYPE).unwrap(), Value::Null);
     st.begin();
@@ -160,7 +153,6 @@ fn the_sweep_finds_nothing_on_the_uml_metaclasses() {
     assert_eq!(session.doc().live(), 0, "every edit the sweep made undone");
 }
 
-/// Release only: the MOF core's million-object figures on the real metaclasses.
 #[test]
 #[ignore = "run with --release for the numbers"]
 fn a_million_uml_objects_edit_inside_a_frame() {

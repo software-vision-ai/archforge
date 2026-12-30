@@ -1,5 +1,3 @@
-//! What a command does to the order of lists as two branches may change it: ranks, marks, and that
-//! undo and redo bring back exactly what was there.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::cmp::Ordering;
@@ -17,12 +15,9 @@ const ADDITIONS: [PropId; 4] = [PACKAGE_PACKAGED_ELEMENT, CLASS_OWNED_ATTRIBUTE,
 const NO_ORDER: [PropId; 2] = [ELEMENT_OWNED_COMMENT, CLASS_FEATURE];
 const WHOLE: [PropId; 5] =
     [OPERATION_OWNED_PARAMETER, ENUMERATION_OWNED_LITERAL, ASSOCIATION_MEMBER_END, ASSOCIATION_OWNED_END, COMMENT_ANNOTATED_ELEMENT];
-/// The lists without a mark of their own, each with the one whose mark says what happened to it.
 const SHARED: [(PropId, PropId); 1] = [(ASSOCIATION_OWNED_END, ASSOCIATION_MEMBER_END)];
 const HOLDERS: [ClassId; 2] = [PACKAGE, CLASS];
 
-/// The toy's rules: a class a package or nothing holds counts as inside what has it as its type, and
-/// an association's two lists of ends share one mark.
 fn rules() -> ListRules {
     let of = |lists: &[PropId], rule| lists.iter().map(move |list| (*list, rule)).collect::<Vec<_>>();
     let leaves = [
@@ -50,7 +45,6 @@ fn store() -> Store {
     toy::store().unwrap().with_rules(Arc::new(rules()))
 }
 
-/// Runs `f` as one command; none when it changed nothing.
 fn command(st: &mut Store, f: impl FnOnce(&mut Store)) -> Option<Delta> {
     st.begin();
     f(st);
@@ -71,7 +65,6 @@ fn mark(st: &Store, owner: Obj, list: PropId) -> Option<Mark> {
     st.mark(Marked::List(owner, list))
 }
 
-/// All a store keeps, gone objects' ranks included.
 #[derive(Debug, PartialEq, Clone)]
 struct State {
     ids: BTreeMap<Obj, Uuid>,
@@ -100,8 +93,6 @@ fn state(st: &Store) -> State {
     out
 }
 
-/// Everything in `values`, held at any depth or counting as held, each element by its id and the
-/// entries of a list without order by theirs.
 fn inside(st: &Store, state: &State, prop: PropId, values: &[Value], seen: &mut HashSet<Obj>, out: &mut Vec<String>) {
     let id = |value: &Value| value.as_ref().map(|o| state.ids[&o]);
     let mut values = values.to_vec();
@@ -120,7 +111,6 @@ fn inside(st: &Store, state: &State, prop: PropId, values: &[Value], seen: &mut 
     }
 }
 
-/// All that is inside the lists of `o` that have the mark of `list`, itself among them.
 fn marked_with(st: &Store, state: &State, o: Obj, list: PropId) -> Vec<String> {
     let mut out = Vec::new();
     for list in [list].into_iter().chain(SHARED.iter().filter(|(_, with)| *with == list).map(|(shares, _)| *shares)) {
@@ -130,8 +120,6 @@ fn marked_with(st: &Store, state: &State, o: Obj, list: PropId) -> Vec<String> {
     out
 }
 
-/// Checks what the command that led from `was` to `now` did to ranks and marks, worked out again
-/// from the two states alone.
 fn check(st: &Store, was: &State, now: &State) {
     for (o, held) in &now.held {
         let Some((owner, list)) = held.filter(|(_, list)| many(st, *list)) else {
@@ -195,16 +183,13 @@ impl Rng {
     }
 }
 
-/// One edit at random; an edit the store refuses changes nothing.
 fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     let kind = rng.below(10);
     edit_of(kind, rng, st)
 }
 
-/// The kinds of edit that make nothing and remove nothing.
 const IN_PLACE: [usize; 4] = [4, 5, 7, 8];
 
-/// One edit of a kind at random.
 fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     let of = |st: &Store, class| -> Vec<Obj> { st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).collect() };
     let one = |rng: &mut Rng, st: &Store, class| rng.pick(&of(st, class));
@@ -233,7 +218,6 @@ fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
                 st.set(part, MULTIPLICITY_LOWER_VALUE, Value::Ref(bound))?;
             }
         }
-        // One that is there already, from this list or another.
         4 => {
             if let Some(part) = one(rng, st, class) {
                 st.insert(owner, list, rng.below(length + 1) as u32, Value::Ref(part))?;
@@ -270,9 +254,6 @@ fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// The list `list` of `owner` put in another order by up to four moves, and three times in four back in
-/// its own by others, from its first place on or from its last: each move a command, all of them one
-/// gesture, which a session keeps as one step.
 fn there_and_back(rng: &mut Rng, st: &mut Store, owner: Obj, list: PropId, met: &mut Met) {
     let order = st.list(owner, list).unwrap();
     let mut moves: Vec<Option<usize>> = vec![None; 1 + rng.below(4)];
@@ -294,7 +275,6 @@ fn there_and_back(rng: &mut Rng, st: &mut Store, owner: Obj, list: PropId, met: 
         };
         let whole = gesture.map_or(delta.clone(), |first| Store::compose(first, delta));
         met.counted(&whole, &start, &state(st));
-        // A session takes back a gesture that ends where it began, for the places and marks it left.
         gesture = if <Store as Document>::is_empty(&whole) {
             st.apply(&Store::invert(&whole)).unwrap();
             assert_eq!(state(st), start, "a gesture back to its start");
@@ -313,8 +293,6 @@ fn there_and_back(rng: &mut Rng, st: &mut Store, owner: Obj, list: PropId, met: 
     }
 }
 
-/// What runs of commands met: the kinds of list that got a mark, none for the tree, and how many edits
-/// changed the model and how many left it as it was; of these, how many count as a change all the same.
 #[derive(Default)]
 struct Met {
     marked: BTreeSet<Option<PropId>>,
@@ -324,11 +302,6 @@ struct Met {
 }
 
 impl Met {
-    /// Checks that the edit `delta`, which led from `was` to `now`, counts as one that changed nothing
-    /// only when the model is as before, and always then where it sets values and moves entries within
-    /// their lists. Otherwise a project with changes would be shown as saved, or a saved one as changed.
-    /// An edit that makes an element and removes it, or takes one out of a list and puts it back, may
-    /// count as a change: undo then has a step that does nothing, and nobody loses anything.
     fn counted(&mut self, delta: &Delta, was: &State, now: &State) {
         let same = (&was.ids, &was.objects, &was.held) == (&now.ids, &now.objects, &now.held);
         let none = <Store as Document>::is_empty(delta);
@@ -339,7 +312,6 @@ impl Met {
     }
 }
 
-/// Says the seed of a run that fails, whichever check it fails.
 struct Seed(u64);
 
 impl Drop for Seed {
@@ -350,7 +322,6 @@ impl Drop for Seed {
     }
 }
 
-/// The lists filled for a run with long ones: whose they are, and an entry of each.
 const FILLED: [(ClassId, PropId, ClassId); 6] = [
     (PACKAGE, PACKAGE_PACKAGED_ELEMENT, PRIMITIVE_TYPE),
     (CLASS, CLASS_OWNED_ATTRIBUTE, PROPERTY),
@@ -360,12 +331,6 @@ const FILLED: [(ClassId, PropId, ClassId); 6] = [
     (ASSOCIATION, ASSOCIATION_OWNED_END, PROPERTY),
 ];
 
-/// Runs 60 commands at random, of one to three edits each, on a package alone, whose lists stay short,
-/// or, with `long`, on some lists of up to 20 entries, which are also put in another order and back.
-/// Whatever they do, every entry stands where its rank says, which in a list decided as a whole is its
-/// position, a mark changed exactly where the rules ask for it, an edit counts as one that changed
-/// nothing only when the model is as before ([`Met::counted`]), and undo and redo bring back every rank
-/// and mark as it was.
 fn commands_at_random(seed: u64, long: bool, met: &mut Met) {
     let _said = Seed(seed);
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -420,8 +385,6 @@ fn commands_at_random(seed: u64, long: bool, met: &mut Met) {
     }
 }
 
-/// Runs `rounds` rounds of [`commands_at_random`] from the seed `first` on, each with short lists and with
-/// long ones, and gives what they met.
 fn rounds_of_commands(first: u64, rounds: u64) -> Met {
     let mut met = Met::default();
     for seed in first..first + rounds {
@@ -441,8 +404,6 @@ fn random_commands_keep_every_place_and_mark_what_they_must() {
     assert!(changed > 100 && unchanged - counted > 100, "{changed} changed the model, {unchanged} did not and {counted} of these count");
 }
 
-/// The rounds of [`random_commands_keep_every_place_and_mark_what_they_must`], many more of them and
-/// others every night.
 #[test]
 #[ignore = "a long run"]
 fn long_run_commands_keep_every_place() {
@@ -453,9 +414,6 @@ fn long_run_commands_keep_every_place() {
     println!("{rounds} rounds from {first}: {changed} edits changed the model, {unchanged} did not and {counted} of these count as a change");
 }
 
-/// One mark says one content. Two branches that change different things and then take the same steps
-/// have one mark for a list decided as a whole only where all that is inside it is the same, whatever
-/// an entry went through before it came there: a merge would else mix the two.
 #[test]
 fn two_branches_with_one_mark_have_one_content() {
     let (mut same, mut different) = (0, 0);
@@ -475,7 +433,6 @@ fn two_branches_with_one_mark_have_one_content() {
                 let kind = IN_PLACE[own.below(IN_PLACE.len())];
                 deltas.extend(command(&mut st, |st| _ = edit_of(kind, &mut own, st)));
             }
-            // From here on both take the same steps, on the same elements while both have them.
             let mut rng = Rng(together);
             for _ in 0..12 {
                 deltas.extend(command(&mut st, |st| _ = random_edit(&mut rng, st)));
@@ -505,10 +462,6 @@ fn two_branches_with_one_mark_have_one_content() {
     assert!(same > 100 && different > 100, "{same} changed alike and {different} changed differently");
 }
 
-/// What an entry brings along is in the mark of the list it comes to: two branches that each change
-/// another of two parameters and then both move the two to one operation, whose own marks went with
-/// the operations they came from, have two marks for it. So has a value two elements in a list name,
-/// and what two entries hold in lists of their own.
 #[test]
 fn what_an_entry_brings_along_is_in_the_mark() {
     let mut st = store();
@@ -543,9 +496,6 @@ fn what_an_entry_brings_along_is_in_the_mark() {
     }
 }
 
-/// Lists that are one thing only together have one mark: a change of one of an association's lists
-/// of ends, or of what is inside them, marks the member ends, so two branches that each change
-/// another meet. A list without order inside an entry is the same in whatever order it is kept.
 #[test]
 fn lists_that_share_a_mark_are_marked_as_one() {
     let mut st = store();
@@ -578,9 +528,6 @@ fn lists_that_share_a_mark_are_marked_as_one() {
     assert_eq!([CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE].map(|list| rules.of(list)), [ListRule::Whole; 2], "lists that share are decided as a whole");
 }
 
-/// Two branches that bring a list decided as a whole to one order through the same orders have one mark
-/// for it, whichever entries each of them moved, and so one set of ranks: a merge would else take some
-/// from one and some from the other. Undo and redo bring each rank back.
 #[test]
 fn one_order_of_a_list_decided_as_a_whole_has_one_set_of_ranks() {
     let ends = (ASSOCIATION, ASSOCIATION_OWNED_END, PROPERTY, ASSOCIATION_MEMBER_END);
@@ -589,13 +536,10 @@ fn one_order_of_a_list_decided_as_a_whole_has_one_set_of_ranks() {
         let owner = st.create(holder).unwrap();
         let [p, r, s, t] = [0, 1, 2, 3].map(|at| made(&mut st, owner, list, class, at));
         let first = state(&st);
-        // Each way as its moves, from where to where, and the entry it removes before them.
         type Way<'a> = (&'a [Obj], &'a [(u32, u32)]);
         let cases: [([Way<'_>; 2], &[Obj]); 3] = [
-            // One moves p and s down, the other r and t up.
             ([(&[], &[(0, 1), (2, 3)]), (&[], &[(1, 0), (3, 2)])], &[r, p, t, s]),
             ([(&[], &[(2, 3), (0, 1)]), (&[], &[(3, 2), (1, 0)])], &[r, p, t, s]),
-            // Both remove the two in the middle; one moves p there and back, the other t.
             ([(&[r, s], &[(0, 1), (1, 0)]), (&[r, s], &[(1, 0), (0, 1)])], &[p, t]),
         ];
         for (ways, order) in cases {
@@ -630,8 +574,6 @@ fn one_order_of_a_list_decided_as_a_whole_has_one_set_of_ranks() {
     }
 }
 
-/// An addition takes a place of its own and touches nothing else; putting it in, or taking it out,
-/// marks nothing. Another order, and an element from another list, do.
 #[test]
 fn adding_marks_nothing_and_reordering_and_joining_do() {
     let mut st = store();
@@ -655,9 +597,6 @@ fn adding_marks_nothing_and_reordering_and_joining_do() {
     assert_eq!(st.mark(Marked::Tree), None, "an attribute holds nothing that holds others");
 }
 
-/// An element taken away and made again under its fixed id is a new one, wherever in the list it comes to
-/// stand, and so an addition: the others keep their places and their order, and nothing is marked. The
-/// same element put there without being taken away is a reordering.
 #[test]
 fn an_element_made_again_under_its_id_is_an_addition() {
     let mut st = store();
@@ -702,7 +641,6 @@ fn an_element_made_again_under_its_id_is_an_addition() {
     }
 }
 
-/// The same single step on two copies of one model gives one mark, and two different ones give two.
 #[test]
 fn one_step_gives_one_mark_wherever_it_is_made() {
     let mut st = store();
@@ -763,7 +701,6 @@ fn name_parameters(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json,
     Ok(Json::Null)
 }
 
-/// Puts the first class into the package `to`, counted as they were made, at the place it has there.
 fn move_class(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json, CommandError> {
     let of = |st: &Store, class| st.alive().filter(move |o| st.class_of(*o).ok() == Some(class)).collect::<Vec<_>>();
     let (class, packages) = (of(ctx.doc, CLASS)[0], of(ctx.doc, PACKAGE));
@@ -772,10 +709,6 @@ fn move_class(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json, Comm
     Ok(Json::Null)
 }
 
-/// A gesture that ends where it began is no step, and leaves no rank and no mark behind either: the
-/// project would be saved with them, and another branch's change of that order refused. So is one
-/// that changes several elements and brings each back, and one that goes back by way of other places,
-/// other entries or other owners.
 #[test]
 fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     let mut st = store();
@@ -811,11 +744,9 @@ fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     assert_eq!(state(session.doc()), was);
     let (mut gone_back, mut moved) = (0, 0);
     let ways: [&[(u32, u32)]; 6] = [
-        // One entry by way of others' places, to its own and to another.
         &[(0, 1), (1, 2), (2, 0)],
         &[(0, 2), (2, 1), (1, 2), (2, 0)],
         &[(0, 1), (1, 2), (2, 1)],
-        // The same place emptied each time: three entries in turn, and two of the three.
         &[(0, 2), (0, 2), (0, 2)],
         &[(0, 1), (0, 1)],
         &[(0, 2), (0, 2)],
@@ -849,8 +780,6 @@ fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     }
 }
 
-/// A store without rules keeps the order of its lists and marks nothing; one with rules decides a
-/// list it was given none for as a whole.
 #[test]
 fn a_store_without_rules_marks_nothing() {
     let mut st = toy::store().unwrap();
@@ -864,9 +793,6 @@ fn a_store_without_rules_marks_nothing() {
     assert_eq!([CLASS_OWNED_OPERATION, CLASS_OWNED_ATTRIBUTE].map(|list| rules.of(list)), [ListRule::Additions, ListRule::Whole]);
 }
 
-/// Where tests run, a command that breaks what the rules take for granted fails there and then: one
-/// that writes a list no rule is given for, one that gives what a single property holds another
-/// holder, and one that moves what is said to be in no loop of owners into one of its own class.
 #[test]
 fn a_command_the_rules_do_not_cover_fails_its_test() {
     let fails = |rules: ListRules, edit: &dyn Fn(&mut Store)| {

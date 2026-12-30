@@ -64,7 +64,6 @@ pub(super) fn reach(h: &mut Harness, _screen: Screen) -> Result<(), String> {
     let shell = h.state_mut();
     let made = shell.session.as_ref().ok_or("a session")?.view().selection.first().copied().ok_or("the link object drawn is selected")?;
     let id = shell.session.as_ref().ok_or("a session")?.doc().uuid(made).map_err(|e| e.to_string())?.to_string();
-    // The card widens for the value as it grows taller for it (AR-946), so it shows it whole.
     sample_run(shell, "uml.slot.set", json!({ "object": id, "feature": "salary", "values": ["52000"] }))?;
     h.run();
     let empty = egui::pos2(from.x, from.y - 200.0);

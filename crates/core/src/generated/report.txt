@@ -1,4 +1,4 @@
-core 1 from XMI (FNV-1a 64 ccd42499b304a81d)
+core 1 from XMI (FNV-1a 64 62084e3985074cb0)
 classes: 8 (6 concrete, 2 abstract)
 properties: 26 (1 derived or derived unions without a field, 9 composite, 0 with an opposite)
 data types: 7 (2 enumerations)

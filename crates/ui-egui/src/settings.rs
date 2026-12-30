@@ -1,15 +1,3 @@
-//! The Settings dialog: 880 points wide, its sections listed on the left (Profile, AI Agents) and
-//! Done in the footer.
-//!
-//! Profile holds who the user is: the name entered here is kept in the preferences, and the bar's
-//! avatar shows its initials; with no name it shows JD, for John Doe. Archforge does not read the
-//! name from the operating system's account. AI Agents (`crate::settings_agents`) sets up the
-//! agent programs Chat talks to.
-//!
-//! It opens from the avatar and with the command key and comma, over Home or a project; Done,
-//! the close button and Escape close it. A choice takes effect as it is made. It is modal: Tab stays
-//! in it, and the window behind takes no keys while it is open.
-
 use egui::{Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
@@ -21,23 +9,16 @@ use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
 const WIDTH: f32 = 880.0;
-/// The header's and the footer's height.
 const HEADER: f32 = 72.0;
 const FOOTER: f32 = 72.0;
-/// The section list's width, and the content's left edge and right padding.
 const NAV: f32 = 200.0;
 pub(crate) const CONTENT_LEFT: f32 = NAV + 32.0;
 pub(crate) const CONTENT_RIGHT: f32 = 32.0;
-/// The body's least height, as Profile draws it.
 const MIN_BODY: f32 = 296.0;
-/// The least distance from the window's edges when the window is smaller than the dialog.
 const EDGE: f32 = 16.0;
-/// The longest name kept.
 pub const MAX_NAME: usize = 80;
-/// The name the avatar stands for while the user has entered none.
 const NOBODY: &str = "John Doe";
 
-/// A section of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
     #[default]
@@ -45,8 +26,6 @@ pub enum Section {
     Agents,
 }
 
-/// The dialog while it is open: its section, whether its field has taken the keyboard yet, how
-/// tall its body was last drawn, and the AI Agents page's own state.
 #[derive(Debug, Default)]
 pub struct Dialog {
     focused: bool,
@@ -55,19 +34,15 @@ pub struct Dialog {
     pub(crate) agents: crate::settings_agents::Page,
 }
 
-/// The initials the bar's avatar shows: the name's, or JD while there is none.
 pub fn avatar_initials(shell: &Shell) -> String {
     let name = shell.state.user_name.trim();
     crate::home::initials(if name.is_empty() { NOBODY } else { name }).unwrap_or_else(|| "JD".into())
 }
 
-/// Opens Settings on Profile.
 pub fn open(shell: &mut Shell) {
     open_at(shell, Section::Profile);
 }
 
-/// Opens Settings on `section`; an open dialog shows it, a key typed there and not saved dropped.
-/// Opening runs nothing and sends nothing.
 pub fn open_at(shell: &mut Shell, section: Section) {
     match shell.settings.as_mut() {
         Some(d) if d.section != section => {
@@ -79,13 +54,10 @@ pub fn open_at(shell: &mut Shell, section: Section) {
     }
 }
 
-/// A control of the dialog, recorded under `id`; one that is not `live` only shows its tooltip.
 pub(crate) fn control(shell: &mut Shell, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, live: bool) -> Response {
     control_in(&mut shell.registry, ui, id, kind, rect, live)
 }
 
-/// The design's compact button, 28 tall at `at`, hugging its label: gives its rect and response.
-/// One that is not `live` is drawn faded and says `hover` on hover.
 pub(crate) fn button(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -100,8 +72,6 @@ pub(crate) fn button(
     button_in(&mut shell.registry, ui, p, id, at, label, look, live, hover)
 }
 
-/// An icon button `side` points square: an icon without words, its words in the tooltip and the
-/// accessible name.
 pub(crate) fn icon_button(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, r: Rect, icon: &ux::Icon, words: &str) -> Response {
     let paint = ui.painter().clone();
     let resp = control(shell, ui, id, "button", r, true).on_hover_text(words);
@@ -114,7 +84,6 @@ pub(crate) fn icon_button(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &st
     resp
 }
 
-/// A status badge's tone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tone {
     Good,
@@ -123,8 +92,6 @@ pub(crate) enum Tone {
     Quiet,
 }
 
-/// The design's status badge: a dot and a short text on its tone's tint, 20 tall, its left edge
-/// at `left` or its right edge at `right`, cut to `room`.
 pub(crate) fn badge(paint: &egui::Painter, p: &Palette, y: f32, left: Option<f32>, right: Option<f32>, text: &str, tone: Tone, room: f32) -> Rect {
     let (tint, ink) = match tone {
         Tone::Good => (p.green_tint, p.green),
@@ -146,7 +113,6 @@ pub(crate) fn badge(paint: &egui::Painter, p: &Palette, y: f32, left: Option<f32
     r
 }
 
-/// Text wrapped at `width` into at most `rows` lines at `at`: gives its height.
 pub(crate) fn wrapped(paint: &egui::Painter, at: Pos2, width: f32, text: &str, ty: ux::Type, color: Colour, rows: usize) -> f32 {
     let g = ux::galley_rows(paint, text, ty, color, Some(width.max(0.0)), rows);
     let h = g.size().y;
@@ -161,7 +127,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let Some(mut dialog) = shell.settings.take() else { return };
     let p = *ux::palette(shell.state.theme.is_dark());
     let window = ui.max_rect();
-    // Escape closes an open list first, then the dialog.
     let mut close = false;
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         if dialog.agents.menu.is_some() {
@@ -173,7 +138,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let area = egui::Area::new(egui::Id::unique("settings")).role(egui::accesskit::Role::Dialog).accessible_name(tr("Settings"));
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
-        // The veil takes every click behind the dialog.
         ui.painter().rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, ui.scope_id().with("settings.veil"));
         let body = dialog.body.max(MIN_BODY);
@@ -185,7 +149,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
         widgets::catch(ui, frame, ui.scope_id().with("settings.frame"));
         let at = |x: f32, y: f32| frame.min + vec2(x, y);
-        // The header: the title and the close button.
         ux::text(&paint, at(32.0, 22.0), &tr("Settings"), types::SECTION, p.text, Some((frame.width() - 120.0).max(0.0)));
         let x = Rect::from_min_size(at(frame.width() - 56.0, 20.0), Vec2::splat(32.0));
         let resp = control(shell, ui, "settings.close", "button", x, true).on_hover_text(tr("Close"));
@@ -201,7 +164,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         paint.hline(frame.x_range(), top, Stroke::new(1.0, p.border));
         paint.hline(frame.x_range(), bottom, Stroke::new(1.0, p.border));
         paint.vline(frame.left() + NAV, top..=bottom, Stroke::new(1.0, p.border));
-        // The section list.
         let sections = [(Section::Profile, "profile", tr("Profile"), &icons::PERSON), (Section::Agents, "agents", tr("AI Agents"), &icons::AGENT)];
         for (i, (section, key, label, icon)) in sections.into_iter().enumerate() {
             let r = Rect::from_min_size(pos2(frame.left() + 16.0, top + 16.0 + 36.0 * i as f32), vec2(NAV - 32.0, 32.0));
@@ -230,11 +192,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 dialog.section = section;
                 dialog.agents.menu = None;
                 crate::settings_agents::shown_again(&mut dialog.agents);
-                // A key typed and not saved does not wait behind another section.
                 crate::settings_agents::forget_drafts(ui.ctx(), &mut dialog.agents);
             }
         }
-        // The section's page, scrolled when the window is too short to show it all.
         let content = Rect::from_min_max(pos2(frame.left() + NAV + 1.0, top + 1.0), pos2(frame.right(), bottom - 1.0));
         let mut part = ui.new_child(egui::UiBuilder::new().max_rect(content));
         part.set_clip_rect(content);
@@ -255,13 +215,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 }
             })
             .inner;
-        // The body hugs what the page drew; the next frame takes the new height.
         let wanted = (reach + 2.0).max(MIN_BODY);
         if (wanted - dialog.body).abs() > 0.5 {
             dialog.body = wanted;
             ui.ctx().request_repaint();
         }
-        // Done, at the footer's right.
         let g = ux::galley(&paint, &tr("Done"), types::UI, p.on_accent, None);
         let w = (g.size().x + 24.0).max(52.0);
         let done = Rect::from_min_size(pos2(frame.right() - 50.0 - w, bottom + 20.0), vec2(w, 32.0));
@@ -273,8 +231,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         close |= resp.clicked();
     });
     if close {
-        // What is kept: one line, no leading or trailing spaces; a key typed and not saved is
-        // dropped, overwritten, and the fields' own memory of it cleared.
         shell.state.user_name = clean(&shell.state.user_name);
         crate::settings_agents::forget_drafts(ui.ctx(), &mut dialog.agents);
     } else {
@@ -282,11 +238,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     }
 }
 
-/// Profile: Your name, beside the initials it makes. Gives how far the page reaches below `top`.
 fn profile(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, dialog: &mut Dialog, close: &mut bool, left: f32, top: f32, width: f32) -> f32 {
     let paint = ui.painter().clone();
     ux::text(&paint, pos2(left, top + 26.0), &tr("Profile"), types::LEAD, p.text, Some(width));
-    // Kept on one line, though wider than the limit: the catalogue check needs the call and its text together.
     #[rustfmt::skip]
     let about = tr("Your name shows as initials in the bar's avatar and is saved with each version, where anyone given a copy of the project can read it. Archforge never reads it from the computer's account.");
     let h = wrapped(&paint, pos2(left, top + 52.0), width, &about, types::UI, p.text_secondary, 3);
@@ -314,7 +268,6 @@ fn profile(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, dialog: &mut Dialo
         resp.request_focus();
         dialog.focused = true;
     }
-    // Enter in the field is Done.
     *close |= resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     if resp.has_focus() {
         paint.rect_stroke(field, 6.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
@@ -326,7 +279,6 @@ fn profile(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, dialog: &mut Dialo
     field.bottom() + 24.0 - top
 }
 
-/// A name as it is kept: one line without its outer spaces, at most [`MAX_NAME`] characters.
 pub fn clean(name: &str) -> String {
     let one: String = name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
     one.trim().to_string()

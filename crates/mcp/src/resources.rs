@@ -1,32 +1,12 @@
-//! The model and its skills as MCP resources: read-only context an agent reads before it
-//! generates something from the model (SQL DDL from a schema, say), beside the tools that read the
-//! same. Every read goes through the running Archforge's control channel, as the tools do, and
-//! carries the model's revision, so an agent can tell whether what it generated is still current.
-//!
-//! - `archforge://project`: the open project, its revision, what is selected and shown.
-//! - `archforge://skills`: every skill, where it sits and when it applies.
-//! - `archforge://element/{id}`: a schema (with its tables, keys and relationships), a table, a
-//!   class, an interface, an enumeration (with its literals), a data type, a primitive type, an
-//!   association class (with its ends) or a diagram. The attributes of what has them, and an
-//!   association class's ends, come with their modifiers (AR-126), and a UML element with its
-//!   attributes, operations and literals with their descriptions (AR-186); an attribute or an end
-//!   is not read by its own id.
-//! - `archforge://skills/effective/{id}` and `archforge://skills/effective/{id}/{trigger}`: the
-//!   skills in effect on an element or a diagram, outermost first, with where each comes from and
-//!   what overrides it, as `skill.effective` gives them.
-
 use archforge_control::CallError;
 use serde_json::{Value, json};
 
 use crate::Backend;
 
-/// JSON-RPC's code for a resource that does not exist (or no longer does).
 const NOT_FOUND: i64 = -32002;
-/// The triggers a skill may have, as `skill.effective` takes them.
 const TRIGGERS: [&str; 4] = ["modelling", "drawing", "naming", "export"];
 const JSON_TYPE: &str = "application/json";
 
-/// The fixed resources.
 pub(crate) fn list() -> Value {
     json!({ "resources": [
         {
@@ -46,7 +26,6 @@ pub(crate) fn list() -> Value {
     ] })
 }
 
-/// The resources an id or a trigger completes.
 pub(crate) fn templates() -> Value {
     json!({ "resourceTemplates": [
         {
@@ -73,7 +52,6 @@ pub(crate) fn templates() -> Value {
     ] })
 }
 
-/// What reading a resource failed with: a JSON-RPC error's code and message.
 type Failure = (i64, String);
 
 fn unreachable(e: CallError) -> Failure {
@@ -83,12 +61,10 @@ fn unreachable(e: CallError) -> Failure {
     }
 }
 
-/// A query command's result, or why it was refused.
 fn query(backend: &dyn Backend, command: &str, params: Value) -> Result<Value, CallError> {
     backend.call("engine.execute", json!({ "command": command, "params": params })).map(|v| v.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// The open project as `document.inspect` gives it; refused when none is open.
 fn project(backend: &dyn Backend) -> Result<Value, Failure> {
     let state = backend.call("document.inspect", json!({})).map_err(unreachable)?;
     if state.get("open") != Some(&Value::Bool(true)) {
@@ -97,8 +73,6 @@ fn project(backend: &dyn Backend) -> Result<Value, Failure> {
     Ok(state)
 }
 
-/// An element by id: the first of the reads that knows it. A schema's read holds its tables with
-/// their columns and keys, and its relationships.
 fn element(backend: &dyn Backend, id: &str) -> Result<Value, Failure> {
     for (kind, command, key) in [
         ("schema", "er.schema.get", "schema"),
@@ -107,8 +81,6 @@ fn element(backend: &dyn Backend, id: &str) -> Result<Value, Failure> {
         ("diagram", "diagram.get", "diagram"),
     ] {
         if let Ok(found) = query(backend, command, json!({ key: id })) {
-            // The class read gives an interface, an enumeration, a data type, a primitive type and
-            // an association class too, and says which it is.
             let kind = match found.get("kind").and_then(Value::as_str) {
                 Some("interface") if kind == "class" => "interface",
                 Some("enumeration") if kind == "class" => "enumeration",
@@ -128,14 +100,10 @@ fn element(backend: &dyn Backend, id: &str) -> Result<Value, Failure> {
     ))
 }
 
-/// The resource `uri` as a `resources/read` result, or why it cannot be read.
 pub(crate) fn read(backend: &dyn Backend, uri: &str) -> Result<Value, Failure> {
     let Some(path) = uri.strip_prefix("archforge://") else {
         return Err((-32602, format!("unknown resource {uri:?}; the server reads {ACCEPTED}")));
     };
-    // Each read is several control calls, and the user can edit between them: the project is read
-    // again after the content, and a read that straddles an edit (or another project) is made
-    // again, so the content always carries the revision it was read at.
     for _ in 0..READ_ATTEMPTS {
         let state = project(backend)?;
         let body = content(backend, uri, path, state.clone())?;
@@ -147,16 +115,12 @@ pub(crate) fn read(backend: &dyn Backend, uri: &str) -> Result<Value, Failure> {
     Err((CHANGING, format!("the model changed each of the {READ_ATTEMPTS} times {uri} was read; read it again once the edits stop")))
 }
 
-/// The resources the server reads, as a refusal names them.
 const ACCEPTED: &str = "archforge://project, archforge://skills, archforge://element/{id}, archforge://skills/effective/{id} and archforge://skills/effective/{id}/{trigger}";
 
-/// How often a read straddling an edit is made again before it is refused.
 const READ_ATTEMPTS: usize = 3;
 
-/// The error a read gets when the model kept changing under it.
 const CHANGING: i64 = -32003;
 
-/// The resource at `path` read against `state`, the project as it was just before.
 fn content(backend: &dyn Backend, uri: &str, path: &str, state: Value) -> Result<Value, Failure> {
     let revision = state.get("revision").cloned().unwrap_or(Value::Null);
     let parts: Vec<&str> = path.split('/').collect();

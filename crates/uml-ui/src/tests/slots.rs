@@ -1,6 +1,3 @@
-//! An object's Slots in its Properties (AR-954): its values filled, changed, cleared and shown, each
-//! attribute's line found by the attribute's name.
-
 use std::collections::BTreeMap;
 
 use archforge_mof::{ClassId, Obj, PropId, Store, Uuid, Value};
@@ -15,12 +12,6 @@ use crate::uml_slots::SLOT_ID;
 
 pub(super) type Panel = Harness<'static, TestContext>;
 
-/// The model the lines are drawn for. In Zoo: the enumeration Status (Active, Retired); the class
-/// Being (alive : Boolean); Dog specializing it, with name : String, age : Integer, status : Status,
-/// tags : String `[0..*]`, risk : Integer and mood : Status; Old (chip : String), no classifier of an
-/// object. rex and tess are objects of Dog, rex placed on the diagram Pets and tess not. As a file
-/// may give them, rex has a read-only Expression for risk and an OpaqueExpression in OCL for mood,
-/// and a slot left over for chip. Gives the context with rex selected, and the ids by name.
 pub(super) fn zoo() -> (TestContext, BTreeMap<&'static str, Uuid>) {
     let mut tc = context();
     let mut made = BTreeMap::new();
@@ -71,7 +62,6 @@ pub(super) fn zoo() -> (TestContext, BTreeMap<&'static str, Uuid>) {
     (tc, made)
 }
 
-/// Changes the model as a file may have it, which no command does, its new ids from `seed`.
 pub(super) fn filed(tc: &mut TestContext, seed: u8, change: impl FnOnce(&mut Store)) {
     let ids = |seed: u8| {
         let mut n: u64 = 0;
@@ -91,7 +81,6 @@ pub(super) fn filed(tc: &mut TestContext, seed: u8, change: impl FnOnce(&mut Sto
     tc.session = Some(archforge_notations::NOTATIONS.session_from_rows(&rows, ids(seed + 1)).unwrap());
 }
 
-/// A value specification of `class` whose `prop` holds `text`.
 fn told(st: &mut Store, class: ClassId, prop: PropId, text: &str) -> Obj {
     let v = st.create(class).unwrap();
     if st.push(v, prop, Value::str(text)).is_err() {
@@ -100,7 +89,6 @@ fn told(st: &mut Store, class: ClassId, prop: PropId, text: &str) -> Obj {
     v
 }
 
-/// Gives `object` one more slot of `feature`, holding `value`.
 pub(super) fn slot(st: &mut Store, object: Obj, feature: Obj, value: Obj) {
     let s = st.create(archforge_uml::SLOT).unwrap();
     st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
@@ -108,30 +96,24 @@ pub(super) fn slot(st: &mut Store, object: Obj, feature: Obj, value: Obj) {
     st.push(object, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
 }
 
-/// The panel of `tc`'s selection, tall enough for every line.
 fn panel(tc: TestContext) -> Panel {
     properties(tc, Appearance::Light, egui::vec2(900.0, 1400.0))
 }
 
-/// The id of `part` of `feature`'s line.
 fn at(made: &BTreeMap<&str, Uuid>, feature: &str, part: &str) -> String {
     format!("{SLOT_ID}.{}.{part}", made[feature])
 }
 
-/// Clicks the control `id`.
 pub(super) fn press(h: &mut Panel, id: &str) {
     let centre = rect_of(h, id).center();
     click(h, centre);
 }
 
-/// Types `text` over the field `id` and presses Enter.
 fn enter(h: &mut Panel, id: &str, text: &str) {
     retype(h, id, text);
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
 }
 
-/// The values `object` has for `feature` as `uml.slot.list` gives them, null for no slot; one that
-/// names an object by that object alone, without the id of the value itself.
 fn values(h: &mut Panel, object: Uuid, feature: &str) -> Json {
     let listed = run(h.state_mut(), "uml.slot.list", json!({ "object": object.to_string() })).unwrap();
     let row = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == feature).cloned();
@@ -142,8 +124,6 @@ fn values(h: &mut Panel, object: Uuid, feature: &str) -> Json {
     values
 }
 
-/// Does `act`, which gives `feature` of `object` the values `after`, in one undo step: undone, it has
-/// those it had; redone, `after` again.
 fn one_step(h: &mut Panel, object: Uuid, feature: &str, after: Json, act: impl FnOnce(&mut Panel)) {
     let (before, was) = (values(h, object, feature), revision(h.state()));
     act(h);
@@ -158,20 +138,14 @@ fn one_step(h: &mut Panel, object: Uuid, feature: &str, after: Json, act: impl F
     assert_eq!(values(h, object, feature), after, "{feature}: redone");
 }
 
-/// Whether what the control named `label` says it is, on or off, is `on`.
 fn is_on(h: &Panel, label: &str) -> bool {
     h.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
 }
 
-/// Whether the keyboard is in the control `id`.
 fn focused(h: &Panel, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_shell_api::widgets::egui_id(id)))
 }
 
-/// An object's panel lists every attribute its classifiers have or inherit, its own first, set or
-/// not, then the one a slot is left over for, under `Slots · n`, `n` the slots it has; an inherited
-/// one carries its card's `^`, each its type; and each says which state it is in, the String "null"
-/// never as null. An object with nothing to fill says so.
 #[test]
 fn every_attribute_has_a_line_that_says_what_the_object_has_for_it() {
     let (mut tc, made) = zoo();
@@ -200,17 +174,12 @@ fn every_attribute_has_a_line_that_says_what_the_object_has_for_it() {
     assert!(chip.contains("can only be cleared"), "{chip}");
     let (null, text) = (is_on(&h, "age is explicitly null"), is_on(&h, "name is explicitly null"));
     assert!(null && !text, "the text null is a String");
-    // Nothing to fill.
     run(h.state_mut(), "uml.object.set", json!({ "object": made["tess"].to_string(), "classifiers": [] })).unwrap();
     select(h.state_mut(), &made["tess"].to_string());
     h.run();
     assert!(painted(&h).iter().any(|t| t == "No classifier gives the object an attribute yet."), "{:?}", painted(&h));
 }
 
-/// Each form of value is given by its own control and read back by its type: a String and an Integer
-/// typed, a Boolean and an enumeration's literal picked, an inherited one as any other. Emptying the
-/// field, or picking `not shown`, clears the slot. Each is one undo step, and what is there already
-/// is none.
 #[test]
 fn each_form_of_value_is_given_changed_and_cleared_in_one_step_each() {
     let (tc, made) = zoo();
@@ -220,14 +189,12 @@ fn each_form_of_value_is_given_changed_and_cleared_in_one_step_each() {
         let field = at(&made, feature, "value.0");
         let as_shown = text.replace('"', "\\\"");
         one_step(&mut h, rex, feature, json!([as_shown]), |h| enter(h, &field, text));
-        // Left as it is, by Enter and by a click elsewhere: no step.
         let was = revision(h.state());
         enter(&mut h, &field, text);
         enter(&mut h, &field, &as_shown);
         press(&mut h, &field);
         click(&mut h, egui::pos2(20.0, 20.0));
         assert_eq!((revision(h.state()), uml(h.state()).slots.len()), (was, 0), "{feature}: no step for what is there");
-        // Leaving the field writes it too.
         one_step(&mut h, rex, feature, json!([again]), |h| {
             retype(h, &field, again);
             click(h, egui::pos2(20.0, 20.0));
@@ -257,9 +224,6 @@ fn each_form_of_value_is_given_changed_and_cleared_in_one_step_each() {
     }
 }
 
-/// Null has a control of its own for every attribute that may be set, on while the value is null: on,
-/// it sets null in one step; off again, it clears the slot; and a value typed in its field takes its
-/// place.
 #[test]
 fn null_is_turned_on_and_off_and_gives_way_to_a_value() {
     let (tc, made) = zoo();
@@ -279,13 +243,11 @@ fn null_is_turned_on_and_off_and_gives_way_to_a_value() {
     retype(&mut h, &field, "3");
     assert!(!is_on(&h, "age is explicitly null"), "off as soon as a value is typed");
     one_step(&mut h, rex, "age", json!(["3"]), |h| key(h, egui::Key::Enter, egui::Modifiers::NONE));
-    // The text null in a String's field is that text.
     enter(&mut h, &at(&made, "name", "value.0"), "null");
     assert_eq!(values(&mut h, rex, "name"), json!(["null"]));
     assert!(!is_on(&h, "name is explicitly null"));
 }
 
-/// Clear stands on a line with a slot alone, and takes the slot away in one step, whatever it holds.
 #[test]
 fn clear_is_there_for_a_slot_alone_and_takes_it_away() {
     let (mut tc, made) = zoo();
@@ -302,9 +264,6 @@ fn clear_is_there_for_a_slot_alone_and_takes_it_away() {
     assert_eq!(cleared(&h), ["risk", "mood", "chip"]);
 }
 
-/// Several values have a field each, so one may hold a comma; one is changed, removed and emptied
-/// without touching the others, and added while the multiplicity allows more. One left empty in its
-/// new field adds nothing.
 #[test]
 fn several_values_have_a_field_each_and_one_may_hold_a_comma() {
     let (tc, made) = zoo();
@@ -332,7 +291,6 @@ fn several_values_have_a_field_each_and_one_may_hold_a_comma() {
     one_step(&mut h, rex, "tags", json!(["quiet", "old"]), |h| press(h, &format!("{}.remove", field(0))));
     one_step(&mut h, rex, "tags", json!(["old"]), |h| enter(h, &field(0), ""));
     one_step(&mut h, rex, "tags", Json::Null, |h| press(h, &format!("{}.remove", field(0))));
-    // No more than the multiplicity takes.
     run(h.state_mut(), "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "multiplicity": "0..2" })).unwrap();
     run(h.state_mut(), "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": ["a", "b"] })).unwrap();
     h.run();
@@ -341,9 +299,6 @@ fn several_values_have_a_field_each_and_one_may_hold_a_comma() {
     assert!(ids(&h).contains(&add), "one of two");
 }
 
-/// A value emptied among several goes as its field is left, and the click that left it is done on the
-/// value it was made on, though that value has moved up: its remove takes it away and no other, the
-/// emptied one's own remove takes nothing more, and a field clicked keeps the keyboard.
 #[test]
 fn a_click_that_leaves_an_emptied_value_is_done_on_the_value_clicked() {
     let (mut tc, made) = zoo();
@@ -374,9 +329,6 @@ fn a_click_that_leaves_an_emptied_value_is_done_on_the_value_clicked() {
     }
 }
 
-/// A refused value stays in its field, ringed, with the reason under it and the model untouched, while
-/// another attribute is given a value, and until it reads, is given up by Escape, or the line is
-/// given another value whole.
 #[test]
 fn a_refused_value_stays_in_its_field_with_the_reason() {
     let (tc, made) = zoo();
@@ -410,9 +362,6 @@ fn a_refused_value_stays_in_its_field_with_the_reason() {
     assert!(!ids(&h).contains(&refusal), "the whole attribute is null");
 }
 
-/// A read-only value shows its kind and its text and no field, and survives an edit of another
-/// attribute; `Replace…` opens the attribute's own control, which changes nothing until a value is
-/// committed, a field left empty or given up and a select shut without a pick among it.
 #[test]
 fn a_read_only_value_is_replaced_only_by_a_value_committed() {
     let (tc, made) = zoo();
@@ -455,8 +404,6 @@ fn a_read_only_value_is_replaced_only_by_a_value_committed() {
     });
 }
 
-/// Where one of several values is read only, what replaces them says that all of them go; and the select
-/// that replaces one opens for the next object too, whose own value is another.
 #[test]
 fn what_replaces_read_only_values_says_so_and_opens_for_each_object() {
     let (mut tc, made) = zoo();
@@ -487,8 +434,6 @@ fn what_replaces_read_only_values_says_so_and_opens_for_each_object() {
     assert!(h.query_by_label("Replace all values of tags").is_some() && h.query_by_label("Replace the value of mood").is_some());
 }
 
-/// A slot left over for an attribute its classifiers no longer have comes last, says so, and offers
-/// nothing but Clear; so does an attribute a merge gave two slots, which is then set as any other.
 #[test]
 fn a_slot_left_over_and_one_of_two_can_only_be_cleared() {
     let (mut tc, made) = zoo();
@@ -518,9 +463,6 @@ fn a_slot_left_over_and_one_of_two_can_only_be_cleared() {
     one_step(&mut h, rex, "age", json!(["5"]), |h| enter(h, &at(&made, "age", "value.0"), "5"));
 }
 
-/// What was typed for an object is written on it, in one step, as the selection moves on, and never on
-/// the object shown next, which has the same attribute; a value refused then is said in the panel's
-/// notice with the object's name; and Escape writes nothing.
 #[test]
 fn an_edit_left_open_as_the_selection_changes_stays_with_its_object() {
     let (tc, made) = zoo();
@@ -555,9 +497,6 @@ fn an_edit_left_open_as_the_selection_changes_stays_with_its_object() {
     assert!(uml(h.state()).slots.is_empty());
 }
 
-/// Show type is a check on each line with a slot that may be set, while a diagram that shows the
-/// object is open: on and off, the diagram's choice in one step each, the object's card there writing
-/// the type or not. No diagram open, or one that does not show the object, offers none.
 #[test]
 fn show_type_is_the_open_diagrams_choice_for_each_slot() {
     let (mut tc, made) = zoo();
@@ -593,8 +532,6 @@ fn show_type_is_the_open_diagrams_choice_for_each_slot() {
     assert!(checks(&h).is_empty(), "Pets does not show tess");
 }
 
-/// A slot's row in Models opens its object's panel with its attribute's line marked and no other;
-/// cleared there, it leaves the object selected.
 #[test]
 fn a_selected_slot_marks_its_attributes_line() {
     let (mut tc, made) = zoo();
@@ -616,8 +553,6 @@ fn a_selected_slot_marks_its_attributes_line() {
     assert_eq!(values(&mut h, rex, "age"), Json::Null);
 }
 
-/// A value emptied as another object's slot for the same attribute is selected clears its own object's
-/// slot and leaves the selection where it went.
 #[test]
 fn a_value_emptied_as_another_objects_slot_is_selected_keeps_that_selection() {
     let (mut tc, made) = zoo();
@@ -636,8 +571,6 @@ fn a_value_emptied_as_another_objects_slot_is_selected_keeps_that_selection() {
     assert_eq!((values(&mut h, rex, "age"), values(&mut h, tess, "age")), (Json::Null, json!(["7"])));
 }
 
-/// A remove that is refused, as a file left the other value one its type does not take, moves nothing:
-/// what was typed for the other stays in its own field, and the notice says why.
 #[test]
 fn a_refused_remove_leaves_what_is_typed_in_its_field() {
     let (mut tc, made) = zoo();
@@ -662,9 +595,6 @@ fn a_refused_remove_leaves_what_is_typed_in_its_field() {
     assert_eq!(drafts(&h), [(1, "typed".to_string())]);
 }
 
-/// What is typed for a value is never written over another: where an agent took a value away, changed it or
-/// gave the first one meanwhile, the model stays as the agent left it and the reason stands at the field.
-/// Entered again, it replaces the value there now. One more value goes after those added meanwhile.
 #[test]
 fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     let (mut tc, made) = zoo();
@@ -718,7 +648,6 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     select(h.state_mut(), &made["Zoo"].to_string());
     h.run();
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "mine"]), "one more goes after them");
-    // But not where the attribute is of another type now, which reads it as another value.
     select(h.state_mut(), &rex.to_string());
     h.run();
     set(&mut h, "tags", json!(["1"]));
@@ -733,8 +662,6 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["1"]));
 }
 
-/// A first value typed while an agent gave the attribute null is not written over the null; and what is
-/// typed for a value that went with its field is said in the panel's notice, the model untouched.
 #[test]
 fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     let (tc, made) = zoo();
@@ -767,7 +694,6 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
         assert_eq!(gone(&h), after.is_null());
         press(&mut h, &field("tags", 0));
     }
-    // Typed over a value that went from the end, it says so and is one more when entered again.
     slot(&mut h, "uml.slot.set", json!({ "values": ["a", "b", "c"] }), "tags");
     retype(&mut h, &field("tags", 2), "typed");
     slot(&mut h, "uml.slot.set", json!({ "values": ["a"] }), "tags");
@@ -777,14 +703,12 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     press(&mut h, &field("tags", 2));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "typed"]));
-    // One more value goes on as the only one.
     press(&mut h, &at(&made, "tags", "add"));
     h.event(egui::Event::Text("more".into()));
     h.run();
     slot(&mut h, "uml.slot.clear", json!({}), "tags");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "tags"), json!(["more"]));
-    // The whole line goes.
     let old = made["tess"];
     select(h.state_mut(), &old.to_string());
     h.run();
@@ -793,7 +717,6 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     h.run();
     let notice = h.state().panels.notice.clone();
     assert!(notice.as_deref().is_some_and(|n| n.contains("“7” was not written")), "{notice:?}");
-    // So does an attribute that is taken out of the model.
     select(h.state_mut(), &rex.to_string());
     h.run();
     retype(&mut h, &field("name", 0), "typed");
@@ -803,8 +726,6 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     assert!(notice.as_deref().is_some_and(|n| n.contains("“typed” was not written")), "{notice:?}");
 }
 
-/// An attribute that asks for two values takes the first alone and then the second, as an object may be
-/// told in part.
 #[test]
 fn an_attribute_of_two_values_or_more_is_filled_one_by_one() {
     let (mut tc, made) = zoo();
@@ -816,8 +737,6 @@ fn an_attribute_of_two_values_or_more_is_filled_one_by_one() {
     one_step(&mut h, rex, "tags", json!(["a", "b"]), |h| enter(h, &at(&made, "tags", "value.1"), "b"));
 }
 
-/// An open menu stays its attribute's where the lines change their order under it: what is picked goes to
-/// the attribute it was opened for.
 #[test]
 fn an_open_menu_stays_its_attributes_as_the_lines_move() {
     let (mut tc, made) = zoo();
@@ -838,8 +757,6 @@ fn an_open_menu_stays_its_attributes_as_the_lines_move() {
     assert!(!rows.is_empty() && rows.iter().all(|id| id.contains(tame.as_str().unwrap())), "{rows:?}");
 }
 
-/// A press on a value's remove takes away that value or none: where an agent changes the values before the
-/// pointer is up, the one that moved under it stays. What the press itself had written is no such change.
 #[test]
 fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     let (tc, made) = zoo();
@@ -853,7 +770,6 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     let button = |h: &mut Panel, pos: egui::Pos2, pressed: bool| {
         h.event(egui::Event::PointerMoved(pos));
         h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-        // One frame, a quarter of a second here: a press held longer is no click.
         h.run_steps(1);
     };
     set(&mut h, json!(["a", "b", "c"]));
@@ -863,7 +779,6 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     run(h.state_mut(), "uml.slot.set", agents).unwrap();
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c"]));
-    // So when they change before the press is seen, down and up in one frame.
     set(&mut h, json!(["a", "b", "c"]));
     let agents = json!({ "object": rex.to_string(), "feature": "tags", "values": ["b", "c"] });
     run(h.state_mut(), "uml.slot.set", agents).unwrap();
@@ -877,7 +792,6 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, true);
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), json!(["typed", "c"]), "what was typed is written, then the value goes");
-    // So with the whole slot; and a press on one object's line does nothing to the next object's.
     let clear = at(&made, "tags", "clear");
     set(&mut h, json!(["a"]));
     retype(&mut h, &field(0), "typed");
@@ -885,7 +799,6 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, true);
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), Json::Null);
-    // Emptied, the click that leaves the field clears nothing more, and there is nothing to refuse.
     open(h.state_mut(), made["Pets"]);
     select(h.state_mut(), &rex.to_string());
     for control in [clear, at(&made, "tags", "type")] {
@@ -907,8 +820,6 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     assert_eq!([rex, tess].map(|o| values(&mut h, o, "name")), [json!(["same"]), json!(["same"])]);
 }
 
-/// A press on the null control does what it said when the pointer went down, or nothing: where an agent
-/// gives a value before the pointer is up, the value stays.
 #[test]
 fn a_null_turned_off_as_a_value_is_given_leaves_the_value() {
     let (mut tc, made) = zoo();
@@ -931,8 +842,6 @@ fn a_null_turned_off_as_a_value_is_given_leaves_the_value() {
     }
 }
 
-/// Each of several values of an enumeration is picked from its literals, as one is, and so is one more;
-/// a refused one says why. A menu whose place may be another value's, as an agent changes them, closes.
 #[test]
 fn several_values_of_an_enumeration_are_picked_one_by_one() {
     let (mut tc, made) = zoo();
@@ -967,8 +876,6 @@ fn several_values_of_an_enumeration_are_picked_one_by_one() {
     assert_eq!(h.state().panels.menu, None);
 }
 
-/// What is typed for an attribute that an agent gives a type whose values are picked stays in its field,
-/// with the keyboard, until it is entered or given up; then the select is there.
 #[test]
 fn what_is_typed_stays_as_its_attribute_becomes_a_picked_one() {
     let (tc, made) = zoo();
@@ -1003,8 +910,6 @@ fn what_is_typed_stays_as_its_attribute_becomes_a_picked_one() {
     }
 }
 
-/// An edit that would turn another value into one of the attribute's type, as a file may have one of
-/// another, is refused and says so; that value is edited or removed as any other.
 #[test]
 fn an_edit_that_would_change_another_value_is_refused() {
     let (mut tc, made) = zoo();
@@ -1027,7 +932,6 @@ fn an_edit_that_would_change_another_value_is_refused() {
     press(&mut h, &format!("{}.remove", field(1)));
     assert!(h.state().panels.notice.as_deref().is_some_and(|n| n.contains("this edit would change it")));
     assert_eq!(values(&mut h, rex, "age"), before);
-    // Entered as it reads, it becomes one of the type.
     let was = revision(h.state());
     press(&mut h, &field(0));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1036,15 +940,12 @@ fn an_edit_that_would_change_another_value_is_refused() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(revision(h.state()), was + 1, "one that is of it is no change");
     one_step(&mut h, rex, "age", json!(["8", "1"]), |h| enter(h, &field(0), "8"));
-    // What was refused is still in its field, and is taken now.
     one_step(&mut h, rex, "age", json!(["8", "2"]), |h| {
         press(h, &field(1));
         key(h, egui::Key::Enter, egui::Modifiers::NONE);
     });
 }
 
-/// What is typed over a value that an agent makes one of the attribute's type meanwhile, though it reads
-/// the same, is kept back as over any other change.
 #[test]
 fn a_value_made_one_of_the_type_meanwhile_is_kept() {
     let (mut tc, made) = zoo();
@@ -1066,7 +967,6 @@ fn a_value_made_one_of_the_type_meanwhile_is_kept() {
     assert_eq!(uml(h.state()).slots.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["8"], "still there to enter");
 }
 
-/// Picking one value of several, refused or not, leaves what is typed for another in its field.
 #[test]
 fn a_pick_leaves_what_is_typed_for_another_value() {
     let (tc, made) = zoo();
@@ -1089,8 +989,6 @@ fn a_pick_leaves_what_is_typed_for_another_value() {
     }
 }
 
-/// What is typed over a value that goes and comes back is for that value again, with the keyboard, and is
-/// never written over another one.
 #[test]
 fn what_is_typed_goes_back_to_its_value_as_it_comes_back() {
     let (mut tc, made) = zoo();
@@ -1112,7 +1010,6 @@ fn what_is_typed_goes_back_to_its_value_as_it_comes_back() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "typed"]));
 }
 
-/// Enter in the field of an empty text, or of null, that was left as it was takes nothing away.
 #[test]
 fn an_empty_text_and_null_stay_as_their_field_is_entered() {
     let (mut tc, made) = zoo();
@@ -1133,8 +1030,6 @@ fn an_empty_text_and_null_stay_as_their_field_is_entered() {
     }
 }
 
-/// What is typed over values that are there no longer keeps its place as another value is removed, so it
-/// is never written over a neighbour once its own values are back.
 #[test]
 fn a_remove_among_other_values_leaves_the_place_typed_over() {
     let (mut tc, made) = zoo();
@@ -1159,7 +1054,6 @@ fn a_remove_among_other_values_leaves_the_place_typed_over() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "x"]));
 }
 
-/// A list of choices closes as its attribute gets another type, also one that offers the same names.
 #[test]
 fn a_list_closes_as_its_attribute_gets_another_type() {
     let (mut tc, made) = zoo();
@@ -1180,8 +1074,6 @@ fn a_list_closes_as_its_attribute_gets_another_type() {
     assert_eq!(values(&mut h, rex, "status"), Json::Null);
 }
 
-/// A text longer than a command takes, as a file may give one, is shown cut and locked as any value that
-/// cannot be typed. A click does nothing when what such a value holds changes under it, past what is shown.
 #[test]
 fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
     let (mut tc, made) = zoo();
@@ -1212,7 +1104,6 @@ fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
         h.state_mut().session.as_mut().unwrap().execute("uml.object.rename", &params).unwrap();
         h.run_steps(1);
     };
-    // So does a pick that would replace one, however long its menu was open since.
     press(&mut h, &at(&made, "status", "replace"));
     let literal = at(&made, "status", "value.0.1");
     assert!(ids(&h).contains(&literal));
@@ -1230,25 +1121,21 @@ fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
     }
 }
 
-/// Gives `object` the values `to` of `feature` as an agent does, the panel not drawn since.
 fn agent(h: &mut Panel, object: Uuid, feature: &str, to: Json) {
     let params = json!({ "object": object.to_string(), "feature": feature, "values": to });
     h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &params).unwrap();
 }
 
-/// Types `text` where the keyboard is.
 fn text(h: &mut Panel, text: &str) {
     h.event(egui::Event::Text(text.into()));
     h.run();
 }
 
-/// Puts the keyboard on the control `id`, as Tab does.
 fn focus(h: &mut Panel, id: &str) {
     h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(id)));
     h.run();
 }
 
-/// `Replace…` left empty takes no read-only value away, also one whose text the attribute's type would read.
 #[test]
 fn what_replaces_a_read_only_value_left_empty_keeps_it() {
     let (mut tc, made) = zoo();
@@ -1274,8 +1161,6 @@ fn what_replaces_a_read_only_value_left_empty_keeps_it() {
     }
 }
 
-/// The rest of a text goes nowhere once an agent moves the selection to another object, whose field has
-/// the same place; nor does what was undone on one object come back on the next.
 #[test]
 fn typing_and_its_undo_never_go_on_in_the_next_objects_field() {
     let (tc, made) = zoo();
@@ -1294,8 +1179,6 @@ fn typing_and_its_undo_never_go_on_in_the_next_objects_field() {
     assert_eq!(values(&mut h, tess, "name"), json!(["Tess"]));
 }
 
-/// Tab from an emptied value goes to what takes the next one away, and stays with it as the values move
-/// up; after that one is gone, Enter takes no other.
 #[test]
 fn the_keyboard_stays_with_its_value_as_the_ones_before_go() {
     let (tc, made) = zoo();
@@ -1312,7 +1195,6 @@ fn the_keyboard_stays_with_its_value_as_the_ones_before_go() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["c", "d"]));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "tags"), json!(["c", "d"]), "the field has the keyboard now");
-    // The place in the text goes with the keyboard.
     agent(&mut h, rex, "tags", json!(["a", "bbb", "c"]));
     h.run();
     retype(&mut h, &field(0), "");
@@ -1324,8 +1206,6 @@ fn the_keyboard_stays_with_its_value_as_the_ones_before_go() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["bbbx", "c"]));
 }
 
-/// What was refused stays while the object's own slot is selected, and as the panel takes the selection
-/// off a slot it clears.
 #[test]
 fn a_refused_text_stays_while_its_object_does() {
     use archforge_shell_api::notation_ui::NotationState as _;
@@ -1336,7 +1216,6 @@ fn a_refused_text_stays_while_its_object_does() {
     enter(&mut h, &at(&made, "age", "value.0"), "old");
     let refused = |h: &Panel| ids(h).contains(&at(&made, "age", "value.0.refusal")) && painted(h).iter().any(|t| t == "old");
     assert!(refused(&h));
-    // As the shell does with a new selection.
     let moved = |h: &mut Panel| {
         crate::uml_state::uml_mut(&mut h.state_mut().notation_states).unwrap().close_editors(&mut None);
         h.run();
@@ -1355,7 +1234,6 @@ fn a_refused_text_stays_while_its_object_does() {
     assert!(values(&mut h, rex, "name").is_null() && refused(&h), "the slot selected is cleared");
 }
 
-/// A text past the limit is refused whole, never cut.
 #[test]
 fn a_text_that_is_too_long_is_refused_and_kept() {
     let (tc, made) = zoo();
@@ -1369,7 +1247,6 @@ fn a_text_that_is_too_long_is_refused_and_kept() {
     assert_eq!(values(&mut h, rex, "name"), Json::Null);
     assert!(ids(&h).contains(&at(&made, "name", "value.0.refusal")));
     assert_eq!(uml(h.state()).slots[0].text, long);
-    // One longer than any value can be typed is left out, and said.
     press(&mut h, &at(&made, "age", "value.0"));
     h.event(egui::Event::Paste("1".repeat(100_000)));
     h.run();
@@ -1378,7 +1255,6 @@ fn a_text_that_is_too_long_is_refused_and_kept() {
     text(&mut h, "7");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "age"), json!(["7"]), "the field holds what was typed alone");
-    // What it replaces does not count.
     agent(&mut h, rex, "tags", json!(["\"".repeat(600)]));
     h.run();
     press(&mut h, &at(&made, "tags", "value.0"));
@@ -1389,8 +1265,6 @@ fn a_text_that_is_too_long_is_refused_and_kept() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["z".repeat(900)]));
 }
 
-/// What is typed is for the values there were as the keyboard came to the field: a change before the first
-/// key, or one to what the text says on its way, is not written over unsaid.
 #[test]
 fn a_change_before_or_between_the_keys_is_not_written_over() {
     let (tc, made) = zoo();
@@ -1415,7 +1289,6 @@ fn a_change_before_or_between_the_keys_is_not_written_over() {
     assert_eq!(told(&h), 2);
 }
 
-/// Enter on a control whose values an agent changed does nothing, in the frame of the change and after it.
 #[test]
 fn enter_on_a_control_whose_values_changed_does_nothing() {
     let (tc, made) = zoo();
@@ -1441,7 +1314,6 @@ fn enter_on_a_control_whose_values_changed_does_nothing() {
     focus(&mut h, &at(&made, "age", "clear"));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "age"), Json::Null, "unchanged, it is done");
-    // Nor does Replace open its field or its menu.
     for (seed, feature, class, prop) in [
         (0xd0, "risk", archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL),
         (0xe0, "mood", archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY),
@@ -1465,7 +1337,6 @@ fn enter_on_a_control_whose_values_changed_does_nothing() {
     }
 }
 
-/// A refusal says what Enter does next: a null and read-only values are replaced, not added to.
 #[test]
 fn a_refusal_says_whether_values_are_replaced_or_one_is_added() {
     let (tc, made) = zoo();
@@ -1498,8 +1369,6 @@ fn a_refusal_says_whether_values_are_replaced_or_one_is_added() {
     }
 }
 
-/// What can't be written any more is said with its text: all that was typed for attributes that went, for
-/// an object that went, and for a value that changed as another object was selected.
 #[test]
 fn what_is_not_written_is_said_with_its_text() {
     let (tc, made) = zoo();
@@ -1528,7 +1397,6 @@ fn what_is_not_written_is_said_with_its_text() {
     assert_eq!(notice(&h), "The object is gone, so “12” was not written.");
 }
 
-/// A refused text entered again goes where its field stands, so it never writes over a neighbour.
 #[test]
 fn a_refused_text_is_entered_again_where_its_field_stands() {
     let (tc, made) = zoo();
@@ -1553,8 +1421,6 @@ fn a_refused_text_is_entered_again_where_its_field_stands() {
     }
 }
 
-/// `Replace…` of an attribute that is picked opens for the value it was pressed on: one an agent gives
-/// before the list shows is not replaced.
 #[test]
 fn a_pick_that_replaces_is_for_the_value_it_was_pressed_on() {
     let (tc, made) = zoo();
@@ -1573,7 +1439,6 @@ fn a_pick_that_replaces_is_for_the_value_it_was_pressed_on() {
     assert_eq!(values(&mut h, rex, "mood"), json!(["Active"]));
 }
 
-/// The menu of one value gives way to another's, each with its own choices.
 #[test]
 fn one_menu_gives_way_to_another() {
     let (tc, made) = zoo();
@@ -1582,7 +1447,6 @@ fn one_menu_gives_way_to_another() {
     let (status, alive) = (at(&made, "status", "value.0"), at(&made, "alive", "value.0"));
     press(&mut h, &status);
     for id in [&alive, &status] {
-        // The next select opens by a key, the first one's menu still open.
         focus(&mut h, id);
         assert!(h.state().panels.menu.is_some());
         key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
@@ -1592,8 +1456,6 @@ fn one_menu_gives_way_to_another() {
     assert_eq!(values(&mut h, rex, "status"), json!(["Active"]));
 }
 
-/// Nor does the list of an ordinary value open for another that took its place as it was pressed, or since
-/// the keyboard came to it.
 #[test]
 fn a_pick_opens_for_no_value_that_took_the_place_pressed() {
     let (mut tc, mut made) = zoo();
@@ -1633,8 +1495,6 @@ fn a_pick_opens_for_no_value_that_took_the_place_pressed() {
     assert!(h.state().panels.menu.is_some(), "unchanged, it opens");
 }
 
-/// A list whose value goes closes for good: it is not there again as the value comes back, nor for another
-/// object.
 #[test]
 fn a_pick_whose_value_goes_stays_closed() {
     let (mut tc, mut made) = zoo();
@@ -1663,8 +1523,6 @@ fn a_pick_whose_value_goes_stays_closed() {
     assert_eq!(h.state().panels.menu, None, "another object's");
 }
 
-/// More values than a command takes, as a file may give, are shown by the first and a count, with no field
-/// for each, and guarded whole though the line shows a few: they are replaced or cleared together.
 #[test]
 fn more_values_than_a_command_takes_are_locked_and_counted() {
     let (mut tc, made) = zoo();
@@ -1693,8 +1551,6 @@ fn more_values_than_a_command_takes_are_locked_and_counted() {
     assert_eq!(fields(&h), 2, "a field and what removes it");
 }
 
-/// A type an agent shows or hides after the keyboard came to its check is not turned back by the key meant
-/// for what it said then. The key works again once the keyboard comes back to it.
 #[test]
 fn a_key_on_show_type_turns_back_no_change_made_since() {
     let (mut tc, made) = zoo();
@@ -1718,8 +1574,6 @@ fn a_key_on_show_type_turns_back_no_change_made_since() {
     }
 }
 
-/// The check is the same control for every object: a key meant for one object's changes no other's, also
-/// where an agent selected it.
 #[test]
 fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     let (mut tc, made) = zoo();
@@ -1739,8 +1593,6 @@ fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
 }
 
-/// *Add value*, *Replace…* and the box of an object are the same controls for every object too: a key meant
-/// for one object's opens no field or list of the next one's.
 #[test]
 fn a_key_on_what_opens_a_field_or_a_list_is_for_the_object_it_was_reached_on() {
     for (feature, part) in [("tags", "add"), ("name", "replace"), ("owner", "value.0")] {
@@ -1781,8 +1633,6 @@ fn a_key_on_what_opens_a_field_or_a_list_is_for_the_object_it_was_reached_on() {
     }
 }
 
-/// A click on a value's field gives it the keyboard only while the values are those that were drawn: one
-/// an agent took away moves the next under the pointer, and typing would go over that.
 #[test]
 fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
     let (mut tc, made) = zoo();
@@ -1806,7 +1656,6 @@ fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
         }
         h.event(button(false));
         h.run();
-        // Reached by the press, it is typed over what was drawn then, and refused.
         assert_eq!(focused(&h, &field), !before_press);
         text(&mut h, "x");
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1817,8 +1666,6 @@ fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
     assert!(focused(&h, &field), "a click on what is drawn reaches it");
 }
 
-/// Another app's window in front takes no field away and writes nothing half typed: the person may be
-/// copying the value there.
 #[test]
 fn another_window_in_front_leaves_what_is_typed() {
     let (mut tc, made) = zoo();
@@ -1847,7 +1694,6 @@ fn another_window_in_front_leaves_what_is_typed() {
     assert_eq!(values(&mut h, made["rex"], "tags"), json!(["calm", "quiet"]));
 }
 
-/// Assistive technology hears on the field why its text was refused.
 #[test]
 fn a_refusal_is_the_fields_description() {
     let (tc, made) = zoo();
@@ -1865,7 +1711,6 @@ fn a_refusal_is_the_fields_description() {
     assert_eq!(invalid, Some(egui::accesskit::Invalid::True));
 }
 
-/// What is typed for an attribute that had nothing is told of its new type, not of a value that went.
 #[test]
 fn a_type_changed_under_a_first_value_is_said() {
     let (tc, made) = zoo();
@@ -1879,7 +1724,6 @@ fn a_type_changed_under_a_first_value_is_said() {
     assert_eq!(values(&mut h, made["rex"], "name"), Json::Null);
 }
 
-/// Nor does it open where the read-only value changed as it was pressed.
 #[test]
 fn a_pick_that_replaces_opens_for_no_value_changed_under_the_press() {
     let (tc, made) = zoo();
@@ -1905,8 +1749,6 @@ fn a_pick_that_replaces_opens_for_no_value_changed_under_the_press() {
     }
 }
 
-/// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
-/// clears its values, the keyboard where it was, and each is written when it is entered.
 #[test]
 fn two_things_typed_keep_their_fields_as_the_values_go() {
     let (tc, made) = zoo();
@@ -1926,7 +1768,6 @@ fn two_things_typed_keep_their_fields_as_the_values_go() {
     let typed = |h: &Panel| uml(h.state()).slots.iter().map(|e| (e.place, e.text.clone())).collect::<BTreeMap<_, _>>();
     assert_eq!(typed(&h), BTreeMap::from([(0, "b".to_string()), (1, "mine".to_string())]));
     assert!(focused(&h, &field(1)));
-    // Refused for the change first, then written, one after the other.
     for (at, after) in [(1, Json::Null), (1, json!(["mine"]))] {
         press(&mut h, &field(at));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1935,8 +1776,6 @@ fn two_things_typed_keep_their_fields_as_the_values_go() {
     assert!(typed(&h).values().any(|text| text == "b"), "what was refused is still there: {:?}", typed(&h));
 }
 
-/// A press on a row of an open menu picks what it was on or nothing: where an agent takes a literal away
-/// before the pointer is up, the one that moved under it is not picked.
 #[test]
 fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
     let (mut tc, made) = zoo();
@@ -1953,7 +1792,6 @@ fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
             h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
             h.run_steps(1);
             if pressed && goes {
-                // As an agent does it, which leaves the menu open.
                 let retired = json!({ "ids": [made["Retired"].to_string()] });
                 h.state_mut().session.as_mut().unwrap().execute("element.remove", &retired).unwrap();
             }
@@ -1963,7 +1801,6 @@ fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
     }
     select(h.state_mut(), &rex.to_string());
     h.run();
-    // So with the keyboard: the row it reached is kept by its text, so one renamed is reached no more.
     for (goes, after) in [(true, json!(["Pending"])), (false, json!(["Idle"]))] {
         press(&mut h, &field);
         for _ in 0..2 {
@@ -1981,14 +1818,12 @@ fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
     }
 }
 
-/// Each value of each attribute has a menu of its own, also past the values a command takes.
 #[test]
 fn no_two_values_share_a_menu() {
     let all: std::collections::BTreeSet<usize> = (0..600).flat_map(|a| (0..600).map(move |b| crate::uml_slots::pair(a, b))).collect();
     assert_eq!(all.len(), 600 * 600);
 }
 
-/// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.
 #[test]
 fn spaces_alone_take_no_value_away() {
     let (tc, made) = zoo();
@@ -2004,9 +1839,6 @@ fn spaces_alone_take_no_value_away() {
     assert_eq!(values(&mut h, rex, "name"), Json::Null);
 }
 
-/// The words on quotes stand under a String's field while it is typed in or refused, and say what the
-/// field does: quotes typed are kept in the text, and a double quote reads the same with a backslash
-/// before it and without, and is written with one.
 #[test]
 fn a_strings_field_says_what_it_does_with_quotes() {
     let (tc, made) = zoo();
@@ -2033,9 +1865,6 @@ fn a_strings_field_says_what_it_does_with_quotes() {
     }
 }
 
-/// The package Family with rex and tess of Dog, whose owner, walkers and callers are Persons, the callers
-/// repeatable, whose keeper is an interface Person realizes, and whose vet has a type without an object.
-/// Gives the context with rex selected, and the ids by name, the Person without a name under `unnamed`.
 fn family() -> (TestContext, BTreeMap<&'static str, Uuid>) {
     let mut tc = context();
     let mut made = BTreeMap::new();
@@ -2071,8 +1900,6 @@ fn add(tc: &mut TestContext, made: &mut BTreeMap<&'static str, Uuid>, key: &'sta
     id
 }
 
-/// The rows of the open list of `feature`'s value at `place`, in the order drawn, each by its
-/// object's name in `made`, or by its key when it is no object's.
 fn listed(h: &Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize) -> Vec<String> {
     let stem = format!("{}.", at(made, feature, &format!("value.{place}")));
     let named = |key: String| made.iter().find(|(_, id)| id.to_string() == key).map_or(key, |(name, _)| name.to_string());
@@ -2084,7 +1911,6 @@ fn pick(h: &mut Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize,
     press(h, &format!("{}.{}", at(made, feature, &format!("value.{place}")), made[object]));
 }
 
-/// Types `text` where the keyboard is, as the keys give it: a space is a press of Space too.
 pub(super) fn types(h: &mut Panel, text: &str) {
     for c in text.chars() {
         if c == ' ' {
@@ -2096,13 +1922,10 @@ pub(super) fn types(h: &mut Panel, text: &str) {
     }
 }
 
-/// `objects` as `uml.slot.list` gives them, each by its id in `made` and as it is said.
 fn objects(made: &BTreeMap<&str, Uuid>, objects: &[(&str, &str)]) -> Json {
     objects.iter().map(|(key, said)| json!({ "id": made[key].to_string(), "name": said })).collect()
 }
 
-/// The type's own objects and a specializing class's, and for an interface those of a class that realizes
-/// it. No text on screen holds an id.
 #[test]
 fn the_list_offers_the_objects_the_attribute_takes_by_their_headers() {
     let (tc, made) = family();
@@ -2122,8 +1945,6 @@ fn the_list_offers_the_objects_the_attribute_takes_by_their_headers() {
     }
 }
 
-/// `not shown` clears the slot, and null gives way to a pick. The box shows the object by its name, or its
-/// header when it has none.
 #[test]
 fn a_pick_is_one_step_and_the_object_already_there_is_none() {
     let (tc, made) = family();
@@ -2154,7 +1975,6 @@ fn a_pick_is_one_step_and_the_object_already_there_is_none() {
     });
 }
 
-/// By the package that holds each, and by which of them it is where one package holds several.
 #[test]
 fn objects_that_read_alike_are_told_apart_and_the_one_picked_is_written() {
     let (mut tc, mut made) = family();
@@ -2189,8 +2009,6 @@ fn objects_that_read_alike_are_told_apart_and_the_one_picked_is_written() {
     }
 }
 
-/// A space is typed too, not a press of the box. Escape, Tab and a press elsewhere shut the list and write
-/// nothing.
 #[test]
 fn typing_filters_the_list_and_the_keys_walk_and_pick() {
     let (tc, made) = family();
@@ -2236,8 +2054,6 @@ fn typing_filters_the_list_and_the_keys_walk_and_pick() {
     });
 }
 
-/// One is added, changed or removed, and the others stay in their places. An attribute whose values may
-/// repeat offers every object at each place.
 #[test]
 fn several_objects_have_a_box_each_and_one_is_offered_once_where_it_may_not_repeat() {
     let (tc, made) = family();
@@ -2294,7 +2110,6 @@ fn a_type_without_an_object_says_so_in_place_of_the_rows() {
     assert!(!field(&h) && revision(h.state()) == was);
 }
 
-/// An older build wrote such a text. Replace… changes nothing until an object is picked.
 #[test]
 fn a_text_left_where_an_object_belongs_is_replaced_from_the_list() {
     let (mut tc, made) = family();
@@ -2320,7 +2135,6 @@ fn a_text_left_where_an_object_belongs_is_replaced_from_the_list() {
     });
 }
 
-/// As the selection moves to an object with the same attribute, and as the value itself goes.
 #[test]
 fn a_list_left_open_shuts_as_its_value_is_no_longer_shown() {
     let (tc, made) = family();
@@ -2344,7 +2158,6 @@ fn a_list_left_open_shuts_as_its_value_is_no_longer_shown() {
     assert_eq!(h.state().panels.menu, None, "there is no place for one more");
 }
 
-/// The row the arrows reach is always whole in sight, and the list opens at the object the value is.
 #[test]
 fn a_long_list_scrolls_to_the_row_reached() {
     let (mut tc, made) = family();
@@ -2414,7 +2227,6 @@ fn a_version_shown_opens_no_list() {
 enum Fate {
     Removed,
     Renamed,
-    /// Removed, another of its name and its class made in its package.
     Replaced,
 }
 
@@ -2429,8 +2241,6 @@ pub(super) fn run_as_agent(h: &mut Panel, cmd: &str, params: Json) -> String {
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Has jim of [`family`] meet `fate` at an agent's hands, rex staying selected; gives the id of the object
-/// read as jim was, or jim's own.
 fn meets(h: &mut Panel, made: &BTreeMap<&str, Uuid>, fate: Fate) -> String {
     let jim = made["jim"].to_string();
     if fate == Fate::Renamed {
@@ -2450,16 +2260,12 @@ fn meets(h: &mut Panel, made: &BTreeMap<&str, Uuid>, fate: Fate) -> String {
     other
 }
 
-/// One frame only: egui takes a press held longer than `max_click_duration` for no click.
 fn button(h: &mut Panel, pos: egui::Pos2, pressed: bool) {
     h.event(egui::Event::PointerMoved(pos));
     h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
     h.run_steps(1);
 }
 
-/// Where an agent removes jim as his row is pressed or reached, nothing is picked, also where another jim of
-/// the same class stands in his row by then. Renamed, he is still the one picked, unless what was typed finds
-/// him no more. The list stays open for another choice.
 #[test]
 fn a_row_picks_the_object_it_was_chosen_for_or_none() {
     for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
@@ -2499,7 +2305,6 @@ fn a_row_picks_the_object_it_was_chosen_for_or_none() {
             }
             assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "{fate:?}, {way}");
             assert!(h.state().panels.menu.is_some(), "{fate:?}, {way}: open");
-            // A screen reader's click on a row that went is on nothing the panel draws.
             assert_eq!(said, (way != "screen reader").then(|| crate::uml_slots::MEANWHILE.to_string()), "{fate:?}, {way}");
             if fate == Fate::Replaced {
                 types(&mut h, if way == "typed" { "" } else { "jim" });
@@ -2510,7 +2315,6 @@ fn a_row_picks_the_object_it_was_chosen_for_or_none() {
     }
 }
 
-/// Also where the other object reads as the first did. A new name for the object there is no change.
 #[test]
 fn a_list_over_values_that_changed_closes_and_picks_nothing() {
     for (feature, part, place) in [("owner", "value.0", 0), ("walkers", "value.0", 0), ("walkers", "add", 2)] {
@@ -2557,7 +2361,6 @@ fn a_list_over_values_that_changed_closes_and_picks_nothing() {
     }
 }
 
-/// Also where another object that reads as it did takes its place. A new name for it is no change.
 #[test]
 fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
     let parts =
@@ -2593,7 +2396,6 @@ fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
                 let opens = h.state().panels.menu.is_some();
                 assert_eq!(opens || values(&mut h, rex, feature) != after, acts, "{case}");
                 assert_eq!(opens, acts && ["value.0", "add"].contains(&part), "{case}");
-                // Clear over a value that went with its object finds nothing left to clear.
                 let cleared_already = (fate, feature, part) == (Fate::Removed, "owner", "clear");
                 let says_so = !acts && by == By::Pointer && !cleared_already;
                 assert_eq!(h.state().panels.notice, says_so.then(|| crate::uml_slots::MEANWHILE.to_string()), "{case}");
@@ -2602,7 +2404,6 @@ fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
     }
 }
 
-/// An Enter that comes in one frame with the text that filters picks none of the rows it leaves.
 #[test]
 fn enter_picks_a_row_once_it_is_drawn() {
     let (tc, made) = family();
@@ -2637,7 +2438,6 @@ fn a_long_text_left_where_an_object_belongs_is_locked_and_cut() {
     assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("jim", "jim")]));
 }
 
-/// The keyboard is not on the box that took the field's place.
 #[test]
 fn what_is_typed_as_its_attribute_takes_objects_is_said() {
     let (mut tc, made) = family();
@@ -2662,8 +2462,6 @@ fn what_is_typed_as_its_attribute_takes_objects_is_said() {
     assert_eq!((values(&mut h, rex, "note"), h.state().panels.menu), (Json::Null, None));
 }
 
-/// Adds to Zoo the data type Address with street and city, and Dog's `name` of it, as `multiplicity`
-/// says; gives the ids of the attribute and the fields (AR-949).
 fn addresses(tc: &mut TestContext, made: &BTreeMap<&str, Uuid>, name: &str, multiplicity: &str) -> (Uuid, Uuid, Uuid) {
     let id = |out: Json| Uuid::parse(out["id"].as_str().unwrap()).unwrap();
     let address = id(run(tc, "uml.data-type.add", json!({ "package": made["Zoo"].to_string(), "name": format!("{name}Address") })).unwrap());
@@ -2675,10 +2473,6 @@ fn addresses(tc: &mut TestContext, made: &BTreeMap<&str, Uuid>, name: &str, mult
     (id(run(tc, "uml.attribute.add", params).unwrap()), street, city)
 }
 
-/// The data value of an attribute a data type types (AR-949) is filled field by field under its line:
-/// `Add value` gives it one with no field set, each field is then given as any value is, in one undo
-/// step, the data value keeping its id, and emptied it has the field no more. Each field's line says
-/// whose it is, `home, street`.
 #[test]
 fn a_data_value_is_filled_field_by_field_under_its_attributes_line() {
     let (mut tc, made) = zoo();
@@ -2707,8 +2501,6 @@ fn a_data_value_is_filled_field_by_field_under_its_attributes_line() {
     one_step(&mut h, rex, "home", Json::Null, |h| press(h, &format!("{SLOT_ID}.{home}.clear")));
 }
 
-/// An attribute that takes several data values lists each under `Value n`, with what takes it away,
-/// and `Add value` under the last (AR-949).
 #[test]
 fn several_data_values_are_each_listed_and_taken_away_alone() {
     let (mut tc, made) = zoo();
@@ -2730,9 +2522,6 @@ fn several_data_values_are_each_listed_and_taken_away_alone() {
     });
 }
 
-/// A data value is never given again as text, so writing the others never changes it, whatever text it
-/// would read as (`archforge_uml::slots::converts`): with the first of homes named `north`, as a file may
-/// name one, taking the second away goes through, the first kept by its id, and nothing is refused (AR-949).
 #[test]
 fn a_named_data_value_stays_while_another_is_taken_away() {
     let (mut tc, made) = zoo();
@@ -2753,8 +2542,6 @@ fn a_named_data_value_stays_while_another_is_taken_away() {
     one_step(&mut h, rex, "homes", json!([first]), |h| press(h, &format!("{SLOT_ID}.{homes}.value.1.remove")));
 }
 
-/// A circle of data values, a data value whose field `next` names itself, which no command makes, opens
-/// as a file holds it, and Properties draw it so many data values deep and no further (AR-949).
 #[test]
 fn a_data_value_that_names_itself_opens_and_is_drawn_so_deep() {
     let (mut tc, made) = zoo();
@@ -2786,9 +2573,6 @@ fn a_data_value_that_names_itself_opens_and_is_drawn_so_deep() {
     assert!((2..10).contains(&drawn), "drawn some data values deep, no further: {:?}", painted(&h));
 }
 
-/// A slot without a value, as a file may hold one, is a data value's line only where a data type with
-/// attributes types the attribute (AR-949): an Integer's has its empty field and says it has no value,
-/// and an Address's has `Add value`, which gives it one.
 #[test]
 fn an_empty_slot_is_a_data_values_line_only_for_a_data_type() {
     let (mut tc, made) = zoo();
@@ -2815,8 +2599,6 @@ fn an_empty_slot_is_a_data_values_line_only_for_a_data_type() {
     assert_eq!(values(&mut h, rex, "home")[0]["fields"], json!({}));
 }
 
-/// `Add value` adds one data value and leaves those held as they are, a field among them that no text
-/// gives back, as a file may hold an expression (AR-949).
 #[test]
 fn add_value_keeps_the_data_values_held_whatever_their_fields_hold() {
     let (mut tc, made) = zoo();
@@ -2842,10 +2624,6 @@ fn add_value_keeps_the_data_values_held_whatever_their_fields_hold() {
     assert_eq!(after.as_array().map(Vec::len), Some(2));
 }
 
-/// A link object of Pair, an association class whose two ends are Person's with no role and take many
-/// each, lists its ends as its link's panel lists them, `Person, 1 of 2` and `Person, 2 of 2`, and each
-/// as one object picked, never a list added to: an end takes one object whatever its multiplicity,
-/// which counts the links at an object (AR-946).
 #[test]
 fn a_link_objects_ends_are_told_apart_and_each_takes_one_object() {
     let (mut tc, made) = family();

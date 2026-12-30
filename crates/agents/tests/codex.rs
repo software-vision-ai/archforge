@@ -1,15 +1,3 @@
-//! The Codex adapter against the AR-196 transcripts, the credited schema cut, and fake `codex`
-//! programs: shell scripts that answer `--version` as codex-cli 0.166.0 does and then answer the
-//! adapter's JSON-RPC lines as a test needs, replaying the spike's message shapes. No test starts an
-//! installed `codex`, uses a real key, or reads `~/.codex`.
-//!
-//! The transcripts in `tests/fixtures/codex/` are copies of the spike's
-//! (`docs/agent-runtimes/README.md` on main says how they were recorded and sanitised): one JSON
-//! object a line, `{"t", "dir": in|out|err|close|sig|exit|note, "line"}`. Their `note` lines say
-//! which captures pipelined the handshake (the recording driver wrote `initialized` and the next
-//! request before the `initialize` answer); the replays below answer in the adapter's strict order.
-//! `schema/codex-app-server-0.166.0.contract.json` is a cut of Codex's generated schema (Apache-2.0,
-//! see its `$comment` and NOTICE).
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -30,33 +18,23 @@ use archforge_agents::{
 use archforge_secrets::Secret;
 use serde_json::{Value, json};
 
-/// A key no output of the adapter may ever show but the one line that signs in.
 const CANARY: &str = "sk-proj-CANARY-5b2e9d0c7a41_canary-canary-canary-canary-canary-canary-canary-xyz";
-/// The thread id the fixtures use.
 const THREAD: &str = "019a0000-0000-7000-8000-000000000001";
 
-// --- helpers -------------------------------------------------------------------------------------
-
-/// Every log line any test wrote, to look for the key in.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The logger that keeps every line in [`LOG`].
 struct Capture;
 
 impl log::Log for Capture {
-    /// Every level is kept.
     fn enabled(&self, _: &log::Metadata<'_>) -> bool {
         true
     }
-    /// Keeps the line.
     fn log(&self, record: &log::Record<'_>) {
         LOG.lock().unwrap_or_else(PoisonError::into_inner).push(format!("{} {}", record.level(), record.args()));
     }
-    /// Nothing is buffered.
     fn flush(&self) {}
 }
 
-/// Sends every log line of this test binary to [`LOG`].
 fn capture_logs() {
     static LOGGER: Capture = Capture;
     if log::set_logger(&LOGGER).is_ok() {
@@ -64,14 +42,12 @@ fn capture_logs() {
     }
 }
 
-/// One line of a transcript.
 #[derive(Debug, Clone)]
 struct Record {
     dir: String,
     line: String,
 }
 
-/// The transcript `name` under `tests/fixtures/codex/`.
 fn fixture(name: &str) -> Vec<Record> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex").join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -84,7 +60,6 @@ fn fixture(name: &str) -> Vec<Record> {
         .collect()
 }
 
-/// Every Codex transcript.
 const CODEX_FIXTURES: [&str; 17] = [
     "doc-approval-declined.jsonl",
     "doc-login-api-key.jsonl",
@@ -105,7 +80,6 @@ const CODEX_FIXTURES: [&str; 17] = [
     "observed-thread-start-with-mcp.jsonl",
 ];
 
-/// A fresh folder in the temporary directory for one test, named with the process id.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("archforge-codex-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -113,15 +87,10 @@ fn scratch(name: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
-/// `text` quoted for the shell.
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// The shell functions every fake has: `req` reads one line into `$line` (recorded in `stdin`) and
-/// its request number into `$id`; `ok ID JSON` and `err ID CODE MESSAGE` answer; `say JSON` writes
-/// a line; `hello` answers the handshake; `drain` reads to the end and exits 0; `hang` never ends;
-/// `hold NAME` waits until the test calls [`World::release`] with `NAME`.
 const PRELUDE: &str = r#"
 req() { IFS= read -r line || exit 0; printf '%s\n' "$line" >> "$IN"; id=$(printf '%s\n' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),.*/\1/p'); }
 ok() { printf '{"id":%s,"result":%s}\n' "$1" "$2"; }
@@ -133,9 +102,6 @@ hang() { while :; do /bin/sleep 1; done; }
 hold() { while [ ! -e "$GO/go-$1" ]; do /bin/sleep 0.01; done; }
 "#;
 
-/// A test's world: the fake `codex` at `base/bin/codex` running `body` after [`PRELUDE`], found
-/// through the override; its workspace, Archforge's private `CODEX_HOME`, and a fresh conversation
-/// folder.
 struct World {
     base: PathBuf,
     runtime: Runtime,
@@ -145,7 +111,6 @@ struct World {
 }
 
 impl World {
-    /// The world of the test `name` with a fake running `body`.
     fn new(name: &str, body: &str) -> World {
         let base = scratch(name);
         let program = base.join("bin/codex");
@@ -173,22 +138,18 @@ impl World {
         World { base, runtime, workspace, home, folder }
     }
 
-    /// A session of this world with `config` and `auth`.
     fn session(&self, config: CodexConfig, auth: Auth) -> CodexSession {
         CodexSession::start(&self.runtime, &self.folder, &self.home, config, auth).unwrap()
     }
 
-    /// An account process of this world with `store`, a request timeout of `timeout`.
     fn account(&self, store: CredentialStore, timeout: Duration) -> CodexAccount {
         CodexAccount::start(&self.runtime, &self.workspace, &self.home, store, Limits::default(), timeout, Duration::from_secs(5)).unwrap()
     }
 
-    /// Lets the fake's `hold NAME` go on.
     fn release(&self, name: &str) {
         std::fs::write(self.base.join(format!("go-{name}")), "").unwrap();
     }
 
-    /// The lines the fake read, waiting up to five seconds for `count` of them.
     fn stdin(&self, count: usize) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -201,7 +162,6 @@ impl World {
         }
     }
 
-    /// The methods of the lines the fake read, waiting for `count` of them.
     fn methods(&self, count: usize) -> Vec<String> {
         self.stdin(count)
             .iter()
@@ -209,8 +169,6 @@ impl World {
             .collect()
     }
 
-    /// Polls `session` until the fake has read `count` lines, within five seconds; answers the
-    /// events that came meanwhile.
     fn pump(&self, session: &mut CodexSession, count: usize) -> Vec<SessionEvent> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut events = Vec::new();
@@ -224,8 +182,6 @@ impl World {
         }
     }
 
-    /// Checks that every request and notification the adapter wrote matches the contract, then
-    /// removes the world's folder.
     fn remove(self) {
         let base = self.base.clone();
         drop(self);
@@ -235,7 +191,6 @@ impl World {
             match (value.get("method"), value.get("id")) {
                 (Some(_), Some(_)) => assert!(contract.fits("ClientRequest", &value), "outside the contract: {line}"),
                 (Some(_), None) => assert!(contract.fits("ClientNotification", &value), "outside the contract: {line}"),
-                // Answers to Codex's own requests: checked where a test knows the request.
                 _ => {}
             }
         }
@@ -243,7 +198,6 @@ impl World {
     }
 }
 
-/// The bridge of the tests: an `archforge-cli` that need not exist, read-only.
 fn bridge() -> Bridge {
     Bridge {
         cli: PathBuf::from("/opt/archforge/bin/archforge-cli"),
@@ -254,22 +208,18 @@ fn bridge() -> Bridge {
     }
 }
 
-/// A configuration for `start` with a request timeout of `timeout`.
 fn config(start: Start, timeout: Duration) -> CodexConfig {
     CodexConfig { start, model: None, bridge: Some(bridge()), instructions: None, limits: Limits::default(), request_timeout: timeout }
 }
 
-/// A ChatGPT sign-in in Codex's own files: no sign-in request in the handshake.
 fn chatgpt() -> Auth {
     Auth::ChatGpt
 }
 
-/// The canary as a secret.
 fn canary() -> Secret {
     Secret::new(CANARY.to_owned()).unwrap()
 }
 
-/// Events until (and with) the first that `stop` accepts, within `secs` seconds.
 fn events_until(session: &mut CodexSession, secs: u64, stop: impl Fn(&SessionEvent) -> bool) -> Vec<SessionEvent> {
     let deadline = Instant::now() + Duration::from_secs(secs);
     let mut events = Vec::new();
@@ -285,7 +235,6 @@ fn events_until(session: &mut CodexSession, secs: u64, stop: impl Fn(&SessionEve
     panic!("the awaited event did not come within {secs} seconds: {events:?}");
 }
 
-/// Every event that comes within `window`.
 fn events_for(session: &mut CodexSession, window: Duration) -> Vec<SessionEvent> {
     let deadline = Instant::now() + window;
     let mut events = Vec::new();
@@ -297,17 +246,14 @@ fn events_for(session: &mut CodexSession, window: Duration) -> Vec<SessionEvent>
     events
 }
 
-/// Whether `event` ends a turn.
 fn turn_end(event: &SessionEvent) -> bool {
     matches!(event, SessionEvent::TurnFinished { .. })
 }
 
-/// Whether `event` ends the session.
 fn ended(event: &SessionEvent) -> bool {
     matches!(event, SessionEvent::Ended { .. })
 }
 
-/// The outcome of the last finished turn among `events`.
 fn last_outcome(events: &[SessionEvent]) -> &TurnOutcome {
     events
         .iter()
@@ -319,10 +265,6 @@ fn last_outcome(events: &[SessionEvent]) -> &TurnOutcome {
         .unwrap_or_else(|| panic!("no turn finished: {events:?}"))
 }
 
-/// A shell body that replays the transcript `name` after `prelude`, answering in the adapter's
-/// order: each request the transcript reads is read only when an answer needs it, so a capture that
-/// pipelined the handshake does not wait for a line the adapter sends later; answers carry the
-/// adapter's own request numbers. Then the input is drained.
 fn replay(name: &str, prelude: &str) -> String {
     let mut body = String::from(prelude);
     body.push('\n');
@@ -368,19 +310,14 @@ fn replay(name: &str, prelude: &str) -> String {
     body
 }
 
-/// The handshake and a thread named `THREAD`, for replaying a turn.
 fn thread_prelude() -> String {
     format!("hello\nreq\nok \"$id\" '{{\"thread\":{{\"id\":\"{THREAD}\"}},\"model\":\"gpt-6.1-sol\"}}'")
 }
 
-// --- the contract --------------------------------------------------------------------------------
-
-/// The credited schema cut, and a small validator for the Draft 7 keywords it uses.
 struct Contract {
     root: Value,
 }
 
-/// The keywords [`Contract::valid`] understands; the cut may use no other.
 const KEYWORDS: [&str; 17] = [
     "$comment",
     "$ref",
@@ -402,13 +339,11 @@ const KEYWORDS: [&str; 17] = [
 ];
 
 impl Contract {
-    /// The cut in `schema/`.
     fn load() -> Contract {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema/codex-app-server-0.166.0.contract.json");
         Contract { root: serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap() }
     }
 
-    /// The definition a `$ref` names.
     fn resolve(&self, reference: &str) -> &Value {
         let mut node = &self.root;
         for part in reference.strip_prefix("#/").unwrap().split('/') {
@@ -418,7 +353,6 @@ impl Contract {
         node
     }
 
-    /// The methods of a `oneOf` of requests or notifications, such as `ClientRequest`.
     fn methods(&self, name: &str) -> BTreeSet<String> {
         self.root["definitions"][name]["oneOf"]
             .as_array()
@@ -428,7 +362,6 @@ impl Contract {
             .collect()
     }
 
-    /// Whether `value` matches `schema`.
     fn valid(&self, schema: &Value, value: &Value) -> bool {
         let object = match schema {
             Value::Bool(b) => return *b,
@@ -520,12 +453,10 @@ impl Contract {
         true
     }
 
-    /// Whether `value` matches the definition `name`.
     fn fits(&self, name: &str, value: &Value) -> bool {
         self.valid(&self.root["definitions"][name], value)
     }
 
-    /// Whether `result` matches the result schema of `method`.
     fn fits_result(&self, method: &str, result: &Value) -> bool {
         let schema = &self.root["definitions"]["Responses"]["properties"][method];
         assert!(!schema.is_null(), "no result schema for {method}");
@@ -533,7 +464,6 @@ impl Contract {
     }
 }
 
-/// The methods the Codex adapter sends, reads or answers: the contract holds exactly these.
 const CLIENT_REQUESTS: [&str; 11] = [
     "account/login/cancel",
     "account/login/start",
@@ -547,11 +477,8 @@ const CLIENT_REQUESTS: [&str; 11] = [
     "turn/interrupt",
     "turn/start",
 ];
-/// The requests the fixtures hold that the adapter never sends, so the cut leaves out.
 const OUTSIDE_THE_CONTRACT: [&str; 4] = ["config/read", "mcpServerStatus/list", "account/rateLimits/read", "no/such/method"];
 
-/// The cut holds every request the adapter sends and nothing it does not; it uses only keywords
-/// the validator knows; and it carries its credit.
 #[test]
 fn the_contract_covers_what_the_adapter_speaks() {
     let contract = Contract::load();
@@ -562,7 +489,6 @@ fn the_contract_covers_what_the_adapter_speaks() {
     }
     let comment = contract.root["$comment"].as_str().unwrap();
     assert!(comment.contains("Apache License") && comment.contains("rust-v0.166.0") && comment.contains("OpenAI"), "{comment}");
-    /// Every keyword of `schema` and below, map keys left out.
     fn keywords(schema: &Value, into: &mut BTreeSet<String>) {
         match schema {
             Value::Object(object) => {
@@ -596,14 +522,11 @@ fn the_contract_covers_what_the_adapter_speaks() {
     keywords(&contract.root, &mut used);
     let unknown: Vec<&String> = used.iter().filter(|k| !KEYWORDS.contains(&k.as_str())).collect();
     assert!(unknown.is_empty(), "keywords the validator does not know: {unknown:?}");
-    // The validator says no where it must.
     assert!(!contract.fits("ClientRequest", &json!({"id": 1, "method": "account/read", "params": {"refreshToken": "yes"}})));
     assert!(!contract.fits("ClientRequest", &json!({"id": 1, "method": "no/such/method", "params": {}})));
     assert!(!contract.fits_result("account/read", &json!({"account": null})));
 }
 
-/// Every message of every fixture that the contract covers matches it: requests and notifications
-/// by kind, answers by the method of the request they answer.
 #[test]
 fn fixture_messages_match_the_contract_schema() {
     let contract = Contract::load();
@@ -612,7 +535,6 @@ fn fixture_messages_match_the_contract_schema() {
     let server_notifications = contract.methods("ServerNotification");
     let mut checked = 0;
     for name in CODEX_FIXTURES {
-        // The method of each request in flight, by direction and id.
         let mut asked: HashMap<(bool, u64), String> = HashMap::new();
         for record in fixture(name) {
             let from_codex = match record.dir.as_str() {
@@ -664,7 +586,6 @@ fn fixture_messages_match_the_contract_schema() {
     assert!(checked >= 80, "only {checked} messages were checked");
 }
 
-/// Every copy keeps its note line, which says what it is and how it was made.
 #[test]
 fn every_fixture_keeps_its_note() {
     for name in CODEX_FIXTURES {
@@ -678,18 +599,12 @@ fn every_fixture_keeps_its_note() {
     }
 }
 
-// --- sessions over the transcripts ---------------------------------------------------------------
-
-/// A read-only turn replayed from the transcript: the thread is ready with its model, then the live
-/// text, the tool call, the answer and the completed turn; the adapter's own lines match the
-/// contract.
 #[test]
 fn a_turn_with_a_tool_call_replays_from_the_fixture() {
     let world = World::new("replay-turn", &replay("doc-turn-with-mcp-tool.jsonl", &thread_prelude()));
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("Which entities are in Shop?").unwrap();
     let events = events_until(&mut session, 10, turn_end);
-    // A ChatGPT session keeps its sign-in in Codex's own files, never a keychain (AR-236).
     let args = std::fs::read_to_string(world.base.join("args")).unwrap();
     assert!(args.contains("cli_auth_credentials_store=\"file\"") && !args.contains("keyring"), "{args}");
     let started = events.iter().find_map(|e| match e {
@@ -708,13 +623,11 @@ fn a_turn_with_a_tool_call_replays_from_the_fixture() {
     assert!(matches!(rest[5], SessionEvent::TurnFinished { outcome: TurnOutcome::Completed, .. }));
     assert_eq!(rest.len(), 6, "{rest:?}");
     assert_eq!(session.skipped(), 0);
-    // The copy holds the question and the answer.
     let copy: Value = serde_json::from_slice(&std::fs::read(world.folder.path().join(COPY_FILE)).unwrap()).unwrap();
     assert_eq!(
         copy["messages"],
         json!([{"role": "user", "text": "Which entities are in Shop?"}, {"role": "assistant", "text": "The schema Shop has two entities: Customer and Order."}])
     );
-    // Every line the adapter wrote matches the contract.
     let contract = Contract::load();
     let lines = world.stdin(4);
     assert_eq!(world.methods(4), vec!["initialize", "initialized", "thread/start", "turn/start"]);
@@ -732,11 +645,8 @@ fn a_turn_with_a_tool_call_replays_from_the_fixture() {
     world.remove();
 }
 
-/// The six failed turns of the transcript land in their categories, a retried error first showing as
-/// progress.
 #[test]
 fn turn_errors_map_to_their_categories() {
-    // The API key's sign-in comes in the handshake, before the thread.
     let prelude = format!(
         "hello\nreq\nok \"$id\" '{{\"type\":\"apiKey\"}}'\nreq\nok \"$id\" '{{\"thread\":{{\"id\":\"{THREAD}\"}},\"model\":\"gpt-6.1-sol\"}}'"
     );
@@ -768,7 +678,6 @@ fn turn_errors_map_to_their_categories() {
         ]
     );
     assert_eq!(retries, vec![(1, ErrorKind::Network)]);
-    // The key went in the sign-in line alone, and nowhere else.
     let lines = world.stdin(4);
     assert!(lines[2].contains(CANARY) && lines[2].contains("\"type\":\"apiKey\""), "{}", lines[2]);
     assert_eq!(lines.iter().filter(|l| l.contains(CANARY)).count(), 1);
@@ -780,7 +689,6 @@ fn turn_errors_map_to_their_categories() {
     world.remove();
 }
 
-/// Stop during a turn sends one `turn/interrupt` for that turn; the turn ends stopped.
 #[test]
 fn a_stopped_turn_replays_from_the_fixture() {
     let world = World::new("replay-interrupt", &replay("doc-turn-interrupt.jsonl", &thread_prelude()));
@@ -801,8 +709,6 @@ fn a_stopped_turn_replays_from_the_fixture() {
     world.remove();
 }
 
-/// Approval requests and elicitations are declined with answers the contract accepts, and the turn
-/// completes.
 #[test]
 fn approvals_are_declined() {
     let world = World::new("replay-approvals", &replay("doc-approval-declined.jsonl", &thread_prelude()));
@@ -828,10 +734,6 @@ fn approvals_are_declined() {
     world.remove();
 }
 
-// --- accounts ------------------------------------------------------------------------------------
-
-/// An API key reaches Codex in one sign-in line over standard input and nowhere else: not its
-/// command line, not its environment, not a log line, not a `Debug`; the account reads back.
 #[test]
 fn an_api_key_signs_in_over_standard_input_only() {
     capture_logs();
@@ -851,10 +753,8 @@ fn an_api_key_signs_in_over_standard_input_only() {
     assert!(!env.contains(CANARY));
     assert!(env.contains(&format!("CODEX_HOME={}", world.home.path().display())), "the shared private CODEX_HOME: {env}");
     assert!(!format!("{account:?}{account:#?}").contains(CANARY));
-    // A ChatGPT store never takes a key.
     drop(account);
     let world2 = World::new("account-key-store", "hello\ndrain");
-    // Codex's own files would put the key in `auth.json`: refused before anything is sent.
     let mut files = world2.account(CredentialStore::File, Duration::from_secs(5));
     let refused = files.login_api_key(&canary(), Duration::from_secs(1));
     assert!(matches!(refused, Err(AgentError::InvalidSetting { setting: "credential store", .. })), "{refused:?}");
@@ -867,8 +767,6 @@ fn an_api_key_signs_in_over_standard_input_only() {
     world.remove();
 }
 
-/// The private `CODEX_HOME`, which holds the ChatGPT sign-in's files, is made with mode 0700; one
-/// others may enter, or a link in its place, is refused and left as it is, never changed (AR-236).
 #[test]
 fn the_private_codex_home_is_0700_and_an_open_one_or_a_link_is_refused() {
     let world = World::new("codex-home-private", "hello\ndrain");
@@ -892,7 +790,6 @@ fn the_private_codex_home_is_0700_and_an_open_one_or_a_link_is_refused() {
     world.remove();
 }
 
-/// A browser sign-in answers its address and login id, and its end comes as an event.
 #[test]
 fn a_browser_sign_in_returns_its_address() {
     let world = World::new("account-browser", &replay("doc-login-chatgpt-browser.jsonl", "hello"));
@@ -918,8 +815,6 @@ fn a_browser_sign_in_returns_its_address() {
     world.remove();
 }
 
-/// A device-code sign-in shows its address and code; cancelling it ends it as cancelled ("Login
-/// was not completed").
 #[test]
 fn a_cancelled_device_code_sign_in_reads_as_cancelled() {
     let world = World::new("account-device", &replay("doc-login-chatgpt-device-code-cancelled.jsonl", "hello"));
@@ -938,9 +833,6 @@ fn a_cancelled_device_code_sign_in_reads_as_cancelled() {
     world.remove();
 }
 
-/// A sign-in answer Archforge refuses is cancelled with Codex's own login id, exactly as given, in
-/// a second request; a login id that fails the check is never sent back, so the call makes one
-/// request.
 #[test]
 fn a_refused_sign_in_is_cancelled_only_with_a_checked_login_id() {
     let good_id = "019a0000-0000-7000-8000-00000000C0DE";
@@ -963,7 +855,6 @@ fn a_refused_sign_in_is_cancelled_only_with_a_checked_login_id() {
     assert!(matches!(&error, AgentError::Unreadable { reason, .. } if reason.contains("UUID")), "{error:?}");
     let error = account.login_device_code(Duration::from_secs(5)).unwrap_err();
     assert!(matches!(&error, AgentError::Unreadable { reason, .. } if reason.contains("device code")), "{error:?}");
-    // One request for the unchecked id, two for the checked one: no cancel between the two starts.
     assert_eq!(
         world.methods(7),
         vec![
@@ -980,8 +871,6 @@ fn a_refused_sign_in_is_cancelled_only_with_a_checked_login_id() {
     world.remove();
 }
 
-/// A browser sign-in that is cancelled ends as cancelled: Codex 0.166.0 says "Login server error:
-/// Login was not completed" for it.
 #[test]
 fn a_cancelled_browser_sign_in_reads_as_cancelled() {
     let id = "019a0000-0000-7000-8000-00000000c004";
@@ -1008,8 +897,6 @@ fn a_cancelled_browser_sign_in_reads_as_cancelled() {
     world.remove();
 }
 
-/// The key an account process sends is scrubbed from what Codex writes back: an error answer
-/// echoing it and the error stream's tail show `<redacted>`.
 #[test]
 fn an_echoed_key_is_scrubbed_from_the_account_process() {
     capture_logs();
@@ -1035,8 +922,6 @@ exit 2"#;
     world.remove();
 }
 
-/// An API-key sign-in that times out is not taken for a ChatGPT sign-in: its late answer sends no
-/// cancel. Only the sign-in has a short timeout, and the fake holds its answer until it timed out.
 #[test]
 fn a_late_key_sign_in_sends_no_cancel() {
     let body = "hello\nreq\nlate=$id\nhold late\nok \"$late\" '{\"type\":\"apiKey\"}'\nreq\nok \"$id\" '{\"account\":{\"type\":\"apiKey\"},\"requiresOpenaiAuth\":true}'\ndrain";
@@ -1045,7 +930,6 @@ fn a_late_key_sign_in_sends_no_cancel() {
     let mut account = world.account(CredentialStore::Ephemeral, Duration::from_secs(5));
     let error = account.login_api_key(&canary(), Duration::from_millis(100)).unwrap_err();
     assert!(matches!(error, AgentError::TimedOut { request: "account/login/start", .. }), "{error:?}");
-    // The late answer comes before the read's, so the read handles it on the way.
     world.release("late");
     let state = account.read(false, Duration::from_secs(5)).unwrap();
     assert!(state.account.is_some());
@@ -1058,8 +942,6 @@ fn a_late_key_sign_in_sends_no_cancel() {
     world.remove();
 }
 
-/// A sign-in whose start timed out but that Codex starts late is cancelled with its login id once
-/// the late answer is read.
 #[test]
 fn a_sign_in_that_starts_late_is_cancelled() {
     let body = "hello\nreq\nlate=$id\nhold late\nok \"$late\" '{\"type\":\"chatgpt\",\"loginId\":\"019a0000-0000-7000-8000-00000000c003\",\"authUrl\":\"https://auth.openai.com/x\"}'\nreq\ndrain";
@@ -1081,8 +963,6 @@ fn a_sign_in_that_starts_late_is_cancelled() {
     world.remove();
 }
 
-/// The model list follows its cursors to the end, passing each back unchanged; an empty, non-text,
-/// repeated or oversized cursor fails the whole call.
 #[test]
 fn model_list_follows_cursors_and_refuses_bad_ones() {
     let model = |id: &str| format!("{{\"id\":\"{id}\",\"model\":\"{id}\",\"displayName\":\"{id}\",\"hidden\":false,\"isDefault\":false}}");
@@ -1114,8 +994,6 @@ fn model_list_follows_cursors_and_refuses_bad_ones() {
     world.remove();
 }
 
-/// A call Codex never answers because it ends gets the end's reason (its exit code and error tail);
-/// the end stays queued as an event, and later calls fail with the same reason.
 #[test]
 fn a_call_codex_never_answers_gets_its_exit_reason() {
     let world = World::new("account-crash", "hello\nreq\nprintf 'fatal: the sign-in file is locked\\n' >&2\nexit 3");
@@ -1134,7 +1012,6 @@ fn a_call_codex_never_answers_gets_its_exit_reason() {
     world.remove();
 }
 
-/// Only Codex's exact refresh sentences, with code -32603, make an expired sign-in.
 #[test]
 fn an_expired_sign_in_is_read_from_the_exact_sentence() {
     let sentence = archforge_agents::codex::EXPIRED_SIGN_IN_MESSAGES[2];
@@ -1148,8 +1025,6 @@ fn an_expired_sign_in_is_read_from_the_exact_sentence() {
     world.remove();
 }
 
-/// The account process runs in a scratch folder of its own, removed when it is dropped, and also
-/// when its start fails.
 #[test]
 fn the_account_folder_goes_with_the_account() {
     let world = World::new("account-folder", "hello\ndrain");
@@ -1161,7 +1036,6 @@ fn the_account_folder_goes_with_the_account() {
     drop(account);
     assert!(!folder.exists(), "the folder went with the account");
     world.remove();
-    // A handshake that fails: the folder goes too.
     let world = World::new("account-folder-fail", "req\nok \"$id\" '{}'\ndrain");
     let error = CodexAccount::start(
         &world.runtime,
@@ -1183,7 +1057,6 @@ fn the_account_folder_goes_with_the_account() {
     world.remove();
 }
 
-/// A zero-timeout poll of the account reads past lines that mean nothing to the event behind them.
 #[test]
 fn account_zero_timeout_reads_past_lines_without_events() {
     let mut body = String::from("hello\n");
@@ -1199,10 +1072,6 @@ fn account_zero_timeout_reads_past_lines_without_events() {
     world.remove();
 }
 
-// --- sessions ------------------------------------------------------------------------------------
-
-/// A zero-timeout poll of the session reads past lines that mean nothing to the event behind them,
-/// and never waits.
 #[test]
 fn a_zero_timeout_poll_reads_past_lines_without_events() {
     let mut body = String::from("hello\nreq\n/bin/sleep 0.3\n");
@@ -1214,7 +1083,6 @@ fn a_zero_timeout_poll_reads_past_lines_without_events() {
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("hello").unwrap();
     assert_eq!(world.pump(&mut session, 3), Vec::new());
-    // Ten lines without meaning, then the thread's answer: all wait in the pipe.
     std::thread::sleep(Duration::from_millis(500));
     let started = Instant::now();
     let mut event = None;
@@ -1230,8 +1098,6 @@ fn a_zero_timeout_poll_reads_past_lines_without_events() {
     world.remove();
 }
 
-/// No call waits past its caller's deadline: a silent Codex holds `next_event` for its timeout
-/// alone, and an account call for its own timeout even with a long request timeout.
 #[test]
 fn no_call_waits_past_its_deadline() {
     let world = World::new("deadline", "hang");
@@ -1253,8 +1119,6 @@ fn no_call_waits_past_its_deadline() {
     world.remove();
 }
 
-/// A crash reports its exit code and the error stream's tail, in the open turn's failure and in the
-/// end.
 #[test]
 fn a_crash_reports_its_code_and_error_tail() {
     let body = format!("{}\nreq\nprintf 'thread panicked: out of memory\\n' >&2\nexit 7", thread_prelude());
@@ -1271,15 +1135,12 @@ fn a_crash_reports_its_code_and_error_tail() {
     assert!(error.to_string().contains("out of memory"), "{error}");
     assert_eq!(session.next_event(Duration::ZERO), None);
     assert!(matches!(session.send("again"), Err(AgentError::InputClosed { .. })));
-    // The question was sent, so the copy keeps it.
     let copy: Value = serde_json::from_slice(&std::fs::read(world.folder.path().join(COPY_FILE)).unwrap()).unwrap();
     assert_eq!(copy["messages"], json!([{"role": "user", "text": "hello"}]));
     drop(session);
     world.remove();
 }
 
-/// A session ended for a fatal error ends a Codex that ignores its closed input and SIGTERM within
-/// a bound, the end carrying the original reason; no poll waits past its own timeout meanwhile.
 #[test]
 fn a_failed_session_ends_within_a_bound() {
     let world = World::new("fail-bound", "trap '' TERM\nreq\nok \"$id\" '{\"codexHome\":\"/tmp\"}'\nhang");
@@ -1288,7 +1149,6 @@ fn a_failed_session_ends_within_a_bound() {
     let mut end = None;
     let mut polls = 0u32;
     while started.elapsed() < Duration::from_secs(5) {
-        // Zero-timeout polls between the others: none waits while Codex is being ended.
         let wait = if polls.is_multiple_of(2) { Duration::ZERO } else { Duration::from_millis(50) };
         polls += 1;
         let call = Instant::now();
@@ -1307,8 +1167,6 @@ fn a_failed_session_ends_within_a_bound() {
     world.remove();
 }
 
-/// A Codex that closes its output but keeps running is terminated within a bound and the end says
-/// so.
 #[test]
 fn a_codex_that_closes_its_output_but_runs_on_is_terminated() {
     let world = World::new("closed-output", "hello\nexec 1>&-\nhang");
@@ -1322,9 +1180,6 @@ fn a_codex_that_closes_its_output_but_runs_on_is_terminated() {
     world.remove();
 }
 
-/// The shell lines of the late-stop scenarios: turn A runs and is stopped; Codex ends it at once
-/// without answering the stop; turn B starts and is stopped too, Codex accepting that stop; then
-/// `a_stop` happens to A's stop request (a refusal, or nothing); B writes on and is never ended.
 fn late_stop_body(a_stop: &str) -> String {
     let delta = |turn: &str, text: &str| {
         format!(
@@ -1345,11 +1200,6 @@ fn late_stop_body(a_stop: &str) -> String {
     body
 }
 
-/// Drives the late-stop scenario and checks B: it starts within A's stop request's time, is
-/// stopped with Codex's acceptance, and then runs on with no end past A's expiry and past the
-/// deadline A's refusal or expiry would give it, as nothing about A's stop belongs to it. Only A's
-/// stop request is bounded by `timeout`, which leaves B's setup time under load; once B writes on
-/// the request timeout becomes short, so a deadline A's expiry wrongly gave B would come soon.
 fn late_stop_leaves_b_running(name: &str, a_stop: &str, timeout: Duration) {
     let world = World::new(name, &late_stop_body(a_stop));
     let mut session = world.session(config(Start::New, timeout), chatgpt());
@@ -1362,13 +1212,10 @@ fn late_stop_leaves_b_running(name: &str, a_stop: &str, timeout: Duration) {
     events_until(&mut session, 5, |e| matches!(e, SessionEvent::TextDelta { .. }));
     session.stop().unwrap();
     events_until(&mut session, 5, |e| matches!(e, SessionEvent::TextDelta { text } if text == "still working"));
-    // Everything about A's stop that was written came before this delta, inside A's request time,
-    // so B ran when A's stop was answered or expired.
     let setup = stopped_at.elapsed();
     assert!(setup < timeout, "B ran {setup:?} after A's stop, past its request time of {timeout:?}");
     let grace = Duration::from_millis(250);
     session.set_request_timeout(grace).unwrap();
-    // A refusal wrongly taken for B's would end it one request timeout after it came, before now.
     let watch = timeout + grace * 4;
     let events = events_for(&mut session, watch);
     assert!(stopped_at.elapsed() >= watch + setup, "watched past A's expiry and past what would be B's deadline");
@@ -1380,30 +1227,22 @@ fn late_stop_leaves_b_running(name: &str, a_stop: &str, timeout: Duration) {
     world.remove();
 }
 
-/// Turn A is stopped and Codex ends it at once, before it answers the stop. Turn B starts (and is
-/// stopped, Codex accepting). Then A's stop is refused, after B started and before A's stop
-/// request expires: B keeps running with no deadline, as the refusal belongs to turn A.
 #[test]
 fn a_late_stop_refusal_never_touches_the_next_turn() {
     late_stop_leaves_b_running("late-refusal", "err \"$stop_a\" -32600 'no running turn to interrupt'\n", Duration::from_secs(3));
 }
 
-/// The same, but A's stop is never answered: its request expires while B runs, and B keeps running
-/// with no deadline.
 #[test]
 fn a_late_stop_timeout_never_touches_the_next_turn() {
     late_stop_leaves_b_running("late-timeout", "", Duration::from_secs(3));
 }
 
-/// A shell line writing a piece of turn A's answer, which tells a test that A was named.
 fn delta_of_a() -> String {
     format!(
         "say '{{\"method\":\"item/agentMessage/delta\",\"params\":{{\"threadId\":\"{THREAD}\",\"turnId\":\"A\",\"itemId\":\"i\",\"delta\":\"a\"}}}}'\n"
     )
 }
 
-/// A refused stop keeps the turn open (send stays refused) for one more request timeout; when Codex
-/// does not end it, the session is ended, naming `Start::Resume`.
 #[test]
 fn a_refused_stop_ends_the_session_naming_resume() {
     let timeout = Duration::from_millis(300);
@@ -1416,7 +1255,6 @@ fn a_refused_stop_ends_the_session_naming_resume() {
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("A").unwrap();
     events_until(&mut session, 5, |e| matches!(e, SessionEvent::TextDelta { .. }));
-    // Only the stop and the time it leaves the turn are bounded by `timeout`.
     session.set_request_timeout(timeout).unwrap();
     let stopped_at = Instant::now();
     session.stop().unwrap();
@@ -1433,7 +1271,6 @@ fn a_refused_stop_ends_the_session_naming_resume() {
     world.remove();
 }
 
-/// A refused stop followed by Codex ending the turn closes it normally, as stopped.
 #[test]
 fn a_refused_stop_then_a_completed_turn_closes_normally() {
     let timeout = Duration::from_secs(1);
@@ -1447,7 +1284,6 @@ fn a_refused_stop_then_a_completed_turn_closes_normally() {
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("A").unwrap();
     events_until(&mut session, 5, |e| matches!(e, SessionEvent::TextDelta { .. }));
-    // Only the stop and the time it leaves the turn are bounded by `timeout`.
     session.set_request_timeout(timeout).unwrap();
     session.stop().unwrap();
     assert_eq!(*last_outcome(&events_until(&mut session, 5, turn_end)), TurnOutcome::Stopped);
@@ -1458,8 +1294,6 @@ fn a_refused_stop_then_a_completed_turn_closes_normally() {
     world.remove();
 }
 
-/// A stop asked for before Codex names the turn is sent once the turn is named; a turn that stays
-/// unnamed after being accepted has its thread released after a request timeout and ends stopped.
 #[test]
 fn a_stop_waits_for_the_turn_s_name_or_releases_its_thread() {
     let timeout = Duration::from_millis(300);
@@ -1473,7 +1307,6 @@ fn a_stop_waits_for_the_turn_s_name_or_releases_its_thread() {
         thread_prelude()
     );
     let world = World::new("unnamed-stop", &body);
-    // A long timeout until B: only the wait for B's name is bounded by `timeout`.
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("A").unwrap();
     world.pump(&mut session, 4);
@@ -1482,7 +1315,6 @@ fn a_stop_waits_for_the_turn_s_name_or_releases_its_thread() {
     assert_eq!(*last_outcome(&events_until(&mut session, 5, turn_end)), TurnOutcome::Stopped);
     let lines = world.stdin(5);
     assert_eq!(serde_json::from_str::<Value>(&lines[4]).unwrap()["params"], json!({"threadId": THREAD, "turnId": "N"}));
-    // Turn B is accepted but never named: the stop releases its thread.
     session.send("B").unwrap();
     world.pump(&mut session, 6);
     events_for(&mut session, Duration::from_millis(100));
@@ -1496,16 +1328,10 @@ fn a_stop_waits_for_the_turn_s_name_or_releases_its_thread() {
     world.remove();
 }
 
-/// Threads a timeout abandons are released: one a late `thread/start` answer names, one whose copy
-/// could not be handed over in time (at once), and one a late `turn/start` turns out to run a turn
-/// on (after that turn is stopped). Only the request under test has a short timeout: the session
-/// starts with a long one and the test shortens it once the fake holds the answer before it, and
-/// a late answer comes only after the test saw its timeout.
 #[test]
 fn timed_out_threads_are_released() {
     let long = Duration::from_secs(5);
     let short = Duration::from_millis(500);
-    // A late thread/start answer.
     let body = "hello\nreq\nfirst=$id\nhold late\nok \"$first\" '{\"thread\":{\"id\":\"LATE\"},\"model\":\"m\"}'\nreq\nreq\ndrain";
     let world = World::new("late-thread", body);
     let mut session = world.session(config(Start::New, long), chatgpt());
@@ -1521,7 +1347,6 @@ fn timed_out_threads_are_released() {
     drop(session);
     world.remove();
 
-    // A copy that cannot be handed over in time: released at once.
     let body = "hello\nreq\nhold resume\nok \"$id\" '{\"thread\":{\"id\":\"T2\"},\"model\":\"m\"}'\nreq\nreq\ndrain";
     let world = World::new("late-inject", body);
     let copy = json!({"messages": [{"role": "user", "text": "earlier"}, {"role": "assistant", "text": "answer"}], "version": 1}).to_string();
@@ -1550,7 +1375,6 @@ fn timed_out_threads_are_released() {
     drop(session);
     world.remove();
 
-    // A late turn/start: its turn is stopped, then its thread released; the question stays.
     let body = format!(
         "{}\nreq\nlate=$id\nhold late\nok \"$late\" '{{\"turn\":{{\"id\":\"LT\",\"items\":[],\"status\":\"inProgress\"}}}}'\nreq\nok \"$id\" '{{}}'\nreq\ndrain",
         held_thread_prelude()
@@ -1570,8 +1394,6 @@ fn timed_out_threads_are_released() {
     drop(session);
     world.remove();
 
-    // A late turn/start that names no turn: its thread is released at once; one never answered is
-    // released when it is forgotten.
     let body = format!("{}\nreq\nlate=$id\nhold late\nerr \"$late\" -32600 'too late'\nreq\ndrain", held_thread_prelude());
     let world = World::new("late-unnamed", &body);
     let mut session = held_turn_start(&world, long, short);
@@ -1586,7 +1408,6 @@ fn timed_out_threads_are_released() {
     let body = format!("{}\nreq\nreq\ndrain", held_thread_prelude());
     let world = World::new("late-forgotten", &body);
     let mut session = held_turn_start(&world, long, short / 10);
-    // `turn/start` is sent after this, so its forgetting is ten request timeouts later at least.
     let asked = Instant::now();
     let events = events_until(&mut session, 5, turn_end);
     assert!(matches!(last_outcome(&events), TurnOutcome::Failed(AgentError::TimedOut { request: "turn/start", .. })), "{events:?}");
@@ -1597,15 +1418,10 @@ fn timed_out_threads_are_released() {
     world.remove();
 }
 
-/// The handshake and a thread named `THREAD` whose `thread/start` answer waits for
-/// `World::release("thread")`.
 fn held_thread_prelude() -> String {
     format!("hello\nreq\nhold thread\nok \"$id\" '{{\"thread\":{{\"id\":\"{THREAD}\"}},\"model\":\"gpt-6.1-sol\"}}'")
 }
 
-/// A session of `world` (whose fake starts with [`held_thread_prelude`]) under the request timeout
-/// `long`, asked a question; once the fake holds the `thread/start` answer the timeout becomes
-/// `short` and the answer is let go, so `short` bounds `turn/start` and what follows it only.
 fn held_turn_start(world: &World, long: Duration, short: Duration) -> CodexSession {
     let mut session = world.session(config(Start::New, long), chatgpt());
     session.send("question").unwrap();
@@ -1615,8 +1431,6 @@ fn held_turn_start(world: &World, long: Duration, short: Duration) -> CodexSessi
     session
 }
 
-/// Tool server states that come before `thread/start`'s answer are held, and only those naming the
-/// answered thread are delivered; a later state is reported again with `Started`.
 #[test]
 fn server_states_before_the_thread_are_held_and_filtered() {
     let status = |thread: &str, name: &str, state: &str| {
@@ -1646,7 +1460,6 @@ fn server_states_before_the_thread_are_held_and_filtered() {
     drop(session);
     world.remove();
 
-    // A start that fails drops what was held.
     let mut body = String::from("hello\nreq\n");
     body.push_str(&status(&format!("\"{THREAD}\""), "archforge", "starting"));
     body.push_str("err \"$id\" -32600 'no thread for you'\nreq\n");
@@ -1663,8 +1476,6 @@ fn server_states_before_the_thread_are_held_and_filtered() {
     world.remove();
 }
 
-/// A new conversation refuses a folder that already holds a copy; a resumed one hands the copy to
-/// its new thread before the question, and a refused turn leaves the copy as it was.
 #[test]
 fn a_new_conversation_refuses_a_folder_with_a_copy_and_a_resume_hands_it_over() {
     let body = "hello\nreq\nok \"$id\" '{\"thread\":{\"id\":\"T\"},\"model\":\"m\"}'\nreq\nok \"$id\" '{}'\nreq\nerr \"$id\" -32600 'busy'\nhang";
@@ -1687,12 +1498,8 @@ fn a_new_conversation_refuses_a_folder_with_a_copy_and_a_resume_hands_it_over() 
     world.remove();
 }
 
-/// A copy too long for one batch goes to the new thread in batches, one after another, each
-/// waiting for the answer to the one before, in the copy's order.
 #[test]
 fn a_long_copy_is_handed_over_in_batches() {
-    // The fake reads the long lines with `head`, which is safe here: the next line is only sent once
-    // the one before is answered. It records each line's length and method.
     let body = r#"hello
 req
 ok "$id" '{"thread":{"id":"T"},"model":"m"}'
@@ -1704,8 +1511,6 @@ ok "$id" '{}'
 big
 hang"#;
     let world = World::new("batches", body);
-    // 700 KiB of control characters is 4.2 MiB of JSON, past the half of the 8 MiB line limit a
-    // batch takes: it goes alone; the two short messages after it share the second batch.
     let messages = vec![
         json!({"role": "user", "text": "\u{1}".repeat(700 * 1024)}),
         json!({"role": "assistant", "text": "short answer"}),
@@ -1733,7 +1538,6 @@ hang"#;
     world.remove();
 }
 
-/// `Debug` of a session never shows the key, while it is held for the handshake or after.
 #[test]
 fn a_session_s_debug_never_shows_the_key() {
     let world = World::new("session-debug", "hang");
@@ -1745,7 +1549,6 @@ fn a_session_s_debug_never_shows_the_key() {
     world.remove();
 }
 
-/// A key Codex does not accept ends the session as an invalid credential.
 #[test]
 fn a_refused_key_ends_the_session() {
     let body = "hello\nreq\nok \"$id\" '{\"type\":\"apiKey\"}'\nsay '{\"method\":\"account/login/completed\",\"params\":{\"loginId\":null,\"success\":false,\"error\":\"bad key\"}}'\ndrain";
@@ -1759,8 +1562,6 @@ fn a_refused_key_ends_the_session() {
     world.remove();
 }
 
-/// A copy that cannot be written is said by `copy_error`, which names no message, and clears once a
-/// later write succeeds.
 #[test]
 fn a_failed_copy_write_is_said_until_one_succeeds() {
     let turn = |id: &str| {
@@ -1786,7 +1587,6 @@ fn a_failed_copy_write_is_said_until_one_succeeds() {
     world.remove();
 }
 
-/// A damaged copy is set aside at a resume, and the conversation goes on without it.
 #[test]
 fn a_damaged_copy_is_set_aside_at_a_resume() {
     let world = World::new("damaged", "hello\ndrain");
@@ -1801,15 +1601,12 @@ fn a_damaged_copy_is_set_aside_at_a_resume() {
     world.remove();
 }
 
-/// Unknown notifications are skipped and counted; lines that are not messages are skipped as what
-/// they are.
 #[test]
 fn unknown_lines_are_skipped_and_counted() {
     let body = format!("{}\nsay 'not json'\nsay '{{\"method\":\"brand/new\",\"params\":{{}}}}'\nsay '[]'\nhang", thread_prelude());
     let world = World::new("skipped", &body);
     let mut session = world.session(config(Start::New, Duration::from_secs(5)), chatgpt());
     session.send("A").unwrap();
-    // The three skipped lines, however long a loaded machine takes to write them.
     let events: Vec<SessionEvent> = (0..3).flat_map(|_| events_until(&mut session, 10, |e| matches!(e, SessionEvent::Ignored(_)))).collect();
     let skipped: Vec<&Skipped> = events
         .iter()

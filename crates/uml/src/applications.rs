@@ -1,36 +1,3 @@
-//! Stereotype applications and their values (AR-135, design page 08, F3 and F4; owner decisions
-//! 2026-11-06). An application is UML's own: an InstanceSpecification classified by the stereotype,
-//! with a Slot for each value set, and a core Link ([`crate::profiles::APPLICATION_LINK`]) from it to
-//! the element it applies to. The instance sits at the project's top level, beside the hidden UML
-//! library, as UML keeps stereotype instances apart from the model's packages: moving or handing up
-//! what it applies to never moves it, and it goes only with its element
-//! ([`crate::profiles::applications_on`]) or when it is unapplied. An application and its values
-//! are model data, never a note or a tag.
-//!
-//! A stereotype applies to an element when it extends the element's metaclass, or one the
-//! metaclass specializes (an association class is a Class and an Association), and when a package
-//! around the element, the element itself when it is a package, applies the stereotype's profile
-//! ([`offer`]). An element takes each stereotype once. UML's own metaclasses, a profile's own
-//! elements and a template parameter's classifier take none.
-//!
-//! A value is typed as text and read by its property's type, as a default is
-//! ([`crate::values::parse`]): a whole number, a number, true or false, a whole number or
-//! `*`, any text, one of an enumeration's literals (kept as an InstanceValue that refers to it), or
-//! an expression's text for a data type or a primitive type of the model's own. As many values as
-//! the property's multiplicity allows, each once while it is unique. A property left unset shows
-//! its default; a value set to what the default says is still set: the two are told apart by the
-//! Slot, which is there only for a value set explicitly. Clearing takes the Slot away.
-//!
-//! What the values depend on is protected where it could lose them: a property whose values are
-//! set is not removed (AR-134), nor retyped, nor given a multiplicity a set value breaks
-//! ([`reshape_refusal`]); a literal a value names is not removed ([`literal_refusal`]).
-//!
-//! Whether a UML structure diagram shows the values of its cards' stereotypes is the diagram's own choice
-//! (`Show stereotype values on this diagram`), kept as Archforge's marks are kept, by a core tag, as
-//! the root package's is: the one tag named [`VALUES_TAG`] lists the diagrams that show their
-//! values; turning the last one off takes the tag away. A diagram removed leaves the list as the
-//! core leaves any tag; the tag, left on nothing, is the one the next diagram turned on reuses.
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{
     Accepted, AppliedTo, CommandError, CommandSpec, Ctx, Facts, LiteralValued, NoProperty, Params, Reason, Unextended, ValueMisfit, Values, always,
@@ -45,17 +12,12 @@ use crate::{INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, instance_specification
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
-/// Why something may not be: the English sentence, and the reason typed where it has one.
 type Why = (String, Option<Reason>);
 
-/// The most stereotypes one element carries.
 pub const MAX_APPLIED: usize = 32;
-/// The most values one property holds on one application.
 pub const MAX_VALUES: usize = 256;
-/// The name of the core tag that marks a UML structure diagram showing its cards' stereotype values.
 pub const VALUES_TAG: &str = "archforge.stereotypeValues";
 
-/// Why a command is not available.
 pub const NO_APPLICATIONS: &str = "No stereotype is applied yet.";
 
 fn one<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
@@ -66,13 +28,6 @@ fn refs<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: archforge_mof:
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-// Applications.
-
-/// The stereotype that classifies `instance`, when it is a stereotype application: an
-/// InstanceSpecification, by its metaclass itself, that the project's Model holds, as [`apply`]
-/// makes it, or that nothing holds, as a project made before may keep it, whether or not its link
-/// still traces it to an element (AR-808). An object, which a package holds, is never one, whatever
-/// classifies it ([`crate::objects`]).
 pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> Option<Obj> {
     if !sits_as_application(store, instance) {
         return None;
@@ -84,28 +39,19 @@ pub fn stereotype_of<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) 
         .find(|c| profiles::is_stereotype(store, *c))
 }
 
-/// Whether `instance` sits where a stereotype application does ([`stereotype_of`]): an
-/// InstanceSpecification, by its metaclass itself, that the project's Model holds or nothing does.
-/// It is an application when a stereotype classifies it too, so a reader that already holds one of
-/// its stereotypes asks only this.
 pub fn sits_as_application<S: crate::reads::Reads + ?Sized>(store: &S, instance: Obj) -> bool {
     store.class_of(instance).ok() == Some(INSTANCE_SPECIFICATION)
         && store.container(instance).is_ok_and(|held| held.is_none_or(|(_, prop)| prop == archforge_core::model::MEMBER))
 }
 
-/// Whether `o` is a stereotype application ([`stereotype_of`]): the one test of it.
 pub fn is_application<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     stereotype_of(store, o).is_some()
 }
 
-/// Every stereotype of the model, in the order of the profiles and their stereotypes: the order an
-/// element's stereotypes are listed in, so it is the same however they were applied.
 pub fn all_stereotypes(store: &Store) -> Vec<Obj> {
     profiles::all_profiles(store).into_iter().flat_map(|p| profiles::stereotypes(store, p)).collect()
 }
 
-/// The stereotypes applied to `element`, each with its application, in the order of the profiles
-/// and their stereotypes.
 pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Vec<(Obj, Obj)> {
     let mut out: Vec<(Obj, Obj)> = store
         .referrers(element)
@@ -117,8 +63,6 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
         })
         .collect();
     if out.len() > 1 {
-        // Ranked until the reader stops, and sorted only once every rank was read: what a stopped
-        // reader reads is thrown away.
         let ranks: Vec<_> = store.with_places(|places| {
             let mut key = |s, i| {
                 let rank = rank(store, places, s);
@@ -136,13 +80,6 @@ pub fn applied_to<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> V
     out
 }
 
-/// Where `stereotype` stands in [`all_stereotypes`], read up from it through its profile and the
-/// packages around that to the model, not across the model: the place of each package from the
-/// top, each before the profiles it holds and those before the packages it holds, then the
-/// profile's and the stereotype's own places; none for one [`all_stereotypes`] does not list, which
-/// comes after every one it does. Each list is walked once for `places`
-/// ([`crate::reads::Reads::with_places`]): once for the call on the store, once for the request on
-/// an effective scene's reader.
 fn rank<S: crate::reads::Reads + ?Sized>(store: &S, places: &mut crate::reads::Places, stereotype: Obj) -> Option<Vec<(u8, usize)>> {
     let mut place = |holder: Obj, prop, o: Obj| places.place(store, holder, prop, o);
     let held = |o: Obj, class| {
@@ -172,27 +109,18 @@ fn rank<S: crate::reads::Reads + ?Sized>(store: &S, places: &mut crate::reads::P
     }
 }
 
-/// The application of `stereotype` to `element`, when it is applied.
 pub fn application(store: &Store, element: Obj, stereotype: Obj) -> Option<Obj> {
     applied_to(store, element).into_iter().find(|(s, _)| *s == stereotype).map(|(_, i)| i)
 }
 
-/// The stereotypes on `element` as it shows them, `«Entity»` or `«Entity, Auditable»`; none when it
-/// carries none. A stereotype's name is the model's, never translated.
 pub fn keywords(store: &Store, element: Obj) -> Option<String> {
     crate::figures::stereotype_keywords(&crate::figures::stereotypes(store, element))
 }
 
-// What may be applied.
-
-/// Why `element` takes no stereotype at all, when it takes none: UML's own metaclasses, a profile's
-/// own elements, a stereotype application, a template parameter's classifier, and any element whose
-/// metaclass no stereotype may extend.
 pub fn element_problem(store: &Store, element: Obj) -> Option<String> {
     element_why(store, element).map(|(said, _)| said)
 }
 
-/// A refusal under `key` that says `why`, with its reason typed when it has one.
 fn refusal(key: &str, (said, reason): Why) -> CommandError {
     match reason {
         Some(reason) => refuse(key, said).because(reason),
@@ -200,8 +128,6 @@ fn refusal(key: &str, (said, reason): Why) -> CommandError {
     }
 }
 
-/// [`element_problem`] with its reason typed for an interface to say; one without a metaclass is
-/// one that takes no stereotype.
 fn element_why(store: &Store, element: Obj) -> Option<Why> {
     if !store.is_alive(element) {
         return Some(("it is gone".into(), Some(Reason::Gone)));
@@ -216,7 +142,6 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
         let id = uuid_of(store, element).unwrap_or_default();
         return Some((format!("{id} is a stereotype application; stereotypes apply to the model's elements"), Some(Reason::IsApplication)));
     }
-    // A profile, a stereotype, an extension and what they hold define stereotypes: none is applied to them.
     let mut at = Some(element);
     for _ in 0..256 {
         let Some(o) = at else { break };
@@ -242,33 +167,23 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
     Some((said, Some(Reason::TakesNoStereotype { name })))
 }
 
-/// Whether `o` lies inside the project's Model.
 fn in_model(store: &Store, o: Obj) -> bool {
     crate::commands::model(store).is_ok_and(|m| store.contains(m, o))
 }
 
-/// An element's name, or its id when it has none (a generalization).
 pub(crate) fn name_or_id(store: &Store, o: Obj) -> String {
     let n = name_of(store, o);
     if n.is_empty() { uuid_of(store, o).unwrap_or_default() } else { n }
 }
 
-/// What applying a stereotype to an element would meet: nothing, or why it may not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
-    /// It may be applied.
     Open,
-    /// It is applied already.
     Applied,
-    /// It extends other metaclasses than the element's: their names, none when it extends nothing.
     Extends(Vec<String>),
-    /// No package around the element applies its profile.
     OutOfScope,
 }
 
-/// Whether `stereotype` may be applied to `element` (F4): applied already, then extending the
-/// element's metaclass, then its profile applied to a package around it. The element itself is
-/// asked first ([`element_problem`]).
 pub fn offer(store: &Store, stereotype: Obj, element: Obj) -> Offer {
     if application(store, element, stereotype).is_some() {
         return Offer::Applied;
@@ -283,18 +198,14 @@ pub fn offer(store: &Store, stereotype: Obj, element: Obj) -> Offer {
     }
 }
 
-/// Every stereotype of the model with what applying it to `element` would meet, in the order of the
-/// profiles and their stereotypes: what the picker lists (F4).
 pub fn choices(store: &Store, element: Obj) -> Vec<(Obj, Offer)> {
     all_stereotypes(store).into_iter().map(|s| (s, offer(store, s, element))).collect()
 }
 
-/// Why `stereotype` may not be applied to `element`, as a refusal says it; none when it may.
 pub fn apply_problem(store: &Store, stereotype: Obj, element: Obj) -> Option<String> {
     apply_why(store, stereotype, element).map(|(said, _)| said)
 }
 
-/// [`apply_problem`] with its reason typed for an interface to say.
 fn apply_why(store: &Store, stereotype: Obj, element: Obj) -> Option<Why> {
     if let Some(why) = element_why(store, element) {
         return Some(why);
@@ -326,8 +237,6 @@ fn apply_why(store: &Store, stereotype: Obj, element: Obj) -> Option<Why> {
     Some((said, Some(reason)))
 }
 
-/// Applies `stereotype` to `element`: a new InstanceSpecification classified by it at the
-/// project's top level, and the core Link from it to the element. Checked first.
 pub fn apply(store: &mut Store, stereotype: Obj, element: Obj) -> Result<Obj, CommandError> {
     if let Some(why) = apply_why(store, stereotype, element) {
         return Err(refusal("stereotype", why));
@@ -340,81 +249,50 @@ pub fn apply(store: &mut Store, stereotype: Obj, element: Obj) -> Result<Obj, Co
     Ok(instance)
 }
 
-// Values.
-
-/// The Slot of `instance` for `property`, when a value of it is set.
 pub fn slot_of(store: &Store, instance: Obj, property: Obj) -> Option<Obj> {
     refs(store, instance, instance_specification::SLOT).into_iter().find(|s| one(store, *s, slot::DEFINING_FEATURE) == Some(property))
 }
 
-/// The values of `property` set on `instance`, in their order; empty when none is set.
 pub fn values(store: &Store, instance: Obj, property: Obj) -> Vec<Obj> {
     slot_of(store, instance, property).map(|s| refs(store, s, slot::VALUE)).unwrap_or_default()
 }
 
-/// Whether a value of `property` is set on `instance`, explicitly: a default is never set.
 pub fn is_set(store: &Store, instance: Obj, property: Obj) -> bool {
     !values(store, instance, property).is_empty()
 }
 
-/// The values of `property` set on `instance` as they are typed.
 pub fn value_texts(store: &Store, instance: Obj, property: Obj) -> Vec<String> {
     values(store, instance, property).into_iter().map(|v| crate::values::text(store, v)).collect()
 }
 
-/// The values of `property` set on `instance` as a card writes them, a String's in quotes, several
-/// separated by commas; none when none is set.
 pub fn shown(store: &Store, instance: Obj, property: Obj) -> Option<String> {
     let all: Vec<String> = values(store, instance, property).into_iter().map(|v| crate::values::show(store, v)).collect();
     (!all.is_empty()).then(|| all.join(", "))
 }
 
-/// Why typed values do not fit their property, a stereotype's or an object's feature.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueProblem {
-    /// More than [`MAX_VALUES`].
     TooMany,
-    /// A value of nothing but spaces.
     Empty,
-    /// One that does not read in its type, or lies past what it keeps.
     Malformed(ValueError),
-    /// Fewer or more than the multiplicity allows: the count given, and the bounds.
     Count(usize, u64, Option<u64>),
-    /// The same value twice in a unique property: the value as typed, an object by its name or its
-    /// header, however it was given.
     Twice(String),
-    /// No value given for an object's feature, none at all or one of nothing but spaces (AR-952).
     Missing,
-    /// Null beside another value of an object's feature (AR-952).
     NullAmongValues,
-    /// The name or the id of no object, for an object's feature whose values are objects (AR-955):
-    /// the text as typed, cut short.
     NoObject(String),
-    /// The name of several objects the feature takes: the name, and how many have it (AR-955).
     SeveralObjects(String, usize),
-    /// The id of an element that is no object (AR-955).
     NotAnObject(Obj),
-    /// An object that is no instance of the feature's type: the object, and the type (AR-955).
     NoInstance(Obj, Obj),
-    /// A key of a data value that names none of its data type's fields: the key as given, cut short,
-    /// and the data type (AR-949).
     NoField(String, Obj),
-    /// An id given alone that names no value the slot holds, a data value or an object, as given, cut
-    /// short (AR-949, AR-946).
     NotHeld(String),
-    /// What does not fit a field of a data value given for the feature: the fields down to it, the
-    /// outermost first, and the problem of its values (AR-949).
     InField(Vec<Obj>, Box<ValueProblem>),
 }
 
 impl ValueProblem {
-    /// Why, as a refusal says it.
     pub fn said(&self, store: &Store, property: Obj) -> String {
         self.said_of(store, &name_of(store, property))
     }
 
-    /// The problem of the values of `field` in a data value given for the feature, wherever it is
-    /// inside the data values given.
     pub(crate) fn in_field(self, field: Obj) -> ValueProblem {
         match self {
             ValueProblem::InField(mut path, problem) => {
@@ -425,12 +303,10 @@ impl ValueProblem {
         }
     }
 
-    /// The feature named `p` and the fields down from it to `path`: `address.street`.
     fn down(store: &Store, p: &str, path: &[Obj]) -> String {
         std::iter::once(p.to_string()).chain(path.iter().map(|f| name_of(store, *f))).collect::<Vec<_>>().join(".")
     }
 
-    /// [`ValueProblem::said`] of the feature named `p`.
     fn said_of(&self, store: &Store, p: &str) -> String {
         match self {
             ValueProblem::TooMany => format!("{p} holds at most {MAX_VALUES} values"),
@@ -470,24 +346,18 @@ impl ValueProblem {
         }
     }
 
-    /// The refusal of the values of `property` under `values`: [`ValueProblem::said`], with its
-    /// reason typed for an interface to say.
     pub fn refusal(&self, store: &Store, property: Obj) -> CommandError {
         refuse("values", self.said(store, property)).because(Reason::Values(Box::new(self.typed(store, property))))
     }
 
-    /// [`ValueProblem::refusal`] of the values of the field `named` names by its holder, `ann.address.zip`
-    /// (AR-949).
     pub fn refusal_named(&self, store: &Store, named: String) -> CommandError {
         refuse("values", self.said_of(store, &named)).because(Reason::Values(Box::new(self.typed_of(store, named))))
     }
 
-    /// Why, typed for an interface to say: the property's name and what does not fit.
     pub fn typed(&self, store: &Store, property: Obj) -> Values {
         self.typed_of(store, name_of(store, property))
     }
 
-    /// [`ValueProblem::typed`] of the feature named `property`.
     fn typed_of(&self, store: &Store, property: String) -> Values {
         let misfit = match self {
             ValueProblem::TooMany => ValueMisfit::TooMany { max: MAX_VALUES },
@@ -526,12 +396,10 @@ impl ValueProblem {
     }
 }
 
-/// The names of the fields of the data type `dt`, in its attribute order.
 fn field_names(store: &Store, dt: Obj) -> Vec<String> {
     crate::slots::slottable_features(store, &[dt]).into_iter().map(|f| name_of(store, f)).collect()
 }
 
-/// What a value of `form` is, as a refusal says it.
 pub fn accepted(store: &Store, form: ValueForm) -> String {
     match form {
         ValueForm::Integer => "an Integer is a whole number, such as 42 or -7".into(),
@@ -552,7 +420,6 @@ pub fn accepted(store: &Store, form: ValueForm) -> String {
     }
 }
 
-/// Bounds as a multiplicity writes them: `1`, `0..1`, `*`, `1..*`, `2..5`.
 pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
     match upper {
         None if lower == 0 => "*".into(),
@@ -562,8 +429,6 @@ pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
     }
 }
 
-/// The values typed in `texts`, read by `property`'s type, as many as its multiplicity allows and
-/// each once while it is unique. An empty list clears the property, so its default shows.
 pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
     let out = read_some(store, property, texts, |t| read_typed(store, property, t), |t| short(t.trim()))?;
     let (lower, upper) = crate::modifiers::bounds(store, property);
@@ -573,16 +438,11 @@ pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec
     Ok(out)
 }
 
-/// The value typed as `text`, read by `feature`'s type ([`crate::values::parse`]).
 pub(crate) fn read_typed(store: &Store, feature: Obj, text: &str) -> Result<crate::values::Value, ValueProblem> {
     let form = crate::values::form_of(store, feature);
     crate::values::parse(store, form, text).map_err(ValueProblem::Malformed)?.ok_or(ValueProblem::Empty)
 }
 
-/// [`read_values`] of some of `feature`'s values, which may be fewer than its multiplicity asks: an
-/// object's, which describes it as far as it is known (AR-952). `read` reads one given, as
-/// [`read_typed`] does a text or, for a feature whose values are objects, as the object it names
-/// (AR-955), and `said` says it as a refusal of one given twice does.
 pub(crate) fn read_some<T>(
     store: &Store,
     feature: Obj,
@@ -612,8 +472,6 @@ pub(crate) fn read_some<T>(
     Ok(out)
 }
 
-/// Sets the values of `property` on `instance` to `values`, each typed by the property's type,
-/// replacing those set; none clears it.
 pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[crate::values::Value]) -> Result<(), CommandError> {
     if let Some(s) = slot_of(store, instance, property) {
         crate::data_values::destroy(store, s).map_err(fail)?;
@@ -631,9 +489,6 @@ pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[cra
     store.push(instance, instance_specification::SLOT, Value::Ref(s)).map(|_| ()).map_err(fail)
 }
 
-/// The rows a card's values compartment lists for `element`: per stereotype with a value set, its
-/// `«Entity»` and a row `table = "orders"` per property set, in the properties' order. A property
-/// left unset shows nothing there: its default is the stereotype's, not the element's.
 pub fn value_rows(store: &Store, element: Obj) -> Vec<(String, Vec<String>)> {
     applied_to(store, element)
         .into_iter()
@@ -645,14 +500,6 @@ pub fn value_rows(store: &Store, element: Obj) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-// What the values depend on.
-
-/// The refusal of `property`, a stereotype's, taking the type `ty`, the bounds `bounds` and
-/// uniqueness while values of it are set, its reason typed: a new type would read them otherwise,
-/// under `type`; bounds that the values set on an element break would lose some, under
-/// `multiplicity`, counting those elements alone; else uniqueness that a value set twice breaks,
-/// under `unique`, as `1 element sets tags to one value twice; remove the repeats first`. None for
-/// any other property, or when nothing is set.
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     let s = store.container(property).ok().flatten().map(|(c, _)| c).filter(|c| profiles::is_stereotype(store, *c))?;
     let applications: Vec<Obj> =
@@ -681,19 +528,12 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     Some(refuse("unique", said).because(Reason::ValuesRepeat { name: p.into(), elements: repeated }))
 }
 
-/// How the values set on one instance break the bounds and uniqueness their property would take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Misfit {
-    /// Fewer or more of them than the bounds take.
     Count,
-    /// As many as the bounds take, one of them twice while they are unique.
     Repeat,
 }
 
-/// How the values `vs` set on one instance break the bounds `(lower, upper)`, or none when they fit:
-/// fewer or more of them, counted first, or one twice while they are `unique`, each told apart by
-/// what it is, never by its text ([`crate::values::key`]), read once and looked up among those read
-/// before it.
 fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique: bool) -> Option<Misfit> {
     let n = u64::try_from(vs.len()).unwrap_or(u64::MAX);
     if n < lower || upper.is_some_and(|u| n > u) {
@@ -703,11 +543,6 @@ fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique:
     (unique && !vs.iter().all(|v| read.insert(crate::values::key(store, *v)))).then_some(Misfit::Repeat)
 }
 
-/// The refusal under `key` of a removal that would lose a value, `goes` telling what the removal
-/// takes away: a literal a value names, on an application whose element stays, its reason typed;
-/// the element named by its name or, having none, its kind, and an application on no element said
-/// to be on none, to be changed in the file, as no command reaches it (AR-808). None when none
-/// would.
 pub fn literal_refusal(store: &Store, key: &str, goes: impl Fn(Obj) -> bool) -> Option<CommandError> {
     for v in store.alive().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_VALUE)) {
         let Some(l) = one(store, v, instance_value::INSTANCE).filter(|l| store.class_of(*l).ok() == Some(crate::ENUMERATION_LITERAL)) else {
@@ -736,10 +571,6 @@ pub fn literal_refusal(store: &Store, key: &str, goes: impl Fn(Obj) -> bool) -> 
     None
 }
 
-// The diagram's choice.
-
-/// The tag that lists the diagrams showing their stereotype values, when there is one. Every card asks
-/// it every frame, and the Model may hold a tag for each shown type, so it is found by its name.
 fn values_tag(store: &Store) -> Option<Obj> {
     let model = crate::commands::model(store).ok()?;
     let held = |t: &Obj| store.container(*t).ok().flatten() == Some((model, archforge_core::model::TAG));
@@ -747,12 +578,10 @@ fn values_tag(store: &Store) -> Option<Obj> {
     store.by_name(archforge_core::tag::NAME, VALUES_TAG).into_iter().find(|t| held(t) && named(t))
 }
 
-/// Whether `diagram` shows its cards' stereotype values.
 pub fn values_shown(store: &Store, diagram: Obj) -> bool {
     values_tag(store).is_some_and(|t| refs(store, t, archforge_core::tag::ELEMENT).contains(&diagram))
 }
 
-/// Turns showing the stereotype values on `diagram` on or off.
 fn show_values(store: &mut Store, diagram: Obj, on: bool) -> Result<(), CommandError> {
     if values_shown(store, diagram) == on {
         return Ok(());
@@ -778,10 +607,6 @@ fn show_values(store: &mut Store, diagram: Obj, on: bool) -> Result<(), CommandE
     }
 }
 
-// Commands.
-
-/// The model's element the id under `key` names, an element of `kind` as the parameter asks for one;
-/// refused with its reason typed.
 fn element_param(store: &Store, p: &Params, key: &str, kind: &'static str) -> Result<Obj, CommandError> {
     let id = text(p, key);
     let Some(uuid) = Uuid::parse(id) else {
@@ -792,8 +617,6 @@ fn element_param(store: &Store, p: &Params, key: &str, kind: &'static str) -> Re
     store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(none)
 }
 
-/// The element the id under `key` names, refused with its reason typed unless `is` says it is of
-/// `kind`: a stereotype, a UML structure diagram or a package.
 pub(crate) fn kind_param(store: &Store, p: &Params, key: &str, kind: &'static str, is: impl Fn(Obj) -> bool) -> Result<Obj, CommandError> {
     let o = element_param(store, p, key, kind)?;
     if !is(o) {
@@ -802,7 +625,6 @@ pub(crate) fn kind_param(store: &Store, p: &Params, key: &str, kind: &'static st
     Ok(o)
 }
 
-/// The UML structure diagram the id under `key` names.
 pub(crate) fn structure_diagram_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     kind_param(store, p, key, "UML structure diagram", |d| {
         let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string));
@@ -810,13 +632,10 @@ pub(crate) fn structure_diagram_param(store: &Store, p: &Params, key: &str) -> R
     })
 }
 
-/// The stereotype the id under `key` names.
 fn stereotype_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     kind_param(store, p, key, "stereotype", |s| profiles::is_stereotype(store, s))
 }
 
-/// The property of `stereotype` under `key`: its id, or its name whatever the case; refused with
-/// its reason typed: none given, or none of the name with the properties it has, or none at all.
 fn property_param(store: &Store, p: &Params, key: &str, stereotype: Obj) -> Result<Obj, CommandError> {
     let wanted = text(p, key);
     let all = profiles::properties(store, stereotype);
@@ -838,8 +657,6 @@ fn property_param(store: &Store, p: &Params, key: &str, stereotype: Obj) -> Resu
     })
 }
 
-/// The application of the stereotype under `stereotype` to the element under `element`, refused
-/// when it is not applied there, its reason typed.
 fn application_param(store: &Store, p: &Params) -> Result<(Obj, Obj, Obj), CommandError> {
     let element = element_param(store, p, "element", "element")?;
     let stereotype = stereotype_param(store, p, "stereotype")?;
@@ -850,7 +667,6 @@ fn application_param(store: &Store, p: &Params) -> Result<(Obj, Obj, Obj), Comma
     Ok((element, stereotype, instance))
 }
 
-/// `uml.stereotype.apply`: a stereotype applied to an element (F3, F4).
 fn apply_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let element = element_param(ctx.doc, p, "element", "element")?;
     let stereotype = stereotype_param(ctx.doc, p, "stereotype")?;
@@ -861,15 +677,12 @@ fn apply_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, instance)?, "element": uuid_of(ctx.doc, element)? }))
 }
 
-/// `uml.stereotype.unapply`: a stereotype taken off an element with its values; the stereotype and
-/// its definition stay.
 fn unapply_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let (element, _, instance) = application_param(ctx.doc, p)?;
     crate::data_values::destroy(ctx.doc, instance).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, element)? }))
 }
 
-/// The texts under `values` for `property`: a list of strings, refused with its reason typed.
 fn texts_param(store: &Store, p: &Params, property: Obj) -> Result<Vec<String>, CommandError> {
     let expected = || refuse("values", "a list of values, each as text").because(Reason::ValuesExpected);
     match p.get("values") {
@@ -884,9 +697,6 @@ fn texts_param(store: &Store, p: &Params, property: Obj) -> Result<Vec<String>, 
     }
 }
 
-/// `uml.stereotype.set-value`: the values of one of a stereotype's properties on an element it is
-/// applied to, read by the property's type; an empty list clears them, so the default shows. The
-/// element's cards on the diagrams that show values grow to show its rows (AR-241).
 fn set_value_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let (element, stereotype, instance) = application_param(ctx.doc, p)?;
     let property = property_param(ctx.doc, p, "property", stereotype)?;
@@ -901,8 +711,6 @@ fn set_value_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, element)?, "values": value_texts(ctx.doc, instance, property) }))
 }
 
-/// A property of an application as the reads give it: its values set (empty when none is), whether
-/// it is set, and its default.
 fn property_json(store: &Store, instance: Obj, property: Obj) -> Json {
     let ty = one(store, property, typed_element::TYPE).map(|t| name_of(store, t));
     let (lower, upper) = crate::modifiers::bounds(store, property);
@@ -915,8 +723,6 @@ fn property_json(store: &Store, instance: Obj, property: Obj) -> Json {
     })
 }
 
-/// `uml.stereotype.list-applied`: the stereotypes applied to an element, each with its profile and
-/// its properties' values, set or defaulted; with a diagram, whether it shows the values.
 fn list_applied(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let element = element_param(store, p, "element", "element")?;
@@ -938,8 +744,6 @@ fn list_applied(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(out)
 }
 
-/// `uml.stereotype.applicable`: every stereotype of the model with whether it may be applied to an
-/// element and why not, as the picker lists them (F4).
 fn applicable_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let element = element_param(store, p, "element", "element")?;
@@ -963,9 +767,6 @@ fn applicable_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "element": uuid_of(store, element)?, "takes": true, "stereotypes": items }))
 }
 
-/// `uml.stereotype.show-values`: whether a UML structure diagram shows its cards' stereotype values, each in
-/// a compartment of its own under the members. Turned on, every card of the diagram with values set
-/// grows to show them (AR-241); a card without values is left as it is.
 fn show_values_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let d = structure_diagram_param(ctx.doc, p, "diagram")?;
     let on = p.bool("show").unwrap_or(false);
@@ -993,7 +794,6 @@ fn has_applications(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static st
     if f.doc.alive().any(|o| is_application(f.doc, o)) { Ok(()) } else { Err(NO_APPLICATIONS) }
 }
 
-/// The applications' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

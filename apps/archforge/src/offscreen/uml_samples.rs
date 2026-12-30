@@ -1,16 +1,9 @@
-//! The screenshot tool's UML builders that only its pictures use: each stages one of UML's screens
-//! through the narrow context, by UML's own steps (a qualifier's commit, a template parameter's
-//! bin, the ends' editor and its refusal words, the stereotypes' values compartments) as UML's
-//! screens list them for the tool.
-
 use archforge_mof::Uuid;
 use archforge_shell_api::cx::Ctx;
 use archforge_uml_ui::snapshot::uml_state::{uml, uml_mut};
 use archforge_uml_ui::snapshot::{uml_profiles, uml_qualifiers, uml_relate, uml_stereotypes, uml_templates};
 use serde_json::json;
 
-/// `typed` as a new qualifier's name, of type `ty`, on end `end` of association `association`,
-/// applied and refused, as a sample to look at.
 pub(super) fn refuse_sample(cx: &mut Ctx, association: Uuid, end: usize, typed: &str, ty: &str) {
     uml_qualifiers::open(cx, association, end, None);
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.qualifier.as_mut()) {
@@ -22,16 +15,12 @@ pub(super) fn refuse_sample(cx: &mut Ctx, association: Uuid, end: usize, typed: 
     uml_qualifiers::commit(cx, &edit);
 }
 
-/// The open template parameter editor's bin pressed, as a sample to look at: the removal refused
-/// while a binding uses the parameter.
 pub(super) fn remove_sample(cx: &mut Ctx) {
     if let Some(edit) = uml(cx.notation_states).and_then(|uml| uml.template.clone()) {
         uml_templates::remove_parameter(cx, &edit);
     }
 }
 
-/// `typed` in end `end`'s multiplicity of association `id`, committed and refused, as a sample
-/// to look at.
 pub(super) fn refuse_typed(cx: &mut Ctx, id: Uuid, end: usize, typed: &str) -> Result<(), String> {
     let store = cx.session.as_ref().ok_or("no project is open")?.doc();
     let a = store.by_uuid(id).ok_or("no such association")?;
@@ -45,10 +34,6 @@ pub(super) fn refuse_typed(cx: &mut Ctx, id: Uuid, end: usize, typed: &str) -> R
     Ok(())
 }
 
-/// In the sample class model with Persistence applied and used (F6), the values of F3: Order's
-/// table set to `orders`, cached left to its default; the profile Auditing (Auditable, extending
-/// Class) applied to Commerce, and Logging (Tracked, extending Class) applied nowhere, so the picker
-/// (F4) shows each kind of row; the open diagram showing the values. Gives Order's id.
 pub(super) fn put_values(cx: &mut Ctx) -> Result<Uuid, String> {
     let (commerce, _, entity) = uml_profiles::put_profiles(cx, true)?;
     let session = cx.session.as_mut().ok_or("the sample needs a session")?;

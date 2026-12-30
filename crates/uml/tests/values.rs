@@ -1,11 +1,3 @@
-//! A value typed as text, read by its type's form (AR-935): an Integer's, a Real's, a Boolean's, an
-//! UnlimitedNatural's, a String's, an enumeration's and an opaque expression's, each made as a value
-//! specification typed by the feature's type, kept as a property's default and read back as it was
-//! typed and as a card writes it; an InstanceValue read back as a literal only when it refers to
-//! one (AR-943); nothing typed is no value; a value its form does not read, or one too long, is
-//! refused naming the value and the form, its reason typed. Null is a value of its own, which no
-//! text reads as, and a value no text rewrites without loss is told with its kind and what it says
-//! (AR-952).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{DefaultKind, Reason, WholeLimit};
@@ -21,7 +13,6 @@ use archforge_uml::{
     string_expression, time_expression, time_interval, typed_element,
 };
 
-/// A store over the core, the diagrams and UML, its ids counted up.
 fn store() -> Store {
     let mut n: u64 = 0;
     let ids = Box::new(move || {
@@ -39,7 +30,6 @@ fn store() -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A new element of `kind` named `name`, held by `owner` under `prop`.
 fn element(st: &mut Store, kind: ClassId, name: &str, owner: Obj, prop: archforge_mof::PropId) -> Obj {
     let e = st.create(kind).unwrap();
     st.set(e, named_element::NAME, MofValue::str(name)).unwrap();
@@ -47,9 +37,6 @@ fn element(st: &mut Store, kind: ClassId, name: &str, owner: Obj, prop: archforg
     e
 }
 
-/// A model of the package Types with the five built-in types, and the package Shop with the
-/// enumeration Colour (Red, Green), the enumeration Empty with no literals, and the class Order,
-/// which has an attribute typed by each, one typed by Order itself and one untyped.
 struct Shop {
     st: Store,
     order: Obj,
@@ -75,12 +62,10 @@ impl Shop {
         Shop { st, order, colour, empty }
     }
 
-    /// The built-in type named `name`.
     fn built_in(&self, name: &str) -> Obj {
         self.st.alive().find(|o| self.st.class_of(*o).ok() == Some(PRIMITIVE_TYPE) && archforge_core::name_of(&self.st, *o) == name).unwrap()
     }
 
-    /// A new attribute of Order typed by `ty`, untyped for none.
     fn attribute(&mut self, ty: Option<Obj>) -> Obj {
         let p = element(&mut self.st, PROPERTY, "a", self.order, class::OWNED_ATTRIBUTE);
         if let Some(t) = ty {
@@ -89,16 +74,12 @@ impl Shop {
         p
     }
 
-    /// A new attribute of Order typed by the built-in type `name`.
     fn typed(&mut self, name: &str) -> Obj {
         let t = self.built_in(name);
         self.attribute(Some(t))
     }
 }
 
-/// What a value typed as `typed` reads back as, through every way it is read: the value
-/// specification [`make`] made of it, read by [`stored`], [`text`] and [`show`]; then the same value
-/// kept as `p`'s default, read by [`default_text`] and [`default_shown`].
 #[derive(Debug, PartialEq)]
 struct Read {
     value: Value,
@@ -108,13 +89,10 @@ struct Read {
     default_shown: Option<String>,
 }
 
-/// The type `o` names, none when it names none.
 fn type_of(st: &Store, o: Obj) -> Option<Obj> {
     st.get(o, typed_element::TYPE).unwrap().as_ref()
 }
 
-/// `typed` read by `p`'s form, made, kept as `p`'s default and read back; the value [`stored`]
-/// gives back from either specification is the one read, and each is typed by `p`'s type.
 fn read(shop: &mut Shop, p: Obj, typed: &str) -> Read {
     let form = form_of(&shop.st, p);
     let value = parse(&shop.st, form, typed).unwrap_or_else(|e| panic!("{typed:?}: {e:?}")).unwrap_or_else(|| panic!("{typed:?} reads no value"));
@@ -128,12 +106,10 @@ fn read(shop: &mut Shop, p: Obj, typed: &str) -> Read {
     Read { value, text, shown, default_text: default_text(&shop.st, p), default_shown: default_shown(&shop.st, p) }
 }
 
-/// A [`Read`] whose text and shown text are `text` and `shown`.
 fn reads(value: Value, text: &str, shown: &str) -> Read {
     Read { value, text: text.into(), shown: shown.into(), default_text: text.into(), default_shown: Some(shown.into()) }
 }
 
-/// `typed`, read by `p`'s form, refused: the refusal's sentence, which is `said`, and its reason.
 fn refused(shop: &Shop, p: Obj, typed: &str) -> (String, Reason) {
     let e: ValueError = parse(&shop.st, form_of(&shop.st, p), typed).unwrap_err();
     let refusal = e.refusal(&shop.st);
@@ -143,13 +119,10 @@ fn refused(shop: &Shop, p: Obj, typed: &str) -> (String, Reason) {
     (e.said(&shop.st), e.reason(&shop.st))
 }
 
-/// The reason a default that does not read as `kind` gives for `value`.
 fn unread(value: &str, kind: DefaultKind) -> Reason {
     Reason::DefaultUnread { value: value.into(), kind }
 }
 
-/// A built-in type is named exactly; a property reads its values by its type: a built-in type's own
-/// form, an enumeration's literals, and text for any other type or none.
 #[test]
 fn the_built_in_types_are_named_exactly_and_every_other_type_reads_as_text() {
     let mut shop = Shop::new();
@@ -178,8 +151,6 @@ fn the_built_in_types_are_named_exactly_and_every_other_type_reads_as_text() {
     assert_eq!(form_of(&shop.st, untyped), ValueForm::Opaque);
 }
 
-/// Nothing typed, or spaces alone, is no value in every form, and a property with no default reads
-/// back none.
 #[test]
 fn nothing_typed_but_spaces_is_no_value_in_any_form() {
     let mut shop = Shop::new();
@@ -196,8 +167,6 @@ fn nothing_typed_but_spaces_is_no_value_in_any_form() {
     }
 }
 
-/// An Integer reads a whole number with an optional sign, written back without the plus or leading
-/// zeros; a fraction, an exponent or a word is refused.
 #[test]
 fn an_integer_reads_a_signed_whole_number() {
     let mut shop = Shop::new();
@@ -212,9 +181,6 @@ fn an_integer_reads_a_signed_whole_number() {
     }
 }
 
-/// An Integer is kept as a signed 64-bit number (AR-944): its largest and smallest read, and a
-/// whole number one past either, or far past, is refused naming the limit it lies past, its reason
-/// typed apart from a value that does not read.
 #[test]
 fn an_integer_past_a_signed_64_bit_number_is_refused_naming_the_limit() {
     let mut shop = Shop::new();
@@ -236,8 +202,6 @@ fn an_integer_past_a_signed_64_bit_number_is_refused_naming_the_limit() {
     }
 }
 
-/// A Real reads a finite number of digits, a point and an exponent, written back as the shortest
-/// plain number; infinity, NaN, an overflow or a comma is refused.
 #[test]
 fn a_real_reads_a_finite_number_and_writes_it_back_plainly() {
     let mut shop = Shop::new();
@@ -252,7 +216,6 @@ fn a_real_reads_a_finite_number_and_writes_it_back_plainly() {
     }
 }
 
-/// A Boolean reads true or false whatever the case, written back in lower case.
 #[test]
 fn a_boolean_reads_true_or_false_whatever_the_case() {
     let mut shop = Shop::new();
@@ -266,9 +229,6 @@ fn a_boolean_reads_true_or_false_whatever_the_case() {
     }
 }
 
-/// An UnlimitedNatural reads `*` or a whole number of 0 or more that a signed 64-bit column holds;
-/// a sign or a fraction is refused as not read, and a larger number as past the largest kept,
-/// naming it (AR-944).
 #[test]
 fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
     let mut shop = Shop::new();
@@ -289,9 +249,6 @@ fn an_unlimited_natural_reads_a_whole_number_of_zero_or_more_or_a_star() {
     }
 }
 
-/// A String keeps its text as typed, spaces and inner quotes too, and a card writes it in double
-/// quotes, an inner quote escaped; a row cut short holds that many characters; one past the longest
-/// is refused.
 #[test]
 fn a_string_is_kept_as_typed_and_written_in_double_quotes() {
     let mut shop = Shop::new();
@@ -311,10 +268,6 @@ fn a_string_is_kept_as_typed_and_written_in_double_quotes() {
     assert_eq!(refused(&shop, p, &format!("{longest}é")), (said, Reason::DefaultTooLong { max: 1000 }));
 }
 
-/// A String's inner double quote is written `\"` (UML 2.5.1, 8.2.4), as typed and on a card inside
-/// its quotes, and that text reads back as the same value: one quote, two, a trailing one; every
-/// other backslash is kept as it is, one before an escaped quote too; a row cut short escapes the
-/// quotes it holds.
 #[test]
 fn a_string_s_inner_quotes_are_written_escaped_and_read_back_as_the_same_value() {
     let mut shop = Shop::new();
@@ -338,9 +291,6 @@ fn a_string_s_inner_quotes_are_written_escaped_and_read_back_as_the_same_value()
     assert_eq!(default_within(&shop.st, p, 1), Some(r#""\"""#.into()));
 }
 
-/// An enumeration reads one of its literals whatever the case, kept as an InstanceValue and written
-/// by the literal's name; another name is refused listing the literals, and an enumeration with
-/// none takes no value.
 #[test]
 fn an_enumeration_reads_one_of_its_literals_whatever_the_case_kept_as_an_instance_value() {
     let mut shop = Shop::new();
@@ -361,10 +311,6 @@ fn an_enumeration_reads_one_of_its_literals_whatever_the_case_kept_as_an_instanc
     assert_eq!(refused(&shop, none, "Red"), (said.into(), unread("Red", DefaultKind::Literal("Empty".into()))));
 }
 
-/// An InstanceValue reads back as a literal only when it refers to an enumeration's literal; one
-/// that refers to any other InstanceSpecification reads back as that instance (UML 2.5.1, 8.6.22),
-/// one a file holds as one made here, written by the instance's name, made and kept as an
-/// InstanceValue typed by the feature's type.
 #[test]
 fn an_instance_value_reads_as_a_literal_only_when_it_refers_to_one() {
     let mut shop = Shop::new();
@@ -388,7 +334,6 @@ fn an_instance_value_reads_as_a_literal_only_when_it_refers_to_one() {
     assert_eq!((stored(&shop.st, literal), type_of(&shop.st, literal)), (Some(Value::Literal(red)), Some(colour)));
 }
 
-/// A refusal lists at most twelve of an enumeration's literals, then how many more.
 #[test]
 fn an_enumeration_s_refusal_lists_at_most_twelve_literals_and_how_many_more() {
     let mut shop = Shop::new();
@@ -402,8 +347,6 @@ fn an_enumeration_s_refusal_lists_at_most_twelve_literals_and_how_many_more() {
     assert_eq!(refused(&shop, p, "Blue").0, said);
 }
 
-/// A class's type, or none, keeps the text as typed as an opaque expression's body, written back
-/// as it is, quotes and all; one past the longest is refused.
 #[test]
 fn any_other_type_or_none_keeps_the_text_as_typed_as_an_opaque_expression() {
     let mut shop = Shop::new();
@@ -422,8 +365,6 @@ fn any_other_type_or_none_keeps_the_text_as_typed_as_an_opaque_expression() {
     assert_eq!(refused(&shop, untyped, &long), (said.into(), Reason::DefaultTooLong { max: 1000 }));
 }
 
-/// A refusal names the value trimmed and cut to forty characters; the length, spaces counted, is
-/// checked before the form.
 #[test]
 fn a_refused_value_is_named_cut_to_forty_characters_and_length_is_checked_before_form() {
     let mut shop = Shop::new();
@@ -437,7 +378,6 @@ fn a_refused_value_is_named_cut_to_forty_characters_and_length_is_checked_before
     assert!(matches!(parse(&shop.st, ValueForm::Integer, &"9".repeat(MAX_TEXT + 1)), Err(ValueError::TooLong)));
 }
 
-/// A property's new default replaces its old one, whose specification goes, and none takes it away.
 #[test]
 fn a_new_default_replaces_the_old_and_none_takes_it_away() {
     let mut shop = Shop::new();
@@ -452,9 +392,6 @@ fn a_new_default_replaces_the_old_and_none_takes_it_away() {
     assert_eq!(default_shown(&shop.st, p), None);
 }
 
-/// Null is a value of its own, kept as a LiteralNull typed by the feature's type: it reads back as
-/// null whatever form it is read again in, is written `null`, and is no text typed. The word null
-/// typed is what its form reads: a String's text, an expression's body, and nothing a number reads.
 #[test]
 fn null_is_a_value_of_its_own_that_no_text_reads_as() {
     let mut shop = Shop::new();
@@ -474,17 +411,14 @@ fn null_is_a_value_of_its_own_that_no_text_reads_as() {
     assert_eq!(show(&shop.st, typed), "\"null\"", "the String, in its quotes");
 }
 
-/// A value specification of `class` held by nothing, as a file may hold one in a slot.
 fn spec(st: &mut Store, class: ClassId) -> Obj {
     st.create(class).unwrap()
 }
 
-/// The value specification that keeps `value`.
 fn kept(st: &mut Store, value: Value) -> Obj {
     make(st, &value, None).unwrap()
 }
 
-/// An opaque expression with the bodies `bodies`, in the languages `languages`.
 fn opaque(st: &mut Store, bodies: &[&str], languages: &[&str]) -> Obj {
     let o = spec(st, OPAQUE_EXPRESSION);
     for b in bodies {
@@ -496,10 +430,6 @@ fn opaque(st: &mut Store, bodies: &[&str], languages: &[&str]) -> Obj {
     o
 }
 
-/// A value no text typed in its place keeps whole is read only, told with its metaclass and what it
-/// says as UML writes it (UML 2.5.1, 8.3 and 8.4): an expression's symbol and operands, a string
-/// expression's parts, every body of an opaque expression behind its language, the value inside a
-/// time or duration value, an interval's two ends. A value its own text gives back whole is not.
 #[test]
 fn a_value_no_text_rewrites_without_loss_is_told_with_its_kind_and_what_it_says() {
     let mut shop = Shop::new();
@@ -572,8 +502,6 @@ fn a_value_no_text_rewrites_without_loss_is_told_with_its_kind_and_what_it_says(
     }
 }
 
-/// A value that names an object is read only too, as no text names one: its object's name typed
-/// would be that text. It is written by its object's name, or by its header when it has none.
 #[test]
 fn a_value_that_names_an_object_is_told_by_its_name_or_its_header() {
     let mut shop = Shop::new();

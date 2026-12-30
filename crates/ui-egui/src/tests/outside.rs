@@ -1,5 +1,3 @@
-//! What the window says and offers once something other than Archforge changed the project (AR-1028).
-
 use std::sync::atomic::Ordering::SeqCst;
 
 use super::*;
@@ -10,7 +8,6 @@ const NEXT: &str = "New branch… keeps your work. To go on with the changed pro
 const NOT_SENT: &str = "Not sent, because the project was changed outside Archforge. Copy your question before you close the project.";
 const CLOSE: &str = "workspace.header.project.0.close";
 
-/// A project with unsaved work on screen, which the host cannot write as the project was changed outside.
 fn changed(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host, _) = work_and_earlier();
     h.state_mut().state.theme = theme;
@@ -20,7 +17,6 @@ fn changed(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingH
     (h, host)
 }
 
-/// Why the project is not saved, as an agent is told.
 fn told(h: &mut Harness<'static, Shell>) -> serde_json::Value {
     let (reply, _answer) = std::sync::mpsc::channel();
     let request = crate::control::ControlRequest {
@@ -41,7 +37,6 @@ fn says(h: &Harness<'static, Shell>, words: &str) -> bool {
     painted(h).iter().any(|t| t == words)
 }
 
-/// `words` stand whole on more than one row, as in a dialog narrower than they are.
 fn whole_in_rows(h: &Harness<'static, Shell>, words: &str) -> bool {
     h.output()
         .shapes
@@ -49,8 +44,6 @@ fn whole_in_rows(h: &Harness<'static, Shell>, words: &str) -> bool {
         .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == words && !t.galley.elided && t.galley.rows.len() > 1))
 }
 
-/// Chat asks nothing beside a change from outside, neither first nor later nor again. The question stays in its
-/// field, or its bubble, and the panel says why and to copy it. It goes once the change is taken back.
 #[test]
 fn a_question_beside_a_change_from_outside_stays_in_its_field() {
     use crate::chat::{ChatEvent, FailureKind, TurnEnd};
@@ -85,7 +78,6 @@ fn a_question_beside_a_change_from_outside_stays_in_its_field() {
     });
 }
 
-/// Why a question was not sent stands whole in the panel at its narrowest, in every language.
 #[test]
 fn why_a_question_was_not_sent_stands_whole_in_the_narrowest_panel() {
     const ROOM: f32 = 208.0;
@@ -94,7 +86,6 @@ fn why_a_question_was_not_sent_stands_whole_in_the_narrowest_panel() {
         let why = crate::i18n::tr(NOT_SENT);
         assert!(language.code == "en" || why != NOT_SENT, "{}", language.code);
         if ["ja", "zh-Hans"].contains(&language.code) {
-            // No face here draws them: each of their signs is as wide as the type is high.
             let wide: f32 = why.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum();
             let rows = wide * crate::ux::types::SMALL.size / ROOM;
             assert!(rows <= 3.7, "{}: {rows} rows", language.code);
@@ -112,14 +103,11 @@ fn why_a_question_was_not_sent_stands_whole_in_the_narrowest_panel() {
         });
         let (galley, at) = shown.unwrap_or_else(|| panic!("{}: {:?}", language.code, painted(&h)));
         assert!(!galley.elided && (2..=4).contains(&galley.rows.len()), "{}: {} rows", language.code, galley.rows.len());
-        // The switch below ends where the panel's column does.
         let width = rect_of(&h, "workspace.chat.allow-changes").right() - at.x;
         assert!(galley.size().x <= width && width <= ROOM, "{}: {:?} in {width}", language.code, galley.size());
     }
 }
 
-/// Both lines stand in the status bar for as long as the host says so, whatever else is said there, and no
-/// longer. A save that finds the change leaves the work unsaved, and an agent that asked for it is told why.
 #[test]
 fn the_status_bar_says_that_the_project_was_changed_outside() {
     in_both_appearances(|theme| {
@@ -140,7 +128,6 @@ fn the_status_bar_says_that_the_project_was_changed_outside() {
         h.run_steps(2);
         assert!(!says(&h, "Not saved"), "{theme:?}: nothing of it is left behind");
         assert!(told(&mut h).is_null(), "{theme:?}");
-        // An older reason stands behind it for an agent too, and comes back after it.
         h.state_mut().save_error = Some("the disk is full".into());
         assert_eq!(told(&mut h), "the disk is full", "{theme:?}");
         host.outside.store(true, SeqCst);
@@ -148,8 +135,6 @@ fn the_status_bar_says_that_the_project_was_changed_outside() {
     });
 }
 
-/// Without room for both lines they show whole on a card. Closed, it stays away, and the bar goes on saying it.
-/// A later change from outside is news again.
 #[test]
 fn a_narrow_window_says_it_whole_on_a_card() {
     in_both_appearances(|theme| {
@@ -170,8 +155,6 @@ fn a_narrow_window_says_it_whole_on_a_card() {
     });
 }
 
-/// The heading of a closing's question has a second row for a project's name that needs it, and what stands below
-/// moves down by it.
 #[test]
 fn a_long_name_shows_whole_in_the_heading_of_a_closing() {
     let place = |h: &Harness<'static, Shell>, starts: &str| {
@@ -198,7 +181,6 @@ fn a_long_name_shows_whole_in_the_heading_of_a_closing() {
     });
 }
 
-/// A save that failed for any other reason says Not saved, and why, to a person and to an agent.
 #[test]
 fn a_save_that_fails_for_another_reason_says_not_saved() {
     in_both_appearances(|theme| {
@@ -212,8 +194,6 @@ fn a_save_that_fails_for_another_reason_says_not_saved() {
     });
 }
 
-/// Saving and not saving would both be refused, so a closing offers neither: the project stays open or closes
-/// without writing. So does a quit, and a closing during which the change is found, by its save or by Don't save.
 #[test]
 fn a_closing_offers_to_close_without_writing() {
     let asked = |h: &Harness<'static, Shell>, what: &str| {
@@ -244,8 +224,6 @@ fn a_closing_offers_to_close_without_writing() {
         h.run_steps(3);
         assert!(h.state().quit_confirmed(), "{theme:?}: it was the last one");
 
-        // An undo back to the last save leaves nothing unsaved, but the project is without it for as long as it
-        // waits, so a quit asks about it as a closing does.
         let (mut h, host) = changed(theme);
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         host.waits.store(true, SeqCst);
@@ -266,7 +244,6 @@ fn a_closing_offers_to_close_without_writing() {
         h.state_mut().request_quit();
         h.run_steps(3);
         assert!(h.state().ask.is_none() && h.state().quit_confirmed(), "{theme:?}: with nothing waiting it asks nothing");
-        // So do both after a hold that failed, in place of only saying that.
         for leave in [Shell::request_quit, |s: &mut Shell| s.close_tab(0)] {
             let (mut h, host) = changed(theme);
             h.state_mut().session.as_mut().unwrap().undo().unwrap();
@@ -300,8 +277,6 @@ fn a_closing_offers_to_close_without_writing() {
     });
 }
 
-/// New branch… says that the branch left stays as it was changed. The work is handed over once more, though the
-/// host had it before, so that the new branch gets it; also while a version is in view.
 #[test]
 fn new_branch_hands_the_work_over_once_more() {
     in_both_appearances(|theme| {
@@ -328,15 +303,11 @@ fn new_branch_hands_the_work_over_once_more() {
             host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
             h.run_steps(6);
             assert_eq!(host.switches.lock().unwrap().len(), 1, "{theme:?}, viewing {viewing}: it goes there");
-            // As every way out does; the host finds it on the new branch.
             assert_eq!(host.written.lock().unwrap().len(), handed + 2, "{theme:?}, viewing {viewing}");
         }
     });
 }
 
-/// Work of which nothing is unsaved is not handed over for New branch…, as the host would keep it waiting then, also
-/// where the branch is not reached. It goes along with the creation: the work, not a version in view, and as a save
-/// under way left it.
 #[test]
 fn new_branch_takes_saved_work_along_and_hands_none_over() {
     in_both_appearances(|theme| {
@@ -374,9 +345,6 @@ fn new_branch_takes_saved_work_along_and_hands_none_over() {
     });
 }
 
-/// A branch that waits for a save is made also when the project closes after that save, which it asks for before the
-/// closing. It is made as well when the project stays open: the closing asks again, as the save took not all of the
-/// work, or it goes no further, as the save failed.
 #[test]
 fn new_branch_is_made_in_a_project_that_closes_once_it_is_saved() {
     in_both_appearances(|theme| {
@@ -406,8 +374,6 @@ fn new_branch_is_made_in_a_project_that_closes_once_it_is_saved() {
     });
 }
 
-/// Whatever a closing that did not go through has done with the work, the host has it again after it, and an
-/// ordinary save is asked for it. The reason the project stays open for is said until the next change.
 #[test]
 fn a_closing_that_does_not_go_through_hands_the_work_over_again() {
     in_both_appearances(|theme| {
@@ -446,10 +412,8 @@ fn a_closing_that_does_not_go_through_hands_the_work_over_again() {
     });
 }
 
-/// A way to leave current work, up to where only the host's answers are missing.
 type Leave = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
 
-/// Every way out of current work that goes through the window; the list of the chip is taken from the keyboard.
 const LEAVES: [Leave; 8] = [
     ("a branch row", |h, _| {
         click_id(h, "workspace.versions.branch.row.try-cancellations");
@@ -495,15 +459,11 @@ const LEAVES: [Leave; 8] = [
 const SAVE_FIRST: &str = "Save version and switch";
 const NEW_BRANCH: &str = "New branch…";
 
-/// What the host was handed of the project shown: how often, and the last of it.
 fn handed(host: &SavingHost) -> (usize, Option<archforge_mof::rows::Rows>) {
     let written = host.written.lock().unwrap();
     (written.len(), written.last().map(|w| w.1.clone()))
 }
 
-/// Unsaved work goes over whole once more when it is really left, whichever way that is, though the host had it
-/// before: a save that was refused may have left the project without it. One still under way is waited for first,
-/// so that its refusal is known. Work that is saved does not go over again.
 #[test]
 fn leaving_hands_unsaved_work_over_once_more_behind_a_refused_save() {
     in_both_appearances(|theme| {
@@ -552,7 +512,6 @@ fn leaving_hands_unsaved_work_over_once_more_behind_a_refused_save() {
     });
 }
 
-/// So does Stop and go on in Chat's question before each of them.
 #[test]
 fn stop_and_go_on_hands_the_work_over_behind_a_refused_save() {
     use crate::chat::{ChatEvent, TurnEnd};
@@ -588,8 +547,6 @@ fn stop_and_go_on_hands_the_work_over_behind_a_refused_save() {
     });
 }
 
-/// A closing refused while its project stands behind another one: its work goes over again once it shows, also when
-/// the other one is held then. The other one's is left alone.
 #[test]
 fn a_refused_closing_behind_another_project_hands_its_own_work_over_again() {
     in_both_appearances(|theme| {
@@ -623,9 +580,6 @@ fn a_refused_closing_behind_another_project_hands_its_own_work_over_again() {
     });
 }
 
-/// A switch or a restore that ends as the project was changed outside says so with what can be done, not that the
-/// work could not be kept, and leaves nothing of it in the status bar. While nothing is saved no question says that
-/// the work stays on the branch: the switch is tried at once.
 #[test]
 fn a_switch_and_a_restore_stopped_by_it_say_so() {
     in_both_appearances(|theme| {
@@ -648,7 +602,6 @@ fn a_switch_and_a_restore_stopped_by_it_say_so() {
         assert!(h.state().ask.is_none(), "{theme:?}: it asks nothing");
         h.run_steps(4);
         assert!(says(&h, &said) && h.state().save_error.is_none(), "{theme:?}: {:?}", painted(&h));
-        // Another reason is told as ever, also while the host says that the project was changed.
         let (mut h, host) = changed(theme);
         *host.switch_refused.lock().unwrap() = Some("The branch is gone.".into());
         h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
@@ -672,8 +625,6 @@ fn a_switch_and_a_restore_stopped_by_it_say_so() {
     });
 }
 
-/// The question before a switch says that unsaved work stays on its branch. Once the project was changed outside it
-/// cannot, so the question closes: nothing is switched, and the status bar says why. How a switch failed stays.
 #[test]
 fn the_question_before_a_switch_closes_once_the_change_is_known() {
     in_both_appearances(|theme| {
@@ -693,7 +644,6 @@ fn the_question_before_a_switch_closes_once_the_change_is_known() {
     });
 }
 
-/// How a quit begins; the last is asked for while a hold runs, and waits for it.
 type Quit = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
 const QUITS: [Quit; 4] = [
     ("the menu", |h, _| crate::actions::run(h.state_mut(), crate::actions::QUIT)),
@@ -702,8 +652,6 @@ const QUITS: [Quit; 4] = [
     ("a quit that waited for a hold", |h, host| through_hold(h, host, Shell::request_quit, Shell::end_hold)),
 ];
 
-/// A project whose work was undone, which leaves nothing unsaved, and the undo still on its way to it: shown, or
-/// behind another one.
 fn undone(theme: ThemeKind, behind: bool) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host, _) = work_and_earlier();
     h.state_mut().state.theme = theme;
@@ -719,8 +667,6 @@ fn undone(theme: ThemeKind, behind: bool) -> (Harness<'static, Shell>, std::sync
 }
 const LIBRARY: &str = "/tmp/Library.archforge";
 
-/// Every project is looked at anew after each answer: one that turns out to be changed outside while its undo waits, or
-/// that gets work, while quitting asks about another one is asked about next.
 #[test]
 fn quitting_asks_about_a_project_that_changes_during_another_question() {
     in_both_appearances(|theme| {
@@ -751,8 +697,6 @@ fn quitting_asks_about_a_project_that_changes_during_another_question() {
     });
 }
 
-/// Quitting closes a project that was changed outside without writing, and that closing fails: the window stays, and the
-/// same question comes again, for unsaved work and for a refused undo. Keep open ends the quit.
 #[test]
 fn quitting_asks_again_when_closing_without_writing_fails() {
     in_both_appearances(|theme| {
@@ -785,8 +729,6 @@ fn quitting_asks_again_when_closing_without_writing_fails() {
     });
 }
 
-/// Why a closing failed is old news once a save has worked, also one that ends while another project shows: the
-/// status bar says that the project is saved, and closing it asks nothing.
 #[test]
 fn a_save_that_works_takes_back_why_a_closing_failed() {
     in_both_appearances(|theme| {
@@ -823,8 +765,6 @@ fn a_save_that_works_takes_back_why_a_closing_failed() {
     });
 }
 
-/// Without a change from outside, quitting with nothing unsaved goes ahead at once. What is on its way to a project, or
-/// could not be written, is left to the host, which writes it as it ends.
 #[test]
 fn quitting_with_nothing_unsaved_asks_and_waits_for_nothing() {
     in_both_appearances(|theme| {
@@ -839,8 +779,6 @@ fn quitting_with_nothing_unsaved_asks_and_waits_for_nothing() {
     });
 }
 
-/// While quitting closes one project, it cannot be told what became of another one's change of branch. Closing that one
-/// without writing fails: it stays held and read-only, nothing of it is handed over, and the window stays.
 #[test]
 fn a_project_held_until_closed_stays_held_when_its_closing_fails_while_quitting() {
     for quit in [false, true] {

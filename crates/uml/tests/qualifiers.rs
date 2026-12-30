@@ -1,9 +1,3 @@
-//! Qualified associations through the engine (AR-127): qualifiers added, edited, moved and removed
-//! on an association's end, each one undo step; a name another qualifier of the end has, whatever
-//! the case, refused with the other wrong edits, changing nothing; a type from the type selector, a
-//! built-in one or the model's own; qualifiers kept apart from attributes and roles; renaming and
-//! reconnecting the association keeping them; the line's qualifier box on two diagrams; saved as
-//! rows and read back identical; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -16,7 +10,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -27,7 +20,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -41,19 +33,16 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// The storage's tables and junctions: the core's, the diagrams' and UML's.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     (tables, junctions)
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -61,13 +50,11 @@ fn session() -> S {
     session_over(st)
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes nothing.
 fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was not refused"));
@@ -75,12 +62,10 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -98,7 +83,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -110,8 +94,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// A package `shop` with Order, OrderLine and Product, an association `contains` from Order to
-/// OrderLine whose OrderLine end is `line`, and a UML structure diagram of `shop` showing them.
 struct Shop {
     shop: String,
     order: String,
@@ -138,8 +120,6 @@ fn shop(s: &mut S) -> Shop {
     Shop { shop, order, line, product, contains, d }
 }
 
-/// The ends `uml.relationship.list` gives for `contains`, among the relationships of whichever
-/// class it touches.
 fn ends(s: &mut S, shop: &Shop) -> Vec<Json> {
     for class in [&shop.order, &shop.line, &shop.product] {
         let out = s.execute("uml.relationship.list", &json!({ "class": class })).unwrap().value;
@@ -150,20 +130,16 @@ fn ends(s: &mut S, shop: &Shop) -> Vec<Json> {
     panic!("no class lists contains")
 }
 
-/// The names of end `i`'s qualifiers, as the read gives them.
 fn names(s: &mut S, shop: &Shop, i: usize) -> Vec<String> {
     ends(s, shop)[i]["qualifiers"].as_array().unwrap().iter().map(|q| q["name"].as_str().unwrap().to_string()).collect()
 }
 
-/// The rows of the qualifier box the line draws at each end.
 fn boxes(s: &S, shop: &Shop) -> [Vec<String>; 2] {
     let st = s.doc();
     let line = archforge_uml::figures::line(st, obj(st, &shop.contains)).unwrap();
     [line.ends[0].qualifiers.clone(), line.ends[1].qualifiers.clone()]
 }
 
-/// A qualifier is added to the Order end, edited, moved and removed, each one undo step; the line
-/// draws its box at that end, rows in model order, and the read lists them.
 #[test]
 fn qualifiers_are_added_edited_moved_and_removed_each_one_undo_step() {
     let mut s = session();
@@ -177,28 +153,23 @@ fn qualifiers_are_added_edited_moved_and_removed_each_one_undo_step() {
     );
     assert_eq!(names(&mut s, &shop, 0), ["lineNo", "kind"]);
     assert_eq!(boxes(&s, &shop)[0], ["lineNo : Integer", "kind : String [0..1]"], "rows in model order");
-    // Placed first with at.
     let first = one_step(&mut s, "uml.qualifier.add", json!({ "association": shop.contains, "end": 0, "name": "batch", "at": 0 }));
     assert_eq!(names(&mut s, &shop, 0), ["batch", "lineNo", "kind"]);
-    // Edited: a field left out is kept, an empty one cleared.
     one_step(&mut s, "uml.qualifier.set", json!({ "qualifier": line_no, "name": "position" }));
     assert_eq!(boxes(&s, &shop)[0][1], "position : Integer", "the type kept");
     one_step(&mut s, "uml.qualifier.set", json!({ "qualifier": kind, "type": "", "multiplicity": "" }));
     assert_eq!(boxes(&s, &shop)[0][2], "kind");
-    // Moved.
     one_step(&mut s, "uml.qualifier.move", json!({ "qualifier": first, "at": 2 }));
     assert_eq!(names(&mut s, &shop, 0), ["position", "kind", "batch"]);
     one_step(&mut s, "uml.qualifier.move", json!({ "qualifier": first, "at": 0 }));
     one_step(&mut s, "uml.qualifier.move", json!({ "qualifier": first, "at": -1 }));
     assert_eq!(names(&mut s, &shop, 0), ["position", "kind", "batch"], "-1 is the last place");
-    // Removed through element.remove, alone.
     let before = picture(s.doc());
     s.execute("element.remove", &json!({ "ids": [kind] })).unwrap();
     assert_eq!(names(&mut s, &shop, 0), ["position", "batch"]);
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "one step");
     s.redo().unwrap();
-    // The read gives each qualifier's id, type and multiplicity; the far end is unchanged.
     let e = ends(&mut s, &shop);
     assert_eq!(e[0]["qualifiers"][0]["type"]["name"], json!("Integer"));
     assert_eq!(e[0]["qualifiers"][0]["id"], json!(line_no));
@@ -206,8 +177,6 @@ fn qualifiers_are_added_edited_moved_and_removed_each_one_undo_step() {
     assert!(e[1]["qualifiers"].as_array().unwrap().is_empty());
 }
 
-/// A name the end's other qualifier has, whatever the case, is refused naming it, as are the
-/// other wrong edits; nothing changes and no undo step is made.
 #[test]
 fn a_duplicate_name_and_the_other_wrong_edits_are_refused_changing_nothing() {
     let mut s = session();
@@ -221,7 +190,6 @@ fn a_duplicate_name_and_the_other_wrong_edits_are_refused_changing_nothing() {
     assert!(e.contains("has a qualifier named lineNo already"), "{e}");
     assert!(e.contains(r#"reason: Some(NameTaken { kind: "qualifier", name: "lineNo" })"#), "typed, naming the qualifier that has it: {e}");
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
-    // The same name on the other end is another end's.
     run(&mut s, "uml.qualifier.add", json!({ "association": shop.contains, "end": 1, "name": "lineNo" }));
     for (cmd, p, key) in [
         ("uml.qualifier.add", json!({ "association": shop.contains, "end": 0, "name": "" }), "empty"),
@@ -235,7 +203,6 @@ fn a_duplicate_name_and_the_other_wrong_edits_are_refused_changing_nothing() {
         let e = refused(&mut s, cmd, p);
         assert!(e.contains(key), "{key}: {e}");
     }
-    // An attribute is no qualifier, and a qualifier no attribute.
     let id = run(&mut s, "uml.attribute.add", json!({ "class": shop.order, "name": "id" }));
     let e = refused(&mut s, "uml.qualifier.set", json!({ "qualifier": id, "name": "y" }));
     assert!(e.contains("is no qualifier"), "{e}");
@@ -243,7 +210,6 @@ fn a_duplicate_name_and_the_other_wrong_edits_are_refused_changing_nothing() {
     assert!(e.contains("not a class's"), "{e}");
     let e = refused(&mut s, "uml.attribute.move", json!({ "attribute": line_no, "at": 0 }));
     assert!(e.contains("belongs to no class"), "{e}");
-    // An end holds at most 32.
     for i in 2..qualifiers::MAX_QUALIFIERS {
         run(&mut s, "uml.qualifier.add", json!({ "association": shop.contains, "end": 0, "name": format!("q{i}") }));
     }
@@ -251,8 +217,6 @@ fn a_duplicate_name_and_the_other_wrong_edits_are_refused_changing_nothing() {
     assert!(e.contains("at most 32"), "{e}");
 }
 
-/// A qualifier's type comes from the type selector's choices: a built-in type by its name, made in
-/// Types once, or a type of the model's own by its id; a type that goes leaves it without one.
 #[test]
 fn a_qualifier_takes_a_built_in_type_or_one_of_the_model_s_own() {
     let mut s = session();
@@ -270,8 +234,6 @@ fn a_qualifier_takes_a_built_in_type_or_one_of_the_model_s_own() {
     assert_eq!(boxes(&s, &shop)[0], ["a : Integer", "b"], "the type gone, the qualifier kept");
 }
 
-/// Qualifiers are neither attributes nor roles: Order's card and attributes leave them out, its
-/// end's role stays, a skill is refused on one, and they go with their association.
 #[test]
 fn qualifiers_stay_apart_from_attributes_and_roles_and_go_with_their_association() {
     let mut s = session();
@@ -287,7 +249,6 @@ fn qualifiers_stay_apart_from_attributes_and_roles_and_go_with_their_association
     assert_eq!(ends(&mut s, &shop)[0]["role"], json!("order"), "the role is the end's own");
     let e = s.execute("skill.add", &json!({ "subject": q, "name": "Rule", "body": "x" })).unwrap_err().to_string();
     assert!(e.contains("a qualifier carries no skill"), "{e}");
-    // Deleting the association takes its qualifiers along, and undo brings them back.
     let before = picture(s.doc());
     s.execute("element.remove", &json!({ "ids": [shop.contains] })).unwrap();
     assert!(!alive(&s, &q));
@@ -295,8 +256,6 @@ fn qualifiers_stay_apart_from_attributes_and_roles_and_go_with_their_association
     assert_eq!(picture(s.doc()), before);
 }
 
-/// Renaming the association, its end's role, and reconnecting either end keep the qualifiers; a
-/// reconnection refused for its own reason leaves them as they were.
 #[test]
 fn renaming_and_reconnecting_keep_the_qualifiers() {
     let mut s = session();
@@ -305,20 +264,16 @@ fn renaming_and_reconnecting_keep_the_qualifiers() {
     run(&mut s, "uml.relationship.rename", json!({ "relationship": shop.contains, "name": "holds" }));
     run(&mut s, "uml.association.set-end", json!({ "association": shop.contains, "end": 0, "role": "owner" }));
     assert_eq!(names(&mut s, &shop, 0), ["lineNo"]);
-    // The far end moves to Product: the box stays at Order.
     run(&mut s, "uml.relationship.reconnect", json!({ "relationship": shop.contains, "end": "target", "class": shop.product }));
     assert_eq!(boxes(&s, &shop)[0], ["lineNo : Integer"]);
-    // The qualified end moves to OrderLine: its qualifiers go with it.
     run(&mut s, "uml.relationship.reconnect", json!({ "relationship": shop.contains, "end": "source", "class": shop.line }));
     assert_eq!(ends(&mut s, &shop)[0]["class"], json!(shop.line));
     assert_eq!(boxes(&s, &shop)[0], ["lineNo : Integer"]);
-    // Onto an enumeration: refused, the qualifiers as they were.
     let status = run(&mut s, "uml.enumeration.add", json!({ "package": shop.shop, "name": "Status" }));
     refused(&mut s, "uml.relationship.reconnect", json!({ "relationship": shop.contains, "end": "source", "class": status }));
     assert_eq!(names(&mut s, &shop, 0), ["lineNo"]);
 }
 
-/// Every diagram that shows the association draws the same box: the content is the model's.
 #[test]
 fn the_box_is_drawn_on_every_diagram_that_shows_the_line() {
     let mut s = session();
@@ -341,7 +296,6 @@ fn the_box_is_drawn_on_every_diagram_that_shows_the_line() {
     }
 }
 
-/// Qualifiers, their types, multiplicities and order, saved as rows, read back identical.
 #[test]
 fn qualifiers_are_saved_and_read_back_identical() {
     let mut s = session();
@@ -359,7 +313,6 @@ fn qualifiers_are_saved_and_read_back_identical() {
     assert_eq!(boxes(&back, &shop)[0], ["batch", "lineNo : Integer", "kind : Product [0..1]"]);
 }
 
-/// The sweep over the qualifier commands breaks nothing.
 #[test]
 fn the_sweep_over_qualifiers_breaks_nothing() {
     let mut s = session();

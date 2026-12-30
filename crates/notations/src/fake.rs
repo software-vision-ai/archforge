@@ -1,13 +1,3 @@
-//! A fake notation for the tests of what holds notations without naming one (ADR 0005): the
-//! shell's, whose own tests give it this notation's screens part, and the project store's. Its
-//! model is archforge-mof's toy metamodel: packages holding classes and the associations between
-//! them, a class's attributes, operations and generalizations, an element's description in an owned
-//! comment. Its first diagram kind, [`KIND`], is of a package and shows its classes as cards and
-//! their generalizations and associations as lines; a sketch is rough or neat ([`TYPES`]). Its
-//! second, [`OUTLINE`], is of a package, has no types and shows no element.
-//! Its commands add, rename, list and read them; the shell's removal removes them. Kept as small
-//! as the interfaces allow; behind the `testing` feature, never shipped.
-
 use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
 use archforge_diagram::grid::Outline;
 use archforge_diagram::{Notation, ProjectView, Rect, Removed, Standing};
@@ -27,37 +17,23 @@ use serde_json::{Value as Json, json};
 
 use crate::{Notations, Part};
 
-/// The fake notation's first diagram kind: a sketch of a package's classes.
 pub const KIND: &str = "test.sketch";
 
-/// The fake notation's second diagram kind: an outline of a package, which holds notes alone. It
-/// lets the shell's tests ask a kind without types, and one that shows no element.
 pub const OUTLINE: &str = "test.outline";
 
-/// The types of a sketch, the default first, as their keys: a rough sketch unless said otherwise,
-/// or a neat one. They change nothing it shows; they let the tests of what holds notations tell a
-/// kind with types from one without.
 pub const TYPES: [&str; 2] = ["rough", "neat"];
 
-/// The name of a class whose drawing fills only a part of its node, [`part`]: it lets the shell's tests
-/// tell where a node is drawn from the node itself.
 pub const PART: &str = "Drawn in part";
 
-/// What the drawing of a class named [`PART`] fills of its node at `at`: the left half of its top half,
-/// and as its name a bar as wide as the node at its bottom, with nothing between the two.
 pub fn part(at: &Rect) -> Outline {
     let (w, h) = (at.width, at.height);
     Outline { body: Rect::new(at.x, at.y, w / 2.0, h / 2.0), name: vec![Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)] }
 }
 
-/// The most characters a name of the fake notation's takes.
 pub const MAX_NAME: usize = 128;
 
-/// The fake notation alone, composed: the toy metamodel's part, the notation and its commands, with
-/// no commit check.
 pub static NOTATIONS: Notations = Notations::new(PARTS, VIEWS, commands, None);
 
-/// What the toy metamodel brings to a project's store.
 const PARTS: &[Part] = &[Part {
     name: "sketch",
     metamodel: archforge_mof::toy::metamodel,
@@ -76,14 +52,10 @@ const PARTS: &[Part] = &[Part {
     methods: METHODS,
 }];
 
-/// A class named [`UNIT`] rests on its package, for the tests of the project store.
 const RESTS: &[Rest] = &[Rest::Owner { class: CLASS, names: &[UNIT], on: &[PACKAGE] }];
 
-/// The name of a class that rests on its package: a merge keeps it only while the package has the name
-/// and the owner it had when the class was named or came to it.
 pub const UNIT: &str = "Unit";
 
-/// What two branches may do to the sketch's lists.
 const LISTS: &[(PropId, ListRule)] = &[
     (PACKAGE_PACKAGED_ELEMENT, ListRule::Additions),
     (CLASS_OWNED_ATTRIBUTE, ListRule::Additions),
@@ -97,24 +69,18 @@ const LISTS: &[(PropId, ListRule)] = &[
     (ASSOCIATION_OWNED_END, ListRule::Whole),
 ];
 
-/// The classes whose elements never stand inside anything they hold in a list.
 const LEAVES: &[ClassId] = &[CLASS, PROPERTY, OPERATION, PARAMETER, GENERALIZATION, ASSOCIATION, COMMENT, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL];
 
-/// The fake notation's control methods (ADR 0006), which the shell's tests answer with a job of
-/// their own screens: the job started, how it stands, and stopped.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec { name: "sketch.job.request", label: "Start the sketch's job", params: "", changes: false },
     MethodSpec { name: "sketch.job.status", label: "How a sketch's job stands", params: "request: integer; the job's number", changes: false },
     MethodSpec { name: "sketch.job.cancel", label: "Stop a sketch's job", params: "request: integer; the job's number", changes: false },
 ];
 
-/// The notation the view asks.
 static VIEWS: &[&dyn Notation] = &[&Sketch];
 
-/// The id column every table starts with.
 const ID: Column = Column { name: "id", prop: None, sql: "BINARY(16) NOT NULL PRIMARY KEY" };
 
-/// One table for each class the notation makes, and for the literals a multiplicity's bounds are.
 const TABLES: &[Table] = &[
     Table { name: "sketch_package", class: PACKAGE, columns: &[ID, Column { name: "name", prop: Some(NAMED_ELEMENT_NAME), sql: "MEDIUMTEXT NULL" }] },
     Table {
@@ -170,7 +136,6 @@ const TABLES: &[Table] = &[
     },
 ];
 
-/// One list table for each list the notation fills.
 const JUNCTIONS: &[Junction] = &[
     Junction { name: "sketch_package_packaged_element", class: PACKAGE, prop: PACKAGE_PACKAGED_ELEMENT, ordered: false, reference: true },
     Junction { name: "sketch_package_owned_comment", class: PACKAGE, prop: ELEMENT_OWNED_COMMENT, ordered: false, reference: true },
@@ -202,54 +167,37 @@ thread_local! {
     static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times a card of the fake notation has been measured where it is drawn on this thread
-/// ([`archforge_diagram::grid::drawn_bounds`] asks its rows given back each time): what a shell test
-/// reads to tell a frame that reads its index from one that measures every card again (AR-946).
 pub fn measured() -> usize {
     MEASURED.get()
 }
 
-/// The fake notation: packages of classes, each sketched as a card with its attributes and its
-/// operations, their
-/// generalizations as lines with a triangle at the general end and a text at the specific one, and
-/// their associations as plain lines that may show their names.
 pub struct Sketch;
 
 impl Notation for Sketch {
-    /// "Sketch".
     fn name(&self) -> &'static str {
         "Sketch"
     }
-    /// The toy metamodel's.
     fn metamodel(&self) -> u16 {
         INDEX
     }
-    /// [`KIND`], then [`OUTLINE`].
     fn kinds(&self) -> &'static [&'static str] {
         &[KIND, OUTLINE]
     }
-    /// A sketch is rough or neat ([`TYPES`]).
     fn types(&self, kind: &str) -> &'static [&'static str] {
         if kind == KIND { &TYPES } else { &[] }
     }
-    /// A sketch and an outline are of an element.
     fn needs_element(&self, kind: &str) -> bool {
         kind == KIND || kind == OUTLINE
     }
-    /// A sketch is of a package, an outline of a package or a class.
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
         (kind == KIND || kind == OUTLINE) && class == PACKAGE || kind == OUTLINE && class == CLASS
     }
-    /// A sketch shows its classes as cards.
     fn shows(&self, kind: &str, class: ClassId) -> bool {
         kind == KIND && class == CLASS
     }
-    /// Their generalizations and associations as lines.
     fn connects(&self, kind: &str, class: ClassId) -> bool {
         kind == KIND && (class == GENERALIZATION || class == ASSOCIATION)
     }
-    /// A generalization's specific class, which holds it, then its general one; an association's
-    /// classes, its first end's then its second's.
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)> {
         if store.class_of(element).ok()? == ASSOCIATION {
             let typed = |end: &Value| store.get(end.as_ref()?, TYPED_ELEMENT_TYPE).ok()?.as_ref();
@@ -260,11 +208,9 @@ impl Notation for Sketch {
         let general = store.get(element, GENERALIZATION_GENERAL).ok()?.as_ref()?;
         Some((specific, general))
     }
-    /// An association's line may show its name and each end's role.
     fn text_slots(&self, class: ClassId) -> &'static [&'static str] {
         if class == ASSOCIATION { &["name", "from_end", "to_end"] } else { &[] }
     }
-    /// An association's name, or the role of its first or its second end.
     fn slot_text(&self, store: &Store, element: Obj, slot: &str) -> String {
         let end = |n: usize| {
             let ends = store.list(element, ASSOCIATION_OWNED_END).unwrap_or_default();
@@ -277,16 +223,13 @@ impl Notation for Sketch {
             _ => String::new(),
         }
     }
-    /// None, each time counted ([`measured`]).
     fn card_rows_given_back(&self, _: &Store, _: Obj, _: Obj) -> f32 {
         MEASURED.set(MEASURED.get().saturating_add(1));
         0.0
     }
-    /// A class named [`PART`] fills a part of its node ([`part`]), any other all of it.
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
         (archforge_core::name_of(store, element) == PART).then(|| part(at))
     }
-    /// A class's card: its name, its attributes, then its operations.
     fn card(&self, store: &Store, element: Obj, _: Obj) -> Option<Card> {
         let rows = |prop| {
             store
@@ -311,8 +254,6 @@ impl Notation for Sketch {
             owner_path: Vec::new(),
         })
     }
-    /// A generalization's line: a text at the specific end, a triangle at the general one; an
-    /// association's: a plain line.
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
         if store.class_of(element).ok()? == ASSOCIATION {
             return None;
@@ -332,18 +273,12 @@ impl Notation for Sketch {
             title: None,
         })
     }
-    /// A skill may sit on a package or a class.
     fn skill_subjects(&self) -> &'static [ClassId] {
         &[PACKAGE, CLASS]
     }
-    /// A skill may aim at every class or every attribute.
     fn skill_kinds(&self) -> &'static [(ClassId, &'static str)] {
         &[(CLASS, "class"), (PROPERTY, "attribute")]
     }
-    /// Removes packages with their classes and associations, classes with their generalizations and
-    /// associations both ways and their attributes, attributes, generalizations and associations,
-    /// each with the figures that show it. An association's end goes only with its association:
-    /// refused alone, named by its name or, without one, its id, the reason typed.
     fn remove(&self, store: &mut Store, objs: &[Obj]) -> Result<Removed, CommandError> {
         for o in objs {
             if store.container(*o).map_err(fail)?.is_some_and(|(_, prop)| prop == ASSOCIATION_OWNED_END) {
@@ -367,13 +302,9 @@ impl Notation for Sketch {
         }
         Ok(standing.removed(store, gone))
     }
-    /// Every element of the sketch but an association, so that a test has a kind that takes none.
     fn takes_description(&self, store: &Store, obj: Obj) -> bool {
         store.class_of(obj).is_ok_and(|class| class != ASSOCIATION)
     }
-    /// Keeps the description as the body of the element's first owned comment, made for it; an
-    /// empty text clears it, and one with a control character other than a line break or a tab
-    /// is refused.
     fn describe(&self, store: &mut Store, obj: Obj, text: &str) -> Result<(), CommandError> {
         if !self.takes_description(store, obj) {
             return Err(CommandError::about("element", "an association of the sketch takes no description").because(Reason::TakesNoDescription));
@@ -392,18 +323,15 @@ impl Notation for Sketch {
         };
         store.set(comment, COMMENT_BODY, if text.is_empty() { Value::Null } else { Value::str(text) }).map_err(fail)
     }
-    /// The body of the element's first owned comment.
     fn description(&self, store: &Store, obj: Obj) -> String {
         described(store, obj).and_then(|c| store.get(c, COMMENT_BODY).ok()?.as_str().map(str::to_string)).unwrap_or_default()
     }
 }
 
-/// The comment that holds `obj`'s description, its first owned one.
 fn described(store: &Store, obj: Obj) -> Option<Obj> {
     store.list(obj, ELEMENT_OWNED_COMMENT).ok()?.first()?.as_ref()
 }
 
-/// Removes `obj` with what goes with it and the figures that show it; how many objects went.
 fn remove_one(st: &mut Store, obj: Obj) -> Result<usize, Invalid> {
     let mut gone = 0;
     let class = st.class_of(obj)?;
@@ -440,17 +368,14 @@ fn remove_one(st: &mut Store, obj: Obj) -> Result<usize, Invalid> {
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// A store refusal, as a command's failure.
 fn fail(e: Invalid) -> CommandError {
     CommandError::new(e.to_string())
 }
 
-/// The text under `key`, empty when there is none.
 fn text<'a>(p: &'a Params, key: &str) -> &'a str {
     p.str(key).unwrap_or_default()
 }
 
-/// The element of `class` the id under `key` names, refused naming the key when it names none.
 fn id_of(ctx: &C<'_>, p: &Params, key: &str, class: ClassId) -> Result<Obj, CommandError> {
     let id = text(p, key);
     archforge_mof::Uuid::parse(id)
@@ -467,14 +392,10 @@ fn id_of(ctx: &C<'_>, p: &Params, key: &str, class: ClassId) -> Result<Obj, Comm
         })
 }
 
-/// The id of `obj` as the commands answer it.
 fn answer(ctx: &C<'_>, obj: Obj) -> R {
     Ok(json!({ "id": ctx.doc.uuid(obj).map_err(fail)?.to_string() }))
 }
 
-/// Refuses a name the shared name rules refuse under `key`, and one another element of `list` of
-/// `owner` has, naming the
-/// element of `kind` that has it.
 fn named(ctx: &C<'_>, key: &str, name: &str, owner: Obj, list: PropId, except: Option<Obj>, kind: &'static str) -> Result<(), CommandError> {
     if let Some(problem) = archforge_core::skills::name_problem(name, MAX_NAME) {
         return Err(CommandError::about(key, format!("the name {problem}")).because(problem.reason));
@@ -489,7 +410,6 @@ fn named(ctx: &C<'_>, key: &str, name: &str, owner: Obj, list: PropId, except: O
     }
 }
 
-/// The project's model root.
 fn model(ctx: &C<'_>) -> Result<Obj, CommandError> {
     ctx.doc
         .alive()
@@ -497,22 +417,18 @@ fn model(ctx: &C<'_>) -> Result<Obj, CommandError> {
         .ok_or_else(|| CommandError::new("the project has no model root"))
 }
 
-/// Whether the store holds an element of `class`.
 fn any_of(store: &Store, class: ClassId) -> bool {
     store.alive().any(|o| store.class_of(o).ok() == Some(class))
 }
 
-/// Available once there is a package.
 fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if any_of(f.doc, PACKAGE) { Ok(()) } else { Err("There is no package yet.") }
 }
 
-/// Available once there is a class.
 fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if any_of(f.doc, CLASS) { Ok(()) } else { Err("There is no class yet.") }
 }
 
-/// `sketch.package.add`: a package of the model, selected.
 fn package_add(ctx: &mut C<'_>, p: &Params) -> R {
     let name = text(p, "name");
     let m = model(ctx)?;
@@ -524,7 +440,6 @@ fn package_add(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.package.rename`.
 fn package_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx, p, "package", PACKAGE)?;
     let name = text(p, "name");
@@ -533,7 +448,6 @@ fn package_rename(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.package.list`: every package, its id and name.
 fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
     let st = &*ctx.doc;
     let all = st.alive().filter(|o| st.class_of(*o).ok() == Some(PACKAGE));
@@ -542,7 +456,6 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
     ))
 }
 
-/// `sketch.class.add`: a class of the package, selected.
 fn class_add(ctx: &mut C<'_>, p: &Params) -> R {
     let package = id_of(ctx, p, "package", PACKAGE)?;
     let name = text(p, "name");
@@ -554,7 +467,6 @@ fn class_add(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.class.rename`.
 fn class_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx, p, "class", CLASS)?;
     let name = text(p, "name");
@@ -565,7 +477,6 @@ fn class_rename(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.class.list`: the package's classes, each its id and name.
 fn class_list(ctx: &mut C<'_>, p: &Params) -> R {
     let package = id_of(ctx, p, "package", PACKAGE)?;
     let st = &*ctx.doc;
@@ -583,7 +494,6 @@ fn class_list(ctx: &mut C<'_>, p: &Params) -> R {
     ))
 }
 
-/// `sketch.class.get`: the class's id and name, and each of its attributes' and operations'.
 fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     let class = id_of(ctx, p, "class", CLASS)?;
     let st = &*ctx.doc;
@@ -597,7 +507,6 @@ fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(out)
 }
 
-/// `sketch.attribute.add`: an attribute at the end of the class's.
 fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     let class = id_of(ctx, p, "class", CLASS)?;
     let name = text(p, "name");
@@ -608,7 +517,6 @@ fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.operation.add`: an operation at the end of the class's.
 fn operation_add(ctx: &mut C<'_>, p: &Params) -> R {
     let class = id_of(ctx, p, "class", CLASS)?;
     let name = text(p, "name");
@@ -619,7 +527,6 @@ fn operation_add(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, o)
 }
 
-/// `sketch.inherit.add`: the specific class becomes a kind of the general one.
 fn inherit_add(ctx: &mut C<'_>, p: &Params) -> R {
     let specific = id_of(ctx, p, "specific", CLASS)?;
     let general = id_of(ctx, p, "general", CLASS)?;
@@ -632,8 +539,6 @@ fn inherit_add(ctx: &mut C<'_>, p: &Params) -> R {
     answer(ctx, g)
 }
 
-/// `sketch.association.add`: an association between two classes, in the first one's package, each
-/// end typed by its class and named by its role when one is given; its id and its two ends' ids.
 fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     let from = id_of(ctx, p, "from", CLASS)?;
     let to = id_of(ctx, p, "to", CLASS)?;
@@ -656,7 +561,6 @@ fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": ctx.doc.uuid(a).map_err(fail)?.to_string(), "ends": ends }))
 }
 
-/// The fake notation's commands.
 fn commands() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!("sketch.package.add", "Add package", &["Package"], None, "name: string; the package's name", always, package_add),

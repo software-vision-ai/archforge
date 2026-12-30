@@ -1,19 +1,3 @@
-//! A package's default diagram through its binding (AR-575): each state built by hand in a store
-//! under fixed ids: bound, none yet, missing, duplicate, a dead, a wrong-kind and a foreign target,
-//! a profile, and every problem of a store in a stable order, which UML reports as a project opens
-//! in the words every notation uses (AR-782); the diagrams a package may take as its default
-//! (AR-584).
-//! Each state read through `uml.package.default.get`, on the revision its caller read, as a
-//! read-only tool that leaves no undo step (AR-576). A diagram a binding names stays: removing it,
-//! or an element of another one's, is refused typed with nothing changed (AR-578), an association
-//! class's that goes with its end among them. A package's first UML structure diagram is bound as its
-//! default as it is made, and only that one (AR-579). `uml.package.default.set` makes the binding,
-//! keeps its id when it names another diagram, changes nothing for the same one, mends several into
-//! one, and refuses anything but one of the package's own UML structure diagrams on the revision read
-//! (AR-580). A nested package handing a structure diagram up to a package with no sound default,
-//! the root among them, is refused with nothing changed; one handing up none goes (AR-673).
-//! Below a package a profile holds, read back from rows, the handoff passes the profile when it
-//! stays and judges nothing when it or that package goes (AR-745).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
@@ -27,17 +11,12 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// The query this file's command tests call.
 const GET: &str = "uml.package.default.get";
 
-/// The query entry asks for the diagram a package opens to (AR-582).
 const ENTRY: &str = "uml.package.diagram";
 
-/// The kind of a diagram of another notation, as an ER diagram is: a word of no notation, since UML
-/// depends on none and `archforge_er::DIAGRAM_KIND` is out of its reach.
 const OTHER_DIAGRAM: &str = "other.kind";
 
-/// An empty store of the core, the diagrams and UML.
 fn bare() -> Store {
     let mut n: u64 = 0;
     let ids = Box::new(move || {
@@ -55,21 +34,18 @@ fn bare() -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A store holding the project's Model: (store, model).
 fn store() -> (Store, Obj) {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
     (st, model)
 }
 
-/// A member of `model` of `class` under the id `[id; 16]`.
 fn add(st: &mut Store, model: Obj, class: ClassId, id: u8) -> Obj {
     let o = st.create_with_uuid(class, Uuid([id; 16])).unwrap();
     st.push(model, archforge_core::model::MEMBER, Value::Ref(o)).unwrap();
     o
 }
 
-/// A diagram of `kind` of `element`.
 fn diagram(st: &mut Store, model: Obj, id: u8, kind: &str, element: Obj) -> Obj {
     let d = add(st, model, DIAGRAM, id);
     DiagramObj::set_kind(st, d, Some(kind)).unwrap();
@@ -77,7 +53,6 @@ fn diagram(st: &mut Store, model: Obj, id: u8, kind: &str, element: Obj) -> Obj 
     d
 }
 
-/// A binding naming `target` the default of `owner`.
 fn bind(st: &mut Store, model: Obj, id: u8, owner: Obj, target: Obj) -> Obj {
     let b = add(st, model, DEFAULT_DIAGRAM_BINDING, id);
     st.set(b, OWNER_ELEMENT, Value::Ref(owner)).unwrap();
@@ -85,8 +60,6 @@ fn bind(st: &mut Store, model: Obj, id: u8, owner: Obj, target: Obj) -> Obj {
     b
 }
 
-/// The package's bound diagram is the one its binding names, never the first one made; a package
-/// without a structure diagram has none yet, and neither is a problem.
 #[test]
 fn a_bound_package_resolves_to_its_target_and_one_without_diagrams_has_none_yet() {
     let (mut st, model) = store();
@@ -103,8 +76,6 @@ fn a_bound_package_resolves_to_its_target_and_one_without_diagrams_has_none_yet(
     assert_eq!(problems(&st), []);
 }
 
-/// A package with a structure diagram but no binding is Missing, and with two bindings Duplicate,
-/// naming both in id order; neither picks a diagram.
 #[test]
 fn a_package_with_no_binding_or_two_is_missing_or_duplicate() {
     let (mut st, model) = store();
@@ -113,14 +84,11 @@ fn a_package_with_no_binding_or_two_is_missing_or_duplicate() {
     assert_eq!(resolve(&st, sales), Err(BindingProblem::Missing));
     assert_eq!(BindingProblem::Missing.to_string(), "the package has structure diagrams but no default diagram");
     assert_eq!(problems(&st), [Diagnosis { owner: Some(sales), problem: BindingProblem::Missing }]);
-    // Made in the other order from their ids.
     let later = bind(&mut st, model, 0x1b, sales, overview);
     let earlier = bind(&mut st, model, 0x1a, sales, overview);
     assert_eq!(resolve(&st, sales), Err(BindingProblem::Duplicate(vec![earlier, later])));
 }
 
-/// A binding naming a diagram of another notation is of the wrong kind, and one naming another
-/// package's structure diagram of the wrong owner.
 #[test]
 fn a_target_of_another_kind_or_another_package_is_refused() {
     let (mut st, model) = store();
@@ -133,7 +101,6 @@ fn a_target_of_another_kind_or_another_package_is_refused() {
     assert_eq!(resolve(&st, sales), Err(BindingProblem::WrongOwner { binding, diagram: theirs }));
 }
 
-/// A profile has no default: not missing without a binding, and a binding it has is wrong.
 #[test]
 fn a_profile_has_no_default_and_a_binding_of_one_is_a_problem() {
     let (mut st, model) = store();
@@ -146,9 +113,6 @@ fn a_profile_has_no_default_and_a_binding_of_one_is_a_problem() {
     assert_eq!(problems(&st), [Diagnosis { owner: Some(profile), problem: BindingProblem::WrongOwner { binding, diagram: own } }]);
 }
 
-/// The diagrams a package may take as its default, which Properties offers (AR-584), are its own
-/// live UML structure diagrams in the order of their ids: never one of another notation, another
-/// package's or a removed one; a profile has none. `has_eligible` says whether there is one.
 #[test]
 fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
     let (mut st, model) = store();
@@ -162,7 +126,6 @@ fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
     st.destroy(gone).unwrap();
     assert_eq!(eligible(&st, sales), [first, later]);
     assert_eq!(eligible(&st, profile), []);
-    // Whether there is any, as the field asks it, agrees.
     let other = add(&mut st, model, PACKAGE, 0x40);
     diagram(&mut st, model, 0x41, OTHER_DIAGRAM, other);
     for (p, any) in [(sales, true), (billing, true), (other, false), (profile, false)] {
@@ -171,9 +134,6 @@ fn eligible_defaults_are_a_package_s_own_live_structure_diagrams_by_id() {
     }
 }
 
-/// A binding's dead target comes only from rows: a reference to an id the project lacks is
-/// refused as the rows are read (the open path, 396-L), and an emptied one reads back as a binding
-/// naming no diagram.
 #[test]
 fn a_binding_naming_no_live_diagram_has_a_dead_target() {
     let (mut st, model) = store();
@@ -199,8 +159,6 @@ fn a_binding_naming_no_live_diagram_has_a_dead_target() {
     assert_eq!(problems(&back), [Diagnosis { owner: Some(package), problem: BindingProblem::DeadTarget { binding } }]);
 }
 
-/// Every problem of a store, a binding with no owner's among them, comes ordered by its owner's id
-/// and then its binding's, the same in a store read back from the rows with other handles.
 #[test]
 fn a_stores_problems_come_in_the_order_of_their_ids() {
     let (mut st, model) = store();
@@ -211,15 +169,12 @@ fn a_stores_problems_come_in_the_order_of_their_ids() {
     bind(&mut st, model, 0x21, foreign, theirs);
     let profile = add(&mut st, model, PROFILE, 0x10);
     let own = diagram(&mut st, model, 0x11, STRUCTURE_DIAGRAM, profile);
-    // Two of the profile's, made in the other order from their ids.
     bind(&mut st, model, 0x13, profile, own);
     bind(&mut st, model, 0x12, profile, own);
-    // One naming no owner and a structure diagram of no element, which must not read as a match.
     let loose = add(&mut st, model, DIAGRAM, 0x41);
     DiagramObj::set_kind(&mut st, loose, Some(STRUCTURE_DIAGRAM)).unwrap();
     let ownerless = bind(&mut st, model, 0x40, profile, loose);
     st.set(ownerless, OWNER_ELEMENT, Value::Null).unwrap();
-    // (owner, problem, binding) by id.
     let ids = |st: &Store| -> Vec<(Option<Uuid>, &str, Option<Uuid>)> {
         let id = |o: Obj| st.uuid(o).unwrap();
         let said = |d: Diagnosis| match d.problem {
@@ -247,9 +202,6 @@ fn a_stores_problems_come_in_the_order_of_their_ids() {
     assert_eq!(ids(&back), ids(&st), "read back with other handles");
 }
 
-/// AR-782: as a project opens, UML reports each binding problem in the words every notation uses,
-/// in the order of `problems`: the package it concerns, a code of its own, the bindings and the
-/// diagram it names, and its English words. A store with none reports none.
 #[test]
 fn uml_reports_each_binding_problem_in_the_words_every_notation_uses() {
     let (mut st, model) = store();
@@ -258,7 +210,6 @@ fn uml_reports_each_binding_problem_in_the_words_every_notation_uses() {
     diagram(&mut st, model, 0x11, STRUCTURE_DIAGRAM, missing);
     let duplicate = add(&mut st, model, PACKAGE, 0x20);
     let twice = diagram(&mut st, model, 0x21, STRUCTURE_DIAGRAM, duplicate);
-    // Made in the other order from their ids.
     let (later, earlier) = (bind(&mut st, model, 0x23, duplicate, twice), bind(&mut st, model, 0x22, duplicate, twice));
     let dead = add(&mut st, model, PACKAGE, 0x30);
     let gone = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, dead);
@@ -288,23 +239,18 @@ fn uml_reports_each_binding_problem_in_the_words_every_notation_uses() {
     assert_eq!(problems(&st).len(), expected.len(), "one for each of UML's own");
 }
 
-/// A session over `st`, which nothing has changed yet.
 fn over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// The id `[n; 16]` as a command takes it.
 fn id(n: u8) -> String {
     Uuid([n; 16]).to_string()
 }
 
-/// `uml.package.default.get` of `package` given `p` besides, checked as [`ask`] checks it.
 fn get(s: &mut S, package: &str, p: Json) -> Result<Json, (Option<String>, Option<Reason>, String)> {
     ask(s, GET, package, p)
 }
 
-/// The query `cmd` of `package` given `p` besides, checked to have changed nothing and left no undo
-/// step: its answer, or the refusal's parameter, reason and English.
 fn ask(s: &mut S, cmd: &str, package: &str, mut p: Json) -> Result<Json, (Option<String>, Option<Reason>, String)> {
     let at = s.token();
     p["package"] = json!(package);
@@ -317,11 +263,6 @@ fn ask(s: &mut S, cmd: &str, package: &str, mut p: Json) -> Result<Json, (Option
     }
 }
 
-/// Every state a package's default can be in, read through the command: the bound diagram with
-/// its binding, none yet, a profile's that does not apply, and each unsound binding refused about
-/// `package` as its fault, naming the ids concerned and the choice that mends it; never the first
-/// diagram found. `uml.package.diagram`, which entry asks, gives the same bound diagram and refuses
-/// the same way, a package with no diagram yet as `NoDiagramYet`, and makes nothing (AR-582).
 #[test]
 fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     let (mut st, model) = store();
@@ -336,7 +277,6 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     diagram(&mut st, model, 0x41, STRUCTURE_DIAGRAM, missing);
     let twice = add(&mut st, model, PACKAGE, 0x50);
     let both = diagram(&mut st, model, 0x51, STRUCTURE_DIAGRAM, twice);
-    // Six, made in the other order from their ids: the refusal names five and counts the sixth.
     for n in (0x52..=0x57).rev() {
         bind(&mut st, model, n, twice, both);
     }
@@ -361,7 +301,6 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     assert_eq!(get(&mut s, &id(0x20), json!({})), answer("no_diagram_yet", 0x20, None, None));
     assert_eq!(get(&mut s, &id(0x30), json!({})), answer("does_not_apply", 0x30, None, None));
     let own = "choose one of its own structure diagrams as its default with uml.package.default.set";
-    // Nothing of its own to choose, so one is made first and then chosen (AR-1015).
     let none = "it has no structure diagram of its own to choose; make one for it with diagram.add first, \
                 then choose that one as its default with uml.package.default.set";
     for (package, fault, named, mend) in [
@@ -393,9 +332,6 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     assert_eq!(reason, Some(Reason::NotA { kind: "package", name: id(0x11) }), "a diagram of no name, by its id");
 }
 
-/// Given the revision its caller read, the command answers only on it: another revision, another
-/// history or a token of another shape is refused as stale, naming the revision it runs on; left
-/// out or null, it answers.
 #[test]
 fn the_command_answers_only_on_the_revision_its_caller_read() {
     let (mut st, model) = store();
@@ -413,8 +349,6 @@ fn the_command_answers_only_on_the_revision_its_caller_read() {
     }
 }
 
-/// While a gesture shows a preview, the command runs on the preview's own revision: a token read
-/// before it is refused as stale, though the preview left the session's revision as it was.
 #[test]
 fn a_token_read_before_a_preview_is_stale_during_it() {
     let (mut st, model) = store();
@@ -431,8 +365,6 @@ fn a_token_read_before_a_preview_is_stale_during_it() {
     assert!(s.execute(GET, &before).is_ok(), "after a cancel, it matches again");
 }
 
-/// The command is a query: never journaled nor undoable, which the MCP server offers as a
-/// read-only tool (`readOnlyHint`), its `expected_revision` an object it may leave out.
 #[test]
 fn the_command_is_offered_as_a_read_only_tool() {
     let (st, _) = store();
@@ -444,20 +376,16 @@ fn the_command_is_offered_as_a_read_only_tool() {
     assert_eq!((revision.kind, revision.optional), ("object", true));
 }
 
-/// The tables and junctions of the core, the diagrams and UML.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = [archforge_uml::TABLES, archforge_diagram::TABLES, archforge_core::TABLES].concat();
     (tables, [archforge_core::JUNCTIONS, archforge_diagram::JUNCTIONS, archforge_uml::JUNCTIONS].concat())
 }
 
-/// The store's rows, to compare a store before and after a command.
 fn rows_of(st: &Store) -> rows::Rows {
     let (tables, junctions) = tables();
     rows::snapshot(st, &tables, &junctions).unwrap()
 }
 
-/// `cmd` given `p`, checked to be refused with the store as it was and no undo step: the refusal's
-/// parameter, reason and English.
 fn refused(s: &mut S, cmd: &str, p: Json) -> (Option<String>, Option<Reason>, String) {
     let (at, before) = (s.token(), rows_of(s.doc()));
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} was not refused") };
@@ -466,8 +394,6 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> (Option<String>, Option<Reason>, St
     (error.key, error.reason, error.message)
 }
 
-/// Sales, bound to the second of its two structure diagrams: (store, model, sales, its first
-/// diagram, its default, the binding).
 fn bound_sales() -> (Store, Obj, Obj, Obj, Obj, Obj) {
     let (mut st, model) = store();
     let sales = add(&mut st, model, PACKAGE, 0x10);
@@ -478,10 +404,6 @@ fn bound_sales() -> (Store, Obj, Obj, Obj, Obj, Obj) {
     (st, model, sales, first, detail, binding)
 }
 
-/// A package's default diagram is not removed without a replacement: `diagram.remove` is refused
-/// about the diagram, typed with the package's name and naming the parameters it needs, before
-/// anything changes; its other diagram goes, with no revision, and leaves the binding as it was
-/// (AR-578, AR-640).
 #[test]
 fn removing_a_default_diagram_is_refused_and_another_leaves_the_binding() {
     let (st, _, sales, first, detail, binding) = bound_sales();
@@ -501,10 +423,6 @@ fn removing_a_default_diagram_is_refused_and_another_leaves_the_binding() {
     assert_eq!(resolve(st, sales), Ok(DefaultDiagram::Bound(detail)));
 }
 
-/// A binding of Billing that names a diagram of Sales (WrongOwner) keeps that diagram: removing
-/// it, with a replacement too (AR-640), or Sales with it, is refused typed with the binding's owner and its fault, never with the
-/// store's own error. A package nested in Sales whose diagram Billing names goes, as it hands that
-/// diagram up; removing Billing takes its bindings along and leaves Sales's diagrams (AR-578).
 #[test]
 fn a_diagram_another_packages_binding_names_keeps_it_and_its_package() {
     let (mut st, model, sales, _, detail, _) = bound_sales();
@@ -532,9 +450,6 @@ fn a_diagram_another_packages_binding_names_keeps_it_and_its_package() {
     assert_eq!(resolve(st, sales), Ok(DefaultDiagram::Bound(detail)));
 }
 
-/// Billing, whose binding names a diagram of Sales, removed together with Sales goes, its binding
-/// with it, whichever of the two is selected first; one undo step brings everything back. Sales
-/// alone is still refused while Billing stays (AR-578).
 #[test]
 fn a_package_and_the_one_whose_diagram_its_binding_names_go_together_in_either_order() {
     for order in [[0x20, 0x10], [0x10, 0x20]] {
@@ -554,16 +469,11 @@ fn a_package_and_the_one_whose_diagram_its_binding_names_go_together_in_either_o
     }
 }
 
-/// The revision the session is at, as `expected_revision` takes it.
 fn token(s: &S) -> Json {
     let at = s.token();
     json!({ "history": at.history, "revision": at.revision })
 }
 
-/// A default removed with another diagram of its package named as its replacement goes in one undo
-/// step: the binding keeps its id and names the replacement, whose boxes stay where they were; the
-/// classes the removed diagram showed stay in the model. Undo brings the diagram, its box and the
-/// old default back; Redo repeats it exactly (AR-640).
 #[test]
 fn a_default_removed_with_a_replacement_retargets_its_binding_in_one_undo_step() {
     let (st, _, sales, first, detail, binding) = bound_sales();
@@ -592,11 +502,6 @@ fn a_default_removed_with_a_replacement_retargets_its_binding_in_one_undo_step()
     assert!(rows_of(s.doc()) == after, "redo repeats it exactly");
 }
 
-/// A package with several bindings, the one naming the default removed not the first by id, keeps
-/// the first by id, now naming the replacement, and loses the others in the same undo step, each
-/// named in the answer, as `uml.package.default.set` mends them (AR-580, AR-640). One of them the
-/// end of a trace link goes with its link, and the count of objects removed takes in the bindings
-/// and the link.
 #[test]
 fn a_default_removed_with_a_replacement_mends_duplicate_bindings_as_choosing_one_does() {
     let (mut st, model, sales, first, detail, binding) = bound_sales();
@@ -616,10 +521,6 @@ fn a_default_removed_with_a_replacement_mends_duplicate_bindings_as_choosing_one
     assert!(rows_of(s.doc()) == before, "one undo step brings both bindings back");
 }
 
-/// Every replacement that cannot take the default's place is refused typed, about the parameter
-/// at fault, with the store and its history as they were: none, the diagram itself, an id of
-/// nothing, another package's diagram, a diagram of another kind, one named for a diagram that is
-/// no default, and a revision absent with a replacement or stale on a plain removal (AR-640).
 #[test]
 fn a_replacement_that_cannot_take_the_defaults_place_is_refused_with_nothing_changed() {
     let (mut st, model, sales, ..) = bound_sales();
@@ -649,11 +550,6 @@ fn a_replacement_that_cannot_take_the_defaults_place_is_refused_with_nothing_cha
     }
 }
 
-/// A default removed with a `create_replacement` goes in one undo step with a new empty diagram of
-/// its kind and package, made in the Model beside it and named as asked, which the binding, keeping
-/// its id, now names; the package's other diagram is left as it was. Undo takes the new diagram away
-/// and brings the old default back, never the diagram that was there before; Redo makes it again
-/// under the same id (AR-641).
 #[test]
 fn a_default_removed_with_a_new_replacement_makes_binds_and_removes_in_one_undo_step() {
     let (st, model, sales, first, detail, binding) = bound_sales();
@@ -684,10 +580,6 @@ fn a_default_removed_with_a_new_replacement_makes_binds_and_removes_in_one_undo_
     assert_eq!(resolve(s.doc(), sales), Ok(DefaultDiagram::Bound(at(&s, &made))));
 }
 
-/// A new replacement is refused typed, about the parameter at fault, with no diagram made and the
-/// store and its history as they were: given with an existing one too, neither given, a name blank,
-/// left out, no text, holding a control character or past the limit, a key other than the name, one for a
-/// diagram that is no default, and a revision left out (AR-641).
 #[test]
 fn a_new_replacement_given_twice_misnamed_or_not_needed_is_refused_with_nothing_changed() {
     let (st, ..) = bound_sales();
@@ -716,9 +608,6 @@ fn a_new_replacement_given_twice_misnamed_or_not_needed_is_refused_with_nothing_
     }
 }
 
-/// An association class goes with a class at one of its ends, and its diagram with it, so a
-/// binding of a package that stays naming that diagram refuses the removal before anything changes,
-/// typed, the store and its history as they were (AR-578).
 #[test]
 fn a_binding_keeps_the_diagram_of_an_association_class_going_with_its_end() {
     let mut s = over(store().0);
@@ -727,7 +616,6 @@ fn a_binding_keeps_the_diagram_of_an_association_class_going_with_its_end() {
     let order = made(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     let item = made(&mut s, "uml.class.add", json!({ "package": sales, "name": "Item" }));
     let line = made(&mut s, "uml.association-class.add", json!({ "from": order, "to": item, "name": "Line" }));
-    // Read back into a store of its own, to give the association class a diagram and bind it by hand.
     let (tables, junctions) = tables();
     let mut st = bare();
     rows::restore(&mut st, &rows_of(s.doc()), &tables, &junctions).unwrap();
@@ -742,18 +630,14 @@ fn a_binding_keeps_the_diagram_of_an_association_class_going_with_its_end() {
     assert_eq!((key.as_deref(), reason), (Some("ids"), Some(wrong)), "{said}");
 }
 
-/// The command that chooses a package's default diagram.
 const SET: &str = "uml.package.default.set";
 
-/// `uml.package.default.set` of the diagram `[diagram; 16]` for the package `[package; 16]`, on
-/// the revision the session is at: its answer.
 fn set(s: &mut S, package: u8, diagram: u8) -> Json {
     let at = s.token();
     let token = json!({ "history": at.history, "revision": at.revision });
     s.execute(SET, &json!({ "package": id(package), "diagram": id(diagram), "expected_revision": token })).unwrap().value
 }
 
-/// Sales with two structure diagrams and no binding yet: (store, model, sales, overview, detail).
 fn unbound_sales() -> (Store, Obj, Obj, Obj, Obj) {
     let (mut st, model) = store();
     let sales = add(&mut st, model, PACKAGE, 0x10);
@@ -763,9 +647,6 @@ fn unbound_sales() -> (Store, Obj, Obj, Obj, Obj) {
     (st, model, sales, overview, detail)
 }
 
-/// Choosing makes the one binding, a member of the project's Model; choosing another keeps its id;
-/// choosing the same again changes nothing and leaves no undo step. Undo and Redo step back and
-/// forth exactly, and the rows read back to the same default (AR-580).
 #[test]
 fn choosing_a_default_makes_its_binding_then_retargets_it() {
     let (st, model, sales, overview, detail) = unbound_sales();
@@ -800,8 +681,6 @@ fn choosing_a_default_makes_its_binding_then_retargets_it() {
     );
 }
 
-/// A package with more than one binding is mended by the choice: the first binding by id names the
-/// chosen diagram, though a later one named it already, and the others go, all as one undo step.
 #[test]
 fn choosing_a_default_of_a_package_with_several_keeps_one_binding() {
     let (mut st, model, sales, overview, detail) = unbound_sales();
@@ -819,16 +698,12 @@ fn choosing_a_default_of_a_package_with_several_keeps_one_binding() {
     assert!(rows_of(s.doc()) == before, "one undo step brings all three back");
 }
 
-/// A package without a structure diagram of its own is told to make one first and then to choose it,
-/// where another's diagram is chosen for it and where its binding keeps another's diagram; doing so
-/// mends both (AR-1015).
 #[test]
 fn a_package_with_nothing_to_choose_is_told_to_make_a_diagram_first() {
     let (mut st, model, _, _, detail, _) = bound_sales();
     let billing = add(&mut st, model, PACKAGE, 0x20);
     bind(&mut st, model, 0x21, billing, detail);
     add(&mut st, model, PACKAGE, 0x30);
-    // This one names Sales's other diagram, and has one of its own to choose.
     let shipping = add(&mut st, model, PACKAGE, 0x40);
     diagram(&mut st, model, 0x41, STRUCTURE_DIAGRAM, shipping);
     let overview = st.by_uuid(Uuid([0x11; 16])).unwrap();
@@ -859,9 +734,6 @@ fn a_package_with_nothing_to_choose_is_told_to_make_a_diagram_first() {
     s.execute("diagram.remove", &json!({ "diagram": id(0x12), "replacement_diagram": id(0x11), "expected_revision": token(&s) })).unwrap();
 }
 
-/// Each choice that is not one of the package's own live UML structure diagrams, of no package, or on a
-/// revision the caller did not read is refused, typed, with the store and its history as they were;
-/// a read-only session, as a version viewed, refuses the command before it runs (AR-580).
 #[test]
 fn a_default_that_is_not_the_packages_own_class_diagram_is_refused() {
     let (mut st, model, sales, ..) = unbound_sales();
@@ -905,20 +777,14 @@ fn a_default_that_is_not_the_packages_own_class_diagram_is_refused() {
     assert_eq!((s.token(), s.can_undo()), (at, false));
 }
 
-/// The id `cmd` given `p` answers with, as it made something.
 fn made(s: &mut S, cmd: &str, p: Json) -> String {
     s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value["id"].as_str().unwrap().to_string()
 }
 
-/// The object the id `id` names in the session's store.
 fn at(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// A package's first UML structure diagram is its default from the start: `diagram.add` makes the binding
-/// with it, a member of the project's Model naming the package and the diagram, which
-/// `uml.package.default.get` reads back. One undo step takes the diagram and its binding back
-/// together, and redo brings both back under their ids, as do the project's rows read back (AR-579).
 #[test]
 fn a_packages_first_class_diagram_is_bound_as_its_default_in_the_same_step() {
     let mut s = over(store().0);
@@ -938,7 +804,6 @@ fn a_packages_first_class_diagram_is_bound_as_its_default_in_the_same_step() {
     assert!(rows_of(s.doc()) == before, "one undo step takes the diagram and its binding back");
     s.redo().unwrap();
     assert!(rows_of(s.doc()) == after, "redo brings both back under their ids");
-    // Saved and read back: the binding under its id, still naming both by theirs.
     let mut back = bare();
     rows::restore(&mut back, &after, &tables().0, &tables().1).unwrap();
     let again = back.by_uuid(Uuid::parse(&binding).unwrap()).expect("the binding keeps its id");
@@ -949,10 +814,6 @@ fn a_packages_first_class_diagram_is_bound_as_its_default_in_the_same_step() {
     assert!(back.container(again).unwrap().is_some() && rows_of(&back) == after, "a member still, the rows as written");
 }
 
-/// Only a package's first UML structure diagram is bound: a second leaves its default as it was, a
-/// profile's diagram binds nothing whether `diagram.add` or `uml.profile.diagram` makes it, a
-/// package with UML structure diagrams but no binding stays without one, its default still missing rather
-/// than bound silently, and one that has a binding already gets no second (AR-579).
 #[test]
 fn a_second_diagram_a_profiles_or_one_of_a_package_without_a_binding_binds_nothing() {
     let mut s = over(store().0);
@@ -968,8 +829,6 @@ fn a_second_diagram_a_profiles_or_one_of_a_package_without_a_binding_binds_nothi
     made(&mut s, "uml.profile.diagram", json!({ "profile": audit }));
     assert_eq!(archforge_diagram::defaults::bindings(s.doc()), binding, "Sales's binding alone");
     assert_eq!(resolve(s.doc(), at(&s, &persistence)), Ok(DefaultDiagram::DoesNotApply));
-    // A package whose UML structure diagram came without a binding, as one made before bindings existed,
-    // and one with no diagram but a binding naming another's, which a second would duplicate.
     let (mut st, model) = store();
     let orders = add(&mut st, model, PACKAGE, 0x30);
     let unbound = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, orders);
@@ -984,7 +843,6 @@ fn a_second_diagram_a_profiles_or_one_of_a_package_without_a_binding_binds_nothi
     assert_eq!(resolve(s.doc(), orders), Err(BindingProblem::Missing));
 }
 
-/// A package under the id `[id; 16]` nested in `parent`, named `name` unless it is empty.
 fn nested(st: &mut Store, parent: Obj, id: u8, name: &str) -> Obj {
     let p = st.create_with_uuid(PACKAGE, Uuid([id; 16])).unwrap();
     st.push(parent, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
@@ -994,9 +852,6 @@ fn nested(st: &mut Store, parent: Obj, id: u8, name: &str) -> Obj {
     p
 }
 
-/// A nested package handing a structure diagram up to a parent with no sound default, each fault
-/// of its binding or no structure diagram yet, is refused before anything moves: typed with the
-/// parent's name and fault, the bindings, the diagrams and the undo stack as they were (AR-673).
 #[test]
 fn a_handoff_into_a_parent_with_no_sound_default_is_refused_and_changes_nothing() {
     use BindingFault::{DeadTarget, Duplicate, Missing, WrongKind, WrongOwner};
@@ -1036,8 +891,6 @@ fn a_handoff_into_a_parent_with_no_sound_default_is_refused_and_changes_nothing(
     }
 }
 
-/// A parent whose binding names another's diagram, with none of its own, is told to make one first
-/// and then to choose it, and the two steps it names let the package go (AR-755).
 #[test]
 fn a_parent_with_no_diagram_of_its_own_to_choose_is_told_to_make_one_first() {
     let (mut st, model) = store();
@@ -1062,9 +915,6 @@ fn a_parent_with_no_diagram_of_its_own_to_choose_is_told_to_make_one_first() {
     assert!(!s.doc().is_alive(archive) && s.doc().is_alive(handed));
 }
 
-/// Every user package sits under the root: one directly under a root whose default is Missing
-/// keeps its diagram there, refused, until the root's default is chosen; then it goes, and its
-/// diagram is one more of the root's beside the root's default, which stays (AR-673).
 #[test]
 fn a_package_under_a_root_with_no_default_goes_once_the_root_has_one() {
     let (mut st, model) = store();
@@ -1088,11 +938,6 @@ fn a_package_under_a_root_with_no_default_goes_once_the_root_has_one() {
     assert_eq!((resolve(st, root), problems(st)), (Ok(DefaultDiagram::Bound(overview)), vec![]));
 }
 
-/// A package handing up no structure diagram goes whatever its parent's default: under a parent
-/// with no diagram yet, and with only a diagram of another notation under one whose default is
-/// Missing, left so. Removed with its parent, a package's diagram goes to the first package above
-/// that stays, judged by that one's default: refused alone, it goes with its parent into a bound
-/// grandparent (AR-673).
 #[test]
 fn a_handoff_of_no_class_diagram_goes_and_one_past_a_parent_going_too_is_judged_above() {
     let (mut st, model) = store();
@@ -1121,10 +966,6 @@ fn a_handoff_of_no_class_diagram_goes_and_one_past_a_parent_going_too_is_judged_
     assert_eq!(resolve(st, shop), Ok(DefaultDiagram::Bound(shop_default)));
 }
 
-/// Ledger in Accounts (no diagram yet) in Shop, a package with no parent: removing Shop with Ledger
-/// takes everything along, Accounts and Ledger's diagram among them, exactly as removing Shop
-/// alone does, so nothing is refused. Under Sales, a package that stays, Shop hands Accounts up to
-/// Sales, but Ledger's diagram goes past Accounts, below Shop, to Sales, which is judged (AR-673).
 #[test]
 fn a_handoff_inside_a_package_with_no_parent_that_goes_is_not_judged() {
     let shop_with = |under: bool| {
@@ -1159,9 +1000,6 @@ fn a_handoff_inside_a_package_with_no_parent_that_goes_is_not_judged() {
     );
 }
 
-/// Removing T, in R, with C, in P below T: T hands P up to R, but C's UML structure diagram goes past P to R,
-/// the first package above all that go, judged in P's place: refused, named, with no diagram yet; with
-/// a bound one T and C go in either order, P lands in R diagramless, C's diagram is R's (AR-673).
 #[test]
 fn a_handoff_past_a_removed_ancestor_goes_to_the_first_package_above_it_that_stays() {
     let built = |bound: bool| {
@@ -1192,13 +1030,6 @@ fn a_handoff_past_a_removed_ancestor_goes_to_the_first_package_above_it_that_sta
     }
 }
 
-/// Inner, a package a profile holds directly, which no command makes but a project's rows may
-/// hold, read back from them: Leaf in Inner hands its UML structure diagram up past the profile as past any
-/// parent. Removed with the profile, or with Inner, Leaf goes and so does its diagram, taken along
-/// with them, nothing judged, R's lack of a diagram no more than Inner's; removed alone, Inner judges
-/// it, refused. With the profile in Shop, a nested package, removing Shop with Leaf hands the diagram
-/// past Inner and the profile, which only stay as Shop hands them up, to R, the first package above,
-/// which judges it: refused, named, while R has no diagram yet, and R's once it has one (AR-745).
 #[test]
 fn a_package_a_profile_holds_hands_its_diagrams_up_past_the_profile() {
     let built = |in_shop: bool, r_bound: bool| {
@@ -1244,8 +1075,6 @@ fn a_package_a_profile_holds_hands_its_diagrams_up_past_the_profile() {
     assert_eq!(st.get(handed, archforge_diagram::diagram::ELEMENT).unwrap(), Value::Ref(r), "past Inner and the profile, into R");
 }
 
-/// A store whose packages A and B hold each other, a loop the store and a project's reading refuse,
-/// made by a recorded move of A into B applied again after B moved into A; the model and B with it.
 fn looped() -> (Store, Obj, Obj) {
     use archforge_engine::Document;
     use archforge_uml::package::PACKAGED_ELEMENT;
@@ -1266,10 +1095,6 @@ fn looped() -> (Store, Obj, Obj) {
     (st, model, b)
 }
 
-/// A and B hold each other ([`looped`]). Removing C, with a UML structure diagram, and P, holding
-/// C, ends in the guard's time: B, first to stay, would take the diagram; with none yet it is refused,
-/// named, nothing changed, with A going too as well, the walk going round once more. With B too no
-/// package takes it: a loose template parameter, named after C, is what is refused (AR-673).
 #[test]
 fn a_handoff_up_a_loop_of_packages_ends_and_is_judged_by_the_first_that_stays() {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1292,9 +1117,6 @@ fn a_handoff_up_a_loop_of_packages_ends_and_is_judged_by_the_first_that_stays() 
     assert!(matches!(all, Some(Reason::ElementNotRemovable { .. })), "with A and B going no package takes it: {all:?}");
 }
 
-/// Removing a package of a loop, A and B holding each other as only a damaged store has it, is refused
-/// with nothing changed: the walk down for the classifiers inside meets each package once. It ran until the stack
-/// overflowed, which ended the app (AR-750).
 #[test]
 fn removing_a_package_of_a_loop_is_refused() {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1316,10 +1138,6 @@ fn removing_a_package_of_a_loop_is_refused() {
     rx.recv_timeout(std::time::Duration::from_secs(30)).expect("each removal ended, refused with nothing changed");
 }
 
-/// Mending a package with three bindings, one the end of a trace link, takes that link along with
-/// its binding instead of being refused: the first binding by id stays and names the chosen
-/// diagram, the other two and the link go, each named in the answer, and one undo step brings every
-/// row back (AR-733).
 #[test]
 fn choosing_a_default_removes_a_duplicate_binding_with_its_trace_link() {
     let (mut st, model, sales, overview, detail) = unbound_sales();
@@ -1341,10 +1159,6 @@ fn choosing_a_default_removes_a_duplicate_binding_with_its_trace_link() {
     assert!(rows_of(s.doc()) == before, "one undo step brings the bindings and the link back");
 }
 
-/// 396-K: the default-diagram bindings feed UML's one findings source. Each problem is a violation
-/// of its code's rule about the package it concerns, then the bindings and the diagram it names,
-/// each with its display path, the package's first; a finding's rule gives back its fault. A sound
-/// store has none.
 #[test]
 fn binding_problems_are_violations_in_uml_s_findings() {
     use archforge_uml::defaults::{fault_of_rule, findings};

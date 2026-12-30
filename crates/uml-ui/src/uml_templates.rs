@@ -1,21 +1,3 @@
-//! A classifier's template parameters in Properties (AR-130, design page 08, frames C1, C4 and
-//! C5): the section `Template parameters · n` of a class's, an interface's or a data type's panel,
-//! its `+` opening the row editor for a new parameter, a row per parameter reading `Key : DataType
-//! = Integer` with its pencil (a double click opens it too), and the editor: Name and Kind side by
-//! side, then Constrained to and Default, a line saying what the parameter asks of its arguments,
-//! the bin and the moves at its foot on the left, Cancel and Apply on the right. Apply is one undo
-//! step (`uml.template-parameter.add` or `.set`); the arrows move the parameter
-//! (`uml.template-parameter.move`) and the bin removes it (`element.remove`).
-//!
-//! The Kind menu, headed PARAMETER KIND, offers Class, Interface, Data type, Enumeration and
-//! Primitive type, then, after a line, Value and Operation, disabled and saying "not yet", never
-//! taken for another kind (C4). Constrained to offers Any and the model's classifiers of the kind;
-//! Default offers None and those of the kind that fit the constraint. A name another parameter
-//! has, whatever the case, and a default that does not fit are refused in place, in a tinted box
-//! under the fields, the editor kept open and nothing written. Removing a parameter a binding
-//! substitutes is refused under the rows on the danger tint, naming the binding, with Show the
-//! binding, which selects the binding itself, its line and its Properties (C5, AR-131).
-
 use archforge_mof::{Obj, Store, TypeRef, Uuid};
 use archforge_uml::templates::{self, Kind};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -28,32 +10,21 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx, text_field_cx};
 
-/// The ids' stem: `workspace.properties.class.templateParameters.add`,
-/// `workspace.properties.class.templateParameter.<k>` and its fields.
 const ID: &str = "workspace.properties.class.templateParameter";
 
-/// A template parameter being edited: the parameter, or none for one about to be added to
-/// `classifier`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateEdit {
     pub classifier: Uuid,
     pub target: Option<Uuid>,
     pub name: String,
     pub kind: Kind,
-    /// The constraint and the default as the commands take them: empty, a built-in type's name or
-    /// a classifier's id.
     pub constraint: String,
     pub default: String,
     pub refused: Option<String>,
-    /// The field the refusal sits under (`name`, `default`, `constraint`, `kind`), or none for the
-    /// card's foot.
     pub refused_at: Option<&'static str>,
-    /// True until the editor has been shown once: the name field takes the keyboard then.
     pub opened: bool,
 }
 
-/// A removal refused while a binding uses the parameter (C5): the parameter, the reason, and the
-/// binding that stands in the way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InUse {
     pub parameter: Uuid,
@@ -65,8 +36,6 @@ fn name_of(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// A classifier as the commands take it for a constraint or a default: a built-in type by its name,
-/// any other by its id.
 pub(crate) fn value_of(store: &Store, c: Option<Obj>) -> String {
     match c {
         Some(t) if archforge_uml::members::is_built_in(store, t) => name_of(store, t),
@@ -75,7 +44,6 @@ pub(crate) fn value_of(store: &Store, c: Option<Obj>) -> String {
     }
 }
 
-/// The classifier a constraint's or a default's value names, a built-in type made yet or not.
 pub(crate) fn classifier_named(store: &Store, value: &str) -> Option<Obj> {
     if value.is_empty() {
         return None;
@@ -87,7 +55,6 @@ pub(crate) fn classifier_named(store: &Store, value: &str) -> Option<Obj> {
     }
 }
 
-/// A kind as the menu and the editor name it.
 pub(crate) fn kind_word(kind: Kind) -> String {
     match kind {
         Kind::Class => tr("Class"),
@@ -100,7 +67,6 @@ pub(crate) fn kind_word(kind: Kind) -> String {
     }
 }
 
-/// Opens the editor on parameter `target`, or on a new one of `classifier`.
 pub fn open(cx: &mut Ctx, classifier: Uuid, target: Option<Uuid>) {
     let mut edit = TemplateEdit {
         classifier,
@@ -128,14 +94,10 @@ pub fn open(cx: &mut Ctx, classifier: Uuid, target: Option<Uuid>) {
     cx.panels.menu = None;
 }
 
-/// The ids of parameter row `k`'s controls (and its editor's fields).
 fn row_key(k: usize) -> String {
     format!("{ID}.{k}")
 }
 
-/// The classifiers a constraint of a `kind` parameter may be, as a menu offers them: the model's
-/// own whose metaclass is of the kind, and, for a data type or a primitive type, the built-in
-/// types, each as it reads and as the commands take it, by name.
 pub(crate) fn of_kind(store: &Store, kind: Kind) -> Vec<(String, String)> {
     let Some(meta) = kind.metaclass() else { return Vec::new() };
     let u = store.universe();
@@ -155,13 +117,10 @@ pub(crate) fn of_kind(store: &Store, kind: Kind) -> Vec<(String, String)> {
     out
 }
 
-/// What the Constrained to menu offers: Any, then the classifiers of the kind.
 fn constraint_choices(store: &Store, kind: Kind) -> Vec<(String, String)> {
     std::iter::once((tr("Any"), String::new())).chain(of_kind(store, kind)).collect()
 }
 
-/// What the Default menu offers: None, then the classifiers of the kind that fit the constraint
-/// (a built-in type not made yet fits only none).
 fn default_choices(store: &Store, kind: Kind, constraint: &str) -> Vec<(String, String)> {
     let c = classifier_named(store, constraint);
     let fits = |value: &str| match (classifier_named(store, value), c) {
@@ -172,8 +131,6 @@ fn default_choices(store: &Store, kind: Kind, constraint: &str) -> Vec<(String, 
     std::iter::once((tr("None"), String::new())).chain(of_kind(store, kind).into_iter().filter(|(_, v)| fits(v))).collect()
 }
 
-/// What parameter `name` of `kind` constrained to `constraint` asks of its arguments, in the user's
-/// words: `Arguments for Key must be data types.`
 pub(crate) fn must(name: &str, kind: Kind, constraint: Option<&str>) -> String {
     let line = match (kind, constraint) {
         (_, Some(c)) => return fmt(&tr("Arguments for {name} must be {constraint} or specialise it."), &[("name", name), ("constraint", c)]),
@@ -186,8 +143,6 @@ pub(crate) fn must(name: &str, kind: Kind, constraint: Option<&str>) -> String {
     fmt(&line, &[("name", name)])
 }
 
-/// What the parameter asks of its arguments, in the user's words: `Arguments for Key must be data
-/// types. Bindings that leave it out use Integer. Renaming or reordering keeps every binding.`
 fn help(store: &Store, edit: &TemplateEdit) -> String {
     let name = edit.name.trim();
     let name = if name.is_empty() { tr("this parameter") } else { name.to_string() };
@@ -201,8 +156,6 @@ fn help(store: &Store, edit: &TemplateEdit) -> String {
     format!("{must}{default} {}", tr("Renaming or reordering keeps every binding."))
 }
 
-/// The section `Template parameters · n` of classifier `c` (`c_id`) at `y`, with its rows, the
-/// editor and a refused removal; gives the y under it.
 pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, c: Obj, c_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -246,8 +199,6 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     y + 10.0
 }
 
-/// The refusal of a removal a binding stands in the way of (C5): the reason on the danger tint,
-/// Show the binding under it, and what may still change; gives the y under it.
 fn in_use_box(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, u: &InUse) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -282,7 +233,6 @@ fn in_use_box(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32,
     y + h
 }
 
-/// The refusal box under the fields: the danger's tint, its icon and the reason; gives its height.
 fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, why: &str) -> f32 {
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 40.0).max(0.0)), 6);
     let r = Rect::from_min_size(at, vec2(width.max(0.0), g.size().y + 20.0));
@@ -292,7 +242,6 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, w
     r.height()
 }
 
-/// A classifier choice as its select shows it.
 fn label_of(store: &Store, value: &str, empty: &str) -> String {
     if value.is_empty() {
         return empty.to_string();
@@ -300,8 +249,6 @@ fn label_of(store: &Store, value: &str, empty: &str) -> String {
     classifier_named(store, value).map_or_else(|| value.to_string(), |c| name_of(store, c))
 }
 
-/// The parameter editor card for the parameter at place `k` (their count for a new one); gives the
-/// y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usize) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -363,12 +310,10 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::TEMPLATE, card);
-    // The menus last, over the card.
     if cx.panels.menu == Some(menus::TEMPLATE_KIND)
         && let Some(kind) = kind_menu(cx, ui, p, kind_field, &kind_id, edit.kind)
     {
         edit.kind = kind;
-        // A constraint or a default of another kind no longer fits it.
         if let Some(st) = cx.session.as_ref().map(|s| s.doc()) {
             if !constraint_choices(st, kind).iter().any(|(_, v)| *v == edit.constraint) {
                 edit.constraint.clear();
@@ -399,7 +344,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
             edit.default = v.1.clone();
         }
     }
-    // Changing what was typed takes the reason away until the next Apply.
     if (edit.name.clone(), edit.kind, edit.constraint.clone(), edit.default.clone()) != typed {
         edit.refused = None;
         edit.refused_at = None;
@@ -421,15 +365,10 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     card.bottom() + 8.0
 }
 
-/// The Kind menu under `field` (C4): PARAMETER KIND, the supported kinds with the current one
-/// ticked, then, after a line, Value and Operation, disabled and saying "not yet"; gives the kind
-/// picked. The arrows walk the kinds that may be picked, Enter picks, Escape or a press elsewhere
-/// closes it.
 fn kind_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, current: Kind) -> Option<Kind> {
     let supported: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.supported()).collect();
     let heading = 28.0;
     let height = 8.0 + heading + Kind::ALL.len() as f32 * 30.0 + 9.0;
-    // Inside the window: under the field, or over it when there is no room below.
     let window = ui.ctx().content_rect();
     let width = field.width().max(190.0).min((window.width() - 16.0).max(field.width()));
     let left = field.left().min(window.right() - 8.0 - width).max(window.left() + 8.0);
@@ -478,7 +417,6 @@ fn kind_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, cu
             let resp = if live {
                 control_cx(cx, ui, &item, "menu-item", r, true).accessible_name(word.as_str())
             } else {
-                // Named, disabled and saying why, never taken for another kind.
                 let why = fmt(&tr("{kind} template parameters are not supported yet."), &[("kind", &word)]);
                 archforge_shell_api::widgets::record_visible(ui, cx.registry, &item, "menu-item", r);
                 let resp = ui.interact(r, archforge_shell_api::widgets::egui_id(&item), Sense::hover());
@@ -522,8 +460,6 @@ fn kind_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, cu
     picked
 }
 
-/// Shows `why` on the open template parameter editor's card, with `at` naming the field it is said
-/// under; the editor stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.template.as_mut()) {
         e.refused = Some(why);
@@ -531,9 +467,6 @@ fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     }
 }
 
-/// Why parameter `p` may not be removed, in the user's words, with the binding in the way: a
-/// binding substitutes it (C5), or it is its template's last and a binding names the template,
-/// substitutions or none. The model keeps the same rule (`templates::removals_problem`).
 pub(crate) fn in_use(store: &Store, p: Obj) -> Option<(String, Option<Uuid>)> {
     let users = templates::users(store, p);
     let Some(&(binding, bound, actual)) = users.first() else { return last_in_use(store, p) };
@@ -552,8 +485,6 @@ pub(crate) fn in_use(store: &Store, p: Obj) -> Option<(String, Option<Uuid>)> {
     Some((why, store.uuid(binding).ok()))
 }
 
-/// Why `p`, its template's last parameter, may not be removed while a binding names the template:
-/// the template's signature would go with it.
 fn last_in_use(store: &Store, p: Obj) -> Option<(String, Option<Uuid>)> {
     templates::last_parameter_problem(store, p)?;
     let t = templates::template_of(store, p)?;
@@ -567,8 +498,6 @@ fn last_in_use(store: &Store, p: Obj) -> Option<(String, Option<Uuid>)> {
     Some((why, binding.and_then(|b| store.uuid(b).ok())))
 }
 
-/// The bin: removes the parameter, or, while a binding substitutes it, closes the editor and says
-/// why under the rows, with the way to the binding (C5); nothing is written.
 pub fn remove_parameter(cx: &mut Ctx, edit: &TemplateEdit) {
     let Some(target) = edit.target else { return };
     let refused = cx.session.as_ref().and_then(|s| s.doc().by_uuid(target).and_then(|o| in_use(s.doc(), o)));
@@ -582,7 +511,6 @@ pub fn remove_parameter(cx: &mut Ctx, edit: &TemplateEdit) {
     let store = cx.session.as_ref().map(|s| s.doc());
     let parameter: Vec<Obj> = store.and_then(|store| store.by_uuid(target)).into_iter().collect();
     let name = store.zip(parameter.first()).map(|(store, q)| templates::parameter_name(store, *q)).unwrap_or_default();
-    // The delete dialog names what would go with it first, as it does for every other element.
     match archforge_shell_api::editing::remove_or_ask_cx(cx, &parameter) {
         Some(Err(e)) => refuse(cx, e, None),
         asked_or_gone => {
@@ -596,8 +524,6 @@ pub fn remove_parameter(cx: &mut Ctx, edit: &TemplateEdit) {
     }
 }
 
-/// Moves the edited parameter one place `up` or down among its template's parameters; at either
-/// end nothing happens. A move made clears what the editor said; a refusal is said there.
 fn move_parameter(cx: &mut Ctx, edit: &TemplateEdit, up: bool) {
     let Some(target) = edit.target else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -618,10 +544,6 @@ fn move_parameter(cx: &mut Ctx, edit: &TemplateEdit, up: bool) {
     }
 }
 
-/// Why the parameter as edited cannot be written, in the user's words, with the field it sits
-/// under: an empty name, a name another parameter of the template has whatever the case, a
-/// default that does not fit, or a kind or constraint a binding's argument would no longer fit.
-/// The commands keep the same rules.
 pub(crate) fn refusal(store: &Store, edit: &TemplateEdit) -> Option<(String, &'static str)> {
     let name = edit.name.trim();
     if name.is_empty() {
@@ -663,8 +585,6 @@ pub(crate) fn refusal(store: &Store, edit: &TemplateEdit) -> Option<(String, &'s
     None
 }
 
-/// Writes the editor as one undo step, or says why not, leaving the model and its history as
-/// they were.
 fn commit(cx: &mut Ctx, edit: &TemplateEdit) {
     if let Some((why, at)) = cx.session.as_ref().and_then(|s| refusal(s.doc(), edit)) {
         refuse(cx, why, Some(at));
@@ -697,7 +617,6 @@ fn commit(cx: &mut Ctx, edit: &TemplateEdit) {
     }
 }
 
-/// Drops an editor, or a refused removal, whose classifier or parameter is gone.
 pub(crate) fn retain_valid(edit: &mut Option<TemplateEdit>, in_use: &mut Option<InUse>, store: &Store) {
     if edit.as_ref().is_some_and(|e| store.by_uuid(e.classifier).is_none() || e.target.is_some_and(|t| store.by_uuid(t).is_none())) {
         *edit = None;
@@ -707,15 +626,12 @@ pub(crate) fn retain_valid(edit: &mut Option<TemplateEdit>, in_use: &mut Option<
     }
 }
 
-/// The words of the panel's kind line for a template: `Class · template, 2 parameters · model, in
-/// every diagram`.
 pub(crate) fn kind_line(kind: &str, n: usize) -> String {
     let n = u64::try_from(n).unwrap_or(u64::MAX);
     let line = trn("{kind} · template, {n} parameter · model, in every diagram", "{kind} · template, {n} parameters · model, in every diagram", n);
     fmt(&line, &[("kind", kind)])
 }
 
-/// Every word this module says through `tr` at run time, for the catalogue.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add template parameter"].into_iter()

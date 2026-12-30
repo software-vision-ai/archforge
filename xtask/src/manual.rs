@@ -1,16 +1,7 @@
-//! `cargo xtask manual`: the user manual with its pictures.
-//!
-//! The manual's text lives in `docs/manual/`. Its pictures are never committed: each is a line
-//! `<!-- picture: <screen> <light|dark> | <what it shows> -->` naming a screen of the app's
-//! `snapshot` example, rendered from the real interface when the manual is built. The built manual
-//! goes to the ignored `plan/manual/`: every chapter with its pictures in place, and the pictures
-//! beside them, so it never drifts from the application.
-
 use std::path::{Path, PathBuf};
 
 use crate::util;
 
-/// A picture a chapter asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Picture {
     pub screen: String,
@@ -26,7 +17,6 @@ impl Picture {
 
 const SIZE: (u32, u32) = (1440, 900);
 
-/// The picture a line asks for, or why it cannot be read; none for any other line.
 pub fn picture(line: &str) -> Option<Result<Picture, String>> {
     let body = line.trim().strip_prefix("<!-- picture:")?.strip_suffix("-->")?;
     let (head, alt) = match body.split_once('|') {
@@ -45,7 +35,6 @@ pub fn picture(line: &str) -> Option<Result<Picture, String>> {
     Some(Ok(Picture { screen: screen.to_string(), theme, alt: alt.to_string() }))
 }
 
-/// The manual's chapters, in order. A listing that fails, part way too, is an error.
 pub fn chapters(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let listed = entries
@@ -57,7 +46,6 @@ pub fn chapters(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// A chapter with its pictures in place, and the pictures it asks for.
 pub fn build(text: &str) -> Result<(String, Vec<Picture>), String> {
     let mut out = String::with_capacity(text.len());
     let mut pictures = Vec::new();
@@ -77,8 +65,6 @@ pub fn build(text: &str) -> Result<(String, Vec<Picture>), String> {
     Ok((out, pictures))
 }
 
-/// Renders the picture `p` names, its screen in its appearance, to the PNG `out`, through the app's
-/// `snapshot` example.
 fn render(p: &Picture, out: &Path) -> Result<(), String> {
     let mut cmd = util::cargo();
     cmd.args(["run", "-q", "-p", "archforge", "--features", "snapshot", "--example", "snapshot", "--"]).arg(out).args([
@@ -130,8 +116,6 @@ mod tests {
         assert_eq!(pictures.len(), 1);
     }
 
-    /// Every chapter's pictures name a screen the snapshot example draws, and every link between
-    /// chapters, or to a file of the repository, leads somewhere.
     #[test]
     fn the_manual_names_only_screens_that_exist_and_links_only_to_files_that_do() {
         let root = util::root();

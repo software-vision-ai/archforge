@@ -1,33 +1,20 @@
-//! The installed fonts: the desktop's font directories, walked and read for the shell's
-//! `FontSource`. Each file is read by this module under the face limit, never mapped, so a font
-//! changed on disk cannot fault the process; a collection claiming more faces than it can hold is
-//! skipped before it is parsed; the walk and the faces taken are capped; fontconfig's own
-//! configuration is not read.
-
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use archforge_ui_egui::{FontEntry, FontSource};
 
-/// How deep the walk goes below a font directory.
 const MAX_DEPTH: usize = 16;
-/// The font files a scan takes at most.
 const MAX_FILES: usize = 10_000;
-/// The directory entries a walk looks at, at most (a font folder linked to the home folder).
 const MAX_VISITED: usize = 200_000;
-/// The faces one collection file may hold.
 const MAX_FACES_PER_FILE: u32 = 256;
-/// The faces a scan takes at most.
 const MAX_FACES: usize = 20_000;
 
-/// The fonts installed in a set of directories.
 pub struct SystemFonts {
     dirs: Vec<PathBuf>,
 }
 
 impl SystemFonts {
-    /// The platform's font directories.
     pub fn installed() -> Self {
         Self::in_dirs(platform_dirs())
     }
@@ -37,7 +24,6 @@ impl SystemFonts {
     }
 }
 
-/// The directories the platform installs fonts in, the user's own included.
 fn platform_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     #[cfg(target_os = "macos")]
@@ -73,18 +59,10 @@ fn is_font(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["ttf", "otf", "ttc", "otc"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// The font files under `dirs`, without loops (each directory and file once, by its canonical
-/// path), at most `MAX_DEPTH` deep, `MAX_FILES` many and `MAX_VISITED` entries looked at, none
-/// longer than `cap` by its length when listed; sorted. Each folder is listed by
-/// `std::fs::read_dir`, as [`listed_font_files`] walks it.
 fn font_files(dirs: &[PathBuf], cap: u64) -> Vec<PathBuf> {
     listed_font_files(dirs, cap, |dir| std::fs::read_dir(dir).map(|entries| entries.map(|entry| entry.map(|e| e.path()))))
 }
 
-/// The font files under `dirs`, as [`font_files`] says, with each folder listed by `list`. Every
-/// entry listed counts against `MAX_VISITED`, a failed one too. A folder's listing that fails part
-/// way ends at the failure, which is logged: the entries listed before it are taken, those after it
-/// are not, and the walk goes on with the next folder.
 fn listed_font_files<I>(dirs: &[PathBuf], cap: u64, mut list: impl FnMut(&Path) -> std::io::Result<I>) -> Vec<PathBuf>
 where
     I: Iterator<Item = std::io::Result<PathBuf>>,
@@ -106,7 +84,6 @@ where
                 limited = Some(if files.len() >= MAX_FILES { "font files" } else { "directory entries" });
                 break 'walk;
             }
-            // The standard library does not promise that a listing ends after an error.
             let path = match entry {
                 Ok(path) => path,
                 Err(e) => {
@@ -114,7 +91,6 @@ where
                     break;
                 }
             };
-            // Followed through a link: a loop is caught by the seen set.
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             if meta.is_dir() {
                 if depth < MAX_DEPTH {
@@ -142,8 +118,6 @@ where
     files
 }
 
-/// A file's bytes, refused when it is not a regular file or is longer than `cap` (read at most
-/// one byte past it, so a file grown since it was listed is refused unread).
 fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
@@ -157,8 +131,6 @@ fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Whether a font file's collection header claims no more faces than it may hold: at most
-/// `MAX_FACES_PER_FILE`, and no more offsets than the file has room for. A single font passes.
 fn sane_collection(bytes: &[u8]) -> bool {
     if bytes.get(..4) != Some(b"ttcf") {
         return true;
@@ -167,7 +139,6 @@ fn sane_collection(bytes: &[u8]) -> bool {
     count <= MAX_FACES_PER_FILE && u64::from(count) * 4 <= (bytes.len() as u64).saturating_sub(12)
 }
 
-/// The faces of one font file, read and parsed on their own, so a bad file costs only itself.
 fn faces_of(path: &Path, cap: u64) -> Result<Vec<FontEntry>, String> {
     let bytes = read_capped(path, cap)?;
     if !sane_collection(&bytes) {
@@ -196,7 +167,6 @@ impl FontSource for SystemFonts {
     fn scan(&self, cap: u64) -> Vec<FontEntry> {
         let mut entries = Vec::new();
         for file in font_files(&self.dirs, cap) {
-            // A panic on one file skips that file, not the scan.
             match std::panic::catch_unwind(|| faces_of(&file, cap)) {
                 Ok(Ok(faces)) => entries.extend(faces),
                 Ok(Err(e)) => log::info!("font file {} skipped: {e}", file.display()),
@@ -220,9 +190,6 @@ impl FontSource for SystemFonts {
 mod tests {
     use super::*;
 
-    /// A directory of fixture fonts: egui's own bundled faces written as files, a font cut short
-    /// inside its table directory, a text file named like a font, a nested directory and a
-    /// link back to the top (where links can be made). No system font is read.
     fn fixture() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("archforge-fonts-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -233,8 +200,6 @@ mod tests {
         std::fs::write(dir.join("truncated.ttf"), &(*defs.font_data["Hack"].font).as_ref()[..40]).unwrap();
         std::fs::write(dir.join("not-a-font.ttf"), b"this is not a font").unwrap();
         std::fs::write(dir.join("readme.txt"), b"skipped by its extension").unwrap();
-        // A collection claiming four billion faces in twelve bytes, and one claiming more
-        // offsets than it holds: both skipped before they are parsed.
         std::fs::write(dir.join("hostile.ttc"), [b't', b't', b'c', b'f', 0, 1, 0, 0, 0xff, 0xff, 0xff, 0xff]).unwrap();
         let mut short = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x10".to_vec();
         short.extend([0u8; 20]);
@@ -271,20 +236,14 @@ mod tests {
         assert_eq!((hack.weight, hack.italic, hack.stretch, hack.index), (400, false, 5, 0));
         assert_eq!(fonts.read(hack, 64 << 20).unwrap().len() as u64, hack.len);
         assert!(fonts.read(hack, 100).unwrap_err().contains("longer than 100 bytes"));
-        // A file past the face limit is not scanned at all.
         assert!(fonts.scan(1000).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A folder's listing that fails part way ends at the failure, though a listing could go on
-    /// after it: the font listed before it is taken, the one after it is not, and the folder listed
-    /// before it is still walked.
     #[test]
     fn a_listing_that_fails_part_way_ends_at_the_failure() {
         let dir = fixture().canonicalize().unwrap();
         let (hack, truncated, nested) = (dir.join("Hack-Regular.ttf"), dir.join("truncated.ttf"), dir.join("nested"));
-        // The top folder lists the nested folder and one font, then fails if `failing`, then lists
-        // another font; the nested folder is listed as it is.
         let list = |failing: bool| {
             let (top, before, after) = (dir.clone(), [nested.clone(), hack.clone()], truncated.clone());
             move |d: &Path| -> std::io::Result<Box<dyn Iterator<Item = std::io::Result<PathBuf>>>> {

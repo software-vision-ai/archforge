@@ -1,6 +1,3 @@
-//! The appearance: Light, the design's primary variant and the default, or Dark. `apply`
-//! gives the toolkit's own visuals, its tooltips and scroll bars, the design's palette (`crate::ux`).
-
 use egui::{CornerRadius, Stroke};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +15,6 @@ impl ThemeKind {
     }
 }
 
-/// Installs the appearance's palette as the toolkit's visuals.
 pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
     let theme = if kind.is_dark() { egui::Theme::Dark } else { egui::Theme::Light };
     let p = crate::ux::palette(kind.is_dark());

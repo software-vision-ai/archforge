@@ -1,9 +1,3 @@
-//! Skills over UML: packages, classes, interfaces, enumerations, data types, primitive types of the
-//! model's own, association classes, attributes and operations carry them (owner decision), a
-//! relationship and a built-in type do not; a skill aims at every class, interface, enumeration,
-//! data type, primitive type, association class, attribute, operation or association below
-//! its subject, is inherited down the package tree and replaced by a deeper one of its name; each
-//! skill.add one undo step.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::skills::{EffectiveSkill, effective_skills, skills};
@@ -46,8 +40,6 @@ fn obj(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The names of the skills that apply to `element`, each with the name of the level it comes from
-/// and whether a deeper one replaces it.
 fn applying(s: &S, element: &str) -> Vec<(String, String, bool)> {
     let st = s.doc();
     effective_skills(s.view(), st, obj(s, element), None)
@@ -92,7 +84,6 @@ fn a_package_a_class_an_attribute_and_an_operation_each_carry_a_skill_in_one_und
     }
 }
 
-/// An association and an interface realization carry no skill: the refusal names what does, and nothing changes.
 #[test]
 fn a_relationship_carries_no_skill_and_the_refusal_names_what_does() {
     let mut s = session();
@@ -109,7 +100,6 @@ fn a_relationship_carries_no_skill_and_the_refusal_names_what_does() {
     assert_eq!(skills(s.doc()).len(), before, "nothing changed");
 }
 
-/// A package skill aims at the kind it names below it, and an ER kind is refused.
 #[test]
 fn a_package_skill_aims_at_the_kind_it_names_below_it() {
     let mut s = session();
@@ -122,27 +112,22 @@ fn a_package_skill_aims_at_the_kind_it_names_below_it() {
     assert_eq!(names(&s, &m.total), ["Attributes"]);
     assert_eq!(names(&s, &m.place), ["Operations"]);
     assert_eq!(names(&s, &m.association), ["Associations"]);
-    // An ER kind is not one of UML's.
     let e = s.execute("skill.add", &json!({ "subject": m.sales, "name": "Tables", "applies_to": "table" })).unwrap_err().to_string();
     assert!(e.contains("class, interface, enumeration, data type, primitive type, association class, attribute, operation, association"), "{e}");
 }
 
-/// An enumeration carries skills as an interface does, and a package skill for enumerations aims
-/// at them alone.
 #[test]
 fn an_enumeration_carries_skills_and_a_package_skill_for_enumerations_aims_only_at_them() {
     let mut s = session();
     let m = model(&mut s);
     let status = run(&mut s, "uml.enumeration.add", json!({ "package": m.sales, "name": "OrderStatus" }));
     let payable = run(&mut s, "uml.interface.add", json!({ "package": m.sales, "name": "Payable" }));
-    // The enumeration takes a skill of its own, as one undo step, and it goes with it.
     let before = skills(s.doc()).len();
     let skill = run(&mut s, "skill.add", json!({ "subject": status, "name": "States", "body": "Name them as past participles." }));
     assert_eq!(archforge_core::skills::subject_of(s.doc(), obj(&s, &skill)), Some(obj(&s, &status)));
     s.undo().unwrap();
     assert_eq!(skills(s.doc()).len(), before);
     s.redo().unwrap();
-    // A package skill for enumerations aims at them alone.
     run(&mut s, "skill.add", json!({ "subject": m.sales, "name": "Enumerations", "applies_to": "enumeration" }));
     let names = |s: &S, e: &str| applying(s, e).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>();
     assert_eq!(names(&s, &status), ["Enumerations", "States"]);
@@ -152,9 +137,6 @@ fn an_enumeration_carries_skills_and_a_package_skill_for_enumerations_aims_only_
     assert!(skills(s.doc()).iter().all(|k| archforge_core::skills::name_of(s.doc(), *k) != "States"), "its skill went with it");
 }
 
-/// A data type carries skills as an interface and an enumeration do, and a package skill for every
-/// data type aims at data types alone: not at an enumeration, which UML makes a data type too, nor
-/// at a class.
 #[test]
 fn a_data_type_carries_skills_and_a_package_skill_for_data_types_aims_only_at_them() {
     let mut s = session();
@@ -162,14 +144,12 @@ fn a_data_type_carries_skills_and_a_package_skill_for_data_types_aims_only_at_th
     let money = run(&mut s, "uml.data-type.add", json!({ "package": m.sales, "name": "Money" }));
     let amount = run(&mut s, "uml.attribute.add", json!({ "class": money, "name": "amount", "type": "Real" }));
     let status = run(&mut s, "uml.enumeration.add", json!({ "package": m.sales, "name": "OrderStatus" }));
-    // The data type takes a skill of its own, as one undo step, which reaches its attributes.
     let before = skills(s.doc()).len();
     let skill = run(&mut s, "skill.add", json!({ "subject": money, "name": "Values", "body": "Keep them immutable." }));
     assert_eq!(archforge_core::skills::subject_of(s.doc(), obj(&s, &skill)), Some(obj(&s, &money)));
     s.undo().unwrap();
     assert_eq!(skills(s.doc()).len(), before);
     s.redo().unwrap();
-    // A package skill for every data type aims at them alone.
     run(&mut s, "skill.add", json!({ "subject": m.sales, "name": "Data types", "applies_to": "data type" }));
     let names = |s: &S, e: &str| applying(s, e).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>();
     assert_eq!(names(&s, &money), ["Data types", "Values"]);
@@ -180,9 +160,6 @@ fn a_data_type_carries_skills_and_a_package_skill_for_data_types_aims_only_at_th
     assert!(skills(s.doc()).iter().all(|k| archforge_core::skills::name_of(s.doc(), *k) != "Values"), "its skill went with it");
 }
 
-/// A model-level skill for every data type skips the built-in types: Integer is a PrimitiveType,
-/// which UML's metamodel makes a DataType, but a primitive type is a skill kind of its own (AR-124),
-/// the closer one. A data type still gets the skill.
 #[test]
 fn a_skill_for_every_data_type_skips_the_built_in_primitive_types() {
     let mut s = session();
@@ -206,7 +183,6 @@ fn a_skill_for_every_data_type_skips_the_built_in_primitive_types() {
     assert_eq!(effective(&mut s, &money), ["Values"], "a data type gets it");
 }
 
-/// The primitive type value of the type named `name` in the package Types, made when first used.
 fn built_in(s: &S, name: &str) -> String {
     let st = s.doc();
     let t = st
@@ -216,9 +192,6 @@ fn built_in(s: &S, name: &str) -> String {
     st.uuid(t).unwrap().to_string()
 }
 
-/// A primitive type of the model's own carries skills as a data type does (AR-124), and a skill for
-/// every primitive type aims at those alone: never at a data type, a class or a built-in type; a
-/// skill for every data type does not reach a primitive type, the closer kind.
 #[test]
 fn a_primitive_type_carries_skills_and_a_skill_for_every_primitive_type_aims_only_at_the_model_s_own() {
     let mut s = session();
@@ -227,14 +200,12 @@ fn a_primitive_type_carries_skills_and_a_skill_for_every_primitive_type_aims_onl
     let money = run(&mut s, "uml.data-type.add", json!({ "package": m.sales, "name": "Money" }));
     run(&mut s, "uml.attribute.add", json!({ "class": m.order, "name": "count", "type": "Integer" }));
     let integer = built_in(&s, "Integer");
-    // Its own skill, one undo step.
     let before = skills(s.doc()).len();
     let skill = run(&mut s, "skill.add", json!({ "subject": sku, "name": "Codes", "body": "Upper case." }));
     assert_eq!(archforge_core::skills::subject_of(s.doc(), obj(&s, &skill)), Some(obj(&s, &sku)));
     s.undo().unwrap();
     assert_eq!(skills(s.doc()).len(), before);
     s.redo().unwrap();
-    // The model's skills for every primitive type and for every data type each reach their kind alone.
     run(&mut s, "skill.add", json!({ "subject": "", "name": "Primitives", "applies_to": "primitive type" }));
     run(&mut s, "skill.add", json!({ "subject": "", "name": "Values", "applies_to": "data type" }));
     let names = |s: &S, e: &str| applying(s, e).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>();
@@ -242,14 +213,10 @@ fn a_primitive_type_carries_skills_and_a_skill_for_every_primitive_type_aims_onl
     assert_eq!(names(&s, &money), ["Values"], "a data type gets the data type skill alone");
     assert_eq!(names(&s, &m.order), Vec::<String>::new(), "a class neither");
     assert_eq!(names(&s, &integer), Vec::<String>::new(), "a built-in type neither");
-    // Removed, it takes its skill along.
     run(&mut s, "element.remove", json!({ "ids": [sku] }));
     assert!(skills(s.doc()).iter().all(|k| archforge_core::skills::name_of(s.doc(), *k) != "Codes"), "its skill went with it");
 }
 
-/// A built-in type carries no skill: skill.add on Integer is refused, naming its id and saying a
-/// primitive type of the model's own does, and nothing changes; the model's own primitive type
-/// beside it takes one.
 #[test]
 fn a_built_in_type_refuses_a_skill_naming_it_and_what_carries_one() {
     let mut s = session();
@@ -266,10 +233,6 @@ fn a_built_in_type_refuses_a_skill_naming_it_and_what_carries_one() {
     assert!(archforge_core::skills::subject_problem(s.view(), s.doc(), obj(&s, &sku)).is_none(), "a primitive type of the model's own carries one");
 }
 
-/// An association class carries skills as the class it is, its members too; it is a kind of its
-/// own (AR-125): UML's AssociationClass conforms to Class and to Association equally, so the core's
-/// closer-kind rule keeps a skill for every class and one for every association off it, and a skill
-/// for every association class reaches it alone. Its ends carry none, as an association's do not.
 #[test]
 fn an_association_class_carries_skills_and_only_a_skill_for_association_classes_aims_at_it() {
     let mut s = session();
@@ -277,7 +240,6 @@ fn an_association_class_carries_skills_and_only_a_skill_for_association_classes_
     let buyer = run(&mut s, "uml.class.add", json!({ "package": m.sales, "name": "Buyer" }));
     let review = run(&mut s, "uml.association-class.add", json!({ "from": buyer, "to": m.order, "name": "Review" }));
     let stars = run(&mut s, "uml.attribute.add", json!({ "class": review, "name": "stars", "type": "Integer" }));
-    // It takes a skill of its own, as one undo step, which reaches its members.
     let before = skills(s.doc()).len();
     let skill = run(&mut s, "skill.add", json!({ "subject": review, "name": "Reviews", "body": "Keep them short." }));
     assert_eq!(archforge_core::skills::subject_of(s.doc(), obj(&s, &skill)), Some(obj(&s, &review)));
@@ -294,7 +256,6 @@ fn an_association_class_carries_skills_and_only_a_skill_for_association_classes_
     assert_eq!(names(&s, &m.order), ["Classes"], "a plain class is no association class");
     assert_eq!(names(&s, &m.association), ["Associations"], "nor is a plain association");
     assert_eq!(names(&s, &stars), ["Attributes", "Reviews"]);
-    // Its end carries no skill, and no attribute skill aims at it.
     let end = s.execute("uml.class.get", &json!({ "class": review })).unwrap().value["ends"][0]["id"].as_str().unwrap().to_string();
     assert!(s.execute("skill.add", &json!({ "subject": end, "name": "Ends" })).is_err());
     assert!(applying(&s, &end).iter().all(|(n, _, _)| n != "Attributes"));
@@ -302,7 +263,6 @@ fn an_association_class_carries_skills_and_only_a_skill_for_association_classes_
     assert!(skills(s.doc()).iter().all(|k| archforge_core::skills::name_of(s.doc(), *k) != "Reviews"), "its skill went with it");
 }
 
-/// An interface carries skills as a class does, and a package skill for interfaces aims at them alone.
 #[test]
 fn an_interface_and_its_members_carry_skills_and_a_package_skill_for_interfaces_aims_only_at_them() {
     let mut s = session();
@@ -310,15 +270,12 @@ fn an_interface_and_its_members_carry_skills_and_a_package_skill_for_interfaces_
     let payable = run(&mut s, "uml.interface.add", json!({ "package": m.sales, "name": "Payable" }));
     let due = run(&mut s, "uml.attribute.add", json!({ "class": payable, "name": "due", "type": "Real" }));
     let pay = run(&mut s, "uml.operation.add", json!({ "class": payable, "name": "pay" }));
-    // The interface takes a skill of its own, as one undo step, and it goes with the interface.
     let before = skills(s.doc()).len();
     let skill = run(&mut s, "skill.add", json!({ "subject": payable, "name": "Contracts", "body": "Name them for a capability." }));
     assert_eq!(archforge_core::skills::subject_of(s.doc(), obj(&s, &skill)), Some(obj(&s, &payable)));
     s.undo().unwrap();
     assert_eq!(skills(s.doc()).len(), before);
     s.redo().unwrap();
-    // A package skill for interfaces aims at them alone; one for attributes aims at an
-    // interface's attributes too, and the interface's own skill reaches its members.
     run(&mut s, "skill.add", json!({ "subject": m.sales, "name": "Interfaces", "applies_to": "interface" }));
     run(&mut s, "skill.add", json!({ "subject": m.sales, "name": "Attributes", "applies_to": "attribute" }));
     let names = |s: &S, e: &str| applying(s, e).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>();
@@ -350,7 +307,6 @@ fn skills_are_inherited_down_the_package_tree_and_a_deeper_one_of_the_name_repla
             ("Units".to_string(), "qty".to_string(), false),
         ]
     );
-    // The other package's class keeps the outer one.
     assert_eq!(
         applying(&s, &m.order).iter().map(|(n, from, _)| (n.as_str(), from.as_str())).collect::<Vec<_>>(),
         [("House style", ""), ("Naming", "Sales")]
@@ -376,7 +332,6 @@ fn an_association_end_carries_no_skill_and_no_attribute_skill_aims_at_it() {
     assert_eq!(applying(&s, &m.total)[0].0, "Attributes");
 }
 
-/// How many skills there are, and how many apply to the whole model.
 fn sitting(s: &S) -> (usize, usize) {
     let st = s.doc();
     let all = skills(st);
@@ -394,7 +349,6 @@ fn a_skill_goes_with_the_element_it_sits_on_and_comes_back_with_undo() {
         run(&mut s, "skill.add", json!({ "subject": subject, "name": "Skill" }));
     }
     assert_eq!(sitting(&s), (6, 0));
-    // A member and a class each take their own skill along.
     for (gone, left) in [(&m.total, 5), (&m.order, 3)] {
         let before = sitting(&s);
         run(&mut s, "element.remove", json!({ "ids": [gone] }));
@@ -402,23 +356,17 @@ fn a_skill_goes_with_the_element_it_sits_on_and_comes_back_with_undo() {
         s.undo().unwrap();
         assert_eq!(sitting(&s), before, "undo brings them back");
     }
-    // A nested package's skill goes with it (owner decision); its class moves up with its own.
     run(&mut s, "element.remove", json!({ "ids": [orders] }));
     assert_eq!(sitting(&s), (5, 0));
     let st = s.doc();
     assert!(skills(st).into_iter().any(|k| archforge_core::skills::subject_of(st, k) == Some(obj(&s, &line))), "Line keeps its skill");
     s.undo().unwrap();
-    // sales sits in the model's root package too: its own skill goes, and everything below it
-    // moves up into the root with its skills.
     run(&mut s, "element.remove", json!({ "ids": [m.sales] }));
     assert_eq!(sitting(&s), (5, 0));
     s.undo().unwrap();
     assert_eq!(sitting(&s), (6, 0));
 }
 
-/// The core's name and text rules carry their reason typed beside the English sentence, which
-/// stays as it was: a skill's empty name, a class's name with a hidden character or too long, and a
-/// skill's body with a control character (AR-434).
 #[test]
 fn the_cores_name_rules_carry_their_reason_typed() {
     use archforge_engine::{EngineError, Reason};

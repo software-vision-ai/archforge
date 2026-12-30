@@ -1,5 +1,3 @@
-//! Two states of a project classified and named, built with the real commands; a package's default
-//! diagram kept across them, Decision 10's verification cases as one run at model level (396-M1).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::EngineError;
@@ -13,7 +11,6 @@ use archforge_notations::{NOTATIONS, Session};
 use archforge_uml::defaults::{DefaultDiagram, resolve};
 use serde_json::{Value as Json, json};
 
-/// Ids that never repeat within a test.
 fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = 0u64;
     Box::new(move || {
@@ -24,19 +21,16 @@ fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// Runs a command and gives the id it made.
 fn run(s: &mut Session, command: &str, params: Json) -> String {
     let value = s.execute(command, &params).unwrap().value;
     value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The rows of the session now.
 fn state(s: &Session) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();
     rows::snapshot(s.doc(), &tables, &junctions).unwrap()
 }
 
-/// A project named Commerce holding a schema shop with a table customer and its column id.
 fn project() -> (Session, String, String, String) {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let shop = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
@@ -45,24 +39,20 @@ fn project() -> (Session, String, String, String) {
     (s, shop, customer, id)
 }
 
-/// What differs, with no repair.
 fn differences(before: &Rows, after: &Rows) -> Vec<Difference> {
     classified(&archforge_notations::NOTATIONS, before, after, |_| {}).unwrap()
 }
 
-/// The one difference about the item `id`.
 fn about<'a>(found: &'a [Difference], id: &str) -> &'a Difference {
     let of: Vec<&Difference> = found.iter().filter(|d| d.id.to_string() == id).collect();
     assert_eq!(of.len(), 1, "{id} in {found:?}");
     of[0]
 }
 
-/// The kind, name and path of a difference, to compare at once.
 fn told(d: &Difference) -> (ChangeKind, Option<&str>, Vec<&str>) {
     (d.kind, d.name.as_deref(), d.path.iter().map(String::as_str).collect())
 }
 
-/// A removed item is named from the side where it still exists, its removed parents included.
 #[test]
 fn a_removed_item_keeps_its_name_and_the_path_of_removed_parents() {
     let (mut s, shop, customer, id) = project();
@@ -74,7 +64,6 @@ fn a_removed_item_keeps_its_name_and_the_path_of_removed_parents() {
     assert_eq!(told(about(&found, &id)), (ChangeKind::Removed, Some("id"), vec!["Commerce", "shop", "customer"]));
 }
 
-/// With its owner renamed in the same change, a removed item keeps the old path and an added one has the new.
 #[test]
 fn an_owner_renamed_in_the_same_change_shows_on_each_side_as_it_was() {
     let (mut s, shop, customer, _) = project();
@@ -88,7 +77,6 @@ fn an_owner_renamed_in_the_same_change_shows_on_each_side_as_it_was() {
     assert_eq!(told(about(&found, &invoice)), (ChangeKind::Added, Some("invoice"), vec!["Commerce", "billing"]));
 }
 
-/// The table decides the area: an element named like a diagram is model, a diagram named like a table is not.
 #[test]
 fn the_area_comes_from_the_table_and_never_from_a_name() {
     let (mut s, shop, customer, _) = project();
@@ -103,7 +91,6 @@ fn the_area_comes_from_the_table_and_never_from_a_name() {
     assert_eq!(about(&found, &node).area, Area::Diagram);
 }
 
-/// A skill is an area of its own, added or changed in its triggers' list alone, never the model's.
 #[test]
 fn a_skill_is_an_area_of_its_own() {
     let (mut s, ..) = project();
@@ -118,7 +105,6 @@ fn a_skill_is_an_area_of_its_own() {
     assert_eq!(found.iter().map(|d| (d.class, d.kind, d.area)).collect::<Vec<_>>(), [(archforge_core::SKILL, ChangeKind::Changed, Area::Skill)]);
 }
 
-/// A child that came is listed once, not also as a change to its owner; a real order change is the owner's.
 #[test]
 fn an_owner_is_changed_only_by_what_its_list_really_did() {
     let (mut s, _, customer, _) = project();
@@ -135,14 +121,12 @@ fn an_owner_is_changed_only_by_what_its_list_really_did() {
     list.iter_mut().filter(|r| r.0 == owner).zip(positions).for_each(|(r, at)| r.1 = at);
     let reordered = differences(&after, &swapped);
     assert_eq!(told(about(&reordered, &customer)).0, ChangeKind::Changed);
-    // A list that came with its owner leaves the owner added, not changed.
     let (mut s, shop, ..) = project();
     let before = state(&s);
     let states = run(&mut s, "er.enum.add", json!({ "schema": shop, "name": "state", "literals": ["open", "paid"] }));
     assert_eq!(about(&differences(&before, &state(&s)), &states).kind, ChangeKind::Added);
 }
 
-/// What an opening repairs shows no change, and a stored layout the repair touches stays as it was.
 #[test]
 fn the_same_repair_on_both_sides_shows_no_false_layout_change() {
     let (mut s, shop, customer, _) = project();
@@ -150,7 +134,6 @@ fn the_same_repair_on_both_sides_shows_no_false_layout_change() {
     let node = run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": customer, "x": 0, "y": 0, "width": 100, "height": 40 }));
     let before = state(&s);
     let stored = before.clone();
-    // The after side is as an opening left it: the box fitted to its columns.
     run(&mut s, "diagram.resize", json!({ "node": node, "width": 100, "height": 200 }));
     let after = state(&s);
     let fit = |st: &mut Store| {
@@ -166,7 +149,6 @@ fn the_same_repair_on_both_sides_shows_no_false_layout_change() {
     assert_eq!(before, stored, "nothing was written to the rows given");
 }
 
-/// Rows that cannot be restored are refused, naming the side.
 #[test]
 fn a_side_that_cannot_be_read_is_named() {
     let good = state(&project().0);
@@ -179,22 +161,18 @@ fn a_side_that_cannot_be_read_is_named() {
     ));
 }
 
-/// The two sides of the element `id`, with no repair.
 fn sides(before: &Rows, after: &Rows, id: &str) -> ElementSides {
     element_sides(&archforge_notations::NOTATIONS, before, after, Uuid::parse(id).unwrap(), |_| {}).unwrap().unwrap()
 }
 
-/// The field of `prop` on the two cards.
 fn field(seen: &ElementSides, prop: PropId) -> &CardField {
     seen.fields.iter().find(|f| f.prop == prop).unwrap()
 }
 
-/// A card to expect.
 fn card(class: ClassId, name: &str) -> Option<ElementCard> {
     Some(ElementCard { class, name: Some(name.to_string()), own: Some(name.to_string()), worded_by: None })
 }
 
-/// The name of an enumeration value of `prop`, through the metamodel the view will word it from.
 fn literal(prop: PropId, value: &Option<Value>) -> String {
     let all = NOTATIONS.universe().unwrap();
     let (Some(TypeRef::Data(data)), Some(Value::Enum(at))) = (all.prop(prop).map(|p| p.ty), value) else { panic!("{value:?} is no literal") };
@@ -202,7 +180,6 @@ fn literal(prop: PropId, value: &Option<Value>) -> String {
     literals[*at as usize].to_string()
 }
 
-/// A project with a UML package shop holding a class Order and its private attribute total.
 fn uml_project() -> (Session, String, String, String) {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let shop = run(&mut s, "uml.package.add", json!({ "name": "shop" }));
@@ -211,7 +188,6 @@ fn uml_project() -> (Session, String, String, String) {
     (s, shop, order, total)
 }
 
-/// An ER sequence edited: its typed values on both sides, and marks on only what differs.
 #[test]
 fn an_er_element_marks_only_the_fields_that_differ() {
     use archforge_er::sequence::{CYCLE, INCREMENT, MAXIMUM, MINIMUM, START};
@@ -236,7 +212,6 @@ fn an_er_element_marks_only_the_fields_that_differ() {
     assert_eq!(told(CYCLE), (Some(Value::Bool(false)), Some(Value::Bool(true)), true));
 }
 
-/// UML through the same reader: an enumeration stays a typed literal, and only data properties reach a card.
 #[test]
 fn a_uml_element_is_read_from_its_own_metamodel() {
     use archforge_uml::{class, named_element};
@@ -258,7 +233,6 @@ fn a_uml_element_is_read_from_its_own_metamodel() {
     }
 }
 
-/// An added or removed element has an explicit absent side, told apart from a value left empty.
 #[test]
 fn an_added_or_removed_element_has_an_absent_side_and_no_marks() {
     let (mut s, _, customer, id) = project();
@@ -280,7 +254,6 @@ fn an_added_or_removed_element_has_an_absent_side_and_no_marks() {
     assert_eq!((gone.before, gone.after), (card(archforge_uml::CLASS, "Order"), None));
 }
 
-/// A rename or a move is one element on both sides with no field marked; so is nothing at all.
 #[test]
 fn a_renamed_moved_or_unchanged_element_stays_one_element() {
     let (mut s, _, customer, _) = project();
@@ -304,25 +277,20 @@ fn a_renamed_moved_or_unchanged_element_stays_one_element() {
     assert!(moved.fields.iter().all(|f| !f.changed));
 }
 
-/// Each list on a side as its kind and rows, a row as its name and mark.
 fn lists(of: &[CardList]) -> Vec<(ListKind, Vec<(Named, Option<ChangeKind>)>)> {
     of.iter().map(|l| (l.kind, l.rows.iter().map(|r| (r.name.clone(), r.change)).collect())).collect()
 }
 
-/// The name a row of `text` holds.
 fn said(text: &str) -> Named {
     Named::Said(text.to_string())
 }
 
-/// The lists of features the tests read: a class's attributes and operations, an enumeration's
-/// literals, a table's columns and an ER enum type's literals.
 const ATTRIBUTES: ListKind = ListKind::Features(archforge_uml::PROPERTY);
 const OPERATIONS: ListKind = ListKind::Features(archforge_uml::OPERATION);
 const LITERALS: ListKind = ListKind::Features(archforge_uml::ENUMERATION_LITERAL);
 const COLUMNS: ListKind = ListKind::Features(archforge_er::ATTRIBUTE);
 const ENUM_LITERALS: ListKind = ListKind::Features(archforge_er::ENUM_TYPE);
 
-/// A class's members group by kind; an added, a removed and a changed one are marked on the sides that have them.
 #[test]
 fn members_are_grouped_and_marked_on_their_own_side() {
     let (mut s, shop, order, total) = uml_project();
@@ -345,9 +313,6 @@ fn members_are_grouped_and_marked_on_their_own_side() {
     assert_eq!(was.last().unwrap().1, [(said("shop"), None)], "the same owner is plain");
 }
 
-/// A card's lists keep the order its box shows, whatever the classes' ids: an enumeration's
-/// attributes, operations and literals, with an operation's class after the literal's in the
-/// metamodel, then its owner.
 #[test]
 fn the_lists_keep_the_order_of_the_box() {
     use archforge_uml::{data_type, enumeration};
@@ -355,7 +320,6 @@ fn the_lists_keep_the_order_of_the_box() {
     let status = run(&mut s, "uml.enumeration.add", json!({ "package": shop, "name": "Status" }));
     run(&mut s, "uml.literal.add", json!({ "enumeration": status, "name": "open" }));
     assert!(archforge_uml::ENUMERATION_LITERAL < archforge_uml::OPERATION, "the ids alone would put the literals first");
-    // No command gives an enumeration an attribute or an operation; a project read from elsewhere may.
     let both = edited(&state(&s), |st| {
         let e = st.by_uuid(uuid(&status)).unwrap();
         let parts =
@@ -371,18 +335,14 @@ fn the_lists_keep_the_order_of_the_box() {
     assert_eq!(kinds(&sides(&both, &both, &status).lists.after), [ATTRIBUTES, OPERATIONS, LITERALS, ListKind::Ownership]);
 }
 
-/// What `id` is connected to between the two states.
 fn related(before: &Rows, after: &Rows, id: &str) -> Vec<Uuid> {
     sides(before, after, id).lists.related.clone()
 }
 
-/// The id written as `text`.
 fn uuid(text: &str) -> Uuid {
     Uuid::parse(text).unwrap()
 }
 
-/// A class is connected to its owner and to what its members refer to, not to its members; the
-/// type is connected back to the member that uses it, and a link only one side has still counts.
 #[test]
 fn a_uml_element_is_related_through_its_members_references() {
     let (mut s, shop, order, total) = uml_project();
@@ -403,7 +363,6 @@ fn a_uml_element_is_related_through_its_members_references() {
     assert_eq!(once.iter().collect::<std::collections::BTreeSet<_>>().len(), once.len(), "each once");
 }
 
-/// A table is connected to the relationship that joins it, whichever end it is.
 #[test]
 fn an_er_element_is_related_through_its_relationships() {
     let (mut s, shop, customer, _) = project();
@@ -416,8 +375,6 @@ fn an_er_element_is_related_through_its_relationships() {
     assert!(related(&now, &now, &joined).contains(&uuid(&customer)) && related(&now, &now, &joined).contains(&uuid(&order)));
 }
 
-/// A move to another owner changes its one row on both sides, even one of the same name; an element
-/// with no owner says so, and a column writes its type. An element on one side has no marks.
 #[test]
 fn the_owner_is_one_row_and_a_side_alone_has_no_marks() {
     let (mut s, _, order, _) = uml_project();
@@ -457,25 +414,20 @@ fn the_owner_is_one_row_and_a_side_alone_has_no_marks() {
     assert!(lists(&sides(&before, &after, &email).lists.after).iter().all(|l| l.1.iter().all(|r| r.1.is_none())), "only on the after side");
 }
 
-/// The rows of the list of `kind` on the after side.
 fn rows_of(seen: &ElementSides, kind: ListKind) -> Vec<(Named, Option<ChangeKind>)> {
     lists(&seen.lists.after).into_iter().find(|l| l.0 == kind).map(|l| l.1).unwrap_or_default()
 }
 
-/// Words made for a nameless element, unmarked.
 fn made(text: &str) -> (Named, Option<ChangeKind>) {
     (Named::Made(text.to_string()), None)
 }
 
-/// The name a side's card gives `id`, and whether it was made.
 fn told_card(rows: &Rows, id: &str) -> (Option<String>, bool) {
     let card = sides(rows, rows, id).after.unwrap();
     let made = card.own != card.name;
     (card.name, made)
 }
 
-/// ER: an unnamed line goes by its tables, and a key, check or index as the export names it. A
-/// column is listed as a column, and renaming a table is no change to what merely mentions it.
 #[test]
 fn er_elements_without_a_name_go_by_what_they_join() {
     let (mut s, shop, customer, _) = project();
@@ -516,7 +468,6 @@ fn er_elements_without_a_name_go_by_what_they_join() {
     assert!(named.after.as_ref().unwrap().renamed_from(named.before.as_ref().unwrap()), "given a name of its own, it was named");
 }
 
-/// A member whose words are made is marked when its own row or a part of it changed, not only when they differ.
 #[test]
 fn a_made_row_is_marked_by_its_own_change() {
     let (mut s, _, customer, id) = project();
@@ -533,7 +484,6 @@ fn a_made_row_is_marked_by_its_own_change() {
     assert!(rows.contains(&(Named::Made("ix_customer_id".into()), Some(ChangeKind::Changed))), "a part gone is on the before side only: {rows:?}");
 }
 
-/// An ER enum's literals are its rows, told apart by their text.
 #[test]
 fn an_er_enums_literals_are_listed_and_marked_by_their_text() {
     let (mut s, shop, ..) = project();
@@ -549,7 +499,6 @@ fn an_er_enums_literals_are_listed_and_marked_by_their_text() {
     assert_eq!(schema.lists.after.iter().map(|l| l.kind).collect::<Vec<_>>(), [ListKind::Members, ListKind::Ownership], "the schema's member");
 }
 
-/// A constraint is marked by its whole expression, even an edit its shortened words don't show.
 #[test]
 fn a_constraint_is_marked_by_more_than_its_words() {
     let (mut s, _, order, _) = uml_project();
@@ -563,8 +512,6 @@ fn a_constraint_is_marked_by_more_than_its_words() {
     }
 }
 
-/// UML: an unnamed relationship goes by its ends and a constraint by its braces, whose edit marks
-/// its row though the text is held in a part of it; a class's rename leaves a row that mentions it.
 #[test]
 fn uml_elements_without_a_name_go_by_what_they_join_or_state() {
     let (mut s, shop, order, _) = uml_project();
@@ -602,10 +549,6 @@ fn uml_elements_without_a_name_go_by_what_they_join_or_state() {
     assert_eq!(seen.lists.relationship_changes, 1, "the described realization, not the lines to the renamed class");
 }
 
-/// AR-1072: an actor moved to another package is one change, the actor's, at its new place, and none of the two
-/// packages, whose lists differ by it alone; its two sides are the same actor, each with its owner. A package
-/// renamed or given a class meanwhile is listed for that. The actor renamed too stays one change, and moved
-/// there and back it is none.
 #[test]
 fn an_actor_moved_is_a_change_of_the_actor() {
     let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
@@ -645,8 +588,6 @@ fn an_actor_moved_is_a_change_of_the_actor() {
     assert_eq!(areas(&found), [(desk, Area::Model, ChangeKind::Removed), changed(&member)], "out of a package removed since");
 }
 
-/// AR-1072: an actor's description added, changed and taken away since is listed under the actor, by its
-/// words, wherever the actor is by then.
 #[test]
 fn an_actors_description_is_listed_under_the_actor() {
     let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
@@ -671,8 +612,6 @@ fn an_actors_description_is_listed_under_the_actor() {
     assert_eq!(paths, [("Member", "Library/Library/Shop".to_string()), ("Reads.", "Library/Library/Shop/Member".to_string())]);
 }
 
-/// UML: a package import goes by the packages it joins, as its line runs from the importing
-/// package to the imported one, whatever its visibility (AR-591).
 #[test]
 fn a_uml_package_import_goes_by_the_packages_it_joins() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -686,9 +625,6 @@ fn a_uml_package_import_goes_by_the_packages_it_joins() {
     }
 }
 
-/// UML: a package import is listed among the relationships of both packages it joins, never as a
-/// member of the importing one, to the far package; its card and each row hold its visibility, by
-/// which a view words its kind, a private one as a package access (AR-593).
 #[test]
 fn a_uml_package_import_is_listed_on_both_packages_by_its_visibility() {
     use archforge_uml::{VisibilityKind, package_import};
@@ -720,11 +656,6 @@ fn a_uml_package_import_is_listed_on_both_packages_by_its_visibility() {
     }
 }
 
-/// UML: a dependency from the package Billing › Ledger to the class Order of Sales, drawn on
-/// Billing's diagram, is compared by the package's name and path: added, it goes by "Ledger →
-/// Order" under Ledger's path, its holder; it is listed among the relationships of Ledger and of
-/// Order, never as Ledger's member, and its line is the diagram's model and layout change; removed
-/// with Ledger, it keeps that name and path from the side that had it.
 #[test]
 fn a_uml_dependency_at_a_package_goes_by_the_packages_name_and_path() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -736,7 +667,6 @@ fn a_uml_dependency_at_a_package_goes_by_the_packages_name_and_path() {
     let before = state(&s);
     let dep = run(&mut s, "uml.dependency.add", json!({ "client": ledger, "supplier": order, "diagram": d, "source": l, "target": o }));
     let after = state(&s);
-    // The model, then its root package, both named after the project.
     let path = vec!["Commerce", "Commerce", "Billing", "Ledger"];
     assert_eq!(told(about(&differences(&before, &after), &dep)), (ChangeKind::Added, Some("Ledger → Order"), path.clone()));
     let to = |id: &str, name: &str| Some((Some(uuid(id)), said(name)));
@@ -759,7 +689,6 @@ fn a_uml_dependency_at_a_package_goes_by_the_packages_name_and_path() {
     assert_eq!(told(about(&differences(&after, &state(&s)), &dep)), (ChangeKind::Removed, Some("Ledger → Order"), path));
 }
 
-/// `rows` with `edit` made straight in a store of their own, for a state no command makes.
 fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     let (tables, junctions) = NOTATIONS.storage();
     let mut st = rows::restore_into_empty(archforge_notations::NOTATIONS.store(other_ids()).unwrap(), rows, &tables, &junctions).unwrap();
@@ -767,16 +696,11 @@ fn edited(rows: &Rows, edit: impl FnOnce(&mut Store)) -> Rows {
     rows::snapshot(&st, &tables, &junctions).unwrap()
 }
 
-/// Each relationship row as its words, what it joins to and its mark.
 fn joins(seen: &ElementSides) -> Vec<(Named, Option<(Option<Uuid>, Named)>, String, Option<ChangeKind>)> {
     let list = seen.lists.after.iter().find(|l| l.kind == ListKind::Relationships);
     list.map_or_else(Vec::new, |l| l.rows.iter().map(|r| (r.name.clone(), r.to.clone(), r.note.clone(), r.change)).collect())
 }
 
-/// A relationship is listed on the cards of both elements it joins, whoever owns it, by its far
-/// end's role and multiplicity, or with no role by nothing for its kind to stand in; an
-/// association's end a class owns is listed there and not as an attribute, and one the package
-/// owns between others stays its member. A rename of what it joins doesn't mark it; an end's edit does.
 #[test]
 fn relationships_are_listed_on_the_cards_of_what_they_join() {
     use archforge_uml::{association, class, property};
@@ -787,11 +711,9 @@ fn relationships_are_listed_on_the_cards_of_what_they_join() {
     run(&mut s, "uml.association.set-end", json!({ "association": holds, "end": 1, "role": "lines", "multiplicity": "1..*" }));
     let is_a = run(&mut s, "uml.generalization.add", json!({ "specific": order, "general": shape }));
     let at = |st: &Store, id: &str| st.by_uuid(uuid(id)).unwrap();
-    // The end at OrderLine moves into Order's attributes, as a model read from elsewhere can hold it.
     let before = edited(&state(&s), |st| {
         let (a, o) = (at(st, &holds), at(st, &order));
         let end = st.list(a, association::MEMBER_END).unwrap()[1].as_ref().unwrap();
-        // Off the association's owned ends takes it off its member ends too: it goes back as the second.
         st.remove_value(a, association::OWNED_END, &Value::Ref(end)).unwrap();
         st.push(o, class::OWNED_ATTRIBUTE, Value::Ref(end)).unwrap();
         st.push(a, association::MEMBER_END, Value::Ref(end)).unwrap();
@@ -833,8 +755,6 @@ fn relationships_are_listed_on_the_cards_of_what_they_join() {
     assert_eq!(seen.lists.after.iter().find(|l| l.kind == ListKind::Relationships).unwrap().rows[0].class, rel);
 }
 
-/// A template binding is listed on the bound element's card and on the template's, which it reaches
-/// through the template's signature, not the template itself.
 #[test]
 fn a_binding_is_listed_on_the_bound_element_and_the_template() {
     let (mut s, shop, order, _) = uml_project();
@@ -850,7 +770,6 @@ fn a_binding_is_listed_on_the_bound_element_and_the_template() {
     assert_eq!(joins(&sides(&before, &after, &pair)), [(said(""), to(&order, "Order"), String::new(), Some(ChangeKind::Added))], "on the template's");
 }
 
-/// A box a repair fits shows no false change on either side, and is named by what it shows.
 #[test]
 fn a_card_shows_each_side_as_an_opening_repairs_it() {
     use archforge_diagram::node::HEIGHT;
@@ -876,7 +795,6 @@ fn a_card_shows_each_side_as_an_opening_repairs_it() {
     }
 }
 
-/// An id that moves to another class keeps one card pair: shared fields line up, the rest fall on one side.
 #[test]
 fn fields_line_up_by_property_when_the_class_differs() {
     use archforge_uml::{class, classifier, packageable_element};
@@ -902,7 +820,6 @@ fn fields_line_up_by_property_when_the_class_differs() {
     assert!(at(class::IS_ABSTRACT) < at(classifier::IS_ABSTRACT), "the after side's own ones follow");
 }
 
-/// An id on neither side is told as such; a side that cannot be restored is refused and named.
 #[test]
 fn an_unknown_element_is_none_and_an_unreadable_side_is_named() {
     let (s, _, customer, _) = project();
@@ -919,18 +836,13 @@ fn an_unknown_element_is_none_and_an_unreadable_side_is_named() {
     ));
 }
 
-/// The id a test gives a package's default-diagram binding in place of the one its session made.
 const BINDING: Uuid = Uuid([0xb1; 16]);
 
-/// A project with a UML package Sales and its two diagrams, Sales overview and Sales detail, and
-/// the rows before and after a binding under [`BINDING`] names the overview the package's default:
-/// (rows without, rows with, the package, the overview, the detail).
 fn bound_project() -> (Rows, Rows, String, String, String) {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let overview = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales overview" }));
     let detail = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales detail" }));
-    // Without the binding the overview was made with (AR-579), to bind it under a fixed id.
     let without = edited(&state(&s), |st| {
         for made in archforge_diagram::defaults::bindings(st) {
             st.destroy(made).unwrap();
@@ -952,7 +864,6 @@ fn bound_project() -> (Rows, Rows, String, String, String) {
     (without, with, sales, overview, detail)
 }
 
-/// `rows` with the binding naming `diagram` the package's default instead.
 fn retargeted(rows: &Rows, diagram: &str) -> Rows {
     edited(rows, |st| {
         let to = st.by_uuid(uuid(diagram)).unwrap();
@@ -960,9 +871,6 @@ fn retargeted(rows: &Rows, diagram: &str) -> Rows {
     })
 }
 
-/// A package's first class diagram comes with its binding: the project before and after
-/// `diagram.add` differ by the diagram and by the binding added as a model element, worded
-/// package → diagram (AR-579).
 #[test]
 fn a_first_diagram_comes_with_its_binding_added() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -977,8 +885,6 @@ fn a_first_diagram_comes_with_its_binding_added() {
     assert_eq!(about(&found, &overview).kind, ChangeKind::Added, "{found:?}");
 }
 
-/// A package's default diagram is a fact of the model: a binding that names another diagram is one
-/// changed model element, worded package → diagram, and never a diagram to draw.
 #[test]
 fn a_retargeted_default_diagram_is_one_changed_model_element() {
     let (_, with, _, _, detail) = bound_project();
@@ -989,7 +895,6 @@ fn a_retargeted_default_diagram_is_one_changed_model_element() {
     assert_eq!(told(binding), (ChangeKind::Changed, Some("Sales → Sales detail"), vec!["Commerce"]));
 }
 
-/// A binding that came or went is added or removed, named from the side that has it.
 #[test]
 fn a_default_diagram_set_or_cleared_is_added_or_removed() {
     let (without, with, ..) = bound_project();
@@ -1002,8 +907,6 @@ fn a_default_diagram_set_or_cleared_is_added_or_removed() {
     }
 }
 
-/// A default diagram chosen again with `uml.package.default.set` is that binding changed, worded
-/// package → diagram, and nothing else (AR-580).
 #[test]
 fn a_default_diagram_chosen_again_is_one_changed_binding() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -1023,8 +926,6 @@ fn a_default_diagram_chosen_again_is_one_changed_binding() {
     assert_eq!(told(about(&found, &binding)), (ChangeKind::Changed, Some("Sales → Sales detail"), vec!["Commerce"]));
 }
 
-/// A binding's two sides read as an element's: cards with words made from its package and
-/// diagram, no fields of its own, and the project's model as its owner.
 #[test]
 fn a_default_diagram_binding_has_element_sides() {
     let (_, with, _, _, detail) = bound_project();
@@ -1038,8 +939,6 @@ fn a_default_diagram_binding_has_element_sides() {
     assert_eq!(rows_of(&seen, ListKind::Ownership), [(said("Commerce"), None)]);
 }
 
-/// The default the package `package` opens to in the project `rows` hold, read back as a session
-/// whose rows are those: (its binding's id, its diagram's).
 fn default_in(rows: &Rows, package: &str) -> (String, String) {
     let back = NOTATIONS.session_from_rows(rows, ids()).unwrap();
     assert!(state(&back) == *rows, "the rows read back as they were");
@@ -1050,11 +949,6 @@ fn default_in(rows: &Rows, package: &str) -> (String, String) {
     (id(*binding), id(diagram))
 }
 
-/// A default replaced as it is removed, by another of its package's diagrams or a new one (AR-658):
-/// the project read back from its rows after the step and after its Undo opens to the replacement
-/// and to the old default, under the one binding; Redo gives the rows of the step again. Compared,
-/// the binding changed, worded package → replacement, the old default removed and a new one added.
-/// A version from before, looked at, keeps the old binding and changes nothing.
 #[test]
 fn a_replaced_default_reads_back_compares_and_stays_in_an_earlier_version() {
     for create in [false, true] {
@@ -1098,15 +992,11 @@ fn a_replaced_default_reads_back_compares_and_stays_in_an_earlier_version() {
     }
 }
 
-/// The revision the session is at, as `expected_revision` takes it.
 fn token(s: &Session) -> Json {
     let at = s.token();
     json!({ "history": at.history, "revision": at.revision })
 }
 
-/// The default of `package` as every reader gets it, checked to agree and to change nothing: the
-/// resolver, `uml.package.default.get` and `uml.package.diagram`, which entry asks: (the binding's
-/// id, the diagram's).
 fn default_of(s: &mut Session, package: &str) -> (String, String) {
     let at = (s.token(), s.undo_label().map(str::to_string), s.can_redo());
     let get = s.execute("uml.package.default.get", &json!({ "package": package })).unwrap().value;
@@ -1119,13 +1009,6 @@ fn default_of(s: &mut Session, package: &str) -> (String, String) {
     (get["binding"].as_str().unwrap().to_string(), resolved)
 }
 
-/// Decision 10's cases in one run: (1) a second diagram leaves the first the default; (2) choosing
-/// another is one undo step, undone and redone; (3) the default renamed and its package moved keep
-/// the binding, which the comparison leaves alone, and no finding comes; (4) an ER diagram, another
-/// package's or a missing id is refused typed with nothing changed; (5) read back from its rows the
-/// project opens to the same default, an earlier revision to the default it stored, read only and
-/// repairing nothing, and one stored with no binding reports it under the moved path and opens to no
-/// first-found diagram; (6) a default showing its own package is entered as itself, nothing changed.
 #[test]
 fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -1174,7 +1057,6 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
     let p = json!({ "package": sales, "diagram": detail, "expected_revision": token(&version.session) });
     assert!(matches!(version.session.execute("uml.package.default.set", &p), Err(EngineError::ReadOnly)), "case 5: read only");
     assert!(state(&version.session) == earlier && !version.session.is_dirty(), "case 5: the version repairs nothing");
-    // Stored with Sales's binding lost, before the move and after it.
     for (rows, path) in [(&unmoved, "Commerce::Sales"), (&saved, "Commerce::Billing::Sales")] {
         let unbound = edited(rows, |st| {
             let package = st.by_uuid(uuid(&sales)).unwrap();
@@ -1203,9 +1085,6 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
     assert!(s.execute("diagram.get", &json!({ "diagram": detail })).is_ok(), "case 6: read back, it ends");
 }
 
-/// Decision 12's comparison check: a default chosen again while its package shows on diagrams, its
-/// own default and another package's, is one changed model element, the binding, and no layout
-/// change on any appearance.
 #[test]
 fn a_default_chosen_again_is_one_model_change_and_no_change_to_its_appearances() {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
@@ -1226,7 +1105,6 @@ fn a_default_chosen_again_is_one_model_change_and_no_change_to_its_appearances()
     assert_eq!(seen, [(binding, Area::Model, ChangeKind::Changed, Some("Sales → Sales detail"))]);
 }
 
-/// A project with a diagram of its schema, the tables customer and invoice placed on it.
 struct Placed {
     s: Session,
     shop: String,
@@ -1237,7 +1115,6 @@ struct Placed {
     second: String,
 }
 
-/// The project every diagram comparison starts from.
 fn placed() -> Placed {
     let (mut s, shop, customer, _) = project();
     let invoice = run(&mut s, "er.entity.add", json!({ "schema": shop, "name": "invoice" }));
@@ -1247,21 +1124,16 @@ fn placed() -> Placed {
     Placed { s, shop, customer, invoice, diagram, first, second }
 }
 
-/// The two sides of the diagram holding `id`, with no repair.
 fn drawn(before: &Rows, after: &Rows, id: &str) -> DiagramSides {
     diagram_sides(&archforge_notations::NOTATIONS, before, after, Uuid::parse(id).unwrap(), |_| {}).unwrap().unwrap()
 }
 
-/// What `seen` marks the item `id` with.
 fn mark(seen: &DiagramSides, id: &str) -> Option<ChangeKind> {
     seen.marks.get(&Uuid::parse(id).unwrap()).copied()
 }
 
-/// A box, or the diagram itself, finds the diagram; each side holds its own state, and a model
-/// element or an unknown id holds no diagram.
 #[test]
 fn each_side_of_a_diagram_is_its_own_state() {
-    /// Compiles only for a type a reading thread can hand to the interface thread.
     fn moves_between_threads<T: Send>() {}
     moves_between_threads::<DiagramSides>();
     let Placed { mut s, customer, diagram, first, .. } = placed();
@@ -1283,8 +1155,6 @@ fn each_side_of_a_diagram_is_its_own_state() {
     assert!(diagram_sides(&archforge_notations::NOTATIONS, &before, &after, Uuid([7; 16]), |_| {}).unwrap().is_none(), "an unknown id");
 }
 
-/// A package's card is drawn, and hit, under a class placed over it on both sides, as the canvas
-/// draws it (AR-570): the sides ask the notations which nodes are drawn behind (AR-784).
 #[test]
 fn a_packages_card_stays_under_a_class_over_it_on_both_sides() {
     let (mut s, ..) = project();
@@ -1293,7 +1163,6 @@ fn a_packages_card_stays_under_a_class_over_it_on_both_sides() {
     let order = run(&mut s, "uml.class.add", json!({ "package": shop, "name": "Order" }));
     let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": "shop" }));
     let class = run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": order, "x": 40, "y": 40 }));
-    // Placed after the class, so stored over it.
     run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": inner, "x": 0, "y": 0, "width": 400, "height": 300 }));
     let before = state(&s);
     run(&mut s, "uml.class.rename", json!({ "class": order, "name": "Purchase" }));
@@ -1304,7 +1173,6 @@ fn a_packages_card_stays_under_a_class_over_it_on_both_sides() {
     }
 }
 
-/// A diagram only one side has leaves the other absent, named from the side that has it.
 #[test]
 fn a_diagram_on_one_side_has_an_absent_side() {
     let Placed { mut s, diagram, .. } = placed();
@@ -1320,7 +1188,6 @@ fn a_diagram_on_one_side_has_an_absent_side() {
     assert_eq!(drawn(&with, &with, &diagram).apart.diagram, None, "on both sides");
 }
 
-/// A box is marked with its own change, or Changed for what it draws; one nothing touched has no mark.
 #[test]
 fn boxes_are_marked_by_their_own_change_and_by_what_they_show() {
     let Placed { mut s, diagram, first, second, .. } = placed();
@@ -1351,8 +1218,6 @@ fn boxes_are_marked_by_their_own_change_and_by_what_they_show() {
     assert_eq!(mark(&drawn(&after, &before, &diagram), &first), Some(ChangeKind::Added));
 }
 
-/// A member is on one side only, and marks the box that lists it whichever side that is. A table
-/// beside it in the schema is drawn by no box, so it marks none.
 #[test]
 fn a_member_on_one_side_marks_the_box_that_lists_it() {
     let Placed { mut s, customer, diagram, first, second, .. } = placed();
@@ -1369,8 +1234,6 @@ fn a_member_on_one_side_marks_the_box_that_lists_it() {
     assert_eq!(drawn(&before, &state(&s), &diagram).marks, Default::default(), "a neighbour no box draws");
 }
 
-/// A box handed from one diagram to another changes no row of its own, yet it is gone from one and
-/// new on the other. One that stays on the diagram is marked for neither.
 #[test]
 fn a_box_moved_between_diagrams_is_removed_from_one_and_added_to_the_other() {
     let Placed { mut s, shop, diagram, first, second, .. } = placed();
@@ -1386,7 +1249,6 @@ fn a_box_moved_between_diagrams_is_removed_from_one_and_added_to_the_other() {
     assert_eq!(mark(&drawn(&before, &after, &other), &second), Some(ChangeKind::Added));
 }
 
-/// A box nested in another is marked like any other, and its change doesn't mark the box around it.
 #[test]
 fn a_nested_box_is_marked_on_its_own() {
     let Placed { mut s, diagram, first, .. } = placed();
@@ -1397,8 +1259,6 @@ fn a_nested_box_is_marked_on_its_own() {
     assert_eq!((mark(&seen, &nested), mark(&seen, &first)), (Some(ChangeKind::Changed), None));
 }
 
-/// A parameter is written on its operation's line, so it marks the box; a generalization the class
-/// owns isn't written on the box, so with no line for it nothing is marked.
 #[test]
 fn only_what_a_box_lists_marks_it() {
     let (mut s, shop, order, _) = uml_project();
@@ -1416,7 +1276,6 @@ fn only_what_a_box_lists_marks_it() {
     assert_eq!(mark(&drawn(&related, &state(&s), &diagram), &card), Some(ChangeKind::Changed));
 }
 
-/// A line is marked like a box: its own arrival, and a bend in its route, which is a part of it.
 #[test]
 fn lines_are_marked_like_boxes() {
     let Placed { mut s, customer, invoice, diagram, first, second, .. } = placed();
@@ -1443,7 +1302,6 @@ fn lines_are_marked_like_boxes() {
     assert!(!shown.after.as_ref().unwrap().renamed_from(shown.before.as_ref().unwrap()), "words it shows aren't its name");
 }
 
-/// What an opening repairs marks nothing, on either side.
 #[test]
 fn a_repair_marks_nothing() {
     let Placed { mut s, diagram, first, .. } = placed();
@@ -1462,15 +1320,12 @@ fn a_repair_marks_nothing() {
     assert_eq!(seen.marks, Default::default());
 }
 
-/// What `apart` holds, by name, to compare at once: the model's elements, then the layout's boxes and lines.
 fn apart(seen: &Apart) -> (Vec<(&str, ChangeKind)>, Vec<(&str, Placing, bool)>, bool) {
     let model = seen.model.iter().map(|m| (m.name.as_deref().unwrap_or_default(), m.kind)).collect();
     let layout = seen.layout.iter().map(|l| (l.name.as_deref().unwrap_or_default(), l.kind, l.line)).collect();
     (model, layout, seen.itself)
 }
 
-/// A diagram's differences kept apart: a rename is the model's alone, a move the layout's alone,
-/// and a new element placed is both; a line rerouted and the diagram renamed are the layout's.
 #[test]
 fn model_and_layout_changes_are_kept_apart() {
     let Placed { mut s, shop, customer, invoice, diagram, first, second } = placed();
@@ -1501,8 +1356,6 @@ fn model_and_layout_changes_are_kept_apart() {
     assert_eq!((model, layout.len(), layout[0].1, layout[0].2, itself), (vec![], 1, Placing::Changed, true, true), "rerouted and renamed");
 }
 
-/// A project whose package Orders, held by Sales, is shown on Sales's diagram, and whose Billing
-/// has a diagram without it.
 struct Owned {
     s: Session,
     sales: String,
@@ -1512,7 +1365,6 @@ struct Owned {
     billing_d: String,
 }
 
-/// The project every comparison of a package move starts from.
 fn owned() -> Owned {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
@@ -1525,15 +1377,10 @@ fn owned() -> Owned {
     Owned { s, sales, orders, billing, sales_d, billing_d }
 }
 
-/// Each difference as its id, area and kind, to compare at once.
 fn areas(found: &[Difference]) -> Vec<(String, Area, ChangeKind)> {
     found.iter().map(|d| (d.id.to_string(), d.area, d.kind)).collect()
 }
 
-/// A package moved into Billing is a change of the model alone: Sales and Billing, whose lists of
-/// what they hold differ, worded by their paths. Orders's card reads its owner changed from Sales
-/// to Billing, Sales's lists it removed and Billing's added, and no diagram is marked, its
-/// appearance on Sales's included (Decision 26).
 #[test]
 fn a_package_move_is_a_model_change_of_its_owners_alone() {
     let Owned { mut s, sales, orders, billing, sales_d, billing_d } = owned();
@@ -1558,9 +1405,6 @@ fn a_package_move_is_a_model_change_of_its_owners_alone() {
     }
 }
 
-/// Placed later on Billing's diagram, Orders is one box added there, in the diagrams' area, and
-/// that diagram's layout alone says so. Across both steps, the move stays in the model and the
-/// placement on the diagram, and nothing else differs.
 #[test]
 fn a_later_placement_is_a_diagram_change_kept_apart_from_the_move() {
     let Owned { mut s, sales, orders, billing, sales_d, billing_d } = owned();
@@ -1584,9 +1428,6 @@ fn a_later_placement_is_a_diagram_change_kept_apart_from_the_move() {
     assert_eq!(drawn(&start, &placed, &sales_d).marks, Default::default());
 }
 
-/// A fresh project's mixed structure diagram (AR-556): Sales holding a package Orders and a class
-/// Order that depends on it, and, from `diagram` on, Sales's structure diagram showing both, the
-/// dependency drawn between them.
 struct Mixed {
     s: Session,
     orders: String,
@@ -1598,7 +1439,6 @@ struct Mixed {
     line: String,
 }
 
-/// The model of [`Mixed`] and its rows, then the diagram drawn on it.
 fn mixed() -> (Rows, Mixed) {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
@@ -1613,11 +1453,6 @@ fn mixed() -> (Rows, Mixed) {
     (model, Mixed { s, orders, order, dependency, diagram, package_box, class_box, line })
 }
 
-/// Drawn on a fresh project's model, the mixed diagram is compared in the diagrams' area: the
-/// diagram, its look, its package box, its class box and its line each one item added there, and in
-/// the model's area only the package's default-diagram binding the first diagram brings. The
-/// diagram's own comparison places both boxes and the line and finds no element of the model
-/// changed.
 #[test]
 fn a_mixed_structure_diagram_is_compared_in_the_diagram_area() {
     let (model, Mixed { s, orders, order, dependency, diagram, package_box, class_box, line }) = mixed();
@@ -1626,7 +1461,6 @@ fn a_mixed_structure_diagram_is_compared_in_the_diagram_area() {
     let in_diagrams: Vec<(String, Area, ChangeKind)> = areas(&found).into_iter().filter(|(_, area, _)| *area == Area::Diagram).collect();
     let st = s.doc();
     let look = st.uuid(st.get(st.by_uuid(uuid(&diagram)).unwrap(), archforge_diagram::diagram::STYLE).unwrap().as_ref().unwrap()).unwrap();
-    // Listed by id, so in the order they were made.
     let expected = [&diagram, &look.to_string(), &package_box, &class_box, &line].map(|id| (id.clone(), Area::Diagram, ChangeKind::Added));
     assert_eq!(in_diagrams, expected, "the diagram, its look, its two boxes and its line, added");
     let in_model: Vec<(ClassId, Area, ChangeKind)> = found.iter().filter(|d| d.area != Area::Diagram).map(|d| (d.class, d.area, d.kind)).collect();
@@ -1643,11 +1477,6 @@ fn a_mixed_structure_diagram_is_compared_in_the_diagram_area() {
     assert_eq!([&package_box, &class_box, &line].map(|id| mark(&seen, id)), [Some(ChangeKind::Added); 3]);
 }
 
-/// A revision of the mixed diagram opened as its own session, before the project goes on and after,
-/// stays as it was saved while it does (its class renamed, its package box taken off with the line
-/// to it, its class box moved); changing that revision changes nothing in the project, whose own
-/// history still steps back to it; and compared with the project, each side holds its own state,
-/// Orders and the dependency on it on both.
 #[test]
 fn a_historical_revision_of_a_mixed_diagram_stays_isolated_from_the_project() {
     let (_, Mixed { mut s, orders, order, dependency, diagram, package_box, class_box, line }) = mixed();
@@ -1699,7 +1528,6 @@ fn a_historical_revision_of_a_mixed_diagram_stays_isolated_from_the_project() {
     assert_eq!(state(&s), then, "the project's history steps back to the revision");
 }
 
-/// Sales and Shared, each placed on Sales's diagram, for a conversion's comparison (402-M).
 struct Converting {
     s: Session,
     sales: String,
@@ -1708,7 +1536,6 @@ struct Converting {
     boxes: [String; 2],
 }
 
-/// [`Converting`] with no relationship yet.
 fn converting() -> Converting {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let [sales, shared] = ["Sales", "Shared"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
@@ -1717,7 +1544,6 @@ fn converting() -> Converting {
     Converting { s, sales, shared, diagram, boxes }
 }
 
-/// Adds a relationship of `kind` from `from` to `to`, an import with `visibility`, and gives its id.
 fn relate(s: &mut Session, kind: &str, (from, to): (&str, &str), visibility: &str) -> String {
     let at = s.token();
     let at = json!({ "history": at.history, "revision": at.revision });
@@ -1732,8 +1558,6 @@ fn relate(s: &mut Session, kind: &str, (from, to): (&str, &str), visibility: &st
     run(s, command, p)
 }
 
-/// Converts `r` as `uml.relationship.convert` previews and applies it, to `target` with the
-/// further parameters `more`, and gives the id of what it became.
 fn convert(s: &mut Session, r: &str, target: &str, more: Json) -> String {
     let mut p = json!({ "relationship": r, "target_kind": target });
     p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -1742,29 +1566,20 @@ fn convert(s: &mut Session, r: &str, target: &str, more: Json) -> String {
 }
 
 impl Converting {
-    /// Adds a relationship of `kind` from Sales to Shared, an import with `visibility`, and gives its id.
     fn relate(&mut self, kind: &str, visibility: &str) -> String {
         relate(&mut self.s, kind, (&self.sales, &self.shared), visibility)
     }
 
-    /// Draws the relationship `r` between the two boxes and gives its line's id.
     fn draw(&mut self, r: &str) -> String {
         let [from, to] = &self.boxes;
         run(&mut self.s, "diagram.connect", json!({ "diagram": self.diagram, "element": r, "source": from, "target": to }))
     }
 }
 
-/// What a conversion's comparison says of the model: each change as its id, kind and name, and
-/// what it was.
 fn in_the_model(found: &[Difference]) -> Vec<(String, ChangeKind, Option<&str>, Option<&Converted>)> {
     found.iter().filter(|d| d.area == Area::Model).map(|d| (d.id.to_string(), d.kind, d.name.as_deref(), d.converted.as_ref())).collect()
 }
 
-/// Each of the six directions, applied, is one change of the model: the relationship it became,
-/// Changed, by the packages it joins, Sales → Shared, saying what it was, the literal each kind is
-/// worded by (a private import is a package access) and the keyword its line writes now; the one
-/// it was is no change of its own. Its line, kept with its route and retargeted, is one changed line
-/// of the diagram, never a line removed and another added.
 #[test]
 fn each_conversion_is_one_change_saying_what_it_was_and_its_line_a_diagram_change() {
     use archforge_uml::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, package_import};
@@ -1796,11 +1611,6 @@ fn each_conversion_is_one_change_saying_what_it_was_and_its_line_a_diagram_chang
     }
 }
 
-/// A survivor reused in a conversion's place (Decision 20): the original removed and an existing
-/// relationship of the new kind kept, built here as 402-L2 will leave it. When the survivor took
-/// over the original's line, or the comment it held, the original became the survivor, one change
-/// named by it, as an added one is; taken over by one the other way round, or removed with nothing
-/// passed to the survivor, it is only removed, and the import beside it no change.
 #[test]
 fn a_survivor_reused_in_a_conversions_place_is_what_the_original_became() {
     use archforge_uml::commands::remove_elements;
@@ -1831,10 +1641,8 @@ fn a_survivor_reused_in_a_conversions_place_is_what_the_original_became() {
     let found = differences(&before, &edited(&before, reused_by(&import)));
     assert_eq!(in_the_model(&found), [(import.clone(), ChangeKind::Changed, Some("Sales → Shared"), Some(&was))], "by the line taken over");
     assert_eq!(told(about(&found, &line)).0, ChangeKind::Changed, "its line a diagram change");
-    // Taken over by one between the same two packages the other way round, it was not converted.
     let found = differences(&before, &edited(&before, reused_by(&reverse)));
     assert_eq!(in_the_model(&found), [(dependency.clone(), ChangeKind::Removed, Some("Sales → Shared"), None)], "the other way round");
-    // Undrawn and described: the description passes to the survivor.
     let described = edited(&before, |st| {
         st.destroy(at(st, &line)).unwrap();
         let note = st.create(archforge_uml::COMMENT).unwrap();
@@ -1857,9 +1665,6 @@ fn a_survivor_reused_in_a_conversions_place_is_what_the_original_became() {
     assert_eq!(told(about(&found, &dependency)).0, ChangeKind::Removed);
 }
 
-/// A removed and an added relationship that no conversion explains stay two changes: between other
-/// ends, the same two in the other order, of the same kind, with two of other kinds added between
-/// the same ends, which leaves no telling which one it became, or of a kind no conversion makes.
 #[test]
 fn a_removed_and_an_added_relationship_that_are_no_conversion_stay_two_changes() {
     let cases: [&[(&str, bool)]; 4] =
@@ -1884,7 +1689,6 @@ fn a_removed_and_an_added_relationship_that_are_no_conversion_stay_two_changes()
         assert_eq!(told(about(&found, &dependency)).0, ChangeKind::Removed, "{added:?}");
         assert!(made.iter().all(|m| about(&found, m).kind == ChangeKind::Added), "{added:?}");
     }
-    // Nor does a kind no conversion makes: a generalization where a dependency was.
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let [order, item] = ["Order", "Item"].map(|n| run(&mut s, "uml.class.add", json!({ "package": sales, "name": n })));
@@ -1896,7 +1700,6 @@ fn a_removed_and_an_added_relationship_that_are_no_conversion_stay_two_changes()
     assert_eq!([&dependency, &is_a].map(|id| told(about(&found, id)).0), [ChangeKind::Removed, ChangeKind::Added], "{found:?}");
 }
 
-/// Ids that never repeat within a test and never meet [`ids`]'s, for a second session over the same rows.
 fn other_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     let mut made = ids();
     Box::new(move || {
@@ -1906,10 +1709,6 @@ fn other_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A revision opened as its own session before a conversion keeps the dependency as it was saved
-/// while the project converts it, and converting it there changes nothing in the project; compared
-/// with the project, the conversion is one change from the revision's dependency to the project's
-/// import, and the project's own history steps back to the revision.
 #[test]
 fn a_historical_revision_of_a_conversion_stays_isolated_from_the_project() {
     let mut c = converting();
@@ -1930,10 +1729,6 @@ fn a_historical_revision_of_a_conversion_stays_isolated_from_the_project() {
     assert_eq!(state(&c.s), then, "the project's history steps back to the revision");
 }
 
-/// A conversion saved and opened again reads back as applied: the dependency made a new import, or
-/// reusing the import beside it (402-L2), its line kept showing it. The project opened has nothing
-/// to save, and compared with the revision before, says the same one change the project said, the
-/// survivor's reuse now made by the apply itself.
 #[test]
 fn a_conversion_saved_and_opened_again_reads_back_as_applied() {
     for reuse in [false, true] {
@@ -1957,10 +1752,6 @@ fn a_conversion_saved_and_opened_again_reads_back_as_applied() {
     }
 }
 
-/// A revision opened read-only, as a version is viewed, previews a conversion as the project
-/// does at that revision, the same digest, and refuses its apply as read-only: the revision, its
-/// revision number and its history as they were, and the token not spent, so it applies once the
-/// session may change again.
 #[test]
 fn a_read_only_revision_previews_a_conversion_and_refuses_to_apply_it() {
     let mut c = converting();
@@ -1983,7 +1774,6 @@ fn a_read_only_revision_previews_a_conversion_and_refuses_to_apply_it() {
     assert_eq!(applied["mapping"]["old"], json!(dependency), "the token not spent");
 }
 
-/// A project whose package Family holds the class Person: (session, package, class).
 fn family() -> (Session, String, String) {
     let mut s = NOTATIONS.new_project_session("Commerce", ids()).unwrap();
     let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
@@ -1991,14 +1781,10 @@ fn family() -> (Session, String, String) {
     (s, family, person)
 }
 
-/// Adds an object of `classifiers` to `package`, anonymous when `name` is empty, and gives its id.
 fn object(s: &mut Session, package: &str, name: &str, classifiers: &[&str]) -> String {
     run(s, "uml.object.add", json!({ "package": package, "name": name, "classifiers": classifiers }))
 }
 
-/// An object reads by its header, as Models writes it (AR-967): its name and classifiers, its
-/// classifiers alone when anonymous, and `:` with neither. Removed, it keeps the header it had,
-/// though its class was renamed since. What it contains, and a box that shows it, say it the same way.
 #[test]
 fn an_object_goes_by_its_header() {
     use archforge_uml::{SLOT, instance_specification};
@@ -2018,7 +1804,6 @@ fn an_object_goes_by_its_header() {
     .map(|(name, of, header)| (object(&mut s, &family, name, of), header))
     .collect();
     let after = state(&s);
-    // The model, then its root package, both named after the project.
     let path = vec!["Commerce", "Commerce", "Family"];
     let added = differences(&before, &after);
     for (id, header) in &objects {
@@ -2044,10 +1829,6 @@ fn an_object_goes_by_its_header() {
     }
 }
 
-/// An object's value set reads as its slot added, `age = 42`, on the object, and the value in it
-/// (AR-952). Set again it is one change, the value's, its path naming the object and the attribute:
-/// the slot and the value keep their ids. Made null the value is another, under a path that says
-/// so, and cleared the slot goes, named by what it said.
 #[test]
 fn a_changed_slot_names_its_object_and_its_attribute() {
     let (mut s, family, person) = family();
@@ -2089,9 +1870,6 @@ fn a_changed_slot_names_its_object_and_its_attribute() {
     assert_eq!(all(&cleared)[0], row(removed, "age = null", "don : Person"));
 }
 
-/// A value that names an object reads as that object, by its name or, when it has none, its
-/// header, never by its id (AR-955): set, as another object takes its place, which is one change of
-/// the same value, and as the object it names is removed, which takes it and its slot along.
 #[test]
 fn a_value_naming_an_object_reads_as_that_object() {
     let (mut s, family, person) = family();
@@ -2121,8 +1899,6 @@ fn a_value_naming_an_object_reads_as_that_object() {
     assert_eq!(gone, [row(removed, "jim : Person", ""), row(removed, "boss = jim", "don : Person"), value]);
 }
 
-/// An object placed on a diagram is a change of that diagram's layout alone, its box named by the
-/// object's header (AR-942).
 #[test]
 fn an_object_placed_is_a_layout_change_named_by_its_header() {
     let (mut s, family, person) = family();
@@ -2135,9 +1911,6 @@ fn an_object_placed_is_a_layout_change_named_by_its_header() {
     assert_eq!(told, [(node, Area::Diagram, ChangeKind::Added, Some("don : Person"))]);
 }
 
-/// An object is renamed by its own name alone: its card says so for don made donald, and neither
-/// for don made an Employee nor for Person renamed, though its header follows both. Its row among
-/// its package's members is marked by its own change, so a rename of its class leaves it as it was.
 #[test]
 fn an_object_is_renamed_by_its_own_name_alone() {
     let (mut s, family, person) = family();
@@ -2171,8 +1944,6 @@ fn an_object_is_renamed_by_its_own_name_alone() {
     }
 }
 
-/// The project of [`family`], whose Person is the father and the son of the association parenthood,
-/// with three objects of it.
 struct Linked {
     s: Session,
     family: String,
@@ -2183,7 +1954,6 @@ struct Linked {
     sue: String,
 }
 
-/// [`Linked`] with no link yet.
 fn linked() -> Linked {
     let (mut s, family, person) = family();
     let parenthood = run(&mut s, "uml.association.add", json!({ "from": person, "to": person, "name": "parenthood" }));
@@ -2194,13 +1964,10 @@ fn linked() -> Linked {
     Linked { s, family, person, parenthood, don, jim, sue }
 }
 
-/// Adds a link of `association` between the objects `ends` and gives its id.
 fn link(s: &mut Session, association: &str, ends: &[&str]) -> String {
     run(s, "uml.link.add", json!({ "association": association, "ends": ends }))
 }
 
-/// A link added, reconnected or removed is one difference, the link's, named from its objects and
-/// ends as Models writes it (AR-938): its slots and their values are no differences of their own.
 #[test]
 fn a_link_added_reconnected_or_removed_is_one_difference() {
     let Linked { mut s, parenthood, don, jim, sue, .. } = linked();
@@ -2222,9 +1989,6 @@ fn a_link_added_reconnected_or_removed_is_one_difference() {
     }
 }
 
-/// A link object added with a value of its class's attribute, the value changed, an end moved and
-/// the link object removed is one difference each, the link object's, named from its ends as a
-/// link's (AR-946): its slots and their values are no differences of their own.
 #[test]
 fn a_link_object_and_its_values_are_one_difference() {
     let Linked { mut s, person, don, jim, sue, .. } = linked();
@@ -2255,9 +2019,6 @@ fn a_link_object_and_its_values_are_one_difference() {
     }
 }
 
-/// A link is named by the objects at its ends, an anonymous one by its header, and by no name a file
-/// gave it. An object's removal takes its link along, one difference each, and an object's rename
-/// is no change of its link.
 #[test]
 fn a_links_difference_is_named_by_its_ends() {
     let Linked { mut s, family, person, parenthood, don, jim, sue } = linked();
@@ -2295,9 +2056,6 @@ fn a_links_difference_is_named_by_its_ends() {
     assert!(!seen.after.unwrap().renamed_from(&seen.before.unwrap()), "a name nothing shows");
 }
 
-/// A data value set, edited field by field or cleared is one difference, the slot's that holds it, as
-/// the object's card writes it (AR-949): the data value, the value naming it, its own slots and their
-/// values, a data value inside it among them, are no differences of their own.
 #[test]
 fn a_data_value_set_edited_or_cleared_is_one_difference_of_its_slot() {
     let (mut s, family, person) = family();
@@ -2327,9 +2085,6 @@ fn a_data_value_set_edited_or_cleared_is_one_difference_of_its_slot() {
     }
 }
 
-/// An opened link reads as its row on each side and marks the one slot whose object changed; its
-/// package lists it as changed too. An object at its end, and the end itself, are related to the
-/// link, as its slots and values are listed nowhere else.
 #[test]
 fn an_opened_link_marks_the_end_that_changed() {
     let Linked { mut s, family, parenthood, don, jim, sue, .. } = linked();
@@ -2357,8 +2112,6 @@ fn an_opened_link_marks_the_end_that_changed() {
     }
 }
 
-/// A drawn link is one change of the model and its line one of the layout, named alike, whether it
-/// is added, reconnected or removed (AR-965).
 #[test]
 fn a_drawn_link_is_one_change_of_the_model_and_one_line() {
     let Linked { mut s, family, parenthood, don, jim, sue, .. } = linked();
@@ -2391,8 +2144,6 @@ fn a_drawn_link_is_one_change_of_the_model_and_one_line() {
     assert_eq!(apart(&seen.apart), (vec![(words, ChangeKind::Removed)], vec![(words, Placing::TakenOff, true)], false));
 }
 
-/// A drawn link of three ends is one change of the model too, each leg a line of the layout; a leg
-/// reconnected marks itself and the diamond, never the other legs.
 #[test]
 fn a_drawn_nary_link_is_one_change_of_the_model() {
     let Linked { mut s, family, person, don, jim, sue, .. } = linked();
@@ -2420,9 +2171,6 @@ fn a_drawn_nary_link_is_one_change_of_the_model() {
     assert_eq!([&legs[0], &legs[1], &legs[2], &diamond].map(|id| mark(&seen, id)), [None, None, changed, changed]);
 }
 
-/// Only what lies in a link is a part of its difference. An object's slot and its value are
-/// differences of their own, and so is a comment a link owns. A slot a file moved out of a link into an
-/// object changes the link and is listed in the object.
 #[test]
 fn only_a_links_own_parts_are_folded_into_it() {
     use archforge_uml::{LITERAL_STRING, SLOT, instance_specification, literal_string, slot};
@@ -2471,9 +2219,6 @@ fn only_a_links_own_parts_are_folded_into_it() {
     assert_eq!(said(&differences(&before, &commented)), [row(ChangeKind::Added, "Since 1970", "don —father/son— jim")]);
 }
 
-/// A measurement, not a check: how long a comparison takes of 500 objects with and without 1,000
-/// links between them, and with every link reconnected. Run with
-/// `cargo test --release -p archforge-notations --test differences -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement"]
 fn comparing_500_objects_and_1000_links() {
@@ -2502,7 +2247,6 @@ fn comparing_500_objects_and_1000_links() {
     }
 }
 
-/// AR-1072: a list that only names an actor is its owner's change, also where the actor moved in the same time.
 #[test]
 fn a_list_that_names_a_moved_actor_is_its_owners_change() {
     let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
@@ -2511,7 +2255,6 @@ fn a_list_that_names_a_moved_actor_is_its_owners_change() {
     let rule = run(&mut s, "uml.constraint.add", json!({ "context": desk, "name": "rule", "expression": "true", "constrained": [shop] }));
     let before = state(&s);
     run(&mut s, "uml.actor.move", json!({ "actor": member, "package": shop }));
-    // No command lets a constraint name an actor yet, so the row is written as such a one would.
     let mut after = state(&s);
     let (_, junctions) = NOTATIONS.storage();
     let named = junctions.iter().position(|j| j.name == "uml_constraint_constrained_element").unwrap();

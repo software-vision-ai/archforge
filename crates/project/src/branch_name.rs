@@ -1,52 +1,30 @@
-//! Branch names. A person types ordinary text in any language, while Dolt takes only a narrow set
-//! of characters and treats names that differ in case as one. So a name is stored through a
-//! reversible encoding, and every stored name passes one check before it can reach a ``USE `…` ``.
-
 use std::fmt;
 
 use crate::chat::is_commit;
 use crate::description::breaks_the_line;
 
-/// The most characters a typed name may hold.
 pub const BRANCH_NAME_CHARS: usize = 60;
-/// The most bytes of a stored name: the longest typed name encodes to fewer.
 const STORED_BYTES: usize = 512;
-/// What starts a name stored as the hexadecimal of its UTF-8.
 const MARKER: &str = "af-text-";
 
-/// Why a typed text cannot be a branch name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchNameProblem {
-    /// Nothing but white space.
     Empty,
-    /// It holds a line break or another control character.
     NotOneLine,
-    /// It starts or ends with white space, which would look like another name.
     EdgeSpace,
-    /// It holds more than [`BRANCH_NAME_CHARS`] characters, `chars` of them.
     TooLong { chars: usize },
 }
 
-/// Why a name found in a project cannot be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnsafeBranch {
     Empty,
-    /// It is longer than any name Archforge stores, `bytes` long.
-    TooLong {
-        bytes: usize,
-    },
-    /// It holds this character, which is outside letters, digits, `-`, `_` and `.`.
+    TooLong { bytes: usize },
     Character(char),
-    /// It has the shape of a commit hash, which a `USE` would read as that commit.
     LooksLikeCommit,
-    /// Dolt refuses this shape (dots in the wrong places, or `head`), or it starts with `-`, which
-    /// `dolt branch -a` shows Dolt reads as an option.
     NotABranchName,
 }
 
 impl fmt::Display for BranchNameProblem {
-    /// The reason in English, as the crate's [`crate::Error`] gives it, for logs and messages to
-    /// agents; the dialog that shows a person this reason words it through `tr`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BranchNameProblem::Empty => f.write_str("a branch name cannot be empty"),
@@ -60,8 +38,6 @@ impl fmt::Display for BranchNameProblem {
 impl std::error::Error for BranchNameProblem {}
 
 impl fmt::Display for UnsafeBranch {
-    /// The reason in English, as the crate's [`crate::Error`] gives it, for logs and messages to
-    /// agents; the list that shows a person this reason words it through `tr`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnsafeBranch::Empty => f.write_str("the branch has no name"),
@@ -75,21 +51,16 @@ impl fmt::Display for UnsafeBranch {
 
 impl std::error::Error for UnsafeBranch {}
 
-/// A branch name that is safe to put in a statement: only [`SafeBranch::typed`] and
-/// [`SafeBranch::found`] make one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SafeBranch(String);
 
 impl Default for SafeBranch {
-    /// The branch a project opens on.
     fn default() -> SafeBranch {
         SafeBranch::main()
     }
 }
 
 impl SafeBranch {
-    /// The name to store for the text a person typed. Distinct texts give names distinct even to
-    /// Dolt, which ignores case: only lower-case text can stay as it is, and the rest is encoded.
     pub fn typed(text: &str) -> Result<SafeBranch, BranchNameProblem> {
         if text.trim().is_empty() {
             return Err(BranchNameProblem::Empty);
@@ -111,7 +82,6 @@ impl SafeBranch {
         Ok(SafeBranch(format!("{MARKER}{hex}")))
     }
 
-    /// Checks a name found in a project, which may have been made elsewhere.
     pub fn found(stored: &str) -> Result<SafeBranch, UnsafeBranch> {
         if stored.is_empty() {
             return Err(UnsafeBranch::Empty);
@@ -132,22 +102,18 @@ impl SafeBranch {
         Ok(SafeBranch(stored.to_string()))
     }
 
-    /// The branch every project has and opens on.
     pub(crate) fn main() -> SafeBranch {
         SafeBranch("main".to_string())
     }
 
-    /// Whether `other` names this branch: Dolt treats names that differ only in case as one.
     pub fn same_branch(&self, other: &SafeBranch) -> bool {
         self.0.eq_ignore_ascii_case(&other.0)
     }
 
-    /// The name as stored, for a statement.
     pub fn stored(&self) -> &str {
         &self.0
     }
 
-    /// The name to show: the text typed, or the name as it is when Archforge did not encode it.
     pub fn shown(&self) -> String {
         self.0
             .strip_prefix(MARKER)
@@ -157,14 +123,11 @@ impl SafeBranch {
     }
 }
 
-/// Whether `text`, already a valid name, can be stored as it is: Dolt takes it, a statement cannot
-/// mistake it for an option or a commit, and it cannot be taken for an encoded name.
 fn stays_as_typed(text: &str) -> bool {
     let plain = text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
     plain && !text.starts_with('-') && !text.starts_with(MARKER) && text != "head" && !is_commit(text)
 }
 
-/// The text whose UTF-8 `hex` spells, when it spells one.
 fn text_of_hex(hex: &str) -> Option<String> {
     if !hex.is_ascii() || !hex.len().is_multiple_of(2) {
         return None;
@@ -177,7 +140,6 @@ fn text_of_hex(hex: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// Text that is not a valid name is refused, each for its own reason.
     #[test]
     fn a_typed_name_is_refused_for_its_own_reason() {
         use BranchNameProblem::*;
@@ -197,7 +159,6 @@ mod tests {
         assert!(SafeBranch::typed(&"é".repeat(BRANCH_NAME_CHARS)).is_ok(), "characters, not bytes");
     }
 
-    /// A name from elsewhere that could break out of the statement is refused, each for its reason.
     #[test]
     fn a_found_name_outside_the_safe_set_is_refused_for_its_own_reason() {
         use UnsafeBranch::*;
@@ -230,7 +191,6 @@ mod tests {
         }
     }
 
-    /// Every text comes back as typed, and what Dolt would refuse or misread is encoded.
     #[test]
     fn a_typed_name_round_trips_and_only_plain_text_stays_as_it_is() {
         let emoji = "😀".repeat(BRANCH_NAME_CHARS);
@@ -263,7 +223,6 @@ mod tests {
         }
     }
 
-    /// No two texts share a stored name, even with case ignored as Dolt ignores it.
     #[test]
     fn two_names_never_encode_to_the_same_result() {
         let texts = [
@@ -290,7 +249,6 @@ mod tests {
         assert_eq!(stored.len(), texts.len(), "{stored:?}");
     }
 
-    /// Both refusals pass through `?` as standard errors, each with its own words.
     #[test]
     fn a_refused_name_is_a_standard_error_with_its_own_words() {
         let typed = |text: &str| -> Result<(), Box<dyn std::error::Error>> {
@@ -322,10 +280,8 @@ mod tests {
         }
     }
 
-    /// What only looks encoded is shown as it is.
     #[test]
     fn a_name_from_elsewhere_shows_as_it_is() {
-        // Not hexadecimal, an odd length, not UTF-8, upper-case digits, and text that would not be encoded.
         for name in ["af-text-zz", "af-text-616", "af-text-ff", "af-text-C3A9", "af-text-616263", "Feature-1"] {
             assert_eq!(SafeBranch::found(name).unwrap().shown(), name);
         }

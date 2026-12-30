@@ -1,6 +1,3 @@
-//! A class's members through the engine: attributes and operations added,
-//! changed, moved, listed and removed, each one undo step; built-in types made in the Types package
-//! the first time one is used and reused after; multiplicities read or refused; the sweep.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -17,7 +14,6 @@ fn session() -> S {
     session_over(|_| {})
 }
 
-/// A session over a model `shape` fills in first, as an older project saved it.
 fn session_over(shape: impl FnOnce(&mut Store)) -> S {
     let mut n: u64 = 0;
     let ids = Box::new(move || {
@@ -75,7 +71,6 @@ fn multiplicities_read_as_typed_and_the_rest_are_refused() {
     assert_eq!(parse_multiplicity("*"), Ok(Some((0, None))));
     assert_eq!(parse_multiplicity(" 1..* "), Ok(Some((1, None))));
     assert_eq!(parse_multiplicity("2..5"), Ok(Some((2, Some(5)))));
-    // The owner's examples: exact numbers, ranges, unbounded ranges and `*` for `0..*`.
     for (typed, bounds) in [
         ("0", (0, Some(0))),
         ("12", (12, Some(12))),
@@ -87,7 +82,6 @@ fn multiplicities_read_as_typed_and_the_rest_are_refused() {
         assert_eq!(parse_multiplicity(typed), Ok(Some(bounds)), "{typed:?}");
     }
     assert_eq!(parse_multiplicity("   "), Ok(None), "only whitespace is no multiplicity");
-    // The rest is refused with its reason, never coerced.
     let malformed = |s: &str| Err(MultiplicityError::Malformed(s.into()));
     for bad in ["-1", "1.5", "abc", "..3", "3..", "1...*", "1..2..3", "+5", "2 .. 5", "1..**", "**", "1,5", "١"] {
         assert_eq!(parse_multiplicity(bad), malformed(bad.trim()), "{bad:?}");
@@ -97,7 +91,6 @@ fn multiplicities_read_as_typed_and_the_rest_are_refused() {
     for big in ["1000001", "99999999999", "18446744073709551616", "0..99999999999999999999999"] {
         assert_eq!(parse_multiplicity(big), Err(MultiplicityError::TooLarge), "{big:?}");
     }
-    // A refusal says why after "the multiplicity".
     assert_eq!(MultiplicityError::Reversed(5).to_string(), "needs an upper bound of at least 5");
     let long = "x".repeat(200);
     assert!(matches!(parse_multiplicity(&long), Err(MultiplicityError::Malformed(s)) if s.chars().count() == 40));
@@ -109,17 +102,14 @@ fn attributes_and_operations_are_added_changed_moved_and_removed_as_one_step_eac
     let pkg = run(&mut s, "uml.package.add", json!({ "name": "sales" }));
     let order = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Order" }));
     let money = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Money" }));
-    // A built-in type makes the Types package once, then is reused.
     let id = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer", "visibility": "public" }));
     run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "count", "type": "integer" }));
     let listed = s.execute("uml.package.list", &json!({})).unwrap().value;
     let names: Vec<&str> = listed["packages"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    // The model's root package first (this model has no name, so it is "Model"), then what it holds.
     assert_eq!(names, ["Model", "sales", "Types"], "the Types package, made once");
     assert_eq!(listed["packages"][2]["parent"], listed["packages"][0]["id"], "Types sits in the root package");
     let types = s.execute("uml.type.list", &json!({})).unwrap().value;
     assert_eq!(types["types"].as_array().unwrap().iter().filter(|t| t["name"] == "Integer").count(), 1, "Integer made once");
-    // A model class as a type, a multiplicity, at a place.
     round_trip(
         &mut s,
         "uml.attribute.add",
@@ -131,14 +121,12 @@ fn attributes_and_operations_are_added_changed_moved_and_removed_as_one_step_eac
     assert_eq!(c["attributes"][0]["type"]["name"], "Money");
     assert_eq!(c["attributes"][0]["multiplicity"], "0..1");
     assert_eq!(c["attributes"][0]["visibility"], "private");
-    // Changed, moved, static.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": id, "name": "number", "type": "String", "multiplicity": "1..*", "static": true }));
     round_trip(&mut s, "uml.attribute.move", json!({ "attribute": id, "at": 2 }));
     let c = get(&mut s, &order);
     assert_eq!(c["attributes"][2]["name"], "number");
     assert_eq!(c["attributes"][2]["static"], true);
     assert_eq!(c["attributes"][2]["multiplicity"], "1..*");
-    // An operation with parameters and a return type, then abstract.
     round_trip(
         &mut s,
         "uml.operation.add",
@@ -152,11 +140,9 @@ fn attributes_and_operations_are_added_changed_moved_and_removed_as_one_step_eac
     assert_eq!(c["operations"][0]["returns"]["name"], "Real");
     round_trip(&mut s, "uml.class.set", json!({ "class": order, "abstract": true }));
     assert_eq!(get(&mut s, &order)["abstract"], true);
-    // Removed through element.remove; a type that goes leaves what had it untyped.
     round_trip(&mut s, "element.remove", json!({ "ids": [op] }));
     round_trip(&mut s, "element.remove", json!({ "ids": [money] }));
     assert_eq!(get(&mut s, &order)["attributes"][0]["type"], Json::Null);
-    // Refusals name their key and change nothing.
     for (cmd, p, key) in [
         ("uml.attribute.add", json!({ "class": order, "name": "count" }), "name"),
         ("uml.attribute.add", json!({ "class": order, "name": "x", "type": "Decimal" }), "type"),
@@ -181,7 +167,6 @@ fn attributes_and_operations_are_added_changed_moved_and_removed_as_one_step_eac
     let _ = Value::Null;
 }
 
-/// An operation's row, read from the model, names eight parameters and writes `…` for more (AR-669).
 #[test]
 fn an_operations_row_names_eight_parameters_and_marks_the_rest() {
     let mut s = session();

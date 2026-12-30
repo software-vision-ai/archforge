@@ -1,22 +1,17 @@
-//! The server's password, and random names. A secret never shows in a log or a message.
-
 use std::fmt;
 
 use crate::Error;
 
-/// A password made for one start of the server.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
 impl Secret {
-    /// 32 random bytes, written as hex.
     pub(crate) fn generate() -> Result<Secret, Error> {
         let mut bytes = [0u8; 32];
         fill(&mut bytes)?;
         Ok(Secret(bytes.iter().map(|b| format!("{b:02x}")).collect()))
     }
 
-    /// The password itself, for the server's environment and the connection only.
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -34,7 +29,6 @@ impl fmt::Display for Secret {
     }
 }
 
-/// `len` random characters from `[a-z0-9]`.
 pub(crate) fn random_name(len: usize) -> Result<String, Error> {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     let mut bytes = vec![0u8; len];

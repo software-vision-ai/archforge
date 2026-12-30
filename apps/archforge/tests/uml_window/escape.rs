@@ -1,6 +1,3 @@
-//! Escape and the editors of UML in Properties (AR-1022): it gives a draft up only from the draft's
-//! own controls or from nowhere; a menu, another field, the canvas and another draft keep it.
-
 use egui::{Key, Modifiers};
 use serde_json::json;
 
@@ -8,8 +5,6 @@ use super::*;
 
 const FILTER: &str = "workspace.explorer.filter";
 
-/// An editor of Properties: how to reach it, a control of its own that takes the keyboard, a select
-/// or a `+` of its own that opens a menu, and what it holds while it is open.
 struct Editor {
     name: &'static str,
     open: fn() -> Harness<'static, Shell>,
@@ -70,21 +65,18 @@ const EDITORS: [Editor; 7] = [
     },
 ];
 
-/// `h` with `id` of Properties clicked.
 fn opened_by(mut h: Harness<'static, Shell>, id: &str) -> Harness<'static, Shell> {
     let at = reached(&mut h, id);
     click(&mut h, at);
     h
 }
 
-/// Selects `id` and shows it in Properties.
 fn shown(h: &mut Harness<'static, Shell>, id: &str) {
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [id] })).unwrap();
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
 }
 
-/// The first of an association's three ends in its editor.
 fn end_of_three() -> Harness<'static, Shell> {
     let (mut h, made) = modifiers_sample(ThemeKind::Light);
     let classes = json!([made["Order"], made["Item"], made["Item"]]);
@@ -95,12 +87,10 @@ fn end_of_three() -> Harness<'static, Shell> {
     h
 }
 
-/// A stereotype's extension of Class in its editor.
 fn extension() -> Harness<'static, Shell> {
     extension_in(workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0)))
 }
 
-/// [`extension`] of a stereotype made in the project of `h`.
 fn extension_in(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     let run = |h: &mut Harness<'static, Shell>, command: &str, params| {
         archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap()["id"].as_str().unwrap_or_default().to_string()
@@ -118,7 +108,6 @@ fn extension_in(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     h
 }
 
-/// A binding with another template picked, not applied yet.
 fn binding_draft() -> Harness<'static, Shell> {
     let (mut h, made, _) = binding_sample(ThemeKind::Light);
     let params = json!({ "bound": made["OrderRepository"], "template": made["Repository"], "arguments": { "T": made["Order"] } });
@@ -136,7 +125,6 @@ fn binding_draft() -> Harness<'static, Shell> {
     h
 }
 
-/// Gives the keyboard to the control `id`, or to none.
 pub(super) fn hold(h: &mut Harness<'static, Shell>, id: Option<&str>) {
     h.ctx.memory_mut(|m| match id {
         Some(id) => m.request_focus(archforge_ui_egui::widgets::egui_id(id)),
@@ -149,8 +137,6 @@ pub(super) fn hold(h: &mut Harness<'static, Shell>, id: Option<&str>) {
     h.run();
 }
 
-/// For every editor: Escape with its menu open closes the menu, in Models' filter it leaves the
-/// draft, and from a control of the editor, or with nothing holding the keyboard, it gives it up.
 #[test]
 fn escape_gives_a_draft_up_only_from_its_own_editor() {
     for Editor { name, open, own, menu, draft } in EDITORS {
@@ -178,8 +164,6 @@ fn escape_gives_a_draft_up_only_from_its_own_editor() {
     }
 }
 
-/// An attribute being typed stays while Escape closes a menu of the canvas or lets its tool go; the
-/// next Escape gives it up.
 #[test]
 fn escape_on_the_canvas_leaves_the_draft_in_properties() {
     let class = || {
@@ -222,7 +206,6 @@ fn escape_on_the_canvas_leaves_the_draft_in_properties() {
         let mut h = class();
         let name = |h: &Harness<'static, Shell>| uml_of(h.state()).member.as_ref().map(|m| m.name.clone());
         put(&mut h);
-        // A press on a card selects it, which closes the editors of another selection.
         if name(&h).is_none() {
             panic!("{what}: the draft went before Escape");
         }
@@ -234,14 +217,12 @@ fn escape_on_the_canvas_leaves_the_draft_in_properties() {
     }
 }
 
-/// Escape that cancels Add end, the class of a new end still to pick, leaves the end being typed.
 #[test]
 fn escape_that_cancels_add_end_keeps_the_end_being_typed() {
     let mut h = end_of_three();
     uml_of_mut(h.state_mut()).nary_end.as_mut().unwrap().role = "half".into();
     let at = reached(&mut h, "workspace.properties.association.ends.add");
     click(&mut h, at);
-    // The canvas has the keys, with no widget holding the keyboard.
     hold(&mut h, None);
     assert!(h.state().canvas.focused);
     let adding = |h: &Harness<'static, Shell>| uml_of(h.state()).nary.is_some();
@@ -251,8 +232,6 @@ fn escape_that_cancels_add_end_keeps_the_end_being_typed() {
     assert_eq!((adding(&h), role(&h).as_deref()), (false, Some("half")), "Escape cancels Add end alone");
 }
 
-/// Escape that closes a menu elsewhere leaves the draft also while the draft's own field has the
-/// keyboard, as Tab gives it with the menu open.
 #[test]
 fn escape_closes_an_open_menu_before_the_editor_with_the_keyboard() {
     let mut h = opened_by(class_properties("Customer").0, "workspace.properties.attributes.add");
@@ -265,7 +244,6 @@ fn escape_closes_an_open_menu_before_the_editor_with_the_keyboard() {
     assert_eq!(open(&h), (false, true), "the menu alone");
 }
 
-/// Escape held down closes the menu it was pressed for and gives up no draft after it.
 #[test]
 fn escape_held_down_closes_the_menu_alone() {
     let mut h = opened_by(class_properties("Customer").0, "workspace.properties.attributes.add");
@@ -285,7 +263,6 @@ fn escape_held_down_closes_the_menu_alone() {
     assert_eq!(open(&h), (false, false), "pressed again it gives the draft up");
 }
 
-/// A tool still armed on a canvas that no longer shows keeps Escape from no editor.
 #[test]
 fn a_tool_of_a_closed_diagram_leaves_escape_to_the_editor() {
     let mut h = opened_by(modifiers_sample(ThemeKind::Light).0, "workspace.properties.attributes.add");
@@ -299,7 +276,6 @@ fn a_tool_of_a_closed_diagram_leaves_escape_to_the_editor() {
     assert!(uml_of(h.state()).member.is_none(), "one Escape gives it up");
 }
 
-/// Escape that answers a skill's Open this link? leaves the draft in Properties.
 #[test]
 fn escape_at_a_skill_s_link_keeps_the_draft() {
     let (mut h, owner) = class_properties("Customer");
@@ -322,7 +298,6 @@ fn escape_at_a_skill_s_link_keeps_the_draft() {
     assert_eq!(open(&h), (false, true), "the question alone");
 }
 
-/// With an attribute and a constraint both being typed, one Escape gives up one of them.
 #[test]
 fn one_escape_gives_up_one_draft() {
     let mut h = opened_by(class_properties("Customer").0, "workspace.properties.attributes.add");
@@ -342,13 +317,11 @@ fn one_escape_gives_up_one_draft() {
     assert_eq!(open(&h), (false, false), "then the other");
 }
 
-/// Where `id` of Properties is once the body has scrolled it into view.
 fn reached(h: &mut Harness<'static, Shell>, id: &str) -> egui::Pos2 {
     hold(h, Some(id));
     rect_of(h, id).center()
 }
 
-/// The modifiers of an end changed and not applied stay while Escape closes one of their menus.
 #[test]
 fn escape_in_a_menu_of_an_end_keeps_its_modifiers() {
     let (mut h, made) = modifiers_sample(ThemeKind::Light);
@@ -368,8 +341,6 @@ fn escape_in_a_menu_of_an_end_keeps_its_modifiers() {
     assert_eq!(ordered(&h), Some(false), "the next one brings the model's back");
 }
 
-/// Escape on the panel's own Collapse button leaves the modifiers of an end that are scrolled behind
-/// it, wherever they are.
 #[test]
 fn escape_at_the_panel_s_collapse_keeps_what_is_scrolled_behind_it() {
     let collapse = "workspace.panel.collapse";
@@ -397,8 +368,6 @@ fn escape_at_the_panel_s_collapse_keeps_what_is_scrolled_behind_it() {
     assert!(behind, "some step had them behind the button");
 }
 
-/// With a row refused on a card, Escape for the menu of an n-ary association's diamond closes the
-/// menu alone: the end being edited in Properties keeps its role, though its field has the keyboard.
 #[test]
 fn escape_in_a_diamond_s_menu_beside_a_refused_row_keeps_the_end() {
     let (mut h, made) = modifiers_sample(ThemeKind::Light);
@@ -441,7 +410,6 @@ fn escape_in_a_diamond_s_menu_beside_a_refused_row_keeps_the_end() {
     assert_eq!(open(&h), (true, false, Some("orderbuyer".into())));
 }
 
-/// Shift+Escape is no key of an open list: the list stays, and so does the editor it belongs to.
 #[test]
 fn shift_escape_leaves_an_open_list_as_it_is() {
     let mut h = opened_by(class_properties("Customer").0, "workspace.properties.constraints.add");
@@ -454,7 +422,6 @@ fn shift_escape_leaves_an_open_list_as_it_is() {
     assert_eq!(open(&h), (true, true));
 }
 
-/// Another metaclass picked with the mouse in the editor of a stereotype's extension, not applied.
 fn metaclass_picked(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     let field = "workspace.properties.stereotype.extension.metaclass";
     for id in [field.to_string(), format!("{field}.3")] {
@@ -465,14 +432,11 @@ fn metaclass_picked(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     h
 }
 
-/// The metaclass picked in the open editor of an extension, and what Undo would take back.
 fn extension_now(h: &Harness<'static, Shell>) -> (Option<String>, Option<String>) {
     let undo = h.state().session.as_ref().unwrap().undo_label().map(|l| l.to_string());
     (uml_of(h.state()).profile_edit.as_ref().map(|e| e.choice.clone()), undo)
 }
 
-/// Enter in a field, a tree or a drawing elsewhere leaves the metaclass picked for an extension as it
-/// is, not applied, held down or not; so do a chord and Enter while a menu elsewhere is open.
 #[test]
 fn enter_elsewhere_keeps_the_extension_being_edited() {
     let kept = (Some("DataType".to_string()), Some("Add stereotype".to_string()));
@@ -481,7 +445,6 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     click(&mut h, at);
     h.event(egui::Event::Text("p".into()));
     h.run();
-    // Held down: the filter lets go of the keyboard with the first press.
     for _ in 0..3 {
         h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
         h.run_steps(2);
@@ -489,7 +452,6 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
     h.run();
     assert_eq!(extension_now(&h), kept, "Models' filter");
-    // Back in the editor by the mouse, with nothing holding the keyboard, Enter applies.
     let mut h = metaclass_picked(class_picked(h));
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(extension_now(&h), (None, Some("Change stereotype".into())), "picked with the mouse, Enter applies it");
@@ -527,8 +489,6 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     }
 }
 
-/// With a tool armed that draws end by end, Enter picks the row reached in an open list of
-/// Properties, and the drawing does not take it.
 #[test]
 fn enter_picks_in_a_list_of_properties_while_a_drawing_is_armed() {
     let mut h = extension_in(modifiers_sample(ThemeKind::Light).0);
@@ -545,8 +505,6 @@ fn enter_picks_in_a_list_of_properties_while_a_drawing_is_armed() {
     assert_eq!(extension_now(&h).0.as_deref(), Some("Enumeration"), "the row reached");
 }
 
-/// With such a tool armed, the chord that opens a new row on a card opens none beside an open list of
-/// Properties: the attribute being typed there stays.
 #[test]
 fn a_new_row_s_chord_beside_an_open_list_keeps_the_attribute_while_a_drawing_is_armed() {
     let (mut h, made) = modifiers_sample(ThemeKind::Light);
@@ -564,14 +522,12 @@ fn a_new_row_s_chord_beside_an_open_list_keeps_the_attribute_while_a_drawing_is_
     assert_eq!(uml_of(h.state()).member.as_ref().map(|m| m.name.as_str()), Some("half"));
 }
 
-/// `h` with Class picked again for the extension.
 fn class_picked(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     uml_of_mut(h.state_mut()).profile_edit.as_mut().unwrap().choice = "Class".into();
     h.run();
     h
 }
 
-/// The editor of an extension opens from the keyboard and stays, and Enter on its Apply applies.
 #[test]
 fn the_extension_s_editor_opens_and_applies_with_enter() {
     let mut h = extension();
@@ -586,7 +542,6 @@ fn the_extension_s_editor_opens_and_applies_with_enter() {
     assert_eq!(extension_now(&h), (None, Some("Change stereotype".into())));
 }
 
-/// Every select of every editor shows by an outline that it has the keyboard (AR-1072).
 #[test]
 fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
     let mut seen = std::collections::BTreeSet::new();
@@ -597,7 +552,6 @@ fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
             of_properties.map(|w| w.id.clone()).collect::<Vec<_>>()
         };
         for id in selects(&h) {
-            // The keyboard leads, as when Tab brought it here.
             h.key_press(egui::Key::F24);
             super::actor_properties::focus(&mut h, &id);
             if h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(&id))) {
@@ -611,9 +565,6 @@ fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
     }
 }
 
-/// Each editor of Properties goes with the state it was opened on when another takes its place, a branch
-/// switched to or a version restored, what is typed in it with it; what the tools draw and place stays
-/// (AR-1072).
 #[test]
 fn no_editor_outlives_the_state_it_was_opened_on() {
     for editor in EDITORS {
@@ -627,7 +578,6 @@ fn no_editor_outlives_the_state_it_was_opened_on() {
     }
 }
 
-/// A name typed on a card is not of Properties and is not dropped with its editors.
 #[test]
 fn what_is_typed_on_a_card_does_not_go_with_the_editors() {
     use super::use_case_contexts::{drawn_library, spot, typed};
@@ -641,8 +591,6 @@ fn what_is_typed_on_a_card_does_not_go_with_the_editors() {
     assert_eq!(uml_of(h.state()).inline.as_ref().map(|i| i.edit.name.as_str()), Some("isbn"));
 }
 
-/// A template binding drawn while a branch switch runs has its Apply in Properties alone: it goes with the
-/// branch it was drawn on, so none is made on the other, and stays when the switch is refused.
 #[test]
 fn a_binding_drawn_while_a_switch_runs_is_not_made_on_the_other_branch() {
     for refused in [true, false] {

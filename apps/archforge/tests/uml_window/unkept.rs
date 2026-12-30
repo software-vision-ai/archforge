@@ -1,7 +1,3 @@
-//! Text typed into a field of Properties that the model hasn't got, being typed or refused, is unsaved
-//! work as a description draft is: an object's value, a stereotype's value and an association end's
-//! multiplicity, in the project shown or in a parked one.
-
 use serde_json::json;
 
 use super::*;
@@ -11,13 +7,11 @@ use archforge_uml_ui::snapshot::uml_slots::SLOT_ID;
 
 type Window = Harness<'static, Shell>;
 
-/// Runs `cmd`; gives the id it answers.
 fn made(h: &mut Window, cmd: &str, params: serde_json::Value) -> String {
     let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap_or_else(|e| panic!("{cmd}: {e:?}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Shows `element` in Properties with nothing unsaved.
 fn shown_saved(h: &mut Window, element: &str) {
     made(h, "view.select", json!({ "ids": [element] }));
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
@@ -27,8 +21,6 @@ fn shown_saved(h: &mut Window, element: &str) {
     assert!(!h.state().tab_unsaved(first) && h.state().ask.is_none(), "nothing unsaved yet");
 }
 
-/// The saved project Commerce platform with rex : Dog in Properties, whose age : Integer is 3. Gives
-/// the window, its host and the id of the field of age.
 fn rex() -> (Window, std::sync::Arc<SavingHost>, String) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     let zoo = made(&mut h, "uml.package.add", json!({ "name": "Zoo" }));
@@ -40,7 +32,6 @@ fn rex() -> (Window, std::sync::Arc<SavingHost>, String) {
     (h, host, format!("{SLOT_ID}.{age}.value.0"))
 }
 
-/// Types `text` over what the field `id` holds, leaving the keyboard in it.
 fn retype(h: &mut Window, id: &str, text: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -49,19 +40,15 @@ fn retype(h: &mut Window, id: &str, text: &str) {
     h.run_steps(2);
 }
 
-/// Presses `pressed` alone.
 fn press(h: &mut Window, pressed: egui::Key) {
     h.key_press(pressed);
     h.run_steps(3);
 }
 
-/// What `document.inspect` says of unsaved work.
 fn inspected(h: &mut Window) -> bool {
     archforge_ui_egui::control::answer(h.state_mut(), "document.inspect", &json!({})).unwrap()["unsaved"] == true
 }
 
-/// Asserts that the model has nothing unsaved, and that the tab, the status bar and an agent say that
-/// the project does, or that it doesn't (`unsaved`).
 fn says(h: &mut Window, unsaved: bool, when: &str) {
     assert!(!h.state().session.as_ref().unwrap().is_dirty(), "{when}: the model has no change");
     let first = h.state().active.unwrap();
@@ -69,7 +56,6 @@ fn says(h: &mut Window, unsaved: bool, when: &str) {
     assert_eq!((h.state().tab_unsaved(first), bar, inspected(h)), (unsaved, unsaved, unsaved), "{when}");
 }
 
-/// Asserts that closing the project shown asks about its unsaved work.
 fn close_asks(h: &mut Window, host: &SavingHost, when: &str) {
     h.state_mut().close_project();
     h.run_steps(2);
@@ -77,7 +63,6 @@ fn close_asks(h: &mut Window, host: &SavingHost, when: &str) {
     assert!(h.state().tabs.len() == 1 && host.closed.lock().unwrap().is_empty(), "{when}: it stays open");
 }
 
-/// `old` typed for a whole number is refused and stays in its field: closing the project asks first.
 #[test]
 fn closing_asks_about_an_objects_refused_value() {
     let (mut h, host, age) = rex();
@@ -88,7 +73,6 @@ fn closing_asks_about_an_objects_refused_value() {
     close_asks(&mut h, &host, "refused");
 }
 
-/// The same in a project whose tab is parked behind another: its tab is marked, and quitting asks.
 #[test]
 fn quitting_asks_about_a_refused_value_in_a_parked_tab() {
     let (mut h, _host, age) = rex();
@@ -108,9 +92,6 @@ fn quitting_asks_about_a_refused_value_in_a_parked_tab() {
     assert!(ids(&h).contains(&format!("{age}.refusal")), "its field shows again with the reason");
 }
 
-/// What is being typed counts before it is entered. What equals the value the object has doesn't:
-/// typed back, given up with Escape, or given to the object by an agent meanwhile. The project then
-/// closes without a question.
 #[test]
 fn only_what_the_object_does_not_have_counts() {
     let (mut h, host, age) = rex();
@@ -142,9 +123,6 @@ fn only_what_the_object_does_not_have_counts() {
     assert!(h.state().ask.is_none() && host.closed.lock().unwrap().len() == 1, "nothing to ask about");
 }
 
-/// Save, from the question, saves the model and keeps the project open, the tab saying why, as no save
-/// takes a refused value: it is neither closed away nor asked about again. Closed again, the same
-/// question comes; the value given up, the tab no longer says so.
 #[test]
 fn save_from_the_question_keeps_a_refused_value() {
     let (mut h, host, age) = rex();
@@ -181,8 +159,6 @@ fn save_from_the_question_keeps_a_refused_value() {
     says(&mut h, false, "given up");
 }
 
-/// Save while quitting, with the project in a parked tab: the quit ends there, the project shown with
-/// the reason.
 #[test]
 fn save_while_quitting_stops_the_quit_on_a_refused_value() {
     let (mut h, host, age) = rex();
@@ -203,8 +179,6 @@ fn save_while_quitting_stops_the_quit_on_a_refused_value() {
     assert!(h.state().active == Some(first) && h.state().close_error().is_some(), "it shows, saying why");
 }
 
-/// A stereotype's value and an association end's multiplicity are typed and refused in their fields as
-/// an object's value is, and count alike.
 #[test]
 fn a_stereotypes_value_and_an_ends_multiplicity_count_too() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -228,7 +202,6 @@ fn a_stereotypes_value_and_an_ends_multiplicity_count_too() {
         says(&mut h, true, what);
         close_asks(&mut h, &host, what);
         h.state_mut().ask = None;
-        // Escape gives it up, refused or only typed, as the reason a project stays open says.
         for typed in ["many", "7"] {
             retype(&mut h, &field, typed);
             press(&mut h, egui::Key::Escape);
@@ -243,7 +216,6 @@ fn a_stereotypes_value_and_an_ends_multiplicity_count_too() {
     }
 }
 
-/// Closes rex's project over a refused value and answers Save: the tab stays, saying why.
 fn kept_open(h: &mut Window, host: &SavingHost, age: &str) {
     retype(h, age, "old");
     press(h, egui::Key::Enter);
@@ -257,9 +229,6 @@ fn kept_open(h: &mut Window, host: &SavingHost, age: &str) {
     assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept));
 }
 
-/// A value typed while the host saves, for a closing that waits for it, and not entered yet keeps the
-/// project open too. Nothing refused it, so the reason says only that it is not kept yet; entered, it is
-/// a change like any other and the reason goes.
 #[test]
 fn a_value_typed_while_the_project_saves_keeps_it_open() {
     let (mut h, host, age) = rex();
@@ -280,8 +249,6 @@ fn a_value_typed_while_the_project_saves_keeps_it_open() {
     assert!(h.state().close_error().is_none() && h.state().session.as_ref().unwrap().is_dirty(), "entered");
 }
 
-/// Another interface language changes the words of the reason and nothing else: closing still asks
-/// about unsaved work, and giving the value up still takes the reason away.
 #[test]
 fn the_reason_outlives_a_change_of_language() {
     let (mut h, host, age) = rex();
@@ -302,9 +269,6 @@ fn the_reason_outlives_a_change_of_language() {
     assert_eq!(left, None, "given up");
 }
 
-/// While an earlier version shows, the refused value waits with the work set aside, and so does the
-/// reason. A value refused stops a version from being opened; one that comes back as the version is
-/// read is put there by the test.
 #[test]
 fn the_reason_waits_while_a_version_shows() {
     let (mut h, host, age) = rex();
@@ -321,8 +285,6 @@ fn the_reason_waits_while_a_version_shows() {
     assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept), "so its reason stays");
 }
 
-/// An end's role and multiplicity typed, and given to it by an agent before Properties draws again,
-/// are no unsaved work; another role, or a multiplicity that reads otherwise, is.
 #[test]
 fn what_an_agent_gave_an_end_meanwhile_does_not_count() {
     let (mut h, _host) = saving_harness(Some(commerce()), None);

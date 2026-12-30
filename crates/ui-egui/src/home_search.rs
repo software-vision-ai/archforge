@@ -1,11 +1,3 @@
-//! The top bar's search field. On Home, a quick switcher over the recent projects, the projects in
-//! the pinned folders (the host looks for them when the search opens, one search at a time), the
-//! pinned folders and what Home can do; in a project, its diagrams and elements
-//! (crate::project_search). A click on the field or the command key with K opens it; typing
-//! narrows the list under it, every word of the query found in a result's name (or in where it
-//! lives), whatever its capitals and accents; the arrow keys move the highlight, Enter runs it, Esc or a click elsewhere closes the
-//! list.
-
 use craft_i18n::Folded;
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -18,36 +10,23 @@ use crate::notation_ui::Detail;
 use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
-/// The search's state between frames: whether its list is open, the query, the highlighted row and
-/// what it runs as last drawn, whether the field is still to take the keyboard, the projects last
-/// found in the pinned folders and the host's answer still to come. Both outlive closing the list,
-/// so one search of the folders runs at a time however often the list opens.
 #[derive(Debug, Default)]
 pub struct Search {
     pub open: bool,
     pub query: String,
     pub highlight: usize,
-    /// What the highlighted row ran when the list was last drawn: Enter runs that, not whatever
-    /// a list changed since has put in its place.
     seen: Option<Target>,
-    /// What every row ran when the list was last drawn, in order.
     drawn: Vec<Target>,
-    /// Find… was chosen: the frame's drawing opens the list, as opening it needs the window.
     pub asked: bool,
-    /// The bar last drawn had no room for the field, so the list has nowhere to show.
     pub cramped: bool,
     focus: bool,
     found: Vec<Found>,
     finding: Option<std::sync::mpsc::Receiver<Vec<crate::FoundProject>>>,
-    /// Where the list was opened (a project's folder, none for Home): moving elsewhere closes it.
     scope: Option<std::path::PathBuf>,
-    /// The open project's index, and the project, model revision and language it was made from.
     pub(crate) index: Vec<crate::project_search::Entry>,
     indexed: Option<(std::path::PathBuf, u64, &'static str)>,
 }
 
-/// A project found in a pinned folder, as its row shows it: where it is, its name, where it lives
-/// from its pinned folder down, and all three folded for matching.
 #[derive(Debug)]
 struct Found {
     path: std::path::PathBuf,
@@ -56,9 +35,6 @@ struct Found {
     text: Folded,
 }
 
-/// The longest query kept, the most projects and folders the list shows, a row's height, the list's
-/// least width, and what a row leaves beside its name and what it is: from the row's left to the name,
-/// between the two, and from there to the row's right.
 const MAX_QUERY: usize = 120;
 const MAX_PROJECTS: usize = 8;
 const MAX_FOLDERS: usize = 4;
@@ -67,18 +43,14 @@ const LIST_WIDTH: f32 = 420.0;
 const NAME_AT: f32 = 40.0;
 const GAP: f32 = 12.0;
 
-/// Something the list offers.
 #[derive(Debug, Clone, PartialEq, Hash)]
 enum Target {
     Project(std::path::PathBuf),
     Folder(std::path::PathBuf),
-    /// The application action of this id.
     Action(&'static str),
-    /// In a project: a diagram or an element.
     Model(crate::project_search::Found),
 }
 
-/// A row of the list: what it runs, its icon, its name and the line beside it.
 struct Hit {
     target: Target,
     icon: &'static ux::Icon,
@@ -86,8 +58,6 @@ struct Hit {
     detail: Detail,
 }
 
-/// Opens the search when Find… asked for it, by ⌘K or a menu, on Home or in a project; the table of
-/// actions keeps it off while a text is being typed (in a skill's text the same keys make a link).
 pub(crate) fn open_if_asked(shell: &mut Shell, ctx: &egui::Context) {
     if std::mem::take(&mut shell.home_search.asked) {
         open(shell, ctx);
@@ -109,8 +79,6 @@ fn open(shell: &mut Shell, ctx: &egui::Context) {
     if search.scope.is_some() {
         return;
     }
-    // The pinned folders' projects, looked for again each time the list opens (folders change),
-    // but never while a search of them is still running; its answer wakes the window.
     if search.finding.is_none()
         && let Some(find) = shell.services.find_projects.clone()
         && !shell.state.pinned.is_empty()
@@ -120,7 +88,6 @@ fn open(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// Takes the host's answer when it has come, its rows' words made once.
 fn take_found(shell: &mut Shell) {
     let Some(rx) = &shell.home_search.finding else { return };
     let found = match rx.try_recv() {
@@ -141,8 +108,6 @@ fn take_found(shell: &mut Shell) {
         .collect();
 }
 
-/// Opens the search in the open project with `query` typed, for the pictures of the design and
-/// the tests.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn open_with(shell: &mut Shell, query: &str) {
     shell.home_search.open = true;
@@ -153,13 +118,10 @@ pub(crate) fn open_with(shell: &mut Shell, query: &str) {
     shell.home_search.drawn.clear();
 }
 
-/// Where the search works now: the open project's folder, or none on Home.
 fn scope(shell: &Shell) -> Option<std::path::PathBuf> {
     shell.active.and(shell.project.as_ref()).map(|p| p.path.clone()).filter(|_| shell.session.is_some())
 }
 
-/// The open project's index, made again when the project, its model or the language, which words the
-/// kinds and what has no name, changed since.
 fn fresh_index(shell: &mut Shell) {
     let (Some(session), Some(path)) = (shell.session.as_ref(), scope(shell)) else { return };
     let key = (path, session.revision(), crate::i18n::language());
@@ -169,7 +131,6 @@ fn fresh_index(shell: &mut Shell) {
     }
 }
 
-/// Closes the list and forgets the query; the projects found stay for the next time.
 pub(crate) fn close(shell: &mut Shell) {
     let search = &mut shell.home_search;
     search.open = false;
@@ -180,9 +141,6 @@ pub(crate) fn close(shell: &mut Shell) {
     search.focus = false;
 }
 
-/// The rows for the query: the matching recent projects, then the projects in the pinned folders
-/// not among them, the pinned folders and the actions, in that order, each while it can run; with
-/// no query, all of them.
 fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
     let mut groups = Vec::new();
     let typed = Typed::words(query);
@@ -209,8 +167,6 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         Target::Project(path) => typed.in_any(&[&h.label, &h.detail.text(), &path.to_string_lossy()]),
         _ => false,
     });
-    // A project found twice (pinned folders inside one another) is listed once: its row is known by
-    // what it opens.
     let mut listed = std::collections::HashSet::new();
     let found = shell
         .home_search
@@ -220,8 +176,6 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
         .filter(|f| listed.insert(f.path.as_path()))
         .map(|f| Hit { target: Target::Project(f.path.clone()), icon: &icons::ER_DIAGRAM, label: f.label.clone(), detail: f.detail.clone() });
     let projects: Vec<Hit> = recent.chain(found).take(MAX_PROJECTS).collect();
-    // A project opens nothing while a folder pick waits, so none is listed meanwhile; a pinned
-    // folder is listed while Open can act (AR-749).
     if !projects.is_empty() && shell.picking.is_none() {
         groups.push((tr("Projects"), projects));
     }
@@ -248,7 +202,6 @@ fn hits(shell: &Shell, query: &str) -> Vec<(String, Vec<Hit>)> {
     groups
 }
 
-/// What Home can do now, worded for the state it is in.
 fn actions(shell: &Shell) -> Vec<Hit> {
     let rows = crate::actions::ACTIONS.iter().filter_map(|a| Some((a, a.search.as_ref()?)));
     rows.filter(|(a, _)| (a.available)(shell))
@@ -259,19 +212,15 @@ fn actions(shell: &Shell) -> Vec<Hit> {
         .collect()
 }
 
-/// The toolkit's id for the list row in the field `id` that runs `target`.
 fn result_id(id: &str, target: &Target) -> egui::Id {
     widgets::egui_id(&format!("{id}.result")).with(target)
 }
 
-/// The toolkit's id for the list row in the field `id` that opens the project at `path`, for the
-/// tests' screen reader.
 #[cfg(test)]
 pub(crate) fn project_row_id(id: &str, path: &std::path::Path) -> egui::Id {
     result_id(id, &Target::Project(path.to_path_buf()))
 }
 
-/// Runs a row and closes the search.
 fn run(shell: &mut Shell, target: Target) {
     close(shell);
     match target {
@@ -282,12 +231,9 @@ fn run(shell: &mut Shell, target: Target) {
     }
 }
 
-/// The field in the bar at `field`, with its placeholder and shortcut while closed, the query
-/// and its list while open.
 pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect, placeholder: &str, prefix: &str) {
     let paint = ui.painter().clone();
     let mid = field.center().y;
-    // A list opened on Home or for another project closes when the window shows something else.
     if shell.home_search.open && shell.home_search.scope != scope(shell) {
         close(shell);
     }
@@ -310,10 +256,6 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
         return;
     }
     widgets::record_visible(ui, &mut shell.registry, &id, "field", field);
-    // The list's keys before the field sees them: the arrows move, Enter runs, Esc closes; none
-    // while a dialog over the window has them (About). The arrows and Esc act pressed alone: with a
-    // modifier they are the field's, as Shift with ↑ selects to its start. Enter keeps Shift and Alt
-    // on purpose, as the field would end its input on them too and drop the keyboard.
     let groups = hits(shell, &shell.home_search.query.clone());
     let count = groups.iter().map(|(_, h)| h.len()).sum::<usize>();
     let modal = shell.about.is_some();
@@ -332,8 +274,6 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
         close(shell);
         return;
     }
-    // The highlight stays on the row last drawn highlighted while it is listed, wherever a change of
-    // the list on this frame has moved it, so the arrows move on from the row in sight (AR-749).
     let seen_at = shell.home_search.seen.as_ref().and_then(|seen| groups.iter().flat_map(|(_, h)| h).position(|h| h.target == *seen));
     let search = &mut shell.home_search;
     if let Some(at) = seen_at {
@@ -348,11 +288,6 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
         }
         search.highlight = search.highlight.min(count - 1);
     }
-    // Enter runs the row last drawn highlighted while it is still listed, as the list can change
-    // on this very frame (a folder pick ending lists the projects above the actions); one gone,
-    // or none drawn, is not swapped for the row now in its place, and the list is drawn again
-    // (AR-749). The arrows pressed with it moved on from that row first, which only the rows drawn
-    // show: on a list changed since, the row they reach is drawn before Enter can run it.
     let moved = (up || down) && !groups.iter().flat_map(|(_, h)| h).map(|h| &h.target).eq(shell.home_search.drawn.iter());
     if enter
         && seen_at.is_some()
@@ -380,7 +315,6 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
     if std::mem::take(&mut shell.home_search.focus) {
         resp.request_focus();
     }
-    // What was typed narrows the list drawn now, so the row Enter next runs is the one in sight.
     let groups = if shell.home_search.query == before {
         groups
     } else {
@@ -388,22 +322,15 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
         hits(shell, &shell.home_search.query.clone())
     };
     list(shell, ui, p, field, &groups, &id);
-    // The host's answer only now, so the rows a key or a click ran on are the rows drawn; a list
-    // that grows keeps its highlight on the row last drawn highlighted, and Enter runs that row.
     take_found(shell);
 }
 
-/// The list under the field, its rows grouped under their headings; a click elsewhere closes it. It grows
-/// to the left until each row shows whole where its element is, as far as the window goes; only a way that
-/// the window has no room for is cut, at its front ([`ux::cut_front`]), and is whole on hover.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(String, Vec<Hit>)], id: &str) {
     let rows = groups.iter().map(|(_, h)| h.len()).sum::<usize>() as f32;
     let height = if groups.is_empty() { 52.0 } else { 8.0 + groups.len() as f32 * 28.0 + rows * ROW };
     let least = field.width().max(LIST_WIDTH);
-    // As much as in the narrowest list, so a long name takes none of the room made for where it is.
     let name_room = (least - 8.0) * 0.6;
     let line = |text: &str, room| ux::galley(ui.painter(), text, types::CAPTION, p.text_secondary, room);
-    // Rounded up and a point more, so nothing is cut for what the places in the window are rounded by.
     let needed = groups.iter().flat_map(|(_, hits)| hits).map(|hit| {
         let name = ux::galley(ui.painter(), &hit.label, types::UI, p.text, Some(name_room));
         (8.0 + NAME_AT + name.size().x + GAP + line(&hit.detail.text(), None).size().x + GAP).ceil() + 1.0
@@ -428,10 +355,6 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
             y += 28.0;
             for hit in hits {
                 let row = Rect::from_min_size(pos2(r.left() + 4.0, y), vec2(r.width() - 8.0, ROW));
-                // Automation finds the row by its place; the toolkit knows it by what it runs, so a
-                // press, a release or a screen reader's click meant for a row that moved or went
-                // (the projects, as a folder pick ends) never lands on the row now in its place
-                // (AR-749).
                 widgets::record_visible(ui, &mut shell.registry, &format!("{id}.result.{n}"), "menu-item", row);
                 let resp = ui.interact(row, result_id(id, &hit.target), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let detail = hit.detail.text();
@@ -450,7 +373,6 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                     let room = (row.right() - GAP - (name.right() + GAP)).max(0.0);
                     let fits = |way: &str| line(&hit.detail.with(way), None).size().x <= room;
                     let (way, cut) = ux::cut_front(&hit.detail.way, hit.detail.sep, fits);
-                    // The last name alone may still be too long, and is cut at its end.
                     let g = line(&hit.detail.with(&way), Some(room).filter(|_| cut));
                     paint.galley(pos2(row.right() - GAP - g.size().x, row.center().y - g.size().y / 2.0), g, p.text_secondary.into());
                     if cut {
@@ -485,18 +407,14 @@ mod tests {
     use crate::state::{RecentSort, RecentView};
     use crate::theme::ThemeKind;
 
-    /// The rows of the list, as (target, icon, wording), each in its table order.
     fn rows(shell: &Shell) -> Vec<(Target, ux::Icon, String)> {
         actions(shell).into_iter().map(|h| (h.target, *h.icon, h.label)).collect()
     }
 
-    /// One row of the list.
     fn row(id: &'static str, icon: ux::Icon, label: &str) -> (Target, ux::Icon, String) {
         (Target::Action(id), icon, label.to_string())
     }
 
-    /// The list shows what it showed before the table, with Open's own wording and each toggle
-    /// worded and drawn for the state it is in.
     #[test]
     fn the_lists_actions_are_worded_and_drawn_as_they_were() {
         let (mut shell, ..) = shell();
@@ -524,8 +442,6 @@ mod tests {
         assert_eq!(flipped, wanted);
     }
 
-    /// A row shows while its action is available: Open not behind a dialog that turns off its menu
-    /// item, and neither New project nor Open without a host.
     #[test]
     fn the_list_shows_a_row_while_its_action_is_available() {
         let open = Target::Action("file.open");
@@ -539,8 +455,6 @@ mod tests {
         assert!(!shown(&shell).contains(&open) && !shown(&shell).contains(&Target::Action("file.new")));
     }
 
-    /// The projects are listed only while they can open: a folder pick waiting would meet the
-    /// opening (AR-749). The pinned folders stay, as Open does: one chosen asks anew (AR-760).
     #[test]
     fn projects_are_left_out_while_a_folder_pick_waits() {
         let (mut shell, ..) = shell();
@@ -552,7 +466,6 @@ mod tests {
         assert_eq!(groups(&shell), [tr("Pinned folders"), tr("Actions")]);
     }
 
-    /// A project found in two pinned folders, one inside the other, is listed once.
     #[test]
     fn a_project_found_twice_is_listed_once() {
         let (mut shell, ..) = shell();
@@ -563,7 +476,6 @@ mod tests {
         assert_eq!(paths, [Target::Project("/w/Billing.archforge".into()), Target::Project("/w/Other.archforge".into())]);
     }
 
-    /// Capitals, accents and `ß` count for nothing, and the projects found keep the list's order.
     #[test]
     fn the_search_ignores_capitals_and_accents_and_keeps_the_order() {
         let (mut shell, ..) = shell();
@@ -585,7 +497,6 @@ mod tests {
         assert_eq!(rows("Pinned folders", "ﾞDraft"), ["ﾞDraft"], "and so does a pinned folder by its name");
     }
 
-    /// Running a row closes the search and runs its action.
     #[test]
     fn running_an_action_row_closes_the_search_and_runs_it() {
         let (mut shell, ..) = shell();

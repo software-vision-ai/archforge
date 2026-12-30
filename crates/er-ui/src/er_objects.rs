@@ -1,14 +1,3 @@
-//! A schema's sequences and views in Properties (from the design's
-//! panel states "Schema with sequences and views", "Sequence editor" and "View editor"): the
-//! Sequences section lists them with an `SQ` badge, the name, where they start, their step and
-//! the column that owns them; the Views section with a `VW` badge, the name, whether the view is
-//! materialized and the start of its query. `+` opens the editor for a new one, a click on a row
-//! opens the editor in its place. The sequence editor takes the name, Start and Increment side by
-//! side, Minimum and Maximum side by side, Cycle and Owned by (the schema's whole-number columns);
-//! the view editor the name, Materialized and the query in a tall field. Apply is one command,
-//! `er.sequence.add`/`set` or `er.view.add`/`set`; the bin runs the remove. A selected sequence or
-//! view shows its schema's section with its editor open.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -24,48 +13,39 @@ use archforge_shell_api::panels::{
 };
 use archforge_shell_api::widgets;
 
-/// The most columns the Owned by menu offers.
 const MAX_OWNERS: usize = 30;
-/// The height of the view editor's query field.
 const QUERY_HEIGHT: f32 = 104.0;
 
-/// Which kind of schema object an editor edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectKind {
     Sequence,
     View,
 }
 
-/// A sequence or view being edited: the element, or none for one about to be added to `schema`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectEdit {
     pub kind: ObjectKind,
     pub target: Option<Uuid>,
     pub schema: Uuid,
     pub name: String,
-    /// A sequence's numbers as typed, its flag and the column that owns it.
     pub start: String,
     pub increment: String,
     pub minimum: String,
     pub maximum: String,
     pub cycle: bool,
     pub owned_by: Option<Uuid>,
-    /// A view's query and flag.
     pub query: String,
     pub materialized: bool,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once.
     pub opened: bool,
 }
 
-/// One sequence or view as the panel lists it.
 pub struct ObjectRow {
     pub id: Uuid,
     pub name: String,
     pub detail: String,
 }
 
-/// A column as the Owned by select names it: `Table.column`.
 fn column_label(store: &Store, a: Obj) -> String {
     use archforge_er::rules as r;
     match r::entity_of(store, a) {
@@ -74,7 +54,6 @@ fn column_label(store: &Store, a: Obj) -> String {
     }
 }
 
-/// The sequences of a schema: where each starts, its step, whether it cycles, and its owner.
 pub fn sequence_rows(store: &Store, schema: Obj) -> Vec<ObjectRow> {
     use archforge_er::rules as r;
     r::sequences_of(store, schema)
@@ -93,14 +72,12 @@ pub fn sequence_rows(store: &Store, schema: Obj) -> Vec<ObjectRow> {
         .collect()
 }
 
-/// The views of a schema: view or materialized, and the start of the query on one line.
 pub fn view_rows(store: &Store, schema: Obj) -> Vec<ObjectRow> {
     use archforge_er::rules as r;
     r::views_of(store, schema)
         .into_iter()
         .filter_map(|v| {
             let materialized = store.get(v, archforge_er::view::MATERIALIZED).ok().and_then(|x| x.as_bool()).unwrap_or(false);
-            // The query's first words on one line, read no further than the row shows.
             let held = store.get(v, archforge_er::view::QUERY).ok();
             let mut query = String::new();
             for word in held.as_ref().and_then(|x| x.as_str()).unwrap_or_default().split_whitespace() {
@@ -119,7 +96,6 @@ pub fn view_rows(store: &Store, schema: Obj) -> Vec<ObjectRow> {
         .collect()
 }
 
-/// Opens the editor on a sequence or view, or on one of `kind` to add to `schema`.
 pub fn open(cx: &mut Ctx, schema: Uuid, kind: ObjectKind, target: Option<Uuid>) {
     let mut edit = ObjectEdit {
         kind,
@@ -164,7 +140,6 @@ pub fn open(cx: &mut Ctx, schema: Uuid, kind: ObjectKind, target: Option<Uuid>) 
     cx.panels.menu = None;
 }
 
-/// The kind of a schema object, when it is one.
 pub fn kind_of(store: &Store, o: Obj) -> Option<ObjectKind> {
     match store.class_of(o).ok() {
         Some(c) if c == archforge_er::SEQUENCE => Some(ObjectKind::Sequence),
@@ -173,7 +148,6 @@ pub fn kind_of(store: &Store, o: Obj) -> Option<ObjectKind> {
     }
 }
 
-/// The Sequences or Views section with its rows and the editor; gives the y under it.
 pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, schema: Obj, schema_id: Uuid, kind: ObjectKind) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -227,8 +201,6 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     y
 }
 
-/// The whole-number columns of a schema that may own a sequence, by label, the chosen one kept,
-/// at most `MAX_OWNERS` of them; and how many more there are, which the menu says.
 fn owners(store: &Store, schema: Obj, chosen: Option<Uuid>) -> (Vec<(Uuid, String)>, usize) {
     use archforge_er::rules as r;
     let mut out: Vec<(Uuid, String)> = Vec::new();
@@ -250,7 +222,6 @@ fn owners(store: &Store, schema: Obj, chosen: Option<Uuid>) -> (Vec<(Uuid, Strin
     (out, more)
 }
 
-/// The sequence or view editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, schema: Obj) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -285,7 +256,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, schema:
     cy += row;
     match edit.kind {
         ObjectKind::Sequence => {
-            // Start wide and Increment narrow; Minimum and Maximum in halves.
             let narrow = 80.0_f32.min(inner / 2.0);
             let wide = (inner - narrow - 8.0).max(0.0);
             let half = ((inner - 8.0) / 2.0).max(0.0);
@@ -306,7 +276,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, schema:
                 select_field_cx(cx, ui, p, at(0.0, cy), inner, "workspace.properties.sequence.owned-by", &tr("Owned by"), &value, menus::OWNED_BY);
             cy += row + 4.0;
             if cx.panels.menu == Some(menus::OWNED_BY) {
-                // Past the most the menu lists, it says how many it leaves out; the command takes any.
                 let tail =
                     (more > 0).then(|| archforge_shell_api::i18n::trn("{n} more column, not listed", "{n} more columns, not listed", more as u64));
                 let items: Vec<String> = std::iter::once(tr("None")).chain(list.iter().map(|(_, l)| l.clone())).chain(tail).collect();
@@ -405,26 +374,22 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, schema:
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open sequence or view editor's card, which stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String) {
     if let Some(t) = er_mut(cx.notation_states).and_then(|er| er.object_edit.as_mut()) {
         t.refused = Some(why);
     }
 }
 
-/// The schema is what the panel shows after a command selected the sequence or view.
 fn reselect(cx: &mut Ctx, schema: Uuid) {
     if let Err(e) = run_cx(cx, "view.select", json!({ "ids": [schema.to_string()] })) {
         cx.panels.notice = Some(e);
     }
 }
 
-/// A whole number as typed, or the refusal naming the field by its label.
 fn whole(text: &str, field: &str) -> Result<i64, String> {
     text.trim().parse::<i64>().map_err(|_| fmt(&tr("{field} takes a whole number"), &[("field", field)]))
 }
 
-/// Writes the sequence or view through its command; the schema stays selected.
 fn commit(cx: &mut Ctx, edit: &ObjectEdit) {
     let name = edit.name.trim().to_string();
     let (cmd, params) = match edit.kind {
@@ -478,7 +443,6 @@ fn commit(cx: &mut Ctx, edit: &ObjectEdit) {
     }
 }
 
-/// Every hover text and field label to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add sequence", "Add view"].into_iter()

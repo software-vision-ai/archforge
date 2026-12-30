@@ -1,20 +1,3 @@
-//! Objects kept apart from what a model already keeps as an InstanceSpecification (AR-915): an
-//! enumeration's literal (UML's EnumerationLiteral specializes InstanceSpecification) and a
-//! stereotype application (one classified by a stereotype, at the project's top level, traced to
-//! its element by a core Link). An object is never counted, shown or protected as either, and
-//! neither is ever taken for an object.
-//!
-//! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
-//! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
-//! attribute) and an InstanceValue in a slot naming another object. The objects are put into the
-//! store directly, as a file gives them, after the rest of the model is made by the commands. Removing
-//! a classifier of an object, an attribute an object sets or a literal its values name is refused naming
-//! the objects, an object's empty slot going with its attribute (AR-948). A literal's slots, as a file
-//! may give a literal some, are kept the same way, the literal named as a literal, and so are an
-//! association's end and a qualifier an object sets, as an attribute is. Giving an attribute or a
-//! qualifier another type, or any property other bounds or uniqueness, goes through, and what the values
-//! then have wrong is a finding (AR-939). One test is ignored until AR-923: that of removing the
-//! generalization an object's slot reaches its attribute through.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -32,7 +15,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -43,7 +25,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -67,7 +48,6 @@ fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// `s`'s model copied, as saving and reopening copies it.
 fn reopened(s: &S, start: u64) -> Store {
     let (tables, junctions) = tables();
     let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
@@ -89,7 +69,6 @@ fn id_of(st: &Store, o: Obj) -> String {
     st.uuid(o).unwrap().to_string()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -107,7 +86,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// The ids of the sample model.
 struct World {
     commerce: String,
     person: String,
@@ -120,16 +98,13 @@ struct World {
     active: String,
     entity: String,
     table: String,
-    /// Entity's application on Person.
     application: String,
     alice: String,
     bob: String,
     carol: String,
-    /// An object in Commerce classified by the stereotype Entity, as a class may classify one.
     ghost: String,
 }
 
-/// An object named `name` in `package`, classified by `classifier`.
 fn object(st: &mut Store, package: Obj, name: &str, classifier: Obj) -> Obj {
     let o = st.create(INSTANCE_SPECIFICATION).unwrap();
     st.set(o, named_element::NAME, Value::str(name)).unwrap();
@@ -138,8 +113,6 @@ fn object(st: &mut Store, package: Obj, name: &str, classifier: Obj) -> Obj {
     o
 }
 
-/// A slot of `instance` for `feature` holding `given`, each typed by the feature's type, kept as a
-/// stereotype's values are.
 fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj {
     let s = st.create(SLOT).unwrap();
     st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
@@ -152,13 +125,6 @@ fn set_slot(st: &mut Store, instance: Obj, feature: Obj, given: &[Given]) -> Obj
     s
 }
 
-/// The sample: package Commerce with class Person (name : String, age : Integer, status : Status,
-/// nicknames : String [*], friend : Person [0..1]), class Employee specializing Person, enumeration
-/// Status (Active, Retired); the profile Persistence in the root, applied to Commerce, with
-/// stereotype Entity (extends Class, table : String) applied to Person with table = "people". Then,
-/// in the store: alice : Person (name = "Alice", age = 42, status = Active, nicknames = "Al", "Ali",
-/// friend = bob), bob : Person (age = 30), carol : Employee (age = 50, through Person's age) and
-/// ghost : Entity (table = "ghosts").
 fn world() -> (S, World) {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -182,7 +148,6 @@ fn world() -> (S, World) {
     run(&mut s, "uml.profile.apply", json!({ "package": commerce, "profile": persistence }));
     let application = run(&mut s, "uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
     run(&mut s, "uml.stereotype.set-value", json!({ "element": person, "stereotype": entity, "property": "table", "values": ["people"] }));
-    // The objects, which no command makes yet.
     let mut st = reopened(&s, 1 << 40);
     let o = |st: &Store, id: &str| obj(st, id);
     let (pkg, p, e, emp) = (o(&st, &commerce), o(&st, &person), o(&st, &entity), o(&st, &employee));
@@ -195,7 +160,6 @@ fn world() -> (S, World) {
     set_slot(&mut st, alice, age_a, &[Given::Integer(42)]);
     set_slot(&mut st, alice, status_a, &[Given::Literal(active_l)]);
     set_slot(&mut st, alice, nick_a, &[Given::String("Al".into()), Given::String("Ali".into())]);
-    // An InstanceValue naming another object.
     set_slot(&mut st, alice, friend_a, &[Given::Instance(bob)]);
     let carol = object(&mut st, pkg, "carol", emp);
     set_slot(&mut st, carol, age_a, &[Given::Integer(50)]);
@@ -222,7 +186,6 @@ fn world() -> (S, World) {
     (session_over(st), world)
 }
 
-/// The world without the ghost, for the tests about objects of a user's class alone.
 fn world_without_ghost() -> (S, World) {
     let (s, w) = world();
     let mut st = reopened(&s, 1 << 44);
@@ -231,7 +194,6 @@ fn world_without_ghost() -> (S, World) {
     (session_over(st), w)
 }
 
-/// The engine's refusal of `cmd`, which changes nothing; panics when it is carried out.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> archforge_engine::CommandError {
     let before = picture(s.doc());
     let out = s.execute(cmd, &p);
@@ -245,7 +207,6 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> archforge_engine::CommandError {
     }
 }
 
-/// Every slot of `st` with its definingFeature, its owning object and its number of values.
 fn slots(st: &Store) -> Vec<(Obj, Option<Obj>, Option<Obj>, usize)> {
     st.alive()
         .filter(|o| st.class_of(*o).ok() == Some(SLOT))
@@ -258,8 +219,6 @@ fn slots(st: &Store) -> Vec<(Obj, Option<Obj>, Option<Obj>, usize)> {
         .collect()
 }
 
-/// What the objects' rules report as wrong in `s`'s model, in the findings' order: the rule and the
-/// name of the instance it is about.
 fn wrong(s: &S) -> Vec<(&'static str, String)> {
     let named = |id: &Uuid| s.doc().get(s.doc().by_uuid(*id).unwrap(), named_element::NAME).unwrap().as_str().unwrap().to_string();
     let found = archforge_uml::findings::shared(s.doc(), s.token());
@@ -267,16 +226,10 @@ fn wrong(s: &S) -> Vec<(&'static str, String)> {
     wrong.map(|f| (f.rule, named(&f.subjects[0]))).collect()
 }
 
-/// The rule `rule` broken by each of `instances`, as [`wrong`] gives it.
 fn broken(rule: &'static str, instances: &[&str]) -> Vec<(&'static str, String)> {
     instances.iter().map(|name| (rule, name.to_string())).collect()
 }
 
-// Objects taken for stereotype applications.
-
-/// An object of a user's class is no stereotype application: it is not counted among the
-/// stereotype's applications, carries none, is on no element, and the stereotypes on its class are
-/// its class's alone. It takes no stereotype yet, and is never refused as an application.
 #[test]
 fn an_object_is_never_taken_for_a_stereotype_application() {
     let (mut s, w) = world_without_ghost();
@@ -298,10 +251,6 @@ fn an_object_is_never_taken_for_a_stereotype_application() {
     assert_eq!(listed["applied"], json!([]), "{listed}");
 }
 
-/// An object in a package classified by a stereotype (a Stereotype is a Class, so a classifier
-/// picker offering classes offers it, and a file may hold one) is still an object: never one of the
-/// stereotype's applications, never counted as a use or a value set, so the stereotype and its
-/// property are not held by it, and it is never refused as an application.
 #[test]
 fn an_object_classified_by_a_stereotype_is_never_its_application() {
     let (s, w) = world();
@@ -329,10 +278,6 @@ fn an_object_classified_by_a_stereotype_is_never_its_application() {
     assert!(wrong.is_empty(), "the ghost object is taken for an application: {wrong:#?}");
 }
 
-// What an object depends on: its class, its slots' features, the literals they name.
-
-/// Removing an attribute an object sets never leaves a slot without its definingFeature: the
-/// removal is refused, or the slots go with it.
 #[test]
 fn removing_an_attribute_an_object_sets_never_leaves_a_slot_without_its_feature() {
     let (mut s, w) = world_without_ghost();
@@ -348,10 +293,6 @@ fn removing_an_attribute_an_object_sets_never_leaves_a_slot_without_its_feature(
     }
 }
 
-/// The refusal to remove an attribute an object sets names the objects that set it, as objects,
-/// not as stereotype values on elements: by name, in store order, while at most two set it, else
-/// counted, as a stereotype's uses are; carol : Employee sets age too, so it is named once she is
-/// gone (AR-948).
 #[test]
 fn the_refusal_to_remove_an_attribute_an_object_sets_names_the_objects() {
     let (mut s, w) = world_without_ghost();
@@ -372,10 +313,6 @@ fn the_refusal_to_remove_an_attribute_an_object_sets_names_the_objects() {
     assert_eq!(refused.message, "nicknames is set on the object alice; clear it first");
 }
 
-/// An object's empty slot holds no value to lose: removing nickname, of which alice has an empty
-/// slot, takes the slot along in one step, which undo brings back with nickname. A slot holding a
-/// value still refuses it, naming its object alone: with "Al" in alice's and bob's empty, alice is
-/// named (AR-948).
 #[test]
 fn removing_an_attribute_takes_an_objects_empty_slot_along() {
     let (mut s, w) = world_without_ghost();
@@ -407,10 +344,6 @@ fn removing_an_attribute_takes_an_objects_empty_slot_along() {
     );
 }
 
-/// A class removed takes its attributes along, and an object's empty slot of one with them: once
-/// alice and bob are gone and carol : Employee's slot of Person's age holds no value, removing
-/// Person takes the slot along in one step, carol staying, which undo brings back with Person
-/// (AR-948).
 #[test]
 fn removing_a_class_takes_an_objects_empty_slot_of_its_attribute_along() {
     let (s, w) = world_without_ghost();
@@ -433,10 +366,6 @@ fn removing_a_class_takes_an_objects_empty_slot_of_its_attribute_along() {
     assert_eq!(picture(s.doc()), before, "undo brings back Person and the empty slot");
 }
 
-/// Removing an attribute together with the objects that set it takes them along, their slots
-/// first, in either order (AR-962); with the package that holds them at the project's top level,
-/// the attribute, or its class, goes with that package, objects and all, in either order. Each
-/// leaves a model that opens, never an untyped store error.
 #[test]
 fn removing_an_attribute_with_the_objects_that_set_it_takes_them_along() {
     let (s, w) = world_without_ghost();
@@ -467,9 +396,6 @@ fn removing_an_attribute_with_the_objects_that_set_it_takes_them_along() {
     }
 }
 
-/// Removing a class that classifies objects is refused naming them, typed, or takes their slots
-/// along (and their classifier) leaving a model that opens: never an untyped store error about a
-/// required reference.
 #[test]
 fn removing_a_class_with_objects_is_refused_by_name_or_cleans_up() {
     let (mut s, w) = world_without_ghost();
@@ -487,9 +413,6 @@ fn removing_a_class_with_objects_is_refused_by_name_or_cleans_up() {
     }
 }
 
-/// Removing the generalization through which an object's slot reaches its feature (carol :
-/// Employee sets Person's age) is refused naming the object, typed, changing nothing: never a slot
-/// whose feature is no longer one of its object's classifier's (AR-940).
 #[test]
 fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refused() {
     let (mut s, w) = world_without_ghost();
@@ -503,8 +426,6 @@ fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refu
     let _ = w.employee;
 }
 
-/// An attribute objects set takes another type: the edit goes through and each value the type does not
-/// read is reported, on carol : Employee too, who has age from Person; undone, nothing is (D4, AR-939).
 #[test]
 fn retyping_an_attribute_objects_set_goes_through_and_is_reported() {
     let (mut s, w) = world_without_ghost();
@@ -515,9 +436,6 @@ fn retyping_an_attribute_objects_set_goes_through_and_is_reported() {
     assert_eq!(wrong(&s), []);
 }
 
-/// An attribute's bounds drop below the values an object sets: nicknames narrowed from * to 0..1 while
-/// alice holds two goes through and is reported on her; bounds her values fit report nothing. Made
-/// unique while she holds one value twice, it is reported as that (D4, AR-939).
 #[test]
 fn narrowing_an_attribute_below_the_values_an_object_sets_goes_through_and_is_reported() {
     let (mut s, w) = world_without_ghost();
@@ -532,9 +450,6 @@ fn narrowing_an_attribute_below_the_values_an_object_sets_goes_through_and_is_re
     assert_eq!(wrong(&s), broken(SLOT_UNIQUE, &["alice"]));
 }
 
-/// A unique property tells an object's values apart by what they are: two objects both named bob, in
-/// different packages, are two friends of alice, so nothing is reported once friends is unique; the
-/// same bob named twice is one (AR-948).
 #[test]
 fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     let (mut s, w) = world_without_ghost();
@@ -550,9 +465,6 @@ fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     }
 }
 
-/// A lower bound above the values objects set reports nothing, as an object says what is known of it:
-/// age raised to 2..3 where each sets one, and nickname raised to 1 where alice's slot of it is empty
-/// (D4, AR-939).
 #[test]
 fn raising_the_lower_bound_above_the_values_objects_set_reports_nothing() {
     let (mut s, w) = world_without_ghost();
@@ -566,8 +478,6 @@ fn raising_the_lower_bound_above_the_values_objects_set_reports_nothing() {
     assert_eq!(wrong(&s), []);
 }
 
-/// A stereotype's property only an object classified by the stereotype sets, as a file may hold one,
-/// takes another type, reported on that object; a value an application sets refuses it still (AR-135).
 #[test]
 fn retyping_a_stereotype_property_only_an_object_sets_goes_through_and_is_reported() {
     let (mut s, w) = world();
@@ -579,9 +489,6 @@ fn retyping_a_stereotype_property_only_an_object_sets_goes_through_and_is_report
     assert_eq!(wrong(&s), broken(SLOT_TYPE, &["ghost"]));
 }
 
-/// A stereotype whose only use is classifying an object, as a file may hold one, stays while the
-/// object does: removing it, or its profile, is refused naming ghost, typed, never an untyped store
-/// error about the slot's feature (AR-948).
 #[test]
 fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
     let (mut s, w) = world();
@@ -598,9 +505,6 @@ fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
     assert!(matches!(refused.reason, Some(Reason::ObjectsClassified { count: 1, .. })), "{}", refused.message);
 }
 
-/// Removing a class is refused naming the objects it classifies, in store order; named in the same
-/// removal, they go along with it (AR-962), and an object of a specializing class that sets its
-/// attribute refuses it, as the attribute would go with it.
 #[test]
 fn removing_a_class_names_the_objects_that_depend_on_it() {
     let (s, w) = world_without_ghost();
@@ -618,8 +522,6 @@ fn removing_a_class_names_the_objects_that_depend_on_it() {
     );
 }
 
-/// The model's root package named with a class objects use is refused as the root, in either
-/// order: the objects are looked for only once every element named passes its own checks (AR-948).
 #[test]
 fn removing_the_root_with_a_class_objects_use_is_refused_as_the_root() {
     let (mut s, w) = world();
@@ -630,8 +532,6 @@ fn removing_the_root_with_a_class_objects_use_is_refused_as_the_root() {
     }
 }
 
-/// A package with no parent that holds both the classes and their objects goes with all of them in
-/// one step, leaving a model that opens: the objects go along rather than refuse it.
 #[test]
 fn removing_a_package_with_no_parent_takes_its_objects_along() {
     let (s, w) = world_without_ghost();
@@ -651,8 +551,6 @@ fn removing_a_package_with_no_parent_takes_its_objects_along() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// A stereotype application that nothing holds, as a project made before may keep one, is still an
-/// application: listed, its values counted, and its property kept from removal and a new type.
 #[test]
 fn an_application_nothing_holds_still_counts() {
     let (s, w) = world_without_ghost();
@@ -673,8 +571,6 @@ fn an_application_nothing_holds_still_counts() {
     assert_eq!(refused.reason, Some(Reason::ValuesSet { name: "table".into(), elements: 1 }));
 }
 
-/// The world with no object but dave : Person, setting age to `age` and status to Retired, held by
-/// no package, as a file may hold one: by the Model at its top level when `top`, else by nothing.
 fn world_with_dave(top: bool, age: &[Given]) -> (S, World) {
     let (s, w) = world_without_ghost();
     let mut st = reopened(&s, 1 << 46);
@@ -695,8 +591,6 @@ fn world_with_dave(top: bool, age: &[Given]) -> (S, World) {
     (session_over(st), w)
 }
 
-/// An instance no package holds is said before a literal as an object is: dave, at the Model's top
-/// level, setting status to Retired is named, though Active set next to Retired before him.
 #[test]
 fn removing_a_literal_names_an_instance_no_package_holds_before_a_literal() {
     let (s, w) = world_with_dave(true, &[]);
@@ -721,11 +615,6 @@ fn removing_a_literal_names_an_instance_no_package_holds_before_a_literal() {
     assert_eq!(refused.message, "the object dave sets status to Retired; change it in the file first");
 }
 
-/// An InstanceSpecification no package holds that is no stereotype application, at the Model's top
-/// level or in nothing, is guarded as an object is, its values never counted as a stereotype's:
-/// while dave : Person sets age, removing age or Person, and removing Retired, which he sets status
-/// to, are each refused naming him, and age retyped is reported on him; with his slot of age empty,
-/// removing age takes the slot along, which undo brings back (AR-948).
 #[test]
 fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
     for top in [true, false] {
@@ -757,10 +646,6 @@ fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
     }
 }
 
-/// The world without the ghost, with the enumeration Status holding the attributes code : Integer
-/// and next : Status, as a file may give an enumeration attributes though no command does, and its
-/// literal Active setting code to `code`, as a file may give a literal slots: UML makes a literal an
-/// InstanceSpecification. The ids of code and next.
 fn world_with_coded_literal(code: &[Given]) -> (S, World, String, String) {
     let (s, w) = world_without_ghost();
     let mut st = reopened(&s, 1 << 46);
@@ -779,10 +664,6 @@ fn world_with_coded_literal(code: &[Given]) -> (S, World, String, String) {
     (session_over(st), w, ids.0, ids.1)
 }
 
-/// A literal's slots are guarded as an object's are, the literal named as a literal, never counted
-/// as an object or a stereotype's value: while Active sets code, an attribute of its enumeration,
-/// removing code is refused naming the literal, and code given another type is reported on it; with
-/// its slot of code empty, removing code takes the slot along, which undo brings back (AR-948).
 #[test]
 fn a_literals_slots_are_guarded_as_an_objects_are_naming_it_as_a_literal() {
     let (mut s, w, code, _) = world_with_coded_literal(&[Given::Integer(7)]);
@@ -812,9 +693,6 @@ fn a_literals_slots_are_guarded_as_an_objects_are_naming_it_as_a_literal() {
     assert_eq!(picture(s.doc()), before, "undo brings back code and the empty slot");
 }
 
-/// One refusal names one kind of instance, the objects before the literals: while bob, alice and
-/// carol set age and the literal Active sets it too, as a file may have it, removing age counts the
-/// three objects alone; once they are gone, it names the literal (AR-948).
 #[test]
 fn a_refusal_names_the_objects_before_the_literals() {
     let (s, w) = world_without_ghost();
@@ -834,9 +712,6 @@ fn a_refusal_names_the_objects_before_the_literals() {
     assert_eq!(refused.message, "age is set on the literal Active; change it in the file first");
 }
 
-/// A literal a value in another literal's slot names stays while that literal does, which is named
-/// as a literal: while Active sets next to Retired, removing Retired is refused naming Active
-/// (AR-948).
 #[test]
 fn removing_a_literal_a_literals_slot_names_is_refused_naming_it_as_a_literal() {
     let (s, w, _, next) = world_with_coded_literal(&[Given::Integer(7)]);
@@ -853,8 +728,6 @@ fn removing_a_literal_a_literals_slot_names_is_refused_naming_it_as_a_literal() 
     assert_eq!(refused.reason, Some(Reason::ObjectsName(Box::new(named))));
 }
 
-/// A literal whose slot names another goes with it when both are removed in one step, whichever is
-/// named first, once no object names either, as nothing that stays is left naming them.
 #[test]
 fn removing_a_literal_with_the_literal_its_slot_names_takes_both() {
     for first in [true, false] {
@@ -883,8 +756,6 @@ fn removing_a_literal_with_the_literal_its_slot_names_takes_both() {
     }
 }
 
-/// A literal an object names is said before one only a literal names: alice setting status to
-/// Retired is named, not Active setting next to it.
 #[test]
 fn removing_a_literal_names_the_object_before_the_literal_naming_it() {
     let (s, w, _, next) = world_with_coded_literal(&[Given::Integer(7)]);
@@ -905,9 +776,6 @@ fn removing_a_literal_names_the_object_before_the_literal_naming_it() {
     assert_eq!(refused.message, "the object alice sets status to Retired; clear it first");
 }
 
-/// A package with no parent goes with all it holds, associations included: alice setting
-/// Employment's and Staffing's ends to carol, all in a top-level Commerce, removing Commerce takes
-/// them all, as the associations that go with its classes are checked as part of it.
 #[test]
 fn removing_a_top_level_package_takes_its_associations_and_the_objects_setting_their_ends() {
     let (s, w, links) = world_with_links(true);
@@ -925,7 +793,6 @@ fn removing_a_top_level_package_takes_its_associations_and_the_objects_setting_t
     assert_eq!(st.first_problem(), None);
 }
 
-/// The links of [`world_with_links`].
 struct Links {
     shop: String,
     staffing: String,
@@ -933,11 +800,6 @@ struct Links {
     badge: String,
 }
 
-/// The world without the ghost, with links alice sets, as a file may hold them: the n-ary
-/// association Staffing joining Person, Employee and Shop, a new class, its end at Employee the role
-/// employee, and the association Employment from Person to Employee, its end at Employee the role
-/// staff holding the qualifier badge : Integer. Alice sets employee and staff to carol and badge to
-/// 7 when `set`, and holds an empty slot of each otherwise.
 fn world_with_links(set: bool) -> (S, World, Links) {
     let (mut s, w) = world_without_ghost();
     let shop = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Shop" }));
@@ -958,12 +820,6 @@ fn world_with_links(set: bool) -> (S, World, Links) {
     (session_over(st), w, Links { shop, staffing: staffing_id, employment: employment_id, badge })
 }
 
-/// An association's end and a qualifier an object sets are properties its slots need, as an
-/// attribute is: while alice sets them, as a file may have her, removing an n-ary association's end
-/// and moving it or a binary association's end onto another class are each refused naming her, under
-/// the parameter each changes; her empty slot of the n-ary end goes with it, which undo brings back
-/// (AR-948). She is an instance of no class that has any of the three, which is reported, and so is
-/// the qualifier's value once its type is another (AR-939).
 #[test]
 fn an_association_end_or_qualifier_an_object_sets_is_guarded_as_an_attribute_is() {
     let (mut s, _, links) = world_with_links(true);
@@ -994,8 +850,6 @@ fn an_association_end_or_qualifier_an_object_sets_is_guarded_as_an_attribute_is(
     assert_eq!(picture(s.doc()), before, "undo brings back the end and the empty slot");
 }
 
-/// A literal an object's slot names is not removed unseen, alone or with its enumeration: refused,
-/// naming the object and the attribute, as one a stereotype value names is (AR-135).
 #[test]
 fn removing_a_literal_an_objects_slot_names_is_refused() {
     let (s, w) = world_without_ghost();
@@ -1023,17 +877,11 @@ fn removing_a_literal_an_objects_slot_names_is_refused() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The reason a removal is refused for `objects` whose values of `property` name `literal`.
 fn naming(literal: &str, property: &str, objects: &[&str], count: usize) -> Reason {
     let objects = objects.iter().map(|o| o.to_string()).collect();
     Reason::ObjectsName(Box::new(ObjectsName { named: literal.into(), property: property.into(), objects, count, kind: Instance::Object }))
 }
 
-/// A literal a value in an object's slot names stays while the object does, whatever classifies
-/// it: alice : Person sets status to Active, and ghost : Entity, classified by a stereotype, is the
-/// only one to name Retired, as its state. Removing either literal is refused naming the objects
-/// and the property, typed, never as a stereotype's value; once bob sets status to Active too, both
-/// are named (AR-948).
 #[test]
 fn removing_a_literal_an_object_names_is_refused_whatever_classifies_it() {
     let (mut s, w) = world();
@@ -1059,8 +907,6 @@ fn removing_a_literal_an_object_names_is_refused_whatever_classifies_it() {
     assert_eq!(refused.reason, Some(naming("Active", "status", &["bob", "alice"], 2)));
 }
 
-/// A literal a stereotype's value names is refused as before, by the application's own reason,
-/// though an object names it too (AR-135, AR-948).
 #[test]
 fn a_literal_a_stereotype_value_names_is_still_refused_as_the_applications() {
     let (mut s, w) = world();
@@ -1071,11 +917,6 @@ fn a_literal_a_stereotype_value_names_is_still_refused_as_the_applications() {
     assert_eq!(refused.reason, Some(Reason::LiteralValued(Box::new(valued))), "{}", refused.message);
 }
 
-// Literals and applications swept up by what handles objects.
-
-/// What handles literals never sweeps up an object: an enumeration lists its literals alone. A
-/// kind-of test for InstanceSpecification would match every literal, as UML makes them
-/// InstanceSpecifications: what lists objects tests the metaclass itself.
 #[test]
 fn what_handles_literals_never_sweeps_up_an_object() {
     let (mut s, w) = world_without_ghost();
@@ -1083,15 +924,12 @@ fn what_handles_literals_never_sweeps_up_an_object() {
     assert_eq!(listed["enumerations"][0]["literals"], json!(["Active", "Retired"]));
     let st = s.doc();
     assert!(st.universe().conforms(ENUMERATION_LITERAL, TypeRef::Class(INSTANCE_SPECIFICATION)), "the trap: a literal is an InstanceSpecification");
-    // The package's objects, by the metaclass itself: never a literal, never an application.
     let held = st.list(obj(st, &w.commerce), package::PACKAGED_ELEMENT).unwrap();
     let held = held.iter().filter_map(Value::as_ref).filter(|o| st.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
     let names: Vec<String> = held.map(|o| archforge_core::name_of(st, o)).collect();
     assert_eq!(names, ["bob", "alice", "carol"]);
 }
 
-/// A package's effective contents list its objects as elements, its enumeration's literals as
-/// members, and never a stereotype application, which sits at the project's top level.
 #[test]
 fn effective_contents_list_objects_never_a_literal_or_an_application_as_one() {
     let (s, w) = world_without_ghost();
@@ -1113,8 +951,6 @@ fn effective_contents_list_objects_never_a_literal_or_an_application_as_one() {
     assert!(result.elements.iter().chain(&result.members).all(|r| !r.key.sources().contains(&application)));
 }
 
-/// The listings by kind list neither an object nor an application: a package's classes are its
-/// classes, and the types are types (an InstanceSpecification is no Type).
 #[test]
 fn listings_never_list_an_object_or_an_application() {
     let (mut s, w) = world();
@@ -1128,11 +964,6 @@ fn listings_never_list_an_object_or_an_application() {
     }
 }
 
-// Names, and saving.
-
-/// An object is told apart from a class by its kind, as UML has it: alice may be named as a class
-/// beside it is, and a class Person beside an object Person; two objects of one name, whatever the
-/// case, clash as two classes do.
 #[test]
 fn an_object_shares_a_name_with_a_class_but_never_with_another_object() {
     let (s, w) = world_without_ghost();
@@ -1145,8 +976,6 @@ fn an_object_shares_a_name_with_a_class_but_never_with_another_object() {
     assert_eq!(clash, Some(obj(&st, &w.alice)), "two objects named alike clash");
 }
 
-/// Objects, their slots and values, and the stereotype application come back from saving as they
-/// were, still apart: the objects in their package, the application at the top level.
 #[test]
 fn objects_and_applications_come_back_from_saving_apart() {
     let (s, w) = world_without_ghost();
@@ -1160,9 +989,6 @@ fn objects_and_applications_come_back_from_saving_apart() {
     assert_eq!(slots(&st).len(), slots(s.doc()).len());
 }
 
-/// A stereotype extending InstanceSpecification sees objects alone: alice, of a user's class, and
-/// ghost, classified by a stereotype, are of that metaclass; the literal Active, which UML makes an
-/// InstanceSpecification, and Entity's application on Person are not.
 #[test]
 fn only_an_object_is_of_the_metaclass_instance_specification() {
     let (s, w) = world();
@@ -1171,9 +997,6 @@ fn only_an_object_is_of_the_metaclass_instance_specification() {
     assert_eq!([&w.alice, &w.ghost, &w.active, &w.application].map(|id| of_kind(id)), [true, true, false, false]);
 }
 
-/// Removing a package with no parent together with the many classes it holds, named before it, each
-/// class classifying an object beside it, takes them all in one step: 60,000 classes and their
-/// objects in 300 packages, more than one request's ids hold, leaving a model that opens (AR-948).
 #[test]
 fn removing_a_package_with_many_classes_and_their_objects_takes_them_all() {
     let mut st = store(0);
@@ -1201,10 +1024,6 @@ fn removing_a_package_with_many_classes_and_their_objects_takes_them_all() {
     assert_eq!(st.alive().count(), 1, "the model alone stays");
 }
 
-/// An object a removal takes along takes the value naming it in an object that stays, and the slot
-/// the value alone set (AR-955). dave in a top-level Archive, carol in Commerce setting friend to
-/// dave: removing Archive leaves carol without a friend and a model that opens, never an untyped
-/// store error.
 #[test]
 fn removing_an_object_takes_the_value_another_names_it_in_along() {
     let (mut s, w) = world_without_ghost();
@@ -1236,9 +1055,6 @@ fn removing_an_object_takes_the_value_another_names_it_in_along() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// A slot no instance holds, as a hand-edited file may keep one, is no object's: it goes with its
-/// property, values and all, leaving a model that opens, never an untyped store error about the
-/// feature it needs.
 #[test]
 fn removing_an_attribute_takes_a_slot_no_instance_holds_along() {
     let (s, w) = world_without_ghost();
@@ -1260,9 +1076,6 @@ fn removing_an_attribute_takes_a_slot_no_instance_holds_along() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// A property's default that names an object goes with the object, as one naming a literal goes
-/// with the literal: dave in a top-level Archive, Person's friend defaulting to dave, removing
-/// Archive leaves friend with no default and a model that opens, never an untyped store error.
 #[test]
 fn removing_an_object_takes_a_default_naming_it_along() {
     let (mut s, w) = world_without_ghost();
@@ -1294,9 +1107,6 @@ fn removing_an_object_takes_a_default_naming_it_along() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// Two top-level packages removed in one step, an object in one naming an object in the other: both
-/// go, the value naming it first, in either order they are named, leaving a model that opens, never
-/// an untyped store error. dave in Archive, erin in Annex setting friend to dave.
 #[test]
 fn removing_two_packages_whose_objects_name_each_other_takes_both_in_either_order() {
     let (mut s, w) = world_without_ghost();
@@ -1332,9 +1142,6 @@ fn removing_two_packages_whose_objects_name_each_other_takes_both_in_either_orde
     }
 }
 
-/// A nested package removed hands its objects up, and a value naming one of them stays with it:
-/// dave in Sub inside Commerce, carol setting friend to dave, removing Sub leaves dave in Commerce
-/// and carol's value naming him.
 #[test]
 fn removing_a_nested_package_keeps_the_values_naming_its_objects() {
     let (mut s, w) = world_without_ghost();
@@ -1365,10 +1172,6 @@ fn removing_a_nested_package_keeps_the_values_naming_its_objects() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// Two top-level packages removed in one step, a class in one specializing a class in the other:
-/// the generalization goes before either class, in either order they are named, leaving a model
-/// that opens, never an untyped store error. Commerce holding Person, Annex holding Contractor,
-/// which specializes Person.
 #[test]
 fn removing_two_packages_a_generalization_crosses_takes_both_in_either_order() {
     let (mut s, w) = world_without_ghost();
@@ -1395,10 +1198,6 @@ fn removing_two_packages_a_generalization_crosses_takes_both_in_either_order() {
     }
 }
 
-/// Two top-level packages removed in one step, each holding an association of its own classes and
-/// an object setting one of its ends: each takes its own whole, in either order they are named,
-/// never refused for the other's objects. Commerce with Employment, alice setting its end to carol;
-/// Annex with Robot, Pairing between robots, r1 setting its end to r2.
 #[test]
 fn removing_two_packages_each_with_its_own_association_and_objects_takes_both() {
     let (mut s, w, _) = world_with_links(true);
@@ -1428,10 +1227,6 @@ fn removing_two_packages_each_with_its_own_association_and_objects_takes_both() 
     }
 }
 
-/// Two top-level packages removed in one step, an association class in one joining a class of each,
-/// and a class beside it depending on it: the association class goes before either package, and so
-/// does what relates it, in either order they are named, leaving a model that opens. Annex holding
-/// Pupil, Classroom joining Pupil to Commerce's Person, and Seminar depending on Classroom.
 #[test]
 fn removing_two_packages_an_association_class_crosses_takes_what_relates_it_first() {
     let (mut s, w) = world_without_ghost();
@@ -1461,10 +1256,6 @@ fn removing_two_packages_an_association_class_crosses_takes_what_relates_it_firs
     }
 }
 
-/// Association classes that go only because what they join goes are taken apart in their turn,
-/// never along with one another: Review and Audit, each joining Shop to Person in Commerce, Audit
-/// specializing Review as a file may have it, removing Shop takes both and the generalization
-/// between them, whichever goes first, leaving a model that opens, never an untyped store error.
 #[test]
 fn removing_a_class_takes_association_classes_that_specialize_one_another() {
     let (mut s, w) = world_without_ghost();
@@ -1486,9 +1277,6 @@ fn removing_a_class_takes_association_classes_that_specialize_one_another() {
     }
 }
 
-/// Removing a generalization takes along an object's empty slot of the feature it reached through
-/// it, in one step that undo brings back, the object staying: carol's slot of Person's age, emptied,
-/// goes with Employee's generalization of Person.
 #[test]
 fn removing_a_generalization_takes_an_objects_empty_slot_it_reaches_its_feature_through_along() {
     let (s, w) = world_without_ghost();
@@ -1509,10 +1297,6 @@ fn removing_a_generalization_takes_an_objects_empty_slot_it_reaches_its_feature_
     assert_eq!(picture(s.doc()), before, "undo brings back the generalization and the empty slot");
 }
 
-/// A generalization goes while an object still inherits its feature another way: with Employee
-/// specializing Person through Manager too, Employee's own generalization of Person goes, carol
-/// keeping her age; Manager, the way left, is then refused for her, as its generalizations go with
-/// it, and goes once she goes with it.
 #[test]
 fn a_generalization_goes_while_an_object_inherits_its_feature_another_way() {
     let (mut s, w) = world_without_ghost();
@@ -1530,9 +1314,6 @@ fn a_generalization_goes_while_an_object_inherits_its_feature_another_way() {
     assert_eq!(s.doc().first_problem(), None);
 }
 
-/// A class an object is classified by and sets nothing of stays while the object does: removing
-/// Visitor is refused naming don : Visitor, typed, with what to do first, and an anonymous object
-/// by its header; reclassified or removed with it, they stand in the way no more (AR-940).
 #[test]
 fn removing_a_class_only_objects_are_classified_by_names_them() {
     let (mut s, w) = world_without_ghost();
@@ -1559,12 +1340,6 @@ fn removing_a_class_only_objects_are_classified_by_names_them() {
     assert_eq!(st.first_problem(), None);
 }
 
-/// No removal strands an object or reaches the user as the store's own error: every element of a
-/// model with objects, their slots and values, links of a binary and an n-ary association, a
-/// literal set and an attribute inherited one way or two, ivy : Intern having age only through
-/// Manager, removed alone, is either refused, never with the store's "is required by", or goes
-/// leaving every object's slot with a feature the object still has, every value with what it names
-/// and a model that opens, each removal undone before the next (AR-940).
 #[test]
 fn no_removal_strands_an_object_or_reaches_the_user_as_a_store_error() {
     let (mut s, w) = world_without_ghost();
