@@ -23,6 +23,7 @@ mod chat;
 mod context_removed;
 mod diagrams_list;
 mod edit_menu;
+mod edits_in_properties;
 mod effective;
 mod escape;
 mod keys_of_the_selection;

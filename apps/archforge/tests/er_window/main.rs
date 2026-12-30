@@ -45,6 +45,7 @@ fn canvas_words() -> impl Iterator<Item = &'static str> {
 }
 
 mod canvas;
+mod edits_in_properties;
 mod escape;
 mod model_menu;
 mod notations;

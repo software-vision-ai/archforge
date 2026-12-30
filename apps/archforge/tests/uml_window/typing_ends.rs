@@ -2,7 +2,7 @@ use super::actor_figures::{Actors, RENAME, Window, empty, figures, id, node_id, 
 use super::toolbars::press;
 use super::use_case_contexts::{at as object, doc, run, tap, typed, undo};
 use super::*;
-use archforge_shell_api::state::Explorer;
+use archforge_shell_api::state::{Explorer, Panel};
 use archforge_ui_egui::testing::clear_to_leave;
 use egui::{Key, Modifiers};
 use serde_json::json;
@@ -17,6 +17,7 @@ struct Typing {
     element: String,
     skill: String,
     result: String,
+    package: String,
 }
 
 fn typing(what: &str) -> Typing {
@@ -58,7 +59,7 @@ fn typing(what: &str) -> Typing {
             tap(&mut h, Key::F2);
         }
     }
-    let t = Typing { h, here, node, element, skill, result };
+    let t = Typing { h, here, node, element, skill, result, package: made["Services"].clone() };
     assert!(fields(&t.h), "{what}: open");
     t
 }
@@ -190,21 +191,25 @@ fn a_refused_name_ends_as_its_project_is_left() {
     click(&mut t.h, at);
 }
 
+fn refused(what: &str) -> Typing {
+    let mut t = typing(what);
+    t.h.state_mut().state.show_panel(Panel::Properties);
+    refuse(&mut t.h, what);
+    t
+}
+
+fn refuse(h: &mut Window, what: &str) {
+    retype(h, if what == "member" { "rating" } else { " " });
+    if what == "member" {
+        tap(h, Key::Tab);
+        typed(h, "Currency");
+    }
+    key(h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+    assert!(fields(h), "{what}: refused");
+}
+
 #[test]
 fn a_refusal_to_leave_brings_the_open_field_into_sight() {
-    use archforge_shell_api::state::Panel;
-    let refused = |what: &str| {
-        let mut t = typing(what);
-        t.h.state_mut().state.show_panel(Panel::Properties);
-        retype(&mut t.h, if what == "member" { "rating" } else { " " });
-        if what == "member" {
-            tap(&mut t.h, Key::Tab);
-            typed(&mut t.h, "Currency");
-        }
-        key(&mut t.h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
-        assert!(fields(&t.h), "{what}: refused");
-        t.h
-    };
     let in_models = || {
         let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
         press(&mut h, &super::actors::row(&member));
@@ -223,7 +228,7 @@ fn a_refusal_to_leave_brings_the_open_field_into_sight() {
     let mut cases: Vec<(String, Window, &str)> = Vec::new();
     for (what, field) in [("actor", RENAME), ("class", RENAME), ("note", NOTE), ("member", MEMBER)] {
         for by in away {
-            let mut h = refused(what);
+            let mut h = refused(what).h;
             super::actor_figures::wheel(&mut h, by);
             cases.push((format!("{what}, {by:?}"), h, field));
         }
@@ -256,6 +261,121 @@ fn a_refusal_to_leave_brings_the_open_field_into_sight() {
         tap(&mut h, Key::Escape);
         assert!(clear_to_leave(h.state_mut(), None).is_ok(), "{case}: Escape cancels it");
     }
+}
+
+fn refused_on_cards() -> Vec<(String, Window, &'static str)> {
+    let mut cases: Vec<(String, Window, &str)> =
+        [("actor", RENAME), ("class", RENAME), ("note", NOTE)].map(|(what, field)| (what.to_string(), refused(what).h, field)).into();
+    for zoom in [1.0, 2.0, 4.0] {
+        let mut t = typing("member");
+        tap(&mut t.h, Key::Escape);
+        for n in 0..20 {
+            run(&mut t.h, "uml.attribute.add", json!({ "class": t.element, "name": format!("field{n:02}") }));
+        }
+        t.h.state_mut().canvas.zoom = zoom;
+        let class = id(&t.element);
+        assert!(archforge_ui_egui::testing::cx(t.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, None)));
+        t.h.run_steps(2);
+        refuse(&mut t.h, "member");
+        cases.push((format!("the last of 20 attributes at {zoom}"), t.h, MEMBER));
+    }
+    cases
+}
+
+fn row_of(h: &Window, field: &str) -> egui::Rect {
+    let drawn = |id: &str| h.ctx.read_response(archforge_shell_api::widgets::egui_id(id)).map(|r| r.rect);
+    let beside = if field == MEMBER { drawn("workspace.canvas.member.type") } else { None };
+    let field = drawn(field).expect("the field is drawn");
+    beside.map_or(field, |beside| field.union(beside))
+}
+
+fn puts(h: &mut Window, field: &str, at: egui::Pos2) {
+    let by = at - row_of(h, field).center();
+    h.state_mut().canvas.pan += by;
+    h.run_steps(2);
+}
+
+#[test]
+fn a_refusal_leaves_a_field_in_sight_where_it_is() {
+    let mut moved = Vec::new();
+    for (case, mut h, field) in refused_on_cards() {
+        let canvas = rect_of(&h, "workspace.canvas");
+        for at in [canvas.center(), canvas.center_top() + egui::vec2(0.0, 60.0), canvas.center_bottom() - egui::vec2(0.0, 60.0)] {
+            puts(&mut h, field, at);
+            let before = row_of(&h, field);
+            assert!(canvas.contains_rect(before), "{case}: in sight at {at:?}");
+            assert!(clear_to_leave(h.state_mut(), None).is_err(), "{case}: still being typed");
+            h.run_steps(4);
+            if row_of(&h, field) != before {
+                moved.push(format!("{case}, at {at:?}"));
+            }
+        }
+    }
+    assert!(moved.is_empty(), "{moved:#?}");
+}
+
+#[test]
+fn a_refusal_brings_a_field_on_a_card_into_sight_whole() {
+    let mut cut = Vec::new();
+    for (case, mut h, field) in refused_on_cards() {
+        let canvas = rect_of(&h, "workspace.canvas");
+        for at in [canvas.left_center(), canvas.right_center(), canvas.center_top(), canvas.center_bottom() + egui::vec2(0.0, 3000.0)] {
+            puts(&mut h, field, at);
+            assert!(!canvas.contains_rect(row_of(&h, field)), "{case}: cut at {at:?}");
+            assert!(clear_to_leave(h.state_mut(), None).is_err(), "{case}: still being typed");
+            h.run_steps(4);
+            if !canvas.contains_rect(row_of(&h, field)) {
+                cut.push(format!("{case}, at {at:?}"));
+            }
+        }
+    }
+    assert!(cut.is_empty(), "{cut:#?}");
+}
+
+#[test]
+fn a_drag_ends_as_its_diagram_is_no_longer_drawn() {
+    let mut left = Vec::new();
+    for what in ["a figure", "a selection box", "the minimap"] {
+        for away in ["a skill", "Effective contents", "another diagram"] {
+            let mut t = typing("class");
+            tap(&mut t.h, Key::Escape);
+            let other = run(&mut t.h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": t.package, "name": "Other" }));
+            let from = match what {
+                "a figure" => rect_of(&t.h, &node_id(&t.node)).center(),
+                "a selection box" => empty(&t.h),
+                _ => rect_of(&t.h, "workspace.minimap.view").center(),
+            };
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            t.h.event(egui::Event::PointerMoved(from));
+            t.h.event(button(from, true));
+            t.h.step();
+            for x in [8.0, 16.0, 24.0] {
+                t.h.event(egui::Event::PointerMoved(from + egui::vec2(x, 0.0)));
+                t.h.step();
+            }
+            let dragged = |h: &Window| h.state().canvas.gesture.is_some() || h.state().canvas.minimap_drag.is_some();
+            assert!(dragged(&t.h), "{what}: dragged");
+            let was = read(&mut t.h, &t.here);
+            match away {
+                "a skill" => archforge_ui_egui::skill_tab::open(t.h.state_mut(), id(&t.skill)),
+                "another diagram" => archforge_ui_egui::canvas::open(t.h.state_mut(), id(&other)),
+                _ => archforge_ui_egui::canvas::open(t.h.state_mut(), id(&t.result)),
+            }
+            t.h.step();
+            if dragged(&t.h) {
+                left.push(format!("{what}, {away}: still dragged"));
+            }
+            t.h.event(button(from + egui::vec2(24.0, 0.0), false));
+            t.h.run_steps(3);
+            if read(&mut t.h, &t.here) != was {
+                left.push(format!("{what}, {away}: the release moved it out of sight"));
+            }
+            if clear_to_leave(t.h.state_mut(), None).is_err() {
+                left.push(format!("{what}, {away}: refused after the release"));
+            }
+        }
+    }
+    assert!(left.is_empty(), "{left:#?}");
 }
 
 #[test]
