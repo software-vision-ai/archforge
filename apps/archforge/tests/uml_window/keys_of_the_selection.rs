@@ -7,7 +7,7 @@ use super::use_case_contexts::{click_holding, run, select, tap, typed, undo};
 use super::*;
 use archforge_shell_api::state::Panel;
 use archforge_ui_egui::actions;
-use archforge_ui_egui::testing::{ask_restore, clear_to_leave, open_new_diagram};
+use archforge_ui_egui::testing::{ask_restore, clear_to_leave, menu_row, open_menu as open_title, open_new_diagram};
 use egui::{Key, Modifiers};
 use serde_json::json;
 
@@ -1253,11 +1253,15 @@ fn opens_the_menu_of_a_conversation(h: &mut Window) {
     opens_the_menu_of(h, "workspace.chat.history.0");
 }
 
-fn opens_the_agent_and_model_menu(h: &mut Window) {
+fn shows_chat(h: &mut Window) {
     archforge_ui_egui::chat_fixture::rig(h.state_mut(), true);
     archforge_ui_egui::ai_agents::look(h.state_mut());
     archforge_ui_egui::chat_fixture::settle(h.state_mut());
     h.run_steps(3);
+}
+
+fn opens_the_agent_and_model_menu(h: &mut Window) {
+    shows_chat(h);
     press(h, AGENT_AND_MODEL);
 }
 
@@ -1274,8 +1278,12 @@ fn opens_the_menu_of_a_diagram(h: &mut Window) {
     opens_the_menu_of(h, &format!("workspace.diagrams.row.{shown}"));
 }
 
+fn the_card(h: &Window) -> String {
+    ids(h).into_iter().find(|id| id.strip_prefix("workspace.canvas.node.").is_some_and(|node| !node.contains('.'))).unwrap()
+}
+
 fn opens_the_menu_of_the_card(h: &mut Window) {
-    let card = ids(h).into_iter().find(|id| id.strip_prefix("workspace.canvas.node.").is_some_and(|node| !node.contains('.'))).unwrap();
+    let card = the_card(h);
     opens_the_menu_of(h, &card);
 }
 
@@ -1301,6 +1309,10 @@ fn a_package_diagram() -> Packages {
     h.state_mut().in_window_menu = true;
     h.run_steps(3);
     Packages { h, d, card, loan, shop }
+}
+
+fn the_package(h: &Window) -> String {
+    archforge_ui_egui::chat_fixture::element(h.state(), archforge_uml::PACKAGE, "Services").unwrap().to_string()
 }
 
 fn a_card_selected_and_then((menu, opens, shows): (&str, Opens, &str)) -> Packages {
@@ -1332,34 +1344,233 @@ fn what_the_search_selects_has_the_keys_though_a_menu_was_open() {
 }
 
 #[test]
-fn what_the_search_selects_has_the_keys_though_a_menu_of_the_diagram_was_open() {
+fn what_the_search_selects_has_the_keys_though_the_menu_of_a_line_was_open() {
+    let Packages { mut h, d, card, loan, .. } = a_package_diagram();
+    let package = the_package(&h);
+    let contract = run(&mut h, "uml.class.add", json!({ "name": "Contract", "package": package }));
+    let other = place(&mut h, &d, &contract, 700, 200);
+    let line = run(&mut h, "uml.generalization.add", json!({ "general": contract, "specific": loan }));
+    agent(&mut h, "diagram.connect", json!({ "diagram": d, "element": line, "source": card, "target": other }));
+    h.run_steps(3);
+    let edge = ids(&h).into_iter().find(|id| id.starts_with("workspace.canvas.edge.")).unwrap();
+    opens_the_menu_of(&mut h, &edge);
+    let row = "workspace.canvas.contextMenu.generalizationSet.create";
+    assert!(has_id(&h, row), "its menu shows");
+    found(&mut h, "Loan");
+    assert!(!has_id(&h, row), "closed");
+    acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, "the menu of a line");
+}
+
+fn leaves_a_dependency_without_its_supplier(h: &mut Window) {
+    let canvas = rect_of(h, "workspace.canvas");
+    let card = rect_of(h, &the_card(h)).center();
+    relate_from(h, uml_relate::Relate::Dependency, card, canvas.right_bottom() - egui::vec2(230.0, 60.0));
+}
+
+fn leaves_a_dependency_there_is_already(h: &mut Window) {
     use archforge_mof::Uuid;
-    use archforge_shell_api::relationship_reuse::{Chooser, ID as REUSE};
-    use archforge_uml_ui::snapshot::uml_supplier::Pending;
-    let id = |id: &str| Uuid::parse(id).unwrap();
-    type Leaves<'a> = &'a dyn Fn(&mut Window, [Uuid; 3]);
-    let menus: [(&str, Leaves<'_>); 2] = [
-        ("workspace.canvas.dependency.create.owner", &|h, [diagram, node, source]| {
-            let store = h.state().session.as_ref().unwrap().doc();
-            let package = store.container(store.by_uuid(source).unwrap()).unwrap().unwrap().0;
-            let package = store.uuid(package).unwrap();
-            uml_of_mut(h.state_mut()).supplier = Some(Pending { source, node, diagram, package, at: (500.0, 300.0) });
-        }),
-        (REUSE, &|h, [diagram, node, _]| {
-            let (title, kind) = ("Dependency".to_string(), "dependency");
-            let of = Chooser { title, kind, candidates: Vec::new(), reason: None, restore: Vec::new(), diagram, source: node, target: node };
-            h.state_mut().canvas.reuse = Some(of);
+    let card = the_card(h).strip_prefix("workspace.canvas.node.").and_then(Uuid::parse).unwrap();
+    let canvas = &mut h.state_mut().canvas;
+    canvas.reuse = Some(archforge_shell_api::relationship_reuse::Chooser {
+        title: "Dependency".to_string(),
+        kind: "dependency",
+        candidates: Vec::new(),
+        reason: None,
+        restore: Vec::new(),
+        diagram: canvas.active.unwrap(),
+        source: card,
+        target: card,
+    });
+}
+
+fn leaves_a_link_two_associations_fit(h: &mut Window) {
+    let d = h.state().canvas.active.unwrap().to_string();
+    let package = the_package(h);
+    let person = run(h, "uml.class.add", json!({ "name": "Person", "package": package }));
+    let cards = [("don", 100), ("jim", 500)].map(|(name, x)| {
+        let object = run(h, "uml.object.add", json!({ "name": name, "package": package, "classifiers": [person] }));
+        place(h, &d, &object, x, 420)
+    });
+    for name in ["parents", "mentoring"] {
+        run(h, "uml.association.add", json!({ "from": person, "to": person, "name": name }));
+    }
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("object-link");
+    h.run_steps(2);
+    let [from, to] = cards.map(|card| rect_of(h, &node_id(&card)).center());
+    drag(h, from, to);
+}
+
+const WAITING: [(&str, Opens, &str, Option<&str>); 3] = [
+    (
+        "a dependency without its supplier",
+        leaves_a_dependency_without_its_supplier,
+        "workspace.canvas.dependency.create.class",
+        Some("Add dependency"),
+    ),
+    ("a link two associations fit", leaves_a_link_two_associations_fit, "workspace.canvas.link.association.0", Some("Add link")),
+    ("a dependency there is already", leaves_a_dependency_there_is_already, archforge_shell_api::relationship_reuse::ID, None),
+];
+
+fn waits_for_its_answer_after(case: &str, then: impl Fn(&mut Window)) {
+    for (line, leaves, answer, step) in WAITING {
+        let case = format!("{line}, {case}");
+        let Packages { mut h, .. } = a_package_diagram();
+        leaves(&mut h);
+        h.run_steps(2);
+        assert!(has_id(&h, answer), "{case}: it waits");
+        then(&mut h);
+        assert!(has_id(&h, answer), "{case}: it still waits");
+        does_nothing(&mut h, Key::Delete, &case);
+        if step.is_some() {
+            press(&mut h, answer);
+            h.run_steps(2);
+            assert_eq!(undo_label(&h).as_deref(), step, "{case}: drawn once answered");
+        }
+    }
+}
+
+#[test]
+fn a_line_that_waits_for_an_answer_is_kept_by_a_choice_in_the_search() {
+    waits_for_its_answer_after("a choice in the search", |h| {
+        found(h, "Loan");
+        assert_eq!(selected(h).len(), 1);
+    });
+}
+
+const OPENS_THE_MENU_BAR: [(Key, Modifiers); 2] = [(Key::F10, Modifiers::NONE), (Key::E, Modifiers::ALT)];
+
+fn opens_and_puts_away_the_menu_bar(h: &mut Window, (pressed, held): (Key, Modifiers)) {
+    key(h, pressed, held);
+    h.run_steps(2);
+    assert!(open_title(h.state()).is_some(), "{pressed:?} opens the menu bar");
+    tap(h, Key::Escape);
+    h.run_steps(3);
+    assert!(open_title(h.state()).is_none(), "Escape puts it away");
+}
+
+#[test]
+fn a_line_that_waits_for_an_answer_is_kept_by_the_menu_bar() {
+    for opens in OPENS_THE_MENU_BAR {
+        waits_for_its_answer_after(&format!("{:?}", opens.0), |h| opens_and_puts_away_the_menu_bar(h, opens));
+    }
+}
+
+const COLOUR_CODE: &str = "workspace.appearance.picker.code";
+
+fn colour_code(h: &Window) -> Option<String> {
+    h.state().panels.picker.as_ref().map(|picker| picker.code.clone())
+}
+
+fn types_a_colour_code(h: &mut Window) {
+    shows_panel(h, Panel::Appearance, OWN_COLOUR);
+    h.run_steps(2);
+    press(h, COLOUR_CODE);
+    key(h, Key::A, Modifiers::COMMAND);
+    typed(h, "#12ab34");
+    h.run_steps(2);
+}
+
+fn has_the_keyboard(h: &Window, id: &str) -> bool {
+    h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
+}
+
+#[test]
+fn the_menu_bar_put_away_gives_the_keyboard_back_to_the_menu_it_was_opened_from() {
+    let menus: [(&str, Opens, &str); 3] = [
+        ("the colour picker", types_a_colour_code, COLOUR_CODE),
+        (
+            "Chat's agent and model",
+            |h| {
+                opens_the_agent_and_model_menu(h);
+                tab_to(h, "workspace.chat.badge.1");
+            },
+            "workspace.chat.badge.1",
+        ),
+        (
+            "More tools",
+            |h| {
+                press(h, MORE_TOOLS);
+                tap(h, Key::ArrowDown);
+            },
+            "workspace.tools.more-tools.model.class",
+        ),
+    ];
+    for (menu, reaches, control) in menus {
+        for opens in OPENS_THE_MENU_BAR {
+            let case = format!("{menu}, {:?}", opens.0);
+            let Packages { mut h, card, .. } = a_package_diagram();
+            press(&mut h, &node_id(&card));
+            reaches(&mut h);
+            assert!(has_the_keyboard(&h, control), "{case}");
+            opens_and_puts_away_the_menu_bar(&mut h, opens);
+            assert!(has_the_keyboard(&h, control), "{case}: where it was");
+            does_nothing(&mut h, Key::Backspace, &case);
+            assert_eq!(colour_code(&h).as_deref(), (control == COLOUR_CODE).then_some("#12ab3"), "{case}");
+        }
+    }
+}
+
+fn chooses_in_the_edit_menu(h: &mut Window, row: &str) {
+    key(h, Key::E, Modifiers::ALT);
+    for _ in 0..12 {
+        if menu_row(h.state()) == Some(row) {
+            break;
+        }
+        tap(h, Key::ArrowDown);
+    }
+    assert_eq!(menu_row(h.state()), Some(row));
+    tap(h, Key::Enter);
+    h.run_steps(4);
+}
+
+#[test]
+fn the_edit_menu_opened_by_keyboard_acts_on_the_colour_code_being_typed() {
+    let typing = || {
+        let Packages { mut h, card, .. } = a_package_diagram();
+        press(&mut h, &node_id(&card));
+        types_a_colour_code(&mut h);
+        h
+    };
+    let mut h = typing();
+    chooses_in_the_edit_menu(&mut h, SELECT_ALL);
+    typed(&mut h, "#ff0000");
+    assert_eq!(colour_code(&h).as_deref(), Some("#ff0000"), "Select all");
+    let mut h = typing();
+    chooses_in_the_edit_menu(&mut h, "edit.undo");
+    assert!(colour_code(&h).is_some_and(|code| code != "#12ab34"), "Undo");
+}
+
+const HOLD_THE_EDIT_MENU: [&str; 4] = ["More tools", "the menu of a conversation", "the menu of a card", "the + of Models"];
+
+#[test]
+fn select_all_of_the_edit_menu_acts_on_the_diagram_behind_an_open_menu() {
+    let ways: [(&str, Opens); 3] = [
+        ("its shortcut", |h| key(h, Key::A, Modifiers::COMMAND)),
+        ("the keyboard", |h| chooses_in_the_edit_menu(h, SELECT_ALL)),
+        ("the mouse", |h| {
+            press(h, "strip.menu.edit");
+            press(h, &format!("strip.menu.row.{SELECT_ALL}"));
         }),
     ];
-    for (menu, leaves) in menus {
-        let Packages { mut h, d, card, loan, .. } = a_package_diagram();
-        press(&mut h, &node_id(&card));
-        leaves(&mut h, [&d, &card, &loan].map(|of| id(of)));
-        h.run_steps(2);
-        assert!(has_id(&h, menu), "{menu}");
-        found(&mut h, "Loan");
-        assert!(!has_id(&h, menu), "{menu}: closed");
-        acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, menu);
+    for (by, chooses) in ways {
+        for menu in MENUS.into_iter().filter(|menu| by == "the mouse" || !HOLD_THE_EDIT_MENU.contains(&menu.0)) {
+            for pressed in [Key::ArrowDown, Key::Delete] {
+                let case = format!("{}, by {by}, {pressed:?}", menu.0);
+                let Packages { mut h, d, card, .. } = a_card_selected_and_then(menu);
+                let beside = note(&mut h, &d, (600, 500));
+                h.run_steps(2);
+                chooses(&mut h);
+                h.run_steps(2);
+                assert_eq!(selected(&h).len(), 2, "{case}: the class and the note");
+                if has_id(&h, menu.2) {
+                    does_nothing(&mut h, pressed, &format!("{case}, still open"));
+                    tap(&mut h, Key::Escape);
+                }
+                assert!(!has_id(&h, menu.2), "{case}: closed");
+                tap(&mut h, Key::Escape);
+                acts_on_the_diagram(&mut h, &d, &[card, beside], pressed, &case);
+            }
+        }
     }
 }
 
@@ -1450,6 +1661,34 @@ fn escape_closes_the_agent_and_model_menu_of_chat_alone() {
     h.run_steps(2);
     let on_its_button = h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(AGENT_AND_MODEL)));
     assert!(!shows(&h, AGENT_AND_MODEL) && on_its_button, "from one of its rows the keyboard goes back to its button");
+}
+
+#[test]
+fn one_escape_closes_the_menu_of_the_toolbar_and_the_next_the_agent_and_model_menu() {
+    for (menu, opens, shows_it) in &MENUS[..2] {
+        for on_a_row in [false, true] {
+            let case = format!("{menu}, the keyboard on a row of Chat's menu: {on_a_row}");
+            let Packages { mut h, .. } = a_package_diagram();
+            shows_chat(&mut h);
+            opens(&mut h);
+            h.run_steps(2);
+            tab_to(&mut h, AGENT_AND_MODEL);
+            tap(&mut h, Key::Enter);
+            h.run_steps(2);
+            let row = "workspace.chat.badge.1";
+            if on_a_row {
+                tab_to(&mut h, row);
+            }
+            let open = |h: &Window| (has_id(h, shows_it), has_id(h, row));
+            assert_eq!(open(&h), (true, true), "{case}");
+            for (left, keyboard) in [((false, true), row), ((false, false), AGENT_AND_MODEL)] {
+                tap(&mut h, Key::Escape);
+                h.run_steps(2);
+                assert_eq!(open(&h), left, "{case}");
+                assert_eq!(has_the_keyboard(&h, keyboard), on_a_row, "{case}: {keyboard}");
+            }
+        }
+    }
 }
 
 #[test]
