@@ -202,6 +202,14 @@ fn drawn(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
 }
 
 #[test]
+fn select_all_waits_for_a_click_while_the_diagram_shows_nothing_selected() {
+    let (mut h, _) = drawn(ThemeKind::Light);
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+    h.run_steps(2);
+    assert!(!actions::available(h.state(), SELECT_ALL));
+}
+
+#[test]
 fn the_clipboard_rows_and_select_all_go_to_their_target_in_every_state() {
     type Setup = fn(&mut Shell);
     fn field(s: &mut Shell) {
@@ -225,11 +233,11 @@ fn the_clipboard_rows_and_select_all_go_to_their_target_in_every_state() {
     }
     let states: [(&str, Setup, &[&str]); 17] = [
         ("a field", field, &CLIP),
-        ("the model", |_| {}, &[]),
+        ("a card an agent selected", |_| {}, &[SELECT_ALL]),
         ("the canvas", canvas, &[SELECT_ALL]),
         ("the explorer after the canvas", |s| (canvas(s), s.explorer.focused = true).1, &[]),
         ("a control that is no field", |s| (canvas(s), s.edit.keyboard = Keyboard::Other).1, &[]),
-        ("text selected on a label", |s| s.edit.text_selected = true, &[COPY]),
+        ("text selected on a label", |s| s.edit.text_selected = true, &[COPY, SELECT_ALL]),
         ("held", |s| (canvas(s), s.begin_hold().unwrap()).1, &[]),
         ("a field while held", |s| (field(s), s.begin_hold().unwrap()).1, &CLIP),
         ("viewing a version", viewing, &[SELECT_ALL]),

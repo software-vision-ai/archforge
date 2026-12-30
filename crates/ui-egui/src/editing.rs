@@ -534,7 +534,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
         None => Action::Nothing,
     };
     if resp.clicked() || resp.drag_started() || resp.secondary_clicked() {
-        shell.canvas.focused = true;
+        (shell.canvas.focused, shell.canvas.lent) = (true, false);
         shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
@@ -1704,6 +1704,11 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if let Err(e) = run(shell, "diagram.move", json!({ "nodes": ids, "dx": dx, "dy": dy, "coalesce": "nudge" })) {
         shell.canvas.notice = Some(e);
     }
+}
+
+pub(crate) fn selects_here(shell: &Shell, d: Obj) -> bool {
+    let here = selected_here(shell, d);
+    !here.elements.is_empty() || !here.figures.is_empty()
 }
 
 fn line_elements_here(shell: &Shell, d: Obj, kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Vec<Uuid> {

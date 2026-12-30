@@ -162,6 +162,7 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
                 crate::explorer::reveal_again(shell);
             } else if crate::explorer::to_row(shell, id) {
                 shell.state.show_explorer(crate::state::Explorer::Models);
+                shell.explorer.focused = true;
             }
         }
     }

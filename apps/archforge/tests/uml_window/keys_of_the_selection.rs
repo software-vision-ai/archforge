@@ -183,7 +183,6 @@ fn what_the_search_or_an_agent_selects_has_the_keys_without_a_click_on_the_canva
                     if what.ends_with("hidden") {
                         h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
                     }
-                    assert!(!h.state().canvas.focused, "{case}: the canvas was never clicked");
                     if after_skill {
                         let skill = run(&mut h, "skill.add", json!({ "name": "Rules", "body": "Be kind." }));
                         open(&mut h, &skill);
@@ -240,6 +239,13 @@ fn what_only_models_shows_has_the_keys_there_once_the_search_or_an_agent_selects
             assert_eq!(selected(&h), std::slice::from_ref(&loan), "{case}");
             tap(&mut h, pressed);
             h.run_steps(2);
+            if clicked && by == "agent" {
+                assert!(
+                    selected(&h) == [loan.clone()] && !asks(&h) && !has_id(&h, NAME_IN_MODELS),
+                    "{case}: the canvas has the keys and shows none of it"
+                );
+                continue;
+            }
             match pressed {
                 Key::Delete => assert!(asks(&h) || !has_id(&h, &row(&loan)), "{case}"),
                 Key::F2 => assert!(has_id(&h, NAME_IN_MODELS), "{case}"),

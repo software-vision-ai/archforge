@@ -107,7 +107,8 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
 fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d: Obj) {
     let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
     if pressed || resp.secondary_clicked() {
-        (shell.canvas.focused, shell.canvas.menu) = (true, None);
+        (shell.canvas.focused, shell.canvas.lent) = (true, false);
+        shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
     let making = !matches!(shell.canvas.tool, Tool::Select | Tool::Pan);
