@@ -858,3 +858,154 @@ fn enter_held_down_in_the_filter_or_the_search_opens_no_name() {
         assert!(has_id(&h, NAME_IN_MODELS), "{from}: pressed anew, Enter opens the name");
     }
 }
+
+const MORE_TOOLS: &str = "workspace.tools.more-tools";
+const REST_OF_THE_TOOLBAR: &str = "workspace.tools.more";
+const AGENT_AND_MODEL: &str = "workspace.chat.badge";
+
+fn a_row_clicked_and_then(menu: &str, canvas_first: bool) -> (Window, String) {
+    let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+    let d = structure(&mut h, &made["Services"], "Packages");
+    run(&mut h, "diagram.set-type", json!({ "diagram": d, "type": archforge_uml::PACKAGE_DIAGRAM_TYPE }));
+    open(&mut h, &d);
+    h.state_mut().in_window_menu = true;
+    match menu {
+        REST_OF_THE_TOOLBAR => {
+            h.set_size(egui::vec2(1000.0, 900.0));
+        }
+        AGENT_AND_MODEL => {
+            archforge_ui_egui::chat_fixture::rig(h.state_mut(), true);
+            archforge_ui_egui::ai_agents::look(h.state_mut());
+            archforge_ui_egui::chat_fixture::settle(h.state_mut());
+        }
+        _ => {}
+    }
+    h.run_steps(3);
+    if canvas_first {
+        canvas_click(&mut h);
+    }
+    press(&mut h, &row(&made["Loan"]));
+    press(&mut h, menu);
+    h.run_steps(2);
+    (h, made["Shop"].clone())
+}
+
+fn shows(h: &Window, menu: &str) -> bool {
+    has_id(h, if menu == REST_OF_THE_TOOLBAR { "workspace.tools.arrange" } else { menu })
+        && match menu {
+            AGENT_AND_MODEL => has_id(h, "workspace.chat.badge.0"),
+            MORE_TOOLS => has_id(h, "workspace.tools.more-tools.model.class"),
+            _ => true,
+        }
+}
+
+#[test]
+fn a_menu_opened_after_a_row_of_models_takes_the_keys_from_the_row() {
+    for (menu, canvas_first) in [MORE_TOOLS, REST_OF_THE_TOOLBAR, AGENT_AND_MODEL].into_iter().flat_map(|menu| [(menu, false), (menu, true)]) {
+        for pressed in [Key::ArrowDown, Key::ArrowUp, Key::Delete, Key::Backspace, Key::F2, Key::Enter] {
+            let case = format!("{menu}, the canvas clicked before: {canvas_first}, {pressed:?}");
+            let (mut h, _) = a_row_clicked_and_then(menu, canvas_first);
+            assert!(shows(&h, menu), "{case}");
+            does_nothing(&mut h, pressed, &case);
+            assert!(shows(&h, menu), "{case}: still open");
+            if (menu, pressed) == (MORE_TOOLS, Key::ArrowDown) {
+                let first = archforge_ui_egui::widgets::egui_id("workspace.tools.more-tools.model.class");
+                assert!(h.ctx.memory(|m| m.has_focus(first)), "{case}: its first row is reached");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_menu_of_the_toolbar_or_of_chat_that_no_longer_shows_leaves_the_row_its_keys() {
+    for (menu, away) in [
+        (MORE_TOOLS, "closed by Escape"),
+        (MORE_TOOLS, "a skill shows"),
+        (REST_OF_THE_TOOLBAR, "a skill shows"),
+        (AGENT_AND_MODEL, "Chat folded"),
+        (AGENT_AND_MODEL, "Properties shown"),
+        (AGENT_AND_MODEL, "the history shown"),
+        (AGENT_AND_MODEL, "an answer awaited"),
+    ] {
+        for pressed in [Key::ArrowDown, Key::F2, Key::Delete] {
+            let case = format!("{menu}, {away}, {pressed:?}");
+            let (mut h, shop) = a_row_clicked_and_then(menu, false);
+            assert!(shows(&h, menu), "{case}");
+            match away {
+                "closed by Escape" => tap(&mut h, Key::Escape),
+                "a skill shows" => {
+                    let skill = run(&mut h, "skill.add", json!({ "name": "Rules", "body": "Be kind." }));
+                    open(&mut h, &skill);
+                }
+                "Chat folded" | "Properties shown" => {
+                    key(&mut h, Key::V, Modifiers::ALT);
+                    h.run_steps(2);
+                    key(&mut h, if away == "Chat folded" { Key::C } else { Key::P }, Modifiers::NONE);
+                }
+                "the history shown" => {
+                    archforge_ui_egui::chat_panel::toggle_history(h.state_mut());
+                }
+                _ => archforge_ui_egui::chat_fixture::ask(h.state_mut(), "What is a loan?"),
+            }
+            h.run_steps(3);
+            assert!(!shows(&h, menu), "{case}");
+            press(&mut h, &row(&shop));
+            h.run_steps(2);
+            acts_on_the_row(&mut h, &shop, pressed, &case);
+        }
+    }
+}
+
+fn the_picker_left_open(by_agent: bool) -> Window {
+    let (mut h, [_, _, card, _]) = a_class_on_its_diagram(Panel::Appearance);
+    press(&mut h, &node_id(&card));
+    press(&mut h, OWN_COLOUR);
+    h.run_steps(2);
+    assert!(h.state().panels.picker.is_some());
+    if by_agent {
+        h.state_mut().state.show_panel(Panel::Properties);
+    } else {
+        let properties = archforge_ui_egui::widgets::egui_id("workspace.panels.properties");
+        for _ in 0..400 {
+            if h.ctx.memory(|m| m.has_focus(properties)) {
+                break;
+            }
+            tap(&mut h, Key::Tab);
+        }
+        tap(&mut h, Key::Enter);
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().state.panel, Panel::Properties);
+    h
+}
+
+#[test]
+fn escape_gives_up_a_card_of_properties_with_the_colour_picker_left_open() {
+    for by_agent in [true, false] {
+        let mut h = the_picker_left_open(by_agent);
+        press(&mut h, "workspace.properties.attributes.add");
+        h.run_steps(3);
+        assert!(has_id(&h, "workspace.properties.member.name"), "by an agent: {by_agent}");
+        tap(&mut h, Key::Escape);
+        h.run_steps(2);
+        assert!(!has_id(&h, "workspace.properties.member.name"), "by an agent: {by_agent}: Escape gives the card up");
+    }
+}
+
+#[test]
+fn enter_applies_an_extension_with_the_colour_picker_left_open() {
+    let mut h = the_picker_left_open(true);
+    let shelves = run(&mut h, "uml.profile.add", json!({ "name": "Shelves" }));
+    let page = run(&mut h, "uml.stereotype.add", json!({ "profile": shelves, "name": "page", "extends": ["Class"] }));
+    select(&mut h, &[&page]);
+    uml_of_mut(h.state_mut()).profile_edit = Some(uml_profiles::ProfileEdit {
+        owner: archforge_mof::Uuid::parse(&page).unwrap(),
+        target: Some("Class".into()),
+        choice: "Interface".into(),
+        opened: true,
+    });
+    h.run_steps(3);
+    tap(&mut h, Key::Enter);
+    h.run_steps(2);
+    assert_eq!((uml_of(h.state()).profile_edit.is_none(), undo_label(&h).as_deref()), (true, Some("Change stereotype")));
+}
