@@ -15,6 +15,8 @@ const TYPE_ON_CARD: &str = "workspace.canvas.member.type";
 const MEMBER: &str = "workspace.properties.member.name";
 const PARAMETER: &str = "workspace.properties.member.parameter.0.name";
 const NEXT_PARAMETER: &str = "workspace.properties.member.parameter.1.name";
+const MULTIPLICITY: &str = "workspace.properties.member.parameter.0.multiplicity";
+const NEXT_MULTIPLICITY: &str = "workspace.properties.member.parameter.1.multiplicity";
 const SKILL: &str = "workspace.skill.name";
 
 fn shown(h: &Window, field: &str) -> String {
@@ -251,21 +253,23 @@ fn undo_in_the_next_new_member_knows_nothing_of_the_one_before() {
 }
 
 #[test]
-fn undo_in_a_parameters_name_knows_nothing_of_the_parameter_that_was_there() {
+fn undo_in_a_parameters_fields_knows_nothing_of_the_parameter_that_was_there() {
     let mut astray = Vec::new();
-    let mut w = world();
-    let pay = w.pay[0].clone();
-    in_properties(&mut w, uml_panel::MemberKind::Operation, pay);
-    for (field, name) in [(PARAMETER, "Reader"), (NEXT_PARAMETER, "Writer")] {
-        press(&mut w.h, field);
-        retyped(&mut w.h, field, name);
+    for (first, next, typed) in [(PARAMETER, NEXT_PARAMETER, ["Reader", "Writer"]), (MULTIPLICITY, NEXT_MULTIPLICITY, ["0..1", "2..5"])] {
+        let mut w = world();
+        let pay = w.pay[0].clone();
+        in_properties(&mut w, uml_panel::MemberKind::Operation, pay);
+        for (field, text) in [first, next].into_iter().zip(typed) {
+            press(&mut w.h, field);
+            retyped(&mut w.h, field, text);
+        }
+        press(&mut w.h, "workspace.properties.member.parameter.0.remove");
+        press(&mut w.h, first);
+        astray.extend(goes_astray(&mut w.h, first, typed[1]).map(|why| format!("{first}, one removed above: {why}")));
+        press(&mut w.h, "workspace.properties.member.parameter.add");
+        press(&mut w.h, next);
+        astray.extend(goes_astray(&mut w.h, next, "").map(|why| format!("{next}, one added: {why}")));
     }
-    press(&mut w.h, "workspace.properties.member.parameter.0.remove");
-    press(&mut w.h, PARAMETER);
-    astray.extend(goes_astray(&mut w.h, PARAMETER, "Writer").map(|why| format!("one removed above: {why}")));
-    press(&mut w.h, "workspace.properties.member.parameter.add");
-    press(&mut w.h, NEXT_PARAMETER);
-    astray.extend(goes_astray(&mut w.h, NEXT_PARAMETER, "").map(|why| format!("one added: {why}")));
     assert!(astray.is_empty(), "{astray:#?}");
 }
 
