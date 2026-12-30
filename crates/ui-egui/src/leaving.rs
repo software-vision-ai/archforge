@@ -23,6 +23,24 @@ impl Shell {
             || version_chip::dialog_open(self)
     }
 
+    pub(crate) fn show_open_field(&mut self) {
+        let on_card = || {
+            let store = self.session.as_ref()?.doc();
+            let (element, ..) = self.notation_states.card_draft(store)?;
+            let d = crate::canvas::drawn_diagram(self)?;
+            let node = archforge_diagram::views_of(store, element).2.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))?;
+            store.uuid(node).ok()
+        };
+        let (name, note) = (self.canvas.rename.as_ref().map(|r| r.node), self.canvas.note_edit.as_ref().map(|n| n.node));
+        if let Some(node) = name.or(note).or_else(on_card) {
+            crate::editing::bring_into_view(self, node, None);
+        } else if self.explorer.rename.is_some() {
+            crate::explorer::show_rename(self);
+        } else if self.panels.name.is_some() || self.notation_states.open_editors().iter().any(|(_, open)| open.is_some()) {
+            self.state.show_panel(crate::state::Panel::Properties);
+        }
+    }
+
     pub(crate) fn clear_to_leave(&mut self, then: Option<Leaving>) -> Result<Cleared, HoldRefused> {
         let answered = std::mem::take(&mut self.chat_answered);
         if self.holding.pending() {
@@ -32,6 +50,7 @@ impl Shell {
             return Err(HoldRefused::NoProject);
         }
         if self.editing() {
+            self.show_open_field();
             return Err(HoldRefused::Editing);
         }
         let refused = self.viewing.is_none() && (panels::refused_description(&self.panels) || !skill_tab::unkept(&self.canvas).is_empty());

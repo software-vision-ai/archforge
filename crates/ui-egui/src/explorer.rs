@@ -573,6 +573,17 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     }
 }
 
+pub(crate) fn show_rename(shell: &mut Shell) {
+    let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target) else { return };
+    shell.state.show_explorer(crate::state::Explorer::Models);
+    crate::editing::select(shell, vec![target]);
+    if bring(shell, target, true)
+        && let Some(r) = shell.explorer.rename.as_mut()
+    {
+        r.opened = true;
+    }
+}
+
 pub(crate) fn reveal_again(shell: &mut Shell) {
     shell.explorer.revealed = None;
     shell.explorer.scroll.followed = None;

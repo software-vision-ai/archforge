@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::uml_classifier::Classifier;
 use crate::uml_panel::{MemberKind, member_of};
 use crate::uml_relate::Relate;
-use crate::uml_state::uml;
+use crate::uml_state::{uml, uml_mut};
 use crate::uml_use_case::UmlUseCaseKind;
 use crate::ux::{Palette, icons};
 use archforge_shell_api::canvas::Tool;
@@ -1497,6 +1497,11 @@ impl NotationUi for UmlUi {
 
     fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) {
         crate::uml_inline::end_away_from(cx, shown);
+        if shown.is_none()
+            && let Some(uml) = uml_mut(cx.notation_states)
+        {
+            (uml.nary, uml.link) = (None, None);
+        }
     }
 
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {

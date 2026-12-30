@@ -1369,23 +1369,31 @@ fn header_field(rect: Rect, z: f32) -> (Rect, ux::Type) {
 }
 
 fn rename_selected(shell: &mut Shell, ui: &egui::Ui, kind: Option<&'static dyn crate::kinds::DiagramKind>, node: Uuid, element: Uuid) {
-    let place = shell.session.as_ref().and_then(|s| {
-        let (store, z) = (s.doc(), shell.canvas.zoom);
-        let n = store.by_uuid(node)?;
-        let rect = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: z }.rect(&drawn_bounds(store, s.view(), n));
+    let z = shell.canvas.zoom;
+    let field = on_canvas(shell, node).and_then(|rect| {
+        let store = shell.session.as_ref()?.doc();
         let name = archforge_core::name_of(store, store.by_uuid(element)?);
-        let (field, _) = kind.and_then(|k| k.name_field(ui.painter(), store, n, rect, &name, z)).unwrap_or_else(|| header_field(rect, z));
-        Some((rect.union(field), field))
+        kind?.name_field(ui.painter(), store, store.by_uuid(node)?, rect, &name, z)
     });
-    let room = Rect::from_min_size(Pos2::ZERO, shell.canvas.size);
-    if let Some((card, field)) = place {
-        let shown = if card.width() <= room.width() && card.height() <= room.height() { card } else { field };
-        let by = room.center() - shown.center();
-        if !room.contains_rect(shown) && by.is_finite() {
-            shell.canvas.pan += by;
-        }
-    }
+    bring_into_view(shell, node, field.map(|(field, _)| field));
     open_rename(shell, node, element);
+}
+
+fn on_canvas(shell: &Shell, node: Uuid) -> Option<Rect> {
+    let s = shell.session.as_ref()?;
+    let view = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+    Some(view.rect(&drawn_bounds(s.doc(), s.view(), s.doc().by_uuid(node)?)))
+}
+
+pub(crate) fn bring_into_view(shell: &mut Shell, node: Uuid, field: Option<Rect>) {
+    let Some(rect) = on_canvas(shell, node) else { return };
+    let field = field.unwrap_or_else(|| header_field(rect, shell.canvas.zoom).0);
+    let (card, room) = (rect.union(field), Rect::from_min_size(Pos2::ZERO, shell.canvas.size));
+    let shown = if card.width() <= room.width() && card.height() <= room.height() { card } else { field };
+    let by = room.center() - shown.center();
+    if !room.contains_rect(shown) && by.is_finite() {
+        shell.canvas.pan += by;
+    }
 }
 
 fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: f32) {
