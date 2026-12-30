@@ -85,6 +85,7 @@ fn text(t: &mut Typing, what: &str) -> String {
 }
 
 fn details(h: &mut Window) {
+    h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
     h.state_mut().state.show_explorer(Explorer::SourceControl);
     archforge_ui_egui::testing::open_version_details(h.state_mut(), version_row("c1", None, (None, false), "2026-11-06T15:05:00Z"));
     h.run_steps(3);
@@ -137,12 +138,13 @@ fn a_text_still_typed_ends_whatever_takes_the_place_of_its_diagram() {
                 t.h.run_steps(3);
                 assert!(!fields(&t.h), "{case}: ended");
                 let now = text(&mut t, what);
-                assert_eq!(now, if refused { was.as_str() } else { "rating" }, "{case}");
+                assert_eq!(now, if refused { was.as_str() } else { "rating" }, "{case}: {:?}", notice(&t.h));
                 assert_eq!(notice(&t.h).is_some(), refused, "{case}: {:?}", notice(&t.h));
                 if let Some(why) = notice(&t.h) {
                     assert!(has_id(&t.h, "workspace.canvas.notice") && painted(&t.h).contains(&why), "{case}: {why} can be read");
                 }
                 assert_eq!(clear_to_leave(t.h.state_mut(), None), Ok(()), "{case}: another version can be picked");
+                t.h.state_mut().services.projects = None;
                 let after = revision(&t.h);
                 open(&mut t.h, &t.here.clone());
                 t.h.state_mut().state.show_explorer(Explorer::Models);

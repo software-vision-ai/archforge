@@ -20,6 +20,7 @@ pub enum InlineField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineMember {
+    pub diagram: Uuid,
     pub edit: MemberEdit,
     pub ty: String,
     pub field: InlineField,
@@ -73,6 +74,7 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let Some(c) = store.by_uuid(class) else { return false };
+    let Some(diagram) = cx.canvas.active else { return false };
     let Some(n) = card_node(cx, store, c) else { return false };
     let capped = || {
         let card = cx.session.as_ref().and_then(|s| s.view().of_element(store, c)?.card(store, c, archforge_diagram::diagram_of(store, n)?));
@@ -84,7 +86,7 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     let edit = crate::uml_panel::edit_of(Some(store), class, kind, target);
     let ty = type_text(store, &edit.ty);
     if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.inline = Some(InlineMember { edit, ty, field: InlineField::Name, focus: true, refused: None });
+        uml.inline = Some(InlineMember { diagram, edit, ty, field: InlineField::Name, focus: true, refused: None });
     }
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.member = None;
@@ -341,6 +343,18 @@ fn commit(cx: &mut Ctx, next: bool) {
             }
         }
     }
+}
+
+pub(crate) fn end_away_from(cx: &mut Ctx, shown: Option<Uuid>) {
+    if uml(cx.notation_states).and_then(|uml| uml.inline.as_ref()).is_none_or(|inline| shown == Some(inline.diagram)) {
+        return;
+    }
+    let focused = cx.canvas.focused;
+    commit(cx, false);
+    if let Some(refused) = uml_mut(cx.notation_states).and_then(|uml| uml.inline.take()).and_then(|inline| inline.refused) {
+        cx.canvas.notice = Some(refused);
+    }
+    cx.canvas.focused = focused;
 }
 
 fn to_properties(cx: &mut Ctx) {

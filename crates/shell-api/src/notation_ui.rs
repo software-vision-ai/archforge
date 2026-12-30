@@ -427,6 +427,9 @@ pub trait NotationUi: Sync {
         let _ = (cx, ui);
         false
     }
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) {
+        let _ = (cx, shown);
+    }
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {
         let _ = ui;
         false

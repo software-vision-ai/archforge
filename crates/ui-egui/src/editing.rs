@@ -894,7 +894,7 @@ fn commit_note(shell: &mut Shell, entered: bool) {
         shell.canvas.note_edit = None;
         return;
     }
-    match run(shell, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })) {
+    match crate::panels::run(shell, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })) {
         Ok(_) => shell.canvas.note_edit = None,
         Err(e) => {
             if let Some(ne) = shell.canvas.note_edit.as_mut() {
@@ -969,13 +969,13 @@ fn commit_rename(shell: &mut Shell, entered: bool) {
     }
 }
 
-pub(crate) fn end_elsewhere(shell: &mut Shell, d: Obj) {
-    let elsewhere = |node: Uuid| {
+pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
+    let away = |node: Uuid| {
         let store = shell.session.as_ref().map(|s| s.doc());
-        store.is_some_and(|s| s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != Some(d))
+        store.is_some_and(|s| shown.is_none() || s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != shown)
     };
-    let name = shell.canvas.rename.as_ref().is_some_and(|r| elsewhere(r.node));
-    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| elsewhere(n.node));
+    let name = shell.canvas.rename.as_ref().is_some_and(|r| away(r.node));
+    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| away(n.node));
     if name {
         commit_rename(shell, false);
         if let Some(refused) = shell.canvas.rename.take().and_then(|r| r.refused) {
@@ -988,6 +988,11 @@ pub(crate) fn end_elsewhere(shell: &mut Shell, d: Obj) {
             shell.canvas.notice = Some(refused);
         }
     }
+    let uis = shell.notation_uis;
+    shell.cx(|cx| {
+        let shown = shown.and_then(|d| cx.session.as_ref()?.doc().uuid(d).ok());
+        uis.iter().for_each(|ui| ui.end_away_from(cx, shown));
+    });
 }
 
 pub(crate) fn unplace(shell: &mut Shell, nodes: Vec<Uuid>) {

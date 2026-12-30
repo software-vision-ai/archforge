@@ -105,6 +105,10 @@ pub(crate) fn active_diagram(shell: &Shell) -> Option<Obj> {
     (store.is_alive(d) && store.class_of(d).ok() == Some(DIAGRAM)).then_some(d)
 }
 
+pub(crate) fn drawn_diagram(shell: &Shell) -> Option<Obj> {
+    active_diagram(shell).filter(|_| !shell.canvas.inspecting_effective() && !crate::model_menu::covered(shell))
+}
+
 pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     if std::mem::take(&mut shell.canvas.reopen_pending)
         && let Some(id) = shell.canvas.active
@@ -114,6 +118,8 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     let tabs = Rect::from_min_size(r.min, vec2(r.width(), TABS));
     let canvas_rect = Rect::from_min_max(pos2(r.left(), tabs.bottom()), r.max);
     tab_strip(shell, ui, p, tabs);
+    let shown = drawn_diagram(shell);
+    crate::editing::end_away_from(shell, shown);
     if !crate::actions::free(shell) {
         held.extend(crate::hold_keys(ui.ctx()));
     }
@@ -418,7 +424,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
-    crate::editing::end_elsewhere(shell, d);
     if let Some(kind) = kind {
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
     }

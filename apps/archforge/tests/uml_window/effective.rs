@@ -4782,32 +4782,44 @@ fn a_name_holding_colons_stays_whole_in_each_path() {
 }
 
 #[test]
-fn a_note_open_on_another_diagram_takes_no_escape_from_properties() {
-    let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
-    let (order, _) = shown_by(&h, card);
-    toggle(&mut h);
-    rest(&mut h);
-    let pkg = made(&mut h, "uml.package.add", json!({ "name": "Other" }));
-    let kind = archforge_uml::STRUCTURE_DIAGRAM;
-    let other = made(&mut h, "diagram.add", json!({ "kind": kind, "element": pkg.to_string(), "name": "Other" }));
-    let note = made(&mut h, "diagram.note", json!({ "diagram": other.to_string(), "text": "Sundays", "x": 60, "y": 60 }));
-    archforge_ui_egui::canvas::open(h.state_mut(), other);
-    h.run();
-    rest(&mut h);
-    let at = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
-    double_click(&mut h, at);
-    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
-    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
-    let tab = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
-    click(&mut h, tab);
-    rest(&mut h);
-    assert!(effective(&h, sales_d) && h.state().canvas.note_edit.is_some(), "the refused note is still open, elsewhere");
-    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
-    select(&mut h, &[order]);
-    let at = reached_in_properties(&mut h, "workspace.properties.attributes.add");
-    click(&mut h, at);
-    let open = |h: &Harness<'static, Shell>| uml_of(h.state()).member.is_some();
-    assert!(open(&h));
-    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    assert!(!open(&h));
+fn a_refused_note_takes_no_escape_from_properties() {
+    for in_sight in [false, true] {
+        let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
+        let (order, _) = shown_by(&h, card);
+        let on = if in_sight {
+            sales_d
+        } else {
+            toggle(&mut h);
+            rest(&mut h);
+            let pkg = made(&mut h, "uml.package.add", json!({ "name": "Other" }));
+            let kind = archforge_uml::STRUCTURE_DIAGRAM;
+            made(&mut h, "diagram.add", json!({ "kind": kind, "element": pkg.to_string(), "name": "Other" }))
+        };
+        let note = made(&mut h, "diagram.note", json!({ "diagram": on.to_string(), "text": "Sundays", "x": 60, "y": 360 }));
+        archforge_ui_egui::canvas::open(h.state_mut(), on);
+        h.run();
+        rest(&mut h);
+        let at = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
+        double_click(&mut h, at);
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        if in_sight {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+        } else {
+            let tab = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
+            click(&mut h, tab);
+            rest(&mut h);
+            assert!(effective(&h, sales_d));
+        }
+        let note_open = |h: &Harness<'static, Shell>| h.state().canvas.note_edit.is_some();
+        assert_eq!(note_open(&h), in_sight, "a refused note stays open only where it is seen");
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        select(&mut h, &[order]);
+        let at = reached_in_properties(&mut h, "workspace.properties.attributes.add");
+        click(&mut h, at);
+        let open = |h: &Harness<'static, Shell>| uml_of(h.state()).member.is_some();
+        assert!(open(&h), "in sight: {in_sight}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!((open(&h), note_open(&h)), (false, in_sight), "Escape closes what has the keys, Properties' editor alone");
+    }
 }

@@ -1495,6 +1495,10 @@ impl NotationUi for UmlUi {
         crate::uml_sets::chord_pressed(cx, ui)
     }
 
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) {
+        crate::uml_inline::end_away_from(cx, shown);
+    }
+
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {
         crate::uml_sets::chord_down(ui)
     }

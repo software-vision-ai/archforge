@@ -1239,6 +1239,7 @@ impl Shell {
             return;
         }
         self.leave_version();
+        editing::end_away_from(self, None);
         chat_panel::leaving(self);
         skill_tab::sync(self, 0.0, true, None);
         panels::commit_description(self);
