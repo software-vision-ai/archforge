@@ -189,3 +189,71 @@ fn a_refused_name_ends_as_its_project_is_left() {
     let at = empty(&t.h);
     click(&mut t.h, at);
 }
+
+#[test]
+fn a_refusal_to_leave_brings_the_open_field_into_sight() {
+    use archforge_shell_api::state::Panel;
+    let refused = |what: &str| {
+        let mut t = typing(what);
+        t.h.state_mut().state.show_panel(Panel::Properties);
+        retype(&mut t.h, if what == "member" { "rating" } else { " " });
+        if what == "member" {
+            tap(&mut t.h, Key::Tab);
+            typed(&mut t.h, "Currency");
+        }
+        key(&mut t.h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+        assert!(fields(&t.h), "{what}: refused");
+        t.h
+    };
+    let in_models = || {
+        let (Actors { mut h, member, .. }, _) = figures(ThemeKind::Light);
+        press(&mut h, &super::actors::row(&member));
+        tap(&mut h, Key::F2);
+        retype(&mut h, " ");
+        tap(&mut h, Key::Enter);
+        (h, member)
+    };
+    let in_properties = || {
+        let (Actors { mut h, made, .. }, _) = figures(ThemeKind::Light);
+        press(&mut h, &super::actors::row(&made["Loan"]));
+        press(&mut h, "workspace.properties.attributes.add");
+        h
+    };
+    let away = [egui::vec2(0.0, 5000.0), egui::vec2(-5000.0, 0.0)];
+    let mut cases: Vec<(String, Window, &str)> = Vec::new();
+    for (what, field) in [("actor", RENAME), ("class", RENAME), ("note", NOTE), ("member", MEMBER)] {
+        for by in away {
+            let mut h = refused(what);
+            super::actor_figures::wheel(&mut h, by);
+            cases.push((format!("{what}, {by:?}"), h, field));
+        }
+    }
+    for hide in ["workspace.explorers.models", "workspace.explorers.diagrams", "workspace.explorers.source-control"] {
+        let (mut h, _) = in_models();
+        press(&mut h, hide);
+        cases.push((format!("Models, {hide}"), h, "workspace.explorer.rename"));
+    }
+    let (mut h, member) = in_models();
+    let package = doc(&h).uuid(archforge_uml::commands::package_of(doc(&h), object(doc(&h), &member)).unwrap()).unwrap();
+    for n in 0..60 {
+        run(&mut h, "uml.class.add", json!({ "package": package.to_string(), "name": format!("Filler {n:02}") }));
+    }
+    let over = rect_of(&h, "workspace.explorer.filter").center() + egui::vec2(0.0, 300.0);
+    super::actor_figures::wheel_at(&mut h, over, egui::vec2(0.0, -900.0));
+    cases.push(("Models, scrolled".into(), h, "workspace.explorer.rename"));
+    for hide in ["workspace.panels.skills", "workspace.panels.properties"] {
+        let mut h = in_properties();
+        press(&mut h, hide);
+        cases.push((format!("Properties, {hide}"), h, "workspace.properties.member.name"));
+    }
+    for (case, mut h, field) in cases {
+        assert!(!has_id(&h, field), "{case}: out of sight");
+        assert!(clear_to_leave(h.state_mut(), None).is_err(), "{case}: still being typed");
+        h.run_steps(4);
+        assert!(has_id(&h, field), "{case}: in sight again");
+        let seen = rect_of(&h, field);
+        assert!(h.ctx.content_rect().contains_rect(seen), "{case}: {seen:?}");
+        tap(&mut h, Key::Escape);
+        assert!(clear_to_leave(h.state_mut(), None).is_ok(), "{case}: Escape cancels it");
+    }
+}

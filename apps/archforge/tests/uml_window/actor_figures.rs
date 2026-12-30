@@ -160,8 +160,13 @@ pub(super) fn read(h: &mut Window, d: &str) -> Vec<Json> {
     agent(h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone()
 }
 
-fn wheel(h: &mut Window, by: egui::Vec2) {
-    h.event(egui::Event::PointerMoved(rect_of(h, "workspace.canvas").center()));
+pub(super) fn wheel(h: &mut Window, by: egui::Vec2) {
+    let at = rect_of(h, "workspace.canvas").center();
+    wheel_at(h, at, by);
+}
+
+pub(super) fn wheel_at(h: &mut Window, at: egui::Pos2, by: egui::Vec2) {
+    h.event(egui::Event::PointerMoved(at));
     h.event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: by,
