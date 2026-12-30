@@ -489,9 +489,14 @@ fn badge_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, badge: Rect, panel:
         })
         .inner;
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| r.contains(pos) || badge.contains(pos)));
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let row = |i| widgets::egui_id(&format!("workspace.chat.badge.{i}"));
+    if escape && ui.memory(|m| (0..items.len()).any(|i| m.had_focus_last_frame(row(i)))) {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id("workspace.chat.badge")));
+    }
     match picked {
         Some((a, m)) => acts.push(Act::Choose(a, m)),
-        None if outside => panel.menu = false,
+        None if outside || escape => panel.menu = false,
         None => {}
     }
 }
