@@ -1,17 +1,3 @@
-//! A project on disk: `<name>.archforge`, the data folder of a Dolt server, with one database,
-//! `project`, whose `settings` table says what the project is. Creating it makes the folder, starts
-//! the server, writes the settings and commits them; opening it checks the folder, starts the
-//! server and reads the settings back. The model's own tables come with the generated storage;
-//! a format-2 project may still carry the `er_` tables an earlier Archforge made, unused. Its
-//! conversations live in tables of its own (the `chat` module). The project stays open, its server
-//! running, until it is closed or dropped.
-//!
-//! A folder from elsewhere is never trusted: its server settings cannot sync with a remote or run
-//! events (the server crate overrides them), its own `.dolt` must hold nothing Archforge does not
-//! leave there, and its settings are read with a cap on every value. A creation that did not finish
-//! keeps a marker file, so it reads as unfinished, never as damaged, and is never removed for the
-//! user. Host services, layer 9: the interface never depends on this crate.
-
 mod branch_name;
 mod branches;
 mod chat;
@@ -64,26 +50,16 @@ pub use saving::{AfterFailure, Author, SaveFailure, Saved, is_version, shown_aut
 pub use time::timestamp;
 pub use versions::{BranchCounts, Version, VersionReader, Versions};
 
-/// The project format this Archforge writes and the newest it reads. Format 3 may hold
-/// conversations (the chat tables, AR-206); a project of format 1 or 2 is raised to 3 only when it
-/// first holds one, so an Archforge that reads up to 2 still opens every project never chatted in.
 pub const FORMAT: u32 = 3;
-/// A project folder's extension.
 pub const EXTENSION: &str = archforge_names::EXTENSION;
-/// The one database in a project folder.
 pub const DATABASE: &str = "project";
-/// The file a creation keeps in the project folder until it is finished.
 pub const MARKER: &str = ".creating";
-/// The settings a project holds, and the caps that reading them keeps to.
 const MAX_ROWS: usize = 1000;
 const MAX_KEY: usize = 64;
 const MAX_VALUE: usize = 1024;
-/// The columns of the settings, the first the key. [`MAX_KEY`] and [`MAX_VALUE`] are their lengths.
 pub(crate) const SETTINGS_COLUMNS: [(&str, &str); 2] = [("key", "VARCHAR(64) NOT NULL"), ("value", "VARCHAR(1024) NOT NULL")];
-/// The author of the creation commit.
 pub(crate) const AUTHOR: &str = "Archforge <archforge@localhost>";
 
-/// What the `settings` table says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub format: u32,
@@ -92,13 +68,9 @@ pub struct Settings {
     pub created_at: String,
 }
 
-/// Points a creation calls out to: for tests, and the app's cancel flag.
 #[derive(Default)]
 pub struct Hooks {
-    /// Called with the server's process id and the new folder once the server runs; an error takes
-    /// the undo path.
     pub after_start: Option<Box<dyn Fn(u32, &Path) -> Result<(), String> + Send + Sync>>,
-    /// Set to stop a creation between its steps; it then undoes what it did.
     pub cancel: Option<Arc<AtomicBool>>,
 }
 
@@ -108,30 +80,20 @@ impl Hooks {
     }
 }
 
-/// An open project: its folder, its settings and its running server.
 #[derive(Debug)]
 pub struct Project {
     server: Server,
-    /// Every connection to the server, known by the project so a rename can let go of its branch.
     sessions: sessions::Sessions,
     path: PathBuf,
     settings: Settings,
-    /// The state of each change link of this session's turns, now and at the last save, for Don't
-    /// save to put back.
     changes: std::sync::Mutex<chat::Ledger>,
-    /// The branch every connection uses, shared with the project's readers.
     branch: branches::CurrentBranch,
-    /// A rename, from and to, whose outcome could not be told, until it is settled or this closes.
     unclear_rename: std::sync::Mutex<Option<(SafeBranch, SafeBranch)>>,
-    /// A delete whose outcome could not be told, with the conversations only that branch held.
     unclear_delete: std::sync::Mutex<Option<(SafeBranch, Vec<archforge_mof::Uuid>)>>,
-    /// The state of the branch this project goes by, to notice a change from outside.
     known: std::sync::Mutex<outside::Known>,
 }
 
 impl Project {
-    /// A project open on `server`, whose connections are `sessions`, on the branch every project
-    /// opens on.
     fn assembled(server: Server, sessions: sessions::Sessions, path: PathBuf, settings: Settings) -> Project {
         Project {
             server,
@@ -146,12 +108,10 @@ impl Project {
         }
     }
 
-    /// Creates the project `name` in `folder` and leaves it open.
     pub fn create(dolt: &Dolt, opts: &ServerOptions, folder: &Path, name: &str, created_by: &str, now: &str) -> Result<Project, Error> {
         Project::create_with(dolt, opts, folder, name, created_by, now, &Hooks::default())
     }
 
-    /// [`Project::create`] with hooks.
     pub fn create_with(
         dolt: &Dolt,
         opts: &ServerOptions,
@@ -197,7 +157,6 @@ impl Project {
         }
     }
 
-    /// Opens the project at `path`.
     pub fn open(dolt: &Dolt, opts: &ServerOptions, path: &Path) -> Result<Project, Error> {
         let not_a_project = |why: &str| Error::NotAProject { path: path.to_path_buf(), why: why.into() };
         text(path, "project folder").map_err(|_| not_a_project("its path is not plain text"))?;
@@ -207,12 +166,9 @@ impl Project {
         }
         let path = path.canonicalize().map_err(|e| Error::io("cannot open", path, e))?;
         if unfinished(&path) {
-            // Recovery only reads the lock and the records: nothing that writes may come before
-            // the checks below.
             recover(&path, opts);
             return Err(Error::Unfinished { path });
         }
-        // The database folder must be the project's own, not a link to one elsewhere.
         let database = std::fs::symlink_metadata(path.join(DATABASE));
         if !database.is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) || !path.join(DATABASE).join(".dolt").is_dir() {
             return Err(Error::NotAProject { path, why: format!("it has no {DATABASE} database of its own") });
@@ -240,18 +196,15 @@ impl Project {
         &self.path
     }
 
-    /// The project's server, for the model to talk to.
     pub fn server(&self) -> &Server {
         &self.server
     }
 
-    /// Stops the project's server.
     pub fn close(self) -> Result<(), Error> {
         self.server.stop().map_err(Error::Server)
     }
 }
 
-/// The folder new projects go in: made when missing, plain text, a folder.
 fn usable_folder(folder: &Path) -> Result<PathBuf, Error> {
     let unusable = |why: String| Error::FolderUnusable { path: folder.to_path_buf(), why };
     text(folder, "folder").map_err(|_| unusable("its path is not plain text".into()))?;
@@ -268,12 +221,8 @@ fn text<'a>(path: &'a Path, what: &str) -> Result<&'a str, String> {
     path.to_str().filter(|s| !s.chars().any(char::is_control)).ok_or_else(|| format!("the {what} path is not plain text"))
 }
 
-/// The most entries [`find`] reads in one folder: a folder holding more is read only that far.
 const FIND_ENTRIES: usize = 2_000;
 
-/// What [`find`] found, and whether it saw everything: the projects; whether a limit stopped it
-/// short (the projects it may list, the entries it may read in all or in one folder); how many
-/// folders it could not read.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Found {
     pub projects: Vec<PathBuf>,
@@ -281,13 +230,6 @@ pub struct Found {
     pub unreadable: usize,
 }
 
-/// The projects in `folder` and the folders below it, down to `depth` levels under it, at most
-/// `limit` of them, in name order within each folder: folders named `<name>.archforge` whose path
-/// is plain text, that are not a creation that did not finish. Every entry read spends one of
-/// `budget`, shared by the calls of one search; when it runs out the walk stops. Links are not
-/// followed; hidden folders, folders whose path is not plain text and projects' own folders are
-/// not entered. A folder that cannot be listed counts as unreadable, and so does one whose listing
-/// fails part way: that listing ends at the failure, and the folders listed before it are searched.
 pub fn find(folder: &Path, depth: usize, limit: usize, budget: &mut usize) -> Found {
     let mut found = Found::default();
     find_in(folder, depth, limit, budget, &mut found);
@@ -306,7 +248,6 @@ fn find_in(folder: &Path, depth: usize, limit: usize, budget: &mut usize, found:
             break;
         }
         *budget -= 1;
-        // The standard library does not promise that a listing ends after an error.
         let Ok(entry) = entry else {
             found.unreadable += 1;
             break;
@@ -334,8 +275,6 @@ fn find_in(folder: &Path, depth: usize, limit: usize, budget: &mut usize, found:
     }
 }
 
-/// Whether a project folder is a creation that did not finish: it holds the marker, or it is empty
-/// and named as a project (any other empty folder is simply not a project).
 fn unfinished(path: &Path) -> bool {
     let named = path.extension().is_some_and(|e| e == EXTENSION);
     std::fs::symlink_metadata(path.join(MARKER)).is_ok() || (named && is_empty(path))
@@ -345,15 +284,12 @@ fn is_empty(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|mut e| e.next().is_none())
 }
 
-/// Stops a server a crashed Archforge left on `path`, if it can prove it started it; a failure only
-/// goes to the log.
 fn recover(path: &Path, opts: &ServerOptions) {
     if let Err(e) = archforge_dolt::recover(path, opts) {
         log::warn!("the unfinished project {} could not be checked for a leftover server: {e}", path.display());
     }
 }
 
-/// The folder a creation made, and how to recognise it later.
 struct Made {
     path: PathBuf,
     identity: Option<(u64, u64)>,
@@ -365,7 +301,6 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
     std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// Windows: std has no stable file id, so the marker alone proves the folder is ours.
 #[cfg(not(unix))]
 fn identity(_path: &Path) -> Option<(u64, u64)> {
     None
@@ -382,8 +317,6 @@ fn make_private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir(path)
 }
 
-/// Undoes a creation: stops its server, then removes the folder only while it is still the one this
-/// creation made (the same folder, with the marker or empty). Gives the error to report.
 fn undo(server: Option<Server>, made: &Made, cause: Error) -> Error {
     if let Some(server) = server
         && let Err(e) = server.stop()
@@ -391,8 +324,6 @@ fn undo(server: Option<Server>, made: &Made, cause: Error) -> Error {
         log::warn!("the server of the failed project {} did not stop, so the folder stays: {e}", made.path.display());
         return Error::Kept { path: made.path.clone(), cause: cause.to_string() };
     }
-    // On unix the folder must have the identity recorded when it was made; one that could not be
-    // read proves nothing. Windows has no stable file id, so the marker alone is the proof there.
     let same_identity = if cfg!(unix) { made.identity.is_some() && identity(&made.path) == made.identity } else { true };
     let same = std::fs::symlink_metadata(&made.path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
         && same_identity
@@ -408,8 +339,6 @@ fn undo(server: Option<Server>, made: &Made, cause: Error) -> Error {
     cause
 }
 
-/// The steps of a creation that need the server: start it, make the database and its settings,
-/// commit, and read them back.
 #[allow(clippy::too_many_arguments)]
 fn build(
     dolt: &Dolt,
@@ -439,7 +368,6 @@ fn build(
     let rows = [("format", format.as_str()), ("name", name), ("created_by", created_by), ("created_at", now)];
     c.exec_batch("INSERT INTO settings (`key`, `value`) VALUES (?, ?)", rows).map_err(sql("cannot write the settings"))?;
 
-    // The commit's reply is not read: converting a row that is not one string would panic.
     c.query_drop(format!("CALL DOLT_COMMIT('-Am', 'Create the project', '--author', '{AUTHOR}')")).map_err(sql("cannot commit the project"))?;
     hooks.cancelled()?;
     drop(c);
@@ -450,18 +378,14 @@ fn build(
     Ok(settings)
 }
 
-/// The settings of `branch`, once they are readable and it runs no scripts: what an opening checks.
 pub(crate) fn checked_settings(sessions: &sessions::Sessions, path: &Path, branch: &SafeBranch) -> Result<Settings, Error> {
     checked_database(sessions, path, &model::database_name(branch))
 }
 
-/// [`checked_settings`] of a database by its name: a branch, or a commit, which is only looked at.
 pub(crate) fn checked_database(sessions: &sessions::Sessions, path: &Path, database: &str) -> Result<Settings, Error> {
     read_settings(sessions, path, database).and_then(|settings| unscripted(sessions, path, database, settings))
 }
 
-/// The settings, read with a cap on rows, keys and values; anything that does not read cleanly is
-/// a damaged project, never a panic.
 fn read_settings(sessions: &sessions::Sessions, path: &Path, database: &str) -> Result<Settings, Error> {
     let damaged = |why: String| Error::Damaged { path: path.to_path_buf(), why };
     let mut c = sessions.open()?;
@@ -503,7 +427,6 @@ fn read_settings(sessions: &sessions::Sessions, path: &Path, database: &str) -> 
     Ok(Settings { format, name, created_by: get("created_by"), created_at: get("created_at") })
 }
 
-/// Refuses a project in a format newer than `supported`, the newest this Archforge reads.
 fn readable(format: u32, supported: u32) -> Result<(), Error> {
     if format > supported {
         return Err(Error::NewerFormat { found: format, supported });
@@ -511,8 +434,6 @@ fn readable(format: u32, supported: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// Refuses a project whose database holds triggers, stored procedures or events: Archforge's own
-/// writes would set them off, and they could change what it stores or what Save commits.
 fn unscripted(sessions: &sessions::Sessions, path: &Path, database: &str, settings: Settings) -> Result<Settings, Error> {
     let mut c = sessions.open()?;
     c.use_database(database).map_err(|e| Error::Sql { what: "cannot use the project database", source: e })?;
@@ -529,7 +450,6 @@ fn unscripted(sessions: &sessions::Sessions, path: &Path, database: &str, settin
     Ok(settings)
 }
 
-/// Refuses a project folder others may write to, or another user's.
 #[cfg(unix)]
 fn private(path: &Path) -> Result<(), Error> {
     use std::os::unix::fs::MetadataExt;
@@ -545,27 +465,11 @@ fn private(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Windows: std cannot read a folder's owner or its access list.
 #[cfg(not(unix))]
 fn private(_path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The project folder's own `.dolt` may hold only what Dolt's server leaves there. Anything else,
-/// such as a `config.json` with server settings, is refused, as is a `.dolt` that is a link or a
-/// file. Each entry must be a plain file, except the folder `tmp`:
-///
-/// - `sql-server.info`, the server's lock, and `sql-server.info-<number>`, the lock as Dolt writes
-///   it before giving it its name, which stays when the server is killed in between.
-/// - `tmp`. Dolt makes it at its first write, to try whether it can move a file there from the
-///   system's temporary folder. Where it cannot, since that folder is on another disk, it keeps its
-///   temporary files in `tmp` and never removes the folder. Where it can, it removes the folder
-///   again, unless it is killed just then.
-/// - `tmp/testfile`, the file it tries the move with, always empty.
-/// - `tmp/buffered_file_byte_sink_<number>`, from a garbage collection, and
-///   `tmp/key_file_<number>`, from sorting a large index, when the server is killed inside one.
-///
-/// Measured with dolt 2.9.0; its source gives the same names from 2.6.0 on.
 fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     let dot = path.join(".dolt");
     let foreign = |entry: String| Error::Foreign { path: path.to_path_buf(), entry };
@@ -595,15 +499,10 @@ fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether `name` is `prefix` and a number as Dolt puts one behind it (Go's `os.CreateTemp`): any
-/// `u32`, in decimal, with no sign and no leading zero.
 fn numbered(name: &str, prefix: &str) -> bool {
     name.strip_prefix(prefix).is_some_and(|number| number.parse::<u32>().is_ok_and(|n| n.to_string() == number))
 }
 
-/// The first entry of `folder` that is not `known` by its name and by what it is itself, a link
-/// not followed. What is gone by the time it is read is no stranger, the folder included: a server
-/// left by a crash may be stopping just then.
 fn stranger(folder: &Path, known: impl Fn(&str, &Metadata) -> bool) -> Result<Option<String>, Error> {
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     let entries = match std::fs::read_dir(folder) {
@@ -630,8 +529,6 @@ mod tests {
 
     #[test]
     fn a_format_3_project_is_refused_by_the_check_of_an_archforge_that_reads_up_to_format_2() {
-        // Archforge 0.12 read up to format 2 with this same check: a project that holds
-        // conversations says format 3, and is refused with the newer-format error, never misread.
         assert!(matches!(readable(3, 2), Err(Error::NewerFormat { found: 3, supported: 2 })));
         assert!(readable(2, 2).is_ok());
         assert!(readable(2, FORMAT).is_ok() && readable(3, FORMAT).is_ok());

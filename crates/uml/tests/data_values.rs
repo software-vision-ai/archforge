@@ -1,9 +1,3 @@
-//! Data values (AR-949): the value of a slot a data type types, kept field by field as UML 2.5.1 keeps
-//! it (§9.8.3, §9.9.10), an InstanceValue naming an InstanceSpecification of the data type with its own
-//! slots, which the Model holds. Set, edited and read back field by field, its ids kept; written on the
-//! card as `address = (street = "1 Main St", city = "Springfield")`; checked by the objects' rules,
-//! said by its holder; and never left behind, nor a value naming one that is gone, by any change that
-//! takes its slot or its value away.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -18,7 +12,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -29,7 +22,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -47,12 +39,10 @@ fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// `s`'s model as saving it as rows and opening them again gives it.
 fn reopened(s: &S, start: u64) -> Store {
     through_rows(s.doc(), start)
 }
 
-/// The model `st` as saving it as rows and opening them again gives it.
 fn through_rows(st: &Store, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -62,14 +52,12 @@ fn through_rows(st: &Store, start: u64) -> Store {
     again
 }
 
-/// Runs `cmd`, which must succeed, and gives what it answers. Every data value is then named once.
 fn answer(s: &mut S, cmd: &str, p: Json) -> Json {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value;
     named_once(s.doc());
     out
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     answer(s, cmd, p)["id"].as_str().unwrap_or_default().to_string()
 }
@@ -78,7 +66,6 @@ fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live element with its class, container and stored values, ids among them.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     let values = |o: Obj, p| format!("{:?}", st.list(o, p).ok().or_else(|| st.get(o, p).ok().map(|v| vec![v])));
@@ -91,8 +78,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// Runs `cmd` as one undo step: undone it leaves the model as it was, every id among it, and redone
-/// as it made it, every data value named once each time.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> Json {
     let before = picture(s.doc());
     let out = answer(s, cmd, p.clone());
@@ -107,7 +92,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> Json {
     out
 }
 
-/// `cmd` refused, changing neither the model nor its history.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     let (before, undo) = (picture(s.doc()), s.undo_label().map(str::to_string));
     match s.execute(cmd, &p) {
@@ -121,13 +105,10 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     }
 }
 
-/// The live elements of the metaclass `class`.
 fn all_of(st: &Store, class: archforge_mof::ClassId) -> Vec<Obj> {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).collect()
 }
 
-/// The data values in `st`, each with the InstanceValues naming it; every InstanceValue names a live
-/// instance.
 fn data_values_in(st: &Store) -> Vec<(Obj, usize)> {
     for v in all_of(st, INSTANCE_VALUE) {
         let named = st.get(v, instance_value::INSTANCE).unwrap().as_ref();
@@ -137,17 +118,12 @@ fn data_values_in(st: &Store) -> Vec<(Obj, usize)> {
     all_of(st, INSTANCE_SPECIFICATION).into_iter().filter(|o| data_values::is_data_value(st, *o)).map(|n| (n, naming(n))).collect()
 }
 
-/// Asserts each data value in `st` is named by exactly one InstanceValue, and gives how many there are.
 fn named_once(st: &Store) -> usize {
     let found = data_values_in(st);
     assert!(found.iter().all(|(_, naming)| *naming == 1), "each data value is named once: {found:?}");
     found.len()
 }
 
-/// The package Shop of the Model: the data types Geo (lat : Real) and Address (street : String, city :
-/// String, zip : Integer [0..1], geo : Geo [0..1], resident : Customer [0..1]), the primitive type Sku,
-/// and the class Customer (address : Address [0..1], homes : Address [*], sku : Sku [0..1]) with the
-/// objects ann and bob.
 struct Shop {
     s: S,
     shop: String,
@@ -186,29 +162,24 @@ fn shop() -> Shop {
 }
 
 impl Shop {
-    /// Sets `object`'s `feature` to `values` as one undo step, and gives what the command answers.
     fn set(&mut self, object: &str, feature: &str, values: Json) -> Json {
         one_step(&mut self.s, "uml.slot.set", json!({ "object": object, "feature": feature, "values": values }))
     }
 
-    /// The refusal of `object`'s `feature` set to `values`.
     fn refused(&mut self, object: &str, feature: &str, values: Json) -> CommandError {
         refusal(&mut self.s, "uml.slot.set", json!({ "object": object, "feature": feature, "values": values }))
     }
 
-    /// What `uml.slot.list` gives for `object`'s feature named `feature`.
     fn listed(&mut self, object: &str, feature: &str) -> Json {
         let out = answer(&mut self.s, "uml.slot.list", json!({ "object": object }));
         out["features"].as_array().unwrap().iter().find(|r| r["name"] == feature).cloned().unwrap_or_else(|| panic!("no row {feature}"))
     }
 
-    /// The id of the data value ann's address holds.
     fn ann_address(&mut self) -> String {
         let ann = self.ann.clone();
         self.listed(&ann, "address")["values"][0]["id"].as_str().unwrap().to_string()
     }
 
-    /// The rows of `object`'s card on a new diagram of Shop that shows it.
     fn rows(&mut self, object: &str) -> Vec<String> {
         let d = run(&mut self.s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": self.shop, "name": "D" }));
         run(&mut self.s, "diagram.place", json!({ "diagram": d, "element": object }));
@@ -218,10 +189,6 @@ impl Shop {
     }
 }
 
-/// An Address is set field by field: the slot holds one InstanceValue naming a data value of Address,
-/// which the Model holds, never a package, with a slot for each field given, in the data type's
-/// attribute order, whatever order they were given in. It reads back field by field, and the card
-/// writes it in parentheses. It is no object: Shop lists ann and bob alone.
 #[test]
 fn a_data_value_is_set_field_by_field_and_read_back() {
     let mut f = shop();
@@ -242,9 +209,6 @@ fn a_data_value_is_set_field_by_field_and_read_back() {
     assert!(f.rows(&ann).contains(&"address = (street = \"1 Main St\", city = \"Springfield\")".to_string()), "{:?}", f.rows(&ann));
 }
 
-/// Given again, the data value is written in place: it, each slot of a field given again and each value
-/// written over keep their ids; a field left out loses its slot. One of its fields set by its own id
-/// keeps them too, as does one given by its id at another place. Undone, every id is back.
 #[test]
 fn edits_keep_every_id() {
     let mut f = shop();
@@ -272,8 +236,6 @@ fn edits_keep_every_id() {
     assert_eq!(fields, ["street = \"3 Oak St\"", "city = \"Springfield\""], "zip, left out, has no slot");
     assert_eq!(all_of(st, SLOT).len(), 3, "ann's address and the two fields");
 
-    // Given by its id, a data value keeps it wherever it now stands: the first of two taken away, the
-    // second is the same element, and the first is gone with its fields.
     let homes = f.set(&ann, "homes", json!([{ "fields": { "street": "North" } }, { "fields": { "street": "South" } }]));
     let second = homes["values"][1].clone();
     let after = f.set(&ann, "homes", json!([second]));
@@ -282,8 +244,6 @@ fn edits_keep_every_id() {
     assert_eq!(named_once(f.s.doc()), 2, "ann's address and South");
 }
 
-/// A data value given by its id keeps it, and the slots of its fields keep theirs, at whatever place it
-/// is given, later than the one it holds too; one given without an id beside it is a new one.
 #[test]
 fn a_data_value_given_by_its_id_keeps_it_at_any_place() {
     let mut f = shop();
@@ -307,8 +267,6 @@ fn a_data_value_given_by_its_id_keeps_it_at_any_place() {
     assert_eq!(named_once(f.s.doc()), 3);
 }
 
-/// A data value given by its id alone is kept as it is, its fields neither read nor written, beside one
-/// given anew. An id alone that the slot holds no data value by is refused, typed, changing nothing.
 #[test]
 fn a_data_value_given_by_its_id_alone_is_kept_as_it_is() {
     let mut f = shop();
@@ -326,9 +284,6 @@ fn a_data_value_given_by_its_id_alone_is_kept_as_it_is() {
     }
 }
 
-/// A data value holds data values: Address's geo is a Geo, written inside its holder's parentheses,
-/// read back alike, and given anew a copy, never shared. Two that say the same are one value, which a
-/// unique feature holds once.
 #[test]
 fn a_data_value_holds_data_values() {
     let mut f = shop();
@@ -348,9 +303,6 @@ fn a_data_value_holds_data_values() {
     assert_ne!(homes["values"][0]["fields"]["geo"][0]["id"], read["fields"]["geo"][0]["id"]);
 }
 
-/// A field's value is read by its type as a slot's is; what does not fit is refused, said by the path
-/// from the feature, `address.zip`, or from its holder where the data value itself is set,
-/// `ann.address.zip`; a key that names no field is refused with the fields there are.
 #[test]
 fn refusals_name_the_holder_path() {
     let mut f = shop();
@@ -378,9 +330,6 @@ fn refusals_name_the_holder_path() {
     assert!(e.message.contains("is no value of sku"), "a primitive type of the model's own takes text alone: {}", e.message);
 }
 
-/// An attribute retyped from a data type to a class while a data value is set takes an object in its
-/// place: the data value goes with the value it was, its own data values too, never left named by
-/// nothing.
 #[test]
 fn a_value_of_another_kind_in_a_data_values_place_takes_it_along() {
     let mut f = shop();
@@ -396,10 +345,6 @@ fn a_value_of_another_kind_in_a_data_values_place_takes_it_along() {
     assert_eq!(named_once(f.s.doc()), 0, "the address and its geo are gone");
 }
 
-/// Taking a slot or a value away takes the data value it names with it, at any depth, so none is left
-/// that nothing names: the value written over, the values past those given, null given, the slot
-/// cleared, the field cleared on the data value, and the holder removed. Undone, each is back with its
-/// ids.
 #[test]
 fn nothing_is_left_behind_when_a_slot_or_a_value_goes() {
     let mut f = shop();
@@ -435,9 +380,6 @@ fn nothing_is_left_behind_when_a_slot_or_a_value_goes() {
     assert_eq!(all_of(st, INSTANCE_SPECIFICATION), [obj(st, &f.bob)], "bob alone is left");
 }
 
-/// A field, or the data type, that a data value sets stays while it does, the refusal saying where by its
-/// holder, as an object's is said; cleared, it goes and leaves nothing behind. Removed with the holder,
-/// the data type takes the data value along. An object a field names goes, its value with it.
 #[test]
 fn removing_the_field_or_the_data_type_is_refused_while_a_data_value_sets_it() {
     let mut f = shop();
@@ -466,9 +408,6 @@ fn removing_the_field_or_the_data_type_is_refused_while_a_data_value_sets_it() {
     assert!(all_of(st, SLOT).is_empty() && all_of(st, INSTANCE_VALUE).is_empty() && all_of(st, INSTANCE_SPECIFICATION).is_empty());
 }
 
-/// A generalization through which alone a data value inherits a field it sets stays while it does, as
-/// an object's does, the refusal saying where by its holder, `address.country` on ann, never
-/// `: Address`; cleared, the generalization goes and takes along the slot it left empty.
 #[test]
 fn a_generalization_a_data_value_inherits_a_field_it_sets_through_stays() {
     let mut f = shop();
@@ -491,8 +430,6 @@ fn a_generalization_a_data_value_inherits_a_field_it_sets_through_stays() {
     assert_eq!(fields, ["street = \"1 Main St\""]);
 }
 
-/// A data value's slots are checked by the objects' rules, each finding said through its holder,
-/// `Shop::ann::address::street`, and listed with the package of the object that holds it.
 #[test]
 fn findings_check_a_data_value_s_slots_by_its_holder_path() {
     let mut f = shop();
@@ -509,7 +446,6 @@ fn findings_check_a_data_value_s_slots_by_its_holder_path() {
     assert_eq!(listed["findings"].as_array().map(Vec::len), Some(1), "{listed}");
 }
 
-/// Saved and opened again, a data value is as it was, ids and all, and reads back alike.
 #[test]
 fn save_and_reopen_keeps_it() {
     let mut f = shop();
@@ -523,10 +459,6 @@ fn save_and_reopen_keeps_it() {
     assert_eq!(again.rows(&ann), rows);
 }
 
-/// A circle of data values, which no command makes but a file may hold and opening it lets in: one whose
-/// field `next` holds itself, inside ann's address, and two that hold each other, bob's address. Each
-/// read ends: listing gives so many data values deep and the one past them by its id alone, the card and
-/// the findings finish, and clearing or removing what holds a circle takes it whole.
 #[test]
 fn a_circle_of_data_values_a_file_holds_is_read_so_deep_and_taken_whole() {
     let mut f = shop();
@@ -539,7 +471,6 @@ fn a_circle_of_data_values_a_file_holds_is_read_so_deep_and_taken_whole() {
     let id = |v: &Json| v["id"].as_str().unwrap().to_string();
     let (elm, oak, ash) = (id(&a["fields"]["next"][0]), id(&b), id(&b["fields"]["next"][0]));
 
-    // As a file holds them: Elm's next names Elm, and Ash's next names Oak.
     let mut st = reopened(&f.s, 1 << 40);
     let mut close = |from: &str, to: &str| {
         let (from, to, next) = (obj(&st, from), obj(&st, to), obj(&st, &next));
@@ -555,7 +486,6 @@ fn a_circle_of_data_values_a_file_holds_is_read_so_deep_and_taken_whole() {
     f.s = session_over(through_rows(&st, 1 << 41));
 
     let exec = |f: &mut Shop, cmd: &str, p: Json| f.s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value;
-    // Down `next` from a listed address to the value past the deepest one listed whole.
     let last = |v: &Json| {
         let (mut at, mut deep) = (v.clone(), 0);
         while at.get("fields").is_some() {

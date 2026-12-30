@@ -1,11 +1,3 @@
-//! Build metadata: the commit and date come from the `ARCHFORGE_BUILD_SHA` and
-//! `ARCHFORGE_BUILD_DATE` environment variables at compile time; without them the binary reports a
-//! dev build.
-//!
-//! On Windows with the MSVC toolchain, it also writes the version and icon resource and
-//! hands it to the linker. The icon is `dist/icons/archforge.ico`, rendered by `packaging/icons.sh`.
-//! With `ARCHFORGE_REQUIRE_RESOURCES=1`, set for release builds, a missing icon fails the build.
-
 #[path = "src/winres.rs"]
 #[allow(dead_code)]
 mod winres;

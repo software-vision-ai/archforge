@@ -1,10 +1,3 @@
-//! Actors and their figures at random (AR-1073): a person at the window and an agent add, rename, move,
-//! describe, place, move, resize, take off and delete them, delete packages and diagrams with
-//! them, and take steps back and again, in any order. A plain list kept beside the project ([`Plain`]) says
-//! what each step does. After each the project holds that and nothing else: every actor is in one package
-//! that is there, no two of one name in one package, no figure stands without its actor, a figure moved
-//! changes one diagram, and undo gives back exactly what was there. Opened again, all of it is there.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -22,8 +15,6 @@ use egui::{Key, Modifiers};
 use serde_json::{Value as Json, json};
 
 const RENAME: &str = "workspace.canvas.rename";
-/// Names of which some are one name for a package, one is of no letters the fonts of a test have, and one
-/// takes more lines than a figure shows.
 const NAMES: [&str; 7] = [
     "Member",
     "member",
@@ -49,15 +40,12 @@ struct Actor {
     says: String,
 }
 
-/// A figure: its node and where it stands, `[x, y, width, height]`.
 #[derive(Debug, Clone, PartialEq)]
 struct Figure {
     node: String,
     at: [f64; 4],
 }
 
-/// What the project should hold: the packages, the actors, the diagrams with the package each is of, and the
-/// figures by their diagram and their actor. Everything by its id.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Plain {
     packages: BTreeMap<String, Package>,
@@ -67,7 +55,6 @@ struct Plain {
 }
 
 impl Plain {
-    /// What the project holds, as an agent reads it.
     fn read(h: &mut Window) -> Plain {
         let word = |of: &Json, key: &str| of[key].as_str().unwrap_or_default().to_string();
         let mut plain = Plain::default();
@@ -92,12 +79,10 @@ impl Plain {
         plain
     }
 
-    /// Whether `package` has an actor of `name` in any case other than `but`.
     fn taken(&self, package: &str, name: &str, but: &str) -> bool {
         self.actors.iter().any(|(id, a)| id != but && a.package == package && a.name.to_lowercase() == name.to_lowercase())
     }
 
-    /// Takes the actor away with every figure of it.
     fn remove(&mut self, actor: &str) {
         self.actors.remove(actor);
         self.figures.retain(|(_, of), _| of != actor);
@@ -108,17 +93,13 @@ impl Plain {
         self.figures.retain(|(on, _), _| on != d);
     }
 
-    /// The figures of the diagram `d`, each with its actor.
     fn on<'a>(&'a self, d: &'a str) -> impl Iterator<Item = (&'a String, &'a Figure)> {
         self.figures.iter().filter(move |((on, _), _)| on == d).map(|((_, actor), figure)| (actor, figure))
     }
 }
 
-/// How often each kind of step was taken, by its name.
 type Met = BTreeMap<&'static str, u32>;
 
-/// A project under change: the window, the plain list with the rows of the project then, and those before
-/// and after the steps to take back and again.
 struct Walk {
     h: Window,
     n: Numbers,
@@ -127,13 +108,10 @@ struct Walk {
     future: Vec<(Plain, Arc<Rows>)>,
     did: Vec<String>,
     met: Met,
-    /// A number for each name that no other element is to have.
     fresh: usize,
 }
 
 impl Walk {
-    /// A project with the packages Services, Loans in it and Shop, an actor in each of the first two, and two
-    /// use case diagrams, one of them open.
     fn new(seed: u64) -> Walk {
         let mut h = workspace_harness(ThemeKind::Light, egui::vec2(SIZE.x, 1300.0));
         h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
@@ -163,15 +141,12 @@ impl Walk {
         NAMES[self.n.under(NAMES.len())]
     }
 
-    /// What an agent's command answers, or none where it is refused.
     fn may(&mut self, command: &str, params: Json) -> Option<Json> {
         let answer = archforge_ui_egui::control::answer(self.h.state_mut(), "engine.execute", &json!({ "command": command, "params": params }));
         self.h.run();
         Some(answer.ok()?["result"].clone())
     }
 
-    /// The step `what` is over and should have left `wanted`: the project holds that and nothing else, as
-    /// one step to take back, or no step where nothing was to change.
     fn is(&mut self, what: &'static str, wanted: Plain) {
         *self.met.entry(what).or_default() += 1;
         let (is, rows) = (Plain::read(&mut self.h), rows_now(&self.h));
@@ -185,7 +160,6 @@ impl Walk {
         self.ruled();
     }
 
-    /// What holds whatever was done, and that the window shows it.
     fn ruled(&mut self) {
         let plain = &self.now.0;
         for (id, a) in &plain.actors {
@@ -206,7 +180,6 @@ impl Walk {
         assert!(drawn <= plain.on(&d).count(), "no figure but the diagram's: {:#?}", self.did);
     }
 
-    /// Takes a step back, or again, by the keys or by the agent.
     fn turn(&mut self, back: bool) {
         let by_key = self.n.under(2) == 0;
         let (from, to) = if back { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
@@ -214,7 +187,6 @@ impl Walk {
         to.push(std::mem::replace(&mut self.now, then));
         self.did.push(format!("{} by key: {by_key}", if back { "undo" } else { "redo" }));
         if by_key {
-            // The canvas has the keyboard, and no field takes the key for its own text.
             tap(&mut self.h, Key::Escape);
             key(&mut self.h, Key::Z, if back { Modifiers::COMMAND } else { Modifiers::COMMAND | Modifiers::SHIFT });
         } else {
@@ -227,7 +199,6 @@ impl Walk {
         self.ruled();
     }
 
-    /// An agent's step.
     fn agent(&mut self) {
         let mut plain = self.now.0.clone();
         let was = plain.clone();
@@ -280,7 +251,6 @@ impl Walk {
                 self.is(if made.is_some() { "place" } else { "place refused" }, plain);
             }
             (8 | 9, Some(_), Some(d)) => {
-                // Both or neither, in one step.
                 let taken = was.taken(package, name, "");
                 let on = if self.n.under(3) == 0 { package } else { d };
                 self.did.push(format!("agent adds {name} to {package} and places it on {on}"));
@@ -356,8 +326,6 @@ impl Walk {
         }
     }
 
-    /// Notes in `plain` the figure that `went` onto the diagram `d` for `actor`, at `at` where that is known.
-    /// Refused is one that is there already and nothing else.
     fn placed(&mut self, plain: &mut Plain, d: &str, actor: &str, went: bool, at: Option<[f64; 2]>) {
         let key = (d.to_string(), actor.to_string());
         assert_eq!(went, !plain.figures.contains_key(&key), "{:#?}", self.did);
@@ -370,8 +338,6 @@ impl Walk {
         }
     }
 
-    /// A package that holds others or none goes, by an agent or by Delete in Models: what it holds goes up to the
-    /// package around it, its diagrams too, and it stays where two actors would share a name.
     fn delete_package(&mut self, person: bool) {
         let was = self.now.0.clone();
         let inner: BTreeMap<String, Package> = was.packages.clone().into_iter().filter(|(_, p)| p.parent.is_some()).collect();
@@ -400,8 +366,6 @@ impl Walk {
         self.is(if clash { "delete a package refused" } else { "delete a package" }, plain);
     }
 
-    /// A person's step, most of them at a figure of the diagram open: brought into sight by dropping its actor
-    /// on it again, or placed so.
     fn person(&mut self) {
         let was = self.now.0.clone();
         let mut plain = was.clone();
@@ -458,7 +422,6 @@ impl Walk {
                 self.is("nudge", plain);
             }
             3 => {
-                // Only one that no other lies on can be taken by its name.
                 let on = rect_of(&self.h, &name_id(&figure.node)).center();
                 let covers = |f: &Figure| f.node != figure.node && rect_of(&self.h, &node_id(&f.node)).contains(on);
                 if was.on(&d).any(|(_, f)| has_id(&self.h, &node_id(&f.node)) && covers(f)) {
@@ -467,7 +430,6 @@ impl Walk {
                 self.did.push("drags the figure".into());
                 drag(&mut self.h, on, on + egui::vec2(-70.0, 45.0));
                 let to = Plain::read(&mut self.h).figures[&key_of].at;
-                // It may come to rest in line with another.
                 let off = (to[0] - figure.at[0] + 70.0).abs().max((to[1] - figure.at[1] - 45.0).abs());
                 assert!(off <= 8.0 && to[2..] == figure.at[2..], "{to:?} from {figure:?}: {:#?}", self.did);
                 plain.figures.get_mut(&key_of).unwrap().at = to;
@@ -490,7 +452,6 @@ impl Walk {
         }
     }
 
-    /// Unfolds Models so that the row of `actor` shows.
     fn show(&mut self, actor: &str) {
         self.h.state_mut().state.show_explorer(Explorer::Models);
         let packages: Vec<Uuid> = self.now.0.packages.keys().map(|p| Uuid::parse(p).unwrap()).collect();
@@ -500,7 +461,6 @@ impl Walk {
     }
 }
 
-/// `rounds` walks of 40 steps from the seed `first` on, each project opened again at its end.
 fn walks(first: u64, rounds: u64) -> Met {
     let mut met = Met::new();
     for seed in first..first + rounds {
@@ -523,7 +483,6 @@ fn walks(first: u64, rounds: u64) -> Met {
     met
 }
 
-/// Every kind of step that a walk takes, those refused among them.
 const STEPS: [&str; 31] = [
     "add",
     "add a diagram",
@@ -565,7 +524,6 @@ fn actors_are_right_after_any_changes() {
     assert!(never.is_empty(), "never taken: {never:?} of {met:?}");
 }
 
-/// The walks of [`actors_are_right_after_any_changes`], many more of them and others every night.
 #[test]
 #[ignore = "a long run"]
 fn long_run_actors_after_any_changes() {

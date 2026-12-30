@@ -1,11 +1,7 @@
-//! A UML diagram while a version shows: every way of editing it is off (its rows' menus and keys,
-//! the Model menu, a node's corners, a turn's undo), and the banner says what shows and goes back.
-
 use serde_json::json;
 
 use super::*;
 
-/// A sample project with a conversation, viewing its only version, its diagram open.
 fn viewing() -> (Harness<'static, Shell>, (archforge_ui_egui::chat_fixture::Rig, (String, archforge_mof::Uuid)), std::sync::Arc<SavingHost>) {
     let (mut h, rig, host, _) = chat_and_a_version(ThemeKind::Light);
     let store = h.state().session.as_ref().unwrap().doc();
@@ -30,13 +26,11 @@ fn viewing() -> (Harness<'static, Shell>, (archforge_ui_egui::chat_fixture::Rig,
     (h, (rig, (note, skill)), host)
 }
 
-/// The first control whose id starts with `prefix`, its centre.
 fn centre_of(h: &Harness<'static, Shell>, prefix: &str) -> egui::Pos2 {
     let id = ids(h).into_iter().find(|i| i.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix}"));
     rect_of(h, &id).center()
 }
 
-/// The small squares of a node's corner handles, drawn in the accent.
 fn corner_squares(h: &Harness<'static, Shell>) -> usize {
     let accent = archforge_ui_egui::ux::palette(h.state().state.theme == ThemeKind::Dark).accent;
     rect_shapes(h)
@@ -47,7 +41,6 @@ fn corner_squares(h: &Harness<'static, Shell>) -> usize {
         .count()
 }
 
-/// While a version shows, a diagram row offers neither its menu nor its Delete key (AR-644).
 #[test]
 fn a_diagram_row_has_no_menu_and_no_delete_key_while_a_version_shows() {
     in_both(viewing, |mut h, _rig, _host| {
@@ -66,7 +59,6 @@ fn a_diagram_row_has_no_menu_and_no_delete_key_while_a_version_shows() {
     });
 }
 
-/// While a version shows the diagram, the Model menu lists its rows but none can be picked.
 #[test]
 fn the_model_menu_is_off_while_a_version_shows() {
     in_both(viewing, |mut h, _rig, _host| {
@@ -82,7 +74,6 @@ fn the_model_menu_is_off_while_a_version_shows() {
     });
 }
 
-/// A selected node's corners, which resize, are not drawn while a version shows; its ring is.
 #[test]
 fn a_selected_node_has_no_corners_while_a_version_shows() {
     in_both(viewing, |mut h, _rig, _host| {
@@ -107,8 +98,6 @@ fn a_selected_node_has_no_corners_while_a_version_shows() {
     });
 }
 
-/// The tools that draw are said as off while a version shows, each by its own name and with why, and
-/// as on again over current work (AR-899).
 #[test]
 fn the_tools_that_draw_are_said_as_off_while_a_version_shows() {
     use archforge_ui_egui::testing::{off_words, said, unnamed};
@@ -129,7 +118,6 @@ fn the_tools_that_draw_are_said_as_off_while_a_version_shows() {
     });
 }
 
-/// That nothing changed, nothing was refused, and nothing that edits has opened.
 #[track_caller]
 fn still_only_looking(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, what: &str) {
     let s = h.state();
@@ -147,8 +135,6 @@ fn still_only_looking(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::R
     assert_eq!(s.canvas.tool, archforge_shell_api::canvas::Tool::Select, "{what} armed a tool");
 }
 
-/// Every way of editing is off while a version shows: the keys, the tools, the explorer's and
-/// diagrams' actions, the canvas's gestures and Properties.
 #[test]
 fn every_way_of_editing_is_off_while_a_version_shows() {
     use egui::{Key, Modifiers as M};
@@ -233,7 +219,6 @@ fn every_way_of_editing_is_off_while_a_version_shows() {
     });
 }
 
-/// The banner goes back, the toolbar's looking tools stay on and the status bar says so.
 #[test]
 fn the_banner_says_what_shows_and_goes_back() {
     in_both(viewing, |mut h, _rig, _host| {
@@ -265,7 +250,6 @@ fn the_banner_says_what_shows_and_goes_back() {
     });
 }
 
-/// Undoing a turn from its card is offered on current work and not while a version shows.
 #[test]
 fn a_turns_undo_is_off_while_a_version_shows() {
     use archforge_ui_egui::chat::ChatEvent;
@@ -291,10 +275,6 @@ fn a_turns_undo_is_off_while_a_version_shows() {
     });
 }
 
-/// While a version shows, a package's card starts no line: selected, it has no handle to draw one,
-/// and the Relationship tool, armed anyway for a dependency and dragged from it onto a class, draws
-/// nothing and changes nothing; back in current work the selected card has its handle. In light and
-/// dark.
 #[test]
 fn a_package_card_starts_no_line_while_a_version_shows() {
     use uml_relate::Relate;
@@ -334,8 +314,6 @@ fn a_package_card_starts_no_line_while_a_version_shows() {
         let s = h.state();
         assert_eq!(rows_now(&h).as_ref(), rows.as_ref(), "{theme:?}: the version is as it was");
         assert_eq!((s.viewing(), &s.canvas.notice, s.canvas.gesture.is_none()), (Some("c1"), &None, true), "{theme:?}: no gesture began");
-        // Nor does a dependency let go on empty canvas ask for its new supplier; one asking as the
-        // version came to show closes, nothing written.
         drag(&mut h, at, at + egui::vec2(330.0, 0.0));
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: no chooser of a new supplier");
         let (source, node) =

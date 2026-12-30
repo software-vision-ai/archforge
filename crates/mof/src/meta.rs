@@ -1,21 +1,11 @@
-//! The meta-metamodel (M3): what a metamodel is made of. A `Metamodel` is an immutable description
-//! of classes, properties and data types, built once by generated code (or a hand-written toy)
-//! through the `Builder`, which checks it. A `Universe` resolves several metamodels into one id
-//! space: inheritance flattened, subsets and derived unions wired, opposites checked.
-//!
-//! EMOF plus what UML needs: subsets, derived unions, redefinitions (resolved read-only) and
-//! association-owned ends. No operations, no package merge, no OCL, no profiles.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
 use crate::value::Value;
 
-/// Ids are global: the metamodel's index in the high half, the local index in the low half.
 macro_rules! id_type {
-    ($name:ident, $what:literal) => {
-        #[doc = concat!("The id of ", $what, ": metamodel index << 16 | local index.")]
+    ($name:ident) => {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
         pub struct $name(pub u32);
 
@@ -33,16 +23,14 @@ macro_rules! id_type {
     };
 }
 
-id_type!(ClassId, "a class");
-id_type!(PropId, "a property");
-id_type!(DataId, "a data type");
+id_type!(ClassId);
+id_type!(PropId);
+id_type!(DataId);
 
-/// What a property is typed by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TypeRef {
     Class(ClassId),
     Data(DataId),
-    /// Any object of any metamodel (MOF's Element), for trace links and comments.
     Any,
 }
 
@@ -70,7 +58,6 @@ pub struct Class {
     pub uri: Arc<str>,
     pub is_abstract: bool,
     pub supers: Vec<ClassId>,
-    /// The properties this class declares itself, in order.
     pub own_props: Vec<PropId>,
     pub doc: Arc<str>,
 }
@@ -81,7 +68,6 @@ pub struct Property {
     pub owner: ClassId,
     pub ty: TypeRef,
     pub lower: u32,
-    /// None is `*`.
     pub upper: Option<u32>,
     pub is_ordered: bool,
     pub is_unique: bool,
@@ -90,7 +76,6 @@ pub struct Property {
     pub is_derived_union: bool,
     pub is_read_only: bool,
     pub is_id: bool,
-    /// The property that names its owner, for the name index and namespace rules.
     pub is_name: bool,
     pub opposite: Option<PropId>,
     pub subsets: Vec<PropId>,
@@ -104,27 +89,23 @@ impl Property {
         self.upper != Some(1)
     }
 
-    /// Whether values of it are kept in the store (not derived).
     pub fn is_stored(&self) -> bool {
         !self.is_derived && !self.is_derived_union
     }
 }
 
-/// One metamodel, as its generator describes it.
 #[derive(Debug)]
 pub struct Metamodel {
     pub index: u16,
     pub uri: Arc<str>,
     pub name: Arc<str>,
     pub version: Arc<str>,
-    /// A hash of the description the generator read, so a project can say which it conforms to.
     pub content_hash: Arc<str>,
     pub classes: Vec<Class>,
     pub props: Vec<Property>,
     pub data_types: Vec<DataType>,
 }
 
-/// Why a metamodel or a universe is not well formed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetaError(pub String);
 
@@ -134,7 +115,6 @@ impl fmt::Display for MetaError {
     }
 }
 
-/// Builds a metamodel, checking names and references as they come.
 pub struct Builder {
     mm: Metamodel,
 }
@@ -155,7 +135,6 @@ impl Builder {
         }
     }
 
-    /// Adds a class; its id is its position.
     pub fn class(&mut self, name: &str, is_abstract: bool, supers: &[ClassId], doc: &str) -> Result<ClassId, MetaError> {
         plain_name(name)?;
         if self.mm.classes.len() >= u16::MAX as usize {
@@ -200,7 +179,6 @@ impl Builder {
         Ok(id)
     }
 
-    /// Adds a property to a class of this metamodel; its id is its position.
     pub fn property(&mut self, spec: PropertySpec<'_>) -> Result<PropId, MetaError> {
         plain_name(spec.name)?;
         if self.mm.props.len() >= u16::MAX as usize {
@@ -271,7 +249,6 @@ impl Builder {
     }
 }
 
-/// What `Builder::property` takes; the defaults are MOF's.
 pub struct PropertySpec<'a> {
     pub name: &'a str,
     pub owner: ClassId,
@@ -294,7 +271,6 @@ pub struct PropertySpec<'a> {
 }
 
 impl<'a> PropertySpec<'a> {
-    /// A single-valued optional property with MOF's defaults.
     pub fn new(name: &'a str, owner: ClassId, ty: TypeRef) -> PropertySpec<'a> {
         PropertySpec {
             name,
@@ -373,23 +349,16 @@ fn plain_name(name: &str) -> Result<(), MetaError> {
     if ok { Ok(()) } else { Err(MetaError(format!("{name:?} is not a plain identifier"))) }
 }
 
-/// A class as the universe resolved it.
 #[derive(Debug, Clone, Default)]
 pub struct ClassInfo {
-    /// The class and every ancestor, sorted.
     pub all_supers: Vec<ClassId>,
-    /// Every property the class has, inherited first, in declaration order, redefined ones replaced.
     pub all_props: Vec<PropId>,
-    /// The stored properties among them.
     pub stored: Vec<PropId>,
     pub name_prop: Option<PropId>,
-    /// For each derived union of the class: the stored properties whose values make it up.
     pub unions: BTreeMap<PropId, Vec<PropId>>,
-    /// For each stored property: the stored properties it (transitively) subsets, which follow it.
     pub subsetted: BTreeMap<PropId, Vec<PropId>>,
 }
 
-/// Several metamodels resolved into one id space.
 #[derive(Debug)]
 pub struct Universe {
     metamodels: BTreeMap<u16, Arc<Metamodel>>,
@@ -433,7 +402,6 @@ impl Universe {
         self.infos.keys().copied()
     }
 
-    /// Whether an object of `class` may be a value of a property typed `ty`.
     pub fn conforms(&self, class: ClassId, ty: TypeRef) -> bool {
         match ty {
             TypeRef::Any => true,
@@ -442,12 +410,10 @@ impl Universe {
         }
     }
 
-    /// Whether `class` has the property `prop`.
     pub fn has(&self, class: ClassId, prop: PropId) -> bool {
         self.infos.get(&class).is_some_and(|i| i.all_props.contains(&prop))
     }
 
-    /// The class's name, for messages.
     pub fn class_name(&self, id: ClassId) -> String {
         self.class(id).map_or_else(|| format!("class {}", id.0), |c| c.name.to_string())
     }
@@ -462,7 +428,6 @@ impl Universe {
     fn resolve(&mut self) -> Result<(), MetaError> {
         let ids: Vec<ClassId> =
             self.metamodels.values().flat_map(|mm| (0..mm.classes.len() as u16).map(move |i| ClassId::new(mm.index, i))).collect();
-        // No inheritance cycle anywhere, before any walk that would follow one.
         for id in &ids {
             let mut seen = BTreeSet::new();
             let mut stack: Vec<ClassId> = self.class(*id).map(|c| c.supers.clone()).unwrap_or_default();
@@ -475,7 +440,6 @@ impl Universe {
                 }
             }
         }
-        // The flattened properties.
         for id in &ids {
             let mut all = BTreeSet::new();
             let mut stack = vec![*id];
@@ -499,7 +463,6 @@ impl Universe {
             let mut ordered: Vec<ClassId> = Vec::new();
             self.linearize(*id, &mut ordered);
             let mut all_props: Vec<PropId> = Vec::new();
-            // What a redefined property is called in this class: a subset of it follows.
             let mut redefined: BTreeMap<PropId, PropId> = BTreeMap::new();
             for c in &ordered {
                 if let Some(cl) = self.class(*c) {
@@ -560,8 +523,6 @@ impl Universe {
             }
             self.infos.insert(*id, ClassInfo { all_supers, all_props, stored, name_prop: names.first().copied(), unions, subsetted });
         }
-        // Every referenced class, data type and property must exist, and opposites must fit
-        // (checked after the inheritance is known).
         for mm in self.metamodels.values() {
             for c in &mm.classes {
                 for s in &c.supers {
@@ -610,7 +571,6 @@ impl Universe {
         Ok(())
     }
 
-    /// Supers first (depth first, each once), then the class itself.
     fn linearize(&self, id: ClassId, out: &mut Vec<ClassId>) {
         if out.contains(&id) {
             return;
@@ -623,8 +583,6 @@ impl Universe {
         out.push(id);
     }
 
-    /// Whether `value` is of the data type or class `ty` (a reference only by kind here; conformance
-    /// of its object is the store's check).
     pub fn value_fits(&self, ty: TypeRef, value: &Value) -> bool {
         match (ty, value) {
             (_, Value::Null) => true,

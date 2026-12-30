@@ -1,24 +1,3 @@
-//! Objects in the shell (AR-969): an object is an ordinary row of its package in Models, after the
-//! package's classifiers and generalization sets, its label its header (`don : Person`,
-//! `archforge_uml::objects::header`), opening onto its slots, one row each (`name = "Don"`), as a
-//! class opens onto its attributes. A stereotype application is never a row: only the objects a
-//! package holds are listed (`archforge_uml::objects::objects`). The search finds an object by the
-//! same header, `Object · Snapshots` beside it, after the classifiers (AR-936).
-//!
-//! An object's Properties hold its name, which renames it and, emptied, makes it anonymous; its
-//! package, a pick moving it there; and its classifiers in their order, each removed from its row and
-//! another added from the model's classifiers; then the Value it specifies (AR-926), typed and
-//! written as it is left, a refusal under it; then its Slots, which give it its values
-//! ([`crate::uml_slots`]). Each change is one undo step through the `uml.object.*` commands. A slot's
-//! row shows its object's panel with the slot's line marked, as a member's shows its class's.
-//!
-//! A classifier's Properties end with its Instances (AR-970): the objects it classifies itself, a
-//! row each, a click selecting one ([`instances_section`]).
-//!
-//! On a UML structure diagram the Object tool makes a new object with its card ([`place_object`]),
-//! and an object dragged from Models gets a card of its own on each diagram it is dropped on
-//! ([`drop_object`]) (AR-945).
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::objects;
 use egui::{Rect, pos2, vec2};
@@ -33,25 +12,15 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
 
-/// The Object tool's key (`workspace.tools.object`).
 pub(crate) const TOOL: &str = "object";
-/// The least width of the Object tool's card: its header is empty yet, and a name and a class given
-/// next, as in `don : Person`, are cut at the least width of a card sized by its header.
 const TOOL_CARD_WIDTH: f64 = 180.0;
 
-/// The Package select's id; its menu's rows add `.{i}`.
 pub const PACKAGE_ID: &str = "workspace.properties.object.package";
-/// The Classifiers section's `+`, its menu's rows `.{i}`; each classifier's row is
-/// [`CLASSIFIER_ROW_ID`]`.{id}`, with `.edit` and `.remove`.
 pub const CLASSIFIER_ADD_ID: &str = "workspace.properties.object.classifiers.add";
 pub const CLASSIFIER_ROW_ID: &str = "workspace.properties.object.classifier";
-/// A classifier's Instances: each object's row is [`INSTANCE_ROW_ID`]`.{id}` (AR-970).
 pub const INSTANCE_ROW_ID: &str = "workspace.properties.class.instance";
-/// The Value field (AR-926); its refusal under it is `.refusal`.
 pub const VALUE_ID: &str = "workspace.properties.object.value";
 
-/// An object's value as typed into its Value field and not yet written, and why it was refused, when
-/// it was (AR-926).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueTyped {
     pub object: Uuid,
@@ -59,18 +28,14 @@ pub struct ValueTyped {
     pub refused: Option<String>,
 }
 
-/// The value the object `o` specifies as it is typed, empty for none.
 fn value_text(store: &Store, o: Obj) -> String {
     objects::specification(store, o).map(|v| archforge_uml::values::text(store, v)).unwrap_or_default()
 }
 
-/// Whether the value typed is not the one `store` has for its object.
 pub(crate) fn value_unkept(store: &Store, typed: &ValueTyped) -> bool {
     store.by_uuid(typed.object).is_some_and(|o| value_text(store, o).trim() != typed.text.trim())
 }
 
-/// Writes `text` as the value of `object`, an empty one clearing it, one undo step; a refusal stays
-/// with the text, said under the field.
 fn write_value(cx: &mut Ctx, object: Uuid, text: String) {
     let typed = match run_cx(cx, "uml.object.set", json!({ "object": object.to_string(), "specification": text })) {
         Ok(_) => {
@@ -84,10 +49,6 @@ fn write_value(cx: &mut Ctx, object: Uuid, text: String) {
     }
 }
 
-/// Writes the value typed for an object that is no longer `subject`, the selection, or the object
-/// whose slot it is, as leaving its field would; a refusal is the panel's notice, naming the object
-/// ([`archforge_shell_api::panels::refused_on_cx`]). One refused already, or typed while only
-/// looking, goes unwritten.
 pub(crate) fn finish_value(cx: &mut Ctx, subject: Option<Uuid>) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let object = subject.map(|id| store.by_uuid(id).and_then(|s| objects::object_of(store, s)).and_then(|o| store.uuid(o).ok()).unwrap_or(id));
@@ -101,9 +62,6 @@ pub(crate) fn finish_value(cx: &mut Ctx, subject: Option<Uuid>) {
     }
 }
 
-/// The Value field at `y` (AR-926): the value the object `o` specifies, as typed, which the card writes
-/// after `=`. What is typed is written as the field is left, an empty text clearing it; Escape gives
-/// it up; a refusal stays under it with the text. Gives the y under it.
 fn value_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, o: Obj, id: Uuid) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let current = value_text(store, o);
@@ -148,8 +106,6 @@ fn value_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, o:
     under_value(cx, ui, p, at, id)
 }
 
-/// Why the value typed for `id` was refused, under the Value field `at`, when it was; gives the y
-/// under it.
 fn under_value(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, id: Uuid) -> f32 {
     let why = uml(cx.notation_states).and_then(|uml| uml.object_value.as_ref()).filter(|v| v.object == id).and_then(|v| v.refused.clone());
     why.map_or(at.bottom() + 6.0, |why| crate::uml_values::refusal_under(cx, ui, p, at, VALUE_ID, &why))
@@ -159,31 +115,23 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// Whether `o` is an object, which an object's row, words and panel are for.
 pub(crate) fn is_object(store: &Store, o: Obj) -> bool {
     objects::is_object(store, o)
 }
 
-/// Whether the object `o` holds a slot, so its row opens.
 pub(crate) fn has_slots(store: &Store, o: Obj) -> bool {
     !objects::slots(store, o).is_empty()
 }
 
-/// The package that holds the object `o`, or the object whose slot `o` is: where it belongs in
-/// Models and where `+` adds beside it.
 pub(crate) fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     let object = objects::object_of(store, o).unwrap_or(o);
     is_object(store, object).then(|| archforge_uml::commands::package_of(store, object)).flatten()
 }
 
-/// The rows of the objects `package` holds, at `depth`, in its order: each object's row, its header
-/// its label, then, when open, a row for each of its slots. A row whose text holds the filter shows,
-/// and an object with a slot that does.
 pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     objects::objects(store, package).into_iter().flat_map(|o| object_rows(store, o, depth, t)).collect()
 }
 
-/// An object's row and, when open, its slots' rows. A folded row builds none of them.
 fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut under = Vec::new();
     if t.filtering() || t.open(o) {
@@ -208,8 +156,6 @@ fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     out
 }
 
-/// How Properties names the object `o`: `Object · in package Snapshots · model`, its title its
-/// header.
 pub(crate) fn words(store: &Store, o: Obj) -> Words {
     let package = archforge_uml::commands::package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
     Words {
@@ -221,23 +167,16 @@ pub(crate) fn words(store: &Store, o: Obj) -> Words {
     }
 }
 
-/// How Properties names the slot `s`, its title its row's text.
 pub(crate) fn slot_words(store: &Store, s: Obj) -> Words {
     Words {
         kind: tr("Slot · model"), word: tr("Slot"), this: tr("This slot"), on_this: tr("On this slot · {n}"), name: objects::slot_text(store, s)
     }
 }
 
-/// Why a slot is not removed from Models: it goes with its object, or when its attribute is cleared,
-/// as `uml.slot.clear` does (AR-952).
 pub(crate) fn slot_refusal(store: &Store, s: Obj) -> Option<String> {
     objects::object_of(store, s).map(|_| tr("A slot goes with its object, or when its attribute is cleared."))
 }
 
-/// The classifiers the object `o` may take besides those it has, each with its label and the note
-/// after it in the menu: its kind, and where two share a name, whatever the case, its package's
-/// path too, so they are told apart. A template parameter's classifier and UML's own metaclasses
-/// are none of the model's; sorted by name.
 pub(crate) fn classifier_choices(store: &Store, o: Obj) -> Vec<(Obj, String, String)> {
     let has = objects::classifiers_of(store, o);
     let mut out: Vec<(Obj, String, String)> = store
@@ -263,8 +202,6 @@ pub(crate) fn classifier_choices(store: &Store, o: Obj) -> Vec<(Obj, String, Str
     out
 }
 
-/// Writes `classifiers` as the object's, in their order, one undo step; a refusal is the panel's
-/// notice.
 fn set_classifiers(cx: &mut Ctx, object: Uuid, classifiers: Vec<Uuid>) {
     let ids: Vec<String> = classifiers.iter().map(Uuid::to_string).collect();
     match run_cx(cx, "uml.object.set", json!({ "object": object.to_string(), "classifiers": ids })) {
@@ -273,10 +210,6 @@ fn set_classifiers(cx: &mut Ctx, object: Uuid, classifiers: Vec<Uuid>) {
     }
 }
 
-/// The Object tool: an object of no name and no classifier in the diagram's package, as Models' `+`
-/// adds one, and its card, sized by its header but no narrower than [`TOOL_CARD_WIDTH`] and centred
-/// under the click, as one undo step; then its name is open for typing, empty. A refusal is the
-/// canvas's notice and leaves neither.
 pub(crate) fn place_object(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
     cx.canvas.notice = None;
     let Some(session) = cx.session.as_mut() else { return };
@@ -310,11 +243,6 @@ pub(crate) fn place_object(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
     }
 }
 
-/// An object dragged from Models onto a UML structure diagram: its card, sized by its header and
-/// centred where it was let go, with the lines of its links to the objects the diagram shows, as one
-/// undo step, then selected; a link object's card sized once its own line is drawn, without the
-/// ends that line says (AR-946). One the diagram shows already is
-/// said so and left; one the diagram may not show, as on a profile's, is refused with the reason.
 pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     if archforge_shell_api::editing::on_diagram(store, d, o) {
@@ -332,15 +260,9 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
     if archforge_uml::links::is_link_object(store, o) && archforge_diagram::commands::edges_showing(store, d, o).is_empty() {
         lines.push(o);
     }
-    // Its size, `figures::object_size`, is UML's for a new node of an object, read once the lines
-    // between the cards already there are drawn.
     archforge_shell_api::editing::place_with_lines_cx(cx, d, o, at, None, &lines, &archforge_uml::UmlNotation, &tr("Place object"));
 }
 
-/// An object's Properties: its Name, which renames it, empty making it anonymous, beside its
-/// Package, a pick moving it there; then its Classifiers in their order, `+` adding one of the
-/// model's, each row's edit selecting it and its remove taking it away; then its Value
-/// (`value_field`, AR-926); then its Slots ([`crate::uml_slots::section`]).
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -351,7 +273,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     let here = archforge_uml::commands::package_of(store, o).map(|pk| crate::uml_panel::package_parts(store, pk)).unwrap_or_default();
     let classifiers: Vec<(Uuid, String, Option<Classifier>)> =
         objects::classifiers_of(store, o).into_iter().filter_map(|c| Some((store.uuid(c).ok()?, name(store, c), Classifier::of(store, c)))).collect();
-    // The name field edits its own name, never the header the title shows.
     let named = Subject { name: own, ..subject.clone() };
     archforge_shell_api::panels::name_field_cx(cx, ui, p, pos2(left, y), half, &named, "uml.object.rename", "object");
     let package = archforge_shell_api::panels::path_select_field_cx(
@@ -397,7 +318,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
     let y = value_field(cx, ui, p, r, y + 10.0, o, id);
     crate::uml_slots::section(cx, ui, p, r, y + 4.0, o, id);
-    // The menus last, over what is below them.
     if cx.panels.menu == Some(menus::OBJECT_CLASSIFIER) {
         let choices = cx.session.as_ref().map(|s| classifier_choices(s.doc(), o)).unwrap_or_default();
         let items: Vec<String> = choices.iter().map(|(_, l, _)| l.clone()).collect();
@@ -415,12 +335,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
 }
 
-/// A classifier's Instances at `y` (AR-970), titled `Instances · n`: the objects it classifies
-/// itself ([`objects::instances_of`]), a row each, the object's icon and header, then, muted, its
-/// package's path below the root when that is not the classifier's own package. A click selects
-/// the object, its package's rows opening in Models. Every row is drawn, however many, and the
-/// body scrolls to them as it does for any long section; with none, a line says so. Gives the y
-/// under it.
 pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, classifier: Obj) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let home = archforge_uml::nesting::home_package(store, classifier);
@@ -451,8 +365,6 @@ pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rec
         }
         let mid = row.center().y;
         ux::icon_mid(&paint, pos2(row.left() + 17.0, mid), &icons::OBJECT, p.text_secondary);
-        // The header takes all the row the package path does not need, and at least 60 % of it,
-        // so a short package never cuts a header that fits beside it; the path takes what is left.
         let room = (width - 44.0).max(0.0);
         let header_room = package.as_ref().map_or(room, |parts| {
             let path = ux::galley(&paint, &parts.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
@@ -470,13 +382,10 @@ pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rec
         }
         y += ROW;
     }
-    // The section's title and its line of none hold no control: the body reaches them all the same.
     cx.registry.reach_past(y);
     y + 10.0
 }
 
-/// The words this module hands to `tr` by a name rather than a literal, for the catalogue's
-/// coverage test: the Classifiers section's `+` hint and its rows' remove hint.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add classifier", "Remove classifier"].into_iter()

@@ -1,16 +1,3 @@
-//! Settings → AI Agents: the default agent, a card for each agent program (Claude with an API
-//! key; Codex signed in with ChatGPT or with an API key), and Check connection and Send test
-//! message with the status badge under them.
-//!
-//! The page shows what this run already knows: the programs were looked for when Archforge
-//! started, through the host; the keys are read from the secure store the first time the page is
-//! drawn (a local read, sending nothing), and kept. Otherwise drawing it runs nothing; only Look
-//! again, Check connection (local), a key's Save or Remove, Send test message and the sign-in
-//! buttons ask the host for anything. A key is typed into a hidden field that keeps no undo
-//! history, handed to the host once and its draft overwritten; afterwards only its last four
-//! characters are shown. The toolkit's own short-lived copies of the field's text, made while it
-//! is drawn, are freed but not overwritten.
-
 use egui::{Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use zeroize::Zeroize;
 
@@ -22,8 +9,6 @@ use crate::settings::{Look, Tone, badge, button, control, focus_ring, icon_butto
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
-/// The page's longest sentences, looked up through `tr` by name; the catalogue test reads them
-/// through [`texts`].
 const INTRO: &str = "Chat talks to an agent program installed on this computer. Archforge finds the program and keeps your keys in the system's secure store. Opening this page sends nothing.";
 const NOT_ON_WINDOWS: &str =
     "AI Agents work on macOS and Linux for now. On Windows, Chat and these settings stay off; everything else in Archforge works as usual.";
@@ -33,53 +18,40 @@ const MISSING: &str =
 const OWN_FILES: &str =
     "The codex program keeps its ChatGPT sign-in in its own files, so this works without the secure store. An API key for Codex would need it.";
 
-/// The sentences the page looks up by name, for the catalogue test.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> [&'static str; 5] {
     [INTRO, NOT_ON_WINDOWS, NO_STORE, MISSING, OWN_FILES]
 }
 
-/// A select's list open on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
     DefaultAgent,
     Model(Provider),
 }
 
-/// The page's own state while Settings is open: the list open, and each agent's key as it is being
-/// typed (overwritten when it is handed over, cancelled or dropped).
 pub struct Page {
     pub menu: Option<Menu>,
-    /// Reserved at the most a key may take, so typing never moves the text and leaves no copy
-    /// behind; overwritten whole, spare room included.
     drafts: [String; 2],
     replacing: [bool; 2],
     refusal: [Option<KeyRefusal>; 2],
     focus_key: Option<Provider>,
-    /// Codex's account was asked to be read again for this opening of the page (AR-222).
     account_asked: bool,
 }
 
 impl Default for Page {
-    /// The page as it opens: no list open, the key fields empty with their room reserved, and
-    /// Codex's account not yet asked for.
     fn default() -> Self {
         Page { menu: None, drafts: [draft_room(), draft_room()], replacing: [false; 2], refusal: [None; 2], focus_key: None, account_asked: false }
     }
 }
 
-/// The page shown again from another section of the dialog: Codex's account is read again, as
-/// when Settings opens (AR-222).
 pub(crate) fn shown_again(page: &mut Page) {
     page.account_asked = false;
 }
 
-/// An empty draft with room for the longest key the field takes, in any characters.
 fn draft_room() -> String {
     String::with_capacity(agents::MAX_KEY_BYTES.saturating_mul(4))
 }
 
-/// Whether anything is typed in either key field (tests).
 #[cfg(test)]
 pub(crate) fn drafted(page: &Page) -> bool {
     page.drafts.iter().any(|d| !d.is_empty())
@@ -110,8 +82,6 @@ fn key_field_id(p: Provider) -> String {
     format!("settings.agents.{}.key", p.key())
 }
 
-/// Drops what was typed into the key fields: the drafts overwritten, and the fields' own memory of
-/// the text (their undo history) cleared.
 pub(crate) fn forget_drafts(ctx: &egui::Context, page: &mut Page) {
     for p in Provider::ALL {
         forget_draft(ctx, page, p);
@@ -124,7 +94,6 @@ fn forget_draft(ctx: &egui::Context, page: &mut Page, p: Provider) {
     egui::text_edit::TextEditState::default().store(ctx, widgets::egui_id(&key_field_id(p)));
 }
 
-/// Where keys are kept, as the sentences name it.
 fn store_name(store: &Store) -> String {
     match store {
         Store::MacKeychain => tr("the macOS Keychain"),
@@ -133,12 +102,10 @@ fn store_name(store: &Store) -> String {
     }
 }
 
-/// How long ago `at` was, for the status badge.
 fn ago(at: u64) -> String {
     ago_secs(crate::home::now().saturating_sub(at))
 }
 
-/// `secs` seconds ago in words: just now, then whole minutes, then whole hours.
 fn ago_secs(secs: u64) -> String {
     if secs < 60 {
         tr("just now")
@@ -149,13 +116,11 @@ fn ago_secs(secs: u64) -> String {
     }
 }
 
-/// What the device-code box says: where to enter the code, and in how many minutes it runs out.
 fn device_code_hint(minutes: u32) -> String {
     let expiry = trn("It runs out in {n} minute.", "It runs out in {n} minutes.", u64::from(minutes));
     format!("{} {expiry}", tr("On any device with a browser, open the sign-in page and enter this code."))
 }
 
-/// An account error in a sentence's words.
 fn account_error(e: &AccountError) -> String {
     match e {
         AccountError::NotAvailableYet => tr("Not available yet"),
@@ -167,7 +132,6 @@ fn account_error(e: &AccountError) -> String {
     }
 }
 
-/// One agent's readiness in the badge's words.
 fn readiness_text(p: Provider, r: Readiness) -> String {
     let agent = [("agent", p.name())];
     fmt(
@@ -188,13 +152,10 @@ fn readiness_text(p: Provider, r: Readiness) -> String {
     )
 }
 
-/// The width a compact button takes for `label`.
 fn button_width(paint: &egui::Painter, p: &Palette, label: &str) -> f32 {
     (ux::galley(paint, label, types::UI, p.text, None).size().x + 20.0).ceil()
 }
 
-/// Draws the page from `top`, `width` wide at `left`; gives how far it reaches below `top`. The
-/// first frame of each opening reads Codex's account again.
 pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, left: f32, top: f32, width: f32) -> f32 {
     let paint = ui.painter().clone();
     ux::text(&paint, pos2(left, top + 26.0), &tr("AI Agents"), types::LEAD, p.text, Some(width));
@@ -202,9 +163,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
     if system != Some(System::Supported) {
         return unavailable(ui, p, system, left, top, width);
     }
-    // The keys are read from the secure store the first time the page is drawn, and kept. Codex's
-    // account is read each time the page opens (AR-222), so a sign-in that expired since shows so;
-    // reading it starts the codex program, so never before the page shows.
     agents::need_keys(shell);
     if !page.account_asked {
         page.account_asked = true;
@@ -215,7 +173,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
     if let Store::Missing { why } = &shell.agents.look.store {
         y = no_store(ui, p, &why.clone(), left, y, width) + 20.0;
     }
-    // The default agent.
     ux::text_mid(&paint, left, y + 14.0, &tr("Default agent"), types::UI, p.text, Some(140.0));
     let default_select = Rect::from_min_size(pos2(left + 152.0, y), vec2(220.0_f32.min(width - 152.0).max(0.0), 28.0));
     let current = shell.state.agents.default_agent;
@@ -229,7 +186,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
     }
     paint.hline(left..=left + width, y, Stroke::new(1.0, p.border));
     y += 24.0;
-    // Check connection and Send test message, their notes beside them, the badge under them.
     let check_label = if shell.agents.checking() { tr("Checking…") } else { tr("Check connection") };
     let test_label = if shell.agents.testing() { tr("Sending…") } else { tr("Send test message") };
     let note_x = left + button_width(&paint, p, &check_label).max(button_width(&paint, p, &test_label)) + 12.0;
@@ -249,7 +205,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
     );
     y += note.max(28.0) + 12.0;
     let default = shell.state.agents.default_agent;
-    // A refused key may be tested again, as the provider may have been wrong for a moment.
     let ready = matches!(agents::readiness(shell, default), Readiness::Ready | Readiness::KeyRefused);
     let accounts = shell.services.agents.is_some();
     let live = ready && accounts && !shell.agents.testing();
@@ -280,7 +235,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
         y = r.bottom() + 4.0;
     }
     y += 24.0;
-    // The open list, over the rest.
     match page.menu {
         Some(Menu::DefaultAgent) => {
             let items: Vec<String> = Provider::ALL.iter().map(|a| a.name().to_string()).collect();
@@ -308,7 +262,6 @@ pub(crate) fn page(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut
     y - top
 }
 
-/// The badge under Check connection and Send test message: what the last of them found.
 fn outcome(shell: &Shell) -> Option<(String, Tone)> {
     if shell.agents.checking() {
         return Some((tr("Checking…"), Tone::Quiet));
@@ -337,7 +290,6 @@ fn outcome(shell: &Shell) -> Option<(String, Tone)> {
     })
 }
 
-/// The page on a system without agents, or a host without the service: why, in a box.
 fn unavailable(ui: &egui::Ui, p: &Palette, system: Option<System>, left: f32, top: f32, width: f32) -> f32 {
     let paint = ui.painter().clone();
     let h = wrapped(
@@ -364,9 +316,6 @@ fn unavailable(ui: &egui::Ui, p: &Palette, system: Option<System>, left: f32, to
     r.bottom() + 28.0 - top
 }
 
-/// The notice for a system without a secure store (A7): keys can't be saved, nothing falls back,
-/// and why in the system's words. The store's answer holds until Archforge restarts, so the notice
-/// says to restart rather than offering to look again.
 fn no_store(ui: &egui::Ui, p: &Palette, why: &str, left: f32, y: f32, width: f32) -> f32 {
     let paint = ui.painter().clone();
     let room = Some((width - 20.0).max(0.0));
@@ -383,7 +332,6 @@ fn no_store(ui: &egui::Ui, p: &Palette, why: &str, left: f32, y: f32, width: f32
     r.bottom()
 }
 
-/// The card's badge: what was found of the program, or Codex's expired sign-in.
 fn card_badge(shell: &Shell, agent: Provider) -> (String, Tone) {
     let program = agent.program();
     match shell.agents.look.program(agent) {
@@ -408,8 +356,6 @@ fn card_badge(shell: &Shell, agent: Provider) -> (String, Tone) {
     }
 }
 
-/// An agent's card: its name and badge, then its key or sign-in and its model, or how to install
-/// its program. Gives its bottom and its model select.
 fn card(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, agent: Provider, left: f32, top: f32, width: f32) -> (f32, Rect) {
     let paint = ui.painter().clone();
     let x = left + 16.0;
@@ -468,8 +414,6 @@ fn card(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, agen
     (card.bottom(), model)
 }
 
-/// How to get the program when it is missing, too old or cannot be used (A3): why, the command,
-/// Look again and the maker's installation guide. Gives where it ends.
 fn install(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, agent: Provider, program: &Program, x: f32, top: f32, inner: f32) -> f32 {
     let paint = ui.painter().clone();
     let names = [("program", agent.program()), ("agent", agent.name())];
@@ -530,9 +474,6 @@ fn install(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, agent: Provider, p
     y + 28.0
 }
 
-/// An agent's API key: the hidden field and Save key, or the saved key masked to its last four
-/// with Replace and Remove; the line under it says where it is kept or what went wrong. Gives
-/// where it ends.
 fn key_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, agent: Provider, x: f32, y: f32, inner: f32) -> f32 {
     let paint = ui.painter().clone();
     let i = slot(agent);
@@ -639,7 +580,6 @@ fn key_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page,
             .char_limit(agents::MAX_KEY_BYTES)
             .desired_width(text_rect.width());
         let resp = ui.put(text_rect, edit);
-        // A hidden field keeps no undo history: no older copy of the key stays in its memory.
         if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), widgets::egui_id(&id)) {
             state.clear_undoer();
             state.store(ui.ctx(), widgets::egui_id(&id));
@@ -723,8 +663,6 @@ fn key_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page,
     field.bottom() + 6.0 + h
 }
 
-/// Codex's sign-in: the two ways, then the ChatGPT sign-in's row (or the device code while a
-/// sign-in runs) or the API key. Gives where it ends.
 fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, x: f32, y: f32, inner: f32) -> f32 {
     let paint = ui.painter().clone();
     let store_missing = shell.agents.look.store.missing();
@@ -744,7 +682,6 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
     match picked {
         Some(0) => {
             shell.state.agents.codex_sign_in = CodexSignIn::ChatGpt;
-            // A key typed for the other way does not wait behind it.
             forget_draft(ui.ctx(), page, Provider::Codex);
             page.replacing[slot(Provider::Codex)] = false;
         }
@@ -756,7 +693,6 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
         return codex_key(shell, ui, p, page, x, y, inner);
     }
     let right = x + inner;
-    // A sign-in under way: its device code, or the wait for the browser.
     if let Some(login) = &shell.agents.login {
         if let Some((code, url, minutes)) = login.code.clone() {
             return device_code(shell, ui, p, x, y, inner, &code, &url, minutes);
@@ -782,7 +718,6 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
             },
             Some((tr("Sign out"), Look::Secondary, !shell.agents.signing_out(), None)),
         ),
-        // Codex may not say whose sign-in expired.
         Some(Ok(CodexAccount::Expired { email })) if email.is_empty() => {
             (tr("Sign-in expired"), Some((tr("Sign in again…"), Look::Primary, true, None)))
         }
@@ -813,8 +748,6 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
         y += wrapped(&paint, pos2(x, y), inner, &account_error(e), types::CAPTION, p.danger, 2) + 4.0;
     }
     let help = match &account {
-        // The codex program always keeps the sign-in in its own files (AR-236); said where no secure
-        // store opened, as that is where the API key's need for one matters.
         Some(Ok(CodexAccount::SignedIn { .. })) if shell.agents.look.store.missing() => tr(OWN_FILES),
         Some(Ok(CodexAccount::SignedIn { .. })) => tr("The codex program keeps this sign-in itself."),
         Some(Ok(_)) => tr("Sign in opens your browser; the codex program keeps the sign-in itself."),
@@ -822,7 +755,6 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
     };
     y += wrapped(&paint, pos2(x, y), inner, &help, types::CAPTION, p.text_muted, 2);
     if matches!(&account, Some(Ok(CodexAccount::NotSignedIn | CodexAccount::Expired { .. }))) {
-        // No browser here: the device code, as a link.
         let label = tr("No browser on this computer? Sign in with a device code.");
         let g = ux::galley(&paint, &label, types::CAPTION, p.accent, Some(inner));
         let r = Rect::from_min_size(pos2(x, y + 2.0), g.size());
@@ -841,16 +773,11 @@ fn codex_sign_in(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut P
     y
 }
 
-/// A row that starts with the person icon, its text centred on the row's line.
 fn person_row(paint: &egui::Painter, p: &Palette, x: f32, y: f32, text: &str, ink: ux::Colour, room: f32) {
     ux::icon_in(paint, Rect::from_center_size(pos2(x + 8.0, y + 14.0), Vec2::splat(16.0)), &icons::PERSON, p.text_secondary);
     ux::text_mid(paint, x + 24.0, y + 14.0, text, types::UI, ink, Some(room.max(0.0)));
 }
 
-/// The device code while Codex's sign-in waits for it to be entered (A6): the code with Copy, the
-/// sign-in page's address under it as selectable text with Copy (or, for an address off the
-/// sign-in host, a line saying Archforge does not open it), then Open sign-in page and Cancel.
-/// Gives where the card's caption ends.
 fn device_code(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, y: f32, inner: f32, code: &str, url: &str, minutes: u32) -> f32 {
     let paint = ui.painter().clone();
     let r = Rect::from_min_size(pos2(x, y), vec2(inner, 168.0));
@@ -909,10 +836,6 @@ fn device_code(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, y: f32
     r.bottom() + 8.0 + h
 }
 
-/// The row under the device code centred on `mid`: the sign-in page's address, at most `room` wide,
-/// as read-only text a person can select, with an icon that copies it, so the code can be entered
-/// on another device. Only an address on the sign-in host (`approved`) is shown; for any other the
-/// row says Archforge does not open it, and nothing copies it.
 fn sign_in_address(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, mid: f32, room: f32, approved: Option<&str>) {
     let id = "settings.agents.codex.address";
     let Some(url) = approved else {
@@ -924,7 +847,6 @@ fn sign_in_address(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, mi
     let row = ui.fonts_mut(|f| f.row_height(&font));
     let width = ux::galley(ui.painter(), url, types::UI, p.text, None).size().x.min(room.max(0.0));
     let at = Rect::from_min_size(pos2(x, mid - row / 2.0), vec2(width, row));
-    // Read-only: a `&str` buffer takes no typing, yet its text can be selected and copied.
     let mut text = url;
     let edit = egui::TextEdit::singleline(&mut text)
         .id(widgets::egui_id(id))
@@ -933,7 +855,6 @@ fn sign_in_address(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, mi
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .desired_width(width);
-    // A field too narrow for the whole address cuts it without a mark: the pointer shows it whole.
     let resp = ui.put(at, edit).on_hover_text(url);
     let _ = resp.clone().accessible_name(tr("Sign-in page address"));
     widgets::record_visible(ui, &mut shell.registry, id, "text", at);
@@ -943,7 +864,6 @@ fn sign_in_address(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, x: f32, mi
     }
 }
 
-/// Codex on an API key: the saved key's row (A3), or the field to paste one.
 fn codex_key(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page, x: f32, y: f32, inner: f32) -> f32 {
     let agent = Provider::Codex;
     let i = slot(agent);
@@ -993,8 +913,6 @@ fn codex_key(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, page: &mut Page,
     y + 36.0 + wrapped(&paint, pos2(x, y + 36.0), inner, &help.0, types::CAPTION, help.1, 2)
 }
 
-/// A filled select showing `value`; a click opens or closes its list. One that is not `live` says
-/// `hover` and opens nothing.
 fn select(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -1024,8 +942,6 @@ fn select(
     }
 }
 
-/// A select's list under `anchor`, on a layer over the dialog, the current item ticked; gives the
-/// index picked, closing on a pick or a click elsewhere.
 fn menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: &mut Page, anchor: Rect, id: &str, items: &[String], current: usize) -> Option<usize> {
     let height = 8.0 + items.len() as f32 * 30.0;
     let r = ux::drop_rect(ui, anchor, anchor.left(), vec2(anchor.width(), height));
@@ -1068,7 +984,6 @@ fn menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: &mut Page, anchor: 
     picked
 }
 
-/// The design's segmented control: two choices, the chosen one raised; gives the one clicked.
 pub(crate) fn segmented(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -1120,7 +1035,6 @@ pub(crate) fn segmented(
     clicked
 }
 
-/// The design's switch, 28 by 16: the accent track with the knob right when on.
 pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, id: &str, r: Rect, on: bool, name: &str) -> Response {
     let paint = ui.painter().clone();
     let resp = control(shell, ui, id, "toggle", r, true);

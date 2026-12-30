@@ -1,17 +1,3 @@
-//! What Properties shows while the active tab shows Effective contents (399-D, FigCraft E2): the
-//! result selected there, read only, under its name and what it is, and its sources, each where it
-//! comes from in words (Local, Imported, Merged), its path as the published result was resolved
-//! with it, never as the live model has it now, beside Open editable source
-//! ([`crate::effective_open`], 399-H), and what it contributes to the result, a row the result
-//! leaves unsettled with what it alone gives it (399-E2). The notation answers all of it from the
-//! published result ([`Arranged::inspect`]), a page of sources at a time, and Show more lists the
-//! next page under them. With no result selected, Properties shows nothing of the authored diagram
-//! to edit, only how to see a result's sources. Under either, while the result is not fully
-//! verified, it lists each check that could not be evaluated, as the Problems section words it
-//! (FigCraft E2). A source revealed from Models or an agent shows and edits as anywhere (399-B); one
-//! revealed from Models takes a picked result's place, and a result picked takes its place back,
-//! but one an agent selects never does (`crate::effective_view`).
-
 use std::sync::Arc;
 
 use archforge_mof::Uuid;
@@ -27,25 +13,15 @@ use crate::settings::{Look, button, focus_ring};
 use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
-/// The automation id of the list of sources, and the stem of each source's.
 const LIST: &str = "workspace.canvas.effective.sources";
 const SOURCE: &str = "workspace.canvas.effective.source";
-/// The automation id of the list of checks the result could not evaluate.
 const UNRESOLVED: &str = "workspace.canvas.effective.unresolved";
 
-/// What Properties shows in the selection's place while the active tab shows Effective contents.
 pub(crate) enum Shown {
-    /// The result selected on the tab `tab`, its sources listed to the end of the `pages`th page.
     Result { tab: Uuid, key: Key, pages: usize, inspection: Arc<Inspection> },
-    /// No result: nothing of the authored diagram.
     Nothing,
 }
 
-/// What Properties shows in place of the selection's while the active tab shows Effective
-/// contents and nothing is selected but the tab's own diagram; none otherwise, so the selection
-/// shows as anywhere. Another result than the last, or one on another tab, lists its first page
-/// from the top. The result is read from its scene only when the scene, the result, its pages or
-/// the language changed since the last frame read it (`panels::State::inspected`).
 pub(crate) fn shown(shell: &mut Shell) -> Option<Shown> {
     let side = side(shell);
     let Some(Some((tab, scene, key))) = side else {
@@ -73,16 +49,10 @@ pub(crate) fn shown(shell: &mut Shell) -> Option<Shown> {
     Some(inspection.map_or(Shown::Nothing, |inspection| Shown::Result { tab, key, pages, inspection }))
 }
 
-/// Whether Properties lists the sources of a result selected on the active tab: it is read only
-/// even while a version shows.
 pub(crate) fn lists(shell: &Shell) -> bool {
     matches!(side(shell), Some(Some(_)))
 }
 
-/// The active tab's side of Properties while it shows Effective contents and nothing but its own
-/// diagram is selected: the tab, the scene published and the result selected in it, or none
-/// selected, as while the tab updates, when nothing is; none while it shows the authored diagram or
-/// something else is selected.
 fn side(shell: &Shell) -> Option<Option<(Uuid, Arc<dyn Arranged>, Key)>> {
     let tab = shell.canvas.active?;
     let Some(Showing::Effective { reading, .. }) = shell.canvas.effective.get(&tab).map(|v| &v.showing) else { return None };
@@ -90,8 +60,6 @@ fn side(shell: &Shell) -> Option<Option<(Uuid, Arc<dyn Arranged>, Key)>> {
     (!crate::effective_view::selected_instead(shell, tab)).then(selected)
 }
 
-/// Draws the heading of what Properties shows at `y` in the panel `r`: the result's name and what
-/// it is, or, with none selected, how to see a result's sources.
 pub(crate) fn heading(ui: &egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown) {
     let (paint, width) = (ui.painter(), (r.width() - 2.0 * PAD).max(0.0));
     match shown {
@@ -106,9 +74,6 @@ pub(crate) fn heading(ui: &egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown
     }
 }
 
-/// Draws what Properties shows under its heading, `shown`, from `y` in the panel `r`: the sources
-/// of the result selected ([`sources`]), then the checks the result could not evaluate
-/// ([`unresolved`]), which show with no result selected too.
 pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, shown: &Shown) {
     let below = match shown {
         Shown::Result { tab, key, pages, inspection } => sources(shell, ui, p, r, y, *tab, key, *pages, inspection),
@@ -117,13 +82,6 @@ pub(crate) fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     unresolved(shell, ui, p, r, below);
 }
 
-/// Draws the sources of the result `key` on the tab `tab`, listed to the end of its `pages`th page
-/// as `inspection` holds them, from `y` in the panel `r`: the section with their count, then each
-/// source, then Show more while a page follows, which lists it too. Gives where the next section
-/// goes. Of the sources, it lays out only the rows in view, where [`Rows`] says they sit, and a row
-/// past either edge, so that Tab and Shift+Tab reach it; the first and the last, which the keyboard
-/// comes to from before and after the list; and the row holding the keyboard, which keeps it
-/// however far the page keys scroll, with its neighbours (AR-910).
 #[allow(clippy::too_many_arguments, reason = "the list is drawn at its place for its tab, result and pages")]
 fn sources(
     shell: &mut Shell,
@@ -171,12 +129,6 @@ fn sources(
     next
 }
 
-/// Draws, from `y` in the panel `r`, the checks the result the active tab published could not
-/// evaluate, while it is not fully verified (FigCraft E2, design "Validation state and edit
-/// contract"): the section with how many there are, then each as the notation words it, whole, and
-/// how many more past those it words. A screen reader reads the list as one, named by its section.
-/// Nothing for a result verified as far as its checks go, or one with known violations, which the
-/// band says.
 fn unresolved(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) {
     let Some(tab) = shell.canvas.active else { return };
     let Some(Showing::Effective { reading: Standing::Published { verification, .. }, .. }) = shell.canvas.effective.get(&tab).map(|v| &v.showing)
@@ -208,12 +160,6 @@ fn unresolved(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) {
     });
 }
 
-/// Where the rows of the sources Properties lists sit ([`rows`]), each from its top to its foot,
-/// from the top of the first, a row 44 points under the one before; and which row each row and
-/// its Open editable source are, by their toolkit ids, so that the row holding the keyboard, or
-/// given it by a screen reader, is laid out wherever it is. With what they were laid out for: the
-/// sources read ([`Inspection`]), held weakly, by identity alone, and the width, fonts and scale
-/// they were laid out at. A reading never changes; another page or language is another reading.
 pub(crate) struct Rows {
     inspection: std::sync::Weak<Inspection>,
     width: f32,
@@ -223,9 +169,6 @@ pub(crate) struct Rows {
     ids: egui::IdMap<usize>,
 }
 
-/// Where the rows of the sources `inspection` lists sit at `width`, as `paint` lays them out
-/// ([`Rows`]): laid out once for each reading, width, fonts and scale, and kept, so a frame with
-/// none of them changed lays out no row it does not draw (AR-910).
 fn rows(shell: &mut Shell, paint: &egui::Painter, p: &Palette, width: f32, inspection: &Arc<Inspection>) -> Arc<Rows> {
     let (fonts, scale) = (shell.fonts.drawn(), paint.ctx().pixels_per_point());
     let of = |k: &Rows| std::ptr::eq(k.inspection.as_ptr(), Arc::as_ptr(inspection)) && (k.width, k.fonts, k.scale) == (width, fonts, scale);
@@ -245,9 +188,6 @@ fn rows(shell: &mut Shell, paint: &egui::Painter, p: &Palette, width: f32, inspe
     rows
 }
 
-/// A source's row laid out at `width` by `paint` ([`row`]), each part where it goes from the row's
-/// top: where it comes from, its path under it, the top of Open editable source beside the path's
-/// first line, what it contributes under them, in turn, each in its colour, and the row's height.
 struct Laid {
     origin: Arc<egui::Galley>,
     path: (f32, Arc<egui::Galley>),
@@ -256,7 +196,6 @@ struct Laid {
     height: f32,
 }
 
-/// [`Laid`] of `source` at `width`, in `p`.
 fn lay_out(paint: &egui::Painter, p: &Palette, width: f32, source: &Source) -> Laid {
     let origin = ux::galley(paint, &source.origin, types::SMALL, p.text_secondary, Some(width));
     let path = ux::galley_rows(paint, &source.path.join(PATH_SEP), types::SMALL, p.text, Some((width - FIELD - 12.0).max(0.0)), usize::MAX);
@@ -270,7 +209,6 @@ fn lay_out(paint: &egui::Painter, p: &Palette, width: f32, source: &Source) -> L
         let at = below + if i == 0 { 22.0 } else { 0.0 };
         below = at + said.size().y;
         given.push((at, said, p.text));
-        // What this source alone gives a row the result leaves unsettled, under it (399-E2).
         if let Some(alternative) = &contribution.alternative {
             let said = ux::galley_rows(paint, alternative, types::SMALL, p.text_secondary, Some(width), usize::MAX);
             let at = below;
@@ -281,13 +219,6 @@ fn lay_out(paint: &egui::Painter, p: &Palette, width: f32, source: &Source) -> L
     Laid { origin, path: (at, path), open, given, height: below }
 }
 
-/// Draws `source` from `y` in the panel `r`: where it comes from, its path, wrapped onto as many
-/// lines as it takes, beside Open editable source (Open read-only source while a version shows), and
-/// what it contributes, each whole, a row the result leaves unsettled with what this source alone
-/// gives it under it (399-E2), as [`lay_out`] sets them. It is one row for a screen reader, named
-/// by where it comes from and its path and described by its contributions; Open editable source,
-/// which the keyboard reaches first, is described by where it comes from and its path too, so it
-/// says which source it opens (399-L). Gives whether Open editable source was pressed.
 fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &Source) -> bool {
     let paint = ui.painter().clone();
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
@@ -297,7 +228,6 @@ fn row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, source: &
     let named_as = fmt(&tr("{origin} · {path}"), &[("origin", &source.origin), ("path", &source.path.join(PATH_SEP))]);
     let id = format!("{SOURCE}.{}", source.id);
     let open = Rect::from_min_size(pos2(r.right() - PAD - FIELD, y + laid.open), Vec2::splat(FIELD));
-    // A version's sources open in it, read only (399-J).
     let words = if shell.viewing().is_some() { tr("Open read-only source") } else { tr("Open editable source") };
     let resp = control(shell, ui, &format!("{id}.open"), "button", open, true).accessible_name(&words).on_hover_text(&words);
     ui.ctx().accesskit_node_builder(resp.id, |node| node.set_description(named_as.as_str()));

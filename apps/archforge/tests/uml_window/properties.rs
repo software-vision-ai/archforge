@@ -1,12 +1,5 @@
-//! Properties through the window: UML's bodies and editors for a class, its members, an
-//! enumeration, a data type, a package, an association's ends and templates, typed, checked and
-//! written as one undo step, their refusals in place, kept in view as the body scrolls, and their
-//! menus where the window has room.
-
 use super::*;
 
-/// A constraint's Apply refused above its buttons, then under them: each time the refusal and both
-/// buttons are in view, and Apply and Cancel are pressed where they show, with no wheel.
 #[test]
 fn a_refused_constraint_keeps_its_buttons_in_view() {
     in_both_appearances(|theme| {
@@ -15,7 +8,6 @@ fn a_refused_constraint_keeps_its_buttons_in_view() {
         assert!(said_in_view(&h, &braces), "{theme:?}: the refusal is in view");
         let at = in_view(&h, CONSTRAINT_APPLY).expect("Apply in view after the refusal");
         assert!(in_view(&h, CONSTRAINT_CANCEL).is_some(), "{theme:?}: Cancel in view after the refusal");
-        // The diagram as the element: refused under the buttons, which stay in view with it.
         let shown = h.state().canvas.active.unwrap();
         uml_of_mut(h.state_mut()).constraint.as_mut().expect("the editor").elements = vec![shown];
         click(&mut h, at);
@@ -30,8 +22,6 @@ fn a_refused_constraint_keeps_its_buttons_in_view() {
     });
 }
 
-/// The body scrolled away from a refused editor stays where it was put: the refusal brought the
-/// editor into view once, not on every frame, and its going brings nothing into view either.
 #[test]
 fn a_body_scrolled_away_from_a_refusal_stays_put() {
     in_both_appearances(|theme| {
@@ -41,7 +31,6 @@ fn a_body_scrolled_away_from_a_refusal_stays_put() {
         assert!(in_view(&h, CONSTRAINT_APPLY).is_none(), "{theme:?}: Apply scrolled out of view");
         h.run_steps(3);
         assert_eq!(h.state().panels.scroll, put, "{theme:?}: nothing pulls the body back");
-        // A linked note picked instead: the refusal goes, the card shrinks, and the body stays.
         let at = in_view(&h, "workspace.properties.constraint.show.note").expect("Linked note in view");
         click(&mut h, at);
         assert_eq!(uml_of(h.state()).constraint.as_ref().and_then(|e| e.refused.clone()), None, "{theme:?}: the refusal went");
@@ -50,9 +39,6 @@ fn a_body_scrolled_away_from_a_refusal_stays_put() {
     });
 }
 
-/// Two editors open at once, an attribute's drawn above a constraint's: a refusal in the
-/// constraint's alone brings the constraint's card into view, not the attribute's, which changed
-/// nothing.
 #[test]
 fn a_refusal_brings_its_own_editor_into_view_when_two_are_open() {
     in_both_appearances(|theme| {
@@ -77,9 +63,6 @@ fn a_refusal_brings_its_own_editor_into_view_when_two_are_open() {
     });
 }
 
-/// An n-ary association's end editor moved to another end, with no refusal, is a new place: the
-/// body was wheeled up from the last end's editor until the end above it sits at the fold, and that
-/// end's editor, opened there, comes into view with its Apply.
 #[test]
 fn an_end_editor_moved_to_another_end_comes_into_view() {
     in_both_appearances(|theme| {
@@ -111,9 +94,6 @@ fn an_end_editor_moved_to_another_end_comes_into_view() {
     });
 }
 
-/// A member's editor moved from a new attribute to a new operation is a new place, though neither
-/// has an item yet: the operation's editor, opened under a long list of operations, comes into
-/// view with its Apply.
 #[test]
 fn a_member_editor_moved_to_another_list_comes_into_view() {
     in_both_appearances(|theme| {
@@ -133,9 +113,6 @@ fn a_member_editor_moved_to_another_list_comes_into_view() {
     });
 }
 
-/// An operation of 30 parameters has a card taller than the body: opened, it shows its top;
-/// refused at its foot, two parameters named alike, it shows its foot with the refusal, Apply and
-/// Cancel, not its top.
 #[test]
 fn a_refused_card_taller_than_the_body_shows_its_foot() {
     in_both_appearances(|theme| {
@@ -164,8 +141,6 @@ fn a_refused_card_taller_than_the_body_shows_its_foot() {
     });
 }
 
-/// A member's editor shares the card: an attribute added at the foot of a long list, refused for a
-/// name another attribute has, keeps its refusal and buttons in view.
 #[test]
 fn a_refused_attribute_keeps_its_buttons_in_view() {
     in_both_appearances(|theme| {
@@ -191,9 +166,6 @@ fn a_refused_attribute_keeps_its_buttons_in_view() {
     });
 }
 
-/// A type menu's choices and a property's targets are kept for one session only: another session of
-/// the same model at the same revision, as a replacement or a version shown installs, builds them
-/// again rather than offering what the last session held (AR-787).
 #[test]
 fn kept_type_and_target_choices_are_built_again_for_another_session_of_the_same_model() {
     use serde_json::json;
@@ -220,7 +192,6 @@ fn kept_type_and_target_choices_are_built_again_for_another_session_of_the_same_
     archforge_ui_egui::testing::install_session(h.state_mut(), first, false);
     assert_eq!(read(&mut h), (false, vec!["open".to_string()]));
     assert_eq!(read(&mut h), (false, vec!["open".to_string()]), "kept for the same session and revision");
-    // The model moves on, and another session of it is built at the revision the first was kept at.
     id(&mut h, "uml.class.add", json!({ "package": sales, "name": "Invoice" }));
     id(&mut h, "uml.literal.add", json!({ "enumeration": status.to_string(), "name": "shut" }));
     let second = archforge_ui_egui::testing::build_session(h.state(), &rows_now(&h)).unwrap();
@@ -229,17 +200,12 @@ fn kept_type_and_target_choices_are_built_again_for_another_session_of_the_same_
     assert_eq!(read(&mut h), (true, vec!["open".to_string(), "shut".to_string()]), "built again for the new session");
 }
 
-/// A class's attributes in Properties: + opens the editor, a built-in type goes into Types in the root
-/// package, and Apply adds the attribute as one undo step; a row selects it with the class's panel kept, its
-/// edit refuses a multiplicity that does not read under its field, and it is made private and static, moved
-/// up and removed, undo bringing it back.
 #[test]
 fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_one_undo_step() {
     let (mut h, customer) = class_properties("Customer");
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "Attributes · 2") && texts.iter().any(|t| t == "Operations · 1"), "{texts:?}");
     assert_eq!(member_rows(&h, customer, false), ["+ id : Integer", "- email : String"]);
-    // + opens the editor with the name taking the keyboard; a built-in type makes the Types package.
     let at = rect_of(&h, "workspace.properties.attributes.add").center();
     click(&mut h, at);
     assert!(uml_of(h.state()).member.as_ref().is_some_and(|e| e.target.is_none()), "the editor is open for a new attribute");
@@ -263,13 +229,11 @@ fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_o
     );
     h.run();
     assert!(painted(&h).iter().any(|t| t == "+ rating : Real [0..1]"), "the card and the row show it");
-    // One undo step takes it back, redo brings it again.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     assert_eq!(member_rows(&h, customer, false).len(), 2);
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert_eq!(member_rows(&h, customer, false).len(), 3);
-    // A click on a row selects the attribute; Properties stays the class's, the row marked.
     let st = h.state().session.as_ref().unwrap().doc();
     let rating = st.uuid(archforge_uml::members::attributes(st, st.by_uuid(customer).unwrap())[2]).unwrap();
     let row = format!("workspace.properties.attribute.{rating}");
@@ -277,7 +241,6 @@ fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_o
     click(&mut h, at);
     assert_eq!(archforge_shell_api::panels::selected_id_cx(&archforge_ui_egui::testing::cx_ref(h.state())), Some(rating));
     assert!(painted(&h).iter().any(|t| t == "Attributes · 3"), "the class's panel shows for its attribute");
-    // Its edit button opens the editor in its place; a multiplicity that does not read is refused.
     let at = rect_of(&h, &format!("{row}.edit")).center();
     click(&mut h, at);
     assert_eq!(uml_of(h.state()).member.as_ref().and_then(|e| e.target), Some(rating));
@@ -289,7 +252,6 @@ fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_o
     assert_eq!(refused, "The upper bound must be at least 3.", "said in the user's words");
     assert_eq!(uml_of(h.state()).member.as_ref().and_then(|e| e.refused_at), Some("multiplicity"), "under its field");
     assert_eq!(member_rows(&h, customer, false)[2], "+ rating : Real [0..1]", "nothing changed");
-    // Private and static, applied.
     uml_of_mut(h.state_mut()).member.as_mut().unwrap().multiplicity = "1..*".into();
     let at = rect_of(&h, "workspace.properties.member.visibility").center();
     click(&mut h, at);
@@ -302,7 +264,6 @@ fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_o
     assert_eq!(member_rows(&h, customer, false)[2], "- rating : Real [1..*]");
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(st.get(st.by_uuid(rating).unwrap(), archforge_uml::feature::IS_STATIC).unwrap().as_bool(), Some(true));
-    // Moved up past email, then removed; undo brings it back where it was.
     let at = rect_of(&h, &format!("{row}.edit")).center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.member.up").center();
@@ -316,17 +277,13 @@ fn a_class_takes_attributes_in_properties_typed_checked_moved_and_removed_each_o
     assert_eq!(member_rows(&h, customer, false), ["+ id : Integer", "- rating : Real [1..*]", "- email : String"]);
 }
 
-/// A class turns abstract in Properties, and takes an operation with a return type and parameters typed by
-/// the model's classes, made abstract; the editor grown past the body's foot is scrolled to.
 #[test]
 fn a_class_takes_operations_with_parameters_and_turns_abstract_in_properties() {
     let (mut h, payment) = class_properties("CardPayment");
-    // The class turns abstract: its name slants on its card.
     let at = rect_of(&h, "workspace.properties.class.abstract").center();
     click(&mut h, at);
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(st.get(st.by_uuid(payment).unwrap(), archforge_uml::class::IS_ABSTRACT).unwrap().as_bool(), Some(true));
-    // An operation with a parameter typed by a class of the model and a return type.
     let at = rect_of(&h, "workspace.properties.operations.add").center();
     click(&mut h, at);
     h.event(egui::Event::Text("refund".into()));
@@ -341,7 +298,6 @@ fn a_class_takes_operations_with_parameters_and_turns_abstract_in_properties() {
     let at = rect_of(&h, "workspace.properties.member.parameter.add").center();
     click(&mut h, at);
     type_into(&mut h, "workspace.properties.member.parameter.1.name", "times");
-    // The editor grew with its parameters past the body's foot: the body scrolls to the rest.
     let scroll = |h: &mut Harness<'static, Shell>| {
         let body = h.state().panels.body.unwrap();
         h.event(egui::Event::PointerMoved(body.center()));
@@ -365,13 +321,11 @@ fn a_class_takes_operations_with_parameters_and_turns_abstract_in_properties() {
     let op = archforge_uml::members::operations(st, st.by_uuid(payment).unwrap())[0];
     assert_eq!(st.get(op, archforge_uml::behavioral_feature::IS_ABSTRACT).unwrap().as_bool(), Some(true));
     assert_eq!(archforge_uml::figures::multiplicity(st, archforge_uml::members::parameters(st, op).0[1]), "*");
-    // Opened again it holds what it was given; a parameter's ✕ drops it.
     let op_id = st.uuid(op).unwrap();
     let at = rect_of(&h, &format!("workspace.properties.operation.{op_id}.edit")).center();
     click(&mut h, at);
     let edit = uml_of(h.state()).member.clone().unwrap();
     assert_eq!((edit.name.as_str(), edit.params.len(), edit.is_abstract), ("refund", 2, true));
-    // The built-in Boolean, by its name, which the commands resolve to the one in Types.
     assert_eq!(edit.ty, "Boolean");
     let at = rect_of(&h, "workspace.properties.member.parameter.1.remove").center();
     click(&mut h, at);
@@ -380,9 +334,6 @@ fn a_class_takes_operations_with_parameters_and_turns_abstract_in_properties() {
     assert_eq!(member_rows(&h, payment, true), ["+ refund(to : Customer) : Boolean"]);
 }
 
-/// Properties' Package select of a classifier in a nested package shows the package's own name:
-/// a path too long for the field is cut from its front (`… › Orders`), never from its end, and the
-/// whole path is its accessible name and its tooltip (AR-191); in light and dark.
 #[test]
 fn a_package_select_cuts_a_long_path_from_its_front_so_the_package_name_shows() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -402,13 +353,11 @@ fn a_package_select_cuts_a_long_path_from_its_front_so_the_package_name_shows() 
             use egui_kittest::kittest::Queryable;
             assert!(h.query_by_label(&format!("Owner: {path}")).is_some(), "the whole path is its accessible name");
         }
-        // Hovered long enough, its tooltip says the whole path.
         h.event(egui::Event::PointerMoved(field.center()));
         for _ in 0..90 {
             h.step();
         }
         assert!(painted(&h).contains(&path), "{theme:?}: the tooltip says {path:?} in {:?}", painted(&h));
-        // A package whose own name holds the separator is one part: the fold never splits it.
         let orders = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_uml::commands::package_of(st, st.by_uuid(order).unwrap()).unwrap()).unwrap()
@@ -420,9 +369,6 @@ fn a_package_select_cuts_a_long_path_from_its_front_so_the_package_name_shows() 
         let shown: Vec<String> = text_boxes(&h).into_iter().filter(|(_, r)| field.contains(r.center())).map(|(t, _)| t).collect();
         assert_eq!(shown, ["Orders › EU"], "{theme:?}: the name kept whole, never folded at its own › into `… › EU`");
     }
-    // The cut keeps the last part: whole, else its front parts folded, else the last part alone,
-    // which the field cuts at its end as it cuts any name. The parts are given, so a name holding
-    // the separator stays one part.
     let fits = |room: usize| move |t: &str| t.chars().count() <= room;
     let cut = |parts: &[&str], room: usize| archforge_ui_egui::ux::cut_front(parts, " › ", fits(room));
     assert_eq!(cut(&["Commerce", "Orders"], 40), ("Commerce › Orders".to_string(), false));
@@ -434,10 +380,6 @@ fn a_package_select_cuts_a_long_path_from_its_front_so_the_package_name_shows() 
     assert_eq!(cut(&["Commerce", "Orders › EU"], 8), ("Orders › EU".to_string(), true), "never folded inside a name");
 }
 
-/// A package's path names every ancestor up to the root, however deep (here 40 packages, past
-/// any fixed cap and wider than the window): the Package field and its menu's row fold it from the
-/// front, its last packages showing, and say it whole on hover. A walk that comes back on itself,
-/// as a damaged file's could, ends with each element named once (AR-191).
 #[test]
 fn a_package_path_names_every_ancestor_and_a_cycle_ends() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -459,8 +401,6 @@ fn a_package_path_names_every_ancestor_and_a_cycle_ends() {
     assert_eq!((parts[0].as_str(), parts[1].as_str(), parts[40].as_str()), (root.as_str(), "Package 1", "Package 40"));
     let whole = parts.join(" › ");
     let row_of = st_index(st, deepest);
-    // A class in the deepest package: Properties' Package field and its menu's row both fold the
-    // path from its front, the last packages showing, and say it whole on hover.
     let class =
         h.state_mut().session.as_mut().unwrap().execute("uml.class.add", &serde_json::json!({ "package": deepest_id, "name": "Deep" })).unwrap();
     let class = class.value["id"].as_str().unwrap().to_string();
@@ -477,7 +417,6 @@ fn a_package_path_names_every_ancestor_and_a_cycle_ends() {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     }
     let row = rect_of(&h, &format!("workspace.properties.class.owner.{row_of}"));
-    // The row's text, over what the window shows under the menu.
     let drawn: Vec<String> = text_boxes(&h).into_iter().filter(|(t, r)| row.contains(r.center()) && t.contains("Package")).map(|(t, _)| t).collect();
     let [drawn] = drawn.as_slice() else { panic!("one path in the row: {drawn:?}") };
     assert!(
@@ -490,20 +429,12 @@ fn a_package_path_names_every_ancestor_and_a_cycle_ends() {
         h.step();
     }
     assert!(painted(&h).contains(&whole), "the row's tooltip says the whole path");
-    // A cycle, which the model refuses to make but a damaged file could hold, and a loop on itself.
     let name = |n: u32| n.to_string();
     assert_eq!(uml_panel::path_parts(0_u32, |n| Some((n + 1) % 3), name), ["2", "1", "0"]);
     assert_eq!(uml_panel::path_parts(7_u32, Some, name), ["7"]);
     assert_eq!(uml_panel::path_parts(5_u32, |n| n.checked_sub(1), name), ["0", "1", "2", "3", "4", "5"]);
 }
 
-/// No redefinition (leaf) in Properties (AR-138), in light and dark: on a classifier after No
-/// subclasses (final), described by its explanation, ticked it makes the classifier leaf in one undo
-/// step and its card says `{leaf}`, `{final, leaf}` beside final; in the operation editor, applied,
-/// the row says `{leaf}`, one step undone and redone; in the attribute editor of a property something
-/// redefines, it stays clear and a refusal names the redefining property, nothing written; and
-/// Redefines lists a leaf property marked `{leaf}`, its pick refused under the field, until leaf is
-/// cleared, when it is picked and applied.
 #[test]
 fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -529,7 +460,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         let is_leaf =
             |h: &Harness<'static, Shell>, o: archforge_mof::Obj| archforge_uml::relations::is_leaf(h.state().session.as_ref().unwrap().doc(), o);
         let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
-        // On a classifier: its accessible name and the explanation that describes it.
         let pricing = class(&h, "PricingService");
         let pricing_id = uuid(&h, pricing);
         select(&mut h, pricing_id);
@@ -549,7 +479,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         click(&mut h, at);
         h.run();
         assert!(painted(&h).iter().any(|t| t == "{final, leaf}"), "final and leaf in one pair of braces");
-        // An operation made leaf in its editor: applied, one step, its row says `{leaf}`.
         let payment = class(&h, "Payment");
         let payment_id = uuid(&h, payment);
         let authorise = member(&h, "Payment", "authorise", true);
@@ -557,7 +486,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         let authorise_id = uuid(&h, authorise);
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_panel::open(cx, payment_id, MemberKind::Operation, Some(authorise_id)));
         h.run();
-        // The editor's own box, beside the classifier's: the one its explanation describes.
         let member_node = |h: &Harness<'static, Shell>| {
             h.get_all_by_label("No redefinition (leaf)")
                 .map(|n| n.accesskit_node().data().clone())
@@ -580,7 +508,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         assert!(!is_leaf(&h, authorise));
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert!(is_leaf(&h, authorise));
-        // CardPayment's amount redefines Payment's: leaf on Payment's amount is refused, naming it.
         let amount = member(&h, "Payment", "amount", false);
         let amount_id = uuid(&h, amount);
         let card = class(&h, "CardPayment");
@@ -606,8 +533,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         assert!(node.description().is_some_and(|d| d.ends_with(said)), "{:?}", node.description());
         assert_eq!(revision(&h), before, "nothing entered the model or its history");
         uml_of_mut(h.state_mut()).member = None;
-        // With that redefinition gone, Payment's amount made leaf; CardPayment's Redefines lists it
-        // marked `{leaf}`, and its pick is refused under the field.
         let clear = serde_json::json!({ "attribute": card_amount.to_string(), "redefines": [] });
         h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &clear).unwrap();
         let leaf = serde_json::json!({ "attribute": amount_id.to_string(), "leaf": true });
@@ -627,7 +552,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
         let refusal = "amount is leaf: nothing may redefine it. Clear \"No redefinition\" on it first.";
         assert_eq!((edit.refused.as_deref(), edit.refused_at), (Some(refusal), Some("redefines")));
         assert!(painted(&h).iter().any(|t| t == refusal), "{:?}", painted(&h));
-        // Leaf cleared on Payment's amount: Redefines offers it, and it is picked and applied.
         uml_of_mut(h.state_mut()).member = None;
         let clear = serde_json::json!({ "attribute": amount_id.to_string(), "leaf": false });
         h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &clear).unwrap();
@@ -648,8 +572,6 @@ fn no_redefinition_makes_elements_leaf_and_redefining_them_is_refused() {
     }
 }
 
-/// An enumeration in Properties: its kind line, name and package, and its literals with their `+`,
-/// no attribute or operation; with none, it says so. It is offered as a type.
 #[test]
 fn an_enumeration_in_properties_shows_its_literals_and_is_offered_as_a_type() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -680,7 +602,6 @@ fn an_enumeration_in_properties_shows_its_literals_and_is_offered_as_a_type() {
             assert!(!found.iter().any(|i| i == none), "{none} for an enumeration");
         }
         assert!(found.iter().any(|i| i == "workspace.properties.literals.add"), "a + for literals: {found:?}");
-        // With literals: each a row in their order; a click selects it and the panel stays.
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_ui::put_literals(cx, priority, &["Low", "Normal", "High"])).unwrap();
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [priority.to_string()] })).unwrap();
         h.run();
@@ -697,7 +618,6 @@ fn an_enumeration_in_properties_shows_its_literals_and_is_offered_as_a_type() {
         let st = h.state().session.as_ref().unwrap().doc();
         assert_eq!(st.uuid(h.state().session.as_ref().unwrap().view().selection[0]).ok(), Some(literals[2]));
         assert!(painted(&h).iter().any(|t| t == "Literals · 3"), "its enumeration's panel stays");
-        // It is offered as a type: Customer's new attribute takes it.
         assert!(
             uml_panel::type_choices(h.state().session.as_ref().unwrap().doc(), None)
                 .iter()
@@ -715,10 +635,6 @@ fn an_enumeration_in_properties_shows_its_literals_and_is_offered_as_a_type() {
     }
 }
 
-/// A data type in Properties: its kind line, name, package and description, no Abstract, and its
-/// Attributes and Operations with their `+` and editors, any visibility offered. It is offered as
-/// a type once, beside the built-in types and the model's own. Its Skills name every data type. In
-/// light and dark.
 #[test]
 fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a_type_once() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -743,7 +659,6 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
         for none in ["workspace.properties.class.abstract", "workspace.properties.literals.add"] {
             assert!(!found.iter().any(|i| i == none), "{none} for a data type");
         }
-        // An attribute through the editor, typed by a built-in type: one step; any visibility.
         let at = rect_of(&h, "workspace.properties.attributes.add").center();
         click(&mut h, at);
         h.event(egui::Event::Text("amount".into()));
@@ -760,7 +675,6 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
         assert!(uml_of(h.state()).member.is_none(), "{:?}", uml_of(h.state()).member);
         assert_eq!(member_rows(&h, money, false), ["- amount : Real"]);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add attribute"));
-        // An operation returning the data type itself.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [money.to_string()] })).unwrap();
         h.run();
         let at = rect_of(&h, "workspace.properties.operations.add").center();
@@ -775,7 +689,6 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
         for want in ["Attributes · 1", "Operations · 1"] {
             assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
         }
-        // Offered as a type once, beside the built-in types, each once too: no type is listed twice.
         let choices = uml_panel::type_choices(h.state().session.as_ref().unwrap().doc(), None);
         assert_eq!(choices.iter().filter(|(l, id)| *id == money.to_string() && l == "Amount").count(), 1, "{choices:?}");
         let mut values: Vec<&str> = choices.iter().map(|(_, v)| v.as_str()).collect();
@@ -786,7 +699,6 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
         for built_in in archforge_uml::members::BUILT_IN {
             assert_eq!(choices.iter().filter(|(l, _)| l == built_in).count(), 1, "{built_in} once: {choices:?}");
         }
-        // Customer's new attribute takes it.
         let customer = select_named(&mut h, archforge_uml::CLASS, "Customer");
         let at = rect_of(&h, "workspace.properties.attributes.add").center();
         click(&mut h, at);
@@ -796,7 +708,6 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
         let at = rect_of(&h, "workspace.properties.member.apply").center();
         click(&mut h, at);
         assert!(member_rows(&h, customer, false).iter().any(|r| r == "+ balance : Amount"), "{:?}", member_rows(&h, customer, false));
-        // A package skill for every data type is said so, and the data type carries its own.
         let commerce = named(&h, archforge_uml::PACKAGE, "Commerce");
         let skill = {
             let s = h.state_mut().session.as_mut().unwrap();
@@ -822,14 +733,10 @@ fn a_data_type_in_properties_takes_attributes_and_operations_and_is_offered_as_a
     }
 }
 
-/// Every type can be chosen from a type menu however many the model holds: the menu once listed
-/// sixteen of the model's types and dropped the rest. Now it lays out only the rows in sight, and the
-/// arrow keys reach a type far down the list, which Enter picks. In light and dark.
 #[test]
 fn a_type_far_down_the_type_menu_can_be_chosen_and_only_the_rows_in_sight_are_laid_out() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
-        // Forty data types in Commerce, named so that the last sorts after every other type.
         {
             let s = h.state_mut().session.as_mut().unwrap();
             let st = s.doc();
@@ -855,7 +762,6 @@ fn a_type_far_down_the_type_menu_can_be_chosen_and_only_the_rows_in_sight_are_la
         };
         let shown = laid(&h);
         assert!(shown > 0 && shown < choices.len(), "only the rows in sight: {shown} of {}", choices.len());
-        // The arrows walk down to it, the menu scrolling with them, and Enter picks it.
         for _ in 0..=wanted {
             key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         }
@@ -868,9 +774,6 @@ fn a_type_far_down_the_type_menu_can_be_chosen_and_only_the_rows_in_sight_are_la
     }
 }
 
-/// A type menu's labels follow the interface language: switched while the model stays as it is,
-/// the kept choices are built again, so None reads in the new language; with nothing changed, the
-/// kept choices are reused. In light and dark.
 #[test]
 fn a_type_menu_s_labels_follow_the_interface_language_and_are_reused_while_nothing_changes() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -884,10 +787,8 @@ fn a_type_menu_s_labels_follow_the_interface_language_and_are_reused_while_nothi
         let english = kept(&h);
         assert_eq!((english.language, english.labels.first().map(String::as_str)), ("en", Some("None")));
         assert!(painted(&h).iter().any(|t| t == "None"), "the menu shows None");
-        // Nothing changed: the next frame reuses them as they are.
         h.run();
         assert_eq!(kept(&h), english, "reused while nothing changed");
-        // The language switched, as Appearance switches it, the model unchanged: built again, in German.
         h.state_mut().state.language = "de".into();
         h.run();
         let german = kept(&h);
@@ -901,10 +802,6 @@ fn a_type_menu_s_labels_follow_the_interface_language_and_are_reused_while_nothi
     }
 }
 
-/// The Description field in Properties describes a UML element (AR-186): typed and committed with
-/// Enter, or by leaving the field, it is kept as a comment the element owns, one undo step, and it
-/// stays when the element is selected again; a package and a member take one too. In light and
-/// dark.
 #[test]
 fn a_description_typed_in_properties_stays_on_a_uml_element_after_reselecting_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -936,7 +833,6 @@ fn a_description_typed_in_properties_stays_on_a_uml_element_after_reselecting_it
             h.event(egui::Event::Text(text.clone()));
             h.run();
             if i == 1 {
-                // Leaving the field commits it too.
                 key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
             } else {
                 key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -944,7 +840,6 @@ fn a_description_typed_in_properties_stays_on_a_uml_element_after_reselecting_it
             assert_eq!(h.state().panels.notice, None, "no refusal");
             assert_eq!(described(&h, element), text, "kept on {name:?}");
             assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Describe"));
-            // Another element selected, then this one again: the field shows its description.
             select_named(&mut h, archforge_uml::CLASS, "Order");
             assert!(!painted(&h).contains(&text), "Order shows its own, none");
             if name.is_empty() {
@@ -956,7 +851,6 @@ fn a_description_typed_in_properties_stays_on_a_uml_element_after_reselecting_it
             assert!(painted(&h).contains(&text), "{text} in {:?}", painted(&h));
             assert_eq!(described(&h, element), text);
         }
-        // Emptied, the description goes with its comment.
         let customer = select_named(&mut h, archforge_uml::CLASS, "Customer");
         let at = rect_of(&h, "workspace.properties.description").center();
         click(&mut h, at);
@@ -969,15 +863,11 @@ fn a_description_typed_in_properties_stays_on_a_uml_element_after_reselecting_it
     }
 }
 
-/// Alt+Down opens an end's multiplicity menu only as itself: with Shift more, a Mac's Control or
-/// the command key of either shape it opens nothing and the typing stays as it was. The open menu's
-/// arrows and Escape act alone: with a modifier they move and close nothing.
 #[test]
 fn alt_down_opens_a_multiplicity_menu_only_with_alt_alone() {
     use egui::Modifiers as M;
     in_both_appearances(|theme| {
         let (mut h, _) = paid_by(theme, egui::vec2(1600.0, 1000.0));
-        // With the window's own bar and its Alt letters, as on Windows and Linux (AR-538).
         h.state_mut().in_window_menu = true;
         let open = |h: &Harness<'static, Shell>| h.state().panels.menu == Some(uml_state::menus::END_MULTIPLICITY.at(1));
         let at = rect_of(&h, "workspace.properties.end.1.multiplicity").center();
@@ -1000,12 +890,8 @@ fn alt_down_opens_a_multiplicity_menu_only_with_alt_alone() {
     });
 }
 
-/// An association end's multiplicity menu opens below its field, or above it where the window has no room
-/// below, and shows whole either way.
 #[test]
 fn an_end_multiplicity_menu_opens_above_its_field_when_the_window_has_no_room_below() {
-    // Tall enough to show end 1's field under end 0's Qualifiers section (AR-127), its menu then
-    // having no room below.
     let (mut h, _) = paid_by(ThemeKind::Light, egui::vec2(1600.0, 880.0));
     for (i, above) in [(0, false), (1, true)] {
         let at = rect_of(&h, &format!("workspace.properties.end.{i}.multiplicity.menu")).center();
@@ -1025,10 +911,6 @@ fn an_end_multiplicity_menu_opens_above_its_field_when_the_window_has_no_room_be
     }
 }
 
-/// The attribute editor shows the modifiers in the design's layout: Default value, Static, Derived,
-/// Read only, Ordered and Unique, Subsets and Redefines listing only the valid properties; one
-/// Apply writes them all as one undo step and the card says them; Cancel and Escape leave the
-/// model untouched. In light and dark.
 #[test]
 fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_leaves_the_model() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1052,14 +934,12 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
         for label in ["Default value", "Derived", "Read only", "Ordered", "Unique", "Subsets", "Redefines"] {
             assert!(shown.iter().any(|t| t == label), "{label} in {shown:?}");
         }
-        // The choices are built once for this state of the project and kept while frames go by.
         let kept = uml_of(h.state()).targets.clone();
         assert_eq!(kept.len(), 1, "one list for the open editor");
         for _ in 0..3 {
             h.step();
         }
         assert_eq!(uml_of(h.state()).targets, kept, "the same list, not built again every frame");
-        // Subsets lists Item's parts, which Order specializes, and nothing else.
         let at = rect_of(&h, "workspace.properties.member.subsets").center();
         click(&mut h, at);
         let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.properties.member.subsets.")).collect();
@@ -1068,7 +948,6 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
         assert!(shown.iter().any(|t| t == "items · Order") && shown.iter().any(|t| t == "parts · Item"), "{shown:?}");
         let at = rect_of(&h, "workspace.properties.member.subsets.2").center();
         click(&mut h, at);
-        // A default, Derived and Ordered.
         type_into(&mut h, "workspace.properties.member.default", "none");
         for check in ["derived", "ordered"] {
             let at = rect_of(&h, &format!("workspace.properties.member.{check}")).center();
@@ -1086,7 +965,6 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
         assert!(painted(&h).iter().any(|t| t == "+ / lines : Item [*] = none {ordered, subsets parts}"), "the card and the row say it");
-        // Cancel, then Escape: edits made and dropped, the model as it was.
         let written = attribute_row(&h, &lines);
         for way in ["cancel", "escape"] {
             edit_attribute(&mut h, &lines);
@@ -1105,8 +983,6 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
     }
 }
 
-/// What a form refuses under none of its fields shows whole at its foot, under its buttons, in every
-/// language and with Properties at its least width: the attribute's form and the constraint's.
 #[test]
 fn a_form_says_a_long_refusal_whole_at_its_foot() {
     use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
@@ -1140,14 +1016,9 @@ fn a_form_says_a_long_refusal_whole_at_its_foot() {
     set_language("en");
 }
 
-/// Where a form is the last thing in Properties, the panel scrolls down to the end of what it refuses:
-/// a new property of a stereotype, whose type needs a package of the name another has, at Properties'
-/// usual and least width, in a high and a low window; and in every language, that and the constraint
-/// of a package.
 #[test]
 fn the_panel_scrolls_to_the_end_of_a_refusal_under_the_last_form() {
     use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
-    /// Nothing of `why` is under the panel's foot, scrolled as far as it goes, and no control under it.
     fn reached(h: &mut Harness<'static, Shell>, why: &str, at: &str) {
         h.state_mut().panels.scroll = f32::MAX;
         h.run();
@@ -1209,14 +1080,9 @@ fn the_panel_scrolls_to_the_end_of_a_refusal_under_the_last_form() {
     set_language("en");
 }
 
-/// Whatever is selected, and whichever form a + of Properties opens there, the panel scrolls down to
-/// the end of all it says, also where words that are no control come last: every element of models that
-/// hold what UML knows, in a low window at Properties' least width, in the two languages that say it
-/// longest.
 #[test]
 fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
     use archforge_ui_egui::i18n::set_language;
-    /// The words that end under the panel's foot, scrolled as far as it goes.
     fn out_of_reach(h: &mut Harness<'static, Shell>) -> Vec<String> {
         h.state_mut().panels.scroll = f32::MAX;
         h.run();
@@ -1229,7 +1095,6 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
         };
         h.output().shapes.iter().filter_map(cut).collect()
     }
-    /// The + of Properties, from its top to its end.
     fn adds(h: &mut Harness<'static, Shell>) -> std::collections::BTreeSet<String> {
         let (mut found, mut at) = (std::collections::BTreeSet::new(), 0.0);
         loop {
@@ -1244,8 +1109,6 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
             at += 100.0;
         }
     }
-    /// Whether a + of the element `id` has done its work: a form or a menu is open, the page of what it
-    /// made at once shows, or an association's new end waits for its class on the canvas.
     fn opened_something(h: &Harness<'static, Shell>, id: &str) -> bool {
         let (panels, session) = (&h.state().panels, h.state().session.as_ref().unwrap());
         let made = session.view().selection.first().is_some_and(|o| session.doc().uuid(*o).is_ok_and(|shown| shown.to_string() != id));
@@ -1302,7 +1165,6 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
                 if !opened.insert((kind, add.clone())) {
                     continue;
                 }
-                // Selected anew, so that nothing the + before it opened is left.
                 select(&mut h, &[]);
                 select(&mut h, &[&id]);
                 let at = reached_in_properties(&mut h, &add);
@@ -1323,9 +1185,6 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A property's flags stand in two columns where each label fits its half, else one below the other,
-/// so that no label runs into the box beside it: an attribute's and an association end's, in every
-/// language and at Properties' least and usual width.
 #[test]
 fn a_property_s_flags_never_run_into_one_another() {
     use archforge_ui_egui::i18n::{LANGUAGES, set_language};
@@ -1356,30 +1215,23 @@ fn a_property_s_flags_never_run_into_one_another() {
     set_language("en");
 }
 
-/// An enumeration-typed attribute picks its default among its literals; a default its type does
-/// not read is refused under the field in the user's words, the editor kept open and nothing
-/// written; a type the kept default does not fit is refused under the type, naming it; a property
-/// with nothing to subset says so in a muted line. In light and dark.
 #[test]
 fn a_modifier_refusal_sits_under_its_field_and_an_enumeration_s_default_is_a_literal() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = modifiers_sample(theme);
         let status = made["status"].clone();
         edit_attribute(&mut h, &status);
-        // Status's literals, in a select.
         let at = rect_of(&h, "workspace.properties.member.default").center();
         click(&mut h, at);
         let offered: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.properties.member.default.")).collect();
         assert_eq!(offered.len(), 3, "None, Placed and Paid: {offered:?}");
         let at = rect_of(&h, "workspace.properties.member.default.2").center();
         click(&mut h, at);
-        // Nothing to subset or redefine for an attribute typed by an enumeration here.
         let shown = painted(&h);
         assert!(shown.iter().any(|t| t == "No property to subset") && shown.iter().any(|t| t == "No property to redefine"), "{shown:?}");
         let at = rect_of(&h, "workspace.properties.member.apply").center();
         click(&mut h, at);
         assert_eq!(attribute_row(&h, &status), "+ status : Status = Paid");
-        // A type the default does not fit: refused under the type, naming the default.
         edit_attribute(&mut h, &status);
         pick_type(&mut h, "workspace.properties.member.type", "Integer");
         let at = rect_of(&h, "workspace.properties.member.apply").center();
@@ -1389,7 +1241,6 @@ fn a_modifier_refusal_sits_under_its_field_and_an_enumeration_s_default_is_a_lit
         assert_eq!(edit.refused.as_deref(), Some("The default value Paid does not fit Integer; change or clear it first."));
         assert!(painted(&h).iter().any(|t| t.contains("does not fit Integer")), "said under the field");
         assert_eq!(attribute_row(&h, &status), "+ status : Status = Paid", "nothing written");
-        // A default that does not read: refused under the default.
         uml_of_mut(h.state_mut()).member.as_mut().unwrap().default = "many".into();
         h.run();
         let at = rect_of(&h, "workspace.properties.member.apply").center();
@@ -1398,7 +1249,6 @@ fn a_modifier_refusal_sits_under_its_field_and_an_enumeration_s_default_is_a_lit
         assert_eq!(edit.refused_at, Some("default"));
         assert_eq!(edit.refused.as_deref(), Some("many is not a whole number, which an Integer's default is, such as 42."));
         assert_eq!(attribute_row(&h, &status), "+ status : Status = Paid", "nothing written");
-        // Corrected, it is written.
         uml_of_mut(h.state_mut()).member.as_mut().unwrap().default = "7".into();
         h.run();
         let at = rect_of(&h, "workspace.properties.member.apply").center();
@@ -1408,10 +1258,6 @@ fn a_modifier_refusal_sits_under_its_field_and_an_enumeration_s_default_is_a_lit
     }
 }
 
-/// An association's end shows its Modifiers summed up under a disclosure; opened, they are
-/// written by their own Apply as one undo step, the line saying them beside the end; Cancel and
-/// Escape bring the model's back; a refusal sits under its field in the user's words. Its role
-/// written at once keeps the modifiers. In light and dark.
 #[test]
 fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_them() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1425,7 +1271,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
         for id in ["default", "static", "derived", "read-only", "ordered", "unique", "subsets", "redefines", "cancel", "apply"] {
             assert!(ids(&h).iter().any(|i| *i == format!("workspace.properties.end.1.{id}")), "{theme:?}: {id}");
         }
-        // Order's lines is offered to subset: the end's context is Order.
         let at = rect_of(&h, "workspace.properties.end.1.subsets").center();
         click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t == "lines · Order"), "{:?}", painted(&h));
@@ -1457,7 +1302,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
         assert!(shown.iter().any(|t| t == "/items") && shown.iter().any(|t| t == "* = none {ordered, subsets lines}"), "the line says it: {shown:?}");
         let at = rect_of(&h, "workspace.properties.end.1.modifiers").center();
         click(&mut h, at);
-        // Cancel and Escape bring the model's back.
         for way in ["cancel", "escape"] {
             let at = rect_of(&h, "workspace.properties.end.1.read-only").center();
             click(&mut h, at);
@@ -1471,7 +1315,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
             assert!(uml_of(h.state()).ends.as_ref().is_some_and(|e| !e.modifiers[1].read_only), "{way}");
             assert_eq!(line(&h).1.as_deref(), Some("* = none {ordered, subsets lines}"), "{way} leaves the model");
         }
-        // A property the rules refuse, said under Redefines: Item's parts is no general's for Order's end.
         let parts = archforge_mof::Uuid::parse(&made["lines"]).unwrap();
         uml_of_mut(h.state_mut()).ends.as_mut().unwrap().modifiers[1].redefines = vec![parts];
         h.run();
@@ -1482,7 +1325,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
         assert!(painted(&h).iter().any(|t| t == "lines is not a property this one can redefine."), "under its field");
         assert_eq!(line(&h).1.as_deref(), Some("* = none {ordered, subsets lines}"), "nothing written");
         assert!(uml_of(h.state()).ends.as_ref().is_some_and(|e| e.modifiers_open[1]), "refused, the Modifiers stay open");
-        // Enter in the Default field applies, as Apply does, and closes the Modifiers.
         uml_of_mut(h.state_mut()).ends.as_mut().unwrap().modifiers[1].redefines.clear();
         let at = rect_of(&h, "workspace.properties.end.1.default").center();
         click(&mut h, at);
@@ -1492,7 +1334,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(line(&h).1.as_deref(), Some("* = few {ordered, subsets lines}"), "Enter applied");
         assert!(uml_of(h.state()).ends.as_ref().is_some_and(|e| !e.modifiers_open[1] && e.modifier_refused[1].is_none()));
-        // The role written at once keeps the modifiers.
         uml_of_mut(h.state_mut()).ends.as_mut().unwrap().modifiers[1].redefines.clear();
         let at = rect_of(&h, "workspace.properties.end.1.role").center();
         click(&mut h, at);
@@ -1504,8 +1345,6 @@ fn an_association_end_s_modifiers_are_written_by_their_apply_and_its_line_says_t
     }
 }
 
-/// Escape in one end's Role gives up that role alone, and the other end's Modifiers keep their
-/// change. In light and dark (AR-417).
 #[test]
 fn escape_in_an_end_s_role_leaves_the_other_end_s_modifiers() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1519,8 +1358,6 @@ fn escape_in_an_end_s_role_leaves_the_other_end_s_modifiers() {
     }
 }
 
-/// Escape in one end's Default field, which the toolkit lets go of as the frame begins, goes to
-/// that end's Modifiers, not to the other end's changed last. In light and dark (AR-417).
 #[test]
 fn escape_in_an_end_s_default_goes_to_its_own_modifiers() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1537,8 +1374,6 @@ fn escape_in_an_end_s_default_goes_to_its_own_modifiers() {
     }
 }
 
-/// With no field holding the keyboard, Escape goes to the Modifiers changed last (end 1); once
-/// they are given up, cancelled or applied, the next goes on to end 0's. In light and dark (AR-417).
 #[test]
 fn escape_with_no_field_goes_on_to_the_other_end_once_the_last_is_resolved() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1558,8 +1393,6 @@ fn escape_with_no_field_goes_on_to_the_other_end_once_the_last_is_resolved() {
     }
 }
 
-/// A nested classifier's default name is free among everything its owner holds (AR-132): with an
-/// attribute named like the next default, New inside picks the following free name and is made.
 #[test]
 fn a_new_nested_classifier_takes_a_name_free_of_its_owners_members() {
     let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -1577,9 +1410,6 @@ fn a_new_nested_classifier_takes_a_name_free_of_its_owners_members() {
     assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.text.as_str()), Some("Enumeration 2"));
 }
 
-/// A name another parameter has, whatever the case, and a default that does not fit are refused in
-/// place, nothing written; removing a parameter a binding uses is refused under the rows naming the
-/// binding (C5), and Show the binding selects the binding itself (AR-131). In light and dark.
 #[test]
 fn template_parameter_refusals_are_said_in_place_and_nothing_is_written() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1606,7 +1436,6 @@ fn template_parameter_refusals_are_said_in_place_and_nothing_is_written() {
         assert_eq!((signature_of(&h, &repo), h.state().session.as_ref().unwrap().undo_label().map(str::to_string)), before, "nothing written");
         uml_of_mut(h.state_mut()).template = None;
         h.run();
-        // T's default offers only what fits Entity: Order, Entity; Repository is left out.
         let at = rect_of(&h, "workspace.properties.class.templateParameter.0.edit").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.properties.class.templateParameter.0.default").center();
@@ -1617,7 +1446,6 @@ fn template_parameter_refusals_are_said_in_place_and_nothing_is_written() {
             "{shown:?}"
         );
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Typed in by hand, a default that does not fit is refused under Default.
         if let Some(e) = uml_of_mut(h.state_mut()).template.as_mut() {
             e.default = repo.clone();
         }
@@ -1629,8 +1457,6 @@ fn template_parameter_refusals_are_said_in_place_and_nothing_is_written() {
         assert_eq!(signature_of(&h, &repo), ["T : Class > Entity"], "nothing written");
         uml_of_mut(h.state_mut()).template = None;
         h.run();
-        // In the sample model OrderRepository binds Repository: Key's removal is refused, naming
-        // the binding (C5).
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1500.0));
         archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::open_sample).unwrap();
         h.run();
@@ -1661,10 +1487,6 @@ fn template_parameter_refusals_are_said_in_place_and_nothing_is_written() {
     }
 }
 
-/// A binding's substitutions are edited in its Properties (C2), each pick one undo step: Key given
-/// String, then back to its default; another template opens the draft over the binding until
-/// Apply; a draft is dropped when the selection moves on. Models writes binds Repository after the
-/// bound class. In light and dark.
 #[test]
 fn a_template_binding_s_substitutions_are_edited_in_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1686,7 +1508,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
             let st = h.state().session.as_ref().unwrap().doc();
             archforge_uml::bindings::label(st, st.by_uuid(archforge_mof::Uuid::parse(&b).unwrap()).unwrap())
         };
-        // Key's menu: Default (Integer), then the built-in types and data types; String is one.
         let at = rect_of(&h, "workspace.properties.templateBinding.substitution.1.argument").center();
         click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t == "Default (Integer)"), "{:?}", painted(&h));
@@ -1694,7 +1515,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
             ids(&h).into_iter().filter(|i| i.starts_with("workspace.properties.templateBinding.substitution.1.argument.")).collect();
         assert!(!entries.is_empty());
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Default (Integer) first, then the built-in types in their order: Integer, String, ….
         let string_at = (archforge_uml::members::BUILT_IN.iter().position(|b| *b == "String").unwrap() + 1).to_string();
         pick_entry(&mut h, "workspace.properties.templateBinding.substitution.1.argument", &string_at);
         assert_eq!(label(&h), "«bind» <T -> Order, Key -> String>");
@@ -1704,7 +1524,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(label(&h), "«bind» <T -> Order, Key -> String>", "undone");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
-        // Models names the template after the bound class.
         let all: Vec<archforge_mof::Uuid> = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.alive().filter_map(|o| st.uuid(o).ok()).collect()
@@ -1712,7 +1531,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
         h.state_mut().explorer.expanded.extend(all);
         h.run();
         assert!(painted(&h).iter().any(|t| t == "binds Repository"), "{:?}", painted(&h));
-        // Another template opens the draft over the binding; selecting something else drops it.
         let s = h.state_mut().session.as_mut().unwrap();
         let pair = s
             .execute("uml.class.add", &serde_json::json!({ "package": archforge_uml::commands::package_of(s.doc(), s.doc().by_uuid(archforge_mof::Uuid::parse(&made["Repository"]).unwrap()).unwrap()).and_then(|p| s.doc().uuid(p).ok()).unwrap().to_string(), "name": "Pair" }))
@@ -1725,7 +1543,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
         s.execute("view.select", &serde_json::json!({ "ids": [b] })).unwrap();
         h.run();
         let before = label(&h);
-        // Pair is the first template by name, Repository the second.
         pick_entry(&mut h, "workspace.properties.templateBinding.template", "0");
         assert!(uml_of(h.state()).binding.as_ref().is_some_and(|d| d.binding.is_some()), "the draft over the binding");
         assert!(ids(&h).iter().any(|i| i == "workspace.properties.templateBinding.apply"));
@@ -1737,10 +1554,6 @@ fn a_template_binding_s_substitutions_are_edited_in_properties() {
     }
 }
 
-/// A package's Default diagram changed in Properties neither opens the diagram chosen nor closes a
-/// tab: the root's diagram stays shown and Sales's first diagram stays open in its tab. The menu
-/// keeps within a narrow window, the explorer folded away, and the field and its accessible name say it in the chosen
-/// language (AR-584). In light and dark, in English and German.
 #[test]
 fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
     use egui_kittest::kittest::Queryable;
@@ -1765,13 +1578,11 @@ fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
             s.execute("diagram.place", &at).unwrap();
             (top, sales, first, second)
         };
-        // Sales's first diagram open in a tab, the root's shown, Sales selected in Properties.
         archforge_ui_egui::canvas::open(h.state_mut(), first);
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [sales.to_string()] })).unwrap();
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.state_mut().state.language = language.into();
-        // A narrow window has room for Properties beside the canvas once the explorer is folded away.
         h.state_mut().state.explorer_collapsed = size.x < 1000.0;
         h.run();
         let tabs = h.state().canvas.tabs.clone();
@@ -1790,11 +1601,6 @@ fn changing_a_package_s_default_diagram_neither_navigates_nor_closes_a_tab() {
     }
 }
 
-/// A package whose default names another package's diagram, with no UML structure diagram of its
-/// own, has nothing to choose (AR-584). Going in opens nothing, and its note points to New diagram
-/// in Properties, not to an empty menu. Its Default diagram opens no menu and offers New diagram,
-/// its one fix, under it; chosen, it makes the package's own diagram its default in one undo step
-/// and the card's problem badge goes (396-K). In light English and dark German.
 #[test]
 fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
@@ -1827,7 +1633,6 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
             let card = id(s.execute("diagram.place", &at).unwrap().value);
             (top, lost, stray, card)
         };
-        // As no command leaves it: a binding of Stray naming Lost's diagram.
         let rows = {
             let (tables, junctions) = archforge_notations::NOTATIONS.storage();
             let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
@@ -1852,11 +1657,9 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
         h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [stray.to_string()] })).unwrap();
         h.state_mut().canvas.focused = true;
         h.run();
-        // ⌘↓ opens nothing, and the note says to create a diagram first.
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?} {language}");
         assert_eq!(h.state().canvas.active, Some(top), "{theme:?} {language}: nothing opened");
-        // Properties offers New diagram under its Default diagram, which opens no menu.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
         assert!(painted(&h).iter().any(|t| t == under), "{theme:?} {language}: {under}");
@@ -1867,7 +1670,6 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
         click(&mut h, at);
         assert_eq!(h.state().panels.menu, None, "{theme:?} {language}: no menu");
         assert!(!ids(&h).iter().any(|i| i.starts_with(&format!("{field}.0"))), "{theme:?} {language}: no rows");
-        // The card is badged until New diagram, chosen, mends it in one undo step.
         let badge = format!("workspace.canvas.problem.{card}");
         assert!(ids(&h).contains(&badge), "{theme:?} {language}: badged");
         let at = rect_of(&h, &new).center();
@@ -1886,9 +1688,6 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
     }
 }
 
-/// A package import's Properties header says its kind by its visibility, in English and in German
-/// (AR-593): a public import is a package import, a private one a package access; a package
-/// merge's says it is a package merge (AR-612). In light and dark.
 #[test]
 fn a_package_relationships_header_says_import_access_or_merge() {
     let words = [
@@ -1913,7 +1712,6 @@ fn a_package_relationships_header_says_import_access_or_merge() {
                 let s = h.state_mut().session.as_mut().unwrap();
                 let mut id = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
                 let [sales, shared] = ["Sales", "Shared"].map(|n| id("uml.package.add", serde_json::json!({ "name": n })));
-                // Each on the revision the session is at.
                 let mut at = |cmd: &str, mut p: serde_json::Value| {
                     let at = s.token();
                     p["expected_revision"] = serde_json::json!({ "history": at.history, "revision": at.revision });
@@ -1941,15 +1739,10 @@ fn a_package_relationships_header_says_import_access_or_merge() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The automation id of a package import's control `part` in Properties (400-14).
 fn import_part(part: &str) -> String {
     format!("workspace.properties.package-import.{part}")
 }
 
-/// A model for a package import's Properties (400-14), Properties open at `panel` wide in
-/// `language`: the packages Sales and Shared, each holding a class CurrencyConverter, and Sales's
-/// public import of Shared, selected, whose CurrencyConverter Sales's own hides. Gives the harness,
-/// the import, Sales and Sales's CurrencyConverter.
 fn import_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'static, Shell>, [String; 3]) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let [sales, shared] = ["Sales", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
@@ -1966,12 +1759,10 @@ fn import_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'stat
     (h, [import, sales, own])
 }
 
-/// The words of the finding row `id`, without its mark.
 fn finding_words(h: &Harness<'static, Shell>, id: &str) -> Vec<String> {
     lines_in(h, id).into_iter().filter(|t| t != "!").collect()
 }
 
-/// Picks the row `row` of a package import's Visibility menu, and draws the frames it starts.
 fn pick_visibility(h: &mut Harness<'static, Shell>, row: usize) {
     let at = rect_of(h, &import_part("visibility")).center();
     click(h, at);
@@ -1980,7 +1771,6 @@ fn pick_visibility(h: &mut Harness<'static, Shell>, row: usize) {
     h.run();
 }
 
-/// A package import's visibility in the model.
 fn import_visibility(h: &Harness<'static, Shell>, import: &str) -> Option<archforge_uml::VisibilityKind> {
     let st = h.state().session.as_ref().unwrap().doc();
     let i = st.by_uuid(archforge_mof::Uuid::parse(import).unwrap()).unwrap();
@@ -1990,10 +1780,6 @@ fn import_visibility(h: &Harness<'static, Shell>, import: &str) -> Option<archfo
     }
 }
 
-/// A package import's Properties (400-14), in English and German, light and dark, wide and at
-/// their narrowest: its Importing and Imported package by kind and owning path, its Visibility, and
-/// the finding that names it, from UML's one source in the words the importing package's Problems
-/// say it with; a click on the finding selects that package.
 #[test]
 fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
     let words = [
@@ -2031,7 +1817,6 @@ fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
                     continue;
                 }
                 assert_eq!(lines_in(&h, &import_part("importing"))[1], format!("{root} › Sales"), "{language} {theme:?}");
-                // Its words wrap, whole, inside its row, and the list holds the row.
                 let said = finding_words(&h, &import_part("findings.0"));
                 let whole = hidden
                     .replace("{member}", &format!("{root} › Shared › CurrencyConverter"))
@@ -2040,7 +1825,6 @@ fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
                 assert_eq!(said, [whole], "{language} {theme:?}");
                 assert!(rect_of(&h, &import_part("findings.0")).height() > 28.0, "{language} {theme:?}: on more than one line");
                 assert!(rect_of(&h, &import_part("findings")).bottom() >= rect_of(&h, &import_part("findings.0")).bottom(), "{language} {theme:?}");
-                // The same finding, in the same words, under the importing package's Problems.
                 let at = rect_of(&h, &import_part("findings.0")).center();
                 click(&mut h, at);
                 h.run();
@@ -2058,9 +1842,6 @@ fn a_package_import_shows_its_packages_its_visibility_and_its_findings() {
     }
 }
 
-/// A package import's Visibility changed in Properties (400-14), light and dark: Private makes it a
-/// package access, header and select alike, in one undo step, which brings Public back; the
-/// visibility it has already, chosen again, changes nothing.
 #[test]
 fn changing_a_package_imports_visibility_is_one_undo_step() {
     use archforge_uml::VisibilityKind::{Private, Public};
@@ -2082,8 +1863,6 @@ fn changing_a_package_imports_visibility_is_one_undo_step() {
         assert_eq!(import_visibility(&h, &import), Some(Public), "{theme:?}: undone");
         assert_eq!(lines_in(&h, &import_part("visibility")), ["Public"], "{theme:?}");
         assert!(painted(&h).iter().any(|t| t == "Package import"), "{theme:?}: the header follows back");
-        // Sales's class renamed, nothing hides Shared's: no finding names the import, and no list
-        // shows, though Billing's import of Common, whose Money Billing's own hides, has one.
         assert!(ids(&h).contains(&import_part("findings")), "{theme:?}: hidden");
         let [billing, common] = ["Billing", "Common"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
         for package in [&billing, &common] {
@@ -2103,8 +1882,6 @@ fn changing_a_package_imports_visibility_is_one_undo_step() {
     });
 }
 
-/// Whether the Properties body is wheeled down until the control `id` is wholly inside it, stopping
-/// at the body's foot.
 fn wheeled_to(h: &mut Harness<'static, Shell>, id: &str) -> bool {
     for _ in 0..120 {
         let body = h.state().panels.body.expect("the Properties body");
@@ -2126,7 +1903,6 @@ fn wheeled_to(h: &mut Harness<'static, Shell>, id: &str) -> bool {
     false
 }
 
-/// The words of each row `{stem}.{i}` of the Properties body, in order, each read wholly in view.
 fn rows_of(h: &mut Harness<'static, Shell>, stem: &str) -> Vec<String> {
     let mut out = Vec::new();
     while wheeled_to(h, &format!("{stem}.{}", out.len())) {
@@ -2135,11 +1911,6 @@ fn rows_of(h: &mut Harness<'static, Shell>, stem: &str) -> Vec<String> {
     out
 }
 
-/// Agent and window say the same of imports (400-16): Sales imports Shared publicly and Billing
-/// privately, each holding an Order, and owns a Money that hides Shared's. Each import's Properties
-/// list, one row for one, in order, the findings `uml.relationship.list` gives it, each in its
-/// rule's words, which are those of a row under Sales's Problems; Sales's Problems list as many as
-/// `uml.package.list` gives Sales. In light and dark.
 #[test]
 fn imports_findings_listed_for_agents_are_those_properties_and_problems_show() {
     in_both_appearances(|theme| {
@@ -2182,16 +1953,10 @@ fn imports_findings_listed_for_agents_are_those_properties_and_problems_show() {
     });
 }
 
-/// The automation id of a package merge's control `part` in Properties (401-20).
 fn merge_part(part: &str) -> String {
     format!("workspace.properties.package-merge.{part}")
 }
 
-/// A model for a package merge's Properties (401-20), Properties open at `panel` wide in
-/// `language`: the packages Sales and Shared, each holding a class Order with an attribute total,
-/// Sales's typed Integer and Shared's as `shared` says: `Integer` alike, untyped (`""`), or Integer
-/// and static (`static`); and Sales's merge of Shared, selected. Gives the harness, the merge,
-/// Sales's total and Sales.
 fn merge_sample(theme: ThemeKind, panel: f32, language: &str, shared: &str) -> (Harness<'static, Shell>, [String; 3]) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let [sales, shared_package] = ["Sales", "Shared"].map(|name| owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": name })));
@@ -2213,12 +1978,6 @@ fn merge_sample(theme: ThemeKind, panel: f32, language: &str, shared: &str) -> (
     (h, [merge, own, sales])
 }
 
-/// A package merge's Properties (401-20), in English and German, light and dark, wide and at their
-/// narrowest: its Receiving and Merged package by kind and owning path, and its validation in words
-/// with its count, as its status read answers it: no violations for two Orders' totals alike, not
-/// fully verified for one untyped, violations for one static, each count the findings listed, a
-/// broken rule's said by its clause and its sources, each by its full path joined by ` › ` as every
-/// path in the window is, an untyped total's C6 too; nothing refused, so no refusal shows.
 #[test]
 fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
     let words = [
@@ -2283,11 +2042,6 @@ fn a_package_merge_shows_its_packages_and_its_status_with_its_count_in_words() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A merge's findings in Properties (401-20), light and dark: as many rows as
-/// `uml.package-merge.findings` lists, read once for a state, so frames read them no more and
-/// collect UML's findings no more; a click on the static total's finding selects that total, and
-/// Sales's Problems list it in the same words; Shared's total made not static, the merge is read
-/// again and has no violations.
 #[test]
 fn a_merge_finding_selects_its_source_whose_problems_list_it() {
     in_both_appearances(|theme| {
@@ -2315,7 +2069,6 @@ fn a_merge_finding_selects_its_source_whose_problems_list_it() {
         select_dependency(&mut h, &sales);
         let problems = rows_of(&mut h, "workspace.properties.problem");
         assert!(problems.contains(&rows[i]), "{theme:?}: {} under {problems:?}", rows[i]);
-        // Shared's total made not static: a new state, read again, with nothing broken.
         let st = h.state().session.as_ref().unwrap().doc();
         let shared_total = st.alive().find(|o| {
             st.class_of(*o).ok() == Some(archforge_uml::PROPERTY)
@@ -2333,10 +2086,6 @@ fn a_merge_finding_selects_its_source_whose_problems_list_it() {
     });
 }
 
-/// A merge with more findings than one page of `uml.package-merge.findings` holds (401-20): 110
-/// more attributes alike by name in the two Orders, each static in Shared's alone, give over 100
-/// findings; Properties read every page, so they list as many as the status counts, the last row
-/// among them. In light and dark.
 #[test]
 fn a_merge_lists_every_page_of_its_findings() {
     in_both_appearances(|theme| {
@@ -2362,10 +2111,6 @@ fn a_merge_lists_every_page_of_its_findings() {
     });
 }
 
-/// Every finding of the merge `merge` as an agent lists it (AR-635): `uml.package-merge.findings`
-/// asked through the control channel, a page at a time from the cursor each page gives; the
-/// findings and the total the pages give. A cursor given twice, an empty page with a next cursor,
-/// or more findings than the total, fails at once rather than paging on.
 fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde_json::Value>, u64) {
     let (mut listed, mut cursor) = (Vec::new(), None::<serde_json::Value>);
     let mut seen = Vec::new();
@@ -2391,12 +2136,6 @@ fn listed_for_agents(h: &mut Harness<'static, Shell>, merge: &str) -> (Vec<serde
     }
 }
 
-/// Agent and window say the same of a merge (AR-635), in light and dark: with 100 more attributes
-/// alike by name in the two Orders, each static in Shared's alone, the merge has 102 findings, more
-/// than a page, which an agent lists every one of through the control channel; the merge's
-/// Validation says the total the query gives, its Properties list the findings one row for one in
-/// the query's order, each in its rule's words with its sources' paths, the names the query gives
-/// joined by ` › `, and Sales's Problems list every one of those rows.
 #[test]
 fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() {
     in_both_appearances(|theme| {
@@ -2434,11 +2173,6 @@ fn a_merges_findings_listed_for_agents_are_those_properties_and_problems_show() 
     });
 }
 
-/// An earlier version is looked at read only with its merges' status as it was (AR-635), in light
-/// and dark: Shared's total made not static in the work, Sales's merge has no violations there,
-/// while the version from before, looked at, says Violations with the property C1 finding, as
-/// `uml.package-merge.findings` answers an agent through the control channel; back at the work,
-/// the merge again has no violations, its findings gone.
 #[test]
 fn an_earlier_version_shows_its_merges_status_as_it_was() {
     in_both_appearances(|theme| {
@@ -2473,16 +2207,12 @@ fn an_earlier_version_shows_its_merges_status_as_it_was() {
     });
 }
 
-/// The harness's project opened again from its rows as `edit` leaves them, as a file edited by hand
-/// or of an earlier version holds them, `edit` given the store and a lookup of an element by id;
-/// Properties open, `language` chosen.
 fn reopened(
     h: &mut Harness<'static, Shell>,
     language: &str,
     edit: impl FnOnce(&mut archforge_mof::Store, &dyn Fn(&archforge_mof::Store, &str) -> archforge_mof::Obj),
 ) {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-    // Ids of their own for what `edit` makes, however often a test opens the project again.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let next = || archforge_mof::Uuid::v7(1_761_670_800_000 + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), [9; 10]);
     let mut st = archforge_notations::NOTATIONS.store(Box::new(next)).unwrap();
@@ -2500,7 +2230,6 @@ fn reopened(
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
 }
 
-/// A merge of `merged` held by `receiving`, as a loaded file may hold one; its id.
 fn merge_stored(st: &mut archforge_mof::Store, receiving: archforge_mof::Obj, merged: archforge_mof::Obj) -> String {
     let m = st.create(archforge_uml::PACKAGE_MERGE).unwrap();
     st.set(m, archforge_uml::package_merge::MERGED_PACKAGE, archforge_mof::Value::Ref(merged)).unwrap();
@@ -2508,10 +2237,6 @@ fn merge_stored(st: &mut archforge_mof::Store, receiving: archforge_mof::Obj, me
     st.uuid(m).unwrap().to_string()
 }
 
-/// A merge that closes a cycle of merges, as no edit makes it and a loaded file may hold it
-/// (401-20): Sales merges Shared and Shared merges Sales back; the merge back has violations by that
-/// rule about its two packages alone, said in words, though no finding names it, and nothing is
-/// refused. In English and German, light and dark.
 #[test]
 fn a_merge_that_closes_a_cycle_of_merges_has_violations_in_words() {
     let words = [
@@ -2541,7 +2266,6 @@ fn a_merge_that_closes_a_cycle_of_merges_has_violations_in_words() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// Ids for what a project read back makes, apart from those the harness's project made.
 fn later_ids() -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
     let mut n: u64 = 0;
     Box::new(move || {
@@ -2552,11 +2276,6 @@ fn later_ids() -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
     })
 }
 
-/// A merge whose status read is refused (401-20), as a project read back may hold it: its
-/// receiving package nested 258 deep, past the 256 levels its rules read, which opening a file
-/// refuses before, so the session is given the model as read. Its Properties say Not checked, the
-/// refusal under it in the chosen language, and the finding of UML's one source that says its rules
-/// could not be checked; nothing changes. In English and German, light and dark.
 #[test]
 fn a_merge_whose_status_read_is_refused_says_why() {
     let words = [
@@ -2601,9 +2320,6 @@ fn a_merge_whose_status_read_is_refused_says_why() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A loaded package import held by a class, as no command leaves it (400-14): Properties name the
-/// class as its importing end, and a change of its visibility is refused under the select, in
-/// English and German, light and dark, with nothing changed.
 #[test]
 fn a_refused_visibility_change_is_said_under_the_select() {
     let refused = [
@@ -2631,7 +2347,6 @@ fn a_refused_visibility_change_is_said_under_the_select() {
                 let (sales, order) = (by(&sales_id), by(&order));
                 let i = st.create(archforge_uml::PACKAGE_IMPORT).unwrap();
                 st.set(i, archforge_uml::package_import::IMPORTED_PACKAGE, archforge_mof::Value::Ref(sales)).unwrap();
-                // Package visibility, which no import takes: the select shows none.
                 let package = archforge_mof::Value::Enum(archforge_uml::VisibilityKind::Package.index());
                 st.set(i, archforge_uml::package_import::VISIBILITY, package).unwrap();
                 st.push(order, archforge_uml::namespace::PACKAGE_IMPORT, archforge_mof::Value::Ref(i)).unwrap();
@@ -2658,7 +2373,6 @@ fn a_refused_visibility_change_is_said_under_the_select() {
             assert!(shown.iter().any(|t| t == said), "{language} {theme:?}: {shown:?}");
             assert_eq!(import_visibility(&h, &import), Some(archforge_uml::VisibilityKind::Package), "{language} {theme:?}: nothing changed");
             assert_eq!(revision(&h), before, "{language} {theme:?}: no step");
-            // The refusal goes once the selection moves on, and stays gone on the way back.
             select_dependency(&mut h, &sales_id);
             select_dependency(&mut h, &import);
             assert!(!ids(&h).contains(&import_part("refusal")), "{language} {theme:?}: the refusal went with the selection");
@@ -2667,9 +2381,6 @@ fn a_refused_visibility_change_is_said_under_the_select() {
     }
 }
 
-/// A model for a classifier's and a package's Visibility (400-17b), Properties open at `panel` wide
-/// in `language`: the package Sales holding the class Order, whose attribute `count : Integer`
-/// makes the built-in type Integer. Gives the harness, Sales and Order.
 fn visibility_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'static, Shell>, [String; 2]) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let sales = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
@@ -2682,13 +2393,11 @@ fn visibility_sample(theme: ThemeKind, panel: f32, language: &str) -> (Harness<'
     (h, [sales, order])
 }
 
-/// A classifier's or a package's visibility in the model (400-17b).
 fn packaged_visibility(h: &Harness<'static, Shell>, element: &str) -> Option<archforge_uml::VisibilityKind> {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_uml::commands::packaged_visibility(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap())
 }
 
-/// Picks the row `row` of the Visibility menu `id` with the pointer, and draws the frames it starts.
 fn pick_packaged_visibility(h: &mut Harness<'static, Shell>, id: &str, row: usize) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -2697,10 +2406,6 @@ fn pick_packaged_visibility(h: &mut Harness<'static, Shell>, id: &str, row: usiz
     h.run();
 }
 
-/// A classifier's and a package's Visibility in Properties (400-17b), in English and German, light
-/// and dark, wide and at their narrowest: under the classifier's name and owner, and under the
-/// package's Parent package, the whole row wide, it says Public, and its menu offers Public and
-/// Private; a built-in type has none, as it keeps its own.
 #[test]
 fn a_classifier_and_a_package_show_their_visibility() {
     use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
@@ -2721,7 +2426,6 @@ fn a_classifier_and_a_package_show_their_visibility() {
                     assert!(!found.contains(&format!("{id}.refusal")), "{at}: nothing refused");
                     assert_eq!(lines_in(&h, id), [public.to_string()], "{at}: {id}");
                     assert!(painted(&h).iter().any(|t| t == label), "{at}: {label}");
-                    // The whole row: from the name's left to the owner's right, or the parent's.
                     let field = rect_of(&h, id);
                     let (left, right) = match beside {
                         "" => (rect_of(&h, "workspace.properties.package.parent").left(), rect_of(&h, "workspace.properties.package.parent").right()),
@@ -2733,7 +2437,6 @@ fn a_classifier_and_a_package_show_their_visibility() {
                     let at_field = field.center();
                     click(&mut h, at_field);
                     assert_eq!(h.state().panels.menu, Some(uml_state::menus::PACKAGED_VISIBILITY), "{at}: {id}'s menu");
-                    // Each row's words, over what the panel shows under the menu.
                     for (row, word, not) in [(0, public, private), (1, private, public)] {
                         let shown = lines_in(&h, &format!("{id}.{row}"));
                         assert!(shown.iter().any(|t| t == word) && !shown.iter().any(|t| t == not), "{at}: {id}.{row} {shown:?}");
@@ -2742,7 +2445,6 @@ fn a_classifier_and_a_package_show_their_visibility() {
                     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
                     assert_eq!(h.state().panels.menu, None, "{at}: Escape closes {id}'s menu");
                 }
-                // The built-in type Integer, made by Order's attribute, keeps its own.
                 select_named(&mut h, archforge_uml::PRIMITIVE_TYPE, "Integer");
                 assert!(!ids(&h).contains(&CLASS_VISIBILITY_ID.to_string()), "{at}: none for a built-in type");
             }
@@ -2751,9 +2453,6 @@ fn a_classifier_and_a_package_show_their_visibility() {
     }
 }
 
-/// A classifier's and a package's Visibility changed in Properties (400-17b), light and dark: the
-/// visibility it has already, chosen again, changes nothing; Private makes it private, in the model
-/// and in the select, in one undo step, which brings Public back.
 #[test]
 fn changing_a_classifiers_or_a_packages_visibility_is_one_undo_step() {
     use archforge_uml::VisibilityKind::{Private, Public};
@@ -2781,9 +2480,6 @@ fn changing_a_classifiers_or_a_packages_visibility_is_one_undo_step() {
     });
 }
 
-/// A classifier's and a package's change of visibility refused while the model cannot be changed
-/// (400-17b): the reason is said under the select, in English and German, light and dark, and
-/// nothing changes; it goes once the selection moves on, and a change taken clears it.
 #[test]
 fn a_refused_change_of_a_classifiers_or_a_packages_visibility_is_said_under_it() {
     use uml_panel::{CLASS_VISIBILITY_ID, PACKAGE_VISIBILITY_ID};
@@ -2809,11 +2505,9 @@ fn a_refused_change_of_a_classifiers_or_a_packages_visibility_is_said_under_it()
                     (before, Some(archforge_uml::VisibilityKind::Public)),
                     "{at}: nothing changed"
                 );
-                // The refusal goes once the selection moves on, and stays gone on the way back.
                 select_dependency(&mut h, other);
                 select_dependency(&mut h, element);
                 assert!(!ids(&h).contains(&refusal), "{at}: the refusal went with the selection");
-                // Refused again, then taken: the change clears it.
                 pick_packaged_visibility(&mut h, id, 1);
                 assert!(ids(&h).contains(&refusal), "{at}: refused again");
                 h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
@@ -2826,10 +2520,6 @@ fn a_refused_change_of_a_classifiers_or_a_packages_visibility_is_said_under_it()
     }
 }
 
-/// A model for a dependency's Properties (R1), Properties open at `panel` wide: the packages Sales,
-/// Shared and Legacy under the root, and a class CurrencyConverter in both Shared and Legacy; the
-/// dependency of Sales on Shared's CurrencyConverter, and of that class on Legacy's namesake. Gives
-/// the harness, the two dependencies, and the packages Sales and Shared and Legacy's class.
 fn dependency_sample(theme: ThemeKind, panel: f32) -> (Harness<'static, Shell>, [String; 5]) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let made = |h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value| owning_path_made(h, command, params);
@@ -2844,13 +2534,11 @@ fn dependency_sample(theme: ThemeKind, panel: f32) -> (Harness<'static, Shell>, 
     (h, [on_class, namesakes, sales, shared, legacy_converter])
 }
 
-/// Selects the element `id` and draws the frame.
 fn select_dependency(h: &mut Harness<'static, Shell>, id: &str) {
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
     h.run();
 }
 
-/// The texts the last frame painted inside the control `id`, top to bottom.
 fn lines_in(h: &Harness<'static, Shell>, id: &str) -> Vec<String> {
     let field = rect_of(h, id);
     let mut found: Vec<(String, egui::Rect)> = text_boxes(h).into_iter().filter(|(_, r)| field.contains(r.center())).collect();
@@ -2858,13 +2546,11 @@ fn lines_in(h: &Harness<'static, Shell>, id: &str) -> Vec<String> {
     found.into_iter().map(|(t, _)| t).collect()
 }
 
-/// The root package's name.
 fn root_name(h: &Harness<'static, Shell>) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_core::name_of(st, archforge_uml::commands::root_package(st).unwrap())
 }
 
-/// Hovers `id` long enough for its tooltip, and gives what the frame painted.
 fn hovered(h: &mut Harness<'static, Shell>, id: &str) -> Vec<String> {
     let at = rect_of(h, id).center();
     h.event(egui::Event::PointerMoved(at));
@@ -2877,11 +2563,6 @@ fn hovered(h: &mut Harness<'static, Shell>, id: &str) -> Vec<String> {
     shown
 }
 
-/// A dependency's Properties name its client and supplier by kind and true owning path (AR-702,
-/// R1), under their own ids, in light and dark: a package end and a class end; two classes of one
-/// name in two branches read apart; the whole path is the accessible name and the tooltip; a move
-/// changes the path shown while the dependency keeps its end; and German says the kinds in its
-/// own words.
 #[test]
 fn a_dependency_shows_its_client_and_supplier_by_kind_and_owning_path() {
     use egui_kittest::kittest::Queryable;
@@ -2904,15 +2585,12 @@ fn a_dependency_shows_its_client_and_supplier_by_kind_and_owning_path() {
         assert!(h.query_by_label(&format!("Client: Package · {client}")).is_some(), "{theme:?}: the client's accessible name");
         assert!(h.query_by_label(&format!("Supplier: Class · {supplier}")).is_some(), "{theme:?}: the supplier's accessible name");
         assert!(painted(&h).iter().any(|t| t == "Drag a line end onto another class or package."), "{theme:?}: the hint names both kinds");
-        // Two classes of one name, in two branches, read apart by their paths.
         select_dependency(&mut h, &namesakes);
         let legacy = format!("{root} › Legacy › CurrencyConverter");
         assert_eq!(lines_in(&h, "workspace.properties.dependency.client"), class_end(&supplier), "{theme:?}");
         assert_eq!(lines_in(&h, "workspace.properties.dependency.supplier"), class_end(&legacy), "{theme:?}");
-        // The field shows it whole here, so the tooltip is its second copy.
         let said = hovered(&mut h, "workspace.properties.dependency.supplier").into_iter().filter(|t| *t == legacy).count();
         assert_eq!(said, 2, "{theme:?}: the tooltip says the whole path");
-        // Legacy's class moved into Sales: the path follows, and the dependency keeps that class.
         let moved = serde_json::json!({ "class": legacy_converter, "package": sales });
         h.state_mut().session.as_mut().unwrap().execute("uml.class.move", &moved).unwrap();
         select_dependency(&mut h, &namesakes);
@@ -2921,7 +2599,6 @@ fn a_dependency_shows_its_client_and_supplier_by_kind_and_owning_path() {
         let d = st.by_uuid(archforge_mof::Uuid::parse(&namesakes).unwrap()).unwrap();
         let (_, end) = archforge_uml::figures::ends(st, d).unwrap();
         assert_eq!(st.uuid(end).unwrap().to_string(), legacy_converter, "{theme:?}: never retargeted by name");
-        // German names the kinds in its own words; the path is the model's names.
         h.state_mut().state.language = "de".into();
         select_dependency(&mut h, &on_class);
         assert_eq!(lines_in(&h, "workspace.properties.dependency.client"), ["Paket · Sales".to_string(), client.clone()], "{theme:?}");
@@ -2931,9 +2608,6 @@ fn a_dependency_shows_its_client_and_supplier_by_kind_and_owning_path() {
     });
 }
 
-/// A dependency's end deep in the model, nested in a class, in Properties at its narrowest (AR-702,
-/// R1), in light and dark: its path names every package and the class that nests it, cut from the
-/// front so its own name shows, and reads whole as its accessible name and its tooltip.
 #[test]
 fn a_dependency_end_on_a_long_path_is_cut_from_its_front_in_a_narrow_panel() {
     use egui_kittest::kittest::Queryable;
@@ -2965,42 +2639,29 @@ fn a_dependency_end_on_a_long_path_is_cut_from_its_front_in_a_narrow_panel() {
     });
 }
 
-/// The conversion review's id (402-N1), and its controls' under it.
 const CONVERT: &str = archforge_uml_ui::snapshot::uml_convert::ID;
 
-/// What a conversion review must leave as it was: the model's revision, the undo and redo steps
-/// on top, and the selection.
 fn untouched(h: &Harness<'static, Shell>) -> (archforge_engine::Revision, Option<String>, Option<String>, Vec<archforge_mof::Obj>) {
     let s = h.state().session.as_ref().unwrap();
     (s.token(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string), s.view().selection.clone())
 }
 
-/// Opens the review from the selected dependency's Change kind.
 fn open_review(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, archforge_uml_ui::snapshot::uml_convert::OPEN_ID).center();
     click(h, at);
     assert!(ids(h).contains(&format!("{CONVERT}.kind")), "the review opens");
 }
 
-/// Picks row `row` of the review's select `part`, `kind` or `visibility`.
 fn pick_in_review(h: &mut Harness<'static, Shell>, part: &str, row: usize) {
     pick_packaged_visibility(h, &format!("{CONVERT}.{part}"), row);
 }
 
-/// A dependency's Change kind opens the conversion review over the window (402-N1, R5), in light
-/// and dark: the kind it becomes and an import's Visibility, both chosen, never assumed; the ends
-/// under the new kind's roles; then what the change does and the fields it removes, read from the
-/// preview, a merge's with what the merge rules find (AR-871), Apply off until the visibility is
-/// chosen, then on. Choosing a kind or a visibility, a
-/// press on Apply while it is off, Cancel conversion and Escape change neither the model, nor its
-/// history, nor the selection; Escape closes an open menu first.
 #[test]
 fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
     in_both_appearances(|theme| {
         let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
         let named = serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" });
         let d = owning_path_made(&mut h, "uml.dependency.add", named);
-        // A diagram open behind, so the canvas reads keys while nothing holds them.
         let root = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
@@ -3022,14 +2683,12 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility before an import is chosen");
-        // An import: its roles, and its visibility asked for before anything is previewed.
         pick_in_review(&mut h, "kind", 0);
         let shown = painted(&h);
         for said in ["Dependency → Package import", "Importing package", "Imported package"] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: no visibility is assumed");
-        // Apply is off, faded, until then: a press does nothing and the review stays.
         let apply = rect_of(&h, &format!("{CONVERT}.apply"));
         let palette = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
         let faded = egui::Color32::from(palette.accent_fill.gamma_multiply(0.45));
@@ -3045,16 +2704,13 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         }
         assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
         assert_eq!(untouched(&h), before, "{theme:?}: choosing writes nothing");
-        // The review complete, Apply is on, filled.
         let apply = rect_of(&h, &format!("{CONVERT}.apply"));
         let live = egui::Color32::from(palette.accent_fill);
         assert!(rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == live), "{theme:?}: Apply drawn on");
-        // Cancel conversion closes it.
         let at = rect_of(&h, &format!("{CONVERT}.cancel")).center();
         click(&mut h, at);
         assert!(!ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Cancel closes it");
         assert_eq!(untouched(&h), before, "{theme:?}: Cancel writes nothing");
-        // A merge, then Escape: the open menu first, then the review.
         open_review(&mut h);
         pick_in_review(&mut h, "kind", 1);
         let shown = painted(&h);
@@ -3074,8 +2730,6 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         click(&mut h, at);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: Escape closed the menu only");
-        // The canvas behind takes no key while the review is open, even with no control holding
-        // the keyboard: its tool stays armed.
         if let Some(focused) = h.ctx.memory(|m| m.focused()) {
             h.ctx.memory_mut(|m| m.surrender_focus(focused));
         }
@@ -3088,10 +2742,6 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
     });
 }
 
-/// A dependency on a class can become no import and no merge (402-N1, R5 refusal), in light and
-/// dark: the review names the end in words, the relationship stays as it is, and Apply says why
-/// it is off; German says it in its own words. The selection moved on and the relationship removed
-/// close it, with its menu. The review writes nothing.
 #[test]
 fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() {
     in_both_appearances(|theme| {
@@ -3116,7 +2766,6 @@ fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() 
         assert!(shown.iter().any(|t| t == "Die Beziehung bleibt, wie sie ist."), "{theme:?}: {shown:?}");
         archforge_ui_egui::i18n::set_language("en");
         h.state_mut().state.language = "en".into();
-        // The selection moved on, by an agent, closes it, its open menu with it.
         let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
         click(&mut h, at);
         select_dependency(&mut h, &namesakes);
@@ -3124,7 +2773,6 @@ fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() 
         assert_eq!(h.state().panels.menu, None, "{theme:?}: and its menu");
         select_dependency(&mut h, &on_class);
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
-        // Its relationship removed, by an agent, closes it too, its open menu with it.
         open_review(&mut h);
         let at = rect_of(&h, &format!("{CONVERT}.kind")).center();
         click(&mut h, at);
@@ -3135,8 +2783,6 @@ fn the_conversion_review_refuses_a_class_end_for_a_package_only_kind_in_words() 
     });
 }
 
-/// In a window too narrow for the review (402-N1), in light and dark: it takes the window's width
-/// less 16 on each side, and its actions stay inside the window while its body scrolls.
 #[test]
 fn the_conversion_review_fits_a_narrow_window_with_its_actions_in_sight() {
     in_both_appearances(|theme| {
@@ -3158,10 +2804,6 @@ fn the_conversion_review_fits_a_narrow_window_with_its_actions_in_sight() {
     });
 }
 
-/// Sales's dependency Pricing lookup on Shared, described, beside Sales's private import of Shared,
-/// and the three diagrams R7 names: Sales overview in Sales showing both lines, Shared overview in
-/// Shared only the dependency's, Integration view in the root only the import's; the dependency
-/// selected (402-N2). Gives the harness, the dependency, Sales and Shared.
 fn survivor_sample(theme: ThemeKind) -> (Harness<'static, Shell>, String, [String; 2]) {
     let (mut h, [_, _, sales, shared, _]) = dependency_sample(theme, 420.0);
     let d = owning_path_made(&mut h, "uml.dependency.add", serde_json::json!({ "client": sales, "supplier": shared, "name": "Pricing lookup" }));
@@ -3192,12 +2834,6 @@ fn survivor_sample(theme: ThemeKind) -> (Harness<'static, Shell>, String, [Strin
     (h, d, [sales, shared])
 }
 
-/// Pricing lookup under review to become a public import, with Sales's private import of Shared
-/// reused in its place (402-N2, R7 and R8), in light and dark: the import shown, its Private beside
-/// the Public requested, Private kept as its final visibility and said to stay, the three diagrams
-/// with their owning paths and lines before and after, the comment moved, and the action "Reuse
-/// existing and remove original"; an explicit Public is listed as a change to the import, and
-/// Private again restores the review; German says it in its words. None of it writes anything.
 #[test]
 fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visibility() {
     use egui_kittest::kittest::Queryable;
@@ -3226,27 +2862,22 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said:?} in {shown:?}");
         }
         assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: Private kept by default");
-        // A diagram's lines stand apart from the next diagram's; the lines of Changes do not.
         let boxes = text_boxes(&h);
         let top = |starts: &str| boxes.iter().find(|(t, _)| t.starts_with(starts)).map(|(_, r)| *r).unwrap();
         assert_eq!(top("Sales overview").top() - top("Integration view").bottom(), 12.0, "{theme:?}: diagrams apart");
         assert_eq!(top("Remove the original").top() - top("Reuse the existing").bottom(), 4.0, "{theme:?}: lines together");
         assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}: the action says what it does");
         assert!(h.query_by_label("Apply conversion").is_none(), "{theme:?}: never as a harmless apply");
-        // The survivor's menu, open with one survivor and so no select, as after an edit that
-        // leaves one, closes alone: the review stays.
         h.state_mut().panels.menu = Some(archforge_uml_ui::snapshot::uml_state::menus::CONVERT_SURVIVOR);
         h.run();
         assert_eq!(h.state().panels.menu, None, "{theme:?}: a menu with no select closes");
         assert!(ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the review stays");
-        // An explicit Public: a change to the existing import, and what it does onward.
         pick_in_review(&mut h, "final-visibility", 0);
         let shown = painted(&h);
         for said in ["Visibility changes: Private → Public.", "Eligible imported members may be exposed onward."] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(!shown.iter().any(|t| t == "Visibility stays Private."), "{theme:?}: no longer kept");
-        // Private again restores the review.
         pick_in_review(&mut h, "final-visibility", 1);
         let shown = painted(&h);
         assert!(
@@ -3254,7 +2885,6 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
             "{theme:?}"
         );
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
-        // A merge reused takes no final visibility.
         let at = h.state().session.as_ref().unwrap().token();
         let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
         let p = serde_json::json!({ "receiving_package": sales, "merged_package": shared, "expected_revision": revision });
@@ -3280,10 +2910,6 @@ fn a_conversion_reusing_an_import_lists_its_diagrams_and_keeps_its_private_visib
     });
 }
 
-/// Two imports from Sales to Shared, as a project from before reuse may hold (402-N2), in light and
-/// dark: the review asks which one to reuse, nothing chosen for the user, and offers nothing else
-/// until one is, Apply saying so; one chosen gives its values, its final visibility and the action
-/// that reuses it; another kind drops the choice, as no merge joins them. Nothing is written.
 #[test]
 fn several_existing_imports_need_one_chosen_before_the_review_offers_anything_else() {
     use egui_kittest::kittest::Queryable;
@@ -3308,10 +2934,8 @@ fn several_existing_imports_need_one_chosen_before_the_review_offers_anything_el
             assert!(!ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: no {part} before a choice");
         }
         assert!(painted(&h).iter().any(|t| t == "Choose the existing relationship to reuse."), "{theme:?}: Apply says why it is off");
-        // Two private imports alike read apart by their ids.
         let at = rect_of(&h, &format!("{CONVERT}.survivor")).center();
         click(&mut h, at);
-        // A row's own words, whatever it is drawn over.
         let row = |row: usize| lines_in(&h, &format!("{CONVERT}.survivor.{row}")).into_iter().find(|t| t.starts_with("Sales → Shared · Private · "));
         let rows = [row(0), row(1)];
         assert!(rows[0].is_some() && rows[1].is_some() && rows[0] != rows[1], "{theme:?}: {rows:?}");
@@ -3321,18 +2945,15 @@ fn several_existing_imports_need_one_chosen_before_the_review_offers_anything_el
             assert!(ids(&h).contains(&format!("{CONVERT}.{part}")), "{theme:?}: {part} once one is chosen");
         }
         assert!(h.query_by_label("Reuse existing and remove original").is_some(), "{theme:?}");
-        // Another import chosen starts from its own visibility again.
         pick_in_review(&mut h, "final-visibility", 0);
         assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Public"], "{theme:?}");
         pick_in_review(&mut h, "survivor", 1);
         assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: its own");
-        // Another kind drops the import chosen: no merge joins them, so nothing is refused.
         pick_in_review(&mut h, "kind", 1);
         assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")) && !ids(&h).contains(&format!("{CONVERT}.survivor")), "{theme:?}");
         assert!(painted(&h).iter().any(|t| t == "Sales takes in the contents of Shared."), "{theme:?}: a new merge instead");
         assert!(!ids(&h).contains(&format!("{CONVERT}.values")), "{theme:?}: no survivor's values");
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
-        // The selection moved on, and the relationship removed, close it with the survivor's menu.
         pick_in_review(&mut h, "kind", 0);
         let at = rect_of(&h, &format!("{CONVERT}.survivor")).center();
         click(&mut h, at);
@@ -3350,15 +2971,10 @@ fn several_existing_imports_need_one_chosen_before_the_review_offers_anything_el
     });
 }
 
-/// Whether the conversion review is closed with no menu open.
 fn uml_review_closed(h: &Harness<'static, Shell>) -> bool {
     !ids(h).contains(&format!("{CONVERT}.kind")) && h.state().panels.menu.is_none()
 }
 
-/// The review's body scrolls under its header and over its actions (402-N2, the lower-scroll
-/// frames), in light and dark: at its foot the last section and what Undo restores are in view and
-/// the kind is out of it, while the title, Cancel conversion and the action stay where they were,
-/// inside the window, and the action applies from there (402-N3).
 #[test]
 fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
     in_both_appearances(|theme| {
@@ -3389,14 +3005,11 @@ fn the_conversion_review_body_scrolls_with_its_header_and_actions_in_place() {
         assert_eq!(fixed(&h), was, "{theme:?}: the title and the actions stay");
         let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
         assert!(window.contains_rect(was.1) && window.contains_rect(was.2), "{theme:?}: inside the window");
-        // Apply, on and in sight at the foot, applies from there (402-N3).
         press_apply(&mut h);
         assert!(uml_review_closed(&h), "{theme:?}: applied from the foot");
     });
 }
 
-/// The control with the keyboard, by its id, the review's part alone for one of the review's;
-/// another's egui id where the shell records no control there, such as the veil.
 fn review_focus(h: &Harness<'static, Shell>) -> Option<String> {
     let held = h.ctx.memory(|m| m.focused())?;
     let control = h.state().widgets().iter().find(|w| archforge_ui_egui::widgets::egui_id(&w.id) == held).map(|w| w.id.clone());
@@ -3404,31 +3017,21 @@ fn review_focus(h: &Harness<'static, Shell>) -> Option<String> {
     Some(id.strip_prefix(&format!("{CONVERT}.")).map_or_else(|| id.clone(), str::to_string))
 }
 
-/// Whether the last frame drew the ring of a control with the keyboard around `r`.
 fn ringed(h: &Harness<'static, Shell>, theme: ThemeKind, r: egui::Rect) -> bool {
     let focus = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).focus);
     rect_shapes(h).iter().any(|(at, _, stroke)| *at == r.expand(1.0) && *stroke == focus)
 }
 
-/// Presses `k` with `modifiers` and gives the review's control that has the keyboard then.
 fn pressed(h: &mut Harness<'static, Shell>, k: egui::Key, modifiers: egui::Modifiers) -> Option<String> {
     key(h, k, modifiers);
     review_focus(h)
 }
 
-/// The keyboard stays in the conversion review (402-N4), in light and dark, key by key: Tab goes
-/// round its controls as they read, Cancel before Apply, each ringed, back to the kind, and
-/// Shift+Tab the other way, never behind it. Enter opens a select, the arrows reach a row, and
-/// Enter picks it and nothing else, the select keeping the keyboard; Tab leaves an open select, its
-/// menu closed. With no control holding the keyboard and the canvas taking keys, Delete, an arrow,
-/// Undo, Redo and History… reach nothing behind it. Escape closes an open menu, then the review,
-/// and History… opens again. Nothing is written.
 #[test]
 fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
     use egui::{Key, Modifiers};
     in_both_appearances(|theme| {
         let (mut h, d, _) = survivor_sample(theme);
-        // Sales overview open behind, Pricing lookup's line on it selected.
         let overview = named(&h, archforge_diagram::DIAGRAM, "Sales overview");
         archforge_ui_egui::canvas::open(h.state_mut(), overview);
         select_dependency(&mut h, &d);
@@ -3445,7 +3048,6 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
             assert_eq!(pressed(&mut h, Key::Tab, Modifiers::SHIFT).as_deref(), Some(part), "{theme:?}: Shift+Tab");
             assert!(ring(&h, part), "{theme:?}: {part} ringed");
         }
-        // Enter on the visibility opens it; the arrows reach Private, and Enter picks it alone.
         assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("visibility"), "{theme:?}");
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the select");
@@ -3458,7 +3060,6 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("final-visibility"), "{theme:?}: Tab leaves the open select");
         assert!(h.state().panels.menu.is_none(), "{theme:?}: and its menu closes");
-        // Nothing behind takes a key, the canvas holding the keys and no control the keyboard.
         if let Some(held) = h.ctx.memory(|m| m.focused()) {
             h.ctx.memory_mut(|m| m.surrender_focus(held));
         }
@@ -3470,7 +3071,6 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
             assert_eq!(untouched(&h), before, "{theme:?}: {m:?} {k:?} reaches nothing behind");
             assert!(ids(&h).contains(&format!("{CONVERT}.kind")) && !ids(&h).contains(&history), "{theme:?}: {m:?} {k:?}");
         }
-        // Escape closes the open select's menu first, then the review.
         assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}");
         key(&mut h, Key::Enter, Modifiers::NONE);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -3483,10 +3083,6 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
     });
 }
 
-/// A select whose menu a click opened, which gives it no keyboard (402-N4), in light and dark: Tab
-/// goes on to the control after it and Shift+Tab to the one before, round the ends, as from a
-/// select holding the keyboard, the menu closed; and Shift+Tab from the kind with its menu opened by
-/// Enter goes round to Apply too, never to the menu's rows. Nothing is picked or written.
 #[test]
 fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
     use egui::{Key, Modifiers};
@@ -3513,7 +3109,6 @@ fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
             assert_eq!(pressed(&mut h, Key::Tab, modifiers).as_deref(), Some(then), "{theme:?}: {modifiers:?} Tab from {opened}");
             assert!(h.state().panels.menu.is_none(), "{theme:?}: {opened}'s menu closed");
         }
-        // The kind's menu opened by Enter, Shift+Tab goes round to Apply too, never to one of its rows.
         assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}: Tab from Apply");
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the kind");
@@ -3523,9 +3118,6 @@ fn tab_from_a_select_a_click_opened_goes_on_from_that_select() {
     });
 }
 
-/// A review needing updating in a window too short for its words and Refresh (402-N4), in light
-/// and dark: Refresh starts below the body's foot, and Tab brings it into sight over the footer,
-/// ringed, the footer staying where it was.
 #[test]
 fn tab_brings_refresh_into_sight_in_a_short_window() {
     in_both_appearances(|theme| {
@@ -3553,10 +3145,6 @@ fn tab_brings_refresh_into_sight_in_a_short_window() {
     });
 }
 
-/// The review in a window of 1024 by 768 (402-N4, R12), in light and dark: its title, its footer's
-/// words and its actions inside the window, and its body scrolling between them. Scrolled to its
-/// foot, Tab brings the kind back into sight under the header and over the footer, and Shift+Tab
-/// goes round to Apply; the title and the actions stay where they were.
 #[test]
 fn the_conversion_review_fits_1024_by_768_and_tab_scrolls_its_body_alone() {
     in_both_appearances(|theme| {
@@ -3596,23 +3184,15 @@ fn the_conversion_review_fits_1024_by_768_and_tab_scrolls_its_body_alone() {
     });
 }
 
-/// Presses the review's Apply.
 fn press_apply(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, &format!("{CONVERT}.apply")).center();
     click(h, at);
 }
 
-/// The element `id`, while the model holds it.
 fn held(h: &Harness<'static, Shell>, id: &str) -> Option<archforge_mof::Obj> {
     h.state().session.as_ref().unwrap().doc().by_uuid(archforge_mof::Uuid::parse(id).unwrap())
 }
 
-/// Pricing lookup, Sales's dependency on Shared, applied as a public package import from its
-/// review (402-N3), in light and dark, Shared described while the review is open, more often than
-/// the session keeps previews, edits the preview does not list, which leave the review as it was:
-/// the review closes, the new import is selected with the original's
-/// line, on the diagram that was open, and a toast names the change; one Undo, from the toast,
-/// restores the model exactly, and Redo brings the import back under the same id.
 #[test]
 fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_undo_restores_it() {
     in_both_appearances(|theme| {
@@ -3651,7 +3231,6 @@ fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_und
         let toast = "Changed Pricing lookup: Dependency → Package import.";
         assert!(painted(&h).iter().any(|t| t == toast), "{theme:?}: the toast says it");
         assert_eq!(lines_in(&h, "workspace.properties.package-import.visibility").last().map(String::as_str), Some("Public"), "{theme:?}");
-        // One Undo restores the model exactly; Redo the import, under its id.
         let at = rect_of(&h, "workspace.toast.undo").center();
         click(&mut h, at);
         assert_eq!(rows_now(&h).as_ref(), before.as_ref(), "{theme:?}: one Undo restores it all");
@@ -3661,11 +3240,6 @@ fn applying_a_conversion_selects_the_new_import_on_the_original_line_and_one_und
     });
 }
 
-/// Pricing lookup applied as an import with Sales's private import of Shared reused in its place,
-/// its final visibility Public (402-N3, R10), in light and dark: applied, the review closes, the
-/// import keeps its id, takes Public and is selected, the dependency is retired and the toast names
-/// both; one Undo restores both relationships and the import's Private exactly, and Redo the
-/// outcome.
 #[test]
 fn applying_a_conversion_that_reuses_an_import_selects_it_and_one_undo_restores_both() {
     use egui_kittest::kittest::Queryable;
@@ -3696,30 +3270,20 @@ fn applying_a_conversion_that_reuses_an_import_selects_it_and_one_undo_restores_
     });
 }
 
-/// Whether the review's Apply is drawn on, filled, in `theme`.
 fn apply_on(h: &Harness<'static, Shell>, theme: ThemeKind) -> bool {
     let (apply, live) = (rect_of(h, &format!("{CONVERT}.apply")), archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill);
     rect_shapes(h).iter().any(|(r, fill, _)| *r == apply && *fill == egui::Color32::from(live))
 }
 
-/// Whether every text of `said` is painted, said with what is.
 fn all_painted(h: &Harness<'static, Shell>, said: &[&str]) -> Result<(), String> {
     let shown = painted(h);
     said.iter().find(|s| !shown.iter().any(|t| t == *s)).map_or(Ok(()), |s| Err(format!("{s} not in {shown:?}")))
 }
 
-/// Sales's public import of Shared changes kind from its Properties (402-N5), in light and dark:
-/// Change kind under its packages opens the same review, the kind and no Visibility to choose; as a
-/// merge, what the merge rules find, the two CurrencyConverters' rates unlike, is listed and Apply
-/// stays on; as a dependency, the dependency's
-/// sentence, what the import stops doing, its availability and, public, its passing on, and its
-/// Visibility removed, none of it written. Applied, the review closes, the dependency is selected
-/// and the toast names the change; one Undo restores the import exactly.
 #[test]
 fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_restores_it() {
     in_both_appearances(|theme| {
         let (mut h, [import, _, own]) = import_sample(theme, 420.0, "en");
-        // A rate in each CurrencyConverter, static in Sales's alone, which breaks a merge rule.
         let theirs = {
             let st = h.state().session.as_ref().unwrap().doc();
             let other = |o: &archforge_mof::Obj| archforge_core::name_of(st, *o) == "CurrencyConverter" && st.uuid(*o).unwrap().to_string() != own;
@@ -3740,7 +3304,6 @@ fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_resto
             "Sales no longer passes the members of Shared on through this import to the packages that import it.",
             "Visibility: Public",
         ];
-        // A merge: what its rules find, Apply on all the same.
         pick_in_review(&mut h, "kind", 1);
         all_painted(&h, &["Package import → Package merge", "Receiving package", "Merged package", "Sales takes in the contents of Shared."])
             .unwrap();
@@ -3749,7 +3312,6 @@ fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_resto
         assert!(shown.iter().any(|t| t.starts_with("Violations: ")), "{theme:?}: the merge rules' findings listed: {shown:?}");
         assert!(apply_on(&h, theme), "{theme:?}: a merge rule never blocks the conversion");
         assert!(!ids(&h).contains(&format!("{CONVERT}.visibility")), "{theme:?}: no visibility for a merge");
-        // A dependency.
         pick_in_review(&mut h, "kind", 0);
         all_painted(&h, &["Package import → Dependency", "Client", "Supplier", "Sales depends on Shared."]).unwrap();
         all_painted(&h, &lost).unwrap();
@@ -3771,12 +3333,6 @@ fn an_import_changes_kind_to_a_dependency_from_its_properties_and_one_undo_resto
     });
 }
 
-/// Sales's merge of Shared changes kind from its Properties (402-N5), in light and dark: Change
-/// kind under its packages opens the same review; as a dependency, no Visibility, and what the
-/// merge stops doing, no member deleted, and nothing removed; as an import, the Visibility asked
-/// for, never assumed, Apply off until it is chosen; German says it in its words. Applied, the
-/// review closes, the private import is selected and the toast names the change; one Undo restores
-/// the merge exactly.
 #[test]
 fn a_merge_changes_kind_to_an_import_from_its_properties_with_its_visibility_chosen() {
     in_both_appearances(|theme| {
@@ -3821,11 +3377,6 @@ fn a_merge_changes_kind_to_an_import_from_its_properties_with_its_visibility_cho
     });
 }
 
-/// Pricing lookup renamed by an agent while its review is open (402-N3, R9), in light and dark:
-/// on that revision the review needs updating at once, said in place of the body, never the read
-/// preview beside the live model, with Refresh conversion review, Apply off and nothing written,
-/// and so it stays until Refresh, the rename undone too; German says it in its words. Refresh reads the preview again, the kind, visibility and final
-/// visibility chosen kept, and Apply then applies it.
 #[test]
 fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices_stay() {
     in_both_appearances(|theme| {
@@ -3874,13 +3425,6 @@ fn an_edit_while_the_review_is_open_is_refreshed_before_applying_and_the_choices
     });
 }
 
-/// Apply refused for a reason no fresh preview answers, the model read only (402-N3), in light and
-/// dark: said in its words in place of the body, Apply off and no Refresh, nothing written. Made
-/// writable again, the review reads its preview again on the first frame: renamed meanwhile, it
-/// needs updating; else the refusal goes, the choices kept and Apply on, never Refresh. And a
-/// review applied, undone and pressed again with the token it applied is refused as applied
-/// already, with Refresh, nothing applied twice, and so it stays across an edit until Refresh;
-/// refreshed, it applies once more.
 #[test]
 fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_already() {
     in_both_appearances(|theme| {
@@ -3901,7 +3445,6 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
         let review = uml_of(h.state()).convert.clone().unwrap();
         assert_eq!((review.target, review.visibility, review.survivor), (draft.target, draft.visibility, draft.survivor), "{theme:?}: kept");
-        // Writable again and renamed in the meantime: read again, it needs updating.
         let s = h.state_mut().session.as_mut().unwrap();
         s.set_read_only(false).unwrap();
         s.execute("uml.relationship.rename", &serde_json::json!({ "relationship": d, "name": "Price check" })).unwrap();
@@ -3910,7 +3453,6 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         h.run();
         let at = rect_of(&h, &format!("{CONVERT}.refresh")).center();
         click(&mut h, at);
-        // Read only again, refused again, then writable with nothing else changed: Apply on again.
         h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
         press_apply(&mut h);
         assert_eq!(lines_in(&h, &format!("{CONVERT}.apply-refusal")), ["Conversion cannot be applied", words], "{theme:?}: again");
@@ -3925,7 +3467,6 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         let apply = rect_of(&h, &format!("{CONVERT}.apply"));
         let faded = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent_fill.gamma_multiply(0.45));
         assert!(!rect_shapes(&h).iter().any(|(r, fill, _)| *r == apply && *fill == faded), "{theme:?}: Apply on");
-        // Applied, undone, and the review as it was before applying pressed again: its token is spent.
         let draft = uml_of(h.state()).convert.clone().unwrap();
         press_apply(&mut h);
         assert!(held(&h, &d).is_none(), "{theme:?}: applied");
@@ -3950,17 +3491,11 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
     });
 }
 
-/// A commit check for the test alone: it keeps no change that leaves a package called Frozen in the
-/// model.
 fn frozen_keeps_nothing(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
     let frozen = st.alive().any(|o| st.class_of(o) == Ok(archforge_uml::PACKAGE) && archforge_core::name_of(st, o) == "Frozen");
     if frozen { Err(archforge_engine::CommandError::new("Frozen keeps every change out")) } else { Ok(()) }
 }
 
-/// Apply refused by the model's own commit check, which keeps nothing while the package Frozen is
-/// in the model (402-N3), in light and dark: said under Conversion cannot be applied, with no
-/// Refresh. Frozen removed by an agent, a change of the model, the review reads its preview again
-/// on the first frame: the refusal goes, the choices kept and Apply on, and Apply applies.
 #[test]
 fn a_refusal_a_change_of_the_model_clears_goes_and_the_review_is_read_again() {
     in_both_appearances(|theme| {
@@ -4002,7 +3537,6 @@ fn a_refusal_a_change_of_the_model_clears_goes_and_the_review_is_read_again() {
     });
 }
 
-/// Picks, in the review's survivor select, the row that names `id`.
 fn pick_survivor(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, &format!("{CONVERT}.survivor")).center();
     click(h, at);
@@ -4012,8 +3546,6 @@ fn pick_survivor(h: &mut Harness<'static, Shell>, id: &str) {
     h.run();
 }
 
-/// [`survivor_sample`] with `more` private imports from Sales to Shared beside its own, as a project
-/// from before reuse may hold: the harness, the dependency, and the imports' ids.
 fn several_imports(theme: ThemeKind, more: usize) -> (Harness<'static, Shell>, String, Vec<String>) {
     let (mut h, d, [sales, shared]) = survivor_sample(theme);
     let mut made = Vec::new();
@@ -4032,14 +3564,10 @@ fn several_imports(theme: ThemeKind, more: usize) -> (Harness<'static, Shell>, S
     (h, d, made)
 }
 
-/// The words the review gives when the relationship chosen to reuse changed under it.
 const CHOSEN_CHANGED: &str = "The relationship chosen to reuse is gone or no longer joins these ends; the review now shows those that do.";
 
-/// The words of a review whose preview the model changed since it was read.
 const STALE: &str = "The model has changed since this conversion was reviewed. Review it again before applying it; nothing was changed.";
 
-/// Checks, on the first frame after an edit, that the review needs updating (402-N3), Apply
-/// pressed writing nothing; then presses Refresh.
 fn stale_then_refreshed(h: &mut Harness<'static, Shell>) {
     h.step();
     assert_eq!(lines_in(h, &format!("{CONVERT}.apply-refusal")), ["Review needs updating", STALE], "on the first frame");
@@ -4051,12 +3579,6 @@ fn stale_then_refreshed(h: &mut Harness<'static, Shell>) {
     assert!(!ids(h).contains(&format!("{CONVERT}.apply-refusal")), "refreshed");
 }
 
-/// A survivor chosen among three, removed while the review is open (402-N2), in light and dark:
-/// the review needs updating at once and Refresh reads it again (402-N3); then it drops the
-/// survivor and the final visibility chosen for it, says so, and asks again among the two left,
-/// nothing chosen for the user and nothing refused; Undo brings it back among the choices, still
-/// unchosen; chosen again and removed again by Redo, the choice is asked again. The review writes
-/// nothing.
 #[test]
 fn a_survivor_removed_while_the_review_is_open_is_asked_for_again() {
     in_both_appearances(|theme| {
@@ -4096,12 +3618,6 @@ fn a_survivor_removed_while_the_review_is_open_is_asked_for_again() {
     });
 }
 
-/// A survivor chosen between two, removed while the review is open (402-N2), in light and dark:
-/// the review needs updating at once, and refreshed (402-N3), the one left is the survivor, as the
-/// preview offers it, its values and final visibility its own, and the review says the choice
-/// changed. That one removed too after a final visibility was chosen for it, the review needs
-/// updating, as Apply of its token is refused as ReviewRequired; refreshed, it makes a new import.
-/// The review writes nothing.
 #[test]
 fn a_survivor_removed_leaving_one_shows_that_one() {
     in_both_appearances(|theme| {
@@ -4121,7 +3637,6 @@ fn a_survivor_removed_leaving_one_shows_that_one() {
         assert_eq!(lines_in(&h, &format!("{CONVERT}.final-visibility")), ["Private"], "{theme:?}: its own");
         assert!(!ids(&h).contains(&format!("{CONVERT}.refusal")), "{theme:?}: nothing refused");
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
-        // A final visibility chosen for the only one, then that one removed too: a new import.
         pick_in_review(&mut h, "final-visibility", 0);
         assert!(!painted(&h).iter().any(|t| t == CHOSEN_CHANGED), "{theme:?}: a choice clears the words");
         let left: Vec<String> = {

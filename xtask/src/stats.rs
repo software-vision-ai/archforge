@@ -1,8 +1,5 @@
-//! `cargo xtask stats`: tests and lines per crate.
-
 use crate::util;
 
-/// Prints the tests and lines of each crate. A listing that fails part way is an error.
 pub fn run() -> Result<(), String> {
     let root = util::root();
     println!("{:<24} {:>7} {:>8}", "crate", "tests", "lines");
@@ -10,7 +7,6 @@ pub fn run() -> Result<(), String> {
         let dirs: Vec<std::path::PathBuf> = if base == "xtask" {
             vec![root.join("xtask")]
         } else {
-            // A listing that fails part way fails the run rather than leaving crates out.
             let listed = std::fs::read_dir(root.join(base)).map(|r| r.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>());
             listed
                 .unwrap_or(Ok(Vec::new()))

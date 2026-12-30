@@ -1,9 +1,6 @@
-//! The edit area: undo and redo, which every notation's table includes.
-
 use super::{CommandSpec, Facts, Handler};
 use crate::{Document, View};
 
-/// Why Undo and Redo are not available.
 pub const NOTHING_TO_UNDO: &str = "There is nothing to undo.";
 pub const NOTHING_TO_REDO: &str = "There is nothing to redo.";
 
@@ -15,7 +12,6 @@ fn can_redo<D, V>(f: &Facts<'_, D, V>) -> Result<(), &'static str> {
     if f.can_redo { Ok(()) } else { Err(NOTHING_TO_REDO) }
 }
 
-/// Undo and Redo: journaled, recording no undo step of their own.
 pub fn specs<D: Document, V: View<D>>() -> Vec<CommandSpec<D, V>> {
     vec![
         CommandSpec {

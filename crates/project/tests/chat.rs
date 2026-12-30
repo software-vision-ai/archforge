@@ -1,8 +1,3 @@
-//! Conversations kept in the project (AR-206), against a real dolt as the project tests are: made,
-//! answered, listed and loaded; kept through closing, Save and Don't save; the format raised with
-//! the first conversation and only then; deleted; their change links moved by undo, redo and Don't
-//! save; their limits; a kept key refused; a deleted element's anchor kept; damaged chat tables
-//! refused without blocking the model. Needs dolt 2.9 or later.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -49,7 +44,6 @@ impl Env {
         }
     }
 
-    /// A new project, its model prepared and saved, as the app leaves one.
     fn create(&self, name: &str, schema: &ModelSchema) -> Project {
         let p = Project::create(&self.dolt, &self.opts(), &self.base.join("Projects"), name, "Archforge test", &timestamp(1_761_670_800)).unwrap();
         p.prepare_model(schema).unwrap();
@@ -72,7 +66,6 @@ impl Drop for Env {
     }
 }
 
-/// Ids in creation order, as the app makes them.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -83,19 +76,16 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// The `n`th id of a test's own, apart from the model's.
 fn id(n: u64) -> Uuid {
     let mut r = [0xc0u8; 10];
     r[2..].copy_from_slice(&n.to_be_bytes());
     Uuid::v7(1_762_400_000_000, r)
 }
 
-/// A time `n` seconds after a fixed start.
 fn at(n: u64) -> String {
     timestamp(1_762_437_731 + n)
 }
 
-/// The model tables of the fake notation, with the core's and the diagrams'.
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
@@ -103,7 +93,6 @@ fn schema() -> ModelSchema {
         .unwrap()
 }
 
-/// A new project's session on the fake notation.
 fn session() -> Session {
     archforge_notations::fake::NOTATIONS.new_project_session("Commerce platform", ids(0)).unwrap()
 }
@@ -127,7 +116,6 @@ fn count(p: &Project, query: &str) -> i64 {
     sql(p).query_first(query).unwrap().unwrap()
 }
 
-/// The chat tables with changes not committed.
 fn uncommitted_chats(p: &Project) -> Vec<String> {
     let names: Vec<String> = sql(p).query("SELECT table_name FROM dolt_status").unwrap();
     names.into_iter().filter(|n| CHAT_TABLES.contains(&n.as_str())).collect()
@@ -157,17 +145,14 @@ fn question(n: u64, body: &str) -> NewQuestion {
     NewQuestion { id: id(n), body: body.into(), anchors: Vec::new() }
 }
 
-/// A complete reply of the test's own, `body` at `when`.
 fn reply(n: u64, turn: Uuid, body: &str, when: u64) -> NewReply {
     NewReply { id: id(n), turn, body: body.into(), complete: true, shortened: false, now: at(when) }
 }
 
-/// The end of the turn `turn` at the time `when`, completed, with the changes `changes`.
 fn ended(turn: Uuid, when: u64, changes: Option<TurnChanges>) -> TurnEnd {
     TurnEnd { turn, outcome: TurnOutcome::Completed, error: None, now: at(when), changes }
 }
 
-/// An anchor of the fake notation's class `element`, named `name`, in the role `role`.
 fn anchor(element: Uuid, role: AnchorRole, name: &str) -> NewAnchor {
     NewAnchor { element, role, metaclass: "sketch_class".into(), name: Some(name.into()) }
 }
@@ -176,7 +161,6 @@ fn no_keys() -> MemoryStore {
     MemoryStore::new()
 }
 
-/// A conversation with one finished turn: a question, nothing more.
 fn one_turn(p: &Project, chat: u64, origin: &str, when: u64) -> Uuid {
     p.create_chat(&new_chat(chat, origin, when), &no_keys()).unwrap();
     p.start_turn(&turn(chat + 1, id(chat), when), &question(chat + 2, "Hello"), &no_keys()).unwrap();
@@ -199,7 +183,6 @@ fn a_conversation_is_made_answered_listed_newest_first_and_loaded_whole() {
         anchor(customer, AnchorRole::Selection, "Customer"),
     ];
     assert_eq!(p.start_turn(&turn(2, chat, 1), &q, &no_keys()).unwrap(), 1);
-    // One turn runs at a time in a conversation.
     assert!(matches!(p.start_turn(&turn(20, chat, 1), &question(21, "And?"), &no_keys()), Err(Error::ChatValue { .. })));
     let call = NewToolCall {
         id: id(4),
@@ -224,9 +207,7 @@ fn a_conversation_is_made_answered_listed_newest_first_and_loaded_whole() {
         changed: vec![ChangedElement { element: customer, kind: ChangeKind::Changed, metaclass: "sketch_class".into(), name: Some("Client".into()) }],
     };
     p.end_turn(&ended(id(2), 4, Some(changes))).unwrap();
-    // An ended turn takes nothing more.
     assert!(matches!(p.append_reply(&reply(6, id(2), "late", 5)), Err(Error::ChatValue { .. })));
-    // A second conversation, newer; then the first is active again and comes first.
     p.create_chat(&new_chat(10, "Chat 2", 10), &no_keys()).unwrap();
     assert!(matches!(p.create_chat(&new_chat(11, "Chat 2", 11), &no_keys()), Err(Error::ChatValue { .. })), "an origin is unique");
     let order: Vec<Uuid> = p.list_chats().unwrap().iter().map(|l| l.id).collect();
@@ -258,7 +239,6 @@ fn a_conversation_is_made_answered_listed_newest_first_and_loaded_whole() {
     );
     assert_eq!(c.messages[1].anchors[0].role, AnchorRole::Target);
     assert_eq!(c.messages[2].message.position, 3);
-    // Chats never make the project unsaved; they are in chat commits of their own.
     assert!(!p.has_unsaved().unwrap());
     let authors: Vec<String> = sql(&p).query("SELECT committer FROM dolt_log WHERE message LIKE 'Chat 1:%'").unwrap();
     assert!(authors.len() >= 2 && authors.iter().all(|a| a == "Archforge chat"), "{authors:?}");
@@ -267,8 +247,6 @@ fn a_conversation_is_made_answered_listed_newest_first_and_loaded_whole() {
     p.close().unwrap();
 }
 
-/// A saved project shows its conversations again, and a turn left running when Archforge went
-/// away comes back interrupted, its question kept.
 #[test]
 fn a_saved_project_shows_its_conversations_again_and_a_turn_left_running_is_interrupted() {
     let env = Env::new("reopen");
@@ -276,7 +254,6 @@ fn a_saved_project_shows_its_conversations_again_and_a_turn_left_running_is_inte
     let p = env.create("Library", &schema);
     let chat = one_turn(&p, 1, "Chat 1", 0);
     let before = p.load_chat(chat).unwrap();
-    // A second turn is running when Archforge goes away: its question was written, not committed.
     p.start_turn(&turn(10, chat, 5), &question(11, "Add a Loan class"), &no_keys()).unwrap();
     assert!(!uncommitted_chats(&p).is_empty());
     let path = p.path().to_path_buf();
@@ -295,8 +272,6 @@ fn a_saved_project_shows_its_conversations_again_and_a_turn_left_running_is_inte
     again.close().unwrap();
 }
 
-/// Don't save puts the model back at its last save and keeps every turn of the conversations, what
-/// was written since the last chat commit included.
 #[test]
 fn dont_save_keeps_the_conversations_and_puts_the_model_back() {
     let env = Env::new("discard");
@@ -308,7 +283,6 @@ fn dont_save_keeps_the_conversations_and_puts_the_model_back() {
     p.write_model(&schema, &saved).unwrap();
     p.commit("Saved").unwrap();
     let chat = one_turn(&p, 1, "Chat 1", 0);
-    // The agent's model edit, written and not saved, and a turn still running with a reply.
     run(&mut s, "sketch.package.add", json!({ "name": "crm" }), Some("Chat 1"));
     p.write_model(&schema, &rows_of(&s, &schema)).unwrap();
     p.start_turn(&turn(10, chat, 5), &question(11, "Add a package"), &no_keys()).unwrap();
@@ -328,15 +302,12 @@ fn dont_save_keeps_the_conversations_and_puts_the_model_back() {
     again.close().unwrap();
 }
 
-/// A Save commits the model alone, a turn half-way included, and the project opens again with
-/// its model and its conversations whole.
 #[test]
 fn a_save_commits_the_model_alone_and_the_project_opens_again_whole() {
     let env = Env::new("save");
     let schema = schema();
     let p = env.create("Commerce platform", &schema);
     let chat = one_turn(&p, 1, "Chat 1", 0);
-    // A turn half-way: its rows are written, and a Save meanwhile commits only the model.
     p.start_turn(&turn(10, chat, 5), &question(11, "Add a package"), &no_keys()).unwrap();
     let mut s = session();
     run(&mut s, "sketch.package.add", json!({ "name": "shop" }), Some("Chat 1"));
@@ -351,7 +322,6 @@ fn a_save_commits_the_model_alone_and_the_project_opens_again_whole() {
     assert!(uncommitted_chats(&p).is_empty());
     let path = p.path().to_path_buf();
     p.close().unwrap();
-    // The fingerprint check passes, the model reads back, the conversation is whole.
     let again = env.open(&path, &schema);
     assert_eq!(again.read_model(&schema).unwrap(), model);
     assert!(!again.has_unsaved().unwrap());
@@ -360,7 +330,6 @@ fn a_save_commits_the_model_alone_and_the_project_opens_again_whole() {
     again.close().unwrap();
 }
 
-/// Makes the project say format 2, committed, as an earlier Archforge left it.
 fn as_format_2(p: &Project) {
     let mut c = sql(p);
     c.query_drop("UPDATE settings SET `value` = '2' WHERE `key` = 'format'").unwrap();
@@ -378,14 +347,11 @@ fn a_format_2_project_becomes_format_3_with_its_first_conversation_and_never_wit
     p.close().unwrap();
     let p = env.open(&path, &schema);
     assert_eq!(p.settings().format, 2);
-    // Its first conversation raises it, in the chat commit.
     one_turn(&p, 1, "Chat 1", 0);
     assert_eq!(format_at(&p, "HEAD"), "3");
     assert!(!p.has_unsaved().unwrap());
     p.close().unwrap();
 
-    // With another change of the settings waiting (a model upgrade on opening), the format waits
-    // for the next Save: the settings never go into a chat commit beside someone else's change.
     let q = env.create("Upgraded", &schema);
     as_format_2(&q);
     sql(&q).query_drop("INSERT INTO settings (`key`, `value`) VALUES ('pending', 'upgrade')").unwrap();
@@ -393,7 +359,6 @@ fn a_format_2_project_becomes_format_3_with_its_first_conversation_and_never_wit
     assert_eq!(format_at(&q, "HEAD"), "2");
     assert_eq!(format_at(&q, "WORKING"), "3");
     assert!(uncommitted_chats(&q).is_empty(), "the conversation is committed all the same");
-    // Don't save puts the settings back, and the format is raised again at once.
     q.discard(&at(9)).unwrap();
     assert_eq!(format_at(&q, "HEAD"), "3");
     assert_eq!(count(&q, "SELECT COUNT(*) FROM settings WHERE `key` = 'pending'"), 0, "the other change is gone");
@@ -403,7 +368,6 @@ fn a_format_2_project_becomes_format_3_with_its_first_conversation_and_never_wit
     assert_eq!(env.open(&path, &schema).settings().format, 3);
 }
 
-/// The format raise looks for the conversations on the branch in use, where main has none.
 #[test]
 fn the_format_is_raised_on_the_branch_in_use() {
     let env = Env::new("raise-branch");
@@ -421,8 +385,6 @@ fn the_format_is_raised_on_the_branch_in_use() {
     p.close().unwrap();
 }
 
-/// A save that failed on one branch is judged there: a current branch moved elsewhere, with another
-/// head, makes it neither a version nor the state Don't save goes back to.
 #[test]
 fn a_failed_save_is_judged_on_the_branch_it_started_on() {
     use archforge_project::{AfterFailure, SafeBranch};
@@ -461,8 +423,6 @@ fn a_failed_save_is_judged_on_the_branch_it_started_on() {
     p.close().unwrap();
 }
 
-/// A format 2 project that gets no conversation stays format 2 through a save, so an Archforge
-/// that reads up to format 2 still opens it.
 #[test]
 fn a_format_2_project_without_conversations_stays_format_2() {
     let env = Env::new("stay");
@@ -501,8 +461,6 @@ fn a_project_of_a_newer_format_is_refused_as_before() {
     assert!(matches!(refused, Err(Error::NewerFormat { found, supported: FORMAT }) if found == FORMAT + 1));
 }
 
-/// Deleting a conversation removes its rows from every chat table and leaves the other's, is
-/// committed, and stays in the project's earlier commits; a conversation gone is refused.
 #[test]
 fn deleting_a_conversation_removes_its_rows_and_leaves_the_others() {
     let env = Env::new("delete");
@@ -545,13 +503,10 @@ fn deleting_a_conversation_removes_its_rows_and_leaves_the_others() {
     assert!(matches!(p.load_chat(gone), Err(Error::ChatMissing { .. })));
     assert!(matches!(p.delete_chat(gone), Err(Error::ChatMissing { .. })));
     assert!(uncommitted_chats(&p).is_empty(), "the deletion is committed");
-    // It stays in the project's earlier commits.
     assert_eq!(count(&p, "SELECT COUNT(*) FROM `chat` AS OF 'HEAD~1'"), 2);
     p.close().unwrap();
 }
 
-/// A conversation's rows in each chat table, as the project holds them now or `at` a commit, in a
-/// fixed order: every column of every row.
 fn rows_of_chat(p: &Project, chat: Uuid, at: Option<&str>) -> Vec<(&'static str, Vec<Vec<mysql::Value>>)> {
     let of = |table: &str| at.map_or_else(|| format!("`{table}`"), |h| format!("`{table}` AS OF '{h}'"));
     CHAT_TABLES
@@ -569,8 +524,6 @@ fn rows_of_chat(p: &Project, chat: Uuid, at: Option<&str>) -> Vec<(&'static str,
         .collect()
 }
 
-/// A conversation with a row in every chat table: a question with a chip, a tool row with its
-/// anchor, a reply, and a turn's change with its element.
 fn whole_chat(p: &Project, n: u64, origin: &str, when: u64) -> Uuid {
     let chat = id(n);
     p.create_chat(&new_chat(n, origin, when), &no_keys()).unwrap();
@@ -599,14 +552,10 @@ fn whole_chat(p: &Project, n: u64, origin: &str, when: u64) -> Uuid {
     chat
 }
 
-/// The commits on the project's branch, newest first: hash, message and committer.
 fn commits(p: &Project) -> Vec<(String, String, String)> {
     sql(p).query("SELECT commit_hash, message, committer FROM dolt_log ORDER BY commit_order DESC").unwrap()
 }
 
-/// A deletion is exactly one chat-only commit that leaves the model's unsaved change alone; its
-/// rows are gone and still in the commit before; Undo writes every row of every chat table back
-/// in one more chat-only commit (AR-217).
 #[test]
 fn a_deletion_is_one_chat_only_commit_the_rows_stay_in_history_and_undo_brings_every_row_back() {
     let env = Env::new("delete-restore");
@@ -614,7 +563,6 @@ fn a_deletion_is_one_chat_only_commit_the_rows_stay_in_history_and_undo_brings_e
     let p = env.create("Commerce platform", &schema);
     let gone = whole_chat(&p, 1, "Chat 1", 0);
     let kept = whole_chat(&p, 20, "Chat 2", 10);
-    // The person's own model change, written and not saved.
     let mut s = session();
     run(&mut s, "sketch.package.add", json!({ "name": "crm" }), None);
     let model = rows_of(&s, &schema);
@@ -652,15 +600,12 @@ fn a_deletion_is_one_chat_only_commit_the_rows_stay_in_history_and_undo_brings_e
     p.close().unwrap();
 }
 
-/// What of the conversations waits is committed first ("Conversations kept"), so the commit before
-/// a deletion holds the conversation whole, its running turn's question too (AR-217).
 #[test]
 fn what_waits_is_kept_first_so_the_commit_before_a_deletion_holds_the_conversation_whole() {
     let env = Env::new("delete-pending");
     let schema = schema();
     let p = env.create("Commerce platform", &schema);
     let gone = one_turn(&p, 1, "Chat 1", 0);
-    // A turn half-way: its question is written and waits for the turn's own chat commit.
     p.start_turn(&turn(10, gone, 5), &question(11, "And then?"), &no_keys()).unwrap();
     assert!(!uncommitted_chats(&p).is_empty());
     let before = commits(&p).len();
@@ -676,9 +621,6 @@ fn what_waits_is_kept_first_so_the_commit_before_a_deletion_holds_the_conversati
     p.close().unwrap();
 }
 
-/// A deletion or a restoration that fails part way (here a trigger refuses one table's rows)
-/// leaves every row as it was and commits nothing: the rows and the chat commit go in one
-/// transaction (AR-217).
 #[test]
 fn a_deletion_or_restoration_that_fails_part_way_changes_no_row_and_commits_nothing() {
     let env = Env::new("delete-atomic");
@@ -712,8 +654,6 @@ fn a_deletion_or_restoration_that_fails_part_way_changes_no_row_and_commits_noth
     p.close().unwrap();
 }
 
-/// A turn the conversation held still running when it was deleted (a question that reached the
-/// project as it went) comes back interrupted, so the conversation takes questions again.
 #[test]
 fn a_turn_deleted_while_running_comes_back_interrupted() {
     let env = Env::new("restore-running");
@@ -729,9 +669,6 @@ fn a_turn_deleted_while_running_comes_back_interrupted() {
     p.close().unwrap();
 }
 
-/// Bringing a conversation back is refused, with nothing written, for a text that is not a commit,
-/// a commit the project does not have, one that does not hold it, its label taken since, and once
-/// it is listed again (AR-217).
 #[test]
 fn bringing_a_conversation_back_is_refused_when_listed_forged_its_label_taken_or_the_commit_lacks_it() {
     let env = Env::new("restore-refused");
@@ -746,34 +683,28 @@ fn bringing_a_conversation_back_is_refused_when_listed_forged_its_label_taken_or
     };
     let n = commits(&p).len();
     let refused = |r: Result<String, Error>| matches!(r, Err(Error::ChatNotRestored { .. }));
-    // Not a commit at all, the shape of one but not this project's, and one before it was made.
     for forged in ["HEAD", "x' OR '1'='1", "", "0123456789abcdefghijklmnopqrstuv"] {
         assert!(refused(p.restore_chat(gone, forged)), "{forged:?}");
         nothing_written(&p, n);
     }
     assert!(refused(p.restore_chat(gone, &first)), "the first commit does not hold it");
     nothing_written(&p, n);
-    // Its label taken since by another conversation.
     p.create_chat(&new_chat(30, "Chat 1", 30), &no_keys()).unwrap();
     let n = commits(&p).len();
     let taken = p.restore_chat(gone, &deleted.before);
     assert!(matches!(&taken, Err(Error::ChatNotRestored { why, .. }) if why.contains("Chat 1")), "{taken:?}");
     nothing_written(&p, n);
     assert!(rows_of_chat(&p, gone, None).iter().all(|(_, rows)| rows.is_empty()));
-    // Back once it is free; then a second time is refused, it is listed already.
     p.delete_chat(id(30)).unwrap();
     p.restore_chat(gone, &deleted.before).unwrap();
     let n = commits(&p).len();
     assert!(matches!(p.restore_chat(gone, &deleted.before), Err(Error::ChatListed { .. })), "listed already");
     nothing_written(&p, n);
-    // A conversation not there is not deleted, and nothing is committed for it.
     assert!(matches!(p.delete_chat(id(99)), Err(Error::ChatMissing { .. })));
     nothing_written(&p, n);
     p.close().unwrap();
 }
 
-/// A turn's change link follows undo, redo and Don't save: undone past its first step, applied
-/// again by redo, back to its state at the save, and a later turn's discarded.
 #[test]
 fn change_links_follow_undo_redo_and_dont_save() {
     let env = Env::new("links");
@@ -782,7 +713,6 @@ fn change_links_follow_undo_redo_and_dont_save() {
     let mut s = session();
     let chat = id(1);
     p.create_chat(&new_chat(1, "Chat 1", 0), &no_keys()).unwrap();
-    // A turn whose edits carry the conversation's origin (AR-198).
     p.start_turn(&turn(2, chat, 1), &question(3, "Add a shop package with a class"), &no_keys()).unwrap();
     let before = s.revision();
     let shop = run(&mut s, "sketch.package.add", json!({ "name": "shop" }), Some("Chat 1"));
@@ -798,19 +728,16 @@ fn change_links_follow_undo_redo_and_dont_save() {
     p.commit("Saved").unwrap();
     let state =
         |p: &Project, turn: Uuid| p.load_chat(chat).unwrap().turns.into_iter().find(|t| t.turn.id == turn).and_then(|t| t.change).map(|c| c.state);
-    // ⌘Z back past the turn's first step: undone. Part way back is not.
     s.undo().unwrap();
     assert_eq!(first.moved(ChangeState::Applied, s.revision()), None);
     s.undo().unwrap();
     let moved = first.moved(ChangeState::Applied, s.revision()).unwrap();
     p.set_change_states(&[(id(2), moved)], &at(3)).unwrap();
     assert_eq!(state(&p, id(2)), Some(ChangeState::Undone));
-    // Redo brings it back.
     s.redo().unwrap();
     s.redo().unwrap();
     p.set_change_states(&[(id(2), first.moved(ChangeState::Undone, s.revision()).unwrap())], &at(4)).unwrap();
     assert_eq!(state(&p, id(2)), Some(ChangeState::Applied));
-    // Undone again, unsaved; and a second turn after the save.
     p.set_change_states(&[(id(2), ChangeState::Undone)], &at(5)).unwrap();
     p.start_turn(&turn(10, chat, 6), &question(11, "Add Customer"), &no_keys()).unwrap();
     let customer = run(&mut s, "sketch.class.add", json!({ "package": shop.to_string(), "name": "Customer" }), Some("Chat 1"));
@@ -818,7 +745,6 @@ fn change_links_follow_undo_redo_and_dont_save() {
         vec![ChangedElement { element: customer, kind: ChangeKind::Added, metaclass: "sketch_class".into(), name: Some("Customer".into()) }];
     p.end_turn(&ended(id(10), 7, Some(TurnChanges { changes: 1, elements: 1, changed }))).unwrap();
     assert!(matches!(p.set_change_states(&[(id(99), ChangeState::Undone)], &at(8)), Err(Error::ChatMissing { .. })), "no change link");
-    // Don't save: each goes back to its state at the save; the later turn's changes are discarded.
     p.discard(&at(9)).unwrap();
     assert_eq!(state(&p, id(2)), Some(ChangeState::Applied));
     assert_eq!(state(&p, id(10)), Some(ChangeState::Discarded));
@@ -828,7 +754,6 @@ fn change_links_follow_undo_redo_and_dont_save() {
     p.close().unwrap();
 }
 
-/// Writes rows straight into a chat table, `n` at a time, from `make(i)` giving one row's values.
 fn bulk(p: &Project, table: &str, columns: &str, range: std::ops::Range<u64>, make: impl Fn(u64) -> String) {
     let mut c = sql(p);
     let all: Vec<u64> = range.collect();
@@ -848,12 +773,10 @@ fn the_limits_refuse_what_a_person_asked_for_and_cut_what_an_agent_produced() {
     let schema = schema();
     let p = env.create("Limits", &schema);
     let chat = id(1);
-    // An automatic title is cut; a rename over the limit is refused.
     p.create_chat(&NewChat { title: "T".repeat(300), ..new_chat(1, "Chat 1", 0) }, &no_keys()).unwrap();
     assert_eq!(p.load_chat(chat).unwrap().chat.title.chars().count(), limits::TITLE_CHARS);
     assert!(matches!(p.rename_chat(chat, &"T".repeat(limits::TITLE_CHARS + 1), &at(1), &no_keys()), Err(Error::TooLarge { .. })));
     assert!(matches!(p.rename_chat(chat, "", &at(1), &no_keys()), Err(Error::ChatValue { .. })));
-    // A question one byte over is refused, with nothing written.
     let long = "q".repeat(limits::QUESTION_BYTES + 1);
     assert!(
         matches!(p.start_turn(&turn(2, chat, 1), &question(3, &long), &no_keys()), Err(Error::TooLarge { size, .. }) if size == limits::QUESTION_BYTES + 1)
@@ -862,7 +785,6 @@ fn the_limits_refuse_what_a_person_asked_for_and_cut_what_an_agent_produced() {
     let mut q = question(3, &"q".repeat(limits::QUESTION_BYTES));
     q.anchors = (0..600).map(|n| anchor(id(10_000 + n), AnchorRole::Selection, &"N".repeat(300))).collect();
     p.start_turn(&turn(2, chat, 1), &q, &no_keys()).unwrap();
-    // An agent's message over its limit is stored cut at a character boundary, and marked.
     let body = "顧".repeat(limits::REPLY_BYTES / 3 + 10);
     p.append_reply(&reply(4, id(2), &body, 2)).unwrap();
     let call = NewToolCall {
@@ -904,7 +826,6 @@ fn the_limits_refuse_what_a_person_asked_for_and_cut_what_an_agent_produced() {
     let change = c.turns[0].change.as_ref().unwrap();
     assert_eq!((change.changed.len(), change.elements, change.changes), (limits::CHANGED_ELEMENTS_PER_TURN, 2_200, 2_100), "the counts stay exact");
 
-    // A conversation holds 5,000 messages at most; a project 10,000 conversations.
     p.start_turn(&turn(6, chat, 5), &question(7, "More"), &no_keys()).unwrap();
     let (turn_hex, chat_hex) = (hex(id(6)), hex(chat));
     bulk(
@@ -945,7 +866,6 @@ fn a_question_holding_a_kept_api_key_is_refused_and_never_stored() {
     let keys = MemoryStore::new();
     keys.set(&SecretName::ANTHROPIC_API_KEY, &Secret::new(CANARY.to_string()).unwrap()).unwrap();
     let pasted = format!("My key {CANARY} does not work, why?");
-    // The title is made from the first question: it is checked as the question is.
     let titled = NewChat { title: pasted.clone(), ..new_chat(5, "Chat 2", 0) };
     assert!(matches!(p.create_chat(&titled, &keys), Err(Error::HeldKey { .. })));
     assert!(matches!(p.rename_chat(id(1), &pasted, &at(1), &keys), Err(Error::HeldKey { .. })));
@@ -954,7 +874,6 @@ fn a_question_holding_a_kept_api_key_is_refused_and_never_stored() {
     assert!(matches!(&refused, Error::HeldKey { name } if name == "anthropic-api-key"));
     assert!(!format!("{refused} {refused:?}").contains(CANARY), "the refusal never shows the key");
     assert_eq!(count(&p, "SELECT COUNT(*) FROM chat_turn") + count(&p, "SELECT COUNT(*) FROM chat_message"), 0, "nothing is written");
-    // A question without it goes through.
     p.start_turn(&turn(2, id(1), 1), &question(3, "Does my key work?"), &keys).unwrap();
     assert_eq!(count(&p, &format!("SELECT COUNT(*) FROM chat_message WHERE body LIKE '%{CANARY}%'")), 0);
     let history: i64 = count(&p, &format!("SELECT COUNT(*) FROM dolt_log WHERE message LIKE '%{CANARY}%'"));
@@ -963,7 +882,6 @@ fn a_question_holding_a_kept_api_key_is_refused_and_never_stored() {
     p.close().unwrap();
 }
 
-/// Send again runs a failed turn in place, its question kept once; the refusals write nothing.
 #[test]
 fn a_failed_turn_runs_again_in_place_with_its_question_stored_once() {
     let env = Env::new("rerun");
@@ -983,11 +901,9 @@ fn a_failed_turn_runs_again_in_place_with_its_question_stored_once() {
         question: question.map(|(b, a)| (b.to_string(), a)),
         now: at(when),
     };
-    // Sent again as it was: the same row runs again, nothing new is stored.
     p.rerun_turn(&rerun(None, 3), &no_keys()).unwrap();
     p.append_reply(&reply(4, id(2), "Five of them.", 4)).unwrap();
     p.end_turn(&failed(5)).unwrap();
-    // Edited and sent again: the stored question and its chips are replaced, not added to.
     let edited = vec![anchor(id(901), AnchorRole::Diagram, "Commerce")];
     p.rerun_turn(&rerun(Some(("Which classes lack a description?", edited)), 6), &no_keys()).unwrap();
     p.end_turn(&ended(id(2), 7, None)).unwrap();
@@ -1003,8 +919,6 @@ fn a_failed_turn_runs_again_in_place_with_its_question_stored_once() {
     assert_eq!(c.messages.iter().filter(|m| m.message.role == Role::Assistant).count(), 1, "the failed attempt's reply stays as it was");
     assert!(uncommitted_chats(&p).is_empty(), "the turn's end committed it");
 
-    // Refused, with nothing written: a turn that did not fail, one not the last, one that changed
-    // the model, and an edited question holding a kept key.
     let refused = |r: &Rerun, keys: &MemoryStore| p.rerun_turn(r, keys).unwrap_err();
     assert!(matches!(refused(&rerun(None, 8), &no_keys()), Error::ChatValue { .. }), "a completed turn");
     p.start_turn(&turn(10, chat, 9), &question(11, "And now?"), &no_keys()).unwrap();
@@ -1036,8 +950,6 @@ fn a_failed_turn_runs_again_in_place_with_its_question_stored_once() {
     assert_eq!(count(&p, &format!("SELECT COUNT(*) FROM chat_message WHERE body LIKE '%{CANARY}%'")), 0);
 }
 
-/// An anchor to an element deleted since is kept with its name and metaclass as they were, and
-/// points at the element again once undo brings it back.
 #[test]
 fn an_anchor_to_a_deleted_element_is_kept_with_its_snapshot_and_lives_again_after_undo() {
     let env = Env::new("anchor");
@@ -1053,7 +965,6 @@ fn an_anchor_to_a_deleted_element_is_kept_with_its_snapshot_and_lives_again_afte
     q.anchors = vec![anchor(customer, AnchorRole::Selection, "Customer")];
     p.start_turn(&turn(2, id(1), 1), &q, &no_keys()).unwrap();
     p.end_turn(&ended(id(2), 2, None)).unwrap();
-    // The element is deleted and the deletion saved: the anchor stays, with its snapshot.
     run(&mut s, "element.remove", json!({ "ids": [customer.to_string()] }), None);
     assert!(s.doc().by_uuid(customer).is_none());
     p.write_model(&schema, &rows_of(&s, &schema)).unwrap();
@@ -1061,13 +972,11 @@ fn an_anchor_to_a_deleted_element_is_kept_with_its_snapshot_and_lives_again_afte
     let a = &p.load_chat(id(1)).unwrap().messages[0].anchors[0];
     assert_eq!((a.element, a.name.as_deref(), a.metaclass.as_str(), a.role), (customer, Some("Customer"), "sketch_class", AnchorRole::Selection));
     assert!(uncommitted_chats(&p).is_empty(), "deleting an element writes nothing to the conversations");
-    // Undo brings it back under the same UUID, so the anchor is live again.
     s.undo().unwrap();
     assert!(s.doc().by_uuid(customer).is_some());
     p.close().unwrap();
 }
 
-/// Damaged conversation tables are refused with a reason, and the model still reads and saves.
 #[test]
 fn damaged_conversations_are_refused_with_a_reason_and_never_block_the_model() {
     let env = Env::new("damaged");
@@ -1080,7 +989,6 @@ fn damaged_conversations_are_refused_with_a_reason_and_never_block_the_model() {
     p.commit("Saved").unwrap();
     let chat = one_turn(&p, 1, "Chat 1", 0);
     one_turn(&p, 10, "Chat 2", 1);
-    // A wrong code makes its conversation's entry unreadable, the others listed.
     sql(&p).exec_drop("UPDATE chat SET provider = 'gemini' WHERE id = ?", (chat.0.to_vec(),)).unwrap();
     let listed = p.list_chats().unwrap();
     let bad = listed.iter().find(|l| l.id == chat).unwrap();
@@ -1088,11 +996,8 @@ fn damaged_conversations_are_refused_with_a_reason_and_never_block_the_model() {
     assert!(listed.iter().any(|l| l.id == id(10) && l.entry.is_ok()));
     assert!(matches!(p.load_chat(chat), Err(Error::ChatUnreadable { .. })));
     sql(&p).exec_drop("UPDATE chat SET provider = 'claude' WHERE id = ?", (chat.0.to_vec(),)).unwrap();
-    // An orphan message: its turn is missing.
     sql(&p).exec_drop("UPDATE chat_message SET turn = ? WHERE chat = ?", (id(77).0.to_vec(), chat.0.to_vec())).unwrap();
     assert!(matches!(p.load_chat(chat), Err(Error::ChatUnreadable { why, .. }) if why.contains("no turn")));
-    // A table without its key, from elsewhere: two change links for one turn are refused, not one
-    // of them taken.
     let mut c = sql(&p);
     c.query_drop("ALTER TABLE chat_change DROP PRIMARY KEY").unwrap();
     for _ in 0..2 {
@@ -1100,7 +1005,6 @@ fn damaged_conversations_are_refused_with_a_reason_and_never_block_the_model() {
     }
     drop(c);
     assert!(matches!(p.load_chat(id(10)), Err(Error::ChatUnreadable { why, .. }) if why.contains("two change links")));
-    // A chat table of another shape: the conversations cannot be read or written, the model opens.
     sql(&p).query_drop("ALTER TABLE chat_anchor ADD COLUMN extra INT NULL").unwrap();
     assert!(matches!(p.list_chats(), Err(Error::ChatsUnreadable { .. })));
     assert!(matches!(p.create_chat(&new_chat(20, "Chat 3", 2), &no_keys()), Err(Error::ChatsUnreadable { .. })));
@@ -1112,15 +1016,10 @@ fn damaged_conversations_are_refused_with_a_reason_and_never_block_the_model() {
     again.close().unwrap();
 }
 
-/// The chips removed of `chat` as its `chat` row holds them.
 fn chips_cell(p: &Project, chat: Uuid) -> Option<String> {
     sql(p).exec_first("SELECT removed_chips FROM chat WHERE id = ?", (chat.0.to_vec(),)).unwrap().unwrap()
 }
 
-/// The chips a person removed from a conversation are kept (AR-227), the whole set each time, so a
-/// chip put back is kept too; they leave the last activity alone, wait for the next chat commit and
-/// come back after closing and with a deleted conversation brought back. Only chips are taken, and
-/// a damaged cell is refused with its reason.
 #[test]
 fn the_chips_removed_from_a_conversation_are_kept_and_a_chip_put_back_is_kept_too() {
     use std::collections::BTreeSet;
@@ -1130,7 +1029,6 @@ fn the_chips_removed_from_a_conversation_are_kept_and_a_chip_put_back_is_kept_to
     let chat = one_turn(&p, 1, "Chat 1", 0);
     assert!(p.load_chat(chat).unwrap().chat.removed_chips.is_empty(), "none removed at first");
     let updated = p.load_chat(chat).unwrap().chat.updated_at;
-    // Removed: the diagram, then the project too.
     p.set_removed_chips(chat, &BTreeSet::from([AnchorRole::Diagram])).unwrap();
     assert_eq!(p.load_chat(chat).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Diagram]));
     p.set_removed_chips(chat, &BTreeSet::from([AnchorRole::Diagram, AnchorRole::Project])).unwrap();
@@ -1140,27 +1038,22 @@ fn the_chips_removed_from_a_conversation_are_kept_and_a_chip_put_back_is_kept_to
     assert_eq!(row.chat.removed_chips, BTreeSet::from([AnchorRole::Diagram, AnchorRole::Project]));
     assert_eq!(row.chat.updated_at, updated, "no message was written: its last activity stays");
     assert_eq!(uncommitted_chats(&p), ["chat"], "waits for the next chat commit");
-    // Put back: the project, then the diagram, so none is removed and the cell is empty again.
     p.set_removed_chips(chat, &BTreeSet::from([AnchorRole::Diagram])).unwrap();
     assert_eq!(p.load_chat(chat).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Diagram]));
     p.set_removed_chips(chat, &BTreeSet::new()).unwrap();
     assert_eq!(chips_cell(&p, chat), None);
     assert!(p.load_chat(chat).unwrap().chat.removed_chips.is_empty());
-    // Only chips, and only a conversation the project holds.
     assert!(matches!(p.set_removed_chips(chat, &BTreeSet::from([AnchorRole::Read])), Err(Error::ChatValue { why, .. }) if why.contains("read")));
     assert!(matches!(p.set_removed_chips(id(99), &BTreeSet::from([AnchorRole::Project])), Err(Error::ChatMissing { .. })));
-    // Kept through closing.
     p.set_removed_chips(chat, &BTreeSet::from([AnchorRole::Selection])).unwrap();
     assert!(p.commit_chats().unwrap());
     let path = p.path().to_path_buf();
     p.close().unwrap();
     let p = env.open(&path, &schema);
     assert_eq!(p.load_chat(chat).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Selection]));
-    // Deleted and brought back with Undo: its chips removed come back with it.
     let deleted = p.delete_chat(chat).unwrap();
     p.restore_chat(chat, &deleted.before).unwrap();
     assert_eq!(p.load_chat(chat).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Selection]));
-    // A damaged cell makes the conversation unreadable, naming what is wrong.
     for (cell, says) in [("gemini", "project, diagram, selection, read, target"), ("diagram,read", "not a chip"), ("diagram,diagram", "twice")] {
         sql(&p).exec_drop("UPDATE chat SET removed_chips = ? WHERE id = ?", (cell, chat.0.to_vec())).unwrap();
         assert!(matches!(p.load_chat(chat), Err(Error::ChatUnreadable { ref why, .. }) if why.contains(says)), "{cell}: {:?}", p.load_chat(chat));
@@ -1170,9 +1063,6 @@ fn the_chips_removed_from_a_conversation_are_kept_and_a_chip_put_back_is_kept_to
     p.close().unwrap();
 }
 
-/// A `chat` table written before the chips column (chat shape 1 as it first was) still reads: its
-/// rows have no chip removed. The first write of chips adds the column at its end, in the next chat
-/// commit, and a conversation deleted before that comes back with none removed.
 #[test]
 fn an_older_chat_row_without_the_chips_column_reads_as_none_removed() {
     use std::collections::BTreeSet;
@@ -1183,14 +1073,12 @@ fn an_older_chat_row_without_the_chips_column_reads_as_none_removed() {
     let gone = one_turn(&p, 10, "Chat 2", 1);
     sql(&p).query_drop("ALTER TABLE chat DROP COLUMN removed_chips").unwrap();
     assert!(p.commit_chats().unwrap(), "committed as an older project holds it");
-    // Read: listed and loaded, none removed; opening it again changes nothing.
     let listed = p.list_chats().unwrap();
     assert!(listed.iter().all(|l| l.entry.as_ref().is_ok_and(|s| s.chat.removed_chips.is_empty())), "{listed:?}");
     assert!(p.load_chat(older).unwrap().chat.removed_chips.is_empty());
     p.open_chats(&at(2)).unwrap();
     assert!(uncommitted_chats(&p).is_empty(), "reading adds no column");
     let deleted = p.delete_chat(gone).unwrap();
-    // Written: the column comes at the end of the table, the rows it held with none removed.
     p.set_removed_chips(older, &BTreeSet::from([AnchorRole::Diagram])).unwrap();
     let last: String = sql(&p)
         .query_first("SELECT column_name FROM information_schema.columns WHERE table_schema = 'project' AND table_name = 'chat' ORDER BY ordinal_position DESC LIMIT 1")
@@ -1200,14 +1088,12 @@ fn an_older_chat_row_without_the_chips_column_reads_as_none_removed() {
     assert_eq!(p.load_chat(older).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Diagram]));
     assert_eq!(uncommitted_chats(&p), ["chat"]);
     assert!(p.commit_chats().unwrap());
-    // Brought back from the commit before its deletion, which lacks the column: none removed.
     assert_eq!(p.restore_chat(gone, &deleted.before).unwrap(), "Chat 2");
     assert!(p.load_chat(gone).unwrap().chat.removed_chips.is_empty());
     assert_eq!(p.load_chat(older).unwrap().chat.removed_chips, BTreeSet::from([AnchorRole::Diagram]));
     p.close().unwrap();
 }
 
-/// A model table named as one of the conversations' tables is refused.
 #[test]
 fn a_model_table_may_not_take_a_conversations_name() {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();

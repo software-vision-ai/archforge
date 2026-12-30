@@ -1,16 +1,3 @@
-//! The centre of the workspace (slice W4 of the workspace chrome, from the design's frames
-//! "Workspace · First diagram open" and "ER · Properties · Entity selected"): the diagram tab
-//! strip with the new-diagram `+`, the canvas that draws the open diagram's nodes and edges from
-//! the diagram metamodel in the design's style, the minimap with the zoom control at the canvas's
-//! bottom right, and the floating canvas toolbar at its bottom centre. Select and Pan work; the
-//! drawing tools wait for their slice and say so on hover. A click selects what it hits through
-//! `view.select`, so Properties follows the canvas; nothing on the canvas is moved or made yet.
-//!
-//! The geometry is the design's: the tab strip 36 tall with tabs 32 tall from x 44, a card's
-//! header 66 units with the name at 20 pt, its rows 20 units apart from 77, the minimap
-//! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
-//! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
-
 use archforge_diagram::figure::{EndMark, LINK_ROOM, Lead, Tone};
 use archforge_diagram::{DIAGRAM, DiagramView, Grid, LabelPlace, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -36,48 +23,30 @@ use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, whole, widgets};
 
-/// The tab strip's height, a tab's height and the first tab's x.
 pub(crate) const TABS: f32 = 36.0;
 const TAB_HEIGHT: f32 = 32.0;
 const FIRST_TAB: f32 = 44.0;
 const TAB_TEXT_MAX: f32 = 160.0;
-/// The grid's pitch in diagram units, the least pitch on screen and the most dots drawn.
 const GRID_STEP: f32 = 32.0;
 const GRID_MIN: f32 = 12.0;
 const GRID_MAX_DOTS: f32 = 6000.0;
-/// The minimap's box and the toolbar's pill.
 const MINIMAP: Vec2 = vec2(200.0, 156.0);
 const MINIMAP_GAP: Vec2 = vec2(16.0, 14.0);
-/// The toolbar's height (its width comes from the open diagram kind's tools).
 const TOOLBAR_HEIGHT: f32 = 50.0;
 const TOOLBAR_GAP: f32 = 14.0;
-/// How much of the canvas's foot the toolbar takes, with its gap.
 pub(crate) const TOOLBAR_ROOM: f32 = TOOLBAR_HEIGHT + TOOLBAR_GAP;
-/// The refused step's toast in frame V2.4: its width and least height, how far its foot is above
-/// the canvas's foot, and where its words start after the dot.
 const REFUSED_TOAST: Vec2 = vec2(440.0, 40.0);
 const REFUSED_TOAST_FOOT: f32 = 80.0;
 const REFUSED_TOAST_TEXT: f32 = 30.0;
-/// How much higher it stands over a toast with Undo at that place, three rows at the most.
 const OVER_UNDO_TOAST: f32 = 3.0 * types::SMALL.line + 22.0 + 8.0;
-/// A toast's size and how many frames it stays.
 const TOAST: Vec2 = vec2(440.0, 40.0);
-/// The narrowest toast beside the minimap; with less room it moves above the minimap.
 const TOAST_MIN: f32 = 300.0;
-/// The most lines a toast's text wraps to.
 const TOAST_ROWS: usize = 3;
 
-/// Opens a diagram in the centre: its tab, added when it has none, becomes the active one, the
-/// view's open diagram follows, and the diagram is selected so Properties shows it. A skill opens
-/// in its own tab the same way, with its text in place of the canvas. The view of the tab left is
-/// kept first; a landing or fit still pending for it never places the diagram opened.
 pub fn open(shell: &mut Shell, id: Uuid) {
     shell.cx(|cx| open_cx(cx, id));
 }
 
-/// Closes a tab; when it was the active one, the tab before it (else after it) takes over and
-/// what was said about it ends, and the notations drop what of theirs belonged to the tab. A
-/// skill's tab whose text the store refused stays open on it, showing why, so nothing typed is lost.
 pub fn close_tab(shell: &mut Shell, id: Uuid) {
     let Some(i) = shell.canvas.tabs.iter().position(|t| *t == id) else { return };
     keep_left_view(&mut shell.canvas);
@@ -100,11 +69,6 @@ pub fn close_tab(shell: &mut Shell, id: Uuid) {
     }
 }
 
-/// Opens the diagram `id` in place of the tab of `old`, a default deleted for it (AR-654): one
-/// already open is shown in its own tab, where it is; one not open takes `old`'s place in the strip,
-/// not the end, and starts as any tab opened anew, with no way back. `old`'s tab goes at once, with
-/// what it kept of Effective contents, its request cancelled as when a tab closes, and what the
-/// notations kept for it. Nothing changes when opening `id` is refused.
 pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
     let was_open = shell.canvas.tabs.contains(&id);
     open(shell, id);
@@ -123,9 +87,6 @@ pub(crate) fn open_in_place_of(shell: &mut Shell, old: Uuid, id: Uuid) {
     shell.notation_states.tab_closed(old);
 }
 
-/// Drops the tabs of diagrams the store no longer has; what was said about the one showing goes
-/// with it. What they kept of Effective contents went first, with their requests
-/// (`effective_view::retain_valid`).
 pub fn retain_valid(state: &mut State, store: &Store) {
     state.tabs.retain(|id| store.by_uuid(*id).is_some_and(|o| store.is_alive(o)));
     state.returns.retain(|d, from| state.tabs.contains(d) && state.tabs.contains(from));
@@ -138,16 +99,12 @@ pub fn retain_valid(state: &mut State, store: &Store) {
     crate::editing::retain_valid(state, store);
 }
 
-/// The active diagram, when the store still has it.
 pub(crate) fn active_diagram(shell: &Shell) -> Option<Obj> {
     let store = shell.session.as_ref()?.doc();
     let d = store.by_uuid(shell.canvas.active?)?;
     (store.is_alive(d) && store.class_of(d).ok() == Some(DIAGRAM)).then_some(d)
 }
 
-/// Draws the centre: the tab strip over the canvas or a skill, and over either the last refusal,
-/// a refused step of versions as the toast and anything else as the caption. `held` is the keys
-/// `workspace::show` holds for a dialog; what a dialog opened since then is to have joins them.
 pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     if std::mem::take(&mut shell.canvas.reopen_pending)
         && let Some(id) = shell.canvas.active
@@ -157,7 +114,6 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     let tabs = Rect::from_min_size(r.min, vec2(r.width(), TABS));
     let canvas_rect = Rect::from_min_max(pos2(r.left(), tabs.bottom()), r.max);
     tab_strip(shell, ui, p, tabs);
-    // The strip's + opens New diagram: a key of this very frame is the canvas's no more.
     if !crate::actions::free(shell) {
         held.extend(crate::hold_keys(ui.ctx()));
     }
@@ -170,10 +126,7 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
         }
         None => canvas(shell, ui, p, canvas_rect),
     };
-    // The choice among the diagrams that show a source, over the canvas of the tab it was opened on.
     crate::effective_open::chooser(shell, ui, p, canvas_rect, below_path);
-    // With no diagram showing, as after the last open one was deleted, the toast and its Undo
-    // show over the empty centre all the same (AR-644).
     if active_diagram(shell).is_none() {
         toast(shell, ui, p, canvas_rect);
     }
@@ -186,8 +139,6 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     }
 }
 
-/// Says `canvas.notice`, if there is one, at `at` within `width`: wrapped to eight rows at most,
-/// and whole to a screen reader as a status. Gives the height it took.
 pub(crate) fn notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32) -> f32 {
     let Some(notice) = shell.canvas.notice.clone() else { return 0.0 };
     let g = ux::galley_rows(ui.painter(), &notice, types::CAPTION, p.amber, Some(width), 8);
@@ -197,11 +148,6 @@ pub(crate) fn notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, wi
     area.height()
 }
 
-/// Says the refused step in `canvas.notice` as frame V2.4 draws it: a raised card centred over the
-/// toolbar of the canvas `r`, clear of the minimap and of a toast with Undo, with an amber dot.
-/// Long words wrap and the card grows upwards to eight rows at most, where the rest scrolls into
-/// sight. It takes no clicks but over words that scroll, as nothing but the next action ends it, and
-/// is read whole as a status.
 fn refused_toast(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let Some(words) = shell.canvas.notice.clone() else { return };
     let edge = 16.0;
@@ -213,7 +159,6 @@ fn refused_toast(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let left = (r.center().x - width / 2.0).min(right - width).max(r.left() + edge);
     let (card, at) = refusal.frame(ui.painter(), p, pos2(left, (foot - height).max(top)), p.amber);
     if refusal.scrolls() {
-        // Page Up and Page Down belong to what has the keyboard, when something has.
         let keys = ui.memory(|m| m.focused().is_none());
         whole::scrolled(ui, card.shrink(1.0), (at.min, refusal.text, p.text), ("workspace.canvas.notice", shell.canvas.refused_steps, &words), keys);
     } else {
@@ -222,28 +167,20 @@ fn refused_toast(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", card, &words);
 }
 
-/// How far over the foot of the centre a card that says why something did not happen stands: clear of
-/// the toolbar, and of a toast with Undo.
 pub(crate) fn refused_foot(shell: &Shell) -> f32 {
     let other_toast = shell.canvas.toast.is_some() || crate::chat_delete::toast_up(shell);
     REFUSED_TOAST_FOOT + if other_toast { OVER_UNDO_TOAST } else { 0.0 }
 }
 
-/// The raised card that says why something did not happen, laid out and not yet drawn: the canvas's
-/// refused step, and on Home an opening that failed. A dot, then the words.
 pub(crate) struct Refusal {
     pub(crate) text: std::sync::Arc<egui::Galley>,
     pub(crate) size: Vec2,
 }
 
 impl Refusal {
-    /// The rows a card shows at most at once.
     pub(crate) const ROWS: usize = 8;
-    /// The least space over and under its words.
     pub(crate) const PAD: f32 = 11.0;
 
-    /// The card for `words`, no larger than `room` and no taller than its rows, its words kept
-    /// `aside` from its right edge. Words that do not fit scroll in it, so none is left out.
     pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: Vec2, aside: f32) -> Refusal {
         let width = REFUSED_TOAST.x.min(room.x).max(0.0);
         let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - aside).max(0.0)), usize::MAX);
@@ -251,18 +188,14 @@ impl Refusal {
         Refusal { text, size: vec2(width, height.min(Refusal::height(Refusal::ROWS)).min(room.y).max(0.0)) }
     }
 
-    /// Whether the words are taller than the card has room for.
     pub(crate) fn scrolls(&self) -> bool {
         whole::scrolls(self.text.size().y, self.size.y - 2.0 * Refusal::PAD)
     }
 
-    /// The height that takes `rows` rows of words.
     pub(crate) fn height(rows: usize) -> f32 {
         rows as f32 * types::SMALL.line + 2.0 * Refusal::PAD
     }
 
-    /// Draws the card with its top left corner at `at` and its dot in `dot`, without the words; gives
-    /// its rect and the place of its words, which reach past it when the card is not as tall as they are.
     pub(crate) fn frame(&self, paint: &egui::Painter, p: &Palette, at: Pos2, dot: ux::Colour) -> (Rect, Rect) {
         let card = Rect::from_min_size(at, self.size);
         ux::shadow(paint, card, 8.0, p.shadow);
@@ -274,7 +207,6 @@ impl Refusal {
     }
 }
 
-/// The toast at the canvas's foot: the text and Undo, gone after its frames or on Undo.
 pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let Some(t) = shell.canvas.toast.clone() else { return };
     let top = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
@@ -283,8 +215,6 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         return;
     }
     let paint = ui.painter().clone();
-    // Clear of the minimap: at the canvas's foot, left of the minimap while there is room
-    // beside it, else above it; the text wraps rather than running under Undo.
     let edge = 16.0;
     let minimap = minimap_box(shell, r);
     let right = minimap.map_or(r.right() - edge, |m| m.left() - edge);
@@ -314,10 +244,6 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill, which a
-/// screen reader names by the diagram's or the skill's name, a diagram whose tab shows Effective
-/// contents saying so after its name ([`tab_label`]), and one named as another tab is saying what
-/// diagram it is, which its icon tells the eye (AR-1051).
 fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.page);
@@ -398,10 +324,6 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// A tab's label, its diagram's `plain` name cut short past [`TAB_TEXT_MAX`] and, while the tab
-/// shows Effective contents, the words around it that say so, which are never cut (FigCraft E7):
-/// the name keeps the room it has on any tab and the words add theirs. Gives the label's words
-/// whole, as a screen reader says them, and its pieces in the order they are drawn.
 fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -> (String, Vec<std::sync::Arc<egui::Galley>>) {
     let name = ux::galley(paint, plain, types::UI, p.text, Some(TAB_TEXT_MAX));
     if !effective {
@@ -413,12 +335,6 @@ fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -
     (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
-/// Where the canvas centres the figure `o` it brings into view, in diagram units, read from the
-/// index the canvas draws from while it is current ([`archforge_shell_api::canvas::current_grid`]):
-/// a node's middle where it is drawn; a line's point halfway along its route as the canvas draws it
-/// ([`archforge_diagram::grid::middle_of`]), which lies on the line however it bends, where the middle
-/// of the box around it may not, as a U-shaped route's does (AR-946). None for a line the canvas
-/// cannot draw. The search, a finding and Models' *Show in diagram* all come here (`centre_on`).
 fn figure_centre(state: &State, session: &archforge_notations::Session, o: Obj) -> Option<(f64, f64)> {
     let store = session.doc();
     let d = archforge_diagram::diagram_of(store, o)?;
@@ -429,8 +345,6 @@ fn figure_centre(state: &State, session: &archforge_notations::Session, o: Obj) 
     grid.line(o).map(archforge_diagram::grid::middle_of)
 }
 
-/// What a screen reader calls the canvas while it shows the diagram `d`, of `kind`: the kind's word,
-/// then the diagram's name.
 fn canvas_name(shell: &Shell, d: Obj, kind: Option<&dyn crate::kinds::DiagramKind>) -> String {
     let name = shell.session.as_ref().map(|s| crate::diagrams::subject_name(s.doc(), d)).unwrap_or_default();
     match kind {
@@ -439,9 +353,6 @@ fn canvas_name(shell: &Shell, d: Obj, kind: Option<&dyn crate::kinds::DiagramKin
     }
 }
 
-/// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
-/// toolbar, with the pointer panning, zooming and selecting. Gives the room the path bar takes at
-/// its top.
 fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.canvas);
@@ -453,10 +364,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     };
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
-    // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
-    // The diagram's extent, read from the index the frame draws from, which holds each node where it
-    // is drawn, so no node is measured again each frame (AR-946).
     let kept = if effective { None } else { shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d)) };
     let bounds = kept.as_deref().and_then(grid_bounds);
     shell.canvas.whole_floor = if effective { ZOOM_RANGE.0 } else { whole_diagram_floor(r.size(), bounds) };
@@ -464,8 +372,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         fit_whole(&mut shell.canvas, r.size(), bounds, kept.as_deref().into_iter().flat_map(grid_cards));
         shell.canvas.fit_pending = false;
     }
-    // A node or a line the search found comes to the centre, readable, where the authored diagram
-    // shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
         && let Some((x, y)) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_centre(&shell.canvas, s, o)))
     {
@@ -476,11 +382,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             shell.canvas.pan = pan;
         }
     }
-    // The pointer: the pan tool or the middle button drag the view, the wheel scrolls it, a pinch
-    // or the wheel with the command key zoom it about the pointer, a click selects what it hits.
-    // While Effective contents show, the canvas is no stop of its own for Tab, which goes from
-    // their toggle to their band and then to the results in the scene (399-L). A screen reader finds
-    // no canvas then, so it takes no name.
     let sense = if effective { Sense::CLICK | Sense::DRAG } else { Sense::click_and_drag() };
     let resp = ui.interact(r, widgets::egui_id("workspace.canvas"), sense);
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
@@ -511,11 +412,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     if !shell.canvas.pan.is_finite() {
         shell.canvas.pan = Vec2::ZERO;
     }
-    // The view is this diagram's once the diagram's kind has run before it draws: a kind may place
-    // a pending landing first, or move to another diagram on a zoom across a threshold or on a key
-    // of its own. The zoom made since the last frame was the kind's to follow; it ends here.
     shell.canvas.shown = shell.canvas.active;
-    // Effective contents show in the diagram's place, which its kind then neither moves nor draws.
     if effective {
         shell.canvas.zoom_intent = 0.0;
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
@@ -523,13 +420,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     }
     crate::editing::end_elsewhere(shell, d);
     if let Some(kind) = kind {
-        // It reads the canvas's keys, which are nobody's behind a dialog (`workspace::show`).
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
     }
     shell.canvas.zoom_intent = 0.0;
     let view = View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    // An element dragged from the Models explorer lands where it was let go (slice S7), as the
-    // diagram's kind places it, or is refused aloud.
     if let Some((element, at)) = shell.explorer.dropped.take()
         && r.contains(at)
         && let Some(kind) = kind
@@ -546,7 +440,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         grid_dots(&clip, p, r, &view);
     }
     let selection: Vec<Obj> = shell.session.as_ref().map(|s| s.view().selection.clone()).unwrap_or_default();
-    // A gesture under way is previewed: its nodes draw where the pointer has them.
     let pointer = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.hover_pos()));
     let overrides = crate::editing::preview_rects(shell, view, pointer);
     let renaming = shell.canvas.rename.as_ref().map(|rn| rn.node).or_else(|| shell.canvas.note_edit.as_ref().map(|ne| ne.node));
@@ -563,7 +456,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             looking_only: shell.looking_only(),
             renaming,
             problems: shell.problems.by_element(),
-            // A line under the pointer, while no gesture runs and the pointer is on the canvas.
             hovered: ui
                 .input(|i| i.pointer.hover_pos())
                 .filter(|at| r.contains(*at) && shell.canvas.gesture.is_none() && ui.rect_contains_pointer(r))
@@ -588,16 +480,12 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         shell.canvas.card_parts = drawn.card_parts;
         shell.canvas.card_labels = drawn.card_labels;
         shell.canvas.kind_cards = drawn.kind_cards;
-        // A label drawn with a card says its whole sentence to a screen reader, as a label's value.
         for b in shell.canvas.card_labels.iter().filter(|b| b.rect.intersects(r)) {
             ui.ctx().accesskit_node_builder(widgets::egui_id(&b.id), |node| {
                 node.set_role(egui::accesskit::Role::Label);
                 node.set_value(b.whole.as_str());
             });
         }
-        // The pointer shows the words of what is drawn on top under it, nothing that lies hidden:
-        // a part of a card says them a gesture under way or not (the whole of a text the part shows
-        // cut), a label drawn with a card and a label of a line only while no gesture runs.
         let idle = shell.canvas.gesture.is_none();
         let words =
             ui.input(|i| i.pointer.hover_pos()).and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
@@ -620,25 +508,17 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         crate::editing::pointer(shell, ui, &resp, view, grid, d);
     }
     crate::editing::overlays(shell, ui, p, r, view, d, &overrides, painted.as_ref());
-    // What the diagram's kind draws over the canvas (a path bar, a button over a selected card),
-    // beside or under the toggle and Return to Effective contents at its top right, and the fade of
-    // a switch over that.
     let toggle_at = crate::effective_view::toggle_rect(shell, ui, p, r, d);
     let return_at = crate::effective_open::return_rect(shell, r, toggle_at.map_or(r.right(), |t| t.left()));
     let corner = toggle_at.into_iter().chain(return_at).reduce(Rect::union);
     let below_path = kind.map_or(0.0, |k| shell.cx(|cx| k.after_draw(cx, ui, p, r, d, corner)));
-    // On a tab an editable source was opened on from Effective contents, that the tab it came from
-    // still shows them, under the path.
     let below_path = below_path + crate::effective_open::retained(shell, ui, p, r, below_path);
     fade(shell, ui, p, r);
-    // What the notations offer over the canvas (a way out of a problem), under the toast.
     crate::notation_ui::overlays(shell, ui, Layer::Offers, &Overlaid { p, r, view, d, overrides: &overrides });
     toast(shell, ui, p, r);
     if minimap_shown(shell, r) {
         minimap(shell, ui, p, r, (bounds, grid), &view);
     } else if r.width() >= 16.0 + layout(shell).width + 16.0 + 28.0 + MINIMAP_GAP.x {
-        // Its button, where the toolbar leaves room for it: live when the user folded the minimap,
-        // not available when the canvas is too small for it.
         let b = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - 28.0, r.bottom() - MINIMAP_GAP.y - 26.0), vec2(28.0, 26.0));
         let folded = !shell.canvas.minimap_open;
         paint.rect_filled(b, 7.0, p.surface);
@@ -653,26 +533,19 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     toolbar(shell, ui, p, r);
     let toggle_left = crate::effective_view::toggle(shell, ui, p, r, d);
     crate::effective_open::return_action(shell, ui, p, r, toggle_left);
-    // The chooser among the relationships that join two elements already, over the rest; a choice
-    // goes to the diagram's kind.
     if let Some((chooser, chosen)) = shell.cx(|cx| archforge_shell_api::relationship_reuse::draw(cx, ui, p, r, view, kind))
         && let Some(kind) = kind
     {
         shell.cx(|cx| kind.reuse(cx, chooser, chosen));
     }
-    // What a drawing under way has so far, as the diagram's kind says (a figure drawn click by
-    // click).
     if let Some(kind) = kind {
         shell.cx(|cx| kind.hint_bar(cx, ui, p, r, below_path));
     }
     below_path
 }
 
-/// How long the canvas fades in after a diagram's kind marked a switch, in seconds.
 pub(crate) const SWITCH_FADE: f64 = 0.2;
 
-/// The fade of a switch ([`State::switched`]): the canvas's colour over `r`, thinning out over
-/// [`SWITCH_FADE`].
 fn fade(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let Some(t) = shell.canvas.switched else { return };
     let k = ((ui.input(|i| i.time) - t) / SWITCH_FADE) as f32;
@@ -682,11 +555,6 @@ fn fade(shell: &Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// A problem badge on the canvas: the problems on hover; one whose figure offers a way out of the
-/// problem (`resolvable`) shows a plus, says the way out and takes a click, as the element's
-/// notation answers ([`crate::notation_ui::NotationUi::resolve_hint`], and a click offers the
-/// notation's way out). Where the notation offers none, the badge stays a plain one: its problems
-/// on hover, no click.
 #[allow(clippy::too_many_arguments, reason = "a badge is drawn from its place, its control id, its element and its texts")]
 pub(crate) fn badge(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, control_id: Uuid, element: Uuid, texts: &[String], resolvable: bool) {
     let paint = ui.painter().clone();
@@ -709,7 +577,6 @@ pub(crate) fn badge(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, con
         Some((notation, hint)) => (Some(notation), hint),
         None => (None, texts.join("\n")),
     };
-    // Live for its hover; only a badge that offers a way out acts on a click.
     if control(shell, ui, &format!("workspace.canvas.problem.{control_id}"), "badge", b, true).on_hover_text(hint).clicked()
         && let Some(notation) = resolver
     {
@@ -717,15 +584,12 @@ pub(crate) fn badge(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, con
     }
 }
 
-/// A diagram to draw: its store, the notations that describe it, its kind, which draws its own
-/// figures beyond them, and where it goes on screen.
 #[derive(Clone, Copy)]
 pub(crate) struct Scene<'a> {
     pub(crate) p: &'a Palette,
     pub(crate) store: &'a Store,
     pub(crate) notations: &'a archforge_diagram::ProjectView,
     pub(crate) kind: Option<&'static dyn crate::kinds::DiagramKind>,
-    /// Every kind the shell knows, asked in turn after `kind` for a card it draws itself.
     pub(crate) kinds: &'a [&'static dyn crate::kinds::DiagramKind],
     pub(crate) diagram: Obj,
     pub(crate) view: &'a View,
@@ -733,13 +597,10 @@ pub(crate) struct Scene<'a> {
     pub(crate) area: Rect,
 }
 
-/// What a diagram shows beyond its store: the selection, a gesture under way, what is being typed
-/// and what the rules found. Everything is handed in, none of it read from elsewhere.
 pub(crate) struct Live<'a> {
     pub(crate) selection: &'a [Obj],
     pub(crate) overrides: &'a std::collections::BTreeMap<Uuid, Rect>,
     pub(crate) key_status: bool,
-    /// A version shows: the corner handles, which resize, are not drawn.
     pub(crate) looking_only: bool,
     pub(crate) renaming: Option<Uuid>,
     pub(crate) problems: &'a std::collections::BTreeMap<Obj, Vec<String>>,
@@ -751,8 +612,6 @@ pub(crate) struct Live<'a> {
     pub(crate) label_drag: Option<(Uuid, Vec2)>,
 }
 
-/// What drawing a diagram leaves behind: the places the next frame's press looks at, and the
-/// problem badges to draw over everything (their place, ids, element and whether there are many).
 pub(crate) struct Drawn {
     pub(crate) ends: Vec<EndText>,
     pub(crate) moved_ends: Vec<(Pos2, Pos2)>,
@@ -760,27 +619,16 @@ pub(crate) struct Drawn {
     pub(crate) card_parts: Vec<CardPart>,
     pub(crate) card_labels: Vec<CardLabel>,
     pub(crate) kind_cards: Vec<(Uuid, &'static str)>,
-    /// Each card drawn, its node and where it was on screen, in the order they were drawn; without a place for a
-    /// figure without a card, which its parts say ([`CardPart`]).
     pub(crate) cards: Vec<(Uuid, Option<Rect>)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
-    /// Each card and note a gesture previews, nested ones included, by its node, where the frame drew
-    /// it in diagram coordinates and on screen, each measured once
-    /// ([`archforge_shell_api::canvas::Drawing::drawn`]); every other is where the index holds it.
     pub(crate) placed: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
 }
 
-/// Where a frame drew each card and note of its diagram a gesture previews ([`Drawn::placed`]), with
-/// the session's undo history and the count of changes its store had then: what draws over the
-/// diagram reads a card there while the store is as it was, so a dragged card is measured once a
-/// frame (AR-946), and every other from the index the frame drew from.
 pub(crate) struct Painted {
     pub(crate) session: (u64, u64),
     pub(crate) at: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
 }
 
-/// What lies on top at a point among the cards a frame drew and the parts and labels their kinds
-/// drew with them ([`on_top`]).
 #[derive(Debug, PartialEq)]
 pub(crate) enum OnTop<'a> {
     Card,
@@ -788,51 +636,33 @@ pub(crate) enum OnTop<'a> {
     Label(&'a CardLabel),
 }
 
-/// What is drawn on top at `at` of the cards drawn in the order of `cards`, and the `parts` and
-/// `labels` drawn with them: a card's parts and labels lie over it and under every card drawn
-/// after it, and of two of one card, the one drawn later lies on top. A figure without a card, which has no
-/// rectangle in `cards`, is seen by its parts alone, not by the box around its label. None where none of
-/// them is.
 pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Option<Rect>)], parts: &'a [CardPart], labels: &'a [CardLabel]) -> Option<OnTop<'a>> {
-    // A part or label of a card not drawn, which no kind gives, counts as drawn last.
     let rank = |node: Uuid| cards.iter().position(|(n, _)| *n == node).unwrap_or(usize::MAX);
     let bare = |node: Uuid| cards.iter().any(|(n, r)| *n == node && r.is_none());
     let under = cards.iter().enumerate().filter(|(_, (_, r))| r.is_some_and(|r| r.contains(at))).map(|(i, _)| ((i, 0), OnTop::Card));
     let parts = parts.iter().filter(|t| t.rect.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
     let labels = labels.iter().filter(|b| b.rect.contains(at) && !bare(b.node)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
-    // `max_by_key` keeps the last of equals: the one drawn later.
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
 
 #[cfg(test)]
 thread_local! {
-    /// How many nodes the last frame drawn on this thread worked out itself, those a gesture previews
-    /// ([`Drawing::drawn`]).
     static WORKED_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many nodes the last frame drawn on this thread worked out itself rather than read from the
-/// index ([`Drawing::drawn`]).
 #[cfg(test)]
 pub(crate) fn worked_out() -> usize {
     WORKED_OUT.get()
 }
 
-/// Draws the part of the diagram in view, lines under cards, from what it is handed: no window
-/// state is read, so any store can be drawn, in a context that has the window's fonts. Each thing
-/// drawn is recorded in `registry`.
 pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>, live: Live<'_>, registry: &mut widgets::Registry) -> Drawn {
     let Scene { p, store, notations, kind, kinds, diagram: d, view, grid, area: r } = *scene;
     let overrides = live.overrides;
     let (x0, y0) = view.to_canvas(r.min);
     let (x1, y1) = view.to_canvas(r.max);
     let mut visible = grid.visible(archforge_diagram::Rect::new(x0, y0, x1 - x0, y1 - y0));
-    // The nodes a gesture previews, nested ones too, each where it is drawn, worked out once a frame;
-    // every other node is read from the index as the frame goes (AR-946).
     let previewed: Vec<Obj> =
         overrides.keys().filter_map(|id| store.by_uuid(*id)).filter(|n| store.is_alive(*n) && grid.drawn_at(*n).is_some()).collect();
-    // Nodes dragged into view draw too, in the drawing order: a card drawn behind others stays
-    // under the other figures when dragged in (AR-570).
     let shown = visible.nodes.len();
     for n in &previewed {
         if !visible.nodes.contains(n) {
@@ -846,7 +676,6 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         previewed.iter().map(|n| (*n, archforge_shell_api::canvas::drawn_node(store, notations, view, overrides, grid, *n))).collect();
     #[cfg(test)]
     WORKED_OUT.set(drawn.len());
-    // Where each line's ends sit: the index's, unless a preview moves a node.
     let at = |n: Obj| match drawn.get(&n) {
         Some((at, _)) => *at,
         None => grid.rect(n).unwrap_or_else(|| model_rect(store, notations, view, overrides, n)),
@@ -885,8 +714,6 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     for e in &visible.edges {
         badges.extend(draw_edge(clip, &draw, *e, registry, ui));
     }
-    // The links between nodes the kinds work out from the model, over the lines, each kind asked
-    // in turn.
     for k in draw.kinds_asked() {
         k.draw_links(clip, &draw, registry, ui);
     }
@@ -909,10 +736,6 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     }
 }
 
-/// Refuses the element `dropped` at `(x, y)` on diagram `d` of `kind`, whose notation shows none of its
-/// class there, an actor on a structure diagram or a class on an ER diagram: `diagram.place` refuses it
-/// and the canvas says why, on every kind of diagram alike (AR-1073). False for an element the kind
-/// may place itself, and for one gone meanwhile, which nothing is said of.
 fn refuse_unshown(cx: &mut crate::cx::Ctx, kind: &str, d: Obj, dropped: Uuid, (x, y): (f64, f64)) -> bool {
     let Some(session) = cx.session.as_ref() else { return false };
     let class = session.doc().by_uuid(dropped).and_then(|e| session.doc().class_of(e).ok());
@@ -925,8 +748,6 @@ fn refuse_unshown(cx: &mut crate::cx::Ctx, kind: &str, d: Obj, dropped: Uuid, (x
     true
 }
 
-/// Says the element `dropped`, in the notice its drop left, as Models shows it: a refusal calls an
-/// element without a name by its id, which the person never sees.
 fn say_as_models(cx: &mut crate::cx::Ctx, dropped: Uuid) {
     let uis = cx.notation_uis;
     let (Some(notice), Some(store)) = (cx.canvas.notice.as_mut(), cx.session.as_ref().map(|s| s.doc())) else { return };
@@ -936,8 +757,6 @@ fn say_as_models(cx: &mut crate::cx::Ctx, dropped: Uuid) {
     }
 }
 
-/// The grid: a dot every `GRID_STEP` units, doubled until the dots are at least `GRID_MIN` px
-/// apart and few enough to draw.
 pub(crate) fn grid_dots(paint: &egui::Painter, p: &Palette, r: Rect, view: &View) {
     let mut step = GRID_STEP * view.zoom;
     if !step.is_finite() || step <= 0.0 {
@@ -961,9 +780,6 @@ pub(crate) fn grid_dots(paint: &egui::Painter, p: &Palette, r: Rect, view: &View
     }
 }
 
-/// One node: a card with its eyebrow, name and rows, a note, or a plain card, written down in
-/// `cards` with where it was drawn.
-/// Gives the problem badge to draw at the node's corner, when its element has problems.
 fn draw_node(
     paint: &egui::Painter,
     d: &Drawing<'_>,
@@ -978,26 +794,19 @@ fn draw_node(
         return None;
     }
     let z = view.zoom;
-    // A label (of a figure drawn across several lines) is drawn with its lines, not as a card.
     if d.notations.node_is_label(store, n) {
         return None;
     }
     let id = store.uuid(n).ok();
     let renaming = id.is_some() && id == d.renaming;
     let element = element_of(store, n, node::ELEMENT);
-    // As the gestures take it: a card draws selected with what a click on it selects, as a line does.
     let selected = crate::editing::is_selected(store, d.notations, selection, n);
-    // A card its notation draws selected with a selected element, an association class's with its
-    // qualifier, draws its ring without the handles the gestures would not take (AR-803).
     let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
-    // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card_on(store, e, d.diagram, d.grid.row_lines()));
     let mut rect = rect;
     if let Some(id) = id {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
     }
-    // A row typed in place: its place is kept blank under the field, and a new one's card grows to
-    // hold it while it is typed.
     if let (Some(c), Some((of, compartment, row))) = (card.as_mut(), d.draft)
         && element == Some(of)
     {
@@ -1009,16 +818,11 @@ fn draw_node(
     if let Some(id) = id {
         cards.push((id, d.grid.fills(n).then_some(rect)));
     }
-    // Clipped to the card as drawn, so a draft's growing keeps the rows it moved down in sight.
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
-    // The card as the kinds are handed it, to draw it themselves or what goes over it.
     let handed = match (element, card.as_ref()) {
         (Some(element), Some(card)) => Some(CardDrawn { node: n, element, card, rect, selected: selected || with }),
         _ => None,
     };
-    // A card a kind draws itself takes the place of the canvas's own figure for it: the diagram's
-    // own kind is asked first, then every other the shell knows, so the kind that draws the
-    // element draws it whatever diagram shows it.
     let drawn_by = handed.as_ref().and_then(|c| d.kinds_asked().find(|k| k.draw_card(paint, d, c, registry, ui)));
     if let (Some(kind), Some(id)) = (drawn_by, id) {
         d.kind_cards.borrow_mut().push((id, kind.kind()));
@@ -1027,8 +831,6 @@ fn draw_node(
     match element {
         _ if by_kind => {}
         Some(_) if let Some(card) = card.as_ref() => {
-            // A tinted card takes the palette's tint; any other, the surface, the border and the
-            // muted eyebrow.
             let (p, border) = card_palette(p, store, n, card.elsewhere, card.tone != Tone::Tinted, z);
             paint_card(paint, &p, border, card, rect, z, key_status, renaming);
         }
@@ -1048,7 +850,6 @@ fn draw_node(
             );
         }
         None => {
-            // A note: its own text on the amber tint, or in its own look.
             let look = look_of(store, n, node::STYLE);
             let border = look.width.map_or(1.0, |w| (w * z).max(1.0));
             paint.rect_filled(rect, 4.0 * z, look.fill.unwrap_or(p.amber_tint));
@@ -1064,7 +865,6 @@ fn draw_node(
     if selected || with {
         selection_ring(paint, p, rect, d.looking_only || with);
     }
-    // What the kinds draw over the card and its ring, each kind asked in turn.
     if let Some(c) = handed.as_ref() {
         for k in d.kinds_asked() {
             k.card_extras(paint, d, c, registry, ui);
@@ -1074,12 +874,6 @@ fn draw_node(
     Some((rect.right_top() + vec2(-2.0, 2.0), id?, store.uuid(e).ok()?, e, false))
 }
 
-/// A card as its notation describes it, at `rect` and zoom `z`, in its card palette `p` with a
-/// border `border` wide ([`card_palette`]): its fill and its outline, dashed for an element of
-/// another scope; from [`DETAIL_ZOOM`] its eyebrow, its title and braces (none while `renaming`, its
-/// field over them), the line between the header and its rows ([`draw_rows`]), which a card of no
-/// compartment goes without, and its title alone below it.
-/// The authored canvas and the temporary scene of Effective contents draw their cards through it.
 pub(crate) fn paint_card(
     paint: &egui::Painter,
     p: &Palette,
@@ -1090,7 +884,6 @@ pub(crate) fn paint_card(
     key_status: bool,
     renaming: bool,
 ) {
-    // Clipped to the card as drawn.
     let inner = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
     paint.rect_filled(rect, 6.0 * z, p.card);
     if card.elsewhere {
@@ -1106,8 +899,6 @@ pub(crate) fn paint_card(
     let eyebrow = eyebrow_case(&say(&card.eyebrow));
     ux::text(&inner, rect.min + vec2(CARD_INSET, 12.0) * z, &eyebrow, types::EYEBROW.scaled(z), p.card_ink, Some(room));
     if !renaming {
-        // Braces after the name (`{final}`) in the smaller keyword style, on its baseline; the name
-        // gives up room so they always show.
         let braces = card.braces.as_deref().map(|b| ux::galley(&inner, b, types::SMALL.scaled(z), p.text_secondary, None));
         let gap = 5.0 * z;
         let room = (room - braces.as_ref().map_or(0.0, |b| b.size().x + gap)).max(0.0);
@@ -1124,21 +915,8 @@ pub(crate) fn paint_card(
     draw_rows(&inner, p, card, rect, z, key_status, Some(room));
 }
 
-/// How far over a result card's top, or its package tab's, its origin is written, in diagram units
-/// (FigCraft E2).
 pub(crate) const ORIGIN_ABOVE: f32 = 30.0;
 
-/// Draws a temporary scene at `view` (399-C1, 399-C2), as the canvas keeps it (`drawn`,
-/// [`crate::effective_view::Flowed`]): the result Effective contents show, which no store holds, so
-/// no node's look applies. Its lines go under its cards, each in view drawn as an authored line is
-/// along its route ([`result_route`]), through the same painting: its qualifier
-/// boxes against its cards, which its ends move out to, its marks and its ends' words, its name at
-/// its middle as an authored line's name label sits by default, and its keywords above it. Each card
-/// is drawn as an authored card is, in their order, with where its result comes from written over
-/// it. A tabbed card is a package's, a nested scope never opened here: its name in its body under
-/// the short empty tab of a package shown by its name alone, as an authored package without its
-/// preview is. The result `selected` there is drawn as an authored selection is, but for the
-/// handles: nothing in the scene moves or resizes.
 pub(crate) fn draw_result(
     paint: &egui::Painter,
     p: &Palette,
@@ -1150,7 +928,6 @@ pub(crate) fn draw_result(
     let (z, cards) = (view.zoom, &drawn.cards);
     for (l, route) in drawn.lines.iter().zip(&drawn.routes) {
         let Some(route) = route else { continue };
-        // Its ends' words reach past its bounds.
         if !view.rect(&route.bounds).expand(60.0 * z).intersects(paint.clip_rect()) {
             continue;
         }
@@ -1159,7 +936,6 @@ pub(crate) fn draw_result(
             continue;
         }
         let stroke = line_stroke(p, &l.line, Look::default(), selected == Some(&l.key), false, key_status, z);
-        // A line from a card to itself has no qualifier box, as an authored one has none.
         let nodes = l.ends.map(|at| cards.get(at).filter(|_| l.ends[0] != l.ends[1]).map(|c| view.rect(&c.place)));
         let (boxes, _) = archforge_shell_api::canvas::qualifier_boxes(paint, p, &l.line, nodes, &mut points, stroke.color, z);
         paint_route(paint, &l.line, &points, stroke, z);
@@ -1198,24 +974,17 @@ pub(crate) fn draw_result(
     }
 }
 
-/// Where a scene's card is drawn, in diagram units: its place, with a package's tab over its top.
 pub(crate) fn result_drawn(c: &ResultCard) -> archforge_diagram::Rect {
     let tab = if c.card.tone == Tone::Tabbed { f64::from(PACKAGE_TAB_HEIGHT) } else { 0.0 };
     archforge_diagram::Rect::new(c.place.x, c.place.y - tab, c.place.width, c.place.height + tab)
 }
 
-/// The words over a scene's card `c` that say where its result comes from: where they are written
-/// on the screen at `view`, and their layout by `paint` in `colour` (FigCraft E2), `ORIGIN_ABOVE`
-/// over the card's top, its tab's included, on one line no wider than the card; none for no origin.
 fn origin_written(paint: &egui::Painter, view: &View, c: &ResultCard, colour: ux::Colour) -> Option<(Pos2, std::sync::Arc<egui::Galley>)> {
     let origin = c.origin.as_ref()?;
     let (drawn, z) = (view.rect(&result_drawn(c)), view.zoom);
     Some((pos2(drawn.left(), drawn.top() - ORIGIN_ABOVE * z), ux::galley(paint, origin, types::SMALL.scaled(z), colour, Some(drawn.width()))))
 }
 
-/// The route of a scene's line `l` between the `cards` at its ends, in diagram units: straight from
-/// border to border, as an authored line goes by default, or a loop out of its card's right side
-/// and back for a line from a card to itself; none for an end with no card.
 pub(crate) fn result_route(cards: &[ResultCard], l: &ResultLine) -> Option<Vec<(f64, f64)>> {
     let (from, to) = (&cards.get(l.ends[0])?.place, &cards.get(l.ends[1])?.place);
     let route = if l.ends[0] == l.ends[1] {
@@ -1226,16 +995,10 @@ pub(crate) fn result_route(cards: &[ResultCard], l: &ResultLine) -> Option<Vec<(
     (route.len() >= 2).then_some(route)
 }
 
-/// The card of a scene's `cards` drawn on top at the diagram point (`x`, `y`), its package tab
-/// included.
 pub(crate) fn result_card_at(cards: &[ResultCard], (x, y): (f64, f64)) -> Option<&ResultCard> {
     cards.iter().rev().find(|c| result_drawn(c).contains(x, y))
 }
 
-/// What of a scene, as the canvas keeps it (`drawn`), lies at the screen point `at`, drawn at
-/// `view` by `paint` in `p`, as a press on the authored canvas finds a node or a line
-/// ([`Grid::hit`]): the card drawn on top there, its package tab and the words written over it
-/// included, else the nearest line within reach.
 pub(crate) fn result_at(paint: &egui::Painter, p: &Palette, view: &View, drawn: &crate::effective_view::Flowed, at: Pos2) -> Option<Key> {
     let (x, y) = view.to_canvas(at);
     let origin_at = |c: &ResultCard| origin_written(paint, view, c, p.text).is_some_and(|(min, g)| Rect::from_min_size(min, g.size()).contains(at));
@@ -1251,12 +1014,8 @@ pub(crate) fn result_at(paint: &egui::Painter, p: &Palette, view: &View, drawn: 
     lines.filter_map(|(l, route)| Some((off(route.as_ref()?)?, l))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, l)| l.key.clone())
 }
 
-/// The radius of the ⊕ at an owner's end of a nesting line, in diagram units (AR-132).
 const CONTAINMENT_RADIUS: f32 = 7.0;
 
-/// The lines that tie each nested classifier's card to its owner's card where the diagram shows
-/// both (AR-132): solid in the muted ink, the accent while either is selected, ending in ⊕ at the
-/// owner. Worked out from the model each frame, never stored; overlapping cards draw none.
 fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let mut node_of: std::collections::HashMap<Obj, Obj> = std::collections::HashMap::new();
@@ -1284,8 +1043,6 @@ fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     }
 }
 
-/// Where the text of `row` starts, in units from its card's left: at the inset, or past the room its
-/// [`Lead`] keeps for a mark.
 fn text_start(row: &archforge_diagram::figure::Row) -> f32 {
     match row.lead {
         Lead::Flush => CARD_INSET,
@@ -1293,20 +1050,12 @@ fn text_start(row: &archforge_diagram::figure::Row) -> f32 {
     }
 }
 
-/// A card's compartments under its header: a row a pitch apart, half a pitch and a dividing line
-/// between compartments. When a row does not fit the card's height, the rows from the last place
-/// that fits are said in one muted row there, whichever compartment they are in, or at the card's
-/// foot or beside its eyebrow when no row's place fits, so a card made short never looks empty.
 fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figure::Card, rect: Rect, z: f32, key_status: bool, room: Option<f32>) {
     let slots: Vec<(f32, Slot<'_>)> = slots(card).into_iter().map(|(top, slot, _)| (top, slot)).collect();
-    // A row fits when it ends within the card, a unit of slack for rounding.
     let height = rect.height() / z;
     let fits = |top: f32| top + CARD_ROW <= height + 1.0;
-    // Where the rows stop: the first that does not fit, and the place before it the rest is said in.
-    // Rows the notation left out count as not fitting: the last place that fits says them.
     let first = slots.iter().position(|(top, s)| matches!(s, Slot::Row(_)) && !fits(*top)).or((card.hidden > 0).then_some(slots.len()));
     let cue = first.and_then(|f| slots.iter().take(f).rposition(|(top, s)| !matches!(s, Slot::Line) && fits(*top)));
-    // Without such a place (not even a row fits under the header) only what is above the first is drawn.
     let end = cue.or(first).unwrap_or(slots.len());
     let labels: Vec<&str> = card.compartments.iter().flatten().filter_map(|row| row.text.get(..row.value_at?)).collect();
     let mut shown = 0;
@@ -1322,7 +1071,6 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                 }
                 let text_x = rect.left() + text_start(row) * z;
                 let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { LINK_ROOM * z } else { 0.0 }).max(0.0);
-                // An abstract operation slanted, a static member underlined, a value kept in sight.
                 let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, value_at: row.value_at, beside: &labels };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
                 if row.linked {
@@ -1338,10 +1086,7 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
     }
     let total: usize = card.compartments.iter().map(Vec::len).sum::<usize>() + card.hidden;
     let text = trn(card.more.0, card.more.1, total.saturating_sub(shown) as u64);
-    // In the last place that fits; with none, a row's height above the card's foot while that is
-    // still under the header; on a card shorter still, at the right of its eyebrow's line.
     let place = cue.and_then(|i| slots.get(i)).map(|(top, _)| *top).or(Some(height - CARD_ROW).filter(|top| *top >= CARD_HEADER - 4.0));
-    // It starts where the row whose place it takes would, so it lines up with those above it.
     let start = match cue.or(first).and_then(|i| slots.get(i)) {
         Some((_, Slot::Row(row))) => text_start(row),
         _ => CARD_TEXT,
@@ -1359,14 +1104,10 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
     }
 }
 
-/// Whether `element` draws selected with a selected element, as the latter's notation answers
-/// ([`archforge_diagram::ProjectView::drawn_selected_with`]).
 fn drawn_selected_with(d: &Drawing<'_>, element: Obj) -> bool {
     d.selection.iter().any(|o| d.notations.drawn_selected_with(d.store, *o) == Some(element))
 }
 
-/// The accent ring of a selected node and its four corner handles, none while only `looking`: a
-/// read-only view, or a card drawn selected with another element.
 fn selection_ring(paint: &egui::Painter, p: &Palette, rect: Rect, looking: bool) {
     let ring = rect.expand(4.0);
     paint.rect_stroke(ring, 4.0, Stroke::new(1.5, p.accent), StrokeKind::Inside);
@@ -1380,9 +1121,6 @@ fn selection_ring(paint: &egui::Painter, p: &Palette, rect: Rect, looking: bool)
     }
 }
 
-/// One edge: the line between its nodes' borders through its waypoints, as its element's notation
-/// describes it (its ends' marks and texts, its roles, its dashes, its status), and its labels.
-/// Gives the point and element of a problem badge to draw, when the line shows one.
 fn draw_edge(
     paint: &egui::Painter,
     d: &Drawing<'_>,
@@ -1400,13 +1138,10 @@ fn draw_edge(
     let line = notation.and_then(|nt| nt.line_on(store, element, d.diagram, d.grid.row_lines())).unwrap_or_default();
     let mut points = edge_points(d, e)?;
     let n = points.len();
-    // A selected element marks the line its notation draws selected with it, as a selected member
-    // marks its card, and a line draws selected with what a click on it selects.
     let selected = selection.contains(&e)
         || selection.contains(&element)
         || drawn_selected_with(d, element)
         || selection.contains(&d.notations.selects_as(store, element));
-    // A line starts where the diagram's kind says, when not at its source node's border.
     if let Some(kind) = d.kind
         && let Some(source) = element_of(store, e, edge::SOURCE)
         && let (Some(tip), Some(next)) = (points.first().copied(), points.get(1).copied())
@@ -1416,14 +1151,11 @@ fn draw_edge(
     }
     let hovered = d.hovered == Some(e);
     let stroke = line_stroke(p, &line, look_of(store, e, edge::STYLE), selected, hovered, d.key_status, z);
-    // The kinds move the line's ends off its nodes where they draw something there, each asked in
-    // turn, and give what goes over the line there, painted right after it.
     let ends = LineEnds { line: e, element, figure: &line, stroke };
     let mut over = Vec::new();
     for k in d.kinds_asked() {
         over.extend(k.line_ends(paint, d, &ends, &mut points, registry, ui));
     }
-    // The line under the pointer: a soft halo under it.
     if hovered {
         halo(paint, &points, stroke, p);
     }
@@ -1432,9 +1164,7 @@ fn draw_edge(
         paint.add(shape);
     }
     let shown = LineDrawn { line: e, element, points: &points, selected, figure: &line };
-    // What the diagram's kind draws with the line beyond its figure.
     let named = d.kind.and_then(|k| k.line_extras(paint, d, &shown, registry, ui));
-    // Where the line's name sits, when it shows one, for what the kinds draw by it.
     let mut name_at: Option<Rect> = named;
     paint_ends(paint, p, &line, &points, stroke, z);
     let mut badge = None;
@@ -1442,7 +1172,6 @@ fn draw_edge(
         && d.problems.contains_key(&element)
         && let (Ok(id), Ok(edge_id)) = (store.uuid(element), store.uuid(e))
     {
-        // Over the line's middle, or under it when its keywords are written over it (400-10b).
         let side = if line.keyword.is_some() { 14.0 } else { -14.0 };
         badge = Some((along(&points, 0.5) + vec2(0.0, side * z.max(0.5)), edge_id, id, element, line.resolvable));
     }
@@ -1451,8 +1180,6 @@ fn draw_edge(
         let bounds = Rect::from_points(&points).expand(6.0);
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}"), "edge", bounds);
     }
-    // The ends' texts where a drag under way has them, or where the user put them, each written
-    // down for the next frame's press.
     let placed = |i: u8, end: &archforge_diagram::figure::End, at: Pos2| {
         let dragged = d.end_drag.filter(|(id, k, _)| Some(*id) == edge_id && *k == i).map(|(_, _, centre)| centre);
         let own = || refs(store, e, edge::LABEL).into_iter().find(|l| string(store, *l, label::KIND) == end.slot);
@@ -1474,7 +1201,6 @@ fn draw_edge(
     if line.styled {
         for l in refs(store, e, edge::LABEL) {
             let kind = string(store, l, label::KIND);
-            // The ends' texts draw above, with the ends.
             if line.ends.iter().any(|end| !end.slot.is_empty() && end.slot == kind) {
                 continue;
             }
@@ -1497,8 +1223,6 @@ fn draw_edge(
             }
         }
         if selected {
-            // A square at each end, but where the end's round handle moved past its mark: the
-            // handle marks that end, and a square at the tip would sit on the mark.
             let moved = end_handles_at(&points, [line.ends[0].mark, line.ends[1].mark], z);
             for (q, _) in [(points[0], moved[0]), (points[n - 1], moved[1])].into_iter().filter(|(_, at)| at.is_none()) {
                 let h = Rect::from_center_size(q, Vec2::splat(6.0));
@@ -1507,17 +1231,12 @@ fn draw_edge(
             }
         }
     }
-    // What the kinds draw over the line's labels, by its name, each asked in turn.
     for k in d.kinds_asked() {
         k.line_caption(paint, d, &shown, name_at, registry, ui);
     }
     badge
 }
 
-/// The stroke `line` is drawn with at zoom `z`, in its own `look`: a relationship's says its
-/// status while the marks are on (`key_status`), green when complete and orange when not, else its
-/// own colour, always in its own width; any other is thin in the muted ink. Selected, or under the
-/// pointer, it turns to the accent.
 fn line_stroke(p: &Palette, line: &archforge_diagram::figure::Line, look: Look, selected: bool, hovered: bool, key_status: bool, z: f32) -> Stroke {
     if !line.styled {
         return Stroke::new((1.3 * z).clamp(1.0, 3.0), if selected || hovered { p.accent } else { p.text_secondary });
@@ -1533,10 +1252,6 @@ fn line_stroke(p: &Palette, line: &archforge_diagram::figure::Line, look: Look, 
     Stroke::new(width, if hovered && !selected { p.accent } else { ink })
 }
 
-/// `line` along `points`, on screen from its source to its target, in `stroke` at zoom `z`: solid
-/// or dashed as it says, stopped short of an end whose mark it sits back from. The authored canvas
-/// ([`draw_edge`]) and the temporary scene of Effective contents ([`draw_result`]) draw their lines
-/// through it, [`paint_ends`] and [`paint_end_words`].
 fn paint_route(paint: &egui::Painter, line: &archforge_diagram::figure::Line, points: &[Pos2], stroke: Stroke, z: f32) {
     let n = points.len();
     let mut drawn = points.to_vec();
@@ -1549,8 +1264,6 @@ fn paint_route(paint: &egui::Painter, line: &archforge_diagram::figure::Line, po
     self::line(paint, &drawn, stroke, !line.dashed, z);
 }
 
-/// The ends of `line` along `points`: each end's mark, the note beside its target's triangle (the
-/// facts of a figure the line belongs to) and the crow's foot of an end that has one.
 fn paint_ends(paint: &egui::Painter, p: &Palette, line: &archforge_diagram::figure::Line, points: &[Pos2], stroke: Stroke, z: f32) {
     let n = points.len();
     let sides = [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])];
@@ -1570,11 +1283,6 @@ fn paint_ends(paint: &egui::Painter, p: &Palette, line: &archforge_diagram::figu
     }
 }
 
-/// The texts at the two ends of `line` along `points`: each where `placed` puts its centre, given
-/// its end, the end's description and tip, else beside the line near its end, two left there
-/// keeping clear of each other; then the roles near their ends, above a level line and left of an
-/// upright one, so neither sits on the line or its mark. Gives each end text drawn: its end, its
-/// box and its end's tip.
 fn paint_end_words(
     paint: &egui::Painter,
     p: &Palette,
@@ -1619,11 +1327,6 @@ fn paint_end_words(
     drawn
 }
 
-/// Writes a line's label `text` at `t` along `points`, its route on screen, `moved` from there as
-/// the user put it, at zoom `z`: one at the middle (½) above a level stretch of the line and right
-/// of an upright one, one at an end under it. Gives where it is. The authored canvas
-/// ([`draw_edge`]) writes each label of a line through it, and the temporary scene of Effective
-/// contents ([`draw_result`]) its line's name.
 fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t: f32, moved: Vec2, z: f32) -> Rect {
     let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
     let rect = label_place(points, g.size(), t, z).translate(moved);
@@ -1644,15 +1347,11 @@ fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
     Rect::from_min_size(along(points, t) + offset, size)
 }
 
-/// A soft band under a line's whole route, so the line under the pointer stands out.
 fn halo(paint: &egui::Painter, points: &[Pos2], stroke: Stroke, p: &Palette) {
     let band = Stroke::new(stroke.width + 6.0, p.accent.gamma_multiply(0.18));
     paint.add(egui::Shape::line(points.to_vec(), band));
 }
 
-/// A note link (owner decision): dashed and straight, from the note's edge to the
-/// edge of the card it points at, of the figure drawn without one or its name, or to the middle of the
-/// line, where the grid holds it for a press ([`archforge_diagram::grid::note_link`]).
 fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widgets::Registry, ui: &egui::Ui) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return };
@@ -1671,7 +1370,6 @@ fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widg
     let ink = if selected { p.accent } else { p.text_secondary };
     let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), ink);
     paint.extend(egui::Shape::dashed_line(&[from, to], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
-    // Where it meets a line, a dot says it points at the line.
     if store.class_of(target).ok() == Some(archforge_diagram::EDGE) {
         paint.circle_filled(to, 2.5 * z.max(0.6), ink);
     }
@@ -1687,8 +1385,6 @@ fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widg
     }
 }
 
-/// The minimap: the whole diagram small, the viewport over it, and the zoom control. Its nodes and
-/// `bounds` are read from `grid`, the index the frame drew from, measuring no node again (AR-946).
 fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid): (Option<Rect>, Option<&Grid>), view: &View) {
     let paint = ui.painter().clone();
     let m = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - MINIMAP.x, r.bottom() - MINIMAP_GAP.y - MINIMAP.y), MINIMAP);
@@ -1707,7 +1403,6 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     if control(shell, ui, "workspace.minimap.toggle", "button", hide, true).on_hover_text(tr("Hide minimap")).clicked() {
         shell.canvas.minimap_open = false;
     }
-    // The overview: the nodes and the viewport, scaled into the box.
     let bx = Rect::from_min_size(m.min + vec2(8.0, 34.0), vec2(MINIMAP.x - 16.0, 88.0));
     paint.rect_filled(bx, 6.0, p.page);
     let viewport = Rect::from_min_max(pos2_of(view.to_canvas(r.min)), pos2_of(view.to_canvas(r.max)));
@@ -1733,8 +1428,6 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     }
     let vp = Rect::from_min_max(map(viewport.min), map(viewport.max));
     boxed.rect_stroke(vp, 2.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
-    // Dragging the viewport moves the view; a press elsewhere in the box centres the view there
-    // first and goes on from there. The box keeps its scale while the drag lasts.
     widgets::record_visible(ui, &mut shell.registry, "workspace.minimap.view", "map", bx);
     let resp = ui.interact(bx, widgets::egui_id("workspace.minimap.view"), Sense::click_and_drag()).accessible_name(title);
     let usable = scale > 0.0 && scale.is_finite();
@@ -1767,7 +1460,6 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     } else if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    // The footer: Whole diagram, then − 100 % +.
     let label = tr("Whole diagram");
     let fit_text = ux::text(&paint, m.min + vec2(12.0, 134.0), &label, types::SMALL, p.text_secondary, Some(90.0));
     if control(shell, ui, "workspace.minimap.fit", "button", fit_text.expand(4.0), true).accessible_name(label).clicked() {
@@ -1793,8 +1485,6 @@ fn pos2_of((x, y): (f64, f64)) -> Pos2 {
     pos2(x as f32, y as f32)
 }
 
-/// The shared tools of the toolbar: automation id, icon, hover text. Select and Pan come first, a
-/// diagram kind's own tools after them, then Note and Link note.
 const TOOLS: [(&str, &ux::Icon, &str); 4] = [
     ("select", &icons::TOOL_SELECT, "Select"),
     ("pan", &icons::TOOL_PAN, "Pan"),
@@ -1802,27 +1492,17 @@ const TOOLS: [(&str, &ux::Icon, &str); 4] = [
     ("link", &icons::TOOL_LINK_NOTE, "Link note"),
 ];
 
-/// Where the toolbar's parts sit, from its left, for the tools of the open diagram's kind and type:
-/// Select and Pan, a divider, the type's tools (each with a chevron followed by it, a wide one twice
-/// as wide) and More where the type leaves some of the kind's out, Note and, where a diagram of the
-/// kind has something to link one to ([`crate::model_menu::offered`]), Link note, a divider,
-/// the view group (the status marks where the kind has them, and the grid), a divider and Arrange.
 struct Layout {
-    /// The type's tools, each with its x; More's x where it shows, with the rows it opens by
-    /// section; and the x after them, where Note goes.
     kind_tools: Vec<(&'static archforge_shell_api::kinds::KindTool, f32)>,
     more: Option<(f32, Vec<Vec<&'static crate::kinds::ModelRow>>)>,
     note: f32,
     link: Option<f32>,
-    /// The view group's x and its toggles, each with its hover text.
     group: f32,
     toggles: Vec<(&'static str, String)>,
     arrange: f32,
     width: f32,
 }
 
-/// The toolbar's layout for the tools of the open diagram's kind and type: where each sits and how
-/// wide the bar is.
 fn layout(shell: &Shell) -> Layout {
     let kind = crate::kinds::active_kind(shell);
     let ty = crate::kinds::active_type(shell);
@@ -1851,83 +1531,52 @@ fn layout(shell: &Shell) -> Layout {
     Layout { kind_tools, more, note: x, link, group, toggles, arrange, width: arrange + 32.0 + 7.0 }
 }
 
-/// Whether the minimap is drawn open: when the user has it open and the canvas has room for it
-/// beside the toolbar; otherwise its button stands in, so the tools are never hidden. Effective
-/// contents show neither.
 fn minimap_shown(shell: &Shell, r: Rect) -> bool {
     shell.canvas.minimap_open && minimap_room(shell, r) && !shell.canvas.inspecting_effective()
 }
 
-/// Whether the canvas `r` has room for the minimap, open or folded: wide enough beside the toolbar
-/// and tall enough for its box above the margin.
 pub(crate) fn minimap_room(shell: &Shell, r: Rect) -> bool {
     let wide = r.width() >= 16.0 + layout(shell).width + 16.0 + MINIMAP.x + MINIMAP_GAP.x;
     wide && r.height() >= MINIMAP.y + MINIMAP_GAP.y
 }
 
-/// The minimap's box on the canvas `r` while it shows, for what must keep clear of it (the
-/// toast with Undo).
 pub(crate) fn minimap_box(shell: &Shell, r: Rect) -> Option<Rect> {
     let m = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - MINIMAP.x, r.bottom() - MINIMAP_GAP.y - MINIMAP.y), MINIMAP);
     (minimap_shown(shell, r) && m.left() >= r.left() && m.top() >= r.top()).then_some(m)
 }
 
-/// Arms `tool`, picked in the toolbar or the Model menu, and gives the canvas the keys as a press
-/// on the canvas does (`editing::pointer`), Models' with them, so Escape puts the tool down at once.
-/// A pick in a kind's popover keeps them: its chevron, the only way the popover opens, armed the
-/// tool first.
 pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
     shell.canvas.tool = tool;
     shell.canvas.focused = true;
     shell.explorer.focused = false;
 }
 
-/// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
-/// More shows the parts the canvas has no room for (AR-907).
 const MORE: &str = "toolbar.more";
 
-/// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
-/// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
 
-/// How wide the More tools button is: its mark, as wide as a tool, and its chevron.
 const MORE_TOOLS_WIDTH: f32 = 46.0;
 
-/// The control id of the More tools button.
 const MORE_TOOLS_BUTTON: &str = "workspace.tools.more-tools";
 
-/// The control id of `row` in More tools.
 fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
     format!("{MORE_TOOLS_BUTTON}.{}", row.key)
 }
 
-/// The start of the id More tools keeps its scroll by, among the menus'
-/// (`panels::State::menu_scroll`), followed by the type it opened on.
 const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
 
-/// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
-/// tools for its type with More tools where the type leaves some out (AR-961), Note, Link note where
-/// there can be something to link one to (AR-991), the status marks and grid toggles, and Arrange
-/// diagram; those that change the model are off while a version or Effective contents show. On a
-/// canvas too narrow for all of them between its margins, the bar ends after the kind's tools in
-/// More, which opens the rest in a bar of their own above its end, as they sit on the whole bar; a
-/// pick there, a press elsewhere or Escape closes it (AR-907).
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
     let read_only = shell.looking_only() || shell.canvas.inspecting_effective();
-    // A tool of another kind, from the diagram shown before, hands back to Select.
     if let Tool::Place(key) | Tool::Connect(key) = shell.canvas.tool
         && !kind.is_some_and(|k| k.tools().iter().any(|t| t.key == key))
     {
         shell.canvas.tool = Tool::Select;
         shell.canvas.popover = None;
     }
-    // So does Link note where the diagram shown now has nothing to link a note to.
     if !crate::model_menu::offered(shell, shell.canvas.tool) {
         shell.canvas.tool = Tool::Select;
     }
-    // A popover of a chevron the bar no longer shows, from the diagram shown before or its type
-    // before, closes: hidden, it would still hold the keys its menu takes.
     let ty = crate::kinds::active_type(shell);
     if let Some(open) = shell.canvas.popover
         && open != MORE
@@ -1945,11 +1594,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     if fits && shell.canvas.popover == Some(MORE) {
         shell.canvas.popover = None;
     }
-    // Ended in More, the bar has it where Note goes.
     let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
     let paint = ui.painter().with_clip_rect(r);
-    // Centred under the canvas; moved left of the minimap, or of its button; never hidden. Ended in
-    // More it is centred alone: neither the minimap nor its button shows beside it.
     let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
     let centred = r.center().x - size.x / 2.0;
     let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
@@ -1963,7 +1609,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         paint.rect_stroke(t, 12.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     };
     pill(t);
-    // More, where the bar ends in it, and the bar it opens above the bar's end.
     let more = (!fits).then(|| Rect::from_min_size(pos2(t.left() + at.note, t.top() + 9.0), Vec2::splat(32.0)));
     let rest = more.filter(|_| shell.canvas.popover == Some(MORE)).map(|_| {
         let width = at.width - at.note + 7.0;
@@ -1972,14 +1617,10 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     if let Some(rest) = rest {
         pill(rest);
     }
-    // The left of the whole bar that Note and what follows it are placed from: this bar's, or,
-    // while More is open, where it would be for them to sit in More's bar; none while it is closed.
     let tail = if fits { Some(t.min) } else { rest.map(|rest| rest.min - vec2(at.note - 7.0, 0.0)) };
     let button = |o: Pos2, x: f32| Rect::from_min_size(pos2(o.x + x, o.y + 9.0), Vec2::splat(32.0));
     let divider = |o: Pos2, x: f32| Rect::from_min_size(pos2(o.x + x, o.y + 15.0), vec2(1.0, 20.0));
-    // Whether one of the parts More shows was picked, which closes it.
     let mut picked = false;
-    // The shared tools.
     let places = [(Some(t.min), Some(7.0)), (Some(t.min), Some(41.0)), (tail, Some(at.note)), (tail, at.link)];
     for ((key, icon, hint), (o, x)) in TOOLS.iter().zip(places) {
         let (Some(o), Some(x)) = (o, x) else { continue };
@@ -2014,7 +1655,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             picked |= matches!(tool, Tool::Note | Tool::Link);
         }
     }
-    // The kind's own tools; a wide one is twice as wide, so what it draws reads.
     let mut chevrons = Vec::new();
     for (tool, x) in at.kind_tools.iter().copied() {
         let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(t.min, x) };
@@ -2035,7 +1675,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             ux::icon_in(&paint, b, shown.icon, ink);
         }
         let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), shown.key)).unwrap_or_else(|| tr(shown.hint));
-        // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
         let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
         widgets::say_on(&resp, active);
@@ -2047,8 +1686,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             chevrons.push((chevron, picked, Rect::from_min_size(pos2(at, t.top() + 9.0), vec2(14.0, 32.0))));
         }
     }
-    // More tools, where the type leaves some of its kind's tools off the bar: a menu of them above
-    // it, as their tools' chevrons open theirs; in the accent while it is open or one is armed.
     let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(MORE_TOOLS_WIDTH, 32.0)), rows));
     if let Some((b, _)) = more_tools {
         let open = shell.canvas.popover == Some(MORE_TOOLS);
@@ -2064,7 +1701,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         } else {
             p.text_secondary
         };
-        // Three round dots, the mark for more, then the chevron of a menu.
         for dx in [-6.0, 0.0, 6.0] {
             paint.circle_filled(pos2(b.left() + 16.0 + dx, b.center().y), 1.75, ink);
         }
@@ -2074,9 +1710,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let resp = widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref());
         if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
-            // Opening, the button lets the focus go, so the next Enter reaches the menu and does
-            // not press the button again; opened from the keyboard, the menu gives its first row the
-            // focus once the key that opened it is let go.
             if !open {
                 resp.surrender_focus();
                 let keys = ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
@@ -2088,7 +1721,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     if let Some(o) = tail {
         paint.rect_filled(divider(o, at.group - 11.0), 0.0, p.border);
     }
-    // More, in the accent while it is open or a tool it shows is armed.
     if let Some(b) = more {
         let open = shell.canvas.popover == Some(MORE);
         let armed = matches!(shell.canvas.tool, Tool::Note | Tool::Link);
@@ -2101,7 +1733,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             shell.canvas.menu_focus = None;
         }
     }
-    // A tool's chevron opens the kind's popover for it; another chevron's closes.
     let mut open_at = None;
     for ((key, hint), picked, chevron) in chevrons {
         let open = shell.canvas.popover == Some(key);
@@ -2119,7 +1750,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
     }
     if let Some(o) = tail {
-        // The view group: the status marks and the grid.
         let group = Rect::from_min_size(pos2(o.x + at.group, o.y + 7.0), vec2(2.0 + 34.0 * at.toggles.len() as f32, 36.0));
         paint.rect_filled(group, 8.0, p.page);
         for (i, (key, hint)) in at.toggles.iter().enumerate() {
@@ -2147,8 +1777,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
                 picked = true;
             }
         }
-        // Arrange diagram: the boxes laid out along their lines, one undo step, then the whole
-        // diagram shown.
         paint.rect_filled(divider(o, at.arrange - 8.0), 0.0, p.border);
         let arrange = button(o, at.arrange);
         let live = shell.canvas.active.is_some() && !read_only;
@@ -2173,9 +1801,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             }
         }
     }
-    // More's bar closes on a pick in it, a press outside it and More, or Escape. The press that
-    // closed it only closes it for the canvas, which takes nothing from it, as a tool's menu of
-    // kinds has it: a press on another tool of the bar still picks that tool.
     if let (Some(b), Some(rest)) = (more, rest) {
         let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|at| b.contains(at) || rest.contains(at)));
         if picked || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -2191,12 +1816,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     {
         more_tools_menu(shell, ui, p, r, b, kind, rows);
     } else if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL)) {
-        // Closed, it opens again at its top.
         shell.panels.menu_scroll = None;
     }
-    // Escape from a row of More tools, whichever key handler closed the menu, hands the keyboard's
-    // focus back to its button; egui has let the row's focus go already, so the row is the one
-    // that had it the frame before.
     if let Some((_, rows)) = more_tools
         && ui.input(|i| i.key_pressed(egui::Key::Escape))
         && ui.memory(|m| rows.iter().flatten().any(|row| m.had_focus_last_frame(archforge_shell_api::widgets::egui_id(&more_tools_row(row)))))
@@ -2205,17 +1826,6 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The menu More tools opens above its button `anchor` on the canvas `r`: the rows of `kind`'s
-/// Model menu that arm the tools the diagram's type leaves off the bar, by section with a hairline
-/// between, each with what it makes as the kind draws it ([`DiagramKind::row_face`]) and its word.
-/// Rows that do not fit between the canvas's top and the button go on in a column beside, as many
-/// columns as fit across the canvas; past those the rows scroll with the wheel over the menu, so a
-/// small canvas never puts one out of reach. The arrow keys move the keyboard's focus along the
-/// rows, scrolling the one they reach into sight, and Enter presses the row that has it.
-/// A pick arms its tool with its choice, as the Model menu's row does, and closes the menu; a press
-/// elsewhere or Escape closes it, and the canvas takes nothing from that press.
-///
-/// [`DiagramKind::row_face`]: crate::kinds::DiagramKind::row_face
 fn more_tools_menu(
     shell: &mut Shell,
     ui: &egui::Ui,
@@ -2227,8 +1837,6 @@ fn more_tools_menu(
 ) {
     const ROW: f32 = 36.0;
     const SEPARATOR: f32 = 13.0;
-    // Its scroll is kept under the type it opened on: another type's, the diagram retyped or
-    // another opened while it was open, belongs to a list no longer shown, so it closes.
     let scroll = format!("{MORE_TOOLS_SCROLL}:{}", crate::kinds::active_type(shell).map_or("", |t| t.key));
     if shell.panels.menu_scroll.as_ref().is_some_and(|(of, _)| of.starts_with(MORE_TOOLS_SCROLL) && *of != scroll) {
         shell.canvas.popover = None;
@@ -2238,11 +1846,8 @@ fn more_tools_menu(
     let paint = ui.painter().clone();
     let column = 248.0_f32.min(r.width() - 16.0).max(ROW);
     let columns = ((r.width() - 16.0) / column).floor().max(1.0) as usize;
-    // Under the band of the path and Effective contents at the canvas's top, which it never covers.
     let ceiling = r.top() + 52.0;
     let room = (anchor.top() - 8.0 - ceiling - 40.0 - 12.0).max(ROW);
-    // Each row's column and top in the list under the eyebrow, and each hairline's; a row that would
-    // go past the room above the button starts the next column while one more fits across.
     let (mut at_column, mut top, mut tallest) = (0_usize, 0.0_f32, 0.0_f32);
     let (mut laid, mut hairlines) = (Vec::new(), Vec::new());
     for section in rows {
@@ -2265,15 +1870,9 @@ fn more_tools_menu(
     let y = (anchor.top() - 8.0 - size.y).max(ceiling);
     let m = Rect::from_min_size(pos2(x, y), size);
     let list = Rect::from_min_size(pos2(m.left(), m.top() + 40.0), vec2(size.x, shown));
-    // The keys walk the rows by egui's keyboard focus, the one thing they keep: an arrow gives it
-    // to the next or the previous row, down each column in turn, and Enter presses the row that has
-    // it, as it presses any control. A row out of sight is no control, so it holds no focus and Enter
-    // picks nothing hidden; focus moved elsewhere leaves no row behind.
     let row_id = more_tools_row;
     let focused = ui.memory(|m| m.focused());
     let at_focus = focused.and_then(|f| laid.iter().position(|(row, _, _)| archforge_shell_api::widgets::egui_id(&row_id(row)) == f));
-    // The arrows are the menu's while the focus is on a row, on its button or nowhere; focus Tab
-    // took to another control keeps them.
     let button = archforge_shell_api::widgets::egui_id(MORE_TOOLS_BUTTON);
     let owns = focused.is_none_or(|f| f == button) || at_focus.is_some();
     let (down, up) = if owns {
@@ -2282,8 +1881,6 @@ fn more_tools_menu(
         (false, false)
     };
     let last = laid.len().saturating_sub(1);
-    // Opened from the keyboard, its first row takes the focus, a frame after the key that opened
-    // it, which would press that row too.
     let first = ui.input(|i| !i.key_pressed(egui::Key::Enter) && !i.key_pressed(egui::Key::Space))
         && ui.data_mut(|d| d.remove_temp::<bool>(button)).unwrap_or(false);
     let reach = match (down, up) {
@@ -2292,20 +1889,14 @@ fn more_tools_menu(
         _ if first => Some(0),
         _ => None,
     };
-    // The menu walks its rows itself: egui moves the focus by the arrows no further.
     if reach.is_some() {
         ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
     }
-    // Taller than its room, the list scrolls with the wheel over the menu, and keeps the row with
-    // the focus wholly in sight, however it came there: the arrows, Tab, a smaller window. The
-    // wheel is the pointer's way through the list, so it lets that row's focus go.
     let mut offset = shell.panels.menu_scroll.as_ref().filter(|(of, _)| *of == scroll).map_or(0.0, |(_, o)| *o);
     let wheel = if ui.input(|i| i.pointer.hover_pos().is_some_and(|at| m.contains(at))) { ui.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
     let mut kept = reach.or(at_focus);
     let most = (tallest - shown).max(0.0);
     let wheeled = (offset - wheel).clamp(0.0, most);
-    // Every bit of a wheel scrolls, however slow the gesture; one that moves nothing, the list all
-    // in sight or at its end, keeps the row's focus.
     let moved = (wheeled - offset.clamp(0.0, most)).abs() > f32::EPSILON;
     offset = wheeled;
     if moved && let Some((row, _, _)) = at_focus.filter(|_| reach.is_none()).and_then(|f| laid.get(f)) {
@@ -2330,7 +1921,6 @@ fn more_tools_menu(
         let (left, y) = (list.left() + column * c as f32, list.top() + y - offset);
         paint.line_segment([pos2(left + 16.0, y), pos2(left + column - 16.0, y)], Stroke::new(1.0, p.border));
     }
-    // Each row in sight, its place and its face, then its word in a column after the widest face.
     let placed: Vec<_> = laid
         .into_iter()
         .enumerate()
@@ -2373,9 +1963,6 @@ fn more_tools_menu(
     shell.canvas.dismissing |= outside;
 }
 
-/// The height a command grows a node to, [`archforge_diagram::figure::Card::height`], is the one the
-/// canvas lays a card's places out by: the last place's top, a row and the foot, or the header for
-/// a card with none, whether its compartments are empty, full or both (AR-241).
 #[cfg(test)]
 #[test]
 fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
@@ -2401,8 +1988,6 @@ fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
     }
 }
 
-/// Every hover text of the toolbar's own tables, for the catalogue tests: a diagram kind's tools
-/// say their own words, which the scan reads from each kind (`kinds::DiagramKind::tools`).
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     TOOLS.iter().map(|(_, _, hint)| *hint).chain(["Grid", "Arrange diagram", "More tools"])

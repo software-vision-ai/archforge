@@ -1,11 +1,7 @@
-//! The Edit menu over UML's elements: Select All takes a generalization set and Delete on a set's
-//! label removes the set and keeps its lines.
-
 use egui::{Key, Modifiers};
 
 use super::*;
 
-/// The selection's ids, sorted.
 fn selection(h: &Harness<'static, Shell>) -> Vec<String> {
     let s = h.state().session.as_ref().unwrap();
     let mut ids: Vec<String> = s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect();
@@ -13,11 +9,6 @@ fn selection(h: &Harness<'static, Shell>) -> Vec<String> {
     ids
 }
 
-/// Delete after a click on a generalization set's label takes the set from the model and keeps its
-/// generalizations and every box (AR-129), both while no node holds the label and after the label
-/// was moved, which nests its node in a classifier's: the keys' boxes are the diagram's own nodes,
-/// so a selected set never counts among them. With a box selected beside the set, the box goes off
-/// the diagram and the set stays.
 #[test]
 fn delete_on_a_set_label_removes_the_set_and_keeps_its_lines() {
     use archforge_uml::generalization_sets as sets;
@@ -79,9 +70,6 @@ fn delete_on_a_set_label_removes_the_set_and_keeps_its_lines() {
     }
 }
 
-/// Select all takes a generalization set with the boxes and lines, once, both while its label sits
-/// where the lines put it, no node holding it, and after the label was moved, which nests its node
-/// in a classifier's.
 #[test]
 fn select_all_takes_a_generalization_set_whether_its_label_was_moved_or_not() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -111,13 +99,10 @@ fn select_all_takes_a_generalization_set_whether_its_label_was_moved_or_not() {
     }
 }
 
-/// Whether `text` was copied in the last frame.
 fn copied(h: &Harness<'static, Shell>, text: &str) -> bool {
     h.output().platform_output.commands.contains(&egui::OutputCommand::CopyText(text.into()))
 }
 
-/// Opens Edit and chooses the row `at` by the pointer, each press and release a frame of its own;
-/// whether the frames after it copied `text`.
 fn through_edit(h: &mut Harness<'static, Shell>, at: &str, text: &str) -> bool {
     for id in ["strip.menu.edit", at] {
         h.run();
@@ -131,9 +116,6 @@ fn through_edit(h: &mut Harness<'static, Shell>, at: &str, text: &str) -> bool {
     (0..4).any(|_| (h.step(), copied(h, text)).1)
 }
 
-/// An editor on the canvas, its text `typed` "Draft", stays open through the in-window Edit menu:
-/// Select all, Copy, Cut and Paste act on its text, `pasted` replacing it. File, opened from Edit,
-/// finds it committed.
 fn stays_open(h: &mut Harness<'static, Shell>, typed: fn(&Shell) -> Option<String>, pasted: &str, theme: ThemeKind) {
     let row = |r: &str| format!("strip.menu.row.edit.{r}");
     through_edit(h, &row("select-all"), "");
@@ -155,8 +137,6 @@ fn stays_open(h: &mut Harness<'static, Shell>, typed: fn(&Shell) -> Option<Strin
     key(h, Key::Escape, Modifiers::NONE);
 }
 
-/// A class's member typed in place, in its name field and in its type field, stays open through the
-/// in-window Edit menu, whose press is a click away from the member's row; another menu commits it.
 #[test]
 fn the_member_editor_stays_open_through_the_in_window_edit_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -188,8 +168,6 @@ fn the_member_editor_stays_open_through_the_in_window_edit_menu() {
     }
 }
 
-/// Delete with a generalization set selected beside a box deletes nothing from the model, though
-/// the selection holds the set: the set stays.
 #[test]
 fn delete_after_select_all_deletes_no_set_from_the_model() {
     let alive = |h: &Harness<'static, Shell>, id: &str| {

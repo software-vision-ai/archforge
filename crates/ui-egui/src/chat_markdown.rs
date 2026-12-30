@@ -1,13 +1,3 @@
-//! An agent's reply as Chat shows it: a small Markdown renderer at the design's reply metrics
-//! (13 on 19). Paragraphs, headings (as strong text: the panel is narrow), strong and slanted text,
-//! code, lists, quotes and links. An image shows its alt text and HTML shows as the plain text it
-//! is, so a reply can load nothing and run nothing. A link opens only through the confirmation, and
-//! only when it is a web address that shows what it is ([`web_link`]); any other link is shown as
-//! its words alone.
-//!
-//! A reply is the agent's text, so it is untrusted: it is read with a budget of events and a depth
-//! cap, and one past either is shown as plain text.
-
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -16,21 +6,14 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use crate::ux::{self, Colour, Palette, types};
 
-/// The deepest nesting rendered: quotes, lists and spans inside one another.
 const MAX_DEPTH: usize = 32;
-/// The most Markdown events rendered; a reply with more is shown plain.
 const MAX_EVENTS: usize = 200_000;
 
-/// A rendered reply: its layout, and the links in it as byte ranges of the layout's text with the
-/// address each opens.
 pub struct Rendered {
     pub job: LayoutJob,
     pub links: Vec<(Range<usize>, String)>,
 }
 
-/// The address a link opens, or none: a web address (http or https) with a host, no user part,
-/// and nothing but visible ASCII in it: no hidden character, no space, and no letter from another
-/// script that could make a host look like another (an international domain comes as `xn--`).
 pub fn web_link(url: &str) -> Option<String> {
     let url = url.trim();
     if url.is_empty() || url.len() > 2_048 || !url.chars().all(|c| c.is_ascii_graphic()) || url.contains('\\') {
@@ -45,7 +28,6 @@ pub fn web_link(url: &str) -> Option<String> {
     plain.then(|| url.to_string())
 }
 
-/// How one run of text is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 struct Look {
     strong: bool,
@@ -56,7 +38,6 @@ struct Look {
     muted: bool,
 }
 
-/// The text format a run of `look` is drawn in, at the reply's 13 on 19.
 fn format(look: Look, p: &Palette) -> TextFormat {
     let font = if look.code {
         FontId::new(12.0, FontFamily::Monospace)
@@ -83,7 +64,6 @@ fn format(look: Look, p: &Palette) -> TextFormat {
     }
 }
 
-/// A small gap between blocks: an empty line of a third of the reply's line.
 fn gap(job: &mut LayoutJob, p: &Palette) {
     job.append(
         "\n",
@@ -92,7 +72,6 @@ fn gap(job: &mut LayoutJob, p: &Palette) {
     );
 }
 
-/// `text` as plain words at the reply's metrics.
 pub fn plain(text: &str, p: &Palette, wrap: f32) -> Rendered {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap.max(1.0);
@@ -100,7 +79,6 @@ pub fn plain(text: &str, p: &Palette, wrap: f32) -> Rendered {
     Rendered { job, links: Vec::new() }
 }
 
-/// Whether `text` is shallow and short enough to render as Markdown.
 fn within_budget(text: &str) -> bool {
     let mut depth = 0usize;
     for (n, event) in Parser::new_ext(text, options()).enumerate() {
@@ -121,12 +99,10 @@ fn within_budget(text: &str) -> bool {
     true
 }
 
-/// The Markdown extensions a reply is read with.
 fn options() -> Options {
     Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES
 }
 
-/// `text` rendered, wrapped at `wrap` points; plain past the budget.
 pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
     if !within_budget(text) {
         return plain(text, p, wrap);
@@ -135,8 +111,6 @@ pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
     job.wrap.max_width = wrap.max(1.0);
     let mut links: Vec<(Range<usize>, String)> = Vec::new();
     let mut look = Look::default();
-    // The lists open, each with its next number when numbered; the link being written and where
-    // its words started; whether the next text starts a new line of its block.
     let mut lists: Vec<Option<u64>> = Vec::new();
     let mut link: Option<(usize, Option<String>)> = None;
     let mut image = 0usize;
@@ -206,7 +180,6 @@ pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
                     link = Some((job.text.len(), to));
                 }
                 Tag::Image { .. } => {
-                    // Its alt text is all that shows.
                     image += 1;
                     look.muted = true;
                 }
@@ -246,7 +219,6 @@ pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
                 push(&mut job, &t, look, &mut line_start, quotes);
             }
             Event::Code(t) => push(&mut job, &t, Look { code: true, ..look }, &mut line_start, quotes),
-            // HTML is shown as the text it is: nothing of it runs or loads.
             Event::Html(t) | Event::InlineHtml(t) => push(&mut job, &t, Look { muted: true, ..look }, &mut line_start, quotes),
             Event::FootnoteReference(t) => push(&mut job, &format!("[{t}]"), look, &mut line_start, quotes),
             Event::SoftBreak => push(&mut job, " ", look, &mut line_start, quotes),
@@ -262,7 +234,6 @@ pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
             Event::InlineMath(t) | Event::DisplayMath(t) => push(&mut job, &t, Look { code: true, ..look }, &mut line_start, quotes),
         }
     }
-    // A trailing line break of the last block is not drawn as an empty line.
     while job.text.ends_with('\n') {
         let Some(last) = job.sections.last_mut() else { break };
         if last.byte_range.end.0.saturating_sub(last.byte_range.start.0) <= 1 {
@@ -282,7 +253,6 @@ pub fn render(text: &str, p: &Palette, wrap: f32) -> Rendered {
 mod tests {
     use super::*;
 
-    /// Only http and https with a host, no user part and no hidden character pass.
     #[test]
     fn only_a_web_address_that_shows_what_it_is_opens() {
         for ok in ["https://example.org/docs?a=1#x", "http://example.org", "https://example.org:8443/path"] {
@@ -311,7 +281,6 @@ mod tests {
         }
     }
 
-    /// A reply renders its Markdown at 13 on 19, images as alt text, HTML as text, links only when allowed.
     #[test]
     fn a_reply_renders_its_text_shows_images_as_alt_text_html_as_text_and_links_only_when_allowed() {
         let p = crate::ux::palette(false);
@@ -330,7 +299,6 @@ mod tests {
         let (range, to) = &r.links[0];
         assert_eq!((text.get(range.clone()), to.as_str()), (Some("docs"), "https://example.org/docs"));
         assert!(r.job.sections.iter().all(|s| s.format.line_height == Some(19.0) || s.format.line_height == Some(7.0)));
-        // Nested past the budget: plain.
         let deep = format!("{}x", "> ".repeat(MAX_DEPTH + 5));
         assert_eq!(render(&deep, p, 240.0).job.text, deep);
     }

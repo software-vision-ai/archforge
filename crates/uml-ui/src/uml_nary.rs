@@ -1,33 +1,3 @@
-//! N-ary associations in the shell (AR-128, design page 08, frames A2 to A5).
-//!
-//! On the canvas (A2): its diamond, its name and stereotypes above it, is drawn in place of the
-//! canvas's card for it by UML's diagram kind (`DiagramKind::draw_card`), and its legs start at
-//! the diamond's outline (`DiagramKind::line_start`).
-//!
-//! Drawing (A3): the Relationship tool's N-ary association is drawn by clicking each class in
-//! turn. The ends picked so far are a draft the shell keeps and draws alone (a preview diamond at
-//! their cards' centroid from the second end, its legs, and a dashed leg to the pointer), with the
-//! gesture hint at the canvas's top counting them and Properties showing the draft; nothing enters
-//! the model until Enter, or a double click on the last class, finishes at three ends or more, as
-//! one undo step (`uml.association.add-nary`, the diamond placed, a leg per end), the association
-//! then selected. Backspace drops the last end; Escape, another tool or kind, a click on empty
-//! canvas, another diagram or another project drops the draft. A class clicked twice gives two
-//! ends at it, told apart by their roles.
-//!
-//! Selected (A4): the diamond and every leg select the one association. Properties shows its name
-//! and package, then `Ends · n` with `+` (Add end: the next class clicked on the canvas gets a new
-//! end) and a row per end with its editor (Role, Type, Multiplicity, Navigable, Ordered, Unique;
-//! never Aggregation), applied as one undo step. A leg's class end drags onto another class to
-//! move that end there. The context menu on the diamond or a leg holds Add end, Reconnect end,
-//! Remove from this diagram and Delete from the model.
-//!
-//! Removing an end (A5): of four or more it goes at once, one undo step with a toast and Undo; of
-//! three, two would remain, so the panel asks to keep the three ends (focused, and what Escape
-//! does) or to make the association binary, one undo step.
-//!
-//! A link of an n-ary association (AR-965) is a diamond too: the preview of its drawing, its legs'
-//! handles and its menu are these, its objects picked by [`crate::uml_link_draw`].
-
 use archforge_diagram::figure::{CardTitle, Text, Tone};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
@@ -48,58 +18,43 @@ use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{FIELD, PAD, ROW, check_cx, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
-/// The panel's longer sentences, kept whole for the catalogue.
 const FINISHES: &str = "Enter, or a double-click on the last class, finishes once there are 3 ends or more. One undo step adds the association, its diamond and every end.";
 const SELECTING: &str = "Selecting the diamond or any leg selects the one association. Remove from this diagram hides it here; Delete from the model deletes it and its ends everywhere.";
 const BINARY_UNNAMED: &str = "Make it binary turns it into a plain association between {first} and {second}, keeping both ends, as one undo step. Keep 3 ends, or Esc, changes nothing.";
 const BINARY_NAMED: &str = "Make it binary turns {name} into a plain association between {first} and {second}, keeping its name and both ends, as one undo step. Keep 3 ends, or Esc, changes nothing.";
 
-/// The UML structure diagram's tool that draws an n-ary association, as its kind names it.
 const TOOL: &str = crate::uml_relate::TOOL;
 
-/// An n-ary association under way on the canvas: a draft being drawn, or a class click awaited
-/// for a new end of an existing one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Nary {
-    /// The ends picked so far on diagram `diagram`, in order: each its class and the card clicked.
     Draft { diagram: Uuid, ends: Vec<DraftEnd> },
-    /// Add end armed for `association`: the next class clicked on `diagram` gets a new end.
     AddEnd { diagram: Uuid, association: Uuid },
 }
 
-/// An end of a draft: its class and the card it was picked on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DraftEnd {
     pub class: Uuid,
     pub node: Uuid,
 }
 
-/// An n-ary association's end being edited in Properties: its place among the ends and its
-/// fields as typed, until Apply writes them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EndEdit {
     pub association: Uuid,
     pub end: usize,
     pub role: String,
-    /// The class or interface at the end.
     pub ty: Option<Uuid>,
     pub multiplicity: String,
     pub navigable: bool,
     pub ordered: bool,
     pub unique: bool,
-    /// Why Apply was refused, with the field it sits under (`role`, `multiplicity`), or none for
-    /// the editor's foot.
     pub refused: Option<(Option<&'static str>, String)>,
-    /// True until the editor has been shown once: the role field takes the keyboard then.
     pub opened: bool,
 }
 
-/// The question removing one of three ends asks (A5): keep the three, or make it binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoveAsk {
     pub association: Uuid,
     pub end: usize,
-    /// True until shown once: Keep 3 ends takes the keyboard then.
     pub opened: bool,
 }
 
@@ -111,28 +66,22 @@ fn uuid(store: &Store, o: Obj) -> Option<Uuid> {
     store.uuid(o).ok()
 }
 
-/// Whether the Relationship tool is armed with N-ary association on a UML structure diagram.
 pub fn armed(cx: &CtxRef) -> bool {
     cx.canvas.tool == Tool::Connect(TOOL)
         && uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default() == Relate::NAry
         && on_class_diagram(cx)
 }
 
-/// Whether the diagram the canvas shows is a UML structure diagram, by the kind the diagram
-/// records.
 pub(crate) fn on_class_diagram(cx: &CtxRef) -> bool {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let kind = cx.canvas.active.and_then(|id| store.by_uuid(id)).and_then(|d| store.get(d, archforge_diagram::diagram::KIND).ok());
     kind.is_some_and(|k| k.as_str() == Some(archforge_uml::STRUCTURE_DIAGRAM))
 }
 
-/// Whether the connect tool `tool` of a UML structure diagram draws n-ary associations now, by
-/// clicks.
 pub(crate) fn clicks(cx: &CtxRef, tool: &str) -> bool {
     tool == TOOL && armed(cx)
 }
 
-/// The draft's ends on the open diagram, none when there is no draft there.
 fn draft(cx: &Ctx) -> Vec<DraftEnd> {
     match uml(cx.notation_states).and_then(|uml| uml.nary.as_ref()) {
         Some(Nary::Draft { diagram, ends }) if cx.canvas.active == Some(*diagram) => ends.clone(),
@@ -140,7 +89,6 @@ fn draft(cx: &Ctx) -> Vec<DraftEnd> {
     }
 }
 
-/// The association Add end waits on, on the open diagram.
 pub(crate) fn adding_end(cx: &CtxRef) -> Option<Uuid> {
     match uml(cx.notation_states).and_then(|uml| uml.nary.as_ref()) {
         Some(Nary::AddEnd { diagram, association }) if cx.canvas.active == Some(*diagram) => Some(*association),
@@ -148,10 +96,6 @@ pub(crate) fn adding_end(cx: &CtxRef) -> Option<Uuid> {
     }
 }
 
-/// Drops what is under way when it no longer holds on the centre `canvas` shows: a draft once the
-/// tool is not N-ary association any more, its diagram is not the open one, or a class or card it
-/// picked is gone; Add end once another tool is chosen, another diagram opened, or the association
-/// is gone or no longer n-ary. A draft never outlives its gesture.
 pub(crate) fn retain(state: &mut UmlState, canvas: &archforge_shell_api::canvas::State, store: &Store) {
     let alive = |id: &Uuid| store.by_uuid(*id).is_some_and(|o| store.is_alive(o));
     let keep = match &state.nary {
@@ -176,7 +120,6 @@ pub(crate) fn retain(state: &mut UmlState, canvas: &archforge_shell_api::canvas:
     }
 }
 
-/// The roles new ends at `classes` take, in order, as `uml.association.add-nary` names them.
 fn roles(store: &Store, classes: &[Obj]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for c in classes {
@@ -186,11 +129,6 @@ fn roles(store: &Store, classes: &[Obj]) -> Vec<String> {
     out
 }
 
-/// What a press of the primary button means here first
-/// ([`archforge_shell_api::kinds::DiagramKind::pointer`]): with the N-ary association tool armed,
-/// any press is the drawing's, a click on a card its next end (a double click finishes) and a click
-/// anywhere else cancelling it; with Select while Add end waits, a click on a card gives the new
-/// end and anywhere else cancels. None otherwise.
 pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     let card = |at: Pos2| (press.node_at)(at).and_then(|n| uuid(press.store, n));
     match cx.canvas.tool {
@@ -215,8 +153,6 @@ pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     }
 }
 
-/// A right click on a diamond ([`is_diamond`]) or one of its legs: what it shows selected and its
-/// menu opened there (AR-128, AR-965); none for anything else.
 pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     let (store, at) = (press.store, press.at?);
     let shown = match (press.node_at)(at) {
@@ -232,7 +168,6 @@ pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     })))
 }
 
-/// The n-ary association, or the link of one, whose diamond or leg `element` draws.
 fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
     if is_diamond(store, element) {
         return Some(element);
@@ -240,9 +175,6 @@ fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
     nary::association_of_end(store, element).or_else(|| archforge_uml::links::leg_of(store, element).map(|leg| leg.link))
 }
 
-/// The element of the leg of each end of `shown`, an n-ary association or a link of one, by the
-/// end's place: the association's end, or each of the link's slots for it, whatever it holds, as a
-/// merge may empty one, give it a second value or a second slot, so that each leg keeps its handle.
 fn legs(store: &Store, shown: Obj) -> Vec<(usize, Obj)> {
     if nary::is_nary(store, shown) {
         return nary::ends(store, shown).into_iter().enumerate().collect();
@@ -252,20 +184,10 @@ fn legs(store: &Store, shown: Obj) -> Vec<(usize, Obj)> {
     ends.into_iter().enumerate().flat_map(slots).collect()
 }
 
-/// The id of the handle of a leg of the end at place `i`, the `k`th of that end's on the diagram:
-/// `workspace.canvas.leg-end.<i>` for its first, and `.<k>` after it for each more, as a file may draw
-/// a link or an association twice on one diagram, or give an end of a link two slots, so that no
-/// handle takes another's place.
 fn leg_handle_id(i: usize, k: usize) -> String {
     if k == 0 { format!("workspace.canvas.leg-end.{i}") } else { format!("workspace.canvas.leg-end.{i}.{k}") }
 }
 
-// Drawing.
-
-/// A click of the armed tool on the card `node` of diagram `d`: the card's class becomes the
-/// draft's next end; a double click with three ends or more finishes instead (its first click
-/// picked the last class). Anything but a class or an interface is refused at the canvas's top,
-/// in the user's words, and adds no end.
 pub fn click(cx: &mut Ctx, d: Obj, node: Uuid, double: bool) {
     cx.canvas.notice = None;
     let mut ends = draft(cx);
@@ -294,14 +216,12 @@ pub fn click(cx: &mut Ctx, d: Obj, node: Uuid, double: bool) {
     }
 }
 
-/// Drops the draft's last end.
 pub(crate) fn back(cx: &mut Ctx) {
     if let Some(Nary::Draft { ends, .. }) = uml_mut(cx.notation_states).and_then(|uml| uml.nary.as_mut()) {
         ends.pop();
     }
 }
 
-/// Drops what is under way, a draft or Add end, and hands back to Select: nothing is written.
 pub(crate) fn cancel(cx: &mut Ctx) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.nary = None;
@@ -309,8 +229,6 @@ pub(crate) fn cancel(cx: &mut Ctx) {
     cx.canvas.tool = Tool::Select;
 }
 
-/// Where the diamond of an association or a link with ends at `cards` goes, in diagram units: centred
-/// on the cards' centroid, at the design's size.
 pub(crate) fn diamond_place(cards: &[archforge_diagram::Rect]) -> Option<archforge_diagram::Rect> {
     if cards.is_empty() {
         return None;
@@ -323,10 +241,6 @@ pub(crate) fn diamond_place(cards: &[archforge_diagram::Rect]) -> Option<archfor
     (place.x.is_finite() && place.y.is_finite()).then_some(place)
 }
 
-/// Finishes the draft on diagram `d` at three ends or more, as one undo step: the association with
-/// an end at each class picked, its diamond where the preview showed it, and a leg per end; then
-/// selects it and hands back to Select. With fewer ends it says what is missing and keeps the
-/// draft.
 pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
     let ends = draft(cx);
     if ends.len() < nary::MIN_ENDS {
@@ -359,13 +273,10 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
                 cx.canvas.notice = Some(e);
             }
         }
-        // Refused, the draft stays for another try and the model is as it was.
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
     }
 }
 
-/// Shows `element`, an association or a link of three ends or more, on `diagram` as its diamond at
-/// `place`; `legs` pairs each end, or link's slot, with its card's node.
 pub(crate) fn place_diamond<'l, V: archforge_engine::View<Store>>(
     b: &mut archforge_engine::Batch<'_, Store, V>,
     diagram: &str,
@@ -381,9 +292,6 @@ pub(crate) fn place_diamond<'l, V: archforge_engine::View<Store>>(
     Ok(())
 }
 
-/// The keys while something n-ary is under way on diagram `d`: with a draft, Enter finishes,
-/// Backspace (or Delete) drops the last end while there is one and Escape cancels; with Add end, Escape cancels. True
-/// when a key was taken.
 pub(crate) fn keys(cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
     let drafting = armed(&cx.cx_ref());
     let adding = adding_end(&cx.cx_ref()).is_some();
@@ -407,8 +315,6 @@ pub(crate) fn keys(cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
         finish(cx, d);
         return true;
     }
-    // Only a draft with an end to drop takes Backspace; before the first end it reaches the
-    // selection's removal as everywhere else.
     if drafting && back_key && !draft(cx).is_empty() {
         back(cx);
         return true;
@@ -416,9 +322,6 @@ pub(crate) fn keys(cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
     false
 }
 
-/// The points of a preview leg from the diamond `diamond` to the card `card`, on screen: straight
-/// up or down from the diamond's tip to a card above or below it, straight across to one beside
-/// it, else across from its side and then up or down to the card, as the design draws it.
 fn leg_points(diamond: Rect, card: Rect) -> Vec<Pos2> {
     let (m, c) = (diamond.center(), card.center());
     if m.x >= card.left() && m.x <= card.right() {
@@ -433,9 +336,6 @@ fn leg_points(diamond: Rect, card: Rect) -> Vec<Pos2> {
     vec![from, pos2(c.x, m.y), pos2(c.x, if c.y < m.y { card.bottom() } else { card.top() })]
 }
 
-/// Draws an n-ary association's card as its diamond, its name and stereotypes above it (AR-128),
-/// in place of the canvas's own figure for it (`DiagramKind::draw_card`); false for any other card,
-/// which UML's package card or the canvas draws.
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>) -> bool {
     if c.card.tone != Tone::Diamond {
         return false;
@@ -448,14 +348,11 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     true
 }
 
-/// A hollow diamond filling `rect`, over `fill`.
 pub(crate) fn diamond_shape(paint: &egui::Painter, rect: Rect, fill: ux::Colour, stroke: Stroke) {
     let points = vec![rect.left_center(), rect.center_top(), rect.right_center(), rect.center_bottom()];
     paint.add(egui::Shape::convex_polygon(points, fill, stroke));
 }
 
-/// Draws a diamond node ([`is_diamond`]) at `rect` (AR-128): hollow, its title above it, a link's
-/// underlined (AR-965), its stereotypes `keyword` above that.
 #[allow(clippy::too_many_arguments, reason = "a diamond is drawn with its name, its stereotypes and its look")]
 fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, title: &CardTitle, keyword: Option<&str>, z: f32, selected: bool, look: &Look) {
     let ink = if selected { p.accent } else { look.stroke.unwrap_or(p.text_secondary) };
@@ -470,30 +367,21 @@ fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, title: &CardTitl
         top -= size.y;
         line.paint(paint, pos2(rect.center().x - size.x / 2.0, top));
     }
-    // Its stereotypes above its name, `«Reference»`, as a line's are (AR-135).
     if let Some(k) = keyword {
         let g = ux::galley(paint, k, types::CAPTION.scaled(z), text_ink, None);
         paint.galley(pos2(rect.center().x - g.size().x / 2.0, top - g.size().y - 1.0 * z), g, text_ink.into());
     }
 }
 
-/// Where a leg leaves the node `source` when it is a diamond ([`is_diamond`]): where the leg from
-/// `tip`, on the node's border, towards `next` meets the diamond's outline in the node's rectangle
-/// on screen, which `rect` gives only then ([`onto_diamond`]); none for a node of anything else.
 pub fn leg_start(store: &Store, source: Obj, rect: impl FnOnce() -> Rect, tip: Pos2, next: Pos2) -> Option<Pos2> {
     archforge_shell_api::canvas::element_of(store, source, archforge_diagram::node::ELEMENT).filter(|o| is_diamond(store, *o))?;
     onto_diamond(rect(), tip, next)
 }
 
-/// Whether a diagram shows `o` as a diamond: an n-ary association, or a link of one (AR-965).
 pub(crate) fn is_diamond(store: &Store, o: Obj) -> bool {
     nary::is_nary(store, o) || archforge_uml::links::is_nary(store, o)
 }
 
-/// Where an n-ary leg's end at its diamond `rect` meets the diamond's outline: `tip`, on the
-/// node's border, moved on along the leg into the node (`towards` is the leg's next point) until it
-/// reaches the diamond, so the leg touches the diamond wherever it leaves the node. None when the
-/// leg does not cross the diamond.
 pub(crate) fn onto_diamond(rect: Rect, tip: Pos2, towards: Pos2) -> Option<Pos2> {
     let dir = tip - towards;
     if dir.length() <= f32::EPSILON || !dir.is_finite() {
@@ -518,7 +406,6 @@ pub(crate) fn onto_diamond(rect: Rect, tip: Pos2, towards: Pos2) -> Option<Pos2>
     best.map(|t| tip + dir * t)
 }
 
-/// The draft's [`Preview`] on diagram `d`, each end's role and `*` beside its card.
 fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = draft(cx);
@@ -533,16 +420,10 @@ pub(crate) fn cards(store: &Store, notations: &archforge_diagram::ProjectView, n
     nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::drawn_bounds(store, notations, n)).collect()
 }
 
-/// A figure drawn click by click, as the canvas previews it (A3), nothing of it in the model: a
-/// diamond amid the cards picked with a leg to each, and a dashed leg to the pointer.
 pub(crate) struct Preview<'a> {
     pub nodes: &'a [Uuid],
-    /// The texts above and under each leg's end at its card, in the nodes' order; none for a leg
-    /// without any.
     pub texts: &'a [[String; 2]],
-    /// How many cards the diamond shows from; two cards short of it are joined by a line.
     pub diamond_from: usize,
-    /// Whether a click on a node picks it.
     pub takes: &'a dyn Fn(Uuid) -> bool,
 }
 
@@ -555,8 +436,6 @@ impl Preview<'_> {
         let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
             paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         };
-        // Read each frame the draft shows: the index the canvas drew from, which holds each card where
-        // it is drawn, so none is measured again (AR-946).
         let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
         let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, n));
         let target = pointer.and_then(|at| {
@@ -602,8 +481,6 @@ impl Preview<'_> {
             let points = leg_points(diamond, *card);
             paint.add(egui::Shape::line(points.clone(), stroke));
             let Some([role, many]) = self.texts.get(i) else { continue };
-            // Beside the leg's end at the card, as a line's end texts sit: right and left of an
-            // upright leg, the role above and the multiplicity under a level one.
             let (Some(end), Some(before)) = (points.last().copied(), points.get(points.len().saturating_sub(2)).copied()) else { continue };
             let role_g = ux::galley(paint, role, types::SMALL.scaled(z), p.text_secondary, None);
             let many_g = ux::galley(paint, many, types::SMALL.scaled(z), p.text_secondary, None);
@@ -628,9 +505,6 @@ impl Preview<'_> {
     }
 }
 
-/// What the canvas draws over the diagram for n-ary associations on diagram `d`: the draft's
-/// preview, the class end handles of a selected association's legs, and its context menu; the
-/// handles and the menu for an n-ary link as well (AR-965).
 #[allow(clippy::too_many_arguments, reason = "the overlay sits over the canvas, in its view, for its diagram")]
 pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let paint = ui.painter().with_clip_rect(r);
@@ -646,8 +520,6 @@ pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: V
     }
 }
 
-/// The n-ary association or link selected alone, when one is: itself, or the end or the slot of one
-/// an agent selected.
 fn selected(cx: &Ctx) -> Option<Obj> {
     let s = cx.session.as_ref()?;
     match s.view().selection.as_slice() {
@@ -656,13 +528,10 @@ fn selected(cx: &Ctx) -> Option<Obj> {
     }
 }
 
-/// The handles of a selected diamond's legs on diagram `d` (A4): one at each leg's far end, which
-/// drags onto another class or object; the diamond's end does not move.
 fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let Some(a) = selected(cx) else { return };
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
-    // Read each frame: no index without a leg on `d`, else the one the canvas drew from.
     let on_d: Vec<(usize, Obj, Vec<Obj>)> = legs(store, a)
         .into_iter()
         .map(|(i, end)| {
@@ -713,8 +582,6 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
     }
 }
 
-/// The gesture hint at the canvas's top (A3): what the drawing has so far and what the keys do;
-/// with Add end armed, what the next click does.
 pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
     let (main, keys) = if armed(&cx.cx_ref()) {
         let n = u64::try_from(draft(cx).len()).unwrap_or(u64::MAX);
@@ -730,8 +597,6 @@ pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below:
     draw_hint(cx, ui, p, r, below, &main, &keys);
 }
 
-/// The bar of a gesture's hint at the top of the canvas `r`, `below` under its edge: what it has so
-/// far in `main`, then what the keys do in `keys`.
 pub(crate) fn draw_hint(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32, main: &str, keys: &str) {
     let paint = ui.painter().with_clip_rect(r);
     let room = (r.width() - 32.0 - 24.0).max(0.0);
@@ -750,9 +615,6 @@ pub(crate) fn draw_hint(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below
     widgets::record_visible(ui, cx.registry, "workspace.canvas.gestureHint", "status", bar);
 }
 
-/// A class click while Add end is armed: a new end of the association at the card `node`'s class,
-/// its leg drawn wherever the diamond and the class are shown, one undo step; a refusal is said at
-/// the canvas's top. Add end then ends, whatever the answer.
 pub(crate) fn add_end(cx: &mut Ctx, node: Uuid) {
     cx.canvas.notice = None;
     let Some(a) = adding_end(&cx.cx_ref()) else { return };
@@ -777,7 +639,6 @@ pub(crate) fn add_end(cx: &mut Ctx, node: Uuid) {
     }
 }
 
-/// Arms Add end for association `a` on the open diagram: the next class clicked gets a new end.
 pub(crate) fn arm_add_end(cx: &mut Ctx, a: Uuid) {
     let Some(diagram) = cx.canvas.active else {
         cx.panels.notice = Some(tr("Open a UML structure diagram to pick the new end's class"));
@@ -787,14 +648,9 @@ pub(crate) fn arm_add_end(cx: &mut Ctx, a: Uuid) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.nary = Some(Nary::AddEnd { diagram, association: a });
     }
-    // The canvas takes the keys, so Escape cancels at once.
     cx.canvas.focused = true;
 }
 
-/// Moves the end `end` (an n-ary association's end, its leg dragged) onto the class of the card
-/// `to_node`, its legs following on every diagram, one undo step, only while the model is at `at`,
-/// the revision the drag began on; let go on its own class it changes nothing; a refusal, and what
-/// the ends no longer subset or redefine, is said at the canvas's top.
 pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid, at: archforge_engine::Revision) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(end) else { return };
@@ -820,7 +676,6 @@ pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid, at: archforg
     }
 }
 
-/// Says at the canvas's top what moved ends no longer subset or redefine, which went in the step.
 fn say_dropped(cx: &mut Ctx, out: &serde_json::Value) {
     let names: Vec<&str> = out.get("dropped").and_then(|d| d.as_array()).into_iter().flatten().filter_map(|d| d.get("name")?.as_str()).collect();
     if !names.is_empty() {
@@ -829,14 +684,9 @@ fn say_dropped(cx: &mut Ctx, out: &serde_json::Value) {
     }
 }
 
-// The context menu.
-
-/// The menu's width and its rows' height, as the canvas's other menus.
 const MENU_WIDTH: f32 = 260.0;
 const MENU_ROW: f32 = 30.0;
 
-/// The context menu of `a`, an n-ary association or a link of one, on diagram `d`, open at `at`
-/// (A4). A link has no Add end: its ends are its association's.
 #[allow(clippy::too_many_arguments, reason = "the menu sits over the canvas for its association and diagram")]
 fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, a: Uuid, d: Obj) {
     let paint = ui.painter().with_clip_rect(r);
@@ -907,15 +757,10 @@ fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, a: Uuid, d:
                 archforge_shell_api::editing::ask_delete_cx(cx, n, a);
             }
         }
-        // Reconnect end: the association selected, its legs' ends take the drag.
         _ => {}
     }
 }
 
-// Properties.
-
-/// The draft's panel (A3) in place of the selection's while one is being drawn: what it is, its
-/// ends so far and what to do next. True when it was drawn.
 pub(crate) fn draft_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32) -> bool {
     let ends = draft(cx);
     if !armed(&cx.cx_ref()) || ends.is_empty() {
@@ -971,8 +816,6 @@ pub(crate) fn draft_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f
     true
 }
 
-/// The classes and interfaces an end may be at, by name, each with its id: every classifier of
-/// the model an association may join, the built-in types aside.
 pub fn end_types(store: &Store) -> Vec<(Uuid, String)> {
     let mut out: Vec<(Uuid, String)> = store
         .alive()
@@ -985,7 +828,6 @@ pub fn end_types(store: &Store) -> Vec<(Uuid, String)> {
     out
 }
 
-/// A row's text for end `e`: `role : Class [multiplicity]`, the parts it has.
 fn row_text(store: &Store, e: Obj) -> String {
     let role = name_of(store, e);
     let class = nary::end_type(store, e).map(|t| name_of(store, t)).unwrap_or_default();
@@ -997,7 +839,6 @@ fn row_text(store: &Store, e: Obj) -> String {
     text
 }
 
-/// Opens the editor on end `i` of association `a` (whose id is `id`), as the model has it.
 pub fn open(cx: &mut Ctx, id: Uuid, i: usize) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(id).and_then(|a| nary::ends(store, a).get(i).copied()) else { return };
@@ -1021,16 +862,12 @@ pub fn open(cx: &mut Ctx, id: Uuid, i: usize) {
     cx.panels.menu = None;
 }
 
-/// An n-ary association's Properties (A4) under its heading: Name and Package, then `Ends · n`
-/// with its `+`, its rows and the editor of the end being edited, the question removing one of
-/// three ends asks (A5), and what selecting and removing it mean.
 #[allow(clippy::too_many_arguments, reason = "the body is drawn into the panel for its subject")]
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject, a: Obj, id: Uuid) {
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let left = r.left() + PAD;
     let half = ((width - 8.0) / 2.0).max(0.0);
     archforge_shell_api::panels::name_field_cx(cx, ui, p, pos2(left, y), half, subject, "uml.relationship.rename", "relationship");
-    // Its package, read only: an association does not move on its own.
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let parts = archforge_uml::commands::package_of(store, a).map(|pkg| crate::uml_panel::package_parts(store, pkg)).unwrap_or_default();
     let path = parts.join(archforge_shell_api::panels::PATH_SEP);
@@ -1057,7 +894,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         let _ = resp.on_hover_text(&path);
     }
     y += 17.0 + FIELD + 16.0;
-    // Its stereotypes (AR-135, F3).
     y = crate::uml_stereotypes::section_for(cx, ui, p, r, y, a);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = nary::ends(store, a);
@@ -1102,7 +938,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     widgets::record_visible(ui, cx.registry, "workspace.properties.association.note", "text", note);
 }
 
-/// The refusal box under a field: the danger's tint, its icon and the reason; gives its height.
 fn refusal_box(paint: &egui::Painter, p: &Palette, at: Pos2, width: f32, why: &str) -> f32 {
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 40.0).max(0.0)), 6);
     let r = Rect::from_min_size(at, vec2(width.max(0.0), g.size().y + 20.0));
@@ -1112,12 +947,8 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: Pos2, width: f32, why: &s
     r.height()
 }
 
-/// The longest multiplicity typed.
 const MAX_MULTIPLICITY: usize = 24;
 
-/// The end editor card (A4) for the end being edited, at `y`: Role and Type, Multiplicity and
-/// Navigable, Ordered and Unique, the note on aggregation, then the bin at its foot on the left and
-/// Cancel and Apply on the right. Gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -1139,7 +970,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     enter |= text_field_cx(cx, ui, p, at(0.0, cy), half, &role_id, &tr("Role"), &mut edit.role, archforge_uml::commands::MAX_NAME, take, false);
     if refused_at == Some("role") {
         if edit.role != typed {
-            // Typing again takes the reason away until the next Apply.
             edit.refused = None;
         } else {
             let field = Rect::from_min_size(at(0.0, cy + 17.0), vec2(half, FIELD));
@@ -1211,7 +1041,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::NARY_END, card);
-    // The type menu last, over the card: a pick changes the field; Apply moves the end.
     if cx.panels.menu == Some(menus::NARY_END_TYPE) {
         let names: Vec<String> = types_of.iter().map(|(_, n)| n.clone()).collect();
         if let Some(k) = archforge_shell_api::panels::menu_cx(cx, ui, p, type_field, &type_id, &names)
@@ -1239,9 +1068,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Why the end as edited cannot be written, in the user's words, with the field it sits under: a
-/// role another end has, whatever the case, or a multiplicity that does not read. The commands keep
-/// the same rules.
 fn refusal(store: &Store, edit: &EndEdit) -> Option<(Option<&'static str>, String)> {
     let a = store.by_uuid(edit.association)?;
     let ends = nary::ends(store, a);
@@ -1257,8 +1083,6 @@ fn refusal(store: &Store, edit: &EndEdit) -> Option<(Option<&'static str>, Strin
     None
 }
 
-/// Writes the end as edited as one undo step, its class moved first when Type changed, then closes
-/// the editor; a refusal keeps it open with the reason under its field, the model untouched.
 fn commit(cx: &mut Ctx, edit: &EndEdit) {
     if let Some(why) = cx.session.as_ref().and_then(|s| refusal(s.doc(), edit)) {
         if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.nary_end.as_mut()) {
@@ -1310,8 +1134,6 @@ fn commit(cx: &mut Ctx, edit: &EndEdit) {
     }
 }
 
-/// The bin of end `i` of association `id`: of four ends or more the end goes at once, one undo
-/// step said by a toast with Undo; of three, the question of A5 opens instead.
 pub(crate) fn remove_end(cx: &mut Ctx, id: Uuid, i: usize) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(a) = store.by_uuid(id) else { return };
@@ -1341,9 +1163,6 @@ pub(crate) fn remove_end(cx: &mut Ctx, id: Uuid, i: usize) {
     }
 }
 
-/// What removing one of three ends asks (A5), at `y` under the rows: two ends would remain, so keep
-/// the three (focused, and what Escape does) or make it binary, one undo step. Gives the y under
-/// it.
 #[allow(clippy::too_many_arguments, reason = "the question is drawn into the panel for its association")]
 fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj, q: RemoveAsk) -> f32 {
     let own = cx.registry.drawn();
@@ -1381,7 +1200,6 @@ fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj,
     let h = g.size().y;
     paint.galley(pos2(left + 14.0, cy), g, p.text_secondary.into());
     cy += h + 12.0;
-    // The two buttons, Keep 3 ends quiet and focused, Make it binary primary, side by side.
     let keep_label = tr("Keep 3 ends");
     let binary_label = tr("Make it binary");
     let keep_g = ux::galley(&paint, &keep_label, types::SMALL, p.text, None);
@@ -1434,7 +1252,6 @@ fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj,
     card.bottom() + 12.0 + h + 8.0
 }
 
-/// Drops an editor or a question whose association, or end, is gone.
 pub(crate) fn retain_valid(state: &mut UmlState, store: &Store) {
     let ends = |id: Uuid| store.by_uuid(id).filter(|a| store.is_alive(*a) && nary::is_nary(store, *a)).map(|a| nary::ends(store, a).len());
     if state.nary_end.as_ref().is_some_and(|e| ends(e.association).is_none_or(|n| e.end >= n)) {
@@ -1445,11 +1262,6 @@ pub(crate) fn retain_valid(state: &mut UmlState, store: &Store) {
     }
 }
 
-/// In the sample class model, a UML structure diagram Recommendations of Commerce with Customer and
-/// Product side by side and Catalog under them, opened; `drawn`, the n-ary association recommends
-/// between the three as one step, its Catalog end at `1`. The project is then marked saved as it
-/// stands. Gives the ids by name: the classes, their cards (lower case), the diagram, and, drawn,
-/// the association and its diamond.
 #[cfg(any(test, feature = "snapshot"))]
 pub fn put_recommends(cx: &mut Ctx, drawn: bool) -> Result<std::collections::BTreeMap<&'static str, String>, String> {
     let session = cx.session.as_mut().ok_or("the sample needs a session")?;
@@ -1528,7 +1340,6 @@ pub fn put_recommends(cx: &mut Ctx, drawn: bool) -> Result<std::collections::BTr
     Ok(ids)
 }
 
-/// Every word this module says through `tr` other than as a literal call, for the catalogue.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add end", "Remove", "Cancel", "Apply", FINISHES, SELECTING, BINARY_UNNAMED, BINARY_NAMED].into_iter()

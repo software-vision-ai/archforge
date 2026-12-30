@@ -39,12 +39,10 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over what `s` holds, saved to rows and read back, as a project reopens.
 fn reopened(s: &S) -> S {
     reopened_with(s, |_| {})
 }
 
-/// [`reopened`], read back with `edit` made to it, as a merge may leave a project.
 fn reopened_with(s: &S, edit: impl FnOnce(&mut Store)) -> S {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -85,7 +83,6 @@ fn picture(st: &Store) -> Vec<String> {
     picture_of(st, |_| true)
 }
 
-/// What the model holds, without any diagram or what is drawn on one.
 fn model(st: &Store) -> Vec<String> {
     picture_of(st, |o| st.class_of(o).ok() != Some(DIAGRAM) && archforge_diagram::diagram_of(st, o).is_none())
 }
@@ -121,9 +118,6 @@ fn id_of(st: &Store, o: Obj) -> String {
     st.uuid(o).unwrap().to_string()
 }
 
-/// UML 2.5.1's Figure 9.32: a Window whose size is an Area, an association frames between the two
-/// that names neither end, and the objects `: Window` and `medium : Area`, the Window's size set to
-/// medium, both on one diagram. `small` is another Area, kept off the diagram.
 struct Window {
     shapes: String,
     frames: String,
@@ -162,7 +156,6 @@ fn rows(s: &S, element: &str, d: &str) -> Vec<String> {
     card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
 }
 
-/// The paths `d` draws for the Window's size, by the edges whose element is a value.
 fn paths(s: &S, d: &str) -> Vec<Obj> {
     let st = s.doc();
     st.list(obj(st, d), archforge_diagram::diagram::EDGE)
@@ -186,16 +179,11 @@ fn values(s: &mut S, w: &Window) -> Json {
     out["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap()["values"].clone()
 }
 
-/// No edge lost the element it shows: every value that went took its path along.
 fn no_edge_lost_its_element(st: &Store) {
     let lost = st.alive().filter(|o| st.class_of(*o).ok() == Some(EDGE)).filter(|e| st.get(*e, edge::ELEMENT).unwrap().as_ref().is_none()).count();
     assert_eq!(lost, 0, "an edge without its element");
 }
 
-/// Drawing a slot as a path is one undo step that changes the diagram alone: the model reads the
-/// same, the path runs from the object holding the slot to the one its value names, solid, an open
-/// arrow and the attribute's name at the target and nothing at its middle, and the card stops
-/// listing the slot. Drawing it as text again brings the row back, the value untouched.
 #[test]
 fn a_slot_drawn_as_a_path_changes_the_diagram_alone() {
     let mut s = session();
@@ -223,8 +211,6 @@ fn a_slot_drawn_as_a_path_changes_the_diagram_alone() {
     assert_eq!(rows(&s, &w.window, &w.d), ["size = medium", "title = \"Main\""], "the row comes back");
 }
 
-/// A path taken away by itself, by diagram.disconnect or with the card at its end, leaves the value
-/// as it was, and the card lists it again, grown to show it.
 #[test]
 fn taking_a_path_away_keeps_the_value() {
     let mut s = session();
@@ -255,9 +241,6 @@ fn taking_a_path_away_keeps_the_value() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// A link between the two objects writes its name, `: frames`, while the diagram draws the slot's
-/// path between them, though no end of it is adorned, so the link and the path read apart (L3). The
-/// rule reads the diagram: another diagram of the same link without the path leaves the name out.
 #[test]
 fn a_link_writes_its_name_while_a_path_joins_its_objects() {
     let mut s = session();
@@ -291,9 +274,6 @@ fn a_link_writes_its_name_while_a_path_joins_its_objects() {
     assert_eq!(title(&s, &w.d), None, "the path gone, the name goes");
 }
 
-/// Whether a diagram draws a slot's path is told once, as its index is built (`Grid::row_lines`), and a
-/// card and a link told that none is drawn look for none: what they say on a diagram that draws one shows
-/// that they did not look. So a diagram without paths pays for no look on each card and beside each link.
 #[test]
 fn no_card_and_no_link_looks_for_a_path_where_the_diagram_draws_none() {
     use archforge_diagram::{DiagramView, Grid, grid::bounds_of};
@@ -318,9 +298,6 @@ fn no_card_and_no_link_looks_for_a_path_where_the_diagram_draws_none() {
     assert_eq!(said(false), (1, None), "and none looked for");
 }
 
-/// A value kept keeps exactly the paths it had: a path taken off stays off when the slot is set to the
-/// same values again, while the other value keeps its own edge. A value added after the last one is
-/// drawn where the value before it is drawn, and nowhere else.
 #[test]
 fn a_value_kept_keeps_the_paths_it_had() {
     let mut s = session();
@@ -351,9 +328,6 @@ fn a_value_kept_keeps_the_paths_it_had() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// A value set to another object the diagram shows moves its path there: the same edge, its labels
-/// and style kept, joining the Window to the new object, in one undo step. Set to an object the
-/// diagram does not show, the path goes.
 #[test]
 fn a_path_moved_to_another_object_keeps_its_edge() {
     let mut s = session();
@@ -380,9 +354,6 @@ fn a_path_moved_to_another_object_keeps_its_edge() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// The paths follow the slot's values: a value naming another object moves its path to that object's
-/// card where the diagram shows it, and takes it away where it does not; clearing the slot, or
-/// removing the object a value names, takes the paths along, never leaving an edge without its element.
 #[test]
 fn a_slots_paths_follow_its_values() {
     let mut s = session();
@@ -407,7 +378,6 @@ fn a_slots_paths_follow_its_values() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// The choice is kept with the diagram: reopened, the path is there and the card leaves the row out.
 #[test]
 fn a_path_is_kept_with_the_project() {
     let mut s = session();
@@ -418,8 +388,6 @@ fn a_path_is_kept_with_the_project() {
     assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new());
 }
 
-/// Only uml.slot.show-path draws a path: diagram.connect-all leaves the values on the card,
-/// diagram.connect refuses one, and uml.slot.list with the diagram names the paths it draws.
 #[test]
 fn only_show_path_draws_a_path() {
     let mut s = session();
@@ -442,9 +410,6 @@ fn only_show_path_draws_a_path() {
     assert_eq!(title["paths"], json!([]));
 }
 
-/// A path needs a value naming an object the diagram shows: a slot of text, a slot the object does
-/// not have, and a value whose object is off the diagram are refused, typed; so is a diagram without
-/// the object.
 #[test]
 fn a_path_needs_an_object_on_the_diagram() {
     let mut s = session();
@@ -464,9 +429,6 @@ fn a_path_needs_an_object_on_the_diagram() {
     assert!(matches!(e.reason, Some(Reason::NotOnDiagram { .. })), "{:?}", e.reason);
 }
 
-/// A value given that the slot holds already is that one wherever it is given: put in another order,
-/// or left after the value before it is removed, each value keeps its id, its path, and the path its
-/// bends, labels and style, and a value removed takes no other value's path along.
 #[test]
 fn a_value_kept_keeps_its_path_wherever_it_is_given() {
     let mut s = session();
@@ -502,9 +464,6 @@ fn a_value_kept_keeps_its_path_wherever_it_is_given() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// Showing a slot as a path, or taking it off, changes no card but the object's on that diagram: a
-/// card of the object shortened by hand on another diagram keeps its height, while the card on the
-/// diagram asked for grows to show the row that comes back.
 #[test]
 fn a_path_shown_or_taken_off_resizes_no_other_card() {
     let mut s = session();
@@ -529,9 +488,6 @@ fn a_path_shown_or_taken_off_resizes_no_other_card() {
     assert!(height(&s, &w.cards[0]) > here && height(&s, &w.cards[0]) >= needed(&s, &w.d), "the card here grew to show the row");
 }
 
-/// A link object drawn without its card follows the second name rule too: with no end adorned, its
-/// line writes `: Frame` while the diagram draws a slot's path between its objects, and none once
-/// the diagram shows its card, which says it already.
 #[test]
 fn a_link_objects_line_names_it_while_a_path_joins_its_objects() {
     let mut s = session();
@@ -554,10 +510,6 @@ fn a_link_objects_line_names_it_while_a_path_joins_its_objects() {
     assert_eq!(title(&s), None, "its card says it");
 }
 
-/// Two attributes of one name that an object has from two classes read apart on its card, and so do
-/// their paths: each path says its attribute as the card's row does, `Framed::size` and
-/// `Sized::size`, at its arrow and where its label is moved, and one drawn renames neither the other's
-/// row nor, once both are drawn, the other's path.
 #[test]
 fn paths_of_two_attributes_of_one_name_read_apart() {
     let mut s = session();
@@ -595,9 +547,6 @@ fn paths_of_two_attributes_of_one_name_read_apart() {
     assert_eq!(said, [["Framed::size", "Framed::size"], ["Sized::size", "Sized::size"]].map(|p| p.map(String::from)));
 }
 
-/// Of two values that say the same, as an attribute that is not unique may hold, the one given by its
-/// own id is the one kept: the slot set to that one alone keeps its id and its path, and the other
-/// goes with its own. A value given by the id of one the slot does not hold is refused.
 #[test]
 fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     let mut s = session();
@@ -633,12 +582,6 @@ fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// A path a merge left at another card than its value names, `small`'s, is no path of the value, as
-/// a link's line left so is none of its link's: the Window's card lists the slot, `uml.slot.list`
-/// names no path and the slot's paths leave it out, diagram.get gives it without a word, and
-/// diagram.arrange does not read it. `uml.slot.show-path` runs it from the Window to
-/// medium again, keeping its id; `uml.slot.set` with the value it has does too, and takes it away
-/// where the diagram does not show medium.
 #[test]
 fn a_path_left_at_another_card_is_no_path_until_the_slot_is_drawn_or_set_again() {
     let mut s = session();
@@ -683,10 +626,6 @@ fn a_path_left_at_another_card_is_no_path_until_the_slot_is_drawn_or_set_again()
     no_edge_lost_its_element(s.doc());
 }
 
-/// Given one value of the slot, `uml.slot.show-path` takes that value's path alone off the diagram,
-/// in one step, and draws it alone again, the other value's path kept with its id and its bends
-/// either way; a value the slot does not hold, or one naming an object off the diagram, is refused, each
-/// for its own reason.
 #[test]
 fn a_value_given_is_drawn_or_taken_off_alone() {
     let mut s = session();
@@ -728,10 +667,6 @@ fn a_value_given_is_drawn_or_taken_off_alone() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// What holds a value drawn as a path takes the path along as it goes, in one undo step: the object
-/// holding the slot, alone or with its package, and the object the value names; a package removed
-/// alone leaves its object to the package above, and the path with it. An attribute, a class or an object's classifier whose slot is set is refused
-/// as it is without a path, and the path stays; a type changed leaves the value and its path.
 #[test]
 fn a_path_goes_with_whatever_takes_its_value() {
     let mut start = session();
@@ -766,9 +701,6 @@ fn a_path_goes_with_whatever_takes_its_value() {
     assert_eq!((values(&mut start, &w), paths(&start, &w.d)), (said, vec![path]), "of another type, the value and its path stay");
 }
 
-/// A card nested in another, as an object's in a package's card, is one a path runs from or to: drawn,
-/// listed and taken away there as between two cards of the diagram itself, and gone with the card that
-/// holds it.
 #[test]
 fn a_path_runs_to_a_card_nested_in_another() {
     let mut s = session();
@@ -794,9 +726,6 @@ fn a_path_runs_to_a_card_nested_in_another() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// A path named from the other object than a link's first reads the same: the link says its name
-/// whichever of its objects holds the slot, and a path to a third object names no link between two
-/// others.
 #[test]
 fn a_link_says_its_name_whichever_object_holds_the_slot() {
     let mut s = session();
@@ -819,9 +748,6 @@ fn a_link_says_its_name_whichever_object_holds_the_slot() {
     assert_eq!(named(&s), [true, true]);
 }
 
-/// `diagram.get` gives in `texts` all an edge's line writes at each of its ends: an association end's
-/// role, then its multiplicity, which is alone where the end has no role, and null for an end that writes
-/// neither. A qualifier, a box the line draws, is not in them.
 #[test]
 fn an_edges_texts_hold_the_role_and_the_multiplicity_of_each_end() {
     let mut s = session();
@@ -851,16 +777,12 @@ fn an_edges_texts_hold_the_role_and_the_multiplicity_of_each_end() {
     assert_eq!(texts(&mut s), json!(["0..1", "panes 1..*"]), "and no qualifier");
 }
 
-/// Whether `diagram.get` says every row of the card of `element` on `d` fits it.
 fn rows_fit(s: &mut S, element: &str, d: &str) -> bool {
     let got = answer(s, "diagram.get", json!({ "diagram": d }));
     let node = got["nodes"].as_array().unwrap().iter().find(|n| n["element"] == json!(element)).unwrap().clone();
     node["rows_fit"].as_bool().unwrap()
 }
 
-/// A row a path said has room when it is the card's again, whichever command takes the path: the
-/// package whose card holds the one the path runs to removed, that package card or the named object's
-/// taken off the diagram, the path taken off, and the named object's card gone while a row was added.
 #[test]
 fn a_row_a_path_said_has_room_whichever_command_takes_the_path() {
     let takes: [(&str, fn(&Window, &str, &str, &str) -> Json); 5] = [
@@ -879,7 +801,6 @@ fn a_row_a_path_said_has_room_whichever_command_takes_the_path() {
         w.cards[1] = run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.medium, "x": 20, "y": 60, "parent": package }));
         show_path(&mut s, &w, &w.d, true);
         let path = id_of(s.doc(), paths(&s, &w.d)[0]);
-        // The card keeps the height it had for the row the path says, which this row then takes.
         run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "title", "values": ["Main"] }));
         assert!(rows_fit(&mut s, &w.window, &w.d), "{cmd}");
         one_step(&mut s, cmd, given(&w, &inner, &package, &path));
@@ -888,9 +809,6 @@ fn a_row_a_path_said_has_room_whichever_command_takes_the_path() {
     }
 }
 
-/// Each slot of an object has one name, on its card's row, at its path and by itself
-/// (`objects::row_name`), whatever its feature is called: alone of its name, of one name with another,
-/// named as another told apart is said, or longer than a row writes.
 #[test]
 fn a_slot_has_one_name_on_its_row_and_at_its_path() {
     let mut s = session();
@@ -923,9 +841,6 @@ fn a_slot_has_one_name_on_its_row_and_at_its_path() {
     }
 }
 
-/// The id `uml.slot.show-path` takes under `value` is read from `uml.slot.list` alone, beside the object
-/// the value names, so one of two that name the same object is drawn, and kept by `uml.slot.set` given
-/// the same id.
 #[test]
 fn a_values_own_id_is_read_from_the_list_and_given_back() {
     let mut s = session();
@@ -950,9 +865,6 @@ fn a_values_own_id_is_read_from_the_list_and_given_back() {
     assert_eq!(listed(&mut s).1, drawn, "and its path with it");
 }
 
-/// The project of `s` after a merge that left `edges` of one value of the Window's size on `d`: the path
-/// drawn already, and one more from the Window's card to each card of `others`, put after it, or before it
-/// where `first`.
 fn with_more_edges(s: &S, w: &Window, others: &[&str], first: bool) -> S {
     reopened_with(s, |st| {
         let d = obj(st, &w.d);
@@ -972,10 +884,6 @@ fn with_more_edges(s: &S, w: &Window, others: &[&str], first: bool) -> S {
     })
 }
 
-/// A merge may leave several edges of one value on a diagram, one at each side's card. Drawing the slot,
-/// or setting it as it is, leaves one, its path: one that joins the value's cards already, whatever comes
-/// before it, its id and bends kept, the notes linked to the others linked to it, each once; with no such
-/// one, one of the others, run between them; and none where the value's object is off the diagram.
 #[test]
 fn one_edge_of_a_value_is_left_on_a_diagram() {
     let mut s = session();
@@ -1015,7 +923,6 @@ fn one_edge_of_a_value_is_left_on_a_diagram() {
             assert_eq!(notes(&s, left), both, "{cmd}: each note linked to it once");
             assert!(before || id_of(s.doc(), left) == path, "{cmd}: the path drawn first stays");
         }
-        // Every one left at small's card: the first is run to medium's, the other goes.
         let mut s = with_more_edges(&s, &w, &[&small_card], false);
         assert_eq!(paths(&s, &w.d).len(), 2);
         s = reopened_with(&s, |st| st.set(obj(st, &path), edge::TARGET, Value::Ref(obj(st, &small_card))).unwrap());
@@ -1023,7 +930,6 @@ fn one_edge_of_a_value_is_left_on_a_diagram() {
         one_step(&mut s, cmd, given.clone());
         let [left] = paths(&s, &w.d)[..] else { panic!("{cmd}: one edge") };
         assert_eq!(ends_shown(s.doc(), left), [w.window.clone(), w.medium.clone()], "{cmd}: run to medium's card");
-        // The same two with medium's card off the diagram, which leaves them where they are: both go.
         run(&mut off, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
         assert_eq!(paths(&off, &w.d).len(), 2, "{cmd}: both at small's card still");
         one_step(&mut off, cmd, given.clone());
@@ -1031,9 +937,6 @@ fn one_edge_of_a_value_is_left_on_a_diagram() {
     }
 }
 
-/// An edge left at another card by a merge, its value's object off the diagram, is taken away by drawing
-/// the slot, in one undo step, where nothing can be drawn and the call would be refused without it, and
-/// by taking its path off.
 #[test]
 fn a_path_left_at_another_card_goes_where_its_object_is_off_the_diagram() {
     let mut s = session();
@@ -1055,9 +958,6 @@ fn a_path_left_at_another_card_goes_where_its_object_is_off_the_diagram() {
     assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::NoPath, .. })), "nothing left to do: {:?}", e.reason);
 }
 
-/// The row of a path a merge left at another card has room: the card is drawn past its node by the row,
-/// as a link object's is for an end its line no longer says, no taller than its rows need, and keeps the
-/// height it is drawn at once the edge is taken away.
 #[test]
 fn the_row_of_a_path_left_at_another_card_has_room() {
     let mut s = session();
@@ -1090,8 +990,6 @@ fn the_row_of_a_path_left_at_another_card_has_room() {
     }
 }
 
-/// A diagram removed takes the paths drawn on it along, in one undo step, and no value: another
-/// diagram's paths, the slot and its card there stay as they are.
 #[test]
 fn a_diagram_removed_takes_its_paths_and_no_value() {
     let mut s = session();
@@ -1104,7 +1002,6 @@ fn a_diagram_removed_takes_its_paths_and_no_value() {
         show_path(&mut s, &w, d, true);
     }
     let [kept] = paths(&s, &w.d)[..] else { panic!("one path") };
-    // Each element of the model; the Model itself lists its diagrams.
     let elements = |st: &Store| picture_of(st, |o| st.class_of(o).is_ok_and(|c| c.metamodel() == archforge_uml::INDEX));
     let (held, before) = (values(&mut s, &w), elements(s.doc()));
     one_step(&mut s, "diagram.remove", json!({ "diagram": other }));
@@ -1115,7 +1012,6 @@ fn a_diagram_removed_takes_its_paths_and_no_value() {
     no_edge_lost_its_element(s.doc());
 }
 
-/// Xorshift: the same steps on every run for one seed, no crate, no clock.
 struct Rng(u64);
 
 impl Rng {
@@ -1131,7 +1027,6 @@ impl Rng {
     }
 }
 
-/// Every node `diagram.get` gives, those nested in another after it.
 fn all_nodes(got: &Json) -> Vec<Json> {
     let mut left: Vec<&Json> = got["nodes"].as_array().unwrap().iter().collect();
     let mut all = Vec::new();
@@ -1142,8 +1037,6 @@ fn all_nodes(got: &Json) -> Vec<Json> {
     all
 }
 
-/// The paths `d` draws that end at a card nested in another, each with its value and the node its card is
-/// nested in.
 fn nested_paths(s: &S, d: &str) -> Vec<[Obj; 3]> {
     let st = s.doc();
     let held_in = |e: Obj, side| {
@@ -1153,15 +1046,12 @@ fn nested_paths(s: &S, d: &str) -> Vec<[Obj; 3]> {
     paths(s, d).into_iter().flat_map(|e| [edge::SOURCE, edge::TARGET].into_iter().filter_map(move |side| held_in(e, side))).collect()
 }
 
-/// The ids `uml.slot.list` gives the values of `feature` of the object `o` themselves.
 fn own_ids(s: &mut S, o: &str, feature: &str) -> Vec<String> {
     let list = answer(s, "uml.slot.list", json!({ "object": o }));
     let of = list["features"].as_array().unwrap().iter().find(|f| f["name"] == feature).unwrap().clone();
     of["values"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str().map(str::to_string)).collect()
 }
 
-/// What holds after every step, whatever was run: no edge without its element, at most one edge of a
-/// value on a diagram, and every object's card on each diagram as tall as its rows ask.
 fn paths_hold(s: &mut S, diagrams: &[String], step: &str) {
     no_edge_lost_its_element(s.doc());
     for d in diagrams {
@@ -1178,11 +1068,6 @@ fn paths_hold(s: &mut S, diagrams: &[String], step: &str) {
     }
 }
 
-/// Commands that draw, move and take away slots' paths, in any order: each is refused and changes
-/// nothing, or is one step undone and redone exactly, and after it, its undo and its redo what
-/// `paths_hold` says holds. Two Windows, each with a size, panes and a title, three Areas and a package
-/// whose card others are nested in, on two diagrams; among the steps some take that card with a path to a
-/// card in it, the value staying.
 #[test]
 fn slot_paths_hold_through_any_sequence_of_commands() {
     let mut taken_with_the_package = 0;
@@ -1238,9 +1123,7 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
                 16 if !nodes.is_empty() => ("diagram.unplace", json!({ "nodes": [rng.pick(&nodes)] })),
                 17 if !edges.is_empty() => ("diagram.disconnect", json!({ "edge": rng.pick(&edges) })),
                 18 => ("uml.object.move", json!({ "object": a, "package": if rng.below(2) == 0 { &inner } else { &w.shapes } })),
-                // Nested cards are few, so their package's goes a step of its own often enough to take some.
                 20 if !nested.is_empty() => ("diagram.unplace", json!({ "nodes": [package] })),
-                // A Window's card no taller than its rows, so that a row that comes back needs room.
                 21 | 22 => {
                     let Some(n) = placed.iter().find(|n| n["element"] == json!(o)) else { continue };
                     let height = figures::own_card(s.doc(), obj(s.doc(), &o), obj(s.doc(), &d)).unwrap().height();
@@ -1271,7 +1154,6 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
             paths_hold(&mut s, &diagrams, &format!("the undo of {said}"));
             s.redo().unwrap();
             assert!(picture(s.doc()) == after, "redone: {said}");
-            // What an element removed took along is there for the steps after it.
             if cmd == "element.remove" {
                 s.undo().unwrap();
             }

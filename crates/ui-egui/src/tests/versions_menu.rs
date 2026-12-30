@@ -1,18 +1,12 @@
-//! The Versions menu: its rows in the design's order, each on only while it can act, and what
-//! viewing a version, a hold and a dialog turn on and off.
-
 use egui::{Key, Modifiers};
 
 use super::*;
 use crate::actions::{BACK, BRANCHES, COMPARE, NEWER, OLDER, SAVE_VERSION, VERSIONS, VERSIONS_MENU, available, run};
 
-/// The rows that can act now, in the menu's order.
 fn on(h: &Harness<'static, Shell>) -> Vec<&'static str> {
     VERSIONS_MENU.concat().into_iter().filter(|id| available(h.state(), id)).collect()
 }
 
-/// The menu holds the design's rows; Save version… waits for changes, History gives way to Back to
-/// current work while a version is in view, and ⇧⌘S and ⇧⌘H reach the row that is on.
 #[test]
 fn the_rows_follow_viewing_a_version() {
     in_both_appearances(|theme| {
@@ -51,8 +45,6 @@ fn the_rows_follow_viewing_a_version() {
     });
 }
 
-/// Compare… sets the newest version against current work in the Versions explorer, and is off
-/// while that page is open.
 #[test]
 fn compare_opens_the_newest_version_against_current_work() {
     in_both_appearances(|theme| {
@@ -74,11 +66,8 @@ fn compare_opens_the_newest_version_against_current_work() {
     });
 }
 
-/// The command key as a Mac and as Windows and Linux report it; ⌥ or Alt makes a step's chord.
 const SHAPES: [Modifiers; 2] = [Modifiers::MAC_CMD.plus(Modifiers::COMMAND), Modifiers::CTRL.plus(Modifiers::COMMAND)];
 
-/// A project with a host in `theme`, Customer's card on its open diagram and no read of versions
-/// waiting; gives the schema's id and the card's control.
 fn card_on_a_diagram(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, archforge_mof::Uuid, String) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().state.theme = theme;
@@ -95,16 +84,11 @@ fn card_on_a_diagram(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::A
     (h, host, archforge_mof::Uuid::parse(&schema).unwrap(), card)
 }
 
-/// A step's chord is never a plain arrow, in either key shape. Newer version is off from current
-/// work, so its press stays in the input: it nudges no selected card and unfolds no row of the
-/// tree, as the arrow alone does. Older version is on: its press asks for the versions and nudges
-/// nothing.
 #[test]
 fn a_version_chord_is_never_a_plain_arrow() {
     in_both_appearances(|theme| {
         for shape in SHAPES {
             let (mut h, host, _, card) = card_on_a_diagram(theme);
-            // With the window's own bar and its Alt letters, as on Windows and Linux (AR-538).
             h.state_mut().in_window_menu = true;
             let place = |h: &Harness<'static, Shell>| rect_of(h, &card).min;
             let at = rect_of(&h, &card).center();
@@ -156,9 +140,6 @@ fn a_version_chord_is_never_a_plain_arrow() {
     });
 }
 
-/// With the keyboard in a field a step's chord is the window's while its action is on: Older
-/// version asks for the versions and the caret stays. Newer version's, off from current work, is
-/// the field's, which moves its caret by a word and changes no text.
 #[test]
 fn a_version_chord_in_a_field_steps_or_moves_the_caret() {
     in_both_appearances(|theme| {

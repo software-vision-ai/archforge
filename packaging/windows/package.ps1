@@ -1,11 +1,4 @@
 #!/usr/bin/env pwsh
-# Windows: an installer with a wizard (WiX 5 with the UI and Util extensions) and a zip archive.
-# Before packaging, the executable's machine type and subsystem are checked: the application uses
-# the GUI subsystem. Unsigned by default; -SignOnly signs what an earlier run produced, in a signing
-# environment only.
-#
-# WiX sources carry their XML namespace as __WIX_NAMESPACE__, filled from WIX_NAMESPACE or, when it
-# is unset, WiX 5's schema namespace root, fixed by WiX.
 
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -45,8 +38,6 @@ if ($SignOnly) {
     return
 }
 
-# The installer lists its licence texts one by one; one added under licenses/ must be listed too,
-# checked before the build.
 $Wxs = Get-Content (Join-Path $Root "packaging/windows/$App.wxs") -Raw
 foreach ($text in Get-ChildItem (Join-Path $Root 'licenses') -Recurse -File -Force) {
     $relative = $text.FullName.Substring($Root.Length + 1).Replace('/', '\')
@@ -58,7 +49,6 @@ if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
 $Bin = Join-Path $TargetDir "$Target/release"
 
-# Machine type and subsystem, read from the PE header.
 $Machines = @{ 'x64' = 0x8664; 'x86' = 0x14c; 'arm64' = 0xAA64 }
 function Test-Executable([string]$Path, [int]$Subsystem) {
     $bytes = [IO.File]::ReadAllBytes($Path)
@@ -72,7 +62,6 @@ Test-Executable (Join-Path $Bin "$App.exe") 2
 
 & (Join-Path $PSScriptRoot 'check-icons.ps1') -Wxs (Join-Path $PSScriptRoot "$App.wxs")
 
-# The installer, its version the numbers only (0.2.0 of 0.2.0-rc.1): Windows Installer takes no suffix.
 if (-not $env:WIX_NAMESPACE) { $env:WIX_NAMESPACE = 'http://wixtoolset.org/schemas/v4' }
 $Work = Join-Path $env:TEMP "$App-wix"
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
@@ -86,7 +75,6 @@ if (-not (Test-Path $Icon)) { throw "$Icon is missing: run packaging/icons.sh fi
     -loc (Join-Path $Work "$App.wxl") -o (Join-Path $Out (Get-ArtefactName 'msi')) (Join-Path $Work "$App.wxs")
 if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
 
-# The zip archive: the executable with its licence texts.
 $Portable = Join-Path $env:TEMP "$App-portable"
 Remove-Item $Portable -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null

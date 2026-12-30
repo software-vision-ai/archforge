@@ -1,13 +1,3 @@
-//! An association end's qualifiers in Properties (AR-127, design page 08, frames A1 and A6): the
-//! section `Qualifiers · n` in the end's part of the panel, its `+` opening the row editor for a
-//! new qualifier, a row per qualifier reading `lineNo : Integer` with its pencil (a double click
-//! opens it too), and the editor: Name and Type (the shared type selector), then Multiplicity, a
-//! line saying what the qualifier picks, the bin and the moves at its foot on the left, Cancel and
-//! Apply on the right. Apply is one undo step (`uml.qualifier.add` or `.set`); the arrows move the
-//! qualifier among its end's (`uml.qualifier.move`) and the bin removes it (`element.remove`). A
-//! name another qualifier of the end has, whatever the case, is refused in place with the reason
-//! in a tinted box, the name field ringed, the editor kept open and nothing written.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::qualifiers;
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -20,24 +10,18 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx, text_field_cx};
 
-/// The longest multiplicity typed.
 const MAX_MULTIPLICITY: usize = 24;
 
-/// A qualifier being edited: the qualifier, or none for one about to be added to end `end` of
-/// `association`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QualifierEdit {
     pub association: Uuid,
     pub end: usize,
     pub target: Option<Uuid>,
     pub name: String,
-    /// The type as the commands take it: empty, a built-in type's name or an element's id.
     pub ty: String,
     pub multiplicity: String,
     pub refused: Option<String>,
-    /// The field the refusal sits under (`name`, `multiplicity`), or none for the card's foot.
     pub refused_at: Option<&'static str>,
-    /// True until the editor has been shown once: the name field takes the keyboard then.
     pub opened: bool,
 }
 
@@ -49,7 +33,6 @@ fn type_of(store: &Store, o: Obj) -> Option<Obj> {
     store.get(o, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t))
 }
 
-/// The type of `q` as the commands take it: a built-in type by its name, any other by its id.
 fn type_value(store: &Store, q: Obj) -> String {
     match type_of(store, q) {
         Some(t) if archforge_uml::members::is_built_in(store, t) => name_of(store, t),
@@ -58,12 +41,10 @@ fn type_value(store: &Store, q: Obj) -> String {
     }
 }
 
-/// End `i` of association `a`.
 fn end_of(store: &Store, a: Obj, i: usize) -> Option<Obj> {
     archforge_uml::figures::member_ends(store, a)?.get(i).copied()
 }
 
-/// Opens the editor on qualifier `target`, or on a new one of end `end` of `association`.
 pub fn open(cx: &mut Ctx, association: Uuid, end: usize, target: Option<Uuid>) {
     let mut edit = QualifierEdit {
         association,
@@ -89,13 +70,10 @@ pub fn open(cx: &mut Ctx, association: Uuid, end: usize, target: Option<Uuid>) {
     cx.panels.menu = None;
 }
 
-/// The ids of end `i`'s qualifier controls: its section's add, a row's (and its editor's fields)
-/// by the qualifier's place.
 fn row_key(i: usize, k: usize) -> String {
     format!("workspace.properties.end.{i}.qualifier.{k}")
 }
 
-/// What end `i` of association `a` says once it is qualified: where the box is drawn.
 pub(crate) fn qualified_note(store: &Store, end: Obj) -> Option<String> {
     if qualifiers::qualifiers(store, end).is_empty() {
         return None;
@@ -104,9 +82,6 @@ pub(crate) fn qualified_note(store: &Store, end: Obj) -> Option<String> {
     Some(fmt(&tr("Qualified end: the qualifier box is drawn here, against {class}."), &[("class", &class)]))
 }
 
-/// What the other end's multiplicity counts when end `end` is qualified (AR-127): one value per
-/// qualified instance and qualifier value, shown beside its class; none while `end` has no
-/// qualifier.
 pub(crate) fn per_value_note(store: &Store, end: Obj, other: Obj) -> Option<String> {
     if qualifiers::qualifiers(store, end).is_empty() {
         return None;
@@ -115,8 +90,6 @@ pub(crate) fn per_value_note(store: &Store, end: Obj, other: Obj) -> Option<Stri
     Some(fmt(&tr("Counted per qualifier value of the other end; shown next to {class}."), &[("class", &class)]))
 }
 
-/// The section `Qualifiers · n` of end `i` (`end`) of association `a`, whose id is `a_id`, at `y`,
-/// with its rows and the editor; gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "the section is drawn into the end's part of the panel")]
 pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, a_id: Uuid, i: usize, end: Obj) -> f32 {
     let paint = ui.painter().clone();
@@ -169,7 +142,6 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
     y + 10.0
 }
 
-/// The refusal box under the fields: the danger's tint, its icon and the reason; gives its height.
 fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, why: &str) -> f32 {
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 40.0).max(0.0)), 6);
     let r = Rect::from_min_size(at, vec2(width.max(0.0), g.size().y + 20.0));
@@ -179,9 +151,6 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, w
     r.height()
 }
 
-/// What the qualifier as edited picks, in the user's words: `One order and one lineNo pick 0..1
-/// line.`, the qualified end and the other end each named by its role, else its class, the other
-/// end's multiplicity one when it names none.
 fn picks(store: &Store, edit: &QualifierEdit) -> Option<String> {
     let a = store.by_uuid(edit.association)?;
     let (end, other) = (end_of(store, a, edit.end)?, end_of(store, a, 1 - edit.end.min(1))?);
@@ -209,8 +178,6 @@ fn picks(store: &Store, edit: &QualifierEdit) -> Option<String> {
     ))
 }
 
-/// The qualifier editor card for the qualifier at place `k` (its count for a new one); gives the y
-/// under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usize) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -231,7 +198,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     enter |= text_field_cx(cx, ui, p, at(0.0, cy), half, &name_id, &tr("Name"), &mut edit.name, archforge_uml::commands::MAX_NAME, take, false);
     if edit.refused_at == Some("name") {
         if edit.name != typed {
-            // Typing again takes the reason away until the next Apply.
             edit.refused = None;
             edit.refused_at = None;
         } else {
@@ -269,7 +235,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::QUALIFIER, card);
-    // The type menu last, over the card.
     crate::uml_panel::type_menu(cx, ui, p, type_field, &type_id, &mut edit.ty, menus::QUALIFIER_TYPE, None);
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.qualifier = Some(edit.clone());
@@ -282,7 +247,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
         let store = cx.session.as_ref().map(|s| s.doc());
         let qualifier: Vec<Obj> = store.zip(edit.target).and_then(|(store, t)| store.by_uuid(t)).into_iter().collect();
         let name = store.zip(qualifier.first()).map(|(store, q)| name_of(store, *q)).unwrap_or_default();
-        // The delete dialog names what would go with it first, as it does for an attribute.
         match archforge_shell_api::editing::remove_or_ask_cx(cx, &qualifier) {
             Some(Err(e)) => refuse(cx, e, None),
             asked_or_gone => {
@@ -303,8 +267,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open qualifier editor's card, with `at` naming the field it is said
-/// under; the editor stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.qualifier.as_mut()) {
         e.refused = Some(why);
@@ -312,8 +274,6 @@ fn refuse(cx: &mut Ctx, why: String, at: Option<&'static str>) {
     }
 }
 
-/// Moves the edited qualifier one place `up` or down on its end; at either end nothing happens. A
-/// move made clears what the editor said; a refusal is said there.
 fn move_qualifier(cx: &mut Ctx, edit: &QualifierEdit, up: bool) {
     let Some(target) = edit.target else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -334,9 +294,6 @@ fn move_qualifier(cx: &mut Ctx, edit: &QualifierEdit, up: bool) {
     }
 }
 
-/// Why the qualifier as edited cannot be written, in the user's words, with the field it sits
-/// under: an empty name, a name another qualifier of its end has whatever the case, or a
-/// multiplicity that does not read. The commands keep the same rules.
 pub(crate) fn refusal(store: &Store, edit: &QualifierEdit) -> Option<(String, &'static str)> {
     let name = edit.name.trim();
     if name.is_empty() {
@@ -354,8 +311,6 @@ pub(crate) fn refusal(store: &Store, edit: &QualifierEdit) -> Option<(String, &'
     None
 }
 
-/// Writes the editor as one undo step, or says why not, leaving the model and its history as
-/// they were.
 pub fn commit(cx: &mut Ctx, edit: &QualifierEdit) {
     if let Some((why, at)) = cx.session.as_ref().and_then(|s| refusal(s.doc(), edit)) {
         refuse(cx, why, Some(at));
@@ -388,14 +343,12 @@ pub fn commit(cx: &mut Ctx, edit: &QualifierEdit) {
     }
 }
 
-/// Drops an editor whose association or qualifier is gone.
 pub(crate) fn retain_valid(edit: &mut Option<QualifierEdit>, store: &Store) {
     if edit.as_ref().is_some_and(|e| store.by_uuid(e.association).is_none() || e.target.is_some_and(|t| store.by_uuid(t).is_none())) {
         *edit = None;
     }
 }
 
-/// Every word this module says through `tr` at run time, for the catalogue.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add qualifier"].into_iter()

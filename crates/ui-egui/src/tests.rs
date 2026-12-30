@@ -1,20 +1,14 @@
-//! The shell's tests: Home drawn headless in both appearances, its controls and its lists, the
-//! theme switch and the banner, the UI state, and the installed fonts.
-
 use egui_kittest::Harness;
 
 use crate::testing::{click, ids};
 use crate::theme::ThemeKind;
 use crate::{Picked, Services, Shell, UiState};
-/// The fake notation's screens part, the one the shells the tests make are given (ADR 0005): the
-/// sketch notation with its one diagram kind, over the fake notation's model ([`NOTATIONS`]).
 pub(crate) static SCREENS: archforge_shell_api::screens::ScreensRegistry =
     archforge_shell_api::screens::ScreensRegistry::new(&[archforge_shell_api::screens::ScreensPart {
         ui: &SketchUi("sketch"),
         kinds: &[&SketchKind(SKETCH)],
     }]);
 
-/// The notations the shells the tests make hold their projects of, composed: the fake notation alone.
 pub(crate) static NOTATIONS: &archforge_notations::Notations = &archforge_notations::fake::NOTATIONS;
 
 mod branches;
@@ -49,7 +43,6 @@ mod versions_menu;
 mod view_menu;
 mod whole_words;
 
-/// The real shell in the harness at the design's frame size, given the app's screens parts.
 fn harness(theme: ThemeKind) -> Harness<'static, Shell> {
     crate::testing::harness(NOTATIONS, &SCREENS, theme)
 }
@@ -70,7 +63,6 @@ fn home_draws_in_both_appearances_with_every_control_registered() {
     }
 }
 
-/// Home lists a pinned folder and a recent project, in both appearances.
 #[test]
 fn home_lists_its_pinned_folders_and_recent_projects_in_both_appearances() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -110,7 +102,6 @@ fn the_theme_switch_flips_the_appearance_and_the_banner_stays_closed() {
     assert!(!ids(&h).iter().any(|i| i == "home.banner.close"), "a closed banner is not drawn");
 }
 
-/// The centre of a registered control.
 fn centre_of(h: &Harness<'static, Shell>, id: &str) -> egui::Pos2 {
     let w = h.state().widgets().iter().find(|w| w.id == id).unwrap_or_else(|| panic!("{id} is not drawn"));
     egui::pos2((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0)
@@ -135,15 +126,10 @@ fn the_new_project_dialog_opens_from_home_in_both_appearances_with_its_controls(
     }
 }
 
-/// The kinds a New project dialog lists: the sketch alone, the sketch and a second, then the sketch
-/// between a second and a third.
 static SKETCH_ALONE: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH)];
 static SKETCH_PAIR: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &SketchKind("test.second")];
 static SKETCH_BETWEEN: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind("test.second"), &SketchKind(SKETCH), &SketchKind("test.third")];
 
-/// The New project dialog's line on diagrams lists the kinds the shell was given, each by the name
-/// of its group in the Diagrams explorer, as a sentence lists them: the one kind the shell is given
-/// alone, naming no other; two joined by "and"; three with a comma before "and". In light and dark.
 #[test]
 fn the_new_project_line_lists_the_kinds_the_shell_was_given() {
     let line = |kinds: &'static [&'static dyn crate::kinds::DiagramKind], theme| {
@@ -164,12 +150,8 @@ fn the_new_project_line_lists_the_kinds_the_shell_was_given() {
     });
 }
 
-/// Twelve kinds, so the New project line runs past the two rows the design leaves it.
 static SKETCH_DOZEN: [&dyn crate::kinds::DiagramKind; 12] = [&SketchKind(SKETCH); 12];
 
-/// A New project line longer than the design's two rows, in a narrow dialog, is drawn whole, in
-/// as many rows as it takes, and what every project holds starts below it, not over it. In light
-/// and dark.
 #[test]
 fn a_long_new_project_line_is_drawn_whole_and_moves_the_strip_below_it() {
     in_both_appearances(|theme| {
@@ -188,7 +170,6 @@ fn a_long_new_project_line_is_drawn_whole_and_moves_the_strip_below_it() {
         crate::new_project::open(h.state_mut());
         h.run();
         h.run();
-        /// Collects every text under `s`, with where it is drawn, its rows and whether it was cut.
         fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect, usize, bool)>) {
             match s {
                 egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect(), t.galley.rows.len(), t.galley.elided)),
@@ -249,7 +230,6 @@ fn create_project_waits_for_creating_projects_and_home_takes_no_click_behind_the
     assert_eq!(h.state().state.theme, ThemeKind::Light, "the theme switch behind the veil took the click");
 }
 
-/// In the smallest window the New project dialog keeps its buttons and its field inside it.
 #[test]
 fn in_the_smallest_window_the_dialog_keeps_its_buttons_and_field_inside_it() {
     crate::i18n::set_language("en");
@@ -273,7 +253,6 @@ fn in_the_smallest_window_the_dialog_keeps_its_buttons_and_field_inside_it() {
     }
 }
 
-/// A host that keeps each creation's sender, so a test answers when it chooses.
 #[derive(Default)]
 struct FakeHost {
     pending: std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>>>,
@@ -289,15 +268,12 @@ impl crate::ProjectHost for FakeHost {
     }
 }
 
-/// A host that keeps no branches refuses a read on another branch's line by a typed reason, which
-/// the page says in translated words, never words of the host's own.
 #[test]
 fn a_host_without_branches_refuses_a_branch_version_by_its_reason() {
     let read = crate::ProjectHost::read_branch_version(&FakeHost::default(), std::path::Path::new("/p"), "side", "c1".into());
     assert!(matches!(read.recv(), Ok(Err(crate::VersionReadError::Unavailable))));
 }
 
-/// The real shell with a fake host and the usual folder, the dialog open and a name typed.
 fn creating_harness() -> (Harness<'static, Shell>, std::sync::Arc<FakeHost>) {
     crate::i18n::set_language("en");
     let host = std::sync::Arc::new(FakeHost::default());
@@ -317,8 +293,6 @@ fn creating_harness() -> (Harness<'static, Shell>, std::sync::Arc<FakeHost>) {
     (h, host)
 }
 
-/// A click while the dialog waits: it repaints until the answer comes, so a few frames are run
-/// rather than waiting for the window to settle.
 fn press(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -348,17 +322,13 @@ fn change_picks_the_folder_the_project_is_made_in_and_a_cancel_keeps_the_last_on
         Some(std::sync::Arc::new(move || probe.load(std::sync::atomic::Ordering::SeqCst).then(|| "this system has no desktop portal".to_string())));
     h.run();
     assert!(painted(&h).iter().any(|t| t == "Documents / Archforge"), "{:?}", painted(&h));
-    // A pick: the field shows it, and the project is made there.
     let change = centre_of(&h, "new-project.location.change");
     press(&mut h, change);
     assert!(painted(&h).iter().any(|t| t == "Clients / Acme"), "{:?}", painted(&h));
-    // The picker says what the folder is for: the project's location, not a folder to pin.
     assert_eq!(titles.lock().unwrap().as_slice(), ["Choose project location"]);
-    // A cancel keeps the name and the folder picked before it, and says nothing.
     press(&mut h, change);
     assert!(painted(&h).iter().any(|t| t == "Clients / Acme"), "{:?}", painted(&h));
     assert!(!painted(&h).iter().any(|t| t == "The folder picker could not open."));
-    // A picker that cannot appear says why, under the field.
     unavailable.store(true, std::sync::atomic::Ordering::SeqCst);
     press(&mut h, change);
     assert!(painted(&h).iter().any(|t| t == "The folder picker could not open."), "{:?}", painted(&h));
@@ -366,16 +336,11 @@ fn change_picks_the_folder_the_project_is_made_in_and_a_cancel_keeps_the_last_on
     let at = centre_of(&h, "new-project.create");
     press(&mut h, at);
     assert_eq!(host.asked.lock().unwrap().as_slice(), [("/Volumes/Work/Clients/Acme".into(), "Commerce platform".to_string())]);
-    // The creation's own failure shows in place of what the picker said before it.
     answer(&mut h, &host, Err(crate::CreateError::FolderUnusable { detail: "read-only volume".into() }));
     assert!(painted(&h).iter().any(|t| t == "The folder cannot hold projects."), "{:?}", painted(&h));
     assert!(!painted(&h).iter().any(|t| t == "The folder picker could not open."), "{:?}", painted(&h));
 }
 
-/// A Change… pick belongs to its dialog (AR-737): Create project waits for its answer, a creation
-/// running keeps its folder whatever a picker answers late, and closing the dialog lets the pick go,
-/// withdrawn from the host (AR-738), so New project is back at once and a later dialog never takes
-/// the old answer.
 #[test]
 fn a_change_pick_belongs_to_its_dialog_and_holds_create_until_it_is_answered() {
     let acme = || std::path::PathBuf::from("/Volumes/Work/Clients/Acme");
@@ -400,14 +365,12 @@ fn a_change_pick_belongs_to_its_dialog_and_holds_create_until_it_is_answered() {
         h.run_steps(4);
         press(&mut h, create);
         assert_eq!(host.asked.lock().unwrap().as_slice(), [(acme(), "Commerce platform".to_string())], "{theme:?}");
-        // An answer that comes while the creation runs leaves the folder it is made in.
         let (late, rx) = std::sync::mpsc::channel();
         h.state_mut().ask_pick(crate::Pick::Location, || rx);
         late.send(Picked::Folder("/Users/robin/Elsewhere".into())).unwrap();
         h.run_steps(4);
         assert_eq!(h.state().new_project.as_ref().and_then(|d| d.folder.clone()), Some(acme()), "{theme:?}: the creation keeps its folder");
         answer(&mut h, &host, Err(crate::CreateError::FolderUnusable { detail: "read-only volume".into() }));
-        // A pick still waiting when the dialog closes goes with it.
         assert_eq!(withdrawn.load(std::sync::atomic::Ordering::SeqCst), 0, "{theme:?}: picks answered are not withdrawn");
         press(&mut h, change);
         let cancel = centre_of(&h, "new-project.cancel");
@@ -429,7 +392,6 @@ fn create_project_asks_the_host_and_opens_the_project_it_made() {
     press(&mut h, at);
     assert_eq!(host.asked.lock().unwrap().as_slice(), [("/Users/robin/Documents/Archforge".into(), "Commerce platform".to_string())]);
     assert!(h.state().new_project.as_ref().is_some_and(|d| d.creating()), "the dialog waits");
-    // While it waits, nothing closes the dialog and a second click asks nothing.
     for way in ["new-project.cancel", "new-project.close", "new-project.create"] {
         let at = centre_of(&h, way);
         press(&mut h, at);
@@ -471,7 +433,6 @@ fn a_failed_creation_keeps_the_dialog_and_the_name_and_says_why() {
         assert_eq!(dialog.name, "Commerce platform");
         assert!(h.state().project.is_none());
     }
-    // A host thread that ended without answering is a failure too, not a wait for ever.
     let at = centre_of(&h, "new-project.create");
     press(&mut h, at);
     host.pending.lock().unwrap().clear();
@@ -479,79 +440,51 @@ fn a_failed_creation_keeps_the_dialog_and_the_name_and_says_why() {
     assert!(h.state().new_project.as_ref().is_some_and(|d| !d.creating()));
 }
 
-/// Where a test answers a save: `Ok(true)` stands for a new version, `Ok(false)` for nothing new.
 struct SaveAnswer(std::sync::mpsc::Sender<Result<crate::Saved, crate::SaveError>>);
 
 impl SaveAnswer {
-    /// Gives the save its answer.
     fn send(&self, answer: Result<bool, crate::SaveError>) -> Result<(), std::sync::mpsc::SendError<Result<crate::Saved, crate::SaveError>>> {
         self.0.send(answer.map(|made| if made { crate::Saved::Version { hash: Some("abc".into()) } } else { crate::Saved::NothingNew }))
     }
 }
 
-/// A host that writes and saves: it keeps every hand-over of rows, and each
-/// save's and opening's sender, so a test answers when it chooses.
 #[derive(Default)]
 struct SavingHost {
     version_limits: std::sync::Mutex<Vec<usize>>,
     written: std::sync::Mutex<Vec<(std::path::PathBuf, archforge_mof::rows::Rows)>>,
     saves: std::sync::Mutex<Vec<SaveAnswer>>,
-    /// Why the last write failed, as the test sets it; none by default.
     write_error: std::sync::Mutex<Option<String>>,
-    /// Whether it writes nothing, as the project was changed outside Archforge.
     outside: std::sync::atomic::AtomicBool,
-    /// Whether work handed over waits to be written.
     waits: std::sync::atomic::AtomicBool,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
     saved_by: std::sync::Mutex<Vec<crate::SavedBy>>,
     opens: std::sync::Mutex<Vec<(std::path::PathBuf, std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>)>>,
-    /// The branch each opening was asked to open on.
     opened_on: std::sync::Mutex<Vec<Option<String>>>,
     closed: std::sync::Mutex<Vec<std::path::PathBuf>>,
-    /// Each closing's answer, sent by the test.
     closings: std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<(), String>>>>,
-    /// The projects put back to their last save and closed (Don't save), and those closed without
-    /// writing what waited (Close without writing).
     discarded: std::sync::Mutex<Vec<std::path::PathBuf>>,
     unwritten: std::sync::Mutex<Vec<std::path::PathBuf>>,
-    /// Each branch delete's answer, sent by the test.
     branch_deletes: std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<Vec<archforge_mof::Uuid>, crate::BranchNotDeleted>>>>,
-    /// Each branch made, by its stored name, and where the test answers it.
     branch_makes: std::sync::Mutex<Vec<(String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
-    /// The version each branch made starts at, in the same order; none for current work.
     branch_starts: std::sync::Mutex<Vec<Option<String>>>,
-    /// The saved work that came along for each branch made of it, in order.
     branch_saved: std::sync::Mutex<Vec<archforge_mof::rows::Rows>>,
-    /// Each branch rename, from and to as stored, and where the test answers it.
     branch_renames: std::sync::Mutex<Vec<(String, String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
-    /// Each count of what goes with a branch, by its stored name, and where the test answers it.
     branch_counts: std::sync::Mutex<Vec<(String, std::sync::mpsc::Sender<Result<crate::BranchCounts, String>>)>>,
-    /// Each read of a version waiting for the answer the test sends.
     reads: std::sync::Mutex<Vec<(String, ReadAnswer)>>,
-    /// The branch each read of another branch's version was asked on, by its stored name.
     branch_version_reads: std::sync::Mutex<Vec<(String, String)>>,
-    /// Each read of the versions waiting for the answer the test sends.
     version_reads: std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<crate::VersionsPage, String>>>>,
-    /// The version each read of the versions started after.
     version_asks: std::sync::Mutex<Vec<Option<String>>>,
-    /// The branch the project is on, what a read of the branches answers (none for no branches),
-    /// whether it says more exist, and how many reads were asked for.
     branch_now: std::sync::Mutex<Option<String>>,
     branch_list: std::sync::Mutex<Option<Result<Vec<crate::BranchEntry>, String>>>,
     branch_cut: std::sync::Mutex<bool>,
-    /// While set, each read of the branches waits there for the test to answer it.
     branch_held: std::sync::Mutex<Option<Vec<std::sync::mpsc::Sender<Result<(Vec<crate::BranchEntry>, bool), String>>>>>,
     branch_reads: std::sync::Mutex<usize>,
-    /// Where the answers of each restore's job go, sent by the test.
     restores: std::sync::Mutex<Vec<RestoreEnds>>,
-    /// When each version restored was saved and when its restore was asked for, as its job was told.
     restore_dates: std::sync::Mutex<Vec<(String, String)>>,
-    /// Each branch switch asked for, and what the next one is refused with.
     switches: std::sync::Mutex<Vec<SwitchEnds>>,
     switch_refused: std::sync::Mutex<Option<String>>,
 }
 
-/// Where a branch switch is answered: the branch, its check, the unsaved mark, and its move.
 struct SwitchEnds {
     branch: String,
     check: ReadAnswer,
@@ -559,14 +492,11 @@ struct SwitchEnds {
     moved: RestoreEnds,
 }
 
-/// Where a restore's job is answered, and where its reading back is.
 type RestoreEnds = (std::sync::mpsc::Sender<Result<(), crate::replace::JobFailure>>, std::sync::mpsc::Sender<Result<bool, String>>);
 
-/// Where the answer to a read of a version goes.
 type ReadAnswer = std::sync::mpsc::Sender<crate::VersionRead>;
 
 impl crate::ProjectHost for SavingHost {
-    /// A job the test answers through what is kept in `restores`.
     fn restore_job(
         &self,
         _project: &std::path::Path,
@@ -582,12 +512,10 @@ impl crate::ProjectHost for SavingHost {
         crate::replace::Job { run: Box::new(move || answers), read_back: Box::new(move || readings) }
     }
 
-    /// The branch the test says the project is on.
     fn current_branch(&self, _project: &std::path::Path) -> Option<String> {
         self.branch_now.lock().unwrap().clone()
     }
 
-    /// Answers at once with what the test has set.
     fn branches(&self, _project: &std::path::Path) -> std::sync::mpsc::Receiver<Result<(Vec<crate::BranchEntry>, bool), String>> {
         *self.branch_reads.lock().unwrap() += 1;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -600,7 +528,6 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// A switch the test answers through what is kept in `switches`.
     fn begin_branch_switch(&self, _project: &std::path::Path, branch: String) -> Result<crate::BranchSwitch, String> {
         if let Some(why) = self.switch_refused.lock().unwrap().take() {
             return Err(why);
@@ -613,14 +540,12 @@ impl crate::ProjectHost for SavingHost {
         Ok(crate::BranchSwitch { read, unsaved, job: crate::replace::Job { run: Box::new(move || answers), read_back: Box::new(move || readings) } })
     }
 
-    /// Answers nothing yet: the test answers later, through what is kept in `reads`.
     fn read_version(&self, _project: &std::path::Path, commit: String) -> std::sync::mpsc::Receiver<crate::VersionRead> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.reads.lock().unwrap().push((commit, tx));
         rx
     }
 
-    /// A read of a version, answered as [`SavingHost::read_version`]'s are, and kept with its branch.
     fn read_branch_version(&self, project: &std::path::Path, branch: &str, commit: String) -> std::sync::mpsc::Receiver<crate::VersionRead> {
         self.branch_version_reads.lock().unwrap().push((branch.to_string(), commit.clone()));
         self.read_version(project, commit)
@@ -630,7 +555,6 @@ impl crate::ProjectHost for SavingHost {
         std::sync::mpsc::channel().1
     }
 
-    /// Keeps the answer for the test to send.
     fn versions(
         &self,
         _project: &std::path::Path,
@@ -644,7 +568,6 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// Keeps the answer for the test to send.
     fn delete_branch(
         &self,
         _path: &std::path::Path,
@@ -655,12 +578,10 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// Stored in lower case with hyphens, which no listed name shares by accident; empty is refused.
     fn branch_name(&self, typed: &str) -> Result<String, String> {
         Some(typed.trim().to_lowercase().replace(' ', "-")).filter(|s| !s.is_empty()).ok_or_else(|| crate::i18n::tr("Enter a name."))
     }
 
-    /// Keeps the answer for the test to send.
     fn create_branch(&self, _path: &std::path::Path, name: &str, start: Option<&str>) -> std::sync::mpsc::Receiver<Result<(), crate::BranchRefused>> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.branch_starts.lock().unwrap().push(start.map(str::to_string));
@@ -668,7 +589,6 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// Keeps what came along, and the answer for the test to send.
     fn create_branch_from_saved(
         &self,
         path: &std::path::Path,
@@ -681,14 +601,12 @@ impl crate::ProjectHost for SavingHost {
         self.create_branch(path, name, None)
     }
 
-    /// Keeps the answer for the test to send.
     fn branch_counts(&self, _path: &std::path::Path, branch: &str) -> std::sync::mpsc::Receiver<Result<crate::BranchCounts, String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.branch_counts.lock().unwrap().push((branch.to_string(), tx));
         rx
     }
 
-    /// Keeps the answer for the test to send.
     fn rename_branch(&self, _path: &std::path::Path, from: &str, to: &str) -> std::sync::mpsc::Receiver<Result<(), crate::BranchRefused>> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.branch_renames.lock().unwrap().push((from.to_string(), to.to_string(), tx));
@@ -701,7 +619,6 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// Records the stored branch it was asked for, then opens as `open` does.
     fn open_on(&self, path: &std::path::Path, branch: Option<&str>) -> std::sync::mpsc::Receiver<Result<crate::Opened, crate::CreateError>> {
         self.opened_on.lock().unwrap().push(branch.map(str::to_string));
         self.open(path)
@@ -711,14 +628,12 @@ impl crate::ProjectHost for SavingHost {
         self.written.lock().unwrap().push((project.to_path_buf(), rows));
     }
 
-    /// Builds the rows on a thread of its own, as the app's writer does, then records them.
     fn write_model(&self, project: &std::path::Path, model: archforge_mof::Frozen, notations: &'static archforge_notations::Notations) {
         let (tables, junctions) = notations.storage();
         let rows = std::thread::spawn(move || model.rows(&tables, &junctions)).join().unwrap().unwrap();
         self.write(project, rows);
     }
 
-    /// Something waits, and the write failed, when the test says so.
     fn writing(&self, _project: &std::path::Path) -> crate::Writing {
         let outside = self.outside.load(std::sync::atomic::Ordering::SeqCst).then_some(crate::WriteError::ChangedOutside);
         let pending = self.waits.load(std::sync::atomic::Ordering::SeqCst);
@@ -746,7 +661,6 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
-    /// Keeps the save's answer and its description for the test.
     fn save(
         &self,
         project: &std::path::Path,
@@ -762,8 +676,6 @@ impl crate::ProjectHost for SavingHost {
     }
 }
 
-/// The shell over a saving host, with a picker that chooses `picked`, and a project open when
-/// `opened` is given.
 fn saving_harness(opened: Option<crate::Opened>, picked: Option<&str>) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     crate::i18n::set_language("en");
     let host = std::sync::Arc::new(SavingHost::default());
@@ -793,8 +705,6 @@ fn commerce() -> crate::Opened {
     crate::Opened { name: "Commerce platform".into(), path: "/tmp/Commerce platform.archforge".into(), ..Default::default() }
 }
 
-/// Adds a package named `name` to the open project through the fake notation's command, and lets
-/// the window settle for two frames.
 fn add_schema(h: &mut Harness<'static, Shell>, name: &str) {
     h.state_mut().session.as_mut().unwrap().execute("sketch.package.add", &serde_json::json!({ "name": name })).unwrap();
     h.run_steps(2);
@@ -807,7 +717,6 @@ fn dirty(h: &Harness<'static, Shell>) -> bool {
 #[test]
 fn every_edit_is_handed_to_the_host_and_save_marks_only_what_it_wrote_saved() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
-    // A new project's model is handed over once, then each change once.
     assert_eq!(host.written.lock().unwrap().len(), 1);
     assert_eq!(host.written.lock().unwrap()[0].0, std::path::PathBuf::from("/tmp/Commerce platform.archforge"), "rows name their project");
     add_schema(&mut h, "shop");
@@ -815,7 +724,6 @@ fn every_edit_is_handed_to_the_host_and_save_marks_only_what_it_wrote_saved() {
     h.run_steps(4);
     assert_eq!(host.written.lock().unwrap().len(), 2, "an unchanged model is not handed over again");
     assert!(dirty(&h));
-    // Cmd+S asks the host to save; an edit made while it works stays unsaved after it answers.
     h.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
     h.run_steps(2);
     assert!(h.state().is_saving());
@@ -825,7 +733,6 @@ fn every_edit_is_handed_to_the_host_and_save_marks_only_what_it_wrote_saved() {
     h.run_steps(2);
     assert!(!h.state().is_saving());
     assert!(dirty(&h), "the edit made during the save is not saved");
-    // Undo back to the state the save wrote is saved; a second save covers the rest.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run_steps(2);
     assert!(!dirty(&h));
@@ -835,7 +742,6 @@ fn every_edit_is_handed_to_the_host_and_save_marks_only_what_it_wrote_saved() {
     host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
     h.run_steps(2);
     assert!(!dirty(&h));
-    // A failed save says why and leaves the changes unsaved.
     add_schema(&mut h, "billing");
     h.state_mut().save();
     host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::Failed("the disk is full".into()))).unwrap();
@@ -844,8 +750,6 @@ fn every_edit_is_handed_to_the_host_and_save_marks_only_what_it_wrote_saved() {
     assert!(dirty(&h));
 }
 
-/// A saved project with a UML class and an ER table, the class selected in Properties, in
-/// `theme`: (harness, host, class, table).
 fn described_project(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, archforge_mof::Uuid, archforge_mof::Uuid) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().state.theme = theme;
@@ -867,14 +771,12 @@ fn described_project(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::A
     (h, host, class, table)
 }
 
-/// The description an element of either notation has, as Properties shows it.
 fn description_on(h: &Harness<'static, Shell>, id: archforge_mof::Uuid) -> String {
     let s = h.state().session.as_ref().unwrap();
     let o = s.doc().by_uuid(id).unwrap();
     s.view().of_element(s.doc(), o).map(|n| n.description(s.doc(), o)).unwrap_or_default()
 }
 
-/// Types `text` into the Description field of the element `id`, after what it holds, without Enter.
 fn type_description(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, text: &str) {
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
     h.run();
@@ -885,9 +787,6 @@ fn type_description(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, te
     assert!(h.state().panels.description.as_ref().is_some_and(|d| d.text.ends_with(text)), "typed, not yet written");
 }
 
-/// Properties has a Description field for an element whose notation takes one, and none for one it takes none
-/// for: a text typed there would be refused for good and keep the project from being saved. A draft left for
-/// such an element, refused or not, goes with the next save, which starts.
 #[test]
 fn an_element_that_takes_no_description_has_no_field_and_never_keeps_a_save_back() {
     const FIELD: &str = "workspace.properties.description";
@@ -921,8 +820,6 @@ fn an_element_that_takes_no_description_has_no_field_and_never_keeps_a_save_back
     }
 }
 
-/// A description being typed, on a UML class or an ER table, is written before Cmd+S saves, so the
-/// save takes it. In light and dark.
 #[test]
 fn a_description_being_typed_is_saved_by_cmd_s() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -933,7 +830,6 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
         };
         for (id, text) in [(class, "One purchase."), (table, "People who buy.")] {
             type_description(&mut h, id, text);
-            // Typed but not yet written: an unsaved change, on the status bar, the tab and to an agent.
             assert!(!dirty(&h) && unsaved_shown(&mut h) && h.state().tab_unsaved(0), "a draft being typed is unsaved");
             h.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
             h.run_steps(2);
@@ -944,8 +840,6 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
             h.run_steps(2);
             assert!(!dirty(&h), "the save took the description");
         }
-        // A save already running: Cmd+S waits for it and leaves the draft being typed, which still
-        // shows as unsaved, also once that save is done; Enter then writes it.
         h.state_mut().session.as_mut().unwrap().execute("sketch.package.add", &serde_json::json!({ "name": "crm" })).unwrap();
         h.run_steps(2);
         h.state_mut().save();
@@ -955,7 +849,6 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
         h.run_steps(2);
         assert_eq!(host.saves.lock().unwrap().len(), 1, "one save at a time");
         assert!(h.state().panels.description.is_some(), "the draft waits");
-        // While the save runs the status bar says Saving…; the tab and an agent count the draft.
         let inspected = crate::control::answer(h.state_mut(), "document.inspect", &serde_json::json!({})).unwrap();
         assert_eq!(inspected["unsaved"], true, "the waiting draft is unsaved while the save runs");
         assert!(h.state().tab_unsaved(0) && painted(&h).iter().any(|t| t == "Saving…"));
@@ -968,8 +861,6 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
         host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
         h.run_steps(2);
         assert!(!dirty(&h) && !unsaved_shown(&mut h), "saved, and Saved shows");
-        // A draft the model refuses, on a clean project: the save does not start, the refusal
-        // shows, the draft stays, and neither the status bar nor an agent's save says Saved.
         h.state_mut().panels.description = Some(crate::panels::DescriptionDraft { target: table, text: "a\u{7}b".into(), refused: false });
         h.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
         h.run_steps(2);
@@ -986,8 +877,6 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
     }
 }
 
-/// A notice longer than the panel is wide is said in as many rows as it takes at the panel's foot, and
-/// the body ends above it, so no control stands under its words. It gives the room back as it goes.
 #[test]
 fn a_notice_in_properties_is_read_whole_and_covers_no_control() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1008,8 +897,6 @@ fn a_notice_in_properties_is_read_whole_and_covers_no_control() {
     }
 }
 
-/// In a short window a long notice takes fewer rows: it stays below the description and leaves
-/// some of the body. A body scrolled to its end is still at its end once the notice took its room.
 #[test]
 fn a_long_notice_in_a_short_window_leaves_the_panel_its_controls() {
     let (mut h, _host, class, _table) = described_project(ThemeKind::Light);
@@ -1031,9 +918,6 @@ fn a_long_notice_in_a_short_window_leaves_the_panel_its_controls() {
     assert!(h.state().panels.scroll > before && h.state().panels.scroll == end(&h), "still at its end: {}", h.state().panels.scroll);
 }
 
-/// A description being typed is written before closing takes stock, so the close asks about it;
-/// one whose write is refused is kept, its refusal shown, and the close asks rather than closing
-/// it away, and Save then keeps the project open, saying why. In light and dark.
 #[test]
 fn closing_with_a_description_being_typed_keeps_it_or_asks() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1046,15 +930,12 @@ fn closing_with_a_description_being_typed_keeps_it_or_asks() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run_steps(2);
         assert!(!dirty(&h));
-        // A draft the store refuses: kept, its refusal the notice, and the clean project asks.
         h.state_mut().panels.description = Some(crate::panels::DescriptionDraft { target: table, text: "a\u{7}b".into(), refused: false });
         h.state_mut().close_project();
         assert!(h.state().panels.description.as_ref().is_some_and(|d| d.refused), "kept");
         assert!(h.state().panels.notice.as_deref().is_some_and(|n| n.contains("control")), "{:?}", h.state().panels.notice);
         assert!(matches!(h.state().ask, Some(crate::close_ask::Ask::Unsaved { .. })), "{:?}", h.state().ask);
         assert!(h.state().tab_unsaved(0));
-        // Save from the question: the refused draft stops the save, and the project stays open,
-        // its tab saying why, rather than being closed away.
         h.state_mut().ask = None;
         h.state_mut().save_and_close(0);
         h.run_steps(2);
@@ -1066,21 +947,17 @@ fn closing_with_a_description_being_typed_keeps_it_or_asks() {
     }
 }
 
-/// The name of the element `id`, as the model has it.
 fn name_on(h: &Harness<'static, Shell>, id: archforge_mof::Uuid) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_core::name_of(st, st.by_uuid(id).unwrap())
 }
 
-/// Selects `id` and replaces what its Properties field `field` holds with `text`, without Enter.
 fn retype_on(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid, field: &str, text: &str) {
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
     h.run();
     retype(h, field, text);
 }
 
-/// Escape in a Properties field gives the edit up: an emptied name and a typed description come
-/// back as the model has them, nothing is sent and no step is added. In light and dark (AR-417).
 #[test]
 fn escape_gives_up_a_properties_edit_and_sends_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1099,9 +976,6 @@ fn escape_gives_up_a_properties_edit_and_sends_nothing() {
     }
 }
 
-/// Enter on an empty name, or one of spaces, sends nothing and says so in plain words, read out as
-/// a status; another refusal is the engine's reason without its command's id; the notice, and its
-/// status, go with another selection. In light and dark (AR-417, AR-420).
 #[test]
 fn an_empty_name_is_refused_in_plain_words_until_the_selection_moves_on() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1109,7 +983,6 @@ fn an_empty_name_is_refused_in_plain_words_until_the_selection_moves_on() {
         let (mut h, _host, class, table) = described_project(theme);
         for empty in ["", "   "] {
             retype_on(&mut h, class, "workspace.properties.name", empty);
-            // A session that refuses every change in its own words shows whether anything reached it.
             h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
             key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
             h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
@@ -1134,8 +1007,6 @@ fn an_empty_name_is_refused_in_plain_words_until_the_selection_moves_on() {
     }
 }
 
-/// Enter with a new name still renames, and a click elsewhere still writes what was typed. In
-/// light and dark (AR-417).
 #[test]
 fn enter_and_a_click_elsewhere_still_rename_in_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1160,11 +1031,9 @@ fn an_agents_save_is_followed_by_its_ticket_whichever_tab_is_shown() {
     assert_eq!((begun["saving"].clone(), begun["project"].clone()), (serde_json::json!(true), serde_json::json!("Commerce platform")));
     let ticket = begun["ticket"].clone();
     let saved = |h: &mut Harness<'static, Shell>| answer(h.state_mut(), "app.saved", &serde_json::json!({ "ticket": ticket }));
-    // A second request while it runs follows the same save.
     assert_eq!(answer(h.state_mut(), "app.save", &none).unwrap()["ticket"], ticket);
     assert_eq!(host.saves.lock().unwrap().len(), 1);
     assert_eq!(saved(&mut h).unwrap()["saving"], true);
-    // The user opens another project, which has nothing to save: the first save still runs.
     h.state_mut().open_project(crate::Opened { name: "Other".into(), path: "/tmp/Other.archforge".into(), ..Default::default() });
     h.run_steps(2);
     assert_eq!(saved(&mut h).unwrap()["saving"], true, "a parked tab's save is not the shown tab's");
@@ -1175,7 +1044,6 @@ fn an_agents_save_is_followed_by_its_ticket_whichever_tab_is_shown() {
     h.state_mut().activate(0);
     h.run_steps(2);
     assert!(!dirty(&h), "the parked project's save marked what it wrote saved");
-    // A failed save says why; an unknown ticket is refused.
     add_schema(&mut h, "crm");
     let ticket = answer(h.state_mut(), "app.save", &none).unwrap()["ticket"].clone();
     host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::Failed("the disk is full".into()))).unwrap();
@@ -1192,7 +1060,6 @@ fn a_save_whose_tab_closes_before_the_host_answers_is_not_known() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     add_schema(&mut h, "shop");
     let ticket = answer(h.state_mut(), "app.save", &serde_json::json!({})).unwrap()["ticket"].clone();
-    // Unsaved, so closing asks; Don't save closes it while the save still runs.
     h.state_mut().close_tab(0);
     assert!(matches!(h.state().ask, Some(crate::close_ask::Ask::Unsaved { .. })));
     h.state_mut().ask = None;
@@ -1205,7 +1072,6 @@ fn a_save_whose_tab_closes_before_the_host_answers_is_not_known() {
     assert!(unknown.contains("not known") && !unknown.contains("failed"), "{unknown}");
 }
 
-/// A hold starts alone, on a model, outside a gesture, and leaves read-only what it found.
 #[test]
 fn a_hold_runs_alone_on_a_model_outside_a_gesture() {
     use crate::hold::HoldRefused;
@@ -1221,14 +1087,12 @@ fn a_hold_runs_alone_on_a_model_outside_a_gesture() {
     assert_eq!(h.state_mut().begin_hold(), Err(HoldRefused::Another));
     h.state_mut().end_hold();
     assert!(!h.state().is_held() && !read_only(&h), "the session can change again");
-    // A session that was read-only already, as a version being viewed is, stays so.
     h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
     h.state_mut().begin_hold().unwrap();
     h.state_mut().end_hold();
     assert!(read_only(&h));
 }
 
-/// While held nothing changes the model or makes a version; afterwards both work again.
 #[test]
 fn while_held_edits_undo_and_save_are_refused() {
     use archforge_engine::EngineError;
@@ -1251,7 +1115,6 @@ fn while_held_edits_undo_and_save_are_refused() {
     assert_eq!(host.saves.lock().unwrap().len(), 1, "Save works again");
 }
 
-/// While held the Save key is left alone, as the menu's Save is disabled, and afterwards it saves.
 #[test]
 fn the_save_key_is_left_alone_and_saves_nothing_while_held() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1259,7 +1122,6 @@ fn the_save_key_is_left_alone_and_saves_nothing_while_held() {
     let host = std::sync::Arc::new(SavingHost::default());
     let mut shell = Shell::new(Services { projects: Some(host.clone()), ids: Some(test_ids()), ..Services::default() }, NOTATIONS, &SCREENS);
     shell.open_project(commerce());
-    // Whether the key is still there once the shell's logic has run: taken, it is gone.
     let left = std::sync::Arc::new(AtomicBool::new(false));
     let seen = left.clone();
     let frame = move |ui: &mut egui::Ui, shell: &mut Shell| {
@@ -1284,7 +1146,6 @@ fn the_save_key_is_left_alone_and_saves_nothing_while_held() {
     assert_eq!(host.saves.lock().unwrap().len(), 1, "and saves");
 }
 
-/// Whatever puts another session in the place of the one shown moves the generation.
 #[test]
 fn the_session_generation_moves_with_every_session_shown() {
     let (mut h, _) = saving_harness(Some(commerce()), None);
@@ -1308,7 +1169,6 @@ fn the_session_generation_moves_with_every_session_shown() {
     assert_eq!(h.state().session_generation(), last, "frames alone do not move it");
 }
 
-/// Rows go over until the hand-over, which sends the latest, and none after it.
 #[test]
 fn a_hold_hands_the_latest_rows_over_once_and_then_stops_writing() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -1322,7 +1182,6 @@ fn a_hold_hands_the_latest_rows_over_once_and_then_stops_writing() {
     h.state_mut().begin_hold().unwrap();
     assert!(h.state_mut().hand_over_held() && h.state_mut().hand_over_held());
     assert_eq!(written(), before + 1, "the latest rows go over, once");
-    // Nothing goes after it, whatever moved: the rows would reach the replaced state.
     h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
     edit(&mut h, "second");
     h.run_steps(3);
@@ -1332,27 +1191,23 @@ fn a_hold_hands_the_latest_rows_over_once_and_then_stops_writing() {
     assert_eq!(written(), before + 2, "after the hold the writing goes on");
 }
 
-/// A project open with an unsaved change.
 fn edited_project() -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     add_schema(&mut h, "shop");
     (h, host)
 }
 
-/// Ends the hold and lets what waited run.
 fn end_hold(h: &mut Harness<'static, Shell>, how: fn(&mut Shell)) {
     how(h.state_mut());
     h.run_steps(3);
 }
 
-/// The question a closing asks about the unsaved project at `path`.
 fn asked_unsaved(path: &str) -> Option<crate::close_ask::Ask> {
     Some(crate::close_ask::Ask::Unsaved { path: path.into() })
 }
 
 const COMMERCE: &str = "/tmp/Commerce platform.archforge";
 
-/// Changing tab, Home and opening wait, in order, and an opening's answer is not looked at.
 #[test]
 fn showing_another_project_and_opening_wait_for_the_hold() {
     let opened = |name: &str| crate::Opened { name: name.into(), path: format!("/tmp/{name}.archforge").into(), ..Default::default() };
@@ -1376,7 +1231,6 @@ fn showing_another_project_and_opening_wait_for_the_hold() {
     let names: Vec<&str> = h.state().tabs.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Commerce platform", "Library", "Before", "Made"], "the answer, then what waited");
     assert_eq!(h.state().active, Some(3), "shown last: the project made");
-    // Going back to the held tab is the latest choice, and it stands.
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().open_project(opened("Library"));
     h.run_steps(3);
@@ -1390,14 +1244,11 @@ fn showing_another_project_and_opening_wait_for_the_hold() {
         Shell::end_hold,
     );
     assert_eq!(h.state().active, Some(1));
-    // With no opening under way, the host is asked only after the hold.
     let (mut h, host) = saving_harness(Some(commerce()), None);
     through_hold(&mut h, &host, |s| s.open_path(std::path::Path::new("/tmp/Later.archforge")), Shell::end_hold);
     assert_eq!(host.opens.lock().unwrap().len(), 1);
 }
 
-/// An opening waiting for the hold keeps every folder pick off, Pin a folder and Change… among
-/// them: a pick waiting when the hold ends would turn that opening away (AR-737).
 #[test]
 fn an_opening_waiting_for_the_hold_keeps_folder_picks_off_until_it_runs() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -1418,7 +1269,6 @@ fn an_opening_waiting_for_the_hold_keeps_folder_picks_off_until_it_runs() {
     assert!(!off(h.state()), "and the pickers are back");
 }
 
-/// Holds `h`, does `during`, checks that it acted on nothing, and ends the hold as `how`.
 fn through_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, during: impl FnOnce(&mut Shell), how: fn(&mut Shell)) {
     h.state_mut().begin_hold().unwrap();
     during(h.state_mut());
@@ -1428,7 +1278,6 @@ fn through_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, during: impl
     end_hold(h, how);
 }
 
-/// Closes and quits wait, those under way before the hold too, then run one question at a time.
 #[test]
 fn a_close_and_a_quit_wait_for_the_hold_and_then_run() {
     use crate::hold::Waiting;
@@ -1438,13 +1287,11 @@ fn a_close_and_a_quit_wait_for_the_hold_and_then_run() {
     let (mut h, host) = edited_project();
     through_hold(&mut h, &host, |s| s.save_and_close(0), Shell::end_hold);
     assert_eq!(host.saves.lock().unwrap().len(), 1, "Save answered while held is kept");
-    // A closing waiting on a save from before the hold waits too.
     let (mut h, host) = edited_project();
     h.state_mut().save_and_close(0);
     let answer = host.saves.lock().unwrap().pop().unwrap();
     through_hold(&mut h, &host, |_| answer.send(Ok(true)).unwrap(), Shell::end_hold);
     assert_eq!(host.closed.lock().unwrap().len(), 1);
-    // A quit waits and is kept once: Cancel stops all of it.
     let (mut h, host) = edited_project();
     let twice = |s: &mut Shell| assert!(s.remember(Waiting::Quit) && s.remember(Waiting::Quit));
     through_hold(&mut h, &host, twice, Shell::end_hold);
@@ -1456,7 +1303,6 @@ fn a_close_and_a_quit_wait_for_the_hold_and_then_run() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     through_hold(&mut h, &host, Shell::request_quit, Shell::end_hold);
     assert!(h.state().quit_confirmed(), "nothing unsaved: the quit goes through");
-    // A quit under way asks its next question only after the hold.
     let (mut h, _) = edited_project();
     h.state_mut().request_quit();
     h.run_steps(2);
@@ -1466,7 +1312,6 @@ fn a_close_and_a_quit_wait_for_the_hold_and_then_run() {
     assert_eq!(h.state().ask, None);
     end_hold(&mut h, Shell::end_hold);
     assert_eq!(h.state().ask, asked_unsaved(COMMERCE));
-    // Two closes ask in turn: the second question does not replace the first.
     let (mut h, host) = edited_project();
     h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
     h.run_steps(3);
@@ -1486,7 +1331,6 @@ fn a_close_and_a_quit_wait_for_the_hold_and_then_run() {
     assert_eq!(h.state().ask, asked_unsaved("/tmp/Library.archforge"));
 }
 
-/// After a hold that failed, a close that waited asks instead of closing, in both appearances.
 #[test]
 fn a_close_that_waited_for_a_failed_hold_asks_first() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1501,7 +1345,6 @@ fn a_close_that_waited_for_a_failed_hold_asks_first() {
         h.run_steps(2);
         assert_eq!(host.closed.lock().unwrap().len(), 1, "closed once the person said so");
     }
-    // Unsaved work asks the usual question, and answers given while held are asked again.
     let (mut h, host) = edited_project();
     through_hold(
         &mut h,
@@ -1514,7 +1357,6 @@ fn a_close_that_waited_for_a_failed_hold_asks_first() {
     );
     assert_eq!(h.state().ask, asked_unsaved(COMMERCE));
     assert!(host.saves.lock().unwrap().is_empty() && host.discarded.lock().unwrap().is_empty());
-    // Closing another tab asks about that tab and names the project whose change failed.
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
     h.run_steps(3);
@@ -1522,7 +1364,6 @@ fn a_close_that_waited_for_a_failed_hold_asks_first() {
     assert_eq!(h.state().ask, Some(crate::close_ask::Ask::HoldFailed { path: COMMERCE.into(), held: "Library".into() }));
     assert!(painted(&h).iter().any(|t| t == "Close Commerce platform?"), "{:?}", painted(&h));
     assert!(painted(&h).iter().any(|t| t.starts_with("The last change to Library")), "{:?}", painted(&h));
-    // A hold that finishes runs what waited, whatever the last one did.
     let (mut h, host) = edited_project();
     through_hold(&mut h, &host, |s| s.close_tab(0), Shell::fail_hold);
     h.state_mut().ask = None;
@@ -1530,10 +1371,8 @@ fn a_close_that_waited_for_a_failed_hold_asks_first() {
     assert_eq!(host.saves.lock().unwrap().len(), 1);
 }
 
-/// After a hold that failed, a quit that waited asks, in both appearances, and Keep open stops it.
 #[test]
 fn a_quit_that_waited_for_a_failed_hold_asks_first() {
-    // With Home shown by then, it still asks, about the project that was held.
     let (mut h, host) = saving_harness(Some(commerce()), None);
     let home_then_quit = |s: &mut Shell| {
         s.go_home();
@@ -1554,13 +1393,11 @@ fn a_quit_that_waited_for_a_failed_hold_asks_first() {
     }
 }
 
-/// The rows of the model shown, as a host reads them.
 fn rows_now(h: &Harness<'static, Shell>) -> std::sync::Arc<archforge_mof::rows::Rows> {
     let (tables, junctions) = NOTATIONS.storage();
     std::sync::Arc::new(archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap())
 }
 
-/// A job, whether it has started, where its answer goes, and where its reading back goes.
 type TestJob = (
     crate::replace::Job,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -1568,7 +1405,6 @@ type TestJob = (
     std::sync::mpsc::Sender<Result<bool, String>>,
 );
 
-/// A job that tells when it starts and answers when the test says.
 fn test_job() -> TestJob {
     let (answer, answers) = std::sync::mpsc::channel();
     let (reading, readings) = std::sync::mpsc::channel();
@@ -1581,8 +1417,6 @@ fn test_job() -> TestJob {
     (crate::replace::Job { run, read_back: Box::new(move || readings) }, started, answer, reading)
 }
 
-/// Runs a replacement, doing `during` once it holds, whose job's reply and reading back are both
-/// lost, which leaves the project held until closed.
 fn held_until_closed(h: &mut Harness<'static, Shell>, schema: &str, during: impl FnOnce(&mut Shell)) {
     let empty = rows_now(h);
     add_schema(h, schema);
@@ -1597,7 +1431,6 @@ fn held_until_closed(h: &mut Harness<'static, Shell>, schema: &str, during: impl
     h.run_steps(3);
 }
 
-/// Starts replacing the session; gives where the model read goes.
 fn start_replacing(h: &mut Harness<'static, Shell>, job: Option<crate::replace::Job>) -> std::sync::mpsc::Sender<crate::VersionRead> {
     let (read, answer) = std::sync::mpsc::channel();
     h.state_mut().begin_replacement(answer, job).unwrap();
@@ -1605,14 +1438,11 @@ fn start_replacing(h: &mut Harness<'static, Shell>, job: Option<crate::replace::
     read
 }
 
-/// Frames that wait out a replacement's comparison on another thread.
 trait Steps {
-    /// `n` frames, not counting those a replacement spends waiting for its comparison.
     fn steps(&mut self, n: usize);
 }
 
 impl Steps for Harness<'static, Shell> {
-    /// Gives up past a generous bound, so a comparison that never answers fails the test.
     fn steps(&mut self, n: usize) {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let mut left = n;
@@ -1625,7 +1455,6 @@ impl Steps for Harness<'static, Shell> {
     }
 }
 
-/// A project with unsaved work, and the rows it held before that work: the earlier version.
 fn work_and_earlier() -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, std::sync::Arc<archforge_mof::rows::Rows>) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     let earlier = rows_now(&h);
@@ -1633,19 +1462,16 @@ fn work_and_earlier() -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, s
     (h, host, earlier)
 }
 
-/// Starts viewing `commit`, its read not answered yet.
 fn start_viewing(h: &mut Harness<'static, Shell>, commit: &str) {
     h.state_mut().view_version(commit).unwrap();
     h.run_steps(3);
 }
 
-/// Answers the oldest read waiting.
 fn answer_read(h: &mut Harness<'static, Shell>, host: &SavingHost, answer: crate::VersionRead) {
     host.reads.lock().unwrap().remove(0).1.send(answer).unwrap();
     h.run_steps(4);
 }
 
-/// Asserts that the real work shows, editable, and that no version does.
 fn the_work_shows(h: &Harness<'static, Shell>) {
     assert_eq!(h.state().viewing(), None);
     assert!(!h.state().is_held());
@@ -1653,7 +1479,6 @@ fn the_work_shows(h: &Harness<'static, Shell>) {
     assert!(!h.state().session.as_ref().unwrap().read_only());
 }
 
-/// The version takes the session's place read-only; going back brings every part of the work back.
 #[test]
 fn a_version_shows_read_only_and_going_back_restores_the_work() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -1685,8 +1510,6 @@ fn a_version_shows_read_only_and_going_back_restores_the_work() {
     assert!(h.state().session.as_ref().unwrap().read_only());
     assert!(h.state().canvas.tabs.is_empty(), "the version starts with its own view");
     assert_eq!(h.state().session_generation(), generation + 1);
-    // No `retain_valid` guard is needed: these frames prune the version's own view, which holds
-    // nothing of the work, while the tabs and selection of the work, absent from it, stay aside.
     h.run_steps(3);
 
     assert!(h.state_mut().back_to_current_work());
@@ -1710,7 +1533,6 @@ fn a_version_shows_read_only_and_going_back_restores_the_work() {
     assert!(!h.state_mut().back_to_current_work(), "nothing to go back from");
 }
 
-/// A version writes nothing, repairs included, and the real work's answers stay the real work's.
 #[test]
 fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -1720,7 +1542,6 @@ fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     let view = h.state().state.view_of(&path).cloned().unwrap();
     assert_eq!(view.zoom, 2.0);
     start_viewing(&mut h, "c1");
-    // It went over on the way to the version.
     let written = host.written.lock().unwrap().len();
     answer_read(&mut h, &host, Ok(earlier));
     assert!(!h.state().session.as_ref().unwrap().is_dirty());
@@ -1729,7 +1550,6 @@ fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     assert_eq!(h.state().state.view_of(&path), Some(&view));
     assert!(h.state().tab_unsaved(0), "the set-aside work is what is unsaved");
     assert!(!h.state().can_save());
-    // With something handed over, so that only viewing stands in the way.
     h.state_mut().written = Some(h.state().session.as_ref().unwrap().revision());
     h.state_mut().start_save(None, crate::SavedBy::Person("Ada".into()));
     h.state_mut().written = None;
@@ -1739,7 +1559,6 @@ fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     assert_eq!(host.written.lock().unwrap().len(), written, "the work counts as handed over still");
 }
 
-/// Every way of leaving the project acts on the real work, not on the version shown.
 #[test]
 fn every_way_out_returns_to_the_work_first() {
     type Check = fn(&mut Harness<'static, Shell>, &SavingHost);
@@ -1774,7 +1593,6 @@ fn every_way_out_returns_to_the_work_first() {
     }
 }
 
-/// A read that fails, is refused or stops ends the hold, says why and changes nothing.
 #[test]
 fn a_read_that_fails_leaves_the_work_and_says_why() {
     for refused in [true, false] {
@@ -1793,7 +1611,6 @@ fn a_read_that_fails_leaves_the_work_and_says_why() {
     }
 }
 
-/// Going back during the read leaves its answer nothing to replace: it only goes into the cache.
 #[test]
 fn going_back_during_the_read_lets_no_late_answer_land() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -1811,7 +1628,6 @@ fn going_back_during_the_read_lets_no_late_answer_land() {
     assert_eq!(h.state().viewing(), Some("c2"));
 }
 
-/// A close or a quit asked for during the read waits for it, then asks about the real work.
 #[test]
 fn closing_or_quitting_during_the_read_asks_about_the_work() {
     let routes: [fn(&mut Shell); 2] = [|s| s.close_tab(0), Shell::request_quit];
@@ -1830,18 +1646,14 @@ fn closing_or_quitting_during_the_read_asks_about_the_work() {
 
 const OTHER: &str = "/tmp/Other.archforge";
 
-/// A project opened at `/tmp/{name}.archforge`.
 fn project_named(name: &str) -> crate::Opened {
     crate::Opened { name: name.into(), path: format!("/tmp/{name}.archforge").into(), ..Default::default() }
 }
 
-/// The path of the project shown.
 fn shown_project(h: &Harness<'static, Shell>) -> Option<std::path::PathBuf> {
     h.state().project.as_ref().map(|p| p.path.clone())
 }
 
-/// Commerce platform with `shop` unsaved, shown, and a project at `OTHER` holding `till` in the
-/// tab before or after it. Gives both tabs and the rows Commerce platform held before `shop`.
 fn beside_another(
     other_first: bool,
 ) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, usize, usize, std::sync::Arc<archforge_mof::rows::Rows>) {
@@ -1860,7 +1672,6 @@ fn beside_another(
     (h, host, own, other, earlier)
 }
 
-/// Asserts that the project at `OTHER` shows, with its own work and editable.
 fn the_other_shows(h: &Harness<'static, Shell>) {
     assert_eq!(shown_project(h).as_deref(), Some(std::path::Path::new(OTHER)));
     let names = schema_names(h);
@@ -1868,7 +1679,6 @@ fn the_other_shows(h: &Harness<'static, Shell>) {
     assert!(!h.state().session.as_ref().unwrap().read_only());
 }
 
-/// Whichever project shows next, the work set aside goes back to the project it came from.
 #[test]
 fn the_work_goes_back_to_its_own_project_on_every_path() {
     let routes: [(fn(&mut Shell, usize), Option<&str>); 4] = [
@@ -1899,7 +1709,6 @@ fn the_work_goes_back_to_its_own_project_on_every_path() {
     }
 }
 
-/// A project that closes takes what was set aside with it: the next one shown cannot get it back.
 #[test]
 fn clearing_the_workspace_leaves_nothing_for_the_next_project() {
     for other_first in [false, true] {
@@ -1914,7 +1723,6 @@ fn clearing_the_workspace_leaves_nothing_for_the_next_project() {
     }
 }
 
-/// What is asked for during the read acts on the tab it named, not on the project being read.
 #[test]
 fn a_tab_named_during_the_read_is_the_one_acted_on() {
     for other_first in [false, true] {
@@ -1929,7 +1737,6 @@ fn a_tab_named_during_the_read_is_the_one_acted_on() {
         h.run_steps(3);
         the_work_shows(&h);
 
-        // A tab not shown goes without touching the version, which keeps its own project.
         let (mut h, host, _, other, earlier) = beside_another(other_first);
         start_viewing(&mut h, "c1");
         h.state_mut().discard_tab(other, true);
@@ -1944,8 +1751,6 @@ fn a_tab_named_during_the_read_is_the_one_acted_on() {
     }
 }
 
-/// Closing without asking answers for the work: the host closes the work's project, and a write of
-/// it that failed keeps it open, said on its tab.
 #[test]
 fn closing_without_asking_stops_on_the_works_refused_write() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -1960,8 +1765,6 @@ fn closing_without_asking_stops_on_the_works_refused_write() {
     assert_eq!(h.state().tabs[0].close_error, Some(crate::CloseError::Said("could not write".into())));
 }
 
-/// A tab closed while another shows hands its last edit over before the host closes it, the rows
-/// built off the interface thread.
 #[test]
 fn closing_a_parked_tab_hands_its_last_edit_over_off_the_frame() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -1979,13 +1782,10 @@ fn closing_a_parked_tab_hands_its_last_edit_over_off_the_frame() {
     assert_eq!(host.closed.lock().unwrap().as_slice(), [std::path::PathBuf::from(COMMERCE)]);
 }
 
-/// What a refusal while a version is in view starts with, whatever language the sentence is in.
 fn viewing_word() -> String {
     format!("{}: ", crate::control::VIEWING)
 }
 
-/// Asserts that `answer` is the refusal while a version is in view: its word tells it from the
-/// hold's, a read-only token's and every other refusal, whatever the sentence after it says.
 #[track_caller]
 fn refused_for_viewing(answer: Result<serde_json::Value, String>, what: &str) {
     match answer {
@@ -1994,7 +1794,6 @@ fn refused_for_viewing(answer: Result<serde_json::Value, String>, what: &str) {
     }
 }
 
-/// A request as the channel brings it, accepted now.
 fn accepted(h: &Harness<'static, Shell>, method: &str, params: serde_json::Value, read_only: bool) -> crate::control::ControlRequest {
     crate::control::ControlRequest {
         method: method.into(),
@@ -2009,7 +1808,6 @@ fn accepted(h: &Harness<'static, Shell>, method: &str, params: serde_json::Value
     }
 }
 
-/// Every request that may change something; a view command counts, as it does for a read-only token.
 fn changing_requests() -> Vec<(&'static str, serde_json::Value)> {
     let add = serde_json::json!({ "command": "sketch.package.add", "params": { "name": "x" } });
     let mixed = serde_json::json!({ "steps": [{ "command": "sketch.package.list" }, add] });
@@ -2024,8 +1822,6 @@ fn changing_requests() -> Vec<(&'static str, serde_json::Value)> {
     ]
 }
 
-/// Asserts that each changing request is refused for the version, by either kind of token, by the
-/// window's own side too, and that the session shown did not move.
 fn every_change_is_refused(h: &mut Harness<'static, Shell>) {
     let revision = h.state().session.as_ref().unwrap().revision();
     for (method, params) in changing_requests() {
@@ -2038,14 +1834,11 @@ fn every_change_is_refused(h: &mut Harness<'static, Shell>) {
     assert_eq!(h.state().session.as_ref().unwrap().revision(), revision);
 }
 
-/// What `document.inspect` says.
 fn inspected(h: &mut Harness<'static, Shell>) -> serde_json::Value {
     let request = accepted(h, "document.inspect", serde_json::json!({}), false);
     crate::control::answer_request(h.state_mut(), &request).unwrap()
 }
 
-/// A version in view refuses every change and answers every read about what shows; back at the
-/// work the same requests run.
 #[test]
 fn an_agent_can_read_a_version_and_change_nothing_until_it_goes_back() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -2062,7 +1855,6 @@ fn an_agent_can_read_a_version_and_change_nothing_until_it_goes_back() {
         ("engine.commands", serde_json::json!({})),
         ("engine.describe", serde_json::json!({ "command": "sketch.package.add" })),
         ("ui.inspect", serde_json::json!({})),
-        // A notation's method only reads.
         ("sketch.job.request", serde_json::json!({})),
     ] {
         let request = accepted(&h, method, params, false);
@@ -2092,7 +1884,6 @@ fn an_agent_can_read_a_version_and_change_nothing_until_it_goes_back() {
     assert_eq!(host.saved_by.lock().unwrap().len(), saves + 1);
 }
 
-/// While the version is still being read nothing can be written, and the refusal is the viewing one.
 #[test]
 fn a_version_still_being_read_counts_as_viewing() {
     let (mut h, host, earlier) = work_and_earlier();
@@ -2104,8 +1895,6 @@ fn a_version_still_being_read_counts_as_viewing() {
     assert_eq!(inspected(&mut h)["viewing"]["reading"], false);
 }
 
-/// A request waiting its turn carries the session it was accepted under, so it lands on neither the
-/// version nor the work when the other has taken its place, whatever it asks.
 #[test]
 fn a_request_accepted_before_a_change_of_session_runs_on_neither() {
     let from_another_session = |answer: Result<serde_json::Value, String>| answer.is_err_and(|why| why.contains("after this request was sent"));
@@ -2127,22 +1916,15 @@ fn a_request_accepted_before_a_change_of_session_runs_on_neither() {
     assert_eq!(revision(&h), work);
 }
 
-/// What the control channel answers `method` with `params`, sent on a token that may only read
-/// (`read_only`) or may change.
 fn agent_call(h: &mut Harness<'static, Shell>, method: &str, params: serde_json::Value, read_only: bool) -> Result<serde_json::Value, String> {
     let request = accepted(h, method, params, read_only);
     crate::control::answer_request(h.state_mut(), &request)
 }
 
-/// How the sketch's job stands in its own state, read without a call.
 fn sketch_job(h: &Harness<'static, Shell>) -> Option<&'static str> {
     h.state().notation_states.own::<SketchState>().unwrap().job.as_ref().map(|j| j.state)
 }
 
-/// A notation's control method goes through the agent hook (ADR 0006): its job is pending, never
-/// an empty success, then ready once done; another is cancelled; and one left alone is past its
-/// deadline by input time with no input event and no call, each frame handing the hook its turn.
-/// A job replaced is expired.
 #[test]
 fn a_notations_method_goes_pending_ready_cancelled_and_past_its_deadline_through_the_hook() {
     let (mut h, ..) = sketch_harness();
@@ -2162,7 +1944,6 @@ fn a_notations_method_goes_pending_ready_cancelled_and_past_its_deadline_through
 
     agent_call(&mut h, "sketch.job.request", serde_json::json!({}), false).unwrap();
     let start = h.ctx.input(|i| i.time);
-    // Frames at the input times given, with no input event.
     let frames_until = |h: &mut Harness<'static, Shell>, seconds: f64| {
         for tenth in 1..=(seconds * 10.0) as u32 {
             h.input_mut().time = Some(start + f64::from(tenth) / 10.0);
@@ -2176,11 +1957,6 @@ fn a_notations_method_goes_pending_ready_cancelled_and_past_its_deadline_through
     assert_eq!(status(&mut h, 3).unwrap()["state"], "deadlineExceeded");
 }
 
-/// A notation's method only reads: a read-only token and the hold let it run, and so does a
-/// version in view; a request from an earlier session generation is refused; a parameter key the
-/// method list does not give is refused naming those it gives, and so is a value of another type;
-/// an unknown method's refusal names the notations' methods beside the shell's; and a listed method
-/// its notation answers nothing to is refused, never an empty success.
 #[test]
 fn a_notations_method_passes_the_shells_checks_as_a_read() {
     crate::i18n::set_language("en");
@@ -2207,8 +1983,6 @@ fn a_notations_method_passes_the_shells_checks_as_a_read() {
     assert_eq!(h.state().notation_states.own::<SketchState>().unwrap().jobs, 1, "the earlier request started nothing");
 }
 
-/// The word stays the same in every language and the sentence after it is translated; the
-/// sentence says how to return.
 #[test]
 fn the_refusal_keeps_its_word_and_translates_its_sentence() {
     assert_eq!(crate::control::VIEWING, "viewing", "agents rely on the word");
@@ -2227,7 +2001,6 @@ fn the_refusal_keeps_its_word_and_translates_its_sentence() {
     assert_ne!(german, english, "the sentence is translated");
 }
 
-/// A conversation on a project a version can be read from, and the rows that version holds.
 fn chat_and_a_version(
     theme: ThemeKind,
 ) -> (Harness<'static, Shell>, crate::chat_fixture::Rig, std::sync::Arc<SavingHost>, std::sync::Arc<archforge_mof::rows::Rows>) {
@@ -2238,14 +2011,10 @@ fn chat_and_a_version(
     (h, rig, host, earlier)
 }
 
-/// The turns of the conversation shown.
 fn chat_turns<'a>(h: &'a Harness<'static, Shell>) -> &'a [crate::chat_panel::Turn] {
     &h.state().chat_panel.chat.as_ref().unwrap().turns
 }
 
-/// While a version is being read or shown, neither Send nor Run again does anything: the text
-/// stays, nothing is written and no turn starts. Back at the work the same question goes, and the
-/// reply is its own.
 #[test]
 fn no_question_goes_while_a_version_is_in_view() {
     use crate::chat::{ChatEvent, FailureKind, TurnEnd};
@@ -2289,8 +2058,6 @@ fn no_question_goes_while_a_version_is_in_view() {
     }
 }
 
-/// A question on its way when a version is entered holds the version back until it is answered,
-/// starts no turn, and leaves its saved turn settled, whichever write it was waiting for.
 #[test]
 fn a_question_on_its_way_when_a_version_is_entered_starts_no_turn() {
     use crate::chat::{ChatEvent, FailureKind, TurnEnd};
@@ -2334,7 +2101,6 @@ fn a_question_on_its_way_when_a_version_is_entered_starts_no_turn() {
     }
 }
 
-/// A turn still running when a change is refused has the refusal on its row.
 #[test]
 fn a_refused_change_shows_as_refused_on_the_turns_rows() {
     let (mut h, rig, host, earlier) = chat_and_a_version(ThemeKind::Light);
@@ -2342,7 +2108,6 @@ fn a_refused_change_shows_as_refused_on_the_turns_rows() {
     chat_event(&mut h, &rig, crate::chat::ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
     start_viewing(&mut h, "c1");
     answer_read(&mut h, &host, Ok(earlier));
-    // No turn can start here; this one is put back to running, to see the control channel's side.
     let chat = h.state_mut().chat_panel.chat.as_mut().unwrap();
     chat.allow_changes = true;
     chat.turns.last_mut().unwrap().state = crate::chat_panel::TurnState::Running;
@@ -2353,7 +2118,6 @@ fn a_refused_change_shows_as_refused_on_the_turns_rows() {
     assert_eq!(rows, [crate::chat_store::ToolStatus::Refused]);
 }
 
-/// Starts restoring a version holding `rows`, and has it built and handed to its job.
 fn restore_under_way(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: std::sync::Arc<archforge_mof::rows::Rows>) -> RestoreEnds {
     h.state_mut().restore_version("c1", "2026-11-08T14:02:11Z").unwrap();
     h.steps(3);
@@ -2361,7 +2125,6 @@ fn restore_under_way(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: s
     host.restores.lock().unwrap().remove(0)
 }
 
-/// Asserts that the session is the version: the work gone, its history with it, nothing unsaved.
 #[track_caller]
 fn the_version_is_installed(h: &Harness<'static, Shell>) {
     assert!(!h.state().is_held());
@@ -2370,7 +2133,6 @@ fn the_version_is_installed(h: &Harness<'static, Shell>) {
     assert_eq!((session.undo_label(), session.is_dirty(), session.read_only()), (None, false, false), "undo starts fresh");
 }
 
-/// A restore that finishes puts the version in place of the work, with nothing more to write.
 #[test]
 fn a_finished_restore_installs_the_version_and_undo_starts_fresh() {
     use crate::replace::JobFailure;
@@ -2387,7 +2149,6 @@ fn a_finished_restore_installs_the_version_and_undo_starts_fresh() {
     }
 }
 
-/// A refused restore changes nothing and starts nothing, the version in view included.
 #[test]
 fn a_refused_restore_starts_nothing_and_keeps_the_version_in_view() {
     use crate::hold::HoldRefused::{Another, Gesture, NoProject};
@@ -2407,7 +2168,6 @@ fn a_refused_restore_starts_nothing_and_keeps_the_version_in_view() {
     assert!(host.reads.lock().unwrap().is_empty() && host.restores.lock().unwrap().is_empty(), "no read and no job");
 }
 
-/// A restore from a version in view goes back to the work first, and a failure leaves that as it was.
 #[test]
 fn a_failed_restore_from_a_version_in_view_leaves_the_work_as_it_was() {
     use crate::replace::JobFailure;
@@ -2433,8 +2193,6 @@ fn a_failed_restore_from_a_version_in_view_leaves_the_work_as_it_was() {
     }
 }
 
-/// A failure after the unsaved work became a version leaves the work, read as saved; a plain one
-/// does not.
 #[test]
 fn only_a_failure_that_saved_the_work_marks_it_saved() {
     use crate::replace::JobFailure;
@@ -2449,8 +2207,6 @@ fn only_a_failure_that_saved_the_work_marks_it_saved() {
     }
 }
 
-/// An unclear job is read back: found finished, the version goes in; otherwise the work stays and
-/// the project is held until it is closed, by an answer that cannot be read or by none at all.
 #[test]
 fn an_unclear_restore_installs_only_when_read_back_as_finished() {
     use crate::replace::JobFailure;
@@ -2474,7 +2230,6 @@ fn an_unclear_restore_installs_only_when_read_back_as_finished() {
     }
 }
 
-/// Asks for a switch to `elsewhere` and gets as far as its check being asked of the host.
 fn switch_asked(h: &mut Harness<'static, Shell>, host: &SavingHost) -> SwitchEnds {
     h.state_mut().switch_branch("elsewhere".to_string()).unwrap();
     h.run_steps(4);
@@ -2482,13 +2237,11 @@ fn switch_asked(h: &mut Harness<'static, Shell>, host: &SavingHost) -> SwitchEnd
     host.switches.lock().unwrap().remove(0)
 }
 
-/// Answers a switch's check with `rows`, reaching its move.
 fn switch_checked(h: &mut Harness<'static, Shell>, ends: &SwitchEnds, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
     ends.check.send(Ok(rows)).unwrap();
     h.steps(4);
 }
 
-/// Runs `test` on what `fixture` makes, once in each appearance.
 fn in_both<A, B>(fixture: impl Fn() -> (Harness<'static, Shell>, A, B), test: impl Fn(Harness<'static, Shell>, A, B)) {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, a, b) = fixture();
@@ -2497,21 +2250,17 @@ fn in_both<A, B>(fixture: impl Fn() -> (Harness<'static, Shell>, A, B), test: im
     }
 }
 
-/// Answers a switch's move as finished.
 fn switch_moved(h: &mut Harness<'static, Shell>, ends: &SwitchEnds) {
     ends.moved.0.send(Ok(())).unwrap();
     h.steps(8);
 }
 
-/// The status bar's reason, and that the work is as it was and no longer held.
 #[track_caller]
 fn the_work_stays_saying(h: &Harness<'static, Shell>, why: &str) {
     assert_eq!(h.state().save_error.as_deref(), Some(why));
     assert!(!h.state().is_held() && schema_names(h).contains(&"shop".to_string()));
 }
 
-/// A finished switch installs the branch with a fresh undo history, unsaved if the branch is, and
-/// writes nothing back; nothing changes before its move has finished.
 #[test]
 fn a_finished_switch_installs_the_branch_and_undo_starts_fresh() {
     for unsaved in [false, true] {
@@ -2531,9 +2280,6 @@ fn a_finished_switch_installs_the_branch_and_undo_starts_fresh() {
     }
 }
 
-/// A finished branch switch, restore and replace each tell every notation once, as the session they
-/// built takes the place of the work and not before, that the session was replaced by one of
-/// another history, so it drops the browsing state of the one replaced.
 #[test]
 fn a_switch_a_restore_and_a_replace_tell_the_notations_the_history_was_replaced() {
     let replaced = |h: &Harness<'static, Shell>| h.state().notation_states.own::<SketchState>().unwrap().replaced;
@@ -2561,8 +2307,6 @@ fn a_switch_a_restore_and_a_replace_tell_the_notations_the_history_was_replaced(
     assert_eq!(replaced(&h), 1, "the replace");
 }
 
-/// A diagram's tab closed by its × tells every notation, then and there, which tab closed; the other
-/// tab is not named.
 #[test]
 fn closing_a_diagram_tab_tells_the_notations_which_tab_closed() {
     let (mut h, _, _) = work_and_earlier();
@@ -2580,8 +2324,6 @@ fn closing_a_diagram_tab_tells_the_notations_which_tab_closed() {
     assert_eq!(h.state().notation_states.own::<SketchState>().unwrap().closed, [a]);
 }
 
-/// A workspace in `theme` with three sketch diagrams A, B and C, each showing one class far from
-/// the origin, so a fitted view is none of the views a test sets; none is open.
 fn three_sketch_diagrams(theme: ThemeKind) -> (Harness<'static, Shell>, [archforge_mof::Uuid; 3]) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let s = h.state_mut().session.as_mut().unwrap();
@@ -2597,16 +2339,11 @@ fn three_sketch_diagrams(theme: ThemeKind) -> (Harness<'static, Shell>, [archfor
     (h, ds)
 }
 
-/// The view the canvas shows, and the tab it shows it for.
 fn view_of(h: &Harness<'static, Shell>) -> (Option<archforge_mof::Uuid>, (egui::Vec2, f32)) {
     let c = &h.state().canvas;
     (c.active, (c.pan, c.zoom))
 }
 
-/// Each open tab shows the view it was last left with when the tab bar switches to it, never the
-/// view of the tab left (AR-746): A and B, each at a view of its own, switched A → B → A → B, each
-/// come back as left, A at the second view it was left with. A diagram opened in a new tab is
-/// fitted, as it is in a window with nothing open. In light and dark.
 #[test]
 fn each_open_tab_comes_back_at_the_view_it_was_left_with() {
     in_both_appearances(|theme| {
@@ -2636,11 +2373,6 @@ fn each_open_tab_comes_back_at_the_view_it_was_left_with() {
     });
 }
 
-/// A view not yet drawn stays on its tab when another is chosen in the same frame (AR-746): C,
-/// opened new from B and left for A before its fit, keeps no view, so the tab bar later shows it
-/// fitted, not at B's view; A shows its own view. A tab whose view was never drawn hands over to a
-/// reopened tab at the view that tab was last left with; after a drawn view, a reopened tab is a
-/// new one, fitted. In light and dark.
 #[test]
 fn a_tab_chosen_in_the_same_frame_inherits_no_view() {
     in_both_appearances(|theme| {
@@ -2668,7 +2400,6 @@ fn a_tab_chosen_in_the_same_frame_inherits_no_view() {
         };
         click_id(&mut h, &format!("workspace.tabs.{c}"));
         assert_eq!(view_of(&h), (Some(c), fitted_c), "{theme:?}: C fitted, not at B's view");
-        // A closed keeps its view; reopened from C never drawn, it shows as last left.
         click_id(&mut h, &format!("workspace.tabs.{a}.close"));
         click_id(&mut h, &format!("workspace.tabs.{b}"));
         crate::canvas::open(h.state_mut(), c);
@@ -2683,7 +2414,6 @@ fn a_tab_chosen_in_the_same_frame_inherits_no_view() {
     });
 }
 
-/// What the next opening of the project at `path` asks for, once its tab has closed.
 fn reopens_on(h: &mut Harness<'static, Shell>, host: &SavingHost, path: &std::path::Path) -> Option<String> {
     h.state_mut().close_tab_now(0);
     h.run_steps(2);
@@ -2693,8 +2423,6 @@ fn reopens_on(h: &mut Harness<'static, Shell>, host: &SavingHost, path: &std::pa
     host.opened_on.lock().unwrap().pop().expect("opened")
 }
 
-/// A finished switch is what the project reopens on, a switch to `main` being no name at all, and
-/// the status bar's reason about the branch left goes; not before the move has finished.
 #[test]
 fn a_finished_switch_is_remembered_and_its_notice_goes() {
     in_both(work_and_earlier, |mut h, host, earlier| {
@@ -2714,7 +2442,6 @@ fn a_finished_switch_is_remembered_and_its_notice_goes() {
     });
 }
 
-/// A switch that failed, stayed or cannot be told leaves what is stored and the reason shown.
 #[test]
 fn a_switch_that_did_not_arrive_is_not_remembered() {
     type Then = fn(&SwitchEnds);
@@ -2747,7 +2474,6 @@ fn a_switch_that_did_not_arrive_is_not_remembered() {
     }
 }
 
-/// A rename follows the branch in use, in any case of its name, and leaves another's alone.
 #[test]
 fn a_rename_is_remembered_only_for_the_branch_in_use() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -2762,8 +2488,6 @@ fn a_rename_is_remembered_only_for_the_branch_in_use() {
     });
 }
 
-/// A request accepted before anything that puts another session in its place is refused by its
-/// word, and one accepted after it runs: viewing, returning, a branch change, Restore, another tab.
 #[test]
 fn a_request_from_before_any_change_of_session_is_refused_by_its_word() {
     type Rows = std::sync::Arc<archforge_mof::rows::Rows>;
@@ -2809,8 +2533,6 @@ fn a_request_from_before_any_change_of_session_is_refused_by_its_word() {
     }
 }
 
-/// An agent is told the branch the host says the project is on, none without a host that keeps
-/// branches, and no method changes one.
 #[test]
 fn an_agent_is_told_the_branch_and_has_no_way_to_change_it() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -2825,7 +2547,6 @@ fn an_agent_is_told_the_branch_and_has_no_way_to_change_it() {
     });
 }
 
-/// The check is not asked for until a save under way has answered and the latest rows are over.
 #[test]
 fn a_switch_asks_for_its_check_only_after_the_latest_rows_have_gone_over() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -2840,7 +2561,6 @@ fn a_switch_asks_for_its_check_only_after_the_latest_rows_have_gone_over() {
     });
 }
 
-/// A failed check says why and the work stays; a lost answer claims only that the project stayed.
 #[test]
 fn a_failed_check_says_why_and_the_work_stays() {
     in_both(work_and_earlier, |mut h, host, _| {
@@ -2861,7 +2581,6 @@ fn a_failed_check_says_why_and_the_work_stays() {
     });
 }
 
-/// A move with no clear answer is read back: installed, stayed, or held until closed.
 #[test]
 fn a_move_with_no_clear_answer_is_read_back() {
     let told: [(Result<bool, String>, fn(&Harness<'static, Shell>)); 3] = [
@@ -2884,7 +2603,6 @@ fn a_move_with_no_clear_answer_is_read_back() {
     }
 }
 
-/// From a version in view the switch goes back to current work first, unless it is refused.
 #[test]
 fn a_switch_from_every_starting_point() {
     use crate::hold::HoldRefused::{Another, NoProject};
@@ -2903,7 +2621,6 @@ fn a_switch_from_every_starting_point() {
     });
 }
 
-/// A close and a quit asked for during either step of a switch wait for it, and then go ahead.
 #[test]
 fn closing_or_quitting_during_a_switch_waits_for_it() {
     let routes: [fn(&mut Shell); 2] = [|s| s.close_tab(0), Shell::request_quit];
@@ -2927,7 +2644,6 @@ fn closing_or_quitting_during_a_switch_waits_for_it() {
     }
 }
 
-/// Only a finished switch ends the conversation's program and starts Chat again, the draft kept.
 #[test]
 fn a_switch_lets_the_conversation_go_only_once_it_has_finished() {
     use crate::chat::{ChatEvent, TurnEnd};
@@ -2954,7 +2670,6 @@ fn a_switch_lets_the_conversation_go_only_once_it_has_finished() {
     }
 }
 
-/// A deleted conversation's toast closes with a finished switch.
 #[test]
 fn a_switch_settles_the_toasts_of_deleted_conversations() {
     in_both(
@@ -2975,7 +2690,6 @@ fn a_switch_settles_the_toasts_of_deleted_conversations() {
     );
 }
 
-/// A close and a quit asked for during a restore wait for it, and then go ahead.
 #[test]
 fn closing_or_quitting_during_a_restore_waits_for_it() {
     use crate::replace::JobFailure;
@@ -2992,8 +2706,6 @@ fn closing_or_quitting_during_a_restore_waits_for_it() {
     }
 }
 
-/// A version whose box an opening fits holds what the store does not: it reads as unsaved and the
-/// repair is written. The same rows in another order are no difference.
 #[test]
 fn a_repair_made_while_building_is_unsaved_and_written_but_row_order_is_not_one() {
     use crate::replace::JobFailure;
@@ -3025,8 +2737,6 @@ fn a_repair_made_while_building_is_unsaved_and_written_but_row_order_is_not_one(
     }
 }
 
-/// A restore and a switch compare what they built with what they read off the interface thread:
-/// the frame builds no rows for it, and the version still takes the session's place, saved.
 #[test]
 fn a_restore_or_a_switch_builds_no_rows_on_the_frame() {
     use crate::replace::JobFailure;
@@ -3050,8 +2760,6 @@ fn a_restore_or_a_switch_builds_no_rows_on_the_frame() {
     });
 }
 
-/// A comparison whose thread ends without an answer counts as a repair: the restored version reads
-/// as unsaved and its rows are written again.
 #[test]
 fn a_comparison_that_ends_without_an_answer_counts_as_a_repair() {
     use crate::replace::JobFailure;
@@ -3067,8 +2775,6 @@ fn a_comparison_that_ends_without_an_answer_counts_as_a_repair() {
     });
 }
 
-/// A comparison with no answer holds the replacement back until its limit, counted from when it
-/// started; then it counts as a repair.
 #[test]
 fn a_comparison_past_its_limit_counts_as_a_repair() {
     use crate::replace::{COMPARE_LIMIT, JobFailure};
@@ -3081,7 +2787,6 @@ fn a_comparison_past_its_limit_counts_as_a_repair() {
         let (_silent, answer_of_comparison) = std::sync::mpsc::channel();
         crate::replace::COMPARED.with(|c| *c.borrow_mut() = Some(answer_of_comparison));
         let (answer, _reading) = restore_under_way(&mut h, &host, earlier);
-        // The comparison started with the build; the job's time counts towards its limit.
         now.fetch_add(COMPARE_LIMIT - 1, Relaxed);
         answer.send(Ok::<(), JobFailure>(())).unwrap();
         h.run_steps(5);
@@ -3094,8 +2799,6 @@ fn a_comparison_past_its_limit_counts_as_a_repair() {
     });
 }
 
-/// A Chat write that starts while a comparison holds the replacement gets the whole settle time
-/// from when it is seen, however long the comparison took.
 #[test]
 fn a_chat_write_after_a_long_comparison_gets_its_whole_settle_time() {
     use crate::hold::CHAT_SETTLE_LIMIT;
@@ -3129,7 +2832,6 @@ fn a_chat_write_after_a_long_comparison_gets_its_whole_settle_time() {
     );
 }
 
-/// A refused view starts no read: the hold comes before the first step.
 #[test]
 fn a_version_is_not_read_over_another_hold_or_without_a_project() {
     let (mut h, host) = saving_harness(None, None);
@@ -3146,7 +2848,6 @@ fn a_version_is_not_read_over_another_hold_or_without_a_project() {
     assert!(host2.reads.lock().unwrap().is_empty());
 }
 
-/// A save under way answers first; the latest rows go over, and the replacement then takes over.
 #[test]
 fn a_replacement_waits_for_a_save_then_takes_the_sessions_place() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -3169,7 +2870,6 @@ fn a_replacement_waits_for_a_save_then_takes_the_sessions_place() {
     assert_eq!(host.written.lock().unwrap().len(), handed, "what was read is not written back");
 }
 
-/// One that cannot be read or built ends with nothing written and the session as it was.
 #[test]
 fn a_replacement_that_cannot_be_read_or_built_runs_no_job() {
     for answer in [Some(Err("the commit is gone".to_string().into())), Some(Ok(std::sync::Arc::new(archforge_mof::rows::Rows::default()))), None] {
@@ -3188,7 +2888,6 @@ fn a_replacement_that_cannot_be_read_or_built_runs_no_job() {
     }
 }
 
-/// Chat settles first: a running turn is stopped, and one that never ends refuses the operation.
 #[test]
 fn a_replacement_stops_a_running_turn_and_is_refused_when_chat_does_not_settle() {
     let (mut h, rig) = chat_harness(ThemeKind::Light, true);
@@ -3205,7 +2904,6 @@ fn a_replacement_stops_a_running_turn_and_is_refused_when_chat_does_not_settle()
     assert_eq!(h.state().save_error.as_deref(), Some("Chat did not finish in time, so nothing was changed."));
 }
 
-/// Rows that cannot reach the host stop it before anything is read or written.
 #[test]
 fn a_replacement_stops_when_the_latest_rows_cannot_be_handed_over() {
     let (mut h, _) = saving_harness(Some(commerce()), None);
@@ -3218,7 +2916,6 @@ fn a_replacement_stops_when_the_latest_rows_cannot_be_handed_over() {
     assert_eq!(schema_names(&h).len(), 2, "the session is as it was");
 }
 
-/// The job runs once the replacement is built; only its finishing puts the replacement in place.
 #[test]
 fn a_job_runs_after_the_build_and_decides_by_its_answer() {
     use crate::replace::JobFailure::Failed;
@@ -3235,7 +2932,6 @@ fn a_job_runs_after_the_build_and_decides_by_its_answer() {
     answer.send(Ok(())).unwrap();
     h.steps(3);
     assert!(!h.state().is_held() && schema_names(&h).is_empty(), "{:?}", schema_names(&h));
-    // A job that says it failed leaves the session as it was, and nothing is read back.
     add_schema(&mut h, "shop");
     let (job, _, answer, _reading) = test_job();
     let read = start_replacing(&mut h, Some(job));
@@ -3247,7 +2943,6 @@ fn a_job_runs_after_the_build_and_decides_by_its_answer() {
     assert_eq!(h.state().save_error.as_deref(), Some("the disk is full"));
 }
 
-/// A lost reply is read back, and what that shows is what happened.
 #[test]
 fn a_lost_reply_is_read_back_and_that_decides() {
     for finished in [true, false] {
@@ -3268,7 +2963,6 @@ fn a_lost_reply_is_read_back_and_that_decides() {
     }
 }
 
-/// When it cannot be read back either: it says so, writes nothing, and stays held until closed.
 #[test]
 fn an_outcome_that_cannot_be_read_stays_held_until_the_project_is_closed() {
     use crate::close_ask::Ask;
@@ -3277,7 +2971,6 @@ fn an_outcome_that_cannot_be_read_stays_held_until_the_project_is_closed() {
     let written = host.written.lock().unwrap().len();
     let held = |h: &Harness<'static, Shell>| h.state().is_held() && schema_names(h) == ["shop"];
     assert!(held(&h) && h.state().save_error.as_deref().is_some_and(|e| e.contains("could not tell")), "{:?}", h.state().save_error);
-    // A quit asks about this project first, and Keep open forgets it.
     h.state_mut().request_quit();
     h.run_steps(3);
     assert!(matches!(h.state().ask, Some(Ask::CannotWrite { .. })) && !h.state().quit_confirmed());
@@ -3285,7 +2978,6 @@ fn an_outcome_that_cannot_be_read_stays_held_until_the_project_is_closed() {
     click(&mut h, at);
     h.run_steps(3);
     assert!(held(&h) && h.state().ask.is_none());
-    // Closing offers only to close without writing, and that ends it.
     h.state_mut().close_tab(0);
     assert!(matches!(h.state().ask, Some(Ask::CannotWrite { .. })));
     h.state_mut().ask = None;
@@ -3300,8 +2992,6 @@ fn an_outcome_that_cannot_be_read_stays_held_until_the_project_is_closed() {
     assert!(!h.state().quit_confirmed() && !h.state().quitting(), "the quit was forgotten");
 }
 
-/// Held until closed: a reset is not a way out, a quit follows the closing, and a reading back that
-/// never answers counts as unknown.
 #[test]
 fn a_hold_until_closed_lets_only_closing_without_writing_end_it() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -3312,7 +3002,6 @@ fn a_hold_until_closed_lets_only_closing_without_writing_end_it() {
     let clock = now.clone();
     h.state_mut().services.clock = Some(std::sync::Arc::new(move || crate::chat_words::Clock { now: clock.load(Relaxed), offset: None }));
     let (mut job, _, answer, _reading) = test_job();
-    // The time the reading takes to start counts towards its limit.
     let (slow, read_back) = (now.clone(), job.read_back);
     job.read_back = Box::new(move || {
         slow.fetch_add(crate::replace::READ_BACK_LIMIT - 1, Relaxed);
@@ -3338,7 +3027,6 @@ fn a_hold_until_closed_lets_only_closing_without_writing_end_it() {
     assert!(h.state().quit_confirmed(), "the quit follows the closing");
 }
 
-/// A closing refused leaves the project held: still read-only, writing nothing, and closable again.
 #[test]
 fn a_closing_refused_keeps_the_hold_until_the_project_really_closes() {
     use crate::close_ask::Ask;
@@ -3361,7 +3049,6 @@ fn a_closing_refused_keeps_the_hold_until_the_project_really_closes() {
     assert_eq!(host.written.lock().unwrap().len(), written, "and nothing was written");
     h.state_mut().close_tab(0);
     assert!(matches!(&h.state().ask, Some(Ask::CannotWrite { why, .. }) if why == "the disk is full"), "{:?}", h.state().ask);
-    // A closing that stops without an answer is no closing either.
     close(&mut h);
     drop(host.closings.lock().unwrap().pop());
     h.run_steps(3);
@@ -3373,7 +3060,6 @@ fn a_closing_refused_keeps_the_hold_until_the_project_really_closes() {
     assert!(!h.state().quit_confirmed(), "the quit went with the refusal");
 }
 
-/// With no host to ask, closing is immediate, and the hold goes with the project.
 #[test]
 fn a_hold_until_closed_ends_when_there_is_no_host_to_ask() {
     let (mut h, _) = saving_harness(Some(commerce()), None);
@@ -3384,7 +3070,6 @@ fn a_hold_until_closed_ends_when_there_is_no_host_to_ask() {
     assert!(h.state().tabs.is_empty() && !h.state().is_held() && !h.state().holding.pending());
 }
 
-/// Another project's closing refused meanwhile holds nothing: only the held project's does.
 #[test]
 fn another_projects_closing_refused_does_not_bring_the_hold_back() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -3403,7 +3088,6 @@ fn another_projects_closing_refused_does_not_bring_the_hold_back() {
     assert!(!h.state().is_held(), "the project refused was not the one held");
 }
 
-/// A quit asked for while a held project closes waits for that, with nothing unsaved too.
 #[test]
 fn a_quit_during_a_held_projects_closing_waits_and_goes_with_a_refusal() {
     for refused in [true, false] {
@@ -3421,7 +3105,6 @@ fn a_quit_during_a_held_projects_closing_waits_and_goes_with_a_refusal() {
     }
 }
 
-/// Another project closing for real leaves the hold where it is.
 #[test]
 fn another_project_closing_does_not_end_the_hold() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -3435,7 +3118,6 @@ fn another_project_closing_does_not_end_the_hold() {
     assert!(h.state().is_held() && h.state().tabs.len() == 1);
 }
 
-/// What waited behind a hold kept until closed asks again once it has been closed.
 #[test]
 fn a_close_that_waited_behind_a_hold_until_closed_asks_again() {
     use crate::close_ask::Ask;
@@ -3453,7 +3135,6 @@ fn a_close_that_waited_behind_a_hold_until_closed_asks_again() {
     assert!(host.closed.lock().unwrap().is_empty());
 }
 
-/// Cancelling a question while an ordinary hold runs leaves a quit that waited in place.
 #[test]
 fn keep_open_forgets_a_waiting_quit_only_when_held_until_closed() {
     let (mut h, _) = saving_harness(Some(commerce()), None);
@@ -3471,7 +3152,6 @@ fn keep_open_forgets_a_waiting_quit_only_when_held_until_closed() {
     assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "the quit that waited still runs");
 }
 
-/// A chat write started after Chat settled is waited for before the job and before the replacement.
 #[test]
 fn a_chat_write_started_after_settling_holds_the_replacement_back() {
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
@@ -3523,7 +3203,6 @@ fn a_chat_write_started_after_settling_holds_the_replacement_back() {
 
 #[test]
 fn open_project_asks_the_picker_and_the_host_and_shows_the_model_it_read() {
-    // A model made elsewhere, as the host reads it from a project.
     let rows = {
         let (mut h, host) = saving_harness(Some(commerce()), None);
         add_schema(&mut h, "shop");
@@ -3543,20 +3222,16 @@ fn open_project_asks_the_picker_and_the_host_and_shows_the_model_it_read() {
     assert_eq!(shell.state.recent.first().map(|r| r.name.as_str()), Some("Shop"));
     let session = shell.session.as_ref().expect("the model read opens");
     assert!(session.doc().alive().any(|o| archforge_core::name_of(session.doc(), o) == "shop"));
-    // Changes the project held but never committed show as unsaved; what was read is not handed
-    // back to be written.
     assert!(session.is_dirty());
     assert!(host.written.lock().unwrap().is_empty());
 }
 
 #[test]
 fn a_project_that_never_held_a_model_opens_with_a_fresh_one() {
-    // Its tables hold no row at all: made before projects were saved.
     let empty = crate::Opened { model: Some(std::sync::Arc::new(archforge_mof::rows::Rows::default())), ..commerce() };
     let (mut h, host) = saving_harness(Some(empty), None);
     assert!(h.state().session_error.is_none(), "{:?}", h.state().session_error);
     assert!(h.state().session.is_some());
-    // The fresh model is written like a new project's, and takes a schema.
     assert_eq!(host.written.lock().unwrap().len(), 1);
     add_schema(&mut h, "shop");
     assert_eq!(host.written.lock().unwrap().len(), 2);
@@ -3575,14 +3250,12 @@ fn a_failed_opening_says_why_on_home_and_a_cancelled_picker_opens_nothing() {
     h.run_steps(4);
     assert!(h.state().project.is_none());
     assert_eq!(h.state().open_error.as_deref(), Some("the project's model is damaged"));
-    // An opening whose worker ended without answering says so.
     click(&mut h, at);
     host.opens.lock().unwrap().clear();
     h.run_steps(4);
     assert_eq!(h.state().open_error.as_deref(), Some("The opening stopped without an answer"));
 }
 
-/// Home with twelve recent projects in `view`, in a window of `size`, scrolled to its foot.
 fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui::Vec2) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = saving_harness(None, None);
     h.state_mut().state.theme = theme;
@@ -3596,13 +3269,11 @@ fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui
     (h, host)
 }
 
-/// Turns the wheel over Home's page until it is at its foot.
 fn scroll_home_down(h: &mut Harness<'static, Shell>) {
     let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
     wheel(h, page.center(), -20_000.0);
 }
 
-/// Turns the wheel by `dy` points with the pointer at `at`, and lets the scrolling settle.
 fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
     h.event(egui::Event::PointerMoved(at));
     h.event(egui::Event::MouseWheel {
@@ -3615,7 +3286,6 @@ fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
     h.run_steps(60);
 }
 
-/// Where the last frame painted `text` whole: inside the window and its clip, no line of it cut.
 fn seen_whole(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Rect> {
     let window = h.ctx.content_rect();
     h.output().shapes.iter().find_map(|c| match &c.shape {
@@ -3627,7 +3297,6 @@ fn seen_whole(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Rect> {
     })
 }
 
-/// The recent project whose row or card is wholly in the window and lowest in it.
 fn lowest_recent(h: &Harness<'static, Shell>) -> String {
     let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
     let shown = |w: &&crate::widgets::Entry| {
@@ -3637,8 +3306,6 @@ fn lowest_recent(h: &Harness<'static, Shell>) -> String {
     entry.map(|w| w.id.clone()).expect("a recent project is in the window")
 }
 
-/// A recent project that cannot be opened says why where the person is looking, however far down
-/// Home is scrolled: on a card at the window's foot, whole, in the list and in the gallery.
 #[test]
 fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
     use crate::state::RecentView;
@@ -3656,7 +3323,6 @@ fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
                 tx.send(Err(crate::CreateError::Failed { detail: why.into() })).unwrap();
                 h.run_steps(4);
                 assert!(seen_whole(&h, &line).is_some(), "{case}: {:?}", painted(&h));
-                // The next opening takes it away.
                 h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
                 h.run_steps(2);
                 assert!(!painted(&h).contains(&line), "{case}: said until the next opening");
@@ -3665,9 +3331,6 @@ fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
     });
 }
 
-/// A reason longer than its card stays readable: the card keeps inside a window short or zoomed in
-/// (a zoom leaves the page fewer points) and starts at the reason's first row, and the wheel over it
-/// brings its last row into sight without moving the page.
 #[test]
 fn a_reason_longer_than_its_card_scrolls_in_it() {
     let why = "a folder on the way to the project could not be read ".repeat(16);
@@ -3678,7 +3341,6 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
             let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, size);
             h.state_mut().open_error = Some(why.trim().into());
             h.run_steps(2);
-            // The words as laid out, and the part of the window they are seen through.
             let words = |h: &Harness<'static, Shell>| {
                 let seen = h.output().shapes.iter().find_map(|c| match &c.shape {
                     egui::Shape::Text(t) if t.galley.text() == line => {
@@ -3697,8 +3359,6 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
             let row = crate::ux::types::SMALL.line;
             assert!(through.top() <= all.top() && through.bottom() >= all.top() + row, "{case}: the first row shows, {all:?} through {through:?}");
             assert!(card.contains_rect(through.shrink(4.0)), "{case}: seen in the card {card:?} alone, {all:?} through {through:?}");
-            // The wheel anywhere on the card moves its words, and not the page: on them, on the dot, and
-            // in the space around them.
             let footer = |h: &Harness<'static, Shell>| h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect);
             let still = footer(&h);
             let inside = card.shrink(3.0);
@@ -3713,7 +3373,6 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
                 assert_eq!(footer(&h), still, "{case} at {at:?}: the page stays");
             }
         }
-        // Over a card that shows its reason whole, the wheel moves the page as anywhere on it.
         let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, egui::vec2(1280.0, 800.0));
         h.state_mut().open_error = Some("the folder is gone".into());
         h.run_steps(2);
@@ -3723,18 +3382,13 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
     });
 }
 
-/// The smallest window the card is tested in: the narrowest and shortest one zoomed in to 300%.
 const TINY: egui::Vec2 = egui::vec2(214.0, 150.0);
 
-/// Home's own controls in view and where each stands, but for the card with the reason.
 fn home_controls(h: &Harness<'static, Shell>) -> Vec<(String, [f32; 4])> {
     let own = |w: &&crate::widgets::Entry| w.id.starts_with("home.") && !w.id.starts_with("home.notice");
     h.state().widgets().iter().filter(own).map(|w| (w.id.clone(), w.rect)).collect()
 }
 
-/// The card's close button and Escape take it away in a window of any size, short ones where the
-/// card leaves less than a row of the page clear among them. Then the page is what it was before:
-/// each control where it stood, and a project the card stood over opens again.
 #[test]
 fn the_reason_on_home_closes_and_gives_the_page_back() {
     use crate::state::RecentView;
@@ -3745,9 +3399,7 @@ fn the_reason_on_home_closes_and_gives_the_page_back() {
                 for by_key in [false, true] {
                     let case = format!("{theme:?} {view:?} {size:?} by key {by_key}");
                     let (mut h, host) = home_at_its_foot(theme, view, size);
-                    // Off the foot, where the page is longer while the card is up.
                     let page = egui::Rect::from_min_max(egui::pos2(0.0, crate::home::STRIP + crate::home::BAR), size.to_pos2());
-                    // The part in view of a recent project, once one shows enough of itself to click.
                     let project = |h: &Harness<'static, Shell>| {
                         let of = |w: &&crate::widgets::Entry| w.id.starts_with("home.recent.") && (w.kind == "row" || w.kind == "card");
                         let shown = h.state().widgets().iter().filter(of).map(|w| rect_of(h, &w.id).intersect(page));
@@ -3786,9 +3438,6 @@ fn the_reason_on_home_closes_and_gives_the_page_back() {
     });
 }
 
-/// By the keyboard alone, in the smallest window: Page Down and Page Up read a long reason to its
-/// end and back without moving the page, Tab still reaches what it reaches without the card, and
-/// the card's button with it, and an Escape for a menu or the search leaves the card.
 #[test]
 fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
     let why = "a folder on the way to the project could not be read ".repeat(16);
@@ -3800,7 +3449,6 @@ fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
         });
         drawn.expect("the reason is drawn")
     };
-    // Every control Tab stops at, in order, until it comes round.
     let stops = |h: &mut Harness<'static, Shell>| -> Vec<egui::Id> {
         let mut out = Vec::new();
         for _ in 0..200 {
@@ -3847,7 +3495,6 @@ fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
             let (all, through) = words(&h);
             assert!(through.top() <= all.top(), "{case}: back at the first row");
             assert_eq!(home_controls(&h), still, "{case}: the page stays");
-            // An Escape that closes something over Home is that thing's.
             h.state_mut().panels.menu = Some(crate::home::RECENT_SORT);
             h.run_steps(2);
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -3873,15 +3520,10 @@ fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
     });
 }
 
-/// Each failure is said afresh, from its first row, though the one before it had the same words and
-/// was read to its end: after the card was closed, and when it never left the window between the
-/// two; a failed opening's and a failed folder pick's alike. A new opening takes away what either
-/// said.
 #[test]
 fn a_reason_said_again_starts_at_its_first_row() {
     let why = "a folder on the way to the project could not be read ".repeat(16);
     let why = why.trim();
-    // The top of the reason as drawn, and the part of the window it is seen through.
     let top = |h: &Harness<'static, Shell>| {
         let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
             egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some((t.pos.y, c.clip_rect)),
@@ -3928,14 +3570,10 @@ fn a_reason_said_again_starts_at_its_first_row() {
     });
 }
 
-/// The card says the newest failure: a folder pick that fails takes the place of a failed opening,
-/// as an opening takes that of a failed pick. A pick called off says nothing, and leaves the reason
-/// shown where the person had read to.
 #[test]
 fn the_newest_failure_is_the_one_home_says() {
     let (opening, picker) = ("the project could not be read ".repeat(24), "no folder picker could be shown ".repeat(24));
     let (opening, picker) = (opening.trim(), picker.trim());
-    // The top of the reason that ends with `why` as drawn, if it is.
     let top = |h: &Harness<'static, Shell>, why: &str| {
         h.output().shapes.iter().find_map(|c| match &c.shape {
             egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some(t.pos.y),
@@ -3974,9 +3612,6 @@ fn the_newest_failure_is_the_one_home_says() {
     });
 }
 
-/// The card with the reason hides nothing for good and passes no click on: Home scrolls until its
-/// last recent project and its footer are clear of the card, and a click on the card opens no
-/// project under it.
 #[test]
 fn the_reason_on_home_leaves_the_page_in_reach_and_takes_its_own_clicks() {
     use crate::state::RecentView;
@@ -3985,7 +3620,6 @@ fn the_reason_on_home_leaves_the_page_in_reach_and_takes_its_own_clicks() {
             let (mut h, host) = home_at_its_foot(theme, view, egui::vec2(1280.0, 800.0));
             h.state_mut().open_error = Some("the folder is gone".into());
             h.run_steps(2);
-            // Before the page is scrolled on, the card stands over the recent projects.
             let card = rect_of(&h, "home.notice");
             click(&mut h, card.center());
             h.run_steps(2);
@@ -4013,13 +3647,10 @@ fn opening_from_the_workspace_says_it_waits_and_why_it_failed_and_keeps_the_proj
     assert_eq!(shell.title(), "Commerce platform — Archforge", "the open project stays");
     assert!(shell.session.is_some());
     assert_eq!(shell.open_error.as_deref(), Some("the open project's last changes could not be written"));
-    // The next change to the open project clears it.
     add_schema(&mut h, "shop");
     assert!(h.state().open_error.is_none());
 }
 
-/// The refusal of diagrams of `kinds` as the window words it in German, checked to be translated
-/// and to name each kind given, and `template` of the catalogues with it as `{why}`.
 fn refused_in_german(kinds: &[&str], template: &str) -> (String, String) {
     let kinds: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
     crate::i18n::set_language("en");
@@ -4031,9 +3662,6 @@ fn refused_in_german(kinds: &[&str], template: &str) -> (String, String) {
     (german, around)
 }
 
-/// AR-548: an opening refused for diagrams of kinds Archforge does not support says so in the
-/// user's words, each kind once, in the status bar and on Home; the project shown, the one parked
-/// and the model's revision stay as they were.
 #[test]
 fn an_opening_refused_for_unsupported_diagram_kinds_says_so_and_keeps_the_projects() {
     in_both_appearances(|theme| {
@@ -4059,7 +3687,6 @@ fn an_opening_refused_for_unsupported_diagram_kinds_says_so_and_keeps_the_projec
         assert!(shell.tabs[0].parked.is_some() && shown == Some("/tmp/Library.archforge".into()), "{theme:?}");
         assert_eq!(shell.session.as_ref().map(|s| s.revision()), Some(revision), "{theme:?}");
         assert!(painted_has(&h, &line), "{theme:?}: {:?}", painted(&h));
-        // Home says it too, with the projects still open in their tabs.
         h.state_mut().go_home();
         h.run_steps(2);
         let start: String = line.chars().take(60).collect();
@@ -4068,7 +3695,6 @@ fn an_opening_refused_for_unsupported_diagram_kinds_says_so_and_keeps_the_projec
     });
 }
 
-/// The sentence names the first few kinds, each once and cut short, and one with no kind at all.
 #[test]
 fn the_unsupported_kinds_sentence_names_a_few_kinds_each_once() {
     crate::i18n::set_language("en");
@@ -4081,8 +3707,6 @@ fn the_unsupported_kinds_sentence_names_a_few_kinds_each_once() {
     assert!(said(&[&long]).contains(&format!("({});", "k".repeat(64))), "a kind is cut short");
 }
 
-/// A project with an ER diagram, then a schema "shop" added as unsaved work, and the rows of it
-/// before "shop" with the diagram's kind as no notation knows it.
 fn work_and_unsupported() -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, std::sync::Arc<archforge_mof::rows::Rows>) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     let s = h.state_mut().session.as_mut().unwrap();
@@ -4098,8 +3722,6 @@ fn work_and_unsupported() -> (Harness<'static, Shell>, std::sync::Arc<SavingHost
     (h, host, std::sync::Arc::new(rows))
 }
 
-/// AR-548: rows handed over with such diagrams build no model, and the status bar says why in the
-/// user's words, never the store's.
 #[test]
 fn a_model_of_unsupported_diagram_kinds_says_why_in_the_status_bar() {
     let rows = work_and_unsupported().2;
@@ -4115,8 +3737,6 @@ fn a_model_of_unsupported_diagram_kinds_says_why_in_the_status_bar() {
     }
 }
 
-/// AR-548: broken default-diagram bindings are no unsupported kind: the status bar and a refused
-/// restore or switch give the store's own English words for them, as before the kind check.
 #[test]
 fn broken_bindings_keep_the_stores_words() {
     let broken = |n: u8| archforge_notations::BrokenBinding {
@@ -4133,8 +3753,6 @@ fn broken_bindings_keep_the_stores_words() {
     }
 }
 
-/// AR-548: a restore of a version, or a switch to a branch, holding diagrams of kinds Archforge
-/// does not support is refused in the user's words, never the store's, and the work stays.
 #[test]
 fn a_restore_or_a_switch_to_unsupported_diagram_kinds_says_so_and_keeps_the_work() {
     for restore in [true, false] {
@@ -4151,7 +3769,6 @@ fn a_restore_or_a_switch_to_unsupported_diagram_kinds_says_so_and_keeps_the_work
                 host.switches.lock().unwrap().remove(0).check.send(Ok(rows)).unwrap();
                 h.run_steps(4);
             }
-            // A restore adds that nothing was changed, as for any version it can't build.
             let (said, expected) = refused_in_german(&["legacy.kind"], if restore { "{why} Nothing was changed." } else { "{why}" });
             assert_eq!(h.state().save_error.as_deref(), Some(expected.as_str()), "restore {restore}");
             assert!(painted_has(&h, &said), "restore {restore}: {:?}", painted(&h));
@@ -4172,7 +3789,6 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     assert_eq!(h.state().active, Some(1));
     assert_eq!(h.state().title(), "Library — Archforge");
     add_schema(&mut h, "books");
-    // The first tab shows its own model again, and its rows name it.
     let at = rect_of(&h, "workspace.header.project.0").center();
     click(&mut h, egui::pos2(at.x - 20.0, at.y));
     h.run_steps(2);
@@ -4181,7 +3797,6 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     add_schema(&mut h, "crm");
     let last = host.written.lock().unwrap().last().unwrap().0.clone();
     assert_eq!(last, std::path::PathBuf::from("/tmp/Commerce platform.archforge"));
-    // Home keeps both open; a tab on Home's bar shows its project again.
     let at = rect_of(&h, "workspace.header.home").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4192,17 +3807,12 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     h.run_steps(2);
     assert_eq!(h.state().active, Some(1));
     assert_eq!(schema_names(&h), ["books"]);
-    // Opening a project already open shows its tab.
     h.state_mut().open_project(commerce());
     assert_eq!(h.state().active, Some(0));
     assert_eq!(h.state().tabs.len(), 2);
-    // The close button asks the host to close its project; the tab stays until it has, and stays
-    // when it could not, saying why.
     let at = rect_of(&h, "workspace.header.project.0.close").center();
     click(&mut h, at);
     h.run_steps(2);
-    // It holds unsaved changes, so it asks: Save, its label white on the accent, and once
-    // saved it closes.
     let save = rect_of(&h, "close-ask.save");
     assert_eq!(label_colours(&h, "Save", save), [egui::Color32::from(crate::ux::palette(false).on_accent)]);
     let at = save.center();
@@ -4212,23 +3822,19 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     h.run_steps(2);
     assert_eq!(host.closed.lock().unwrap().as_slice(), [std::path::PathBuf::from("/tmp/Commerce platform.archforge")]);
     assert!(h.state().tabs.len() == 2 && h.state().tabs[0].closing());
-    // While it closes it steps aside: the tab beside it shows, and it cannot be shown.
     assert_eq!(h.state().active, Some(1));
     h.state_mut().activate(0);
     assert_eq!(h.state().active, Some(1), "a closing tab is not shown");
     host.closings.lock().unwrap().pop().unwrap().send(Err("the disk is full".into())).unwrap();
     h.run_steps(2);
-    // Refused, it comes back to the front, saying why.
     assert!(h.state().tabs.len() == 2 && !h.state().tabs[0].closing());
     assert_eq!(h.state().active, Some(0));
     assert_eq!(h.state().close_error(), Some(&crate::CloseError::Said("the disk is full".into())));
     let mut kept = schema_names(&h);
     kept.sort();
     assert_eq!(kept, ["crm", "shop"], "the project stays shown with its model");
-    // Its next change clears the word; once closed, the tab beside it shows, and Home after the last.
     add_schema(&mut h, "billing");
     assert_eq!(h.state().close_error(), None);
-    // Unsaved again: Don't save closes it without writing, put back to its last save.
     let at = rect_of(&h, "workspace.header.project.0.close").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4251,7 +3857,6 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     assert!(ids(&h).iter().any(|i| i == "home.start.open-project"), "Home after the last tab");
 }
 
-/// The most tabs a window opens stay left of Help at every width, down to the smallest window.
 #[test]
 fn eight_tabs_stay_left_of_help_at_every_width_down_to_the_smallest_window() {
     for w in [640.0, 900.0, 1600.0] {
@@ -4293,7 +3898,6 @@ fn the_recent_list_keeps_each_project_once_newest_first_and_drops_what_it_cannot
     state.remember("P15", &std::env::temp_dir().join("P15.archforge"), 100);
     assert_eq!((state.recent[0].name.as_str(), state.recent[0].opened), ("P15", 100));
     assert_eq!(state.recent.iter().filter(|r| r.name == "P15").count(), 1, "once");
-    // A preferences file may hold anything: what the window does not take is dropped.
     let at = |file: &str| std::env::temp_dir().join(file);
     let entry = |name: &str, path: std::path::PathBuf| crate::state::RecentProject { name: name.into(), path, opened: 1, view: None, branch: None };
     let long = "x".repeat(230);
@@ -4309,7 +3913,6 @@ fn the_recent_list_keeps_each_project_once_newest_first_and_drops_what_it_cannot
     ];
     state.sanitize();
     assert_eq!(state.recent.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Good", long.as_str()], "a long valid name stays");
-    // One entry of the wrong shape is left out, not the whole state.
     let read: UiState =
         serde_json::from_str(r#"{"theme":"dark","recent":[{"name":"Kept","path":"/k.archforge","opened":5},{"name":null,"opened":-1},7]}"#).unwrap();
     assert_eq!(read.theme, ThemeKind::Dark);
@@ -4334,7 +3937,6 @@ fn a_recent_project_opens_from_its_row_or_shows_its_tab() {
     tx.send(Ok(crate::Opened { name: "Shop".into(), path, ..Default::default() })).unwrap();
     h.run_steps(4);
     assert_eq!(h.state().title(), "Shop — Archforge");
-    // On Home again, the row of the open project shows its tab without asking the host.
     let at = rect_of(&h, "workspace.header.home").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4345,7 +3947,6 @@ fn a_recent_project_opens_from_its_row_or_shows_its_tab() {
     assert_eq!(h.state().active, Some(0));
 }
 
-/// The project shown, its tab closed and its Recent row chosen while the host closes it.
 fn reopened_while_closing(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().state.theme = theme;
@@ -4359,8 +3960,6 @@ fn reopened_while_closing(theme: ThemeKind) -> (Harness<'static, Shell>, std::sy
     (h, host)
 }
 
-/// An opening waiting for its tab to close keeps waiting while a folder pick waits, once the closing
-/// ends, and runs when the pick is answered: the pick would turn it away (AR-737).
 #[test]
 fn a_reopen_waits_for_a_folder_pick_answered_after_its_tab_closed() {
     in_both_appearances(|theme| {
@@ -4377,8 +3976,6 @@ fn a_reopen_waits_for_a_folder_pick_answered_after_its_tab_closed() {
     });
 }
 
-/// An opening of a project whose tab is closing waits for the closing, then opens it afresh in a
-/// tab of its own; asked for twice, it opens once (AR-748).
 #[test]
 fn a_project_opened_while_its_tab_closes_opens_again_once_closed() {
     in_both_appearances(|theme| {
@@ -4389,7 +3986,6 @@ fn a_project_opened_while_its_tab_closes_opens_again_once_closed() {
         host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
         h.step();
         h.step();
-        // The frame that took the closing asked for the next, which takes the opening's answer.
         let asked = h.ctx.repaint_causes().iter().any(|c| c.file.ends_with("ui-egui/src/lib.rs"));
         assert!(asked, "{theme:?}: {:?}", h.ctx.repaint_causes());
         h.run_steps(1);
@@ -4399,7 +3995,6 @@ fn a_project_opened_while_its_tab_closes_opens_again_once_closed() {
         assert!(host.opens.lock().unwrap().is_empty(), "{theme:?}: the second ask opened nothing more");
         assert_eq!((h.state().tabs.len(), h.state().active, h.state().title().as_str()), (1, Some(0), "Commerce platform — Archforge"));
         assert!(!h.state().tabs[0].closing() && !h.state().holding.pending());
-        // Asked twice and the opening failed: the host is not asked again behind the failure.
         let (mut h, host) = reopened_while_closing(theme);
         let at = rect_of(&h, "home.recent.0").center();
         click(&mut h, at);
@@ -4414,7 +4009,6 @@ fn a_project_opened_while_its_tab_closes_opens_again_once_closed() {
     });
 }
 
-/// A closing refused while an opening of its project waits keeps the tab, which shows, saying why.
 #[test]
 fn a_project_opened_while_its_closing_is_refused_shows_its_tab() {
     in_both_appearances(|theme| {
@@ -4434,8 +4028,6 @@ fn a_project_opened_while_its_closing_is_refused_shows_its_tab() {
     });
 }
 
-/// Once its tab has closed, the waiting opening also waits for another opening or the New project
-/// dialog under way, which would drop it (AR-748).
 #[test]
 fn a_project_opened_while_its_tab_closes_waits_for_another_opening_and_the_new_project_dialog() {
     in_both_appearances(|theme| {
@@ -4459,9 +4051,6 @@ fn a_project_opened_while_its_tab_closes_waits_for_another_opening_and_the_new_p
     });
 }
 
-/// An opening waiting for a tab's closing is no change under way: a hold in another tab starts,
-/// and the opening, once the closing ends, waits for that hold, then for an opening queued behind
-/// it, so that one does not drop it (AR-748).
 #[test]
 fn a_project_waiting_for_its_tab_to_close_does_not_hold_up_another_tab() {
     in_both_appearances(|theme| {
@@ -4483,7 +4072,6 @@ fn a_project_waiting_for_its_tab_to_close_does_not_hold_up_another_tab() {
         tx.send(Ok(crate::Opened { name: "Shop".into(), path: shop, ..Default::default() })).unwrap();
         h.run_steps(3);
         assert_eq!(host.opens.lock().unwrap().pop().map(|(p, _)| p), Some(COMMERCE.into()));
-        // Asked for again during the hold, its tab gone by then: still one opening, not retried.
         let (mut h, host) = saving_harness(Some(commerce()), None);
         h.state_mut().state.theme = theme;
         h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
@@ -4503,9 +4091,6 @@ fn a_project_waiting_for_its_tab_to_close_does_not_hold_up_another_tab() {
     });
 }
 
-/// Two projects reopened after their tabs closed: the first one's failure, named, stays shown
-/// while the second opens and after it has opened, its first model handed over too, until the
-/// person changes it (AR-748).
 #[test]
 fn a_reopen_that_failed_stays_said_while_the_next_reopen_opens() {
     in_both_appearances(|theme| {
@@ -4515,7 +4100,6 @@ fn a_reopen_that_failed_stays_said_while_the_next_reopen_opens() {
             let library = std::path::PathBuf::from("/tmp/Library.archforge");
             h.state_mut().open_project(crate::Opened { name: "Library".into(), path: library.clone(), ..Default::default() });
             h.run_steps(3);
-            // What Library holds, read back as it opens again, or nothing: a fresh model is handed over.
             let model = Some(rows_now(&h)).filter(|_| read_back);
             h.state_mut().close_tab(1);
             h.state_mut().close_tab(0);
@@ -4541,8 +4125,6 @@ fn a_reopen_that_failed_stays_said_while_the_next_reopen_opens() {
     });
 }
 
-/// A reopen refused at once, every tab taken by an opening that went before it, says so with the
-/// project's name (AR-748).
 #[test]
 fn a_reopen_with_no_tab_free_says_which_project() {
     in_both_appearances(|theme| {
@@ -4569,8 +4151,6 @@ fn a_reopen_with_no_tab_free_says_which_project() {
     });
 }
 
-/// Openings that waited for a hold show their open tabs while another project is opening, and
-/// what waited behind them runs (AR-748).
 #[test]
 fn openings_after_a_hold_show_open_tabs_while_another_project_opens() {
     in_both_appearances(|theme| {
@@ -4585,7 +4165,6 @@ fn openings_after_a_hold_show_open_tabs_while_another_project_opens() {
         end_hold(&mut h, Shell::end_hold);
         assert_eq!(*host.closed.lock().unwrap(), [std::path::PathBuf::from(COMMERCE)], "{theme:?}: shown, then closed");
         assert_eq!(host.opens.lock().unwrap().len(), 1, "{theme:?}: Shop is still opening");
-        // The opening alone shows Commerce's tab before Shop has opened.
         let (mut h, host) = saving_harness(Some(commerce()), None);
         h.state_mut().state.theme = theme;
         h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
@@ -4598,8 +4177,6 @@ fn openings_after_a_hold_show_open_tabs_while_another_project_opens() {
     });
 }
 
-/// A quit asked for while an opening waits for its tab's closing keeps it from starting; called
-/// off, the opening goes on (AR-748).
 #[test]
 fn a_project_waiting_for_its_tab_to_close_does_not_open_while_quitting() {
     in_both_appearances(|theme| {
@@ -4608,7 +4185,6 @@ fn a_project_waiting_for_its_tab_to_close_does_not_open_while_quitting() {
         h.state_mut().request_quit();
         h.run_steps(3);
         assert!(h.state().quit_confirmed() && host.opens.lock().unwrap().is_empty(), "{theme:?}: the window is closing");
-        // A quit still asking about another project's changes, then called off.
         let (mut h, host) = edited_project();
         h.state_mut().state.theme = theme;
         h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
@@ -4624,7 +4200,6 @@ fn a_project_waiting_for_its_tab_to_close_does_not_open_while_quitting() {
         let ours = |h: &Harness<'static, Shell>| h.ctx.repaint_causes().iter().any(|c| c.file.ends_with("ui-egui/src/lib.rs"));
         h.step();
         assert!(!ours(&h), "{theme:?}: only the person's answer moves it on: {:?}", h.ctx.repaint_causes());
-        // Cancel, pressed and let go in one frame: that frame asks for the next.
         let at = rect_of(&h, "close-ask.cancel").center();
         let button =
             |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
@@ -4638,14 +4213,10 @@ fn a_project_waiting_for_its_tab_to_close_does_not_open_while_quitting() {
     });
 }
 
-/// The folder a test's pick answers with.
 const PICKED: &str = "/Users/robin/Picked";
 
-/// Every kind of folder pick.
 const PICKS: [crate::Pick; 3] = [crate::Pick::Open, crate::Pick::Pin, crate::Pick::Location];
 
-/// A folder pick for `pick` waiting, its answer for the test to send: a Location pick asked from the
-/// New project dialog, opened for it.
 fn pick_waiting(h: &mut Harness<'static, Shell>, pick: crate::Pick) -> std::sync::mpsc::Sender<Picked> {
     if pick == crate::Pick::Location {
         crate::new_project::open(h.state_mut());
@@ -4657,7 +4228,6 @@ fn pick_waiting(h: &mut Harness<'static, Shell>, pick: crate::Pick) -> std::sync
     answer
 }
 
-/// Counts the picks the shell withdraws from its host (`Services::withdraw_pick`).
 fn count_withdrawals(h: &mut Harness<'static, Shell>) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = count.clone();
@@ -4667,8 +4237,6 @@ fn count_withdrawals(h: &mut Harness<'static, Shell>) -> std::sync::Arc<std::syn
     count
 }
 
-/// Whether [`PICKED`] was taken for `pick`: a project opening, a folder pinned, or the New project
-/// dialog's folder.
 fn pick_taken(h: &Harness<'static, Shell>, host: &SavingHost, pick: crate::Pick) -> bool {
     let picked = std::path::Path::new(PICKED);
     match pick {
@@ -4678,10 +4246,6 @@ fn pick_taken(h: &Harness<'static, Shell>, host: &SavingHost, pick: crate::Pick)
     }
 }
 
-/// A folder pick whose picker never answers (none appeared, or it was lost) keeps nothing off for
-/// good: Open project and Pin a folder stay on while it waits, and Change… while its own does.
-/// Choosing the command again lets the old pick go, withdrawn from the host once, and asks anew;
-/// the new pick's answer is taken, and the old one's opens, pins or changes nothing (AR-760).
 #[test]
 fn a_folder_pick_that_never_answers_keeps_its_command_on_and_asking_again_takes_its_place() {
     for pick in PICKS {
@@ -4728,17 +4292,12 @@ fn a_folder_pick_that_never_answers_keeps_its_command_on_and_asking_again_takes_
     }
 }
 
-/// A quit by `request_quit`, the window's close button, ⌘Q or a field letting go first goes ahead
-/// while an Open, a Pin or a Location pick waits, and the pick goes with it, withdrawn from the host
-/// once (AR-738): an answer that comes after all, or in the quit's own frame, opens, pins or
-/// changes nothing (AR-759).
 #[test]
 fn a_quit_goes_ahead_while_a_folder_pick_waits_and_lets_the_pick_go() {
     let ways: [(&str, fn(&mut Harness<'static, Shell>)); 4] = [
         ("request_quit", |h| h.state_mut().request_quit()),
         ("the close button", |h| h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close)),
         ("⌘Q", |h| {
-            // In the input of one frame, as the answer is: kittest runs a frame per event it queues.
             let modifiers = egui::Modifiers::MAC_CMD.plus(egui::Modifiers::COMMAND);
             h.input_mut().events.push(egui::Event::Key { key: egui::Key::Q, physical_key: None, pressed: true, repeat: false, modifiers });
         }),
@@ -4758,7 +4317,6 @@ fn a_quit_goes_ahead_while_a_folder_pick_waits_and_lets_the_pick_go() {
             h.run_steps(3);
             assert!(h.state().quit_confirmed(), "{what}: the quit goes ahead");
             assert_eq!(withdrawn.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}: the pick is withdrawn from the host once");
-            // The pick was let go: an answer still sent finds nobody waiting for it.
             assert!(answer.send(Picked::Folder(PICKED.into())).is_err(), "{what}: the pick is let go");
             h.run_steps(3);
             assert!(!pick_taken(&h, &host, pick), "{what}: the answer does nothing");
@@ -4766,10 +4324,6 @@ fn a_quit_goes_ahead_while_a_folder_pick_waits_and_lets_the_pick_go() {
     });
 }
 
-/// A quit asking about unsaved changes keeps a waiting pick's answer until the question is
-/// answered: called off with Cancel, the pick still waits and its answer, come meanwhile or after,
-/// is taken, nothing withdrawn; gone ahead with Don't save, the answer that came meanwhile does
-/// nothing (AR-759) and the pick is withdrawn from the host (AR-738).
 #[test]
 fn a_quit_asking_about_unsaved_changes_holds_a_folder_picks_answer_until_it_is_answered() {
     in_both_appearances(|theme| {
@@ -4809,8 +4363,6 @@ fn a_quit_asking_about_unsaved_changes_holds_a_folder_picks_answer_until_it_is_a
     });
 }
 
-/// A quit waiting for a hold keeps a waiting pick's answer too, and lets the pick go once it goes
-/// ahead after the hold: the answer does nothing (AR-759).
 #[test]
 fn a_quit_waiting_for_a_hold_holds_a_folder_picks_answer_and_then_lets_it_go() {
     in_both_appearances(|theme| {
@@ -4847,7 +4399,6 @@ fn home_sorts_the_recent_projects_by_name_and_shows_them_as_a_gallery() {
         path
     };
     assert_eq!(first(&mut h), std::path::PathBuf::from("/tmp/beta.archforge"), "the last opened first");
-    // Sorted by name, whatever the case.
     let at = rect_of(&h, "home.recent.sort").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4856,7 +4407,6 @@ fn home_sorts_the_recent_projects_by_name_and_shows_them_as_a_gallery() {
     h.run_steps(2);
     assert_eq!(h.state().state.recent_sort, crate::state::RecentSort::Name);
     assert_eq!(first(&mut h), std::path::PathBuf::from("/tmp/Alpha.archforge"));
-    // The gallery: one card a project, which opens it too; the choice is kept with the state.
     let at = rect_of(&h, "home.recent.grid").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4897,17 +4447,14 @@ fn a_pinned_folder_is_pinned_from_the_picker_opens_the_project_picker_in_it_and_
     click(&mut h, at);
     h.run_steps(2);
     assert_eq!(h.state().state.pinned, [std::path::PathBuf::from("/Users/robin/Work/Models")]);
-    // Pinning it again adds nothing.
     let at = rect_of(&h, "home.pin-folder").center();
     click(&mut h, at);
     h.run_steps(2);
     assert_eq!(h.state().state.pinned.len(), 1);
-    // A click on the tile starts the project picker in the folder.
     let at = rect_of(&h, "home.pinned.0").center();
     click(&mut h, at);
     h.run_steps(2);
     assert_eq!(started_in.lock().unwrap().pop(), Some(Some(std::path::PathBuf::from("/Users/robin/Work/Models"))));
-    // Its menu unpins it, and the tile goes.
     let at = rect_of(&h, "home.pinned.0.more").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -4917,14 +4464,11 @@ fn a_pinned_folder_is_pinned_from_the_picker_opens_the_project_picker_in_it_and_
     h.run_steps(2);
     assert!(h.state().state.pinned.is_empty());
     assert!(!ids(&h).iter().any(|i| i == "home.pinned.0"));
-    // A preferences file's pins are checked like its recent projects.
     let mut state: crate::state::UiState = serde_json::from_str(r#"{"pinned":["/a/Models","relative/x","/a/Models",7,"/"]}"#).unwrap();
     state.sanitize();
     assert_eq!(state.pinned, [std::path::PathBuf::from("/a/Models")]);
 }
 
-/// A folder whose path is not text is never pinned or listed, so the preferences file can always
-/// be written.
 #[cfg(unix)]
 #[test]
 fn a_folder_whose_path_is_not_text_is_neither_pinned_nor_listed_and_the_preferences_still_write() {
@@ -4949,13 +4493,11 @@ fn homes_search_finds_projects_and_actions_and_runs_them_from_the_keyboard() {
     h.run_steps(2);
     let results = |h: &Harness<'static, Shell>| ids(h).iter().filter(|i| i.starts_with("home.header.search.result.")).count();
     assert_eq!(results(&h), 0, "closed until asked");
-    // A click opens it: the recent projects and every action, no query needed.
     let at = rect_of(&h, "home.header.search").center();
     click(&mut h, at);
     h.run_steps(2);
     assert!(h.state().home_search.open);
     assert!(results(&h) >= 2 + 4, "{:?}", ids(&h));
-    // Typing narrows the list; Enter runs the first match.
     h.event(egui::Event::Text("shop".into()));
     h.run_steps(2);
     assert_eq!(results(&h), 1, "only Shop: {:?}", ids(&h));
@@ -4964,18 +4506,15 @@ fn homes_search_finds_projects_and_actions_and_runs_them_from_the_keyboard() {
     let (path, _tx) = host.opens.lock().unwrap().pop().expect("Enter opened the project");
     assert_eq!(path, std::path::PathBuf::from("/tmp/Shop.archforge"));
     assert!(!h.state().home_search.open, "running a result closes the search");
-    // The shortcut opens it again; an action runs from the keyboard.
     key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert!(h.state().home_search.open);
     h.event(egui::Event::Text("dark".into()));
     h.run_steps(2);
     assert_eq!(results(&h), 1);
-    // With Shift too, which the field would otherwise take to end its input.
     key(&mut h, egui::Key::Enter, egui::Modifiers::SHIFT);
     h.run_steps(2);
     assert!(h.state().state.theme.is_dark());
-    // The arrows move the highlight round the list; Esc closes and forgets the query.
     key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
     h.run_steps(2);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -4985,8 +4524,6 @@ fn homes_search_finds_projects_and_actions_and_runs_them_from_the_keyboard() {
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     h.run_steps(1);
     assert_eq!(h.state().home_search.highlight, 1);
-    // With a modifier the arrows and Esc move and close nothing, and Enter runs nothing with Control
-    // or the command key (with Shift or Alt it runs, as the field would end its input on them).
     let enter = NOT_ALONE[2..].iter().map(|m| (egui::Key::Enter, *m));
     for (k, more) in [egui::Key::ArrowDown, egui::Key::Escape].into_iter().flat_map(|k| NOT_ALONE.map(|m| (k, m))).chain(enter) {
         key(&mut h, k, more);
@@ -5032,7 +4569,6 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
         shell,
     );
     h.run_steps(2);
-    // However often the search opens, the folders are searched once while an answer is due.
     for _ in 0..3 {
         key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -5040,8 +4576,6 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
     key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(asked.lock().unwrap().as_slice(), [vec![std::path::PathBuf::from("/Users/robin/Work")]], "one search of the pinned folders");
-    // The answer comes, and its wake is called: the projects found join the list, which keeps its
-    // highlight on the row highlighted, the pinned folder, wherever the rows found put it.
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     assert_eq!(h.state().home_search.highlight, 1);
     let (tx, wake) = pending.lock().unwrap().pop().unwrap();
@@ -5058,7 +4592,6 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
     h.run_steps(2);
     assert_eq!(results(&h), 1, "{:?}", ids(&h));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // A project that is a recent one too is listed once; one is found by where it lives as well.
     key(&mut h, egui::Key::K, egui::Modifiers::COMMAND);
     h.run_steps(2);
     h.event(egui::Event::Text("shop".into()));
@@ -5076,9 +4609,6 @@ fn homes_search_finds_the_projects_in_the_pinned_folders_one_search_at_a_time_an
     assert_eq!(asked.lock().unwrap().len(), 2, "each opening after an answer searches again");
 }
 
-/// Home's search grows for the folders a project lies in as it does for an element's packages: they are whole
-/// where the window has room for them, and cut at their front where it has not, whole on hover. A project
-/// found in a pinned folder and one opened lately from the projects folder read alike.
 #[test]
 fn homes_search_shows_the_whole_folders_of_a_project_as_far_as_the_window_goes() {
     crate::i18n::set_language("en");
@@ -5116,7 +4646,6 @@ fn homes_search_cuts_folders_at_their_front(recent: bool) {
     h.run_steps(3);
     let whole = format!("Work / {}", within.join(" / "));
     let row = "home.header.search.result.0";
-    // In the search's row alone, as Home lists a project opened lately with its folders too.
     let in_row = |h: &Harness<'static, Shell>| texts_in(h, rect_of(h, row)).into_iter().map(|(text, _)| text).collect::<Vec<_>>();
     assert!(in_row(&h).contains(&whole), "{:?}", in_row(&h));
     let (wide, field) = (rect_of(&h, row), rect_of(&h, "home.header.search"));
@@ -5176,12 +4705,9 @@ fn a_save_of_the_project_open_before_never_marks_the_next_one_saved() {
 
 #[test]
 fn every_ui_state_field_is_read() {
-    // Every UI state field is read somewhere outside its own definition.
     let value = serde_json::to_value(UiState::default()).unwrap();
     let fields: Vec<&String> = value.as_object().unwrap().keys().collect();
     let mut sources = String::new();
-    /// Adds the text of the sources under `dir` but the state and the tests to `sources`; a
-    /// listing that fails part way fails the test.
     fn collect(dir: &std::path::Path, sources: &mut String) {
         for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
             let path = entry.path();
@@ -5197,7 +4723,6 @@ fn every_ui_state_field_is_read() {
     assert!(unread.is_empty(), "UI state fields nothing reads: {unread:?}");
 }
 
-/// A context that has run one frame, so its fonts are there.
 fn framed_context() -> egui::Context {
     let ctx = egui::Context::default();
     let mut out = ctx.run_ui(Default::default(), |_| {});
@@ -5205,8 +4730,6 @@ fn framed_context() -> egui::Context {
     ctx
 }
 
-/// Installed fonts over a fake source of egui's own bundled faces: no system font is read. A
-/// language whose script the bundled faces do not draw takes an installed family behind them.
 mod installed_fonts {
     use std::sync::Arc;
     use std::time::Duration;
@@ -5218,13 +4741,11 @@ mod installed_fonts {
     fn bytes(key: &str) -> Vec<u8> {
         let defs = egui::FontDefinitions::default();
         match key {
-            // Cut inside its table directory: refused by the parser egui loads fonts with.
             "broken" => (*defs.font_data["Hack"].font).as_ref()[..40].to_vec(),
             key => (*defs.font_data[key].font).as_ref().to_vec(),
         }
     }
 
-    /// One whole window frame; the viewport commands it sent.
     fn frame(s: &mut Shell, ctx: &egui::Context) -> Vec<egui::ViewportCommand> {
         let input =
             egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
@@ -5247,7 +4768,6 @@ mod installed_fonts {
         }
     }
 
-    /// A font scan that panics leaves no fallback order and nothing in flight to wait for.
     #[test]
     fn a_scan_that_panics_leaves_nothing_to_wait_for() {
         let mut s = Shell::new(Services::default(), NOTATIONS, &SCREENS);
@@ -5259,8 +4779,6 @@ mod installed_fonts {
         assert!(s.fonts.settled(&ctx), "the scan reported: nothing in flight");
     }
 
-    /// Installed fonts named as the script fallbacks, each served from a file of its own: egui's
-    /// bundled faces stand in for them, or real faces for the glyph test.
     struct Scripts(Vec<(&'static str, Vec<u8>)>);
 
     impl FontSource for Scripts {
@@ -5279,14 +4797,11 @@ mod installed_fonts {
                 })
                 .collect()
         }
-        /// The bytes of the face `entry` names, or a refusal when none of that name is served.
         fn read(&self, entry: &FontEntry, _cap: u64) -> Result<Vec<u8>, String> {
             self.0.iter().find(|(f, _)| *f == entry.key).map(|(_, b)| b.clone()).ok_or_else(|| "gone".to_string())
         }
     }
 
-    /// A shell whose installed fonts come from `source`, framed until its scan has finished, with
-    /// the context it was framed in.
     fn scripted(source: Scripts) -> (Shell, egui::Context) {
         let mut s = Shell::new(Services::default(), NOTATIONS, &SCREENS);
         s.services.fonts = Some(Arc::new(source));
@@ -5296,7 +4811,6 @@ mod installed_fonts {
         (s, ctx)
     }
 
-    /// Frames until `done` holds, at most 5 s.
     fn until(s: &mut Shell, ctx: &egui::Context, done: impl Fn(&Shell) -> bool) {
         for _ in 0..500 {
             frame(s, ctx);
@@ -5319,27 +4833,23 @@ mod installed_fonts {
         let (mut s, ctx) = scripted(Scripts(vec![("Hiragino Sans", hack.clone()), ("Noto Sans CJK SC", hack.clone()), ("Hack", hack)]));
         s.state.language = "en".into();
         i18n::set_language("en");
-        // In English only the Chinese fallback is loaded: it draws kana and the language list too.
         until(&mut s, &ctx, |s| s.fonts.fallback_order().len() == 1);
         assert_eq!(s.fonts.fallback_order(), ["fallback:Noto Sans CJK SC"]);
         let chain = proportional(&ctx);
         assert_eq!(chain.last().map(String::as_str), Some("fallback:Noto Sans CJK SC"), "{chain:?}");
         assert_eq!(chain.first().map(String::as_str), Some("Ubuntu-Light"), "the bundled face still draws Latin text");
         assert_eq!(ctx.fonts(|f| f.definitions().families[&egui::FontFamily::Monospace].last().cloned()), Some("fallback:Noto Sans CJK SC".into()));
-        // Japanese loads its own family and puts it first, so kanji take the Japanese forms.
         s.state.language = "ja".into();
         i18n::set_language("ja");
         until(&mut s, &ctx, |s| s.fonts.fallback_order().len() == 2);
         assert_eq!(s.fonts.fallback_order(), ["fallback:Hiragino Sans", "fallback:Noto Sans CJK SC"]);
         let chain = proportional(&ctx);
         assert_eq!(chain[chain.len() - 2..], ["fallback:Hiragino Sans".to_string(), "fallback:Noto Sans CJK SC".to_string()], "{chain:?}");
-        // Back in Chinese the Chinese family leads again; nothing is loaded twice.
         s.state.language = "zh-Hans".into();
         i18n::set_language("zh-Hans");
         until(&mut s, &ctx, |s| s.fonts.fallback_order().first().is_some_and(|k| k == "fallback:Noto Sans CJK SC"));
         assert_eq!(s.fonts.fallback_order(), ["fallback:Noto Sans CJK SC", "fallback:Hiragino Sans"]);
         assert_eq!(s.fonts.in_flight(), 0);
-        // Each fallback is given to egui once, moved onto the bundled face's baseline.
         let data = ctx.fonts(|f| f.definitions().font_data.clone());
         for family in ["Hiragino Sans", "Noto Sans CJK SC"] {
             assert_ne!(data[&format!("fallback:{family}")].tweak.y_offset_factor, 0.0, "{family} as a fallback sits on the bundled baseline");
@@ -5353,7 +4863,6 @@ mod installed_fonts {
             "a face on its own baseline moves nowhere"
         );
         assert_eq!(crate::fonts::baseline_shift(b"not a font", 0, &bytes("Ubuntu-Light"), 0), 0.0);
-        // Served, nothing is said.
         assert_eq!((s.fonts.unserved("ja"), s.fonts.unserved("zh-Hans"), s.fonts.take_notice()), (None, None, None));
         s.state.language = "en".into();
         i18n::set_language("en");
@@ -5370,7 +4879,6 @@ mod installed_fonts {
         assert!(s.fonts.fallback_order().is_empty());
         assert_eq!(s.fonts.in_flight(), 0);
         assert!(s.fonts.settled(&ctx), "a screenshot does not wait for a font that is not there");
-        // Logged once, in English.
         use crate::fonts::Unserved;
         assert_eq!(
             (s.fonts.unserved("ja"), s.fonts.unserved("zh-Hans"), s.fonts.unserved("de")),
@@ -5380,16 +4888,13 @@ mod installed_fonts {
         assert!(s.font_notices[0].starts_with("日本語 (ja) needs a font"), "{}", s.font_notices[0]);
         frame(&mut s, &ctx);
         assert_eq!(s.font_notices.len(), 1, "once");
-        // Installed but refused at a limit: the cause is a refusal, not a missing font.
         let (mut s, ctx) = scripted(Scripts(vec![("Noto Sans CJK SC", bytes("broken"))]));
         until(&mut s, &ctx, |s| s.fonts.in_flight() == 0 && s.fonts.unserved("zh-Hans").is_some());
         assert_eq!(s.fonts.unserved("zh-Hans"), Some(Unserved::Refused));
-        // A host with no fonts at all (the web) knows at once.
         let mut web = Shell::new(Services::default(), NOTATIONS, &SCREENS);
         let ctx = framed_context();
         frame(&mut web, &ctx);
         assert_eq!(web.fonts.unserved("ja"), Some(Unserved::NoSource));
-        // A broken Chinese family is passed over for the next one installed.
         let (mut s, ctx) = scripted(Scripts(vec![("PingFang SC", bytes("broken")), ("Hiragino Sans GB", bytes("Hack"))]));
         s.state.language = "en".into();
         i18n::set_language("en");
@@ -5397,9 +4902,6 @@ mod installed_fonts {
         assert_eq!(s.fonts.fallback_order(), ["fallback:Hiragino Sans GB"]);
     }
 
-    /// The glyph test: with the fonts input there (`CRAFT_FONTS_DIR`), a Japanese and a
-    /// Chinese face from it, served as installed fonts, draw every character of the Japanese and
-    /// Chinese catalogues and of the languages' own names; without it the test says so and passes.
     #[test]
     fn the_cjk_fallbacks_draw_every_character_of_the_japanese_and_chinese_catalogues() {
         let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").map(std::path::PathBuf::from) else {
@@ -5435,8 +4937,6 @@ mod installed_fonts {
     }
 }
 
-/// The Latin-script catalogues draw in egui's bundled faces alone (French's narrow no-break space
-/// U+202F egui draws as a narrow space itself), so they need no installed font.
 #[test]
 fn the_bundled_faces_draw_every_character_of_the_latin_script_catalogues() {
     let ctx = framed_context();
@@ -5458,21 +4958,15 @@ fn the_bundled_faces_draw_every_character_of_the_latin_script_catalogues() {
     }
 }
 
-/// The shell with a project open, in the harness at the design's frame size or another.
 fn workspace_harness(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     workspace_harness_checking(theme, size, only_what_every_kind_and_notation_is_asked)
 }
 
-/// [`workspace_harness`], with `check` run after every frame. Every workspace harness checks that
-/// the other kind and the worded notation, in a test that registers them, were asked only what
-/// every kind and every notation are.
 fn workspace_harness_checking(theme: ThemeKind, size: egui::Vec2, check: fn()) -> Harness<'static, Shell> {
     crate::i18n::set_language("en");
     let mut shell = Shell::new(Services { ids: Some(test_ids()), ..Services::default() }, NOTATIONS, &SCREENS);
     shell.state.theme = theme;
     shell.open_project(crate::Opened { name: "Commerce platform".into(), path: "/tmp/Commerce platform.archforge".into(), ..Default::default() });
-    // Frames a sixtieth of a second apart, as on screen, so two clicks in a row read as a double click;
-    // enough of them to settle a package switch's fade (AR-95).
     let mut h = Harness::builder().with_size(size).with_step_dt(1.0 / 60.0).with_max_steps(32).build_ui_state(
         move |ui, shell: &mut Shell| {
             shell.logic(ui.ctx());
@@ -5485,7 +4979,6 @@ fn workspace_harness_checking(theme: ThemeKind, size: egui::Vec2, check: fn()) -
     h
 }
 
-/// Ids for a test's model: version 7 from a counter, no clock.
 fn test_ids() -> std::sync::Arc<dyn Fn() -> archforge_mof::Uuid + Send + Sync> {
     let n = std::sync::atomic::AtomicU64::new(0);
     std::sync::Arc::new(move || {
@@ -5501,7 +4994,6 @@ fn rect_of(h: &Harness<'static, Shell>, id: &str) -> egui::Rect {
     egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3]))
 }
 
-/// The real shell, Home or a project, with the bar drawn as on Windows and Linux.
 fn menu_harness(theme: ThemeKind, project: bool) -> Harness<'static, Shell> {
     let mut h = if project { workspace_harness(theme, egui::vec2(1600.0, 1000.0)) } else { harness(theme) };
     h.state_mut().in_window_menu = true;
@@ -5509,15 +5001,11 @@ fn menu_harness(theme: ThemeKind, project: bool) -> Harness<'static, Shell> {
     h
 }
 
-/// Clicks the bar's control `id`.
 fn click_menu(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
 
-/// Clicks the in-window bar's File title, by the pointer or else as a screen reader does, with `key`
-/// and `modifiers` pressed and let go in the frame of the click, as both can arrive together, and
-/// asserts that the click opened File (AR-518).
 fn open_file_with(h: &mut Harness<'static, Shell>, key: egui::Key, modifiers: egui::Modifiers, pointer: bool) {
     let (at, primary, none) = (rect_of(h, "strip.menu.file").center(), egui::PointerButton::Primary, egui::Modifiers::NONE);
     let click = if pointer {
@@ -5530,21 +5018,16 @@ fn open_file_with(h: &mut Harness<'static, Shell>, key: egui::Key, modifiers: eg
         let target_node = crate::widgets::egui_id("strip.menu.file").accesskit_id();
         egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action, target_tree, target_node, data: None })
     };
-    // kittest runs a frame per event it queues, so the click and the key go in by hand, together.
     let press = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
     h.input_mut().events.extend([click, press(true), press(false)]);
     h.step();
     assert_eq!(h.state().menu_bar.open, Some("file"), "the click opened the bar's File menu");
 }
 
-/// The bar's controls in the frame.
 fn menu_ids(h: &Harness<'static, Shell>) -> Vec<String> {
     ids(h).into_iter().filter(|i| i.starts_with("strip.menu.")).collect()
 }
 
-/// Told of a native menu, the shell draws no bar; otherwise the groups sit after Open project,
-/// centred on the strip, with no Window menu (the window's frame minimises and maximises it there,
-/// where macOS has one: AR-463), and File opens under its button at the design's sizes and order.
 #[test]
 fn the_bar_is_drawn_when_told_and_opens_a_menu_at_the_designs_sizes() {
     for (theme, project) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -5565,7 +5048,6 @@ fn the_bar_is_drawn_when_told_and_opens_a_menu_at_the_designs_sizes() {
             "{theme:?}"
         );
         click_menu(&mut h, "strip.menu.file");
-        // File's groups, as on every system, and then Settings… and Exit, each set apart.
         let want = ["file.new", "file.open", "file.close", "file.save", "file.generate", "app.settings", "app.quit"]
             .map(|id| format!("strip.menu.row.{id}"));
         assert_eq!(menu_ids(&h)[6..], want, "{theme:?}");
@@ -5577,8 +5059,6 @@ fn the_bar_is_drawn_when_told_and_opens_a_menu_at_the_designs_sizes() {
     }
 }
 
-/// The bar in the window says the words of Windows and Linux, as `actions::file_title` and the
-/// table give them: in German File is Datei, never the native bar's Ablage, and the last row Beenden.
 #[test]
 fn the_bar_in_the_window_says_its_systems_words() {
     use egui_kittest::kittest::Queryable;
@@ -5593,14 +5073,11 @@ fn the_bar_in_the_window_says_its_systems_words() {
     });
 }
 
-/// The underlines of a letter drawn inside `rects`: level lines no wider than a letter.
 fn underlines(h: &Harness<'static, Shell>, rects: &[egui::Rect]) -> usize {
     let inside = |left: f32, right: f32, y: f32| rects.iter().any(|r| r.contains(egui::pos2((left + right) / 2.0, y)));
     level_lines(h).into_iter().filter(|(left, right, y, ..)| right - left < 12.0 && inside(*left, *right, *y)).count()
 }
 
-/// A letter that a label cut short no longer shows is not underlined: neither the ellipsis that
-/// stands for it nor anything else.
 #[test]
 fn a_letter_cut_from_its_label_is_not_underlined() {
     let h = harness(ThemeKind::Light);
@@ -5618,8 +5095,6 @@ fn a_letter_cut_from_its_label_is_not_underlined() {
     assert_eq!(lines, 1, "only the first character's");
 }
 
-/// Each title and row carries its access letter on its accessibility node, and underlines it only
-/// while Alt alone is held or the keys walk a menu, as on Windows (AR-537).
 #[test]
 fn the_letters_are_underlined_while_alt_is_held_or_the_keys_walk_a_menu() {
     use egui::Modifiers;
@@ -5651,8 +5126,6 @@ fn the_letters_are_underlined_while_alt_is_held_or_the_keys_walk_a_menu() {
     });
 }
 
-/// The letters the keys showed go when the menu closes, by any way it closes: Esc, F10, Enter on a
-/// row, a press elsewhere or the window losing the focus.
 #[test]
 fn the_letters_go_when_the_keys_menu_closes() {
     use egui::{Key, Modifiers};
@@ -5684,7 +5157,6 @@ fn the_letters_go_when_the_keys_menu_closes() {
     });
 }
 
-/// A live row runs on the next frame and closes the menu; a row that is off takes no click.
 #[test]
 fn a_row_runs_its_action_and_a_row_off_takes_no_click() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5697,7 +5169,6 @@ fn a_row_runs_its_action_and_a_row_off_takes_no_click() {
     }
 }
 
-/// A row chosen acts on the project it was chosen on, though another finishes opening before it runs.
 #[test]
 fn a_chosen_close_closes_the_project_it_was_chosen_on() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5711,7 +5182,6 @@ fn a_chosen_close_closes_the_project_it_was_chosen_on() {
     }
 }
 
-/// A click on another group moves the open menu there; a click on the open one closes it.
 #[test]
 fn a_click_moves_the_menu_or_closes_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5724,25 +5194,18 @@ fn a_click_moves_the_menu_or_closes_it() {
     }
 }
 
-/// The bar's View menu in a window too low for its rows at one line of text each: the top of the
-/// menu's row `id` and whether it is in sight, inside the menu's padding and the window, and said
-/// to a screen reader.
 fn strip_row_in_sight(h: &Harness<'static, Shell>, id: &str) -> Option<f32> {
     let r = h.state().widgets().iter().find(|w| w.id == format!("strip.menu.row.{id}")).map(|w| (w.rect[1], w.rect[3]))?;
     let bottom = h.ctx.content_rect().bottom() - 8.0 - 4.0;
     (r.1 <= bottom && r.1 - r.0 >= crate::ux::types::SMALL.line && strip_row_said(h, id)).then_some(r.0)
 }
 
-/// Whether a screen reader is told of the open menu's row `id`.
 fn strip_row_said(h: &Harness<'static, Shell>, id: &str) -> bool {
     use egui_kittest::kittest::{Queryable, by};
     let node = crate::widgets::egui_id(&format!("strip.menu.row.{id}")).accesskit_id();
     h.query_all(by().predicate(|n| n.locate().0 == node)).count() == 1
 }
 
-/// The rows of the open View menu said to a screen reader that show nothing between `top`, where
-/// its rows start under its padding, and its padding at the window's foot: none should, since a
-/// row that only touches the edge of the rows in sight is out of sight.
 fn strip_rows_said_unseen(h: &Harness<'static, Shell>, top: f32) -> Vec<&'static str> {
     let bottom = h.ctx.content_rect().bottom() - 8.0 - 4.0;
     let shown = |id: &str| {
@@ -5752,12 +5215,10 @@ fn strip_rows_said_unseen(h: &Harness<'static, Shell>, top: f32) -> Vec<&'static
     crate::view_menu::VIEW_MENU.concat().into_iter().filter(|id| strip_row_said(h, id) && !shown(id)).collect()
 }
 
-/// How far the open menu of the bar is scrolled, by its group.
 fn strip_scroll(h: &Harness<'static, Shell>) -> Option<(String, f32)> {
     h.state().panels.menu_scroll.clone().filter(|(of, _)| of.starts_with("strip.menu."))
 }
 
-/// The wheel turned `ticks` times, over the point `at` or else where the pointer rests.
 fn strip_wheel(h: &mut Harness<'static, Shell>, at: Option<egui::Pos2>, dy: f32, ticks: usize) {
     if let Some(at) = at {
         h.event(egui::Event::PointerMoved(at));
@@ -5771,11 +5232,6 @@ fn strip_wheel(h: &mut Harness<'static, Shell>, at: Option<egui::Pos2>, dy: f32,
     }
 }
 
-/// A menu of the bar with more rows than the window has room for at a line of text each stays
-/// inside the window, its rows a line high, and scrolls: the wheel over it reaches its last row,
-/// and so do the arrow keys, each row they move to brought into sight while the wheel still
-/// scrolls; the last row is picked either way; a menu closed, or left for another, opens at its
-/// top again; and a menu that fits does not scroll.
 #[test]
 fn a_menu_longer_than_the_window_scrolls_to_every_row() {
     use egui::Key::{ArrowDown, ArrowUp, Enter};
@@ -5789,14 +5245,12 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         let top = strip_row_in_sight(&h, first).expect("the first row in sight");
         assert_eq!(top, rect_of(&h, "strip.menu.view").center().y + 16.0 + 4.0, "{theme:?}: under the strip");
         assert!(!strip_row_said(&h, last) && strip_scroll(&h).is_none(), "{theme:?}: the last row below, unsaid, nothing scrolled");
-        // A row cut by the menu's foot takes no click in the padding below its part in sight.
         let foot = egui::pos2(rect_of(&h, "strip.menu.view").left() + 40.0, h.ctx.content_rect().bottom() - 8.0 - 2.0);
         let cut = menu_ids(&h).into_iter().find(|id| id.starts_with("strip.menu.row.") && rect_of(&h, id).contains(foot));
         let cut = cut.and_then(|id| crate::view_menu::VIEW_MENU.concat().into_iter().find(|row| id.ends_with(row))).expect("a row cut by the foot");
         let before = crate::actions::ticked(h.state(), cut);
         click(&mut h, foot);
         assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), cut)), (Some("view"), before), "{theme:?}: {cut} not picked");
-        // The wheel, as far as the last row and no further.
         let over = rect_of(&h, &format!("strip.menu.row.{first}")).center();
         strip_wheel(&mut h, Some(over), -1200.0, 4);
         assert!(strip_row_in_sight(&h, last).is_some() && !strip_row_said(&h, first), "{theme:?}: scrolled to the last row");
@@ -5807,13 +5261,10 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         assert_eq!(strip_scroll(&h), None, "{theme:?}: forgotten once closed");
         click_menu(&mut h, "strip.menu.view");
         assert_eq!(strip_row_in_sight(&h, first), Some(top), "{theme:?}: reopened at its top");
-        // Scrolled, then left for another menu and back: at its top again.
         strip_wheel(&mut h, Some(over), -1200.0, 4);
         click_menu(&mut h, "strip.menu.model");
         click_menu(&mut h, "strip.menu.view");
         assert_eq!(strip_row_in_sight(&h, first), Some(top), "{theme:?}: back from another menu at its top");
-        // The keys walk every row, each brought into sight, to the last, which Enter picks; the
-        // pointer rests over the menu.
         h.event(egui::Event::PointerMoved(over));
         h.run();
         for _ in 0..rows.len() {
@@ -5826,13 +5277,10 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
             assert_eq!(strip_rows_said_unseen(&h, top), [""; 0], "{theme:?}: down to {row}, nothing said below the foot");
         }
         assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}");
-        // Round to the first row and back to the last, each scrolled into sight.
         menu_press(&mut h, ArrowDown);
         assert_eq!((h.state().menu_bar.row, strip_row_in_sight(&h, first)), (Some(first), Some(top)), "{theme:?}: round to the first row");
         menu_press(&mut h, ArrowUp);
         assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: back to the last");
-        // Up every row to the first, each brought into sight; the row above one brought to the top
-        // is not said. Then round to the last again.
         for _ in 1..rows.len() {
             menu_press(&mut h, ArrowUp);
             let row = h.state().menu_bar.row.expect("a row under the keys");
@@ -5842,7 +5290,6 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         assert_eq!(h.state().menu_bar.row, Some(first), "{theme:?}: up to the first row");
         menu_press(&mut h, ArrowUp);
         assert!(h.state().menu_bar.row == Some(last) && strip_row_in_sight(&h, last).is_some(), "{theme:?}: round to the last");
-        // The wheel still scrolls while the keys stay on a row.
         strip_wheel(&mut h, None, 1200.0, 4);
         assert_eq!((strip_row_in_sight(&h, first), strip_scroll(&h)), (Some(top), None), "{theme:?}: the wheel back to the top");
         assert_eq!(h.state().menu_bar.row, Some(last), "{theme:?}: the keys still on the last row");
@@ -5850,7 +5297,6 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
         h.run();
         assert_eq!((h.state().menu_bar.open, crate::actions::ticked(h.state(), last)), (None, ticked), "{theme:?}: picked by the keys");
         assert_eq!(strip_scroll(&h), None, "{theme:?}: forgotten once closed");
-        // A menu that fits keeps its rows where they are under the wheel.
         let mut h = menu_harness(theme, true);
         click_menu(&mut h, "strip.menu.view");
         let at = rect_of(&h, &format!("strip.menu.row.{first}"));
@@ -5859,8 +5305,6 @@ fn a_menu_longer_than_the_window_scrolls_to_every_row() {
     }
 }
 
-/// While a menu is open the keys stay from the window behind and the shortcuts, from the frame a click
-/// opens it in; Esc closes it and stops there; a press elsewhere and a dialog over the window close it too.
 #[test]
 fn an_open_menu_holds_the_keys_and_escape_a_press_or_a_dialog_close_it() {
     let press = |h: &mut Harness<'static, Shell>, key, modifiers| {
@@ -5869,7 +5313,6 @@ fn an_open_menu_holds_the_keys_and_escape_a_press_or_a_dialog_close_it() {
     };
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = menu_harness(theme, false);
-        // Settings' chord as Windows and Linux send it, in the frame of a pointer's or a screen reader's click.
         for pointer in [true, false] {
             open_file_with(&mut h, egui::Key::Comma, egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND), pointer);
             assert!(h.state().settings.is_none(), "{theme:?}: nor the shortcuts in the frame of the click, by the pointer: {pointer}");
@@ -5894,31 +5337,25 @@ fn an_open_menu_holds_the_keys_and_escape_a_press_or_a_dialog_close_it() {
     }
 }
 
-/// A key going down with `modifiers`, staying down: egui calls its next press a repeat.
 fn menu_hold(h: &mut Harness<'static, Shell>, key: egui::Key, modifiers: egui::Modifiers) {
     h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
     h.run();
 }
 
-/// A key pressed and let go.
 fn menu_tap(h: &mut Harness<'static, Shell>, key: egui::Key, modifiers: egui::Modifiers) {
     h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
     h.event(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
     h.run();
 }
 
-/// A key alone, pressed and let go.
 fn menu_press(h: &mut Harness<'static, Shell>, key: egui::Key) {
     menu_tap(h, key, egui::Modifiers::NONE);
 }
 
-/// The menu open and the row the keys are on.
 fn menu_at(h: &Harness<'static, Shell>) -> (Option<&'static str>, Option<&'static str>) {
     (h.state().menu_bar.open, h.state().menu_bar.row)
 }
 
-/// Only F10 with no modifier opens the bar, on its first live row, and only where the bar can open.
-/// Without a project host New and Open are off, so Settings is that row.
 #[test]
 fn only_bare_f10_opens_the_bar() {
     use crate::actions::SETTINGS;
@@ -5940,7 +5377,6 @@ fn only_bare_f10_opens_the_bar() {
         h.event(egui::Event::Key { key: F10, physical_key: None, pressed: false, repeat: false, modifiers: M::NONE });
         menu_press(&mut h, F10);
         assert_eq!(h.state().menu_bar.open, None, "{theme:?}");
-        // One frame each: the next one's clean-up would hide a menu that opened here.
         let down = egui::Event::Key { key: F10, physical_key: None, pressed: true, repeat: false, modifiers: M::NONE };
         crate::support::open(h.state_mut());
         h.run();
@@ -5957,14 +5393,9 @@ fn only_bare_f10_opens_the_bar() {
     }
 }
 
-/// Alt with a title's letter opens its menu on a row, as F10 opens File, and types nothing in the
-/// field that has the keyboard; a letter no title has opens nothing and types nothing either. A
-/// letter alone, with AltGr (Ctrl+Alt) or with Shift and Alt is the field's text, and so is Alt on
-/// macOS, where the system has the menu (AR-538).
 #[test]
 fn alt_and_a_titles_letter_opens_its_menu() {
     use egui::{Key, Modifiers as M};
-    // Key and text in one frame, as a real press arrives.
     let typed = |h: &mut Harness<'static, Shell>, key, modifiers, text: &str| {
         let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
         h.input_mut().events.extend([event(true), egui::Event::Text(text.to_string()), event(false)]);
@@ -5992,10 +5423,6 @@ fn alt_and_a_titles_letter_opens_its_menu() {
     });
 }
 
-/// With a menu open a row's letter runs the row, alone or with Alt, in a menu the keys or the
-/// pointer opened, closing it as Enter does. A letter no row has, a row's that is off, one with
-/// Shift or Ctrl, another title's with Alt, and a letter held down since before the menu opened do
-/// nothing (AR-538).
 #[test]
 fn a_rows_letter_runs_it_alone_or_with_alt() {
     use crate::actions::SETTINGS;
@@ -6003,7 +5430,6 @@ fn a_rows_letter_runs_it_alone_or_with_alt() {
     in_both_appearances(|theme| {
         let mut h = menu_harness(theme, false);
         menu_press(&mut h, Key::F10);
-        // New and Generate are off without a project host and a project.
         let nothing = [(Key::Z, M::NONE), (Key::N, M::NONE), (Key::G, M::ALT), (Key::E, M::SHIFT), (Key::E, M::CTRL | M::COMMAND), (Key::H, M::ALT)];
         for (key, held) in nothing {
             menu_tap(&mut h, key, held);
@@ -6023,7 +5449,6 @@ fn a_rows_letter_runs_it_alone_or_with_alt() {
     });
 }
 
-/// Up and Down go through every row, off or not, and wrap at both ends; the row under the keys is marked.
 #[test]
 fn up_and_down_walk_every_row_and_wrap() {
     use crate::actions::{CLOSE, GENERATE, NEW, OPEN, QUIT, SAVE, SETTINGS};
@@ -6046,7 +5471,6 @@ fn up_and_down_walk_every_row_and_wrap() {
         h.event(egui::Event::Key { key: ArrowDown, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
         menu_tap(&mut h, ArrowDown, egui::Modifiers::SHIFT);
         assert_eq!(menu_at(&h).1, Some(NEW), "{theme:?}: only the bare arrow moves");
-        // On a project the menu opens past its rows off, and Up reaches them.
         let mut h = menu_harness(theme, true);
         menu_press(&mut h, F10);
         assert_eq!(menu_at(&h).1, Some(CLOSE), "{theme:?}");
@@ -6067,8 +5491,6 @@ fn up_and_down_walk_every_row_and_wrap() {
     }
 }
 
-/// Left and Right go between the groups, wrapping, each on its first live row, or on its first
-/// row where none can act.
 #[test]
 fn left_and_right_move_between_the_groups_and_wrap() {
     use crate::actions::{ABOUT, FIND, SAVE_VERSION, SETTINGS, UNDO};
@@ -6087,7 +5509,6 @@ fn left_and_right_move_between_the_groups_and_wrap() {
     }
 }
 
-/// Enter and Space each run the row and close the menu; a row gone off, or no row, runs nothing.
 #[test]
 fn enter_and_space_run_the_row_while_it_can_act() {
     use egui::Key::{ArrowUp, Enter, F10, Space};
@@ -6116,7 +5537,6 @@ fn enter_and_space_run_the_row_while_it_can_act() {
     }
 }
 
-/// A row chosen from the keys closes the menu at once and runs on the next frame, as a click does.
 #[test]
 fn a_row_chosen_from_the_keys_closes_at_once_and_runs_next_frame() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -6131,7 +5551,6 @@ fn a_row_chosen_from_the_keys_closes_at_once_and_runs_next_frame() {
     }
 }
 
-/// A row left under the keys doesn't survive a pointer moving over the menu, or a menu reopened.
 #[test]
 fn the_pointer_and_a_reopened_menu_clear_the_keys_row() {
     use crate::actions::SETTINGS;
@@ -6152,12 +5571,9 @@ fn the_pointer_and_a_reopened_menu_clear_the_keys_row() {
     }
 }
 
-/// The keys never reach what is behind: not in the frame F10 opens, nor while open, nor in the frame
-/// the menu closes; the focus stays put under the arrows and Tab and Esc gives it back.
 #[test]
 fn the_menus_keys_stay_from_the_window_behind_and_esc_returns_the_focus() {
     use egui::Key::{ArrowDown, Escape, F10, K, Space, Tab};
-    // Key and text in one frame, as a real press arrives.
     let with_text = |h: &mut Harness<'static, Shell>, key, text: &str| {
         let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         h.input_mut().events.extend([event(true), egui::Event::Text(text.to_string()), event(false)]);
@@ -6186,8 +5602,6 @@ fn the_menus_keys_stay_from_the_window_behind_and_esc_returns_the_focus() {
     }
 }
 
-/// A menu closed by a click on its own title gives the keyboard back to the field it was opened
-/// on, as Esc does; a menu opened on no field asks for no focus.
 #[test]
 fn a_menu_closed_by_its_title_gives_the_keyboard_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -6209,8 +5623,6 @@ fn a_menu_closed_by_its_title_gives_the_keyboard_back() {
     }
 }
 
-/// The groups and rows are named menu items, the open group marked as open; a row off is disabled,
-/// and says why only on hover.
 #[test]
 fn rows_are_named_and_a_row_off_says_why_when_pointed_at() {
     use egui::accesskit::Role::MenuItem;
@@ -6238,8 +5650,6 @@ fn rows_are_named_and_a_row_off_says_why_when_pointed_at() {
     }
 }
 
-/// A screen reader finds the titles in a menu bar, and under the open title a menu holding its rows
-/// alone: the parts that swallow a press away from the menu are nothing it can read.
 #[test]
 fn the_bar_is_a_menu_bar_and_the_open_menu_a_menu_of_its_rows_alone() {
     use egui::accesskit::Role::{Menu, MenuBar, MenuItem};
@@ -6259,9 +5669,6 @@ fn the_bar_is_a_menu_bar_and_the_open_menu_a_menu_of_its_rows_alone() {
     }
 }
 
-/// A screen reader's focus is on the row under the keys, in a menu with every row off too, while
-/// the keyboard stays with the field the menu was opened on, or with nothing. A pointer taking the
-/// highlight takes that focus away, and a closed menu leaves it where the keyboard is.
 #[test]
 fn a_screen_readers_focus_follows_the_keys_and_the_keyboard_stays_put() {
     use egui::Key::{ArrowDown, ArrowRight, ArrowUp, Escape, F10, K};
@@ -6281,7 +5688,6 @@ fn a_screen_readers_focus_follows_the_keys_and_the_keyboard_stays_put() {
         menu_press(&mut h, ArrowRight);
         assert_eq!(on(&h, ["Undo", "Redo"]), [true, false], "{theme:?} {field}: every row off");
         assert_eq!(h.ctx.memory(egui::Memory::focused), held, "{theme:?} {field}: the keyboard never moved");
-        // Two places: a pointer that only arrives has not moved yet.
         for row in ["strip.menu.row.edit.undo", "strip.menu.row.edit.redo"] {
             h.event(egui::Event::PointerMoved(rect_of(&h, row).center()));
             h.run();
@@ -6293,8 +5699,6 @@ fn a_screen_readers_focus_follows_the_keys_and_the_keyboard_stays_put() {
         assert_eq!((h.ctx.memory(egui::Memory::focused), h.root().accesskit_node().is_focused()), (held, !field), "{theme:?} {field}: closed");
         let named = h.query_all(by().predicate(|node| node.is_focused() && node.data().active_descendant().is_some())).count();
         assert_eq!(named, 0, "{theme:?} {field}: no row is named once the menu is gone");
-        // What has the keyboard without being drawn is nothing a reader knows: the window stands in,
-        // and no node is made up for it. One frame: the keyboard leaves what is not drawn as it ends.
         let unseen = egui::Id::unique("unseen");
         h.ctx.memory_mut(|m| m.request_focus(unseen));
         h.event(egui::Event::Key { key: F10, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -6304,8 +5708,6 @@ fn a_screen_readers_focus_follows_the_keys_and_the_keyboard_stays_put() {
     }
 }
 
-/// The arrows reach a row that is off: it is highlighted, shows why as it does under the pointer and
-/// says so to a screen reader, and Enter or Space on it does nothing. The reason goes with the keys.
 #[test]
 fn a_row_off_is_reached_by_the_keys_says_why_and_runs_nothing() {
     use egui::Key::{ArrowDown, ArrowUp, Enter, F10, Space};
@@ -6328,7 +5730,6 @@ fn a_row_off_is_reached_by_the_keys_says_why_and_runs_nothing() {
         assert!(h.query_by_label(why).is_none(), "{theme:?}: the reason left with the keys");
         let row = h.get_by_label("Generate…").accesskit_node().data().clone();
         assert_eq!((row.is_selected(), row.description()), (None, Some(why)), "{theme:?}: still said to a screen reader");
-        // A pointer arriving on the row leaves it under the keys, and brings no second reason.
         menu_press(&mut h, ArrowUp);
         h.event(egui::Event::PointerMoved(rect_of(&h, "strip.menu.row.file.generate").center()));
         h.run();
@@ -6375,25 +5776,21 @@ fn an_open_project_shows_the_workspace_with_its_session_and_every_control() {
 fn the_open_rail_icon_and_the_collapse_button_fold_a_column_and_any_icon_opens_it_again() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
     let rail = rect_of(&h, "workspace.panels.properties").left();
-    // The open panel's own icon folds it; the centre takes its width and the rail closes the edge.
     let at = rect_of(&h, "workspace.panels.properties").center();
     click(&mut h, at);
     assert!(h.state().state.panel_collapsed);
     assert!(!ids(&h).iter().any(|i| i == "workspace.panel.collapse"), "the panel is gone");
     assert!(rect_of(&h, "workspace.panels.properties").left() > rail + 200.0);
-    // Another icon opens it on its own content.
     let at = rect_of(&h, "workspace.panels.skills").center();
     click(&mut h, at);
     assert!(!h.state().state.panel_collapsed);
     assert_eq!(h.state().state.panel, crate::state::Panel::Skills);
-    // The collapse button folds it too, and its own icon opens it again.
     let at = rect_of(&h, "workspace.panel.collapse").center();
     click(&mut h, at);
     assert!(h.state().state.panel_collapsed);
     let at = rect_of(&h, "workspace.panels.skills").center();
     click(&mut h, at);
     assert!(!h.state().state.panel_collapsed && h.state().state.panel == crate::state::Panel::Skills);
-    // The activity rail folds and opens the explorer the same way.
     let at = rect_of(&h, "workspace.explorers.models").center();
     click(&mut h, at);
     assert!(h.state().state.explorer_collapsed);
@@ -6401,7 +5798,6 @@ fn the_open_rail_icon_and_the_collapse_button_fold_a_column_and_any_icon_opens_i
     let at = rect_of(&h, "workspace.explorers.diagrams").center();
     click(&mut h, at);
     assert!(!h.state().state.explorer_collapsed && h.state().state.explorer == crate::state::Explorer::Diagrams);
-    // Opening a column's editor from the canvas opens a folded panel on Properties.
     h.state_mut().state.panel_collapsed = true;
     h.state_mut().state.show_panel(crate::state::Panel::Properties);
     assert!(!h.state().state.panel_collapsed);
@@ -6418,7 +5814,6 @@ fn the_rails_switch_the_explorer_and_the_panel_and_home_closes_the_project() {
     let at = rect_of(&h, "workspace.explorers.diagrams").center();
     click(&mut h, at);
     assert_eq!(h.state().state.explorer, crate::state::Explorer::Diagrams);
-    // The tab strip's + opens the New diagram dialog; Escape closes it.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
     assert!(h.state().diagrams.new.is_some());
@@ -6432,8 +5827,6 @@ fn the_rails_switch_the_explorer_and_the_panel_and_home_closes_the_project() {
     assert_eq!(h.state().tabs.len(), 1, "the project stays open in its tab");
 }
 
-/// The Models explorer of a model with nothing in it says so in the shell's own words, which name
-/// no notation's elements, translated; a filter that matches nothing says that instead.
 #[test]
 fn an_empty_models_explorer_says_the_model_holds_nothing_yet_in_the_language_shown() {
     in_both_appearances(|theme| {
@@ -6453,8 +5846,6 @@ fn an_empty_models_explorer_says_the_model_holds_nothing_yet_in_the_language_sho
     });
 }
 
-/// AR-879: at 1024 wide the explorer narrows and the panel shows beside it; at 860 the panel gives
-/// way, then the explorer.
 #[test]
 fn a_narrow_window_keeps_the_rails_and_narrows_the_columns_then_drops_the_panel_then_the_explorer() {
     let h = workspace_harness(ThemeKind::Light, egui::vec2(1024.0, 700.0));
@@ -6492,9 +5883,6 @@ fn the_dividers_resize_within_their_ranges_and_the_state_keeps_the_widths() {
     assert_eq!(back.explorer_width, after);
 }
 
-/// AR-879: in a window of 1024 the explorer is narrowed so the panel keeps its width beside it. Its
-/// divider drags from where it shows: 20 to the right finds no room, and the width kept stays; 20
-/// to the left narrows it by 20 at once, and that is the width kept, which a wider window shows.
 #[test]
 fn a_narrowed_column_drags_from_the_width_it_shows() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1024.0, 768.0));
@@ -6523,8 +5911,6 @@ fn a_narrowed_column_drags_from_the_width_it_shows() {
     assert_eq!(edge(&h), before - 20.0, "the width kept is the one it showed");
 }
 
-/// The saved interface state names the left side's explorer and the right side's panel by each
-/// one's own name, as it always has, and reads every one back as it was saved.
 #[test]
 fn the_saved_state_names_each_explorer_and_panel_by_its_own_name() {
     use crate::state::{Explorer, Panel, UiState};
@@ -6542,8 +5928,6 @@ fn the_saved_state_names_each_explorer_and_panel_by_its_own_name() {
     }
 }
 
-/// Without an id source the model does not open: the shell keeps no session and holds the reason
-/// the status bar says (`SessionError::NoIdSource`).
 #[test]
 fn without_an_id_source_the_status_bar_says_the_model_could_not_open_once() {
     crate::i18n::set_language("en");
@@ -6562,8 +5946,6 @@ fn without_an_id_source_the_status_bar_says_the_model_could_not_open_once() {
     assert_eq!(h.state().session_error, Some(crate::SessionError::NoIdSource));
 }
 
-/// A long project name keeps the project chip left of the bar's controls, at every window size and
-/// in every language.
 #[test]
 fn a_long_project_name_keeps_the_chip_left_of_the_bar_controls_at_every_size_and_language() {
     for lang in crate::i18n::LANGUAGES {
@@ -6602,8 +5984,6 @@ fn key(h: &mut Harness<'static, Shell>, key: egui::Key, modifiers: egui::Modifie
     h.run();
 }
 
-/// What a key meant alone must not act with held: Shift, Alt, Control, and the command key in the
-/// two shapes keyboards send it, a Mac's ⌘ and the Ctrl of Windows and Linux.
 const NOT_ALONE: [egui::Modifiers; 5] = [
     egui::Modifiers::SHIFT,
     egui::Modifiers::ALT,
@@ -6612,14 +5992,12 @@ const NOT_ALONE: [egui::Modifiers; 5] = [
     egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND),
 ];
 
-/// The names of the open project's packages of the fake notation.
 fn schema_names(h: &Harness<'static, Shell>) -> Vec<String> {
     let s = h.state().session.as_ref().unwrap();
     let st = s.doc();
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_mof::toy::PACKAGE)).map(|o| archforge_core::name_of(st, o)).collect()
 }
 
-/// The Models tree's + adds a package, named in place, and Enter renames it.
 #[test]
 fn the_plus_adds_a_schema_named_in_place_and_enter_renames_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
@@ -6633,7 +6011,6 @@ fn the_plus_adds_a_schema_named_in_place_and_enter_renames_it() {
     assert!(h.state().explorer.rename.is_some(), "the new schema's name is open for typing");
     assert!(ids(&h).iter().any(|i| i == "workspace.explorer.rename"));
     assert!(h.state().session.as_ref().unwrap().is_dirty());
-    // The default name is selected: typing replaces it.
     h.run();
     h.event(egui::Event::Text("Shop".into()));
     h.run();
@@ -6641,28 +6018,20 @@ fn the_plus_adds_a_schema_named_in_place_and_enter_renames_it() {
     assert!(h.state().explorer.rename.is_none(), "{:?}", h.state().explorer.rename);
     assert_eq!(schema_names(&h), ["Shop"]);
     assert!(ids(&h).iter().any(|i| i.starts_with("workspace.explorer.row.")), "the schema has a row");
-    // Undo takes the rename back, redo the other way.
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     assert_eq!(schema_names(&h), ["Package 1"]);
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
     assert_eq!(schema_names(&h), ["Shop"]);
 }
 
-/// A name refused in place by Enter keeps the keyboard with the name as typed: Escape then closes
-/// it, the old name staying and the tree taking its keys again, and a valid name typed after it is
-/// applied by Enter, with no click in between. A click elsewhere still takes the keyboard away from
-/// it. The refusal says it in Properties' words, under the field and read out, never the engine's
-/// (AR-427). In light and dark (AR-426).
 #[test]
 fn a_name_refused_in_place_keeps_the_keyboard_for_escape_or_a_correction() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         for then in ["escape", "correct", "click"] {
             let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
-            // The worded notation before the sketch's: Models asks the element's own.
             h.state_mut().notation_uis = SKETCH_UIS;
             crate::explorer::add(h.state_mut(), "package");
             h.run();
-            // The default name is selected whole: Backspace empties it, and Enter is refused.
             key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
             key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
             let rename = h.state().explorer.rename.clone().unwrap_or_else(|| panic!("{theme:?}: the refused name stays open"));
@@ -6686,7 +6055,6 @@ fn a_name_refused_in_place_keeps_the_keyboard_for_escape_or_a_correction() {
                 key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
                 assert!(h.state().explorer.rename.is_none(), "{theme:?}: Escape closes it: {:?}", h.state().explorer.rename);
                 assert_eq!(schema_names(&h), ["Package 1"], "{theme:?}: the old name stays");
-                // The tree has its keys again: F2 opens the selected schema's name.
                 key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
                 assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.text.as_str()), Some("Package 1"), "{theme:?}: F2 reaches the tree");
             }
@@ -6694,8 +6062,6 @@ fn a_name_refused_in_place_keeps_the_keyboard_for_escape_or_a_correction() {
     }
 }
 
-/// A name refused in place in Models is said in the chosen language, as Properties says it: the
-/// explorer's own wrapper goes through the shared refusal wording. In light and dark (AR-427).
 #[test]
 fn a_name_refused_in_place_is_said_in_the_chosen_language() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -6715,11 +6081,6 @@ fn a_name_refused_in_place_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// A kind word a diagram command refuses is said in the chosen language: a diagram's kind that is
-/// no plain word or none the notations know, with the kinds there are, a box's kind, a label's text
-/// an association's line lacks, with those it has, and one a generalization's line, which has none,
-/// and a style's name; a project without notations said from the reason alone. In light and dark
-/// (AR-512).
 #[test]
 fn a_kind_word_refused_is_said_in_the_chosen_language() {
     use archforge_mof::Value;
@@ -6743,7 +6104,6 @@ fn a_kind_word_refused_is_said_in_the_chosen_language() {
         let shop = crate::panels::run(h.state_mut(), "sketch.class.add", p).unwrap()["id"].as_str().unwrap().to_string();
         let role = json!({ "diagram": d, "element": shop, "x": 0, "y": 0, "kind": "Box" });
         assert_eq!(refused(&mut h, "diagram.place", role), plain, "{theme:?}");
-        // A line of each kind: an association's, with label texts, and a generalization's, without.
         let st = h.state().session.as_ref().unwrap().doc();
         let lines = st.list(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::EDGE).unwrap();
         let line_of = |class| {
@@ -6767,9 +6127,6 @@ fn a_kind_word_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// A new diagram's element a diagram command refuses is said in the chosen language: none given for
-/// a class diagram, which is always of an element, an id of no element, and a class, which no class
-/// diagram is of. In light and dark (AR-513).
 #[test]
 fn a_new_diagrams_element_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -6789,9 +6146,6 @@ fn a_new_diagrams_element_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// A list of boxes moved or taken off, or of what a style is set on, that a diagram command refuses
-/// is said in the chosen language: an empty list, no list of ids, an empty id, an element of the
-/// wrong kind and a box named twice. In light and dark (AR-514).
 #[test]
 fn a_node_list_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -6824,8 +6178,6 @@ fn a_node_list_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// A change that would nest elements deeper than a project opens is refused in the chosen language
-/// (AR-1001).
 #[test]
 fn elements_nested_too_deep_are_refused_in_the_chosen_language() {
     crate::i18n::set_language("de");
@@ -6835,9 +6187,6 @@ fn elements_nested_too_deep_are_refused_in_the_chosen_language() {
     assert_eq!(said.as_deref(), Some("Elemente lassen sich höchstens 256 Ebenen tief ineinander verschachteln."));
 }
 
-/// A style's colour not of the form #rrggbb, of each part alone, and a diagram arranged that shows
-/// no box or would put one beyond a diagram's reach, are said in the chosen language. In light and
-/// dark (AR-516).
 #[test]
 fn a_style_colour_or_an_arrangement_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -6852,7 +6201,6 @@ fn a_style_colour_or_an_arrangement_refused_is_said_in_the_chosen_language() {
         let stroke = "Geben Sie die Rahmen- oder Linienfarbe als #rrggbb an, etwa #3366cc.";
         assert_eq!(refused(&mut h, "diagram.style", colour("stroke")), stroke, "{theme:?}");
         assert_eq!(refused(&mut h, "diagram.style", colour("text")), "Geben Sie die Textfarbe als #rrggbb an, etwa #3366cc.", "{theme:?}");
-        // A new diagram of the classes' package: empty, then two classes at the edge of the reach.
         let (order, customer) = (named(&h, archforge_mof::toy::CLASS, "Order"), named(&h, archforge_mof::toy::CLASS, "Customer"));
         let st = h.state().session.as_ref().unwrap().doc();
         let package = st.uuid(st.container(st.by_uuid(order).unwrap()).unwrap().unwrap().0).unwrap().to_string();
@@ -6870,8 +6218,6 @@ fn a_style_colour_or_an_arrangement_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// An association's end, which the notation does not remove yet, removed with the selection is said
-/// in the chosen language, named by its role or, without one, its id. In light and dark (AR-530).
 #[test]
 fn an_element_not_removed_yet_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -6896,9 +6242,6 @@ fn an_element_not_removed_yet_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// The engine's name and text rules are said in the chosen language, never in the engine's
-/// English, as a panel, a canvas or Models says them: a name too long, a control character, a space
-/// at an end and a note's empty text; an empty name has its own test. In light and dark (AR-434).
 #[test]
 fn the_engines_name_rules_are_said_in_the_chosen_language() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -6936,8 +6279,6 @@ fn the_engines_name_rules_are_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
-/// The Models filter narrows the tree to the names that hold what is typed, and the arrow keys walk
-/// the rows it leaves.
 #[test]
 fn the_filter_narrows_the_tree_and_the_keys_walk_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
@@ -6957,7 +6298,6 @@ fn the_filter_narrows_the_tree_and_the_keys_walk_it() {
     assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Package 2"]);
     h.state_mut().explorer.filter.clear();
     h.run();
-    // Down from the selected third schema stays on it; up goes to the second.
     h.state_mut().explorer.focused = true;
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     let selected = h.state().session.as_ref().unwrap().view().selection[0];
@@ -6966,8 +6306,6 @@ fn the_filter_narrows_the_tree_and_the_keys_walk_it() {
     assert!(h.state().explorer.rename.as_ref().is_some_and(|r| r.text == "Package 2"));
 }
 
-/// The Models and Diagrams filters ignore capitals, accents and `ß`, and drop the names that
-/// don't hold what is typed.
 #[test]
 fn the_explorers_filters_ignore_capitals_and_accents() {
     in_both_appearances(|theme| {
@@ -6994,7 +6332,6 @@ fn the_explorers_filters_ignore_capitals_and_accents() {
             h.run();
             assert_eq!((models(&h), diagrams(&h)), (vec![found.to_string()], vec![found.to_string()]), "{theme:?}: {typed}");
         }
-        // A filter of invisible characters only filters nothing, so Expand all stays on.
         h.state_mut().explorer.filter = "\u{200B}".into();
         h.run();
         let at = rect_of(&h, "workspace.explorer.fold-all").center();
@@ -7003,7 +6340,6 @@ fn the_explorers_filters_ignore_capitals_and_accents() {
     });
 }
 
-/// A harness with a schema, a table of two columns, the table selected.
 #[test]
 fn the_models_tree_scrolls_and_follows_the_selection() {
     let (mut h, _) = table_harness();
@@ -7022,7 +6358,6 @@ fn the_models_tree_scrolls_and_follows_the_selection() {
     h.run();
     let row = |id: &str| format!("workspace.explorer.row.{id}");
     assert!(!ids(&h).contains(&row(&last)), "the last table is below the tree's foot");
-    // The wheel over the tree brings the rows below into view.
     let tree = rect_of(&h, "workspace.explorer.filter").center() + egui::vec2(0.0, 300.0);
     h.event(egui::Event::PointerMoved(tree));
     for _ in 0..8 {
@@ -7048,7 +6383,6 @@ fn the_models_tree_scrolls_and_follows_the_selection() {
         h.run_steps(30);
     }
     assert_eq!(h.state().explorer.scroll.offset, 0.0, "and back to the top, never past it");
-    // A table selected elsewhere (the canvas, Properties) is brought into view.
     h.event(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [last] })).unwrap();
     h.run_steps(5);
@@ -7056,40 +6390,27 @@ fn the_models_tree_scrolls_and_follows_the_selection() {
     let _ = first;
 }
 
-// The explorer trees and the keyboard (AR-478). A row of Diagrams or Models, and a group's `+`, a
-// row's arrow and its drag handle, take the keyboard: Tab and Shift+Tab land on each in turn and the
-// tree brings it whole into view, and Page Up, Page Down, Home and End move the keyboard through the
-// rows. While Models holds the keys itself, the same keys move its selection, and the tree follows.
-
-/// Whether the control `id` has the keyboard, listed or not.
 fn holds(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(crate::widgets::egui_id(id)))
 }
 
-/// Where a tree shows the rows it brings into view: from `top`, its first row's top unscrolled, to
-/// the column's foot less 17 points (8 kept clear, and 9 of a 34-point pitch under a row's foot).
 fn within(h: &Harness<'static, Shell>, top: f32) -> (f32, f32) {
     (top, rect_of(h, "workspace.explorer.resize").bottom() - 17.0)
 }
 
-/// Whether the control `id` is listed and drawn whole between `bounds`.
 fn whole(h: &Harness<'static, Shell>, id: &str, (top, bottom): (f32, f32)) -> bool {
     has_id(h, id) && rect_of(h, id).top() >= top && rect_of(h, id).bottom() <= bottom
 }
 
-/// Puts the keyboard on the control `id`, as a screen reader may.
 fn focus(h: &mut Harness<'static, Shell>, id: &str) {
     h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(id)));
     h.run();
 }
 
-/// The last of `rows`, from the first, drawn whole between `bounds`.
 fn last_whole(h: &Harness<'static, Shell>, rows: &[String], bounds: (f32, f32)) -> usize {
     (0..rows.len()).take_while(|n| whole(h, &rows[*n], bounds)).last().unwrap()
 }
 
-/// From the first of `order` Tab, and then Shift+Tab from its last, lands on each of the rest in
-/// turn, none skipped; each is drawn whole between `bounds`, or the row `shown` names for it is.
 fn walk(h: &mut Harness<'static, Shell>, order: &[String], bounds: (f32, f32), shown: impl Fn(&str) -> Option<String>) {
     assert!(!has_id(h, order.last().unwrap()), "the tree goes on below the fold");
     for back in [false, true] {
@@ -7108,8 +6429,6 @@ fn walk(h: &mut Harness<'static, Shell>, order: &[String], bounds: (f32, f32), s
     }
 }
 
-/// Moves the tree that shows, as the wheel does, so that `row` is cut by its top (`up`) or its
-/// foot: the tree follows nothing the wheel does.
 fn cut_by_edge(h: &mut Harness<'static, Shell>, row: &str, up: bool, bounds: (f32, f32)) {
     let top = rect_of(h, row).top();
     let by = if up { top - (bounds.0 - 20.0) } else { top - (bounds.1 + 7.0) };
@@ -7120,9 +6439,6 @@ fn cut_by_edge(h: &mut Harness<'static, Shell>, row: &str, up: bool, bounds: (f3
     assert!(has_id(h, row) && !whole(h, row, bounds), "{row} cut by the edge");
 }
 
-/// As the wheel leaves the row `rows[k]`, whose control `from` has the keyboard, cut by the tree's
-/// top (`up`) or its foot, Shift+Tab or Tab goes on to `to` past that edge, its row brought whole
-/// into view: the row past an edge is laid out.
 fn past_the_edge(h: &mut Harness<'static, Shell>, rows: &[String], (k, from): (usize, &str), (to, up): (&str, bool), bounds: (f32, f32)) {
     focus(h, from);
     cut_by_edge(h, &rows[k], up, bounds);
@@ -7132,10 +6448,6 @@ fn past_the_edge(h: &mut Harness<'static, Shell>, rows: &[String], (k, from): (u
     assert!(holds(h, to) && whole(h, &rows[next], bounds), "on to {to}, in view");
 }
 
-/// From the first of `rows`, Page Down twice moves what `on` says moved (the keyboard, or the
-/// selection) by what shows, End to the last row, Page Up twice back by what shows and Home to the
-/// first, each brought whole into view between `bounds`; a key that goes nowhere at either end
-/// brings back the row the wheel left cut.
 fn pages(h: &mut Harness<'static, Shell>, rows: &[String], bounds: (f32, f32), on: impl Fn(&Harness<'static, Shell>, &str) -> bool) {
     let shown = last_whole(h, rows, bounds);
     let press = |h: &mut Harness<'static, Shell>, key_: egui::Key, to: usize| {
@@ -7145,7 +6457,6 @@ fn pages(h: &mut Harness<'static, Shell>, rows: &[String], bounds: (f32, f32), o
     press(h, egui::Key::PageDown, shown);
     press(h, egui::Key::PageDown, 2 * shown);
     press(h, egui::Key::End, rows.len() - 1);
-    // The wheel leaves the last row cut by the foot; End and Page Down bring it back, though it stays.
     for key_ in [egui::Key::End, egui::Key::PageDown] {
         cut_by_edge(h, &rows[rows.len() - 1], false, bounds);
         press(h, key_, rows.len() - 1);
@@ -7155,15 +6466,12 @@ fn pages(h: &mut Harness<'static, Shell>, rows: &[String], bounds: (f32, f32), o
     press(h, egui::Key::PageUp, first);
     press(h, egui::Key::PageUp, first - shown);
     press(h, egui::Key::Home, 0);
-    // The wheel leaves the first row cut by the top; Home and Page Up bring it back, though it stays.
     for key_ in [egui::Key::Home, egui::Key::PageUp] {
         cut_by_edge(h, &rows[0], true, bounds);
         press(h, key_, 0);
     }
 }
 
-/// Sixty diagrams, each of a schema of its own, in Diagrams at the design's window size; gives the
-/// controls of the tree that take the keyboard, in its order: each row, and after a group's its `+`.
 fn many_diagrams(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     for n in 0..60 {
@@ -7184,10 +6492,6 @@ fn many_diagrams(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     (h, controls)
 }
 
-/// Tab and Shift+Tab land on every row of Diagrams and group's `+` in turn, each brought whole into
-/// view, past a row the wheel left cut too; the frame Tab moves the keyboard in asks for the next.
-/// The page keys move the keyboard: not with the control key (Windows, Linux) or the menu bar open,
-/// also in the frame a click opens it in, and by a row in the smallest window.
 #[test]
 fn diagrams_follows_the_keyboard() {
     in_both_appearances(|theme| {
@@ -7212,19 +6516,15 @@ fn diagrams_follows_the_keyboard() {
         pages(&mut h, &rows, bounds, holds);
         key(&mut h, egui::Key::PageDown, egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND));
         assert!(holds(&h, &rows[0]), "{theme:?}: not with the control key");
-        // The in-window menu bar opened by F10 leaves the keyboard on the row; its keys are its own.
         h.state_mut().in_window_menu = true;
         key(&mut h, egui::Key::F10, egui::Modifiers::NONE);
         key(&mut h, egui::Key::PageDown, egui::Modifiers::NONE);
         assert!(h.state().menu_bar.open.is_some() && holds(&h, &rows[0]), "{theme:?}: with the menu bar open");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Nor in the frame of the click that opens the bar (AR-518).
         open_file_with(&mut h, egui::Key::End, egui::Modifiers::NONE, true);
         let still = !holds(&h, &rows[rows.len() - 1]) && h.state().diagrams.scroll.offset == 0.0;
         assert!(still, "{theme:?}: with the click that opens the menu bar");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // In the smallest window, over the open diagram's footer, not even a row shows whole: a
-        // page key still moves a row.
         h.set_size(egui::vec2(1600.0, 400.0));
         crate::canvas::open(h.state_mut(), rows[10].rsplit('.').next().and_then(archforge_mof::Uuid::parse).unwrap());
         focus(&mut h, &rows[10]);
@@ -7236,8 +6536,6 @@ fn diagrams_follows_the_keyboard() {
     });
 }
 
-/// Sixty tables in a schema, open in Models at the design's window size, nothing selected; gives
-/// the rows' ids in the tree's order.
 fn many_tables(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let schema = crate::panels::run(h.state_mut(), "sketch.package.add", serde_json::json!({ "name": "Shop" })).unwrap()["id"].clone();
@@ -7245,7 +6543,6 @@ fn many_tables(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
         crate::panels::run(h.state_mut(), "sketch.class.add", serde_json::json!({ "package": schema, "name": format!("t{n:02}") })).unwrap();
     }
     h.state_mut().explorer.expanded.insert(schema.as_str().and_then(archforge_mof::Uuid::parse).unwrap());
-    // The last table added is selected, and the tree followed it: nothing selected, at the top.
     crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
     h.state_mut().explorer.scroll = Default::default();
     h.state_mut().state.show_explorer(crate::state::Explorer::Models);
@@ -7257,18 +6554,11 @@ fn many_tables(theme: ThemeKind) -> (Harness<'static, Shell>, Vec<String>) {
     (h, rows)
 }
 
-/// Whether the row `id` of Models is the selected element's.
 fn selected(h: &Harness<'static, Shell>, id: &str) -> bool {
     let s = h.state().session.as_ref().unwrap();
     s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).is_some_and(|u| id == format!("workspace.explorer.row.{u}"))
 }
 
-/// From the filter field, Tab lands on the tree, then on every row of Models with its arrow or drag
-/// handle in turn, and Shift+Tab from the last back to the filter field, each row brought whole into
-/// view, past a row the wheel left cut by an edge too; the page keys move the keyboard. While the tree holds the keys, after a click on a row,
-/// they move the selection instead, and the arrows still move it a row; not with the control key,
-/// nor in the frame a screen reader's click opens the in-window menu bar in.
-/// With nothing selected they select the first row, or the last for End.
 #[test]
 fn models_follows_the_keyboard() {
     in_both_appearances(|theme| {
@@ -7293,19 +6583,16 @@ fn models_follows_the_keyboard() {
         key(&mut h, egui::Key::End, egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND));
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         assert!(selected(&h, &rows[1]) && h.state().explorer.scroll.offset == 0.0, "{theme:?}: not with the control key");
-        // Nor in the frame of the click that opens the in-window menu bar (AR-518).
         h.state_mut().in_window_menu = true;
         h.run();
         open_file_with(&mut h, egui::Key::End, egui::Modifiers::NONE, false);
         assert!(selected(&h, &rows[1]) && h.state().explorer.scroll.offset == 0.0, "{theme:?}: with the click that opens the menu bar");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // With nothing selected, End selects the last row and Home, Page Up and Page Down the first.
         for (key_, to) in [(egui::Key::End, 60), (egui::Key::Home, 0), (egui::Key::PageDown, 0), (egui::Key::End, 60), (egui::Key::PageUp, 0)] {
             crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
             key(&mut h, key_, egui::Modifiers::NONE);
             assert!(selected(&h, &rows[to]) && whole(&h, &rows[to], bounds), "{theme:?}: {key_:?} with nothing selected");
         }
-        // An empty tree takes none of them.
         h.state_mut().explorer.filter = "none of them".into();
         crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
         key(&mut h, egui::Key::End, egui::Modifiers::NONE);
@@ -7313,11 +6600,6 @@ fn models_follows_the_keyboard() {
     });
 }
 
-/// Models over many packages works out its rows once a change, and lays out the rows that show
-/// (AR-900): a frame over the model as it was asks the notation for no package's rows, and a change
-/// to the model, the filter or the language asks once for each; as many rows are laid out, and
-/// listed to a screen reader, under 300 packages as under 100, the new package's among them, and a
-/// row far out of view that a screen reader gives the keyboard to is brought into view.
 #[test]
 fn models_works_out_its_rows_once_a_change_and_lays_out_what_shows() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -7353,7 +6635,6 @@ fn models_works_out_its_rows_once_a_change_and_lays_out_what_shows() {
     assert_eq!((asked(&mut h), asked(&mut h)), (301, 0), "a language asks once");
     crate::i18n::set_language("en");
     h.run();
-    // A screen reader gives the keyboard to a row far below the rows that show.
     crate::panels::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
     h.state_mut().explorer.scroll.offset = 0.0;
     h.run();
@@ -7364,13 +6645,10 @@ fn models_works_out_its_rows_once_a_change_and_lays_out_what_shows() {
     assert!(holds(&h, &far) && laid_out(&h).contains(&far), "row 250 brought into view with the keyboard");
 }
 
-/// A project with the schema Shop and its table Customer (`customer_id`, `email`) selected, in
-/// light: the harness and the table's id.
 fn table_harness() -> (Harness<'static, Shell>, String) {
     table_harness_in(ThemeKind::Light)
 }
 
-/// [`table_harness`] in `theme`.
 fn table_harness_in(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
     let (schema, customer) = {
@@ -7388,13 +6666,11 @@ fn table_harness_in(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     (h, customer)
 }
 
-/// The text the store has for skill `id`.
 fn st_body(h: &Harness<'static, Shell>, id: archforge_mof::Uuid) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     st.get(st.by_uuid(id).unwrap(), archforge_core::skill::BODY).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// The Skills panel's `+` makes a skill on the selection and opens it with its name ready to type.
 #[test]
 fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
     let (mut h, customer) = table_harness();
@@ -7405,14 +6681,12 @@ fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
         let schema_id = st.uuid(schema).unwrap().to_string();
         s.execute("skill.add", &serde_json::json!({ "subject": schema_id, "name": "Class naming", "applies_to": "class", "triggers": ["naming"] }))
             .unwrap();
-        // Adding selected the skill; the panel shows the table again.
         s.execute("view.select", &serde_json::json!({ "ids": [customer] })).unwrap();
     }
     let at = rect_of(&h, "workspace.panels.skills").center();
     click(&mut h, at);
     let found = ids(&h);
     assert_eq!(found.iter().filter(|i| i.starts_with("workspace.skills.row.")).count(), 1, "the schema's skill is inherited: {found:?}");
-    // + makes the skill on the table and opens its tab, the name selected for typing.
     let at = rect_of(&h, "workspace.skills.add").center();
     click(&mut h, at);
     h.run();
@@ -7424,18 +6698,15 @@ fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
     assert_eq!(archforge_core::skills::name_of(st, obj), "Skill 1");
     let customer_obj = st.by_uuid(archforge_mof::Uuid::parse(&customer).unwrap()).unwrap();
     assert_eq!(archforge_core::skills::subject_of(st, obj), Some(customer_obj));
-    // Typing replaces the name; Enter keeps it.
     h.event(egui::Event::Text("Customer naming".into()));
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     h.run();
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(archforge_core::skills::name_of(st, st.by_uuid(skill).unwrap()), "Customer naming");
-    // It started from the template, whose title followed the name into the store.
     h.run();
     let body = st_body(&h, skill);
     assert!(body.starts_with("---\nname: customer-naming\n") && body.contains("\n# Customer naming\n") && body.contains("## Rules"), "{body}");
-    // The subject's own skill can be removed from its row without opening it.
     let at = rect_of(&h, &format!("workspace.skills.remove.{skill}")).center();
     click(&mut h, at);
     h.run();
@@ -7445,12 +6716,10 @@ fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
     h.run();
     crate::canvas::open(h.state_mut(), skill);
     h.run();
-    // The tab holds the name and the text only.
     let found = ids(&h);
     assert!(!found.iter().any(|i| i.starts_with("workspace.skill.when") || i == "workspace.skill.applies"), "{found:?}");
     let found = ids(&h);
     assert_eq!(found.iter().filter(|i| i.starts_with("workspace.skills.row.")).count(), 2, "own and inherited: {found:?}");
-    // A refused name stays as typed and says why: a second skill of the same name on the table.
     let at = rect_of(&h, "workspace.skills.add").center();
     click(&mut h, at);
     h.run();
@@ -7460,7 +6729,6 @@ fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
     h.run();
     let doc = h.state().canvas.skills.iter().find(|d| Some(d.skill) == h.state().canvas.active).unwrap();
     assert!(doc.settings_refused.is_some(), "{doc:?}");
-    // The bin removes the skill, and its tab goes with it.
     let second = h.state().canvas.active.unwrap();
     let at = rect_of(&h, "workspace.skill.remove").center();
     click(&mut h, at);
@@ -7468,9 +6736,6 @@ fn the_skills_plus_makes_a_skill_and_opens_it_with_the_name_ready() {
     assert!(!h.state().canvas.tabs.contains(&second));
 }
 
-/// A skill's name refused in its tab says why in plain words and in the chosen language, never
-/// with the command's id, the parameter it is about or the engine's English: the name another skill
-/// on the same table has. In English and German, in light and dark (AR-431).
 #[test]
 fn a_skill_name_refused_in_its_tab_says_why_in_plain_words() {
     for (language, theme) in [("en", ThemeKind::Light), ("en", ThemeKind::Dark), ("de", ThemeKind::Light), ("de", ThemeKind::Dark)] {
@@ -7504,7 +6769,6 @@ fn a_skill_name_refused_in_its_tab_says_why_in_plain_words() {
     crate::i18n::set_language("en");
 }
 
-/// A skill opens in a tab of its own, and its Markdown is kept as typed.
 #[test]
 fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     let (mut h, customer) = table_harness();
@@ -7521,7 +6785,6 @@ fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     };
     let at = rect_of(&h, "workspace.panels.skills").center();
     click(&mut h, at);
-    // A click on the row opens the skill in its tab, beside the diagrams.
     let at = rect_of(&h, &format!("workspace.skills.row.{skill}")).left_center() + egui::vec2(40.0, 0.0);
     click(&mut h, at);
     assert_eq!(h.state().canvas.active, Some(uuid));
@@ -7530,21 +6793,17 @@ fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     for id in ["workspace.skill.text", "workspace.skill.format.bold", "workspace.skill.preview", &format!("workspace.tabs.{skill}")] {
         assert!(found.iter().any(|f| f == id), "{id} in {found:?}");
     }
-    // Bold wraps the selected word.
     h.state_mut().canvas.skills[0].selection = Some((4, 9));
     let at = rect_of(&h, "workspace.skill.format.bold").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.skills[0].text, "Use **names**.");
-    // Preview keeps the text at once, as one undo step.
     let at = rect_of(&h, "workspace.skill.preview").center();
     click(&mut h, at);
     assert!(h.state().canvas.skills[0].preview);
     assert_eq!(body(&h), "Use **names**.");
-    // A text changed elsewhere, here by undo, shows in the tab.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
     assert_eq!(h.state().canvas.skills[0].text, "Use names.");
-    // A link clicked in Preview waits for the confirmation; Cancel drops it.
     let at = rect_of(&h, "workspace.skill.preview").center();
     click(&mut h, at);
     h.state_mut().canvas.skills[0].link = Some("https://example.com/naming".into());
@@ -7553,16 +6812,13 @@ fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     let at = rect_of(&h, "workspace.skill.link.cancel").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.skills[0].link, None);
-    // A text the store refuses keeps its tab open, saying why, instead of being lost.
     h.state_mut().canvas.skills[0].text = "Use\u{200B}names".into();
     let at = rect_of(&h, &format!("workspace.tabs.{skill}.close")).center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.active, Some(uuid), "the refused text stays open");
     assert!(h.state().canvas.skills[0].refused.is_some());
-    // So does closing the project: it stays open on the skill and says why.
     let project = h.state().active.unwrap();
     h.state_mut().close_tab(project);
-    // Unsaved, so it asks first; Save (with no host to save to) goes on to close.
     assert!(matches!(h.state().ask, Some(crate::close_ask::Ask::Unsaved { .. })));
     h.state_mut().ask = None;
     h.state_mut().save_and_close(project);
@@ -7570,7 +6826,6 @@ fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     assert_eq!(h.state().active, Some(project));
     assert!(h.state().tabs[project].close_error.is_some() && !h.state().tabs[project].closing());
     assert_eq!(h.state().canvas.active, Some(uuid));
-    // Closing the tab keeps what was typed.
     h.state_mut().canvas.skills[0].text = "# Naming".into();
     let at = rect_of(&h, &format!("workspace.tabs.{skill}.close")).center();
     click(&mut h, at);
@@ -7578,13 +6833,10 @@ fn a_skill_opens_in_its_own_tab_and_keeps_its_markdown() {
     assert_eq!(body(&h), "# Naming");
 }
 
-/// The table harness with Order, the relationship `places` and an ER diagram of the schema
-/// showing both tables and the relationship, open in the centre: `(harness, customer, diagram)`.
 fn diagram_harness() -> (Harness<'static, Shell>, String, String) {
     diagram_harness_in(ThemeKind::Light)
 }
 
-/// [`diagram_harness`] in `theme`.
 fn diagram_harness_in(theme: ThemeKind) -> (Harness<'static, Shell>, String, String) {
     let (mut h, customer) = table_harness_in(theme);
     let diagram = {
@@ -7617,15 +6869,12 @@ fn diagram_harness_in(theme: ThemeKind) -> (Harness<'static, Shell>, String, Str
     (h, customer, diagram)
 }
 
-/// The look the store keeps for diagram node or edge `o`: fill, stroke, text and width.
 fn look(h: &Harness<'static, Shell>, o: archforge_mof::Obj) -> crate::canvas::Look {
     let st = h.state().session.as_ref().unwrap().doc();
     let prop = if st.class_of(o).ok() == Some(archforge_diagram::NODE) { archforge_diagram::node::STYLE } else { archforge_diagram::edge::STYLE };
     crate::canvas::look_of(st, o, prop)
 }
 
-/// A refused change in Appearance is said under Use diagram defaults and read out as a status
-/// until the selection moves on. In light and dark (AR-420).
 #[test]
 fn a_refused_appearance_change_is_read_out_as_a_status() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -7636,7 +6885,6 @@ fn a_refused_appearance_change_is_read_out_as_a_status() {
         click(&mut h, at);
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [customer] })).unwrap();
         h.run();
-        // A session that refuses every change makes the panel say why.
         h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
         let at = rect_of(&h, "workspace.appearance.fill.2").center();
         click(&mut h, at);
@@ -7654,9 +6902,6 @@ fn a_refused_appearance_change_is_read_out_as_a_status() {
     }
 }
 
-/// A change in Appearance refused says why in plain words, as a sentence, never as the engine words
-/// it: a fill picked, and Use diagram defaults, while the model can't be changed. In light and dark
-/// (AR-431).
 #[test]
 fn a_refused_appearance_change_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -7677,7 +6922,6 @@ fn a_refused_appearance_change_says_why_in_plain_words() {
     }
 }
 
-/// Asserts that `words` are read out as a polite live status, inside the area recorded as `id`.
 fn read_out(h: &Harness<'static, Shell>, words: &str, id: &str) {
     use egui_kittest::kittest::{NodeT, Queryable};
     let status = h.get_by_label(words).accesskit_node();
@@ -7685,7 +6929,6 @@ fn read_out(h: &Harness<'static, Shell>, words: &str, id: &str) {
     assert!(ids(h).iter().any(|i| i == id), "{words}: recorded as {id}");
 }
 
-/// The Appearance panel styles the selected box and line on the open diagram only.
 #[test]
 fn appearance_styles_the_selection_on_this_diagram() {
     let (mut h, customer, diagram) = diagram_harness();
@@ -7707,7 +6950,6 @@ fn appearance_styles_the_selection_on_this_diagram() {
     };
     let at = rect_of(&h, "workspace.panels.appearance").center();
     click(&mut h, at);
-    // Nothing selected: the panel sets how the diagram's lines run, nothing else.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
     h.run();
     let shown: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.appearance.")).collect();
@@ -7736,14 +6978,12 @@ fn appearance_styles_the_selection_on_this_diagram() {
     assert!(!ids(&h).iter().any(|i| i == "workspace.appearance.routing.avoid"), "the switch is for right angles only");
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [customer] })).unwrap();
     h.run();
-    // A swatch sets the fill; a width keeps it.
     let at = rect_of(&h, "workspace.appearance.fill.2").center();
     click(&mut h, at);
     assert_eq!(look(&h, node).fill, crate::canvas::colour("#EBF0FE"));
     let at = rect_of(&h, "workspace.appearance.border-width.3").center();
     click(&mut h, at);
     assert_eq!((look(&h, node).fill, look(&h, node).width), (crate::canvas::colour("#EBF0FE"), Some(3.0)));
-    // The own colour: the picker changes nothing until Apply.
     let at = rect_of(&h, "workspace.appearance.text.own").center();
     click(&mut h, at);
     assert!(h.state().panels.picker.is_some());
@@ -7754,7 +6994,6 @@ fn appearance_styles_the_selection_on_this_diagram() {
     click(&mut h, at);
     assert!(h.state().panels.picker.is_none());
     assert_eq!(look(&h, node).text, crate::canvas::colour("#CC0000"));
-    // A code typed is applied by Enter too (AR-1017).
     let at = rect_of(&h, "workspace.appearance.text.own").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.appearance.picker.code").center();
@@ -7766,18 +7005,15 @@ fn appearance_styles_the_selection_on_this_diagram() {
     h.run();
     assert!(h.state().panels.picker.is_none(), "applied");
     assert_eq!(look(&h, node).text, crate::canvas::colour("#00CC00"));
-    // The first swatch takes the row's own colour away and keeps the others.
     let at = rect_of(&h, "workspace.appearance.text.diagram").center();
     click(&mut h, at);
     assert_eq!((look(&h, node).text, look(&h, node).fill), (None, crate::canvas::colour("#EBF0FE")));
-    // Use diagram defaults takes the own look away; undo brings it back.
     let at = rect_of(&h, "workspace.appearance.defaults").center();
     click(&mut h, at);
     assert_eq!(look(&h, node), crate::canvas::Look::default());
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
     assert_eq!(look(&h, node).width, Some(3.0));
-    // A line: its colour and width, and the key status turned off to show the colour.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [places] })).unwrap();
     h.run();
     assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.appearance.fill.")), "a line has no fill");
@@ -7787,7 +7023,6 @@ fn appearance_styles_the_selection_on_this_diagram() {
     let at = rect_of(&h, "workspace.appearance.line-width.2").center();
     click(&mut h, at);
     assert_eq!(look(&h, edge).width, Some(2.0));
-    // Its own routing: curved, keeping its colour and width.
     let at = rect_of(&h, "workspace.appearance.routing.curved").center();
     click(&mut h, at);
     assert_eq!(archforge_diagram::route::way_of(h.state().session.as_ref().unwrap().doc(), edge), archforge_diagram::Way::Curved);
@@ -7798,13 +7033,10 @@ fn appearance_styles_the_selection_on_this_diagram() {
     assert!(!h.state().canvas.key_status, "the line colours show");
 }
 
-/// The control channel runs its methods through the open session; without a project it says none
-/// is open.
 #[test]
 fn the_control_channel_runs_commands_through_the_open_session() {
     use crate::control::answer;
     use serde_json::json;
-    // Without a project: the methods say so, the inspection says nothing is open.
     let mut home = harness(ThemeKind::Light);
     assert_eq!(answer(home.state_mut(), "document.inspect", &json!({})).unwrap()["open"], false);
     assert!(answer(home.state_mut(), "engine.commands", &json!({})).unwrap_err().contains("no project is open"));
@@ -7818,19 +7050,16 @@ fn the_control_channel_runs_commands_through_the_open_session() {
         st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_mof::toy::CLASS)).count()
     };
     let before = count(&h);
-    // Listing and describing.
     let listed = answer(h.state_mut(), "engine.commands", &json!({ "filter": "class" })).unwrap();
     assert!(listed["commands"].as_array().unwrap().iter().any(|c| c["id"] == "sketch.class.add"));
     let described = answer(h.state_mut(), "engine.describe", &json!({ "command": "sketch.class.add" })).unwrap();
     assert!(described["params"].as_array().unwrap().iter().any(|p| p["key"] == "name"));
-    // A command runs in the session the window draws, and undo takes it back.
     let out = answer(h.state_mut(), "engine.execute", &json!({ "command": "sketch.class.add", "params": { "package": schema, "name": "Invoice" } }))
         .unwrap();
     assert!(out["result"]["id"].is_string());
     assert_eq!(count(&h), before + 1);
     answer(h.state_mut(), "engine.undo", &json!({})).unwrap();
     assert_eq!(count(&h), before);
-    // A batch refers to an earlier step's result; a failing step rolls the whole batch back.
     let steps = json!([
         { "command": "sketch.class.add", "params": { "package": schema, "name": "Payment" } },
         { "command": "sketch.attribute.add", "params": { "class": "$0.id", "name": "payment_id" } },
@@ -7845,7 +7074,6 @@ fn the_control_channel_runs_commands_through_the_open_session() {
     let why = answer(h.state_mut(), "engine.batch", &json!({ "steps": bad })).unwrap_err();
     assert!(why.contains("rolled back") && why.contains("step 1"), "{why}");
     assert_eq!(count(&h), before + 1, "nothing of the failed batch stays");
-    // Unknown methods and keys are refused, naming what there is.
     assert!(answer(h.state_mut(), "engine.nope", &json!({})).unwrap_err().contains("engine.execute"));
     assert!(answer(h.state_mut(), "engine.execute", &json!({ "cmd": "x" })).unwrap_err().contains("command, params"));
     let inspected = answer(h.state_mut(), "document.inspect", &json!({})).unwrap();
@@ -7853,7 +7081,6 @@ fn the_control_channel_runs_commands_through_the_open_session() {
     assert!(answer(h.state_mut(), "ui.inspect", &json!({})).unwrap()["controls"].as_array().is_some_and(|c| !c.is_empty()));
 }
 
-/// Presses at `points[0]`, moves through the rest and lets go at the last.
 fn drag_through(h: &mut Harness<'static, Shell>, points: &[egui::Pos2]) {
     h.event(egui::Event::PointerMoved(points[0]));
     h.event(egui::Event::PointerButton { pos: points[0], button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
@@ -7867,24 +7094,18 @@ fn drag_through(h: &mut Harness<'static, Shell>, points: &[egui::Pos2]) {
     h.run();
 }
 
-/// A click on the minimap centres the view there, and a drag of its viewport moves the view with the
-/// pointer while the map keeps its scale.
 #[test]
 fn the_minimap_viewport_drags_the_view_without_the_map_rescaling_under_it() {
     let (mut h, _, _) = diagram_harness();
     let map = rect_of(&h, "workspace.minimap.view");
     let start = map.center();
-    // A click centres the view where it lands.
     click(&mut h, start);
     let centred = h.state().canvas.pan;
-    // Dragging from there moves the view the other way, as the viewport follows the pointer.
     let to = start + egui::vec2(20.0, 8.0);
     drag_through(&mut h, &[start, to]);
     let one_step = h.state().canvas.pan;
     assert!(one_step.x < centred.x - 1.0 && one_step.y < centred.y - 1.0, "{centred:?} -> {one_step:?}");
     assert!(h.state().canvas.minimap_drag.is_none(), "letting go ends the drag");
-    // The same drag in steps, from the same start, lands in the same place: the map keeps its
-    // scale while it lasts.
     let (mut h, _, _) = diagram_harness();
     click(&mut h, start);
     drag_through(&mut h, &[start, start + egui::vec2(7.0, 3.0), start + egui::vec2(14.0, 5.0), to]);
@@ -7892,7 +7113,6 @@ fn the_minimap_viewport_drags_the_view_without_the_map_rescaling_under_it() {
     assert!((stepped - one_step).length() < 0.5, "{one_step:?} vs {stepped:?}");
 }
 
-/// A drag with the primary button from `from` to `to`, a frame at each step.
 fn drag(h: &mut Harness<'static, Shell>, from: egui::Pos2, to: egui::Pos2) {
     h.event(egui::Event::PointerMoved(from));
     h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
@@ -7903,8 +7123,6 @@ fn drag(h: &mut Harness<'static, Shell>, from: egui::Pos2, to: egui::Pos2) {
     h.run();
 }
 
-/// The name of the first element selected: a diagram's as the Diagrams explorer says it, any other
-/// element's own.
 fn selected_name(h: &Harness<'static, Shell>) -> String {
     let s = h.state().session.as_ref().unwrap();
     let st = s.doc();
@@ -7912,21 +7130,17 @@ fn selected_name(h: &Harness<'static, Shell>) -> String {
     if st.class_of(o).ok() == Some(archforge_diagram::DIAGRAM) { crate::diagrams::diagram_name(st, o) } else { archforge_core::name_of(st, o) }
 }
 
-/// Enter on New diagram's focused Cancel cancels and makes nothing; on a kind's card it goes on to
-/// its types, and on a type's card to the details.
 #[test]
 fn enter_on_new_diagrams_focused_cancel_cancels_and_on_a_card_goes_on() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
     let before = h.state().session.as_ref().unwrap().doc().alive().count();
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
-    // Tab brought to Cancel: Enter is its press.
     h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id("workspace.new-diagram.cancel")));
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(h.state().diagrams.new.is_none(), "Cancel took Enter");
     assert_eq!(h.state().session.as_ref().unwrap().doc().alive().count(), before, "nothing made");
-    // Elsewhere, Enter goes on to the types, then to the details.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -7935,20 +7149,16 @@ fn enter_on_new_diagrams_focused_cancel_cancels_and_on_a_card_goes_on() {
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(crate::diagrams::Step::Details));
 }
 
-/// The automation ids of the canvas's nodes the last frame drew.
 fn node_ids(h: &Harness<'static, Shell>) -> Vec<String> {
     ids(h).iter().filter(|i| i.starts_with("workspace.canvas.node.")).cloned().collect()
 }
 
-/// The bounds of the node `node` in diagram units.
 fn node_bounds(h: &Harness<'static, Shell>, node: &str) -> archforge_diagram::Rect {
     let st = h.state().session.as_ref().unwrap().doc();
     let n = st.by_uuid(archforge_mof::Uuid::parse(node).unwrap()).unwrap();
     archforge_diagram::grid::bounds_of(st, n)
 }
 
-/// A drag moves a node by the drag in diagram units and a corner handle resizes it, each one undo
-/// step; the Arrange bar aligns two selected nodes.
 #[test]
 fn dragging_moves_and_resizes_nodes_and_the_arrange_bar_aligns_two() {
     let (mut h, _customer, _diagram) = diagram_harness();
@@ -7956,7 +7166,6 @@ fn dragging_moves_and_resizes_nodes_and_the_arrange_bar_aligns_two() {
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let order_node = nodes.iter().find(|n| **n != customer_node).unwrap().clone();
     let zoom = h.state().canvas.zoom;
-    // A drag on the node moves it by the drag in diagram units, as one undo step.
     let before = node_bounds(&h, customer_node.trim_start_matches("workspace.canvas.node."));
     let from = rect_of(&h, &customer_node).center();
     drag(&mut h, from, from + egui::vec2(60.0, 30.0));
@@ -7969,7 +7178,6 @@ fn dragging_moves_and_resizes_nodes_and_the_arrange_bar_aligns_two() {
     h.run();
     let back = node_bounds(&h, customer_node.trim_start_matches("workspace.canvas.node."));
     assert!((back.x - before.x).abs() < 0.01 && (back.y - before.y).abs() < 0.01, "one undo restores the place");
-    // The bottom-right handle of the selected node resizes it.
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
     let ring = rect_of(&h, &customer_node).expand(4.0);
@@ -7977,7 +7185,6 @@ fn dragging_moves_and_resizes_nodes_and_the_arrange_bar_aligns_two() {
     let sized = node_bounds(&h, customer_node.trim_start_matches("workspace.canvas.node."));
     assert!((sized.width as f32 - (before.width as f32 + 40.0 / zoom)).abs() < 1.0, "{sized:?}");
     assert!((sized.height as f32 - (before.height as f32 + 20.0 / zoom)).abs() < 1.0);
-    // Shift-click adds the second node; the Arrange bar appears and aligns the tops... and lefts.
     let at = rect_of(&h, &order_node).center();
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -7994,13 +7201,11 @@ fn dragging_moves_and_resizes_nodes_and_the_arrange_bar_aligns_two() {
     let a = node_bounds(&h, customer_node.trim_start_matches("workspace.canvas.node."));
     let b = node_bounds(&h, order_node.trim_start_matches("workspace.canvas.node."));
     assert!((a.x - b.x).abs() < 0.01, "aligned left: {a:?} {b:?}");
-    // The arrows nudge the selection.
     key(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
     let a2 = node_bounds(&h, customer_node.trim_start_matches("workspace.canvas.node."));
     assert!((a2.x - a.x - 1.0).abs() < 0.01, "{a:?} -> {a2:?}");
 }
 
-/// A drag with `button` from `from` to `to`, a frame at each step.
 fn drag_by(h: &mut Harness<'static, Shell>, button: egui::PointerButton, from: egui::Pos2, to: egui::Pos2) {
     h.event(egui::Event::PointerMoved(from));
     h.event(egui::Event::PointerButton { pos: from, button, pressed: true, modifiers: egui::Modifiers::NONE });
@@ -8011,14 +7216,12 @@ fn drag_by(h: &mut Harness<'static, Shell>, button: egui::PointerButton, from: e
     h.run();
 }
 
-/// A marquee selects what it crosses; a middle drag over a node pans the view and moves nothing.
 #[test]
 fn the_marquee_selects_what_it_crosses_and_a_middle_drag_only_pans() {
     let (mut h, _customer, _diagram) = diagram_harness();
     let nodes = node_ids(&h);
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let id = customer_node.trim_start_matches("workspace.canvas.node.").to_string();
-    // A middle drag over a node pans the view and moves nothing.
     let before = node_bounds(&h, &id);
     let pan = h.state().canvas.pan;
     let from = rect_of(&h, &customer_node).center();
@@ -8027,13 +7230,11 @@ fn the_marquee_selects_what_it_crosses_and_a_middle_drag_only_pans() {
     assert!(h.state().canvas.gesture.is_none());
     assert!((h.state().canvas.pan - pan - egui::vec2(30.0, 10.0)).length() < 1.0, "it panned");
     assert_eq!(selected_name(&h), "Shop schema", "the selection is untouched");
-    // A marquee from the empty canvas over both nodes selects both tables.
     let canvas = rect_of(&h, "workspace.canvas");
     let a = rect_of(&h, &customer_node);
     let other = nodes.iter().find(|n| **n != customer_node).map(|n| rect_of(&h, n)).unwrap();
     drag(&mut h, egui::pos2(canvas.left() + 10.0, a.top() - 10.0), egui::pos2(other.right() + 10.0, other.bottom() + 10.0));
     assert_eq!(h.state().session.as_ref().unwrap().view().selection.len(), 2, "both tables selected");
-    // Two nudges with the same key coalesce into one undo step.
     let a0 = node_bounds(&h, &id);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -8044,8 +7245,6 @@ fn the_marquee_selects_what_it_crosses_and_a_middle_drag_only_pans() {
     assert!((node_bounds(&h, &id).y - a0.y).abs() < 0.01, "one undo takes both nudges back");
 }
 
-/// A table's name refused on the canvas says why as Properties says it, in the chosen language,
-/// never with the command's id or the parameter it is about. In light and dark (AR-428).
 #[test]
 fn a_name_refused_on_the_canvas_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8067,7 +7266,6 @@ fn a_name_refused_on_the_canvas_says_why_in_plain_words() {
     crate::i18n::set_language("en");
 }
 
-/// The sample diagram with the first table's name emptied on its card and refused.
 fn with_a_refused_name(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     let (mut h, _customer, diagram) = diagram_harness();
     h.state_mut().state.theme = theme;
@@ -8080,9 +7278,6 @@ fn with_a_refused_name(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     (h, diagram)
 }
 
-/// A name refused on its card, and a note's text, stay open behind a dialog without the keyboard: what
-/// is typed there writes nothing, and the text is as it was once Escape closes the dialog. In light and
-/// dark (AR-1018).
 #[test]
 fn a_refused_text_on_the_canvas_takes_nothing_typed_in_a_dialog() {
     in_both_appearances(|theme| {
@@ -8133,8 +7328,6 @@ fn a_refused_text_on_the_canvas_takes_nothing_typed_in_a_dialog() {
     });
 }
 
-/// Escape in another field is that field's, and a key pressed in the very frame + opens New diagram is
-/// the dialog's: the refused name stays, and the canvas does not zoom (AR-1018).
 #[test]
 fn a_refused_name_stays_open_for_keys_that_are_not_its_own() {
     let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
@@ -8147,7 +7340,6 @@ fn a_refused_name_stays_open_for_keys_that_are_not_its_own() {
     h.event(press(egui::Key::Escape));
     h.run();
     assert_eq!(name(&h).as_deref(), Some(""), "Escape in the filter");
-    // With the keyboard nowhere, Escape is the name's.
     h.event(press(egui::Key::Escape));
     h.run();
     assert_eq!(name(&h), None, "Escape with no field holding the keyboard");
@@ -8173,8 +7365,6 @@ fn a_refused_name_stays_open_for_keys_that_are_not_its_own() {
     }
 }
 
-/// Nor does a refused name take what is typed after New diagram made a diagram, nor what is typed in the
-/// search: only a refused Enter gives it the keyboard again (AR-1018).
 #[test]
 fn a_refused_name_leaves_the_keyboard_where_it_went() {
     for search in [false, true] {
@@ -8208,7 +7398,6 @@ fn a_refused_name_leaves_the_keyboard_where_it_went() {
     }
 }
 
-/// A secondary click, for context menus.
 fn right_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -8217,7 +7406,6 @@ fn right_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.run();
 }
 
-/// Two clicks a frame apart: `run` would settle for longer than egui's double-click window.
 fn double_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));
     for _ in 0..2 {
@@ -8229,7 +7417,6 @@ fn double_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.run();
 }
 
-/// The table harness with Order placed beside Customer on a diagram, and no relationship yet.
 fn two_tables_harness() -> (Harness<'static, Shell>, String, String) {
     let (mut h, customer) = table_harness();
     let (order, diagram) = {
@@ -8251,8 +7438,6 @@ fn two_tables_harness() -> (Harness<'static, Shell>, String, String) {
     (h, customer, order)
 }
 
-/// A note's text typed in place commits on ⌘↩ (Ctrl Enter) alone, in both key shapes: with Shift,
-/// Alt or a Mac's Control more the press neither commits it nor writes in it.
 #[test]
 fn a_note_commits_on_its_own_chord_alone() {
     in_both_appearances(|theme| {
@@ -8281,8 +7466,6 @@ fn a_note_commits_on_its_own_chord_alone() {
     });
 }
 
-/// An element's description typed and left by clicking another element's row in Models is kept on
-/// the element it was typed on, and the other element is left as it was. In light and dark.
 #[test]
 fn a_description_draft_left_by_clicking_another_row_stays_on_its_own() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8335,7 +7518,6 @@ fn the_link_note_tool_drags_a_link_from_a_note_to_a_table_and_hands_back_to_sele
     let at = rect_of(&h, "workspace.tools.link").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Link);
-    // A drag that starts off a note draws nothing; one from the note onto Order links them.
     let (from, onto) = (rect_of(&h, &order_node).center(), rect_of(&h, &note_node).center());
     drag(&mut h, onto + egui::vec2(0.0, 200.0), from);
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Link, "nothing linked, the tool stays");
@@ -8352,8 +7534,6 @@ fn the_link_note_tool_drags_a_link_from_a_note_to_a_table_and_hands_back_to_sele
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Select, "the tool hands back to Select");
 }
 
-/// The Models tree starts folded, Expand all opens every row and folds them again, and an element
-/// selected elsewhere opens the rows above it once.
 #[test]
 fn the_models_tree_starts_folded_and_opens_all_at_once() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -8370,7 +7550,6 @@ fn the_models_tree_starts_folded_and_opens_all_at_once() {
     let row = |id: &str| format!("workspace.explorer.row.{id}");
     let shows = |h: &Harness<'static, Shell>, id: &str| ids(h).iter().any(|i| *i == row(id));
     assert!(shows(&h, &schema) && !shows(&h, &entity), "only the schema shows: {:?}", ids(&h));
-    // Expand all opens every row; then the same button folds them all again.
     let at = rect_of(&h, "workspace.explorer.fold-all").center();
     click(&mut h, at);
     h.run();
@@ -8378,7 +7557,6 @@ fn the_models_tree_starts_folded_and_opens_all_at_once() {
     click(&mut h, at);
     h.run();
     assert!(shows(&h, &schema) && !shows(&h, &entity));
-    // An element selected elsewhere opens its schema and table once, so its row shows.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [column] })).unwrap();
     h.run();
     assert!(shows(&h, &column), "the selected column's row shows");
@@ -8393,7 +7571,6 @@ fn a_recent_project_comes_off_the_list_through_its_menu() {
     h.state_mut().state.remember("Shop", std::path::Path::new("/tmp/Shop.archforge"), 2);
     h.state_mut().state.remember("Billing", std::path::Path::new("/tmp/Billing.archforge"), 3);
     h.run_steps(2);
-    // The menu button shows on the row under the pointer; its click opens no project.
     let row = rect_of(&h, "home.recent.0").center();
     h.event(egui::Event::PointerMoved(row));
     h.run_steps(2);
@@ -8407,7 +7584,6 @@ fn a_recent_project_comes_off_the_list_through_its_menu() {
     let left: Vec<String> = h.state().state.recent.iter().map(|r| r.name.clone()).collect();
     assert_eq!(left, ["Shop"], "Billing, opened last and listed first, is gone");
     assert!(host.opens.lock().unwrap().is_empty());
-    // Open, the menu's first row, opens it.
     h.event(egui::Event::PointerMoved(rect_of(&h, "home.recent.0").center()));
     h.run_steps(2);
     let at = rect_of(&h, "home.recent.0.more").center();
@@ -8419,8 +7595,6 @@ fn a_recent_project_comes_off_the_list_through_its_menu() {
     assert_eq!(host.opens.lock().unwrap().len(), 1);
 }
 
-/// Two tables with the relationship Customer places Order drawn between them, Order moved to
-/// `order_at`; the diagram, its edge and the two nodes.
 fn related_tables(order_at: (f64, f64)) -> (Harness<'static, Shell>, archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj) {
     let (mut h, customer, order) = two_tables_harness();
     {
@@ -8448,7 +7622,6 @@ fn related_tables(order_at: (f64, f64)) -> (Harness<'static, Shell>, archforge_m
 
 #[test]
 fn arrange_diagram_lays_the_tables_out_along_their_line_as_one_step() {
-    // Order on top of Customer.
     let (mut h, _d, _e, customer, order) = related_tables((120.0, 120.0));
     let at = rect_of(&h, "workspace.tools.arrange").center();
     click(&mut h, at);
@@ -8456,7 +7629,6 @@ fn arrange_diagram_lays_the_tables_out_along_their_line_as_one_step() {
     let st = h.state().session.as_ref().unwrap().doc();
     let (c, o) = (archforge_diagram::grid::bounds_of(st, customer), archforge_diagram::grid::bounds_of(st, order));
     assert!(c.y + c.height <= o.y, "Customer, where the line starts, above Order: {c:?} {o:?}");
-    // One undo puts both back.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(archforge_diagram::grid::bounds_of(st, order).x, 120.0);
@@ -8464,12 +7636,10 @@ fn arrange_diagram_lays_the_tables_out_along_their_line_as_one_step() {
 
 #[test]
 fn a_right_angled_lines_segment_slides_and_a_double_click_routes_it_anew() {
-    // Order below and right of Customer: around nothing, at right angles.
     let (mut h, d, e, ..) = related_tables((600.0, 500.0));
     let route = |h: &Harness<'static, Shell>| archforge_diagram::Grid::build(h.state().session.as_ref().unwrap().doc(), d).line(e).unwrap().to_vec();
     let before = route(&h);
     assert!(before.len() >= 3, "{before:?}");
-    // The segment from the first corner on: an upright one slides left, a level one up.
     let level = (before[1].1 - before[2].1).abs() < 1e-6;
     let shift = if level { egui::vec2(0.0, -40.0) } else { egui::vec2(-40.0, 0.0) };
     let view = crate::canvas::View { origin: rect_of(&h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom };
@@ -8490,17 +7660,14 @@ fn a_right_angled_lines_segment_slides_and_a_double_click_routes_it_anew() {
 #[test]
 fn the_top_bars_search_finds_a_projects_tables_and_diagrams() {
     let (mut h, _d, _e, _customer, order_node) = related_tables((900.0, 700.0));
-    // The worded notation before the sketch's: a result shows what its own notation says.
     h.state_mut().notation_uis = SKETCH_UIS;
     let results = |h: &Harness<'static, Shell>| ids(h).into_iter().filter(|i| i.starts_with("workspace.header.search.result.")).collect::<Vec<_>>();
-    // The command key with K opens it; typing narrows it to the table Order.
     h.event(egui::Event::Key { key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
     h.run();
     assert!(h.state().home_search.open, "the search opens");
     h.event(egui::Event::Text("order".into()));
     h.run();
     assert!(!results(&h).is_empty());
-    // Enter goes to the first: Order is selected and its table comes to the canvas's centre.
     h.event(egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
     h.run();
     h.run();
@@ -8509,7 +7676,6 @@ fn the_top_bars_search_finds_a_projects_tables_and_diagrams() {
     let node = rect_of(&h, &format!("workspace.canvas.node.{}", h.state().session.as_ref().unwrap().doc().uuid(order_node).unwrap()));
     let canvas = rect_of(&h, "workspace.canvas");
     assert!((node.center() - canvas.center()).length() < 4.0, "brought into view: {node:?} in {canvas:?}");
-    // A click opens it too; the diagram is found by its name and opens in its tab.
     let at = rect_of(&h, "workspace.header.search").center();
     click(&mut h, at);
     h.event(egui::Event::Text("shop schema".into()));
@@ -8518,7 +7684,6 @@ fn the_top_bars_search_finds_a_projects_tables_and_diagrams() {
     click(&mut h, first);
     h.run();
     assert_eq!(selected_name(&h), "Shop schema", "the diagram is open and selected");
-    // Esc closes it with nothing chosen.
     let at = rect_of(&h, "workspace.header.search").center();
     click(&mut h, at);
     h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -8531,7 +7696,6 @@ fn the_avatar_shows_the_initials_of_the_name_entered_in_settings() {
     let mut h = harness(ThemeKind::Light);
     let initials = |h: &Harness<'static, Shell>| crate::settings::avatar_initials(h.state());
     assert_eq!(initials(&h), "JD", "without a name: John Doe");
-    // The avatar opens Settings; a name typed there shows at once.
     let at = rect_of(&h, "home.header.account").center();
     click(&mut h, at);
     assert!(h.state().settings.is_some());
@@ -8542,7 +7706,6 @@ fn the_avatar_shows_the_initials_of_the_name_entered_in_settings() {
     click(&mut h, at);
     assert!(h.state().settings.is_none());
     assert_eq!(h.state().state.user_name, "Ada Lovelace", "kept in the preferences");
-    // The command key with comma opens it again; an emptied name goes back to JD; Escape closes.
     h.event(egui::Event::Key { key: egui::Key::Comma, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
     h.run();
     assert!(h.state().settings.is_some());
@@ -8551,19 +7714,14 @@ fn the_avatar_shows_the_initials_of_the_name_entered_in_settings() {
     h.run();
     assert!(h.state().settings.is_none());
     assert_eq!(initials(&h), "JD");
-    // A preferences file's name is cleaned when read.
     let mut state: crate::state::UiState = serde_json::from_str(r#"{"user_name":"  Grace Hopper\n"}"#).unwrap();
     state.sanitize();
     assert_eq!(state.user_name, "Grace Hopper");
 }
 
-/// The fake notation's diagram kind, the one the sketch kind serves in the shell.
 pub(crate) const SKETCH: &str = archforge_notations::fake::KIND;
 
-/// Every text the last frame painted.
-/// The colours the text `label` is laid out in, where it is painted inside `within`.
 fn label_colours(h: &Harness<'static, Shell>, label: &str, within: egui::Rect) -> Vec<egui::Color32> {
-    /// Collects the colours of every text `label` painted inside `within` under `s`.
     fn walk(s: &egui::Shape, label: &str, within: egui::Rect, out: &mut Vec<egui::Color32>) {
         match s {
             egui::Shape::Text(t) if t.galley.text() == label && within.contains(t.pos) => {
@@ -8578,7 +7736,6 @@ fn label_colours(h: &Harness<'static, Shell>, label: &str, within: egui::Rect) -
     out
 }
 
-/// The texts painted with their top left inside `r`, each with how many glyphs it was laid out in.
 fn texts_in(h: &Harness<'static, Shell>, r: egui::Rect) -> Vec<(String, usize)> {
     fn walk(s: &egui::Shape, r: egui::Rect, out: &mut Vec<(String, usize)>) {
         match s {
@@ -8594,7 +7751,6 @@ fn texts_in(h: &Harness<'static, Shell>, r: egui::Rect) -> Vec<(String, usize)> 
     out
 }
 
-/// Every text painted in the last frame, in the order it was painted.
 fn painted<S>(h: &Harness<'_, S>) -> Vec<String> {
     fn walk(s: &egui::Shape, out: &mut Vec<String>) {
         match s {
@@ -8608,14 +7764,6 @@ fn painted<S>(h: &Harness<'_, S>) -> Vec<String> {
     out
 }
 
-/// A workspace with a sketch diagram of a package: Party (`partyId`, `rename()`) at the left,
-/// Customer (`since`) at the right, Customer a kind of Party. The shell knows another kind before
-/// the sketch's ([`SKETCH_KINDS`]) and another notation before the sketch's ([`SKETCH_UIS`]), so
-/// what the diagram's own kind and an element's own notation are asked is told apart from what the
-/// first would answer: after every frame, the test fails if the other kind was asked anything only
-/// the open diagram's kind is asked, or the worded notation anything only an element's own
-/// notation is asked. Gives the diagram, Party's node, Customer's node and the
-/// line's edge.
 fn sketch_harness() -> (Harness<'static, Shell>, String, String, String, String) {
     OTHER_ASKED.with_borrow_mut(std::collections::BTreeSet::clear);
     WORDS_ASKED.with_borrow_mut(std::collections::BTreeSet::clear);
@@ -8644,9 +7792,6 @@ fn sketch_harness() -> (Harness<'static, Shell>, String, String, String, String)
     (h, d, a, b, e)
 }
 
-/// What drawing the diagram `d` of `session` paints and records, with no shell anywhere, as `kind`
-/// draws its own figures, over the area `width` wide and with `overrides` as a drag's preview: the
-/// texts, the ids recorded and the badges given back.
 fn drawn_alone(
     session: &archforge_notations::Session,
     d: &str,
@@ -8660,8 +7805,6 @@ fn drawn_alone(
     (texts, recorded.into_iter().map(|(id, _)| id).collect(), badges)
 }
 
-/// [`drawn_alone`], each id recorded with its rectangle, `kinds` the kinds asked after `kind` for
-/// a card they draw themselves.
 fn drawn_alone_at(
     session: &archforge_notations::Session,
     d: &str,
@@ -8679,7 +7822,6 @@ fn drawn_alone_at(
     let badges = std::cell::Cell::new(0);
     let recorded = std::cell::RefCell::new(crate::widgets::Registry::default());
     let mut h = Harness::builder().with_size(egui::vec2(1000.0, 700.0)).build_ui(|ui| {
-        // The window's fonts are the context's, in place a pass later; nothing else is shared.
         if !ui.ctx().fonts(|f| f.definitions().families.contains_key(&egui::FontFamily::Name("ux-regular".into()))) {
             ui.ctx().set_fonts(crate::fonts::definitions());
             return;
@@ -8721,9 +7863,6 @@ fn drawn_alone_at(
     (texts, ids, badges.get())
 }
 
-/// A store's diagram draws with no shell at all, lines under cards, as it does on the canvas, in
-/// both appearances; only what is in view draws, and what a drag has brought into it. A line
-/// whose element has a problem gives its badge back to whoever draws it.
 #[test]
 fn a_stores_diagram_draws_with_no_shell() {
     let (mut h, d, a, b, e) = sketch_harness();
@@ -8756,8 +7895,6 @@ fn a_stores_diagram_draws_with_no_shell() {
     }
 }
 
-/// A card nested in another, dragged into view while the card it sits in stays out of it, is drawn
-/// at the drag's preview, as a card at the diagram's top is (AR-570, AR-946).
 #[test]
 fn a_nested_card_dragged_into_view_is_drawn() {
     let (mut h, d, _, b, _) = sketch_harness();
@@ -8776,12 +7913,10 @@ fn a_nested_card_dragged_into_view_is_drawn() {
     assert!(texts.iter().any(|x| x == "Later"), "a drag brought it into view: {texts:?}");
 }
 
-/// Runs `check` in both appearances.
 fn in_both_appearances(check: impl Fn(ThemeKind)) {
     [ThemeKind::Light, ThemeKind::Dark].into_iter().for_each(check);
 }
 
-/// The Versions explorer of a project, first drawn with no host, then its read waiting for the test.
 fn versions_panel(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = saving_harness(Some(commerce()), None);
     h.state_mut().state.theme = theme;
@@ -8795,7 +7930,6 @@ fn versions_panel(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<
     (h, host)
 }
 
-/// Answers the read the panel is waiting for.
 fn versions_answer(h: &mut Harness<'static, Shell>, host: &SavingHost, answer: Result<crate::VersionsPage, String>) {
     h.run_steps(2);
     let reply = host.version_reads.lock().unwrap().pop().expect("a read was asked for");
@@ -8803,7 +7937,6 @@ fn versions_answer(h: &mut Harness<'static, Shell>, host: &SavingHost, answer: R
     h.run_steps(2);
 }
 
-/// Two versions, the older without a description.
 fn two_versions() -> crate::VersionsPage {
     let date = "2026-11-08T15:30:00Z".to_string();
     let aa = crate::VersionEntry {
@@ -8819,12 +7952,10 @@ fn two_versions() -> crate::VersionsPage {
     crate::VersionsPage { versions: vec![aa, bb], more: false }
 }
 
-/// Whether the control `id` is drawn.
 fn has_id(h: &Harness<'static, Shell>, id: &str) -> bool {
     ids(h).iter().any(|i| i == id)
 }
 
-/// The panel says what is true while it loads, when a read fails, on Retry, and with no version yet.
 #[test]
 fn the_versions_panel_says_it_is_loading_failed_or_empty() {
     in_both_appearances(|theme| {
@@ -8847,9 +7978,6 @@ fn the_versions_panel_says_it_is_loading_failed_or_empty() {
     });
 }
 
-/// ⌘S and File ▸ Save on an untouched new project make no version: the host is never asked, and
-/// History still says there are none; a save with a description, or after a failed save or write,
-/// still asks it (AR-413).
 #[test]
 fn saving_an_untouched_new_project_makes_no_version() {
     in_both_appearances(|theme| {
@@ -8863,12 +7991,10 @@ fn saving_an_untouched_new_project_makes_no_version() {
         assert!(host.saves.lock().unwrap().is_empty() && !h.state().is_saving(), "{theme:?}: no version was asked for");
         assert!(host.version_reads.lock().unwrap().is_empty(), "{theme:?}: History has nothing new to read");
         assert!(painted(&h).iter().any(|t| t == "No versions yet. Save version records your first one."), "{theme:?}: {:?}", painted(&h));
-        // A save under a description, an agent's, is still the host's to decide.
         h.state_mut().save_as(crate::SavedBy::Agent(None), Some("Start".into()));
         assert_eq!(host.saves.lock().unwrap().len(), 1, "{theme:?}: a described save goes to the host");
         host.saves.lock().unwrap().pop().unwrap().send(Ok(false)).unwrap();
         h.run_steps(2);
-        // A failed save or write is not Saved: Save tries again, as before.
         h.state_mut().save_error = Some("the disk is full".into());
         h.state_mut().save();
         assert_eq!(host.saves.lock().unwrap().len(), 1, "{theme:?}: after a failed save");
@@ -8880,8 +8006,6 @@ fn saving_an_untouched_new_project_makes_no_version() {
     });
 }
 
-/// History lists what was read and keeps it through a failed read; a save, another session or
-/// another project read again; "No changes" is never said of unsaved work.
 #[test]
 fn the_versions_panel_lists_keeps_and_reads_again() {
     in_both_appearances(|theme| {
@@ -8898,8 +8022,6 @@ fn the_versions_panel_lists_keeps_and_reads_again() {
     });
 }
 
-/// What the panel is about, against whether a read starts: from a list read, each change as the
-/// reads then waiting and whether the list stays; and an answer for what was left behind is dropped.
 #[test]
 fn the_versions_panel_reads_only_for_what_it_is_about() {
     type Step = fn(&mut Shell);
@@ -8948,7 +8070,6 @@ fn the_versions_panel_reads_only_for_what_it_is_about() {
     });
 }
 
-/// A panel whose clock is an hour east of UTC, its first read answered with `versions`.
 fn versions_listed(theme: ThemeKind, versions: Vec<crate::VersionEntry>) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = versions_panel(theme);
     let now = crate::chat_words::seconds_of("2026-11-09T12:00:00Z").unwrap();
@@ -8962,14 +8083,11 @@ fn versions_listed(theme: ThemeKind, versions: Vec<crate::VersionEntry>) -> (Har
     (h, host)
 }
 
-/// A version with the things a row says.
 fn version_row(hash: &str, description: Option<&str>, by: (Option<&str>, bool), date: &str) -> crate::VersionEntry {
     let (description, author) = (description.map(str::to_string), by.0.map(str::to_string));
     crate::VersionEntry { hash: hash.into(), description, author, by_agent: by.1, date: date.into(), previous: None, shared: false }
 }
 
-/// A row's two lines, its date local and never as stored: with and without a description, by a
-/// person or an agent, from another year or with a date that cannot be read; in the language shown.
 #[test]
 fn a_versions_row_says_what_it_holds_and_when() {
     let shown = |theme| {
@@ -9018,9 +8136,6 @@ fn a_versions_row_says_what_it_holds_and_when() {
     });
 }
 
-/// A restore's kept work named by an earlier Archforge, `Before restoring` and a stored time, shows
-/// that time as the list says it; the stored name is left as it is, and other names show as stored,
-/// a time not in the stored form or a day its month lacks among them.
 #[test]
 fn an_earlier_restores_kept_work_shows_its_time_as_the_list_says_it() {
     let earlier = "Before restoring 2026-11-07T16:15:00Z";
@@ -9043,9 +8158,6 @@ fn an_earlier_restores_kept_work_shows_its_time_as_the_list_says_it() {
     });
 }
 
-/// Over the first version `main` has too, and only there, History draws a divider a screen reader
-/// reads; none while no page read holds one, and one at the top when the branch has no version of
-/// its own yet.
 #[test]
 fn history_marks_where_a_branch_shares_its_versions_with_main() {
     use egui_kittest::kittest::Queryable;
@@ -9071,8 +8183,6 @@ fn history_marks_where_a_branch_shares_its_versions_with_main() {
     });
 }
 
-/// A version that cannot be shown says so, with its reason behind "Why?" and read out by a screen
-/// reader; what was shown about it before does not stay, and the reason ends with the project.
 #[test]
 fn an_unavailable_version_says_so_and_why() {
     use egui_kittest::kittest::Queryable;
@@ -9102,8 +8212,6 @@ fn an_unavailable_version_says_so_and_why() {
     });
 }
 
-/// The rail counts the working changes above zero, in its badge and what it says; they end with
-/// the session. Sections fold, a long list scrolls, and the narrowest column holds its rows.
 #[test]
 fn the_rail_counts_changes_sections_fold_and_rows_fit() {
     use egui_kittest::kittest::Queryable;
@@ -9159,7 +8267,6 @@ fn the_rail_counts_changes_sections_fold_and_rows_fit() {
     });
 }
 
-/// Frames until the comparison on another thread has answered, at most a few seconds.
 fn compared(h: &mut Harness<'static, Shell>) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     h.run_steps(2);
@@ -9171,17 +8278,14 @@ fn compared(h: &mut Harness<'static, Shell>) {
     h.run_steps(2);
 }
 
-/// A project with one version, the rows of now, its panel read and compared: no changes yet.
 fn changes_panel(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     versions_listed(theme, vec![version_row("c1", Some("First"), (None, false), "2026-11-08T15:30:00Z")])
 }
 
-/// Whether the panel says nothing has changed.
 fn no_changes_said(h: &Harness<'static, Shell>) -> bool {
     painted(h).iter().any(|t| t == "No changes since the last version.")
 }
 
-/// An element that changes table has two rows, and each is a control of its own.
 #[test]
 fn two_rows_of_one_element_have_ids_of_their_own() {
     in_both_appearances(|theme| {
@@ -9199,8 +8303,6 @@ fn two_rows_of_one_element_have_ids_of_their_own() {
     });
 }
 
-/// What differs from the last version lists by group with a count and fills the rail's badge; a
-/// save's own tables list nothing and are not called no changes; a change the model undoes is.
 #[test]
 fn working_changes_list_what_a_save_would_write() {
     let row_count = |h: &Harness<'static, Shell>| ids(h).iter().filter(|i| i.starts_with("workspace.versions.change.")).count();
@@ -9227,9 +8329,6 @@ fn working_changes_list_what_a_save_would_write() {
     });
 }
 
-/// A skill's text typed but not yet kept is a change, as a description is: Working changes never
-/// says there are none, Save version… says why it is off, and the status bar and the chip call the
-/// work unsaved; once the typing pauses the text is kept and listed.
 #[test]
 fn skill_text_waiting_to_be_kept_is_no_no_changes() {
     in_both_appearances(|theme| {
@@ -9251,7 +8350,6 @@ fn skill_text_waiting_to_be_kept_is_no_no_changes() {
         let off = |h: &Harness<'static, Shell>| crate::save_version::off_because(h.state());
         let none = Some("No changes since the last version.".to_string());
         assert!(no_changes_said(&h) && off(&h) == none && !unsaved(&h) && !h.state().shown_unsaved(), "{theme:?}: {:?}", painted(&h));
-        // Typed just now: kept only once the typing pauses.
         let doc = h.state_mut().canvas.skills.iter_mut().find(|d| d.skill == skill).unwrap();
         (doc.text, doc.changed_at) = ("New.".to_string(), f64::MAX);
         h.run_steps(2);
@@ -9266,9 +8364,6 @@ fn skill_text_waiting_to_be_kept_is_no_no_changes() {
     });
 }
 
-/// A skill's text the store refused is unsaved work, in the tab shown and in a parked one, though
-/// the model has nothing unsaved: Save still asks the host, and quitting asks about it instead of
-/// closing the window.
 #[test]
 fn a_refused_skill_text_is_unsaved_shown_or_parked() {
     for parked in [false, true] {
@@ -9292,7 +8387,6 @@ fn a_refused_skill_text_is_unsaved_shown_or_parked() {
         }
         assert!(h.state().tab_unsaved(first), "{parked}: the refused text is unsaved");
         if !parked {
-            // Something to save, as the status bar says, so Save still goes to the host (AR-413).
             h.state_mut().save();
             assert_eq!(host.saves.lock().unwrap().len(), 1, "Save asks the host");
             host.saves.lock().unwrap().pop().unwrap().send(Ok(false)).unwrap();
@@ -9305,9 +8399,6 @@ fn a_refused_skill_text_is_unsaved_shown_or_parked() {
     }
 }
 
-/// The window title marks typed text the work doesn't have yet as its tab does, though the model
-/// has nothing unsaved: a description being typed, a skill's text before its typing pauses, and one
-/// the store refused.
 #[test]
 fn the_title_marks_text_typed_and_not_yet_kept() {
     in_both_appearances(|theme| {
@@ -9336,13 +8427,11 @@ fn the_title_marks_text_typed_and_not_yet_kept() {
     });
 }
 
-/// Past a dozen changes a filter narrows the list by name and the count stays that of them all.
 #[test]
 fn working_changes_filter_a_long_list() {
     use egui_kittest::kittest::Queryable;
     in_both_appearances(|theme| {
         let (mut h, _host) = changes_panel(theme);
-        // Named with an accent, which the filter typed without one still finds.
         (0..13).for_each(|i| add_schema(&mut h, &format!("Schéma{i}")));
         compared(&mut h);
         assert!(has_id(&h, "workspace.versions.filter") && h.state().versions.working == 13, "{theme:?}");
@@ -9350,7 +8439,6 @@ fn working_changes_filter_a_long_list() {
         h.run_steps(2);
         let shown = |h: &Harness<'static, Shell>| ids(h).iter().filter(|i| i.starts_with("workspace.versions.change.")).count();
         assert_eq!((shown(&h), h.state().versions.working), (1, 13), "{theme:?}");
-        // Capitals and full-width letters count for nothing either.
         h.state_mut().versions.filter = "SCHEMA７".to_string();
         h.run_steps(2);
         assert_eq!(shown(&h), 1, "{theme:?}");
@@ -9386,8 +8474,6 @@ fn working_changes_filter_a_long_list() {
     });
 }
 
-/// A skill changed since the version is a group of its own, at the path Skills, and the Save dialog
-/// counts it as a skill after model elements and diagrams, in one, two or three parts.
 #[test]
 fn a_skill_is_listed_and_counted_on_its_own() {
     use archforge_notations::differences::{Area, ChangeKind, Difference};
@@ -9404,7 +8490,6 @@ fn a_skill_is_listed_and_counted_on_its_own() {
         assert!(h.query_by_label("Naming, Skills, Added").is_some(), "{theme:?}: the row's path is Skills");
         let row = h.state().versions.changes[0].clone();
         click_id(&mut h, &format!("workspace.versions.change.{}.{}", row.id, row.class.0));
-        // Its card is read as an element's, and the centre says Skills too.
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !painted(&h).iter().any(|t| t == "Singular.") {
             assert!(h.state().versions.element.is_some() && std::time::Instant::now() < until, "{theme:?}: the card: {:?}", painted(&h));
@@ -9441,10 +8526,6 @@ fn a_skill_is_listed_and_counted_on_its_own() {
     });
 }
 
-/// Presses `key` and looks at every frame from the press on until `done`, at most 200; fails
-/// saying `what` when it never is, however late another thread answers meanwhile. The frame the key
-/// goes down in is looked at on its own: what the press starts there (an opened element's read) can
-/// answer by the next frame, the key's release, so a look after both is late on a loaded machine.
 fn pressed_until(h: &mut Harness<'static, Shell>, key: egui::Key, done: impl Fn(&Harness<'static, Shell>) -> bool, what: &str) {
     h.key_down(key);
     h.step();
@@ -9459,8 +8540,6 @@ fn pressed_until(h: &mut Harness<'static, Shell>, key: egui::Key, done: impl Fn(
     panic!("{what}: not within 200 frames");
 }
 
-/// ↑ and ↓ on a focused change move between the rows of all three groups, out of view too, each whole
-/// in the list as it comes, the first bringing its group's heading back; Enter opens the one reached.
 #[test]
 fn the_keys_reach_every_working_change() {
     use archforge_notations::differences::{Area, ChangeKind, Difference};
@@ -9500,15 +8579,11 @@ fn the_keys_reach_every_working_change() {
         let heading = text_boxes(&h).into_iter().find(|(t, _)| t == "MODEL ELEMENTS").map(|(_, b)| b.top());
         assert!(heading.is_some_and(|top| top >= field), "{theme:?}: the heading came back with the first row: {heading:?}");
         (0..16).for_each(|_| key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE));
-        // The element's own read finds nothing of these made-up rows and closes it again, so each
-        // frame from the press on is looked at, not the state some frames later.
         let opened = |h: &Harness<'static, Shell>| h.state().versions.element.as_ref().map(|o| o.row.id) == Some(item(16).id);
         pressed_until(&mut h, egui::Key::Enter, opened, &format!("{theme:?}: Enter opened the skill reached"));
     });
 }
 
-/// An answer for rows that have moved on shows for what it read, a version in view is not compared,
-/// a change of session lets go of what was found, and rows that cannot be read say so, not "no changes".
 #[test]
 fn working_changes_belong_to_the_rows_compared() {
     in_both_appearances(|theme| {
@@ -9549,18 +8624,15 @@ fn working_changes_belong_to_the_rows_compared() {
     });
 }
 
-/// An agent's edit, through the road the control channel takes: answered in the window's own frame.
 fn agent_adds(h: &mut Harness<'static, Shell>, name: &str) {
     let add = accepted(h, "engine.execute", serde_json::json!({ "command": "sketch.package.add", "params": { "name": name } }), false);
     assert!(crate::control::answer_request(h.state_mut(), &add).is_ok(), "{name}");
 }
 
-/// The session's revision now, and which rows the comparison on its way is of.
 fn revisions(h: &Harness<'static, Shell>) -> (u64, Option<u64>) {
     (h.state().session.as_ref().unwrap().revision(), h.state().versions.comparing.as_ref().map(|(key, _)| key.1))
 }
 
-/// A difference that no real comparison of these rows could find.
 fn found(n: u8) -> archforge_notations::differences::Difference {
     use archforge_notations::differences::{Area, ChangeKind, Difference};
     Difference {
@@ -9576,10 +8648,6 @@ fn found(n: u8) -> archforge_notations::differences::Difference {
     }
 }
 
-/// While an agent keeps editing, the list still follows: an answer for rows that have moved on
-/// lands for what it read and is not called current, the newest rows are compared next, and one
-/// comparison runs at a time. A failure for moved rows says nothing, and an answer against a version
-/// that is no longer the last is dropped.
 #[test]
 fn working_changes_keep_up_while_an_agent_edits() {
     in_both_appearances(|theme| {
@@ -9617,20 +8685,16 @@ fn working_changes_keep_up_while_an_agent_edits() {
     });
 }
 
-/// A page with `newest` over the version the panel was first read with.
 fn page_with(newest: &str) -> crate::VersionsPage {
     let row = |hash: &str| version_row(hash, None, (None, false), "2026-11-08T15:30:00Z");
     crate::VersionsPage { versions: vec![row(newest), row("c1")], more: false }
 }
 
-/// Makes the Save that follows an edit, and has it answered.
 fn saved(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.state_mut().save();
     host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
 }
 
-/// Ends a comparison of the last version `last` and rows `revision` with three changes that no real
-/// comparison could find, for the test to see whether they land.
 fn comparison_ends(h: &mut Harness<'static, Shell>, last: &str, revision: u64) {
     let (tx, rx) = std::sync::mpsc::channel();
     h.state_mut().versions.comparing = Some(((Some(last.to_string()), revision), rx));
@@ -9638,8 +8702,6 @@ fn comparison_ends(h: &mut Harness<'static, Shell>, last: &str, revision: u64) {
     h.run_steps(1);
 }
 
-/// Until a read begun after a Save has answered, the listed last version may be the one before it:
-/// a comparison against it does not land and none starts. Then the new last version is compared.
 #[test]
 fn working_changes_wait_for_the_version_a_save_made() {
     in_both_appearances(|theme| {
@@ -9664,8 +8726,6 @@ fn working_changes_wait_for_the_version_a_save_made() {
     });
 }
 
-/// A read for a Save's version that fails leaves no count from the version before: the list says
-/// the changes could not be compared, not "no changes", and Retry brings it back.
 #[test]
 fn working_changes_say_so_when_the_read_after_a_save_fails() {
     in_both_appearances(|theme| {
@@ -9692,7 +8752,6 @@ fn working_changes_say_so_when_the_read_after_a_save_fails() {
     });
 }
 
-/// A read begun before a Save ended may not list its version, however it answers: it is read again.
 #[test]
 fn a_read_from_before_a_save_ended_is_not_the_last_word() {
     in_both_appearances(|theme| {
@@ -9710,8 +8769,6 @@ fn a_read_from_before_a_save_ended_is_not_the_last_word() {
     });
 }
 
-/// A restore that does not replace the session may still have kept the work as a version, or
-/// not say whether it did: each such ending reads the versions again.
 #[test]
 fn a_restore_that_ends_without_replacing_reads_the_versions_again() {
     use crate::replace::JobFailure;
@@ -9731,7 +8788,6 @@ fn a_restore_that_ends_without_replacing_reads_the_versions_again() {
         let (mut h, host, earlier) = work_and_earlier();
         h.state_mut().state.theme = theme;
         versions_answer(&mut h, &host, Ok(page_with("c1")));
-        // The last version's own rows, so the oldest read waiting is the restore's.
         answer_read(&mut h, &host, Ok(earlier.clone()));
         ending(restore_under_way(&mut h, &host, earlier));
         h.run_steps(6);
@@ -9739,7 +8795,6 @@ fn a_restore_that_ends_without_replacing_reads_the_versions_again() {
     }
 }
 
-/// Before any version everything is added but the project's own root.
 #[test]
 fn before_the_first_version_everything_is_added_but_the_root() {
     in_both_appearances(|theme| {
@@ -9751,27 +8806,22 @@ fn before_the_first_version_everything_is_added_but_the_root() {
     });
 }
 
-/// Versions `from..to`, those with even numbers described.
 fn long_page(from: usize, to: usize, more: bool) -> crate::VersionsPage {
     let entry = |i: usize| version_row(&format!("v{i}"), i.is_multiple_of(2).then_some("Described"), (None, false), "2026-11-08T15:30:00Z");
     crate::VersionsPage { versions: (from..to).map(entry).collect(), more }
 }
 
-/// The first page of a long history, read.
 fn long_history(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = versions_panel(theme);
     versions_answer(&mut h, &host, Ok(long_page(0, 50, true)));
     (h, host)
 }
 
-/// Clicks the control `id`.
 fn click_id(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
 
-/// A long history comes a page at a time; Show more asks for what follows the last row, once,
-/// and adds it; a list that ends says so by offering no more; a short one has no filter.
 #[test]
 fn show_more_adds_the_next_page() {
     in_both_appearances(|theme| {
@@ -9795,8 +8845,6 @@ fn show_more_adds_the_next_page() {
     });
 }
 
-/// A next page on its way when the list is read again, or the project's session changes, has
-/// nowhere to land; a failed one keeps the list and Retry asks for that page only.
 #[test]
 fn a_next_page_belongs_to_the_list_it_was_asked_for() {
     in_both_appearances(|theme| {
@@ -9828,9 +8876,6 @@ fn a_next_page_belongs_to_the_list_it_was_asked_for() {
     });
 }
 
-/// ↑ and ↓ on a focused version move between the rows, out of view too and past the divider over
-/// what is shared, each whole in the list as it comes; Enter opens the one reached. Behind a dialog
-/// the keys stay the dialog's.
 #[test]
 fn the_keys_reach_every_history_row() {
     let row = |i: usize| format!("workspace.versions.row.v{i}");
@@ -9852,8 +8897,6 @@ fn the_keys_reach_every_history_row() {
             assert!(whole(&h, i), "{theme:?}: ↓ reached v{i}");
         }
         assert!(rect_of(&h, "workspace.versions.shared").bottom() <= rect_of(&h, &row(20)).top(), "{theme:?}: a divider over v20");
-        // Behind About, ↓ on the last row in view would scroll the list; egui lets go of a focus under
-        // a modal layer, and the shell holds the keys back too.
         let before = rect_of(&h, &row(30));
         crate::support::open(h.state_mut());
         h.run_steps(1);
@@ -9878,7 +8921,6 @@ fn the_keys_reach_every_history_row() {
     });
 }
 
-/// Scrolls the list to its end.
 fn scrolled_to_end(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, "workspace.versions.history").center() + egui::vec2(0.0, 200.0);
     h.event(egui::Event::PointerMoved(at));
@@ -9894,14 +8936,11 @@ fn scrolled_to_end(h: &mut Harness<'static, Shell>) {
     }
 }
 
-/// Scrolls to Show more and presses it.
 fn click_id_when_shown(h: &mut Harness<'static, Shell>, id: &str) {
     scrolled_to_end(h);
     click_id(h, id);
 }
 
-/// A row chosen stays chosen by its hash: through a filter that hides it, without another taking
-/// its place, and through a read again; a new session lets go of it and of the filter.
 #[test]
 fn a_selection_is_held_by_its_hash() {
     use egui_kittest::kittest::Queryable;
@@ -9931,7 +8970,6 @@ fn a_selection_is_held_by_its_hash() {
     });
 }
 
-/// A read again that finds no version with a description.
 fn versions_answer_none(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.state_mut().versions.stale = true;
     let odd = (0..3).map(|i| version_row(&format!("o{i}"), None, (None, false), "2026-11-08T15:30:00Z")).collect();
@@ -9939,7 +8977,6 @@ fn versions_answer_none(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     versions_answer(h, host, Ok(crate::VersionsPage { versions: odd, more: true }));
 }
 
-/// A project with a change on top of its last version, Save version open on it.
 fn save_dialog(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = changes_panel(theme);
     add_schema(&mut h, "crm");
@@ -9949,18 +8986,14 @@ fn save_dialog(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<Sav
     (h, host)
 }
 
-/// Whether the dialog is open.
 fn dialog_open(h: &Harness<'static, Shell>) -> bool {
     h.state().versions.dialog.is_some()
 }
 
-/// Whether the keyboard is on the control `id`.
 fn focused_on(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(crate::widgets::egui_id(id)))
 }
 
-/// Save asks for what was reviewed under what was typed, once, and needs a description; on success
-/// the dialog goes and the keyboard is back on the button that opened it.
 #[test]
 fn save_version_saves_what_was_reviewed_once() {
     let save = "workspace.versions.dialog.save";
@@ -9990,7 +9023,6 @@ fn save_version_saves_what_was_reviewed_once() {
     });
 }
 
-/// With nothing left to save the button stays off, so the keyboard stops waiting for it.
 #[test]
 fn save_version_lets_go_of_the_keyboard_when_nothing_is_left() {
     in_both_appearances(|theme| {
@@ -10008,8 +9040,6 @@ fn save_version_lets_go_of_the_keyboard_when_nothing_is_left() {
     });
 }
 
-/// A model that moves while the dialog is open holds Save back until the summary is of it, and
-/// says so; what is then saved is the new state.
 #[test]
 fn save_version_says_when_the_model_moved_and_waits_for_the_summary() {
     let (save, warning) = ("workspace.versions.dialog.save", "workspace.versions.dialog.warning");
@@ -10030,7 +9060,6 @@ fn save_version_says_when_the_model_moved_and_waits_for_the_summary() {
     });
 }
 
-/// Changes undone leave nothing to save and say so; a comparison that failed says that instead.
 #[test]
 fn a_dialog_whose_changes_are_undone_has_nothing_to_save() {
     in_both_appearances(|theme| {
@@ -10047,7 +9076,6 @@ fn a_dialog_whose_changes_are_undone_has_nothing_to_save() {
     });
 }
 
-/// Enter with no description keeps the field; with the keyboard elsewhere nothing behind the dialog acts.
 #[test]
 fn the_save_dialog_keeps_the_keys_from_what_is_behind_it() {
     let field = "workspace.versions.dialog.description";
@@ -10068,7 +9096,6 @@ fn the_save_dialog_keeps_the_keys_from_what_is_behind_it() {
     });
 }
 
-/// A save that fails or goes unanswered keeps what was typed and offers Retry.
 #[test]
 fn a_failed_save_keeps_the_description_and_offers_retry() {
     in_both_appearances(|theme| {
@@ -10089,8 +9116,6 @@ fn a_failed_save_keeps_the_description_and_offers_retry() {
     });
 }
 
-/// The dialog goes with its project, its session or a hold, on Esc pressed alone, which gives the
-/// keyboard back to the button, and on Cancel.
 #[test]
 fn the_save_dialog_goes_with_what_it_reviews() {
     let goes: [(&str, fn(&mut Shell)); 3] = [
@@ -10118,8 +9143,6 @@ fn the_save_dialog_goes_with_what_it_reviews() {
     });
 }
 
-/// The button is off with nothing to save, before it is known, during a save and with a version in
-/// view, and opens nothing then.
 #[test]
 fn save_version_is_off_unless_there_is_settled_work_to_save() {
     let button = "workspace.versions.save";
@@ -10151,7 +9174,6 @@ fn save_version_is_off_unless_there_is_settled_work_to_save() {
 #[test]
 fn a_second_notations_cards_and_lines_draw_route_arrange_and_take_their_look_on_the_same_canvas() {
     let (mut h, d, a, b, e) = sketch_harness();
-    // The cards and the line, drawn through the one canvas from the sketch's descriptions.
     let texts = painted(&h);
     for t in ["CLASS", "Party", "partyId", "rename", "Customer", "since", "specific"] {
         assert!(texts.iter().any(|x| x == t), "{t} is drawn: {texts:?}");
@@ -10160,7 +9182,6 @@ fn a_second_notations_cards_and_lines_draw_route_arrange_and_take_their_look_on_
     assert_eq!(found.iter().filter(|i| i.starts_with("workspace.canvas.node.")).count(), 2);
     assert!(found.iter().any(|i| *i == format!("workspace.canvas.edge.{e}")));
     assert_eq!(h.state().canvas.ends.len(), 1, "the specific end's text, which the user may move");
-    // Routed: at right angles around nothing, as a new diagram's lines run.
     let (dobj, eobj, aobj, bobj) = {
         let st = h.state().session.as_ref().unwrap().doc();
         let o = |x: &str| st.by_uuid(archforge_mof::Uuid::parse(x).unwrap()).unwrap();
@@ -10168,55 +9189,38 @@ fn a_second_notations_cards_and_lines_draw_route_arrange_and_take_their_look_on_
     };
     let route = archforge_diagram::Grid::build(h.state().session.as_ref().unwrap().doc(), dobj).line(eobj).unwrap().to_vec();
     assert!(route.len() >= 2, "{route:?}");
-    // Arranged: Customer, where the line starts, above Party.
     let at = rect_of(&h, "workspace.tools.arrange").center();
     click(&mut h, at);
     h.run();
     let st = h.state().session.as_ref().unwrap().doc();
     let (top, bottom) = (archforge_diagram::grid::bounds_of(st, bobj), archforge_diagram::grid::bounds_of(st, aobj));
     assert!(top.y + top.height <= bottom.y, "Customer above Party: {top:?} {bottom:?}");
-    // Its look: a fill of its own on Party's card.
     h.state_mut().session.as_mut().unwrap().execute("diagram.style", &serde_json::json!({ "ids": [a], "fill": "#A0C4FF" })).unwrap();
     h.run();
     assert_eq!(look(&h, aobj).fill, crate::canvas::colour("#A0C4FF"));
-    // Read against the code's own bytes, not through the parser the canvas uses.
     let own = |fill: egui::Color32| [fill.r(), fill.g(), fill.b(), fill.a()] == [0xA0, 0xC4, 0xFF, 0xFF];
     let filled = h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Rect(r) if own(r.fill)));
     assert!(filled, "the card is filled in its own colour");
 }
 
 thread_local! {
-    /// What the sketch kind's hooks were asked on this thread, in order. Every shell test is given
-    /// the sketch kind and each test runs on a thread of its own, so a test reads only what its own
-    /// shell asked: another test's place, connect or rename, run in parallel, never lands here.
     static SKETCH_CALLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 
-    /// The rows the sketch kind was asked on this thread to open a class named [`SKETCH_OPENS`] at,
-    /// in order.
     static SKETCH_OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Writes down what a sketch kind's hook was asked, in this test's own log.
 fn sketch_call(call: String) {
     SKETCH_CALLS.with_borrow_mut(|calls| calls.push(call));
 }
 
-/// What the sketch kind's hooks were asked in this test so far, in order.
 fn sketch_calls() -> Vec<String> {
     SKETCH_CALLS.with_borrow(Clone::clone)
 }
 
-/// The sketch diagram kind in the shell, for the tests alone: a Class tool that places and an
-/// Inherit tool that connects, each hook writing down what it was asked. It serves the diagram kind
-/// it is given ([`SKETCH`] for the canvas's tests), so two of them are told apart: a kind other than
-/// [`SKETCH`] writes its name before what it was asked, gives no element menu and draws nothing on
-/// the cards and lines, as one notation's kind draws nothing on another's.
 struct SketchKind(&'static str);
 
-/// What the sketch kind's status marks toggle says on hover.
 const SKETCH_MARKS: &str = "Sketch marks";
 
-/// What the sketch kind's line end handles say on hover.
 const SKETCH_ENDS: &str = "Drag onto another sketch card";
 
 static SKETCH_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
@@ -10240,8 +9244,6 @@ static SKETCH_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
     },
 ];
 
-/// The sketch kind's types, as the fake notation keys them ([`archforge_notations::fake::TYPES`]):
-/// a rough sketch, its default, and a neat one, each with words of its own.
 static SKETCH_TYPES: &[archforge_shell_api::kinds::DiagramType] = &[
     archforge_shell_api::kinds::DiagramType {
         key: archforge_notations::fake::TYPES[0],
@@ -10259,14 +9261,11 @@ static SKETCH_TYPES: &[archforge_shell_api::kinds::DiagramType] = &[
     },
 ];
 
-/// The sketch kind's rows of the Model menu, a section for each of its tools.
 static SKETCH_ROWS: &[&[crate::kinds::ModelRow]] = &[
     &[crate::kinds::ModelRow { key: "model.sketch-class", word: || "Class".into(), tool: crate::canvas::Tool::Place("class"), choice: None }],
     &[crate::kinds::ModelRow { key: "model.sketch-inherit", word: || "Inherit".into(), tool: crate::canvas::Tool::Connect("inherit"), choice: None }],
 ];
 
-/// The second sketch's kinds' one row of the Model menu, so a row of another kind is told apart
-/// from the sketch kind's.
 static SECOND_SKETCH_MENU: &[&[crate::kinds::ModelRow]] = &[&[crate::kinds::ModelRow {
     key: "model.second-sketch-class",
     word: || "Second class".into(),
@@ -10275,90 +9274,66 @@ static SECOND_SKETCH_MENU: &[&[crate::kinds::ModelRow]] = &[&[crate::kinds::Mode
 }]];
 
 impl SketchKind {
-    /// Writes down what this kind's hook was asked: as asked for the canvas's tests' own kind
-    /// ([`SKETCH`]), after its own kind for any other, so a test sees which kind was asked.
     fn asked(&self, call: String) {
         sketch_call(if self.0 == SKETCH { call } else { format!("{}: {call}", self.0) });
     }
 }
 
 impl crate::kinds::DiagramKind for SketchKind {
-    /// The kind it was given, which no notation of the shell knows.
     fn kind(&self) -> &'static str {
         self.0
     }
-    /// The sketch kind's: rough or neat ([`SKETCH_TYPES`]); another kind's, none.
     fn types(&self) -> &'static [archforge_shell_api::kinds::DiagramType] {
         if self.0 == SKETCH { SKETCH_TYPES } else { &[] }
     }
-    /// Class and Inherit.
     fn tools(&self) -> &'static [archforge_shell_api::kinds::KindTool] {
         SKETCH_TOOLS
     }
-    /// The sketch kind's: a row for each of its tools, each in a section of its own; another kind's
-    /// (the second sketch's), one row of its own.
     fn menu_rows(&self) -> &'static [&'static [crate::kinds::ModelRow]] {
         if self.0 == SKETCH { SKETCH_ROWS } else { SECOND_SKETCH_MENU }
     }
-    /// Its name in the New diagram dialog.
     fn word(&self) -> String {
         "Sketch".into()
     }
-    /// A table: neither the other kind's icon nor the one the shell draws for a diagram of no kind
-    /// it knows, so a test sees which was drawn.
     fn icon(&self) -> &'static crate::ux::Icon {
         &crate::ux::icons::TABLE
     }
-    /// Its group in the Diagrams explorer: "Sketches" for the fake notation's kind, and for another
-    /// its own, after its name ("Second sketches" for `test.second`), so kinds are told apart.
     fn group_word(&self) -> String {
         match self.0.strip_prefix("test.") {
             Some(own) if self.0 != SKETCH => format!("{}{} sketches", own[..1].to_uppercase(), &own[1..]),
             _ => "Sketches".into(),
         }
     }
-    /// Its card's sentence in the New diagram dialog.
     fn description(&self) -> String {
         "A sketch of classes".into()
     }
-    /// The New diagram dialog's title once it is chosen.
     fn new_word(&self) -> String {
         "New sketch".into()
     }
-    /// What its diagrams are of.
     fn owner_word(&self) -> String {
         "Package".into()
     }
-    /// The choice that makes a new one.
     fn new_owner(&self) -> String {
         "New package".into()
     }
-    /// The model's packages.
     fn owners(&self, store: &archforge_mof::Store) -> Vec<archforge_mof::Obj> {
         sketch_packages(store)
     }
-    /// No owner from the selection: the sketch's diagrams are of a package chosen in the dialog.
     fn owner_of(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
         None
     }
-    /// Refuses: the sketch makes no package for a diagram to be of.
     fn add_owner(&self, _: &mut crate::cx::Ctx, _: &str) -> Result<String, String> {
         Err("the sketch makes no package".into())
     }
-    /// Its status marks toggle, in its own words, so a test sees it asked: another kind's after its
-    /// name.
     fn status_marks(&self) -> Option<String> {
         Some(if self.0 == SKETCH { SKETCH_MARKS.into() } else { format!("{} marks", self.0) })
     }
-    /// A UML class takes part in the sketch's gestures.
     fn takes_part(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> bool {
         store.class_of(element).ok() == Some(archforge_mof::toy::CLASS)
     }
-    /// Writes down the tool it was asked to place with.
     fn place(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: f64, _: f64) {
         self.asked(format!("place {tool}"));
     }
-    /// Writes down the tool and the names of the two nodes' elements it was asked to connect.
     fn connect(&self, cx: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, from: archforge_mof::Uuid, to: archforge_mof::Uuid) {
         let name = |id| {
             cx.session.as_ref().and_then(|s| {
@@ -10369,22 +9344,15 @@ impl crate::kinds::DiagramKind for SketchKind {
         };
         self.asked(format!("connect {tool} {} {}", name(from).unwrap_or_default(), name(to).unwrap_or_default()));
     }
-    /// Writes down the candidate chosen in the chooser among existing relationships and how many it
-    /// listed.
     fn reuse(&self, _: &mut crate::cx::Ctx, chooser: archforge_shell_api::relationship_reuse::Chooser, chosen: archforge_mof::Uuid) {
         self.asked(format!("reuse {chosen} of {}", chooser.candidates.len()));
     }
-    /// Writes down the tool of a line dropped on empty canvas.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
         self.asked(format!("connect to new {tool}"));
     }
-    /// Its own popover of kinds, which the arrow keys walk, so a test sees whose kind is asked; no
-    /// other.
     fn popover_takes_keys(&self, key: &str) -> bool {
         (self.0 == SKETCH && key == SKETCH_POPOVER) || (self.0 == "test.second" && key == SECOND_KINDS)
     }
-    /// Writes down the name typed in place, and gives it to a class through the fake notation's
-    /// rename.
     fn rename(&self, cx: &mut crate::cx::Ctx, element: archforge_mof::Uuid, name: &str) -> Result<(), String> {
         self.asked(format!("rename {name}"));
         let class = cx
@@ -10397,8 +9365,6 @@ impl crate::kinds::DiagramKind for SketchKind {
         }
         archforge_shell_api::panels::run_cx(cx, "sketch.class.rename", serde_json::json!({ "class": element.to_string(), "name": name })).map(|_| ())
     }
-    /// Writes down the row it was asked to open at: for a class named [`SKETCH_OPENS`] apart, so
-    /// the tests that read what the other hooks were asked never see it.
     fn open(&self, cx: &mut crate::cx::Ctx, element: archforge_mof::Uuid, row: Option<usize>) {
         let name = cx.session.as_ref().and_then(|s| s.doc().by_uuid(element).map(|e| archforge_core::name_of(s.doc(), e)));
         if name.as_deref() == Some(SKETCH_OPENS) {
@@ -10408,14 +9374,9 @@ impl crate::kinds::DiagramKind for SketchKind {
             self.asked(format!("open {row:?}"));
         }
     }
-    /// Its lines' ends take handles, which move nothing and say its own words on hover, so a test
-    /// sees it asked.
     fn reconnects(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         Some(if self.0 == SKETCH { SKETCH_ENDS.into() } else { format!("Drag onto another {} card", self.0) })
     }
-    /// Party's menu, from the canvas's tests' own kind ([`SKETCH`]) alone, so a menu built from
-    /// another kind shows: a first row that is off, then one after Open in Models that writes down
-    /// what it was picked on; Customer takes none.
     fn menu(&self, store: &archforge_mof::Store, element: archforge_mof::Obj, mac: bool) -> Option<Vec<crate::kinds::MenuRow>> {
         let first = crate::kinds::MenuRow {
             key: "sketch-first",
@@ -10438,13 +9399,9 @@ impl crate::kinds::DiagramKind for SketchKind {
         };
         (self.0 == SKETCH && archforge_core::name_of(store, element) == "Party").then(|| vec![first, own])
     }
-    /// A class named [`SKETCH_OPENS`] opens whole with a double click, as the opening kind
-    /// ([`SKETCH_OPENER`]) alone answers, so a test sees the kinds asked beside the diagram's own.
     fn opens_on_double_click(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> bool {
         self.0 == SKETCH_OPENER && archforge_core::name_of(store, element) == SKETCH_OPENS
     }
-    /// The name typed on a card the sketch draws itself goes in the card's part over its top left,
-    /// in the small style; any other card's in its header.
     fn name_field(
         &self,
         _: &egui::Painter,
@@ -10458,9 +9415,6 @@ impl crate::kinds::DiagramKind for SketchKind {
         (self.0 == SKETCH && archforge_core::name_of(store, element) == SKETCH_DRAWN)
             .then(|| (sketch_part(rect, z), crate::ux::types::SMALL.scaled(z)))
     }
-    /// Draws the card of a class named [`SKETCH_DRAWN`] itself: a plain box with its own word, a
-    /// part over its top left that takes a press and says [`SKETCH_PART_SAYS`] on hover, and a
-    /// label under it that says [`SKETCH_LABEL_SAYS`]; any other card is the canvas's.
     fn draw_card(
         &self,
         paint: &egui::Painter,
@@ -10492,15 +9446,12 @@ impl crate::kinds::DiagramKind for SketchKind {
         });
         true
     }
-    /// Draws [`SKETCH_LINKS`] under the first node's card, recorded under its own kind once each
-    /// time it is asked.
     fn draw_links(&self, paint: &egui::Painter, d: &crate::canvas::Drawing<'_>, registry: &mut crate::widgets::Registry, ui: &egui::Ui) {
         let Some((n, _)) = d.boxes().next() else { return };
         let at = d.node_rect(n).left_bottom() + egui::vec2(0.0, 30.0);
         let rect = crate::ux::text(paint, at, SKETCH_LINKS, crate::ux::types::SMALL, d.p.text, None);
         crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.sketch-links.{}", self.0), "label", rect);
     }
-    /// Draws [`SKETCH_OVER`] over the top right corner of every card, recorded.
     fn card_extras(
         &self,
         paint: &egui::Painter,
@@ -10518,8 +9469,6 @@ impl crate::kinds::DiagramKind for SketchKind {
             crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.sketch-over.{id}"), "label", rect);
         }
     }
-    /// Moves each line's source end [`SKETCH_END_SHIFT`] on along the line, writing it down as
-    /// moved, and gives a square in the line's ink at the moved end, recorded.
     fn line_ends(
         &self,
         _: &egui::Painter,
@@ -10542,7 +9491,6 @@ impl crate::kinds::DiagramKind for SketchKind {
         }
         vec![egui::Shape::rect_filled(square, 0.0, line.stroke.color)]
     }
-    /// Says its line's name sits over the line's middle, drawing nothing there.
     fn line_extras(
         &self,
         _: &egui::Painter,
@@ -10554,8 +9502,6 @@ impl crate::kinds::DiagramKind for SketchKind {
         (self.0 == SKETCH)
             .then(|| egui::Rect::from_center_size(crate::canvas::along(line.points, 0.5) - egui::vec2(0.0, 30.0), egui::vec2(60.0, 14.0)))
     }
-    /// Draws [`SKETCH_CAPTION`] above where its line's name sits, recorded; nothing for a line
-    /// without a name.
     fn line_caption(
         &self,
         paint: &egui::Painter,
@@ -10574,31 +9520,19 @@ impl crate::kinds::DiagramKind for SketchKind {
 }
 
 thread_local! {
-    /// The methods the other kind ([`OtherKind`]) was asked on this thread, so a test sees which.
     static OTHER_ASKED: std::cell::RefCell<std::collections::BTreeSet<&'static str>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
-/// Writes down that the other kind was asked `method`.
 fn other_asked(method: &'static str) {
     eprintln!("OTHERPROBE {} {method}", std::thread::current().name().unwrap_or("?"));
     OTHER_ASKED.with_borrow_mut(|asked| asked.insert(method));
 }
 
-/// What the other kind was asked on this thread so far, by method.
 fn other_asked_so_far() -> std::collections::BTreeSet<&'static str> {
     OTHER_ASKED.with_borrow(Clone::clone)
 }
 
-/// What the shell asks every kind it knows, whatever kind the diagram shown is of: the Model menu's
-/// rows of every kind (for the table of actions), whether a popover takes the keys and whether a
-/// card opens whole with a double click, what each kind draws of a card, a line and the links
-/// between nodes, each kind's card in the New diagram dialog (its word, picture and sentence) and
-/// its group in the Diagrams explorer (its word and icon), and, with no kind chosen, whether it is
-/// of the element selected; and, once that dialog is on the kind, at any of its steps, what a diagram
-/// of it may be of. The other kind is asked nothing else while the sketch's diagram is
-/// open; what the shell asks of one kind among these (an owner for the kind chosen, a diagram's
-/// icon) the tests check by what it answers.
 const EVERY_KIND_ASKS: &[&str] = &[
     "card_extras",
     "description",
@@ -10618,24 +9552,17 @@ const EVERY_KIND_ASKS: &[&str] = &[
     "word",
 ];
 
-/// Fails the test when the other kind was asked anything the shell asks only the kind of the
-/// diagram shown ([`EVERY_KIND_ASKS`] apart): the sketch harness's frames check it after each frame.
 fn only_what_every_kind_is_asked() {
     let wrong: Vec<&str> = other_asked_so_far().into_iter().filter(|m| !EVERY_KIND_ASKS.contains(m)).collect();
     assert!(wrong.is_empty(), "the other kind was asked what only the open diagram's kind is asked: {wrong:?}");
 }
 
-/// The other kind's key, which no notation of the shell knows.
 const OTHER_KIND: &str = "test.other";
 
-/// The name of an element the other kind draws, opens, owns and menus itself; no sketch test names
-/// one so, so on the sketch's elements it answers as no kind of theirs.
 const OTHER_OWN: &str = "Other's own";
 
-/// The other kind's popover key.
 const OTHER_POPOVER: &str = "other.kinds";
 
-/// The other kind's tools, none of them the sketch's: a box it places and a line it connects.
 static OTHER_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
     archforge_shell_api::kinds::KindTool {
         key: "other-box",
@@ -10657,99 +9584,75 @@ static OTHER_TOOLS: &[archforge_shell_api::kinds::KindTool] = &[
     },
 ];
 
-/// The other kind's rows of the Model menu, one section of its own.
 static OTHER_ROWS: &[&[crate::kinds::ModelRow]] =
     &[&[crate::kinds::ModelRow { key: "model.other-box", word: || "Other box".into(), tool: crate::canvas::Tool::Place("other-box"), choice: None }]];
 
-/// A kind registered before the sketch's in the sketch's canvas tests ([`SKETCH_KINDS`]), whose
-/// every answer differs from the sketch kind's: its own tools, rows, words, icon, owners, marks,
-/// handles, menu, presses, keys, drawings and fields, and hooks that write down `other: …`. Each
-/// method writes down that it was asked ([`OTHER_ASKED`]), so a test sees what the shell asked it;
-/// what the shell asks every kind it answers only for an element named [`OTHER_OWN`], which no
-/// sketch test makes, so the sketch's diagram is drawn and opened as the sketch kind says.
 struct OtherKind;
 
 impl crate::kinds::DiagramKind for OtherKind {
-    /// Its own key, [`OTHER_KIND`].
     fn kind(&self) -> &'static str {
         OTHER_KIND
     }
-    /// A box with a chevron and a line, none of the sketch's.
     fn tools(&self) -> &'static [archforge_shell_api::kinds::KindTool] {
         other_asked("tools");
         OTHER_TOOLS
     }
-    /// Its own row ([`OTHER_ROWS`]).
     fn menu_rows(&self) -> &'static [&'static [crate::kinds::ModelRow]] {
         other_asked("menu_rows");
         OTHER_ROWS
     }
-    /// "Other".
     fn word(&self) -> String {
         other_asked("word");
         "Other".into()
     }
-    /// "Others".
     fn group_word(&self) -> String {
         other_asked("group_word");
         "Others".into()
     }
-    /// A sentence of its own.
     fn description(&self) -> String {
         other_asked("description");
         "A diagram of others".into()
     }
-    /// "New other".
     fn new_word(&self) -> String {
         other_asked("new_word");
         "New other".into()
     }
-    /// Its picture: the word "Other".
     fn sketch(&self, paint: &egui::Painter, p: &crate::ux::Palette, r: egui::Rect) {
         other_asked("sketch");
         crate::ux::text(paint, r.min, "Other", crate::ux::types::SMALL, p.text, None);
     }
-    /// A cube, no diagram icon.
     fn icon(&self) -> &'static crate::ux::Icon {
         other_asked("icon");
         &crate::ux::icons::CUBE
     }
-    /// "Other owner".
     fn owner_word(&self) -> String {
         other_asked("owner_word");
         "Other owner".into()
     }
-    /// "New other owner".
     fn new_owner(&self) -> String {
         other_asked("new_owner");
         "New other owner".into()
     }
-    /// "New other owner here", whatever the model holds.
     fn new_owner_in(&self, _: &archforge_mof::Store) -> String {
         other_asked("new_owner_in");
         "New other owner here".into()
     }
-    /// None: its diagrams are of nothing the sketch holds.
     fn owners(&self, _: &archforge_mof::Store) -> Vec<archforge_mof::Obj> {
         other_asked("owners");
         Vec::new()
     }
-    /// An element named [`OTHER_OWN`] itself; nothing else.
     fn owner_of(&self, store: &archforge_mof::Store, selected: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
         other_asked("owner_of");
         (archforge_core::name_of(store, selected) == OTHER_OWN).then_some(selected)
     }
-    /// Refuses in its own words.
     fn add_owner(&self, _: &mut crate::cx::Ctx, _: &str) -> Result<String, String> {
         other_asked("add_owner");
         Err("the other makes no owner".into())
     }
-    /// "Other marks".
     fn status_marks(&self) -> Option<String> {
         other_asked("status_marks");
         Some("Other marks".into())
     }
-    /// Draws every face itself, as the word "O".
     fn tool_face(
         &self,
         _: &crate::cx::CtxRef,
@@ -10764,68 +9667,55 @@ impl crate::kinds::DiagramKind for OtherKind {
         crate::ux::text(paint, b.min, "O", crate::ux::types::SMALL, p.text, None);
         true
     }
-    /// "Other tool" for every tool.
     fn tool_hint(&self, _: &crate::cx::CtxRef, _: &str) -> Option<String> {
         other_asked("tool_hint");
         Some("Other tool".into())
     }
-    /// Writes down that it opened.
     fn popover(&self, _: &mut crate::cx::Ctx, _: &egui::Ui, _: &crate::ux::Palette, _: egui::Rect, _: egui::Rect, key: &str) {
         other_asked("popover");
         sketch_call(format!("other: popover {key}"));
     }
-    /// Nothing takes part in its gestures.
     fn takes_part(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         other_asked("takes_part");
         false
     }
-    /// Refuses every line in its own words.
     fn line_start_problem(&self, _: &crate::cx::CtxRef, _: &archforge_mof::Store, _: &'static str, _: archforge_mof::Obj) -> Option<String> {
         other_asked("line_start_problem");
         Some("The other starts no line here".into())
     }
-    /// Writes down `other: place`.
     fn place(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: f64, _: f64) {
         other_asked("place");
         sketch_call(format!("other: place {tool}"));
     }
-    /// Writes down `other: connect`.
     fn connect(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: archforge_mof::Uuid) {
         other_asked("connect");
         sketch_call(format!("other: connect {tool}"));
     }
-    /// Writes down `other: reuse`.
     fn reuse(&self, _: &mut crate::cx::Ctx, _: archforge_shell_api::relationship_reuse::Chooser, _: archforge_mof::Uuid) {
         other_asked("reuse");
         sketch_call("other: reuse".to_string());
     }
-    /// Writes down `other: connect to new`.
     fn connect_to_new(&self, _: &mut crate::cx::Ctx, tool: &'static str, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
         other_asked("connect_to_new");
         sketch_call(format!("other: connect to new {tool}"));
     }
-    /// Deletes nothing from the canvas.
     fn deletes(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         other_asked("deletes");
         false
     }
-    /// Renames every card in place.
     fn renames_in_place(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         other_asked("renames_in_place");
         true
     }
-    /// Writes down `other: rename`, and renames nothing.
     fn rename(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Uuid, name: &str) -> Result<(), String> {
         other_asked("rename");
         sketch_call(format!("other: rename {name}"));
         Ok(())
     }
-    /// An element named [`OTHER_OWN`] opens whole; nothing else.
     fn opens_on_double_click(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> bool {
         other_asked("opens_on_double_click");
         archforge_core::name_of(store, element) == OTHER_OWN
     }
-    /// Every name goes in a field of its own at the card's foot, in the caption style.
     fn name_field(
         &self,
         _: &egui::Painter,
@@ -10838,42 +9728,34 @@ impl crate::kinds::DiagramKind for OtherKind {
         other_asked("name_field");
         Some((egui::Rect::from_min_size(rect.left_bottom(), egui::vec2(rect.width(), 12.0 * z)), crate::ux::types::CAPTION.scaled(z)))
     }
-    /// Writes down `other: open`.
     fn open(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Uuid, row: Option<usize>) {
         other_asked("open");
         sketch_call(format!("other: open {row:?}"));
     }
-    /// "Other ends".
     fn reconnects(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         other_asked("reconnects");
         Some("Other ends".into())
     }
-    /// Writes down `other: reconnect`.
     fn reconnect(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Uuid, source: bool, _: archforge_mof::Uuid, _: archforge_engine::Revision) {
         other_asked("reconnect");
         sketch_call(format!("other: reconnect {source}"));
     }
-    /// Writes down `other: drop`.
     fn drop(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: (f64, f64)) {
         other_asked("drop");
         sketch_call("other: drop".into());
     }
-    /// An adornment of its own on every element.
     fn adorner(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<(&'static str, &'static str)> {
         other_asked("adorner");
         Some(("other.adorn", "Other adornment"))
     }
-    /// Writes down `other: open second`.
     fn open_second(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Uuid) {
         other_asked("open_second");
         sketch_call("other: open second".into());
     }
-    /// Writes down `other: card controls`.
     fn card_controls(&self, _: &mut crate::cx::Ctx, _: &egui::Ui, _: &crate::ux::Palette, _: egui::Rect, _: egui::Rect, _: archforge_mof::Uuid) {
         other_asked("card_controls");
         sketch_call("other: card controls".into());
     }
-    /// A menu of its own on every element.
     fn menu(&self, _: &archforge_mof::Store, _: archforge_mof::Obj, _: bool) -> Option<Vec<crate::kinds::MenuRow>> {
         other_asked("menu");
         Some(vec![crate::kinds::MenuRow {
@@ -10885,36 +9767,29 @@ impl crate::kinds::DiagramKind for OtherKind {
             run: |_, _| sketch_call("other: menu".into()),
         }])
     }
-    /// Takes every press, doing nothing with it.
     fn pointer(&self, _: &crate::cx::CtxRef, _: &crate::kinds::Press<'_>) -> Option<archforge_shell_api::editing::Action> {
         other_asked("pointer");
         Some(archforge_shell_api::editing::Action::Nothing)
     }
-    /// Takes every right click, doing nothing with it.
     fn secondary_click(&self, _: &crate::cx::CtxRef, _: &crate::kinds::Press<'_>) -> Option<archforge_shell_api::editing::Action> {
         other_asked("secondary_click");
         Some(archforge_shell_api::editing::Action::Nothing)
     }
-    /// Takes every key.
     fn keys(&self, _: &mut crate::cx::Ctx, _: &egui::Ui, _: archforge_mof::Obj) -> bool {
         other_asked("keys");
         true
     }
-    /// Its own popover alone ([`OTHER_POPOVER`]).
     fn popover_takes_keys(&self, key: &str) -> bool {
         other_asked("popover_takes_keys");
         key == OTHER_POPOVER
     }
-    /// Every line selected selects itself again.
     fn also_selects(&self, _: &archforge_mof::Store, lines: &[archforge_mof::Obj]) -> Vec<archforge_mof::Obj> {
         other_asked("also_selects");
         lines.to_vec()
     }
-    /// Draws nothing before the diagram, only writing down that it was asked.
     fn before_draw(&self, _: &mut crate::cx::Ctx, _: &egui::Ui, _: egui::Rect, _: archforge_mof::Obj) {
         other_asked("before_draw");
     }
-    /// Takes a band of its own under the path.
     fn after_draw(
         &self,
         _: &mut crate::cx::Ctx,
@@ -10927,12 +9802,10 @@ impl crate::kinds::DiagramKind for OtherKind {
         other_asked("after_draw");
         24.0
     }
-    /// Every line starts at its tip.
     fn line_start(&self, _: &crate::canvas::Drawing<'_>, _: archforge_mof::Obj, tip: egui::Pos2, _: egui::Pos2) -> Option<egui::Pos2> {
         other_asked("line_start");
         Some(tip)
     }
-    /// Its own mark at the source end of a line named [`OTHER_OWN`]; nothing on any other.
     fn line_ends(
         &self,
         _: &egui::Painter,
@@ -10956,7 +9829,6 @@ impl crate::kinds::DiagramKind for OtherKind {
         );
         Vec::new()
     }
-    /// A name of its own over every line's start.
     fn line_extras(
         &self,
         _: &egui::Painter,
@@ -10968,7 +9840,6 @@ impl crate::kinds::DiagramKind for OtherKind {
         other_asked("line_extras");
         line.points.first().map(|at| egui::Rect::from_min_size(*at, egui::vec2(20.0, 10.0)))
     }
-    /// Its own caption by a line named [`OTHER_OWN`]; nothing by any other.
     fn line_caption(
         &self,
         _: &egui::Painter,
@@ -10986,7 +9857,6 @@ impl crate::kinds::DiagramKind for OtherKind {
             crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.other-caption.{id}"), "label", name);
         }
     }
-    /// Records that it was asked under its own id, drawing nothing.
     fn draw_links(&self, _: &egui::Painter, d: &crate::canvas::Drawing<'_>, registry: &mut crate::widgets::Registry, ui: &egui::Ui) {
         other_asked("draw_links");
         let Some((n, _)) = d.boxes().next() else { return };
@@ -10999,7 +9869,6 @@ impl crate::kinds::DiagramKind for OtherKind {
             egui::Rect::from_min_size(at, egui::Vec2::ZERO),
         );
     }
-    /// A label of its own on an element no model holds.
     fn draw_extras(
         &self,
         _: &egui::Painter,
@@ -11015,8 +9884,6 @@ impl crate::kinds::DiagramKind for OtherKind {
             hover: "Other extra".into(),
         }]
     }
-    /// Draws the card of an element named [`OTHER_OWN`] itself, and would draw one the sketch draws
-    /// itself ([`SKETCH_DRAWN`]) too, so a test sees the diagram's own kind asked first; no other.
     fn draw_card(
         &self,
         _: &egui::Painter,
@@ -11034,7 +9901,6 @@ impl crate::kinds::DiagramKind for OtherKind {
         }
         true
     }
-    /// Its own mark over the card of an element named [`OTHER_OWN`]; nothing over any other.
     fn card_extras(
         &self,
         _: &egui::Painter,
@@ -11051,17 +9917,14 @@ impl crate::kinds::DiagramKind for OtherKind {
             crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.other-over.{id}"), "label", card.rect);
         }
     }
-    /// Writes down `other: place label`.
     fn place_label(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Obj, _: archforge_mof::Uuid, _: f64, _: f64) {
         other_asked("place_label");
         sketch_call("other: place label".into());
     }
-    /// Its own hint over the canvas's foot.
     fn hint_bar(&self, _: &mut crate::cx::Ctx, ui: &egui::Ui, p: &crate::ux::Palette, r: egui::Rect, _: f32) {
         other_asked("hint_bar");
         crate::ux::text(ui.painter(), r.left_bottom() - egui::vec2(-8.0, 24.0), "Other hint", crate::ux::types::SMALL, p.text, None);
     }
-    /// Draws no live line.
     fn live_line(
         &self,
         _: &crate::cx::CtxRef,
@@ -11076,29 +9939,20 @@ impl crate::kinds::DiagramKind for OtherKind {
     }
 }
 
-/// The name of a class whose card the sketch kind draws itself, the word it draws on it, and what
-/// its part and its label say.
 const SKETCH_DRAWN: &str = "Drawn by the sketch";
 const SKETCH_WORD: &str = "Sketched";
 const SKETCH_PART_SAYS: &str = "The sketch's part";
 const SKETCH_LABEL_SAYS: &str = "The sketch's label, whole";
-/// What the sketch kind draws over every card, and over a line's name; how far it moves a line's
-/// source end on along the line.
 const SKETCH_OVER: &str = "Over the card";
 const SKETCH_CAPTION: &str = "Over the name";
-/// What the sketch kind draws among the links between nodes, and the name of a class whose card
-/// another sketch kind opens whole with a double click.
 const SKETCH_LINKS: &str = "Among the links";
 const SKETCH_OPENS: &str = "Opened whole";
 const SKETCH_END_SHIFT: f32 = 30.0;
 
-/// The part over the top left of a card at `rect` that the sketch kind draws itself, at zoom `z`.
 fn sketch_part(rect: egui::Rect, z: f32) -> egui::Rect {
     egui::Rect::from_min_size(rect.left_top() - egui::vec2(0.0, 24.0) * z, egui::vec2(90.0, 24.0) * z)
 }
 
-/// The element menu's rows as drawn, top to bottom: each key, with the gap above it from the row
-/// before (a section's rule adds a point).
 fn menu_drawn(h: &Harness<'static, Shell>) -> Vec<(String, f32)> {
     let mut rows: Vec<(String, egui::Rect)> = ids(h)
         .into_iter()
@@ -11119,12 +9973,6 @@ fn menu_drawn(h: &Harness<'static, Shell>) -> Vec<(String, f32)> {
         .collect()
 }
 
-/// The element menu builds from what the diagram's kind answers, a kind it never names included:
-/// the sketch's first row in a section of its own above Open in Models, its other row after it with
-/// its keys, then Generate…, and Remove and Delete in a section of their own; a row that is off
-/// runs nothing (its click falls to the canvas, which closes the menu), a row that is on runs what
-/// the kind gave it on the menu's element and closes the menu; on what the kind answers no menu
-/// for, a right click opens none.
 #[test]
 fn the_element_menu_builds_from_the_kinds_answer() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11153,17 +10001,12 @@ fn the_element_menu_builds_from_the_kinds_answer() {
     }
 }
 
-/// The kinds the sketch's canvas tests give the shell: the other kind first, then the sketch's,
-/// whose diagram is open, so whatever the shell asks the first kind instead of the diagram's own
-/// shows ([`OtherKind`]).
 static SKETCH_KINDS: &[&dyn crate::kinds::DiagramKind] = &[&OtherKind, &SketchKind(SKETCH)];
 
 #[test]
 fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_hooks_run() {
     let (mut h, _d, a, b, _e) = sketch_harness();
     SKETCH_CALLS.with_borrow_mut(Vec::clear);
-    // The other kind's tool, left on from a diagram of its own, is not the sketch's: the toolbar
-    // hands back to Select.
     h.state_mut().canvas.tool = crate::canvas::Tool::Place("other-box");
     h.run();
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Select);
@@ -11171,26 +10014,20 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
     for shared in ["select", "pan", "class", "inherit", "note", "link", "key-status", "grid", "arrange"] {
         assert!(found.iter().any(|i| *i == format!("workspace.tools.{shared}")), "{shared} is on the toolbar: {found:?}");
     }
-    // The other kind, registered first, gives the toolbar none of its tools, its chevron, its
-    // faces or its hints, and the Model menu none of its rows.
     for other in ["other-box", "other-line", OTHER_POPOVER] {
         assert!(!found.iter().any(|i| i.contains(other)), "the other kind's {other} is not on the toolbar: {found:?}");
     }
     assert_eq!(crate::model_menu::sections(h.state()), [vec!["model.sketch-class"], vec!["model.sketch-inherit"], vec!["model.note", "model.link"]]);
     assert!(crate::model_menu::available(h.state(), "model.sketch-class"), "the sketch's row arms its tool");
     assert!(!crate::model_menu::available(h.state(), "model.other-box"), "the other kind's row does not, on the sketch's diagram");
-    // The toolbar keeps its order: Select, Pan, the kind's tools, Note, Link note, the kind's
-    // status marks, Grid, Arrange.
     let left = |key: &str| rect_of(&h, &format!("workspace.tools.{key}")).left();
     let xs: Vec<f32> = ["select", "pan", "class", "inherit", "note", "link", "key-status", "grid", "arrange"].iter().map(|k| left(k)).collect();
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
-    // Class places where the canvas is clicked.
     let at = rect_of(&h, "workspace.tools.class").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Place("class"));
     let canvas = rect_of(&h, "workspace.canvas");
     click(&mut h, canvas.left_top() + egui::vec2(40.0, 40.0));
-    // Inherit connects Customer to Party, and dropped on empty canvas asks for a new class.
     let at = rect_of(&h, "workspace.tools.inherit").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, crate::canvas::Tool::Connect("inherit"));
@@ -11199,7 +10036,6 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
     let at = rect_of(&h, "workspace.tools.inherit").center();
     click(&mut h, at);
     drag(&mut h, customer.center(), egui::pos2(customer.center().x, canvas.bottom() - 120.0));
-    // A double click on Party's header names it in place, and Enter hands the name to the kind.
     for _ in 0..45 {
         h.step();
     }
@@ -11208,7 +10044,6 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
     h.state_mut().canvas.rename.as_mut().unwrap().text = "Person".into();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(h.state().canvas.rename.is_none());
-    // A double click on a row opens the kind's editor there.
     for _ in 0..45 {
         h.step();
     }
@@ -11216,13 +10051,6 @@ fn a_second_kinds_toolbar_shows_its_own_tools_and_its_place_connect_and_rename_h
     assert_eq!(sketch_calls(), ["place class", "connect inherit Customer Party", "connect to new inherit", "rename Person", "open Some(0)"]);
 }
 
-/// AR-632, on the fake notation in both appearances: a session not marked invalid as stored shows
-/// no banner, even over a model its notation would find broken, and is never asked. Marked, it
-/// shows the banner with what the notation found and its findings, asked once a revision, never
-/// once a frame, and again in a language chosen; a click on a finding, or Tab to it and Enter,
-/// selects the element it comes from. Past three findings it says how many more there are; each
-/// finding put right leaves the list, and the banner goes with the last. In German the banner says
-/// its own words in German.
 #[test]
 fn a_model_invalid_as_stored_shows_its_banner_with_findings_that_go_to_their_elements() {
     use crate::invalid_model::BANNER;
@@ -11310,9 +10138,6 @@ fn a_model_invalid_as_stored_shows_its_banner_with_findings_that_go_to_their_ele
     }
 }
 
-/// The canvas's Delete and chords on the selection are asked of every notation the shell knows,
-/// the sketch's after the worded notation's: on an element the sketch holds, selected alone, Delete
-/// and K are the sketch's, and nothing is removed; on Party, Delete goes on to the shared removals.
 #[test]
 fn the_canvas_keys_on_the_selection_are_asked_of_every_notation() {
     let (mut h, ..) = sketch_harness();
@@ -11342,11 +10167,6 @@ fn the_canvas_keys_on_the_selection_are_asked_of_every_notation() {
     assert!(alive(&h), "the sketch removed nothing");
 }
 
-/// The New diagram dialog asks the kind it is on: from a group's `+`, only that kind is asked
-/// whether it is of the element selected, so the sketch's group keeps the sketch though the other
-/// kind, registered first, is of it; the dialog's types, then its details, are the sketch's words.
-/// With no kind chosen, every kind is asked, and the other kind, which is of it, is chosen with it,
-/// though it is registered second.
 #[test]
 fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     let (mut h, ..) = sketch_harness();
@@ -11368,9 +10188,6 @@ fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "New rough sketch") && texts.iter().any(|t| t == "Package"), "the sketch's words: {texts:?}");
     assert!(!texts.iter().any(|t| t.contains("other")), "none of the other kind's: {texts:?}");
-    // With no kind chosen, every kind is asked, and the one that is of the selection is chosen:
-    // the other kind, registered after the sketch's here, so the first kind, which the dialog
-    // falls back to, is not it.
     h.state_mut().diagrams.new = None;
     h.state_mut().kinds = SKETCH_THEN_OTHER;
     crate::diagrams::open_new(h.state_mut());
@@ -11379,19 +10196,13 @@ fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     assert_eq!(new, Some((OTHER_KIND, archforge_mof::Uuid::parse(&own))), "with no kind chosen, the kind that is of it, of it");
 }
 
-/// The sketch's kind first, then the other kind, for a test whose answer the first kind must not
-/// give.
 static SKETCH_THEN_OTHER: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SKETCH), &OtherKind];
 
-/// The Diagrams explorer draws each kind's group with the icon that kind gives, the sketch's group
-/// not with the other kind's, registered first, nor with the folder the shell draws for a kind it
-/// does not know, and the other kind's group with its own.
 #[test]
 fn each_kinds_group_has_its_own_icon() {
     let (mut h, ..) = sketch_harness();
     h.state_mut().state.explorer = crate::state::Explorer::Diagrams;
     h.run();
-    // The sizes of what is drawn within `area`, sorted.
     let sizes = |shapes: &[egui::epaint::ClippedShape], area: egui::Rect| {
         let mut sizes: Vec<(i32, i32)> = shapes
             .iter()
@@ -11402,12 +10213,10 @@ fn each_kinds_group_has_its_own_icon() {
         sizes.sort_unstable();
         sizes
     };
-    // What a group row draws where its icon goes.
     let drawn = |h: &Harness<'static, Shell>, kind: &str| {
         let row = rect_of(h, &format!("workspace.diagrams.group.{kind}"));
         sizes(&h.output().shapes, egui::Rect::from_x_y_ranges(row.left() + 18.0..=row.left() + 44.0, row.y_range()))
     };
-    // What `icon` draws alone, as a row draws an icon.
     let alone = |icon: &'static crate::ux::Icon| {
         let mut h = Harness::new_ui(move |ui| crate::ux::icon_mid(ui.painter(), egui::pos2(100.0, 100.0), icon, crate::ux::palette(false).text));
         h.run();
@@ -11421,11 +10230,6 @@ fn each_kinds_group_has_its_own_icon() {
     assert_ne!(alone(&crate::ux::icons::CUBE), alone(&crate::ux::icons::FOLDER), "both");
 }
 
-/// A workspace in `theme` with the Diagrams explorer shown on the sketches Sales, Sales details and
-/// Sales notes of the package sales and Elsewhere of the package other, Sales named a default by a
-/// binding row the test writes itself, as the fake notation binds none: sales's own, or, when
-/// `foreign`, other's, which names another element's diagram. Read back from its rows, as an
-/// opening reads a project: saved, with nothing to undo. Gives the four diagrams in that order.
 fn defaulted(theme: ThemeKind, foreign: bool) -> (Harness<'static, Shell>, [archforge_mof::Uuid; 4]) {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
@@ -11447,7 +10251,6 @@ fn defaulted(theme: ThemeKind, foreign: bool) -> (Harness<'static, Shell>, [arch
     st.set(binding, DEFAULT_DIAGRAM, archforge_mof::Value::Ref(first)).unwrap();
     st.push(home.0, home.1, archforge_mof::Value::Ref(binding)).unwrap();
     let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
-    // A counter apart from the model's ids, for the diagram a new replacement makes.
     let n = std::sync::atomic::AtomicU64::new(1 << 32);
     let ids = Box::new(move || {
         let mut r = [0u8; 10];
@@ -11460,23 +10263,15 @@ fn defaulted(theme: ThemeKind, foreign: bool) -> (Harness<'static, Shell>, [arch
     (h, made)
 }
 
-/// What the default-deletion dialog leaves written: the revision, the step to undo and whether the
-/// project holds unsaved work.
 fn written(h: &Harness<'static, Shell>) -> (u64, Option<String>, bool) {
     let s = h.state().session.as_ref().unwrap();
     (s.revision(), s.undo_label().map(str::to_string), s.is_dirty())
 }
 
-/// The automation id of the default-deletion dialog's `part`.
 fn delete_default(part: &str) -> String {
     format!("workspace.diagrams.delete.default.{part}")
 }
 
-/// Delete on a default of its own element, by the row's key or its menu, opens the default-deletion
-/// dialog in place of deleting: it names the diagram and its owner, says what stays and what Undo
-/// does, and Cancel deletion, Escape and a click on the veil close it with nothing written; a click
-/// on the card keeps it, and while it is open the row's keys, the canvas's and the shell's menu
-/// actions reach nothing behind it (AR-646).
 #[test]
 fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11484,7 +10279,6 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
         let row = |d: archforge_mof::Uuid| crate::widgets::egui_id(&format!("workspace.diagrams.row.{d}"));
         let before = written(&h);
         let open = |h: &Harness<'static, Shell>| h.state().diagrams.delete.as_ref().map(|d| d.diagram);
-        // By the row's key.
         h.ctx.memory_mut(|m| m.request_focus(row(sales)));
         h.run();
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
@@ -11503,7 +10297,6 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
             Some(crate::widgets::egui_id(&delete_default("replacement"))),
             "{theme:?}: the choice has the keyboard"
         );
-        // The keys reach nothing behind it: not the rows, the canvas nor the shell's actions.
         h.ctx.memory_mut(|m| m.request_focus(row(details)));
         h.run();
         for k in [egui::Key::Delete, egui::Key::Backspace] {
@@ -11511,12 +10304,10 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
         }
         assert!(!crate::actions::free(h.state()) && !crate::version_chip::available(h.state()), "{theme:?}");
         assert_eq!((open(&h), written(&h)), (Some(sales), before.clone()), "{theme:?}: Sales details is not deleted behind it");
-        // Cancel deletion closes it and gives the row the keyboard back.
         let cancel = rect_of(&h, &delete_default("cancel")).center();
         click(&mut h, cancel);
         assert_eq!((open(&h), written(&h)), (None, before.clone()), "{theme:?}");
         assert_eq!(h.ctx.memory(|m| m.focused()), Some(row(sales)), "{theme:?}");
-        // By the row's menu; Escape closes it.
         let at = rect_of(&h, &format!("workspace.diagrams.row.{sales}")).center();
         right_click(&mut h, at);
         let item = rect_of(&h, "workspace.diagrams.contextMenu.delete").center();
@@ -11524,7 +10315,6 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
         assert_eq!(open(&h), Some(sales), "{theme:?}: the menu's Delete diagram opens it too");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!((open(&h), written(&h)), (None, before.clone()), "{theme:?}");
-        // A click on the card keeps it; one on the veil closes it.
         crate::diagram_delete::open(h.state_mut(), sales);
         h.run();
         let card = rect_of(&h, &delete_default("reason")).right_center() + egui::vec2(12.0, 0.0);
@@ -11535,10 +10325,6 @@ fn delete_on_a_default_opens_the_dialog_and_closing_it_writes_nothing() {
     }
 }
 
-/// The dialog offers the diagrams that may take the default's place, the others of its element and
-/// kind, never itself nor another element's, and keeps the one chosen; Replace default and delete
-/// diagram stays off until then, its reason said under the choice and to a screen reader, and a
-/// click on it writes nothing (AR-646). Create empty replacement… follows them (AR-649).
 #[test]
 fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -11555,7 +10341,6 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
         click(&mut h, at);
         assert_eq!(written(&h), before, "{theme:?}: nothing written");
         assert!(h.state().diagrams.delete.is_some(), "{theme:?}: still open");
-        // The menu adds Sales details and Sales notes to what the tree paints, never Elsewhere.
         let counted = |h: &Harness<'static, Shell>| ["Sales", "Sales details", "Sales notes", "Elsewhere"].map(|t| painted_times(h, t));
         let [sales_n, details_n, notes_n, elsewhere_n] = counted(&h);
         let select = rect_of(&h, &delete_default("replacement")).center();
@@ -11568,7 +10353,6 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
         click(&mut h, item);
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), Some(notes), "{theme:?}");
         assert_eq!(painted_times(&h, "Sales notes"), notes_n + 1, "{theme:?}: the choice shows, beside its row in the tree");
-        // A choice gone is no choice.
         h.state_mut().session.as_mut().unwrap().execute("diagram.remove", &serde_json::json!({ "diagram": notes.to_string() })).unwrap();
         h.run();
         assert_eq!(h.state().diagrams.delete.as_ref().and_then(|d| d.replacement), None, "{theme:?}");
@@ -11576,7 +10360,6 @@ fn the_dialog_offers_the_replacements_and_its_confirm_stays_off_with_its_reason(
     }
 }
 
-/// The dialog's words are the user's language's: German here.
 #[test]
 fn the_default_deletion_dialog_speaks_the_users_language() {
     let (mut h, [sales, ..]) = defaulted(ThemeKind::Light, false);
@@ -11592,9 +10375,6 @@ fn the_default_deletion_dialog_speaks_the_users_language() {
     }
 }
 
-/// A default another element's binding names is not offered the dialog, as no replacement mends
-/// it: Delete deletes nothing and says why under the tree, and the row's menu item is off with the
-/// same reason (AR-646).
 #[test]
 fn a_default_of_another_elements_binding_stays_off() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -11618,14 +10398,12 @@ fn a_default_of_another_elements_binding_stays_off() {
     }
 }
 
-/// The diagrams the default bindings name.
 fn bound_defaults(h: &Harness<'static, Shell>) -> Vec<archforge_mof::Uuid> {
     let st = h.state().session.as_ref().unwrap().doc();
     let named = |b| st.get(b, archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM).ok()?.as_ref().and_then(|d| st.uuid(d).ok());
     archforge_diagram::defaults::bindings(st).into_iter().filter_map(named).collect()
 }
 
-/// Chooses the replacement at `index` in the open default-deletion dialog's select.
 fn choose_replacement(h: &mut Harness<'static, Shell>, index: usize) {
     let select = rect_of(h, &delete_default("replacement")).center();
     click(h, select);
@@ -11633,9 +10411,6 @@ fn choose_replacement(h: &mut Harness<'static, Shell>, index: usize) {
     click(h, item);
 }
 
-/// Once a replacement is chosen the line under the choice says what confirming does, naming the
-/// replacement, the owner and the diagram, and follows another choice; Replace default and delete
-/// diagram turns on with it. In English and in German (AR-648).
 #[test]
 fn a_chosen_replacement_is_previewed_and_turns_confirm_on() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -11664,9 +10439,6 @@ fn a_chosen_replacement_is_previewed_and_turns_confirm_on() {
     }
 }
 
-/// Replace default and delete diagram deletes the default and binds the replacement in one undo
-/// step: the dialog closes and the toast says so; its Undo brings the diagram and the old binding
-/// back (AR-648).
 #[test]
 fn confirming_replaces_the_default_and_deletes_it_as_one_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11692,8 +10464,6 @@ fn confirming_replaces_the_default_and_deletes_it_as_one_undo_step() {
     }
 }
 
-/// A primary click at `at` pressed and let go in one frame, as a quick trackpad tap can send it:
-/// kittest runs a frame per event it queues, so the events go in by hand, together.
 fn quick_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     h.input_mut().events.extend([egui::Event::PointerMoved(at), button(true), button(false)]);
@@ -11701,8 +10471,6 @@ fn quick_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.run();
 }
 
-/// Replace default and delete diagram pressed and let go in one frame confirms as a slower click
-/// does: the dialog closes, Sales is gone and Sales details is the default (AR-913).
 #[test]
 fn a_click_pressed_and_let_go_in_one_frame_confirms() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11719,9 +10487,6 @@ fn a_click_pressed_and_let_go_in_one_frame_confirms() {
     }
 }
 
-/// A refused Replace default and delete diagram shows the refusal in the dialog, which stays open
-/// with its choice and writes nothing; another choice clears it, and confirming once the model may
-/// change again deletes (AR-648).
 #[test]
 fn a_refused_confirm_stays_in_the_dialog_with_its_choice() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11747,23 +10512,16 @@ fn a_refused_confirm_stays_in_the_dialog_with_its_choice() {
     }
 }
 
-/// Picks Create empty replacement…, the last of the open default-deletion dialog's `offered` items.
 fn choose_create(h: &mut Harness<'static, Shell>, offered: usize) {
     choose_replacement(h, offered - 1);
 }
 
-/// The live diagrams named `name`.
 fn diagrams_named(h: &Harness<'static, Shell>, name: &str) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     let named = |d: &archforge_mof::Obj| st.class_of(*d).ok() == Some(archforge_diagram::DIAGRAM) && crate::diagrams::diagram_name(st, *d) == name;
     st.alive().filter(named).count()
 }
 
-/// Create empty replacement…, the select's last item, shows the new diagram's name field with the
-/// keyboard in it; while the name is blank the line under it asks for one, Replace default and
-/// delete diagram is off with that reason, and a click on it makes nothing. A name typed is
-/// previewed as the new default, turns Confirm on and is kept while another choice is tried
-/// (AR-649).
 #[test]
 fn create_empty_replacement_asks_for_a_name_and_keeps_it_across_choices() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -11786,7 +10544,6 @@ fn create_empty_replacement_asks_for_a_name_and_keeps_it_across_choices() {
         let at = rect_of(&h, &delete_default("confirm")).center();
         click(&mut h, at);
         assert_eq!((written(&h), h.state().diagrams.delete.is_some()), (before.clone(), true), "{theme:?}: nothing made");
-        // Spaces alone are no name.
         click(&mut h, field.center());
         h.event(egui::Event::Text("  ".into()));
         h.run();
@@ -11796,7 +10553,6 @@ fn create_empty_replacement_asks_for_a_name_and_keeps_it_across_choices() {
         let preview = "A new diagram Sales 2 becomes the default diagram of sales. Sales will be deleted.";
         assert_eq!(painted_times(&h, preview), 1, "{theme:?}: {:?}", painted(&h));
         assert!(ids(&h).contains(&delete_default("preview")) && !confirm(&h).is_disabled(), "{theme:?}");
-        // Another choice hides the field; Create empty replacement… again shows the name kept.
         choose_replacement(&mut h, 0);
         assert!(!ids(&h).contains(&delete_default("newName")), "{theme:?}");
         assert_eq!(painted_times(&h, "Sales details becomes the default diagram of sales. Sales will be deleted."), 1, "{theme:?}");
@@ -11807,9 +10563,6 @@ fn create_empty_replacement_asks_for_a_name_and_keeps_it_across_choices() {
     }
 }
 
-/// With no other diagram to take its place, the dialog offers a new one at once: the select shows
-/// Create empty replacement…, its one item, and the name field shows with the keyboard in it,
-/// the line under it asking for a name (AR-649).
 #[test]
 fn with_no_other_diagram_a_new_one_is_offered_at_once() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11830,9 +10583,6 @@ fn with_no_other_diagram_a_new_one_is_offered_at_once() {
     }
 }
 
-/// The name field owns its keys: typed text, Backspace, Delete, the arrows and Enter edit the name
-/// and leave the keyboard in it, never reaching the select, the rows or the canvas behind the
-/// dialog (AR-649).
 #[test]
 fn the_new_name_field_keeps_its_keys() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11849,7 +10599,6 @@ fn the_new_name_field_keeps_its_keys() {
             key(&mut h, k, egui::Modifiers::NONE);
             assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: {k:?} leaves the keyboard in the field");
         }
-        // Sale, then Sales at its end, its last letter deleted before the caret and typed again.
         key(&mut h, egui::Key::End, egui::Modifiers::NONE);
         h.event(egui::Event::Text("s".into()));
         h.run();
@@ -11864,9 +10613,6 @@ fn the_new_name_field_keeps_its_keys() {
     }
 }
 
-/// Replace default and delete diagram with a name makes the new empty diagram, binds it and deletes
-/// the default in one undo step: the dialog closes and the toast says so; its Undo removes the new
-/// diagram and brings back the old one and its binding (AR-649).
 #[test]
 fn confirming_a_new_replacement_makes_binds_and_deletes_as_one_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11900,8 +10646,6 @@ fn confirming_a_new_replacement_makes_binds_and_deletes_as_one_undo_step() {
     }
 }
 
-/// A name the engine refuses, longer than a diagram's name may be, shows its refusal in the dialog,
-/// which stays open with the name and makes nothing; editing the name clears it (AR-649).
 #[test]
 fn a_refused_new_name_stays_in_the_dialog_and_makes_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11910,7 +10654,6 @@ fn a_refused_new_name_stays_in_the_dialog_and_makes_nothing() {
         crate::diagram_delete::open(h.state_mut(), sales);
         h.run();
         choose_create(&mut h, 3);
-        // Longer than the field lets anyone type, as a name set from outside it may be.
         let long = "n".repeat(archforge_diagram::rules::MAX_NAME + 1);
         h.state_mut().diagrams.delete.as_mut().unwrap().name = long.clone();
         h.run();
@@ -11928,7 +10671,6 @@ fn a_refused_new_name_stays_in_the_dialog_and_makes_nothing() {
     }
 }
 
-/// The new diagram's words are the user's language's: German here (AR-649).
 #[test]
 fn a_new_replacement_speaks_the_users_language() {
     let (mut h, [sales, ..]) = defaulted(ThemeKind::Dark, false);
@@ -11948,12 +10690,6 @@ fn a_new_replacement_speaks_the_users_language() {
     assert!(named.iter().any(|t| t == preview), "{named:?}");
 }
 
-/// In the smallest window the shell allows, and in a narrow one, the default-deletion dialog with a
-/// refusal keeps its texts above its buttons: what does not fit scrolls above them, so once scrolled
-/// to its end the replacement's line, the refusal and what Undo does show whole, inside the window,
-/// and none of them runs under Cancel deletion and Replace default and delete diagram; in English
-/// and in the longer German (AR-648), with a diagram chosen and with a new one's name field, which
-/// makes the body taller (AR-649).
 #[test]
 fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() {
     let sizes = [((640.0, 400.0), "en"), ((640.0, 400.0), "de"), ((400.0, 760.0), "de")];
@@ -11974,7 +10710,6 @@ fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() 
         click(&mut h, confirm);
         h.set_size(egui::vec2(size.0, size.1));
         h.run();
-        // The wheel over the body takes it to its end.
         h.event(egui::Event::PointerMoved(egui::pos2(size.0 / 2.0, size.1 / 2.0 - 60.0)));
         for _ in 0..4 {
             h.event(egui::Event::MouseWheel {
@@ -11988,7 +10723,6 @@ fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() 
         }
         let case = format!("{size:?} {language} {}", if create { "new" } else { "chosen" });
         assert_eq!(ids(&h).contains(&delete_default("newName")), create, "{case}");
-        // A text the dialog paints, starting with `start`: where it is drawn and the part shown.
         let text_at = |start: &str| {
             h.output().shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.text().starts_with(start) => {
@@ -12002,7 +10736,6 @@ fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() 
             if language == "de" { ("Ersetzen und Löschen", "Das Modell") } else { ("Replacement and deletion", "The model") };
         let (refusal, _) = text_at(refusal_start).unwrap_or_else(|| panic!("{case}: the refusal is drawn"));
         let (undo, undo_shown) = text_at(undo_start).unwrap_or_else(|| panic!("{case}: the Undo line is drawn"));
-        // Whole but for the clip's rounding to a pixel.
         let whole = undo_shown.min == undo.min && undo_shown.height() >= undo.height() - 1.0;
         assert!(whole, "{case}: the Undo line at {undo:?} shows whole once scrolled to the end, not {undo_shown:?}");
         let buttons = rect_of(&h, &delete_default("cancel")).union(rect_of(&h, &delete_default("confirm")));
@@ -12019,9 +10752,6 @@ fn a_refusal_in_a_short_window_overlaps_neither_the_undo_line_nor_the_buttons() 
     }
 }
 
-/// A class held over a Models row is ringed as the row's own notation answers, not the notation
-/// registered before it: in the amber over the package it is in already, which refuses it, in the
-/// accent over another.
 #[test]
 fn a_row_held_over_in_models_is_ringed_as_its_notation_says() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12041,7 +10771,6 @@ fn a_row_held_over_in_models_is_ringed_as_its_notation_says() {
         h.state_mut().explorer.expanded.insert(sales);
         h.run();
         let p = crate::ux::palette(theme == ThemeKind::Dark);
-        // Party's row pressed and held over the row `row`: the ink of the ring the frame drew round it.
         let from = rect_of(&h, &format!("workspace.explorer.row.{party}")).center();
         h.event(egui::Event::PointerMoved(from));
         h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
@@ -12063,7 +10792,6 @@ fn a_row_held_over_in_models_is_ringed_as_its_notation_says() {
         };
         assert_eq!(ring(&mut h, sales), [egui::Color32::from(p.amber)], "{theme:?}: the package Party is in refuses it");
         assert_eq!(ring(&mut h, other), [egui::Color32::from(p.accent)], "{theme:?}: another package takes it");
-        // Let go over the canvas, which the sketch's kind places nothing for.
         let away = rect_of(&h, "workspace.canvas").center();
         h.event(egui::Event::PointerMoved(away));
         h.event(egui::Event::PointerButton { pos: away, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
@@ -12071,8 +10799,6 @@ fn a_row_held_over_in_models_is_ringed_as_its_notation_says() {
     }
 }
 
-/// The problems Properties shows on an element are those its own notation says hold them, not the
-/// notation registered before it: an attribute's are its class's, as the sketch says.
 #[test]
 fn the_problems_shown_on_an_element_are_held_where_its_notation_says() {
     let (h, ..) = sketch_harness();
@@ -12085,9 +10811,6 @@ fn the_problems_shown_on_an_element_are_held_where_its_notation_says() {
     only_what_every_notation_is_asked();
 }
 
-/// A diagram kind's own words on the shared canvas, a kind the shell never names included: its
-/// status marks toggle on the toolbar and a selected line's two end handles say on hover what the
-/// kind answers, never ER's or UML's words; in light and dark.
 #[test]
 fn a_kinds_status_toggle_and_line_ends_say_its_own_words() {
     let hover = |h: &mut Harness<'static, Shell>, id: &str| {
@@ -12105,7 +10828,6 @@ fn a_kinds_status_toggle_and_line_ends_say_its_own_words() {
         let said = hover(&mut h, "workspace.tools.key-status");
         assert!(said.iter().any(|t| t == SKETCH_MARKS), "{theme:?}: the toggle says the sketch's words: {said:?}");
         assert!(!said.iter().any(|t| t == "Key status"), "{theme:?}: not ER's");
-        // Customer's generalization selected, its line shows the two end handles, in the sketch's words.
         let g = {
             let st = h.state().session.as_ref().unwrap().doc();
             let g = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_mof::toy::GENERALIZATION)).unwrap();
@@ -12121,8 +10843,6 @@ fn a_kinds_status_toggle_and_line_ends_say_its_own_words() {
     }
 }
 
-/// The sketch harness in `theme` with Customer renamed [`SKETCH_DRAWN`], whose card the sketch kind
-/// draws itself; gives the diagram, Party's node and Customer's node.
 fn sketch_drawn_harness(theme: ThemeKind) -> (Harness<'static, Shell>, String, String, String) {
     let (mut h, d, a, b, _e) = sketch_harness();
     h.state_mut().state.theme = theme;
@@ -12136,14 +10856,6 @@ fn sketch_drawn_harness(theme: ThemeKind) -> (Harness<'static, Shell>, String, S
     (h, d, a, b)
 }
 
-/// The canvas's chooser among the relationships that join two elements already, opened over the
-/// sketch's line from Customer to Party: each row shows its name, its ends and, under them, the
-/// lines of detail its kind gives, each a line taller, with what choosing it does, which follows
-/// the diagram while it is open (a line taken off turns Select into Add to diagram), beside its node
-/// on the right, or on the left where the canvas has no room on the right; a row clicked
-/// hands the choice to the diagram's kind, the other kind asked nothing, and closes it. Escape
-/// closes it, selecting again what of the selection it opened over is left. It closes by itself
-/// once either node is off the diagram or the canvas shows another diagram. In light and dark.
 #[test]
 fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diagrams_kind() {
     use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End, ID};
@@ -12158,7 +10870,6 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
             detail,
             shown,
         };
-        // The line's own relationship, which the diagram shows, and an id of no relationship.
         let plain = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(crate::canvas::element_of(st, st.by_uuid(parse(&e)).unwrap(), archforge_diagram::edge::ELEMENT).unwrap()).unwrap()
@@ -12187,7 +10898,6 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
         assert!(rect_of(&h, ID).contains(row(&h, detailed).center()), "{what}: inside the chooser");
         let party = rect_of(&h, &format!("workspace.canvas.node.{a}"));
         assert!(rect_of(&h, ID).left() > party.right() && rect_of(&h, ID).top() == party.top(), "{what}: beside Party, on its right");
-        // With no room on the right of its node, it stands on the node's left.
         let canvas = rect_of(&h, "workspace.canvas");
         h.state_mut().canvas.pan.x += canvas.right() - 40.0 - party.right();
         h.run();
@@ -12195,7 +10905,6 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
         assert!(rect_of(&h, ID).right() < party_now.left(), "{what}: beside Party, on its left, at the canvas's right edge");
         h.state_mut().canvas.pan.x -= canvas.right() - 40.0 - party.right();
         h.run();
-        // Its line taken off while the chooser is open, the row's Select becomes Add to diagram.
         crate::testing::run(h.state_mut(), "diagram.disconnect", serde_json::json!({ "edge": e })).unwrap();
         h.run();
         let open = h.state().canvas.reuse.clone().unwrap();
@@ -12204,13 +10913,11 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert!(h.state().canvas.reuse.as_ref().unwrap().candidates[0].shown, "{what}: its line back, Select again");
-        // A row clicked: the choice goes to the diagram's kind, and the chooser closes.
         let calls = sketch_calls().len();
         let at = row(&h, detailed).center();
         click(&mut h, at);
         assert_eq!(h.state().canvas.reuse, None, "{what}: closed");
         assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {detailed} of 2")], "{what}: the kind asked once");
-        // Escape closes it and selects again what was selected when it opened, of it what is left.
         let party = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(crate::canvas::element_of(st, st.by_uuid(parse(&a)).unwrap(), archforge_diagram::node::ELEMENT).unwrap()).unwrap()
@@ -12220,8 +10927,6 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
         h.run();
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!((h.state().canvas.reuse.as_ref(), selected_ids(&h), h.state().canvas.notice.as_deref()), (None, vec![party], None), "{what}");
-        // Over what is no node of its diagram, or once the canvas shows another diagram, it closes
-        // by itself.
         for (source, diagram) in [(parse(&e), parse(&d)), (parse(&b), parse(&a))] {
             h.state_mut().canvas.reuse = Some(Chooser { source, diagram, ..chooser.clone() });
             h.run();
@@ -12244,14 +10949,6 @@ fn the_reuse_chooser_shows_each_candidates_detail_and_hands_a_choice_to_the_diag
     }
 }
 
-/// The canvas's chooser among existing relationships keeps inside the canvas however many rows it
-/// lists: the rows below its foot are out of sight and take no press until the wheel over it
-/// brings them up, and the last, scrolled to, is chosen with a click. Each text keeps to one line:
-/// a long name is cut at its end, a deep path from its front so the element it names shows, and no
-/// text runs into another; the whole row is its tooltip and accessible name. The reason for a
-/// refreshed list is shown whole above the rows. Opened again, it starts at its top. On a canvas
-/// 300 wide it is no wider than the canvas, and on one 200 high its whole body scrolls to the last
-/// row. In light and dark.
 #[test]
 fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_text_to_one_line() {
     use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End, ID};
@@ -12288,10 +10985,7 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
         let what = format!("{theme:?}");
         let (chooser_at, canvas) = (rect_of(&h, ID), rect_of(&h, "workspace.canvas"));
         assert!(canvas.contains_rect(chooser_at), "{what}: {chooser_at:?} inside the canvas {canvas:?}");
-        // Each text of the first row on one line, none over another; the name cut at its end, the
-        // path from its front.
         let row = rect_of(&h, &format!("{ID}.row.{}", first.id));
-        /// Collects every text under `s`, with where it is drawn, its rows and whether it was cut.
         fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect, usize, bool)>) {
             match s {
                 egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect(), t.galley.rows.len(), t.galley.elided)),
@@ -12301,10 +10995,8 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
         }
         let mut texts = Vec::new();
         h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
-        // The reason whole, on as many lines as it takes, above the first row.
         let reason = texts.iter().find(|(t, ..)| t == why).expect("the reason painted");
         assert!(reason.2 > 1 && !reason.3 && reason.1.bottom() <= row.top(), "{what}: the reason whole above the rows: {reason:?}");
-        // Each row listed lies inside the chooser, a row its foot cuts only as far as it shows.
         let listed: Vec<_> = h.state().widgets().iter().filter(|w| w.id.starts_with(&format!("{ID}.row."))).map(|w| w.rect).collect();
         assert!(listed.len() < 30 && listed.iter().all(|r| r[3] <= chooser_at.bottom()), "{what}: {} rows listed, each inside", listed.len());
         let in_row: Vec<_> = texts.into_iter().filter(|(_, r, ..)| row.contains(r.center())).collect();
@@ -12324,7 +11016,6 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
             h.step();
         }
         assert!(painted(&h).iter().any(|t| t.contains(&long_name) && t.contains(&deep.join(" › "))), "{what}: the whole row its tooltip");
-        // The last row is out of sight until the wheel over the chooser brings it up.
         let last_id = format!("{ID}.row.{last}");
         assert!(!ids(&h).contains(&last_id), "{what}: the last row below the chooser's foot");
         assert!(!painted(&h).iter().any(|t| t == "uses 29"), "{what}: a row out of sight not even laid out");
@@ -12345,12 +11036,9 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
         let calls = sketch_calls().len();
         click(&mut h, reached.center());
         assert_eq!(sketch_calls()[calls..].to_vec(), vec![format!("reuse {last} of 30")], "{what}: the last row chosen");
-        // Opened again, it starts at its top.
         h.state_mut().canvas.reuse = Some(chooser.clone());
         h.run();
         assert!(ids(&h).contains(&format!("{ID}.row.{}", first.id)), "{what}: opened again at its first row");
-        // On a narrow canvas it is no wider than the canvas, and on a short one its body scrolls,
-        // title and reason with the rows, as far as the last row, which is chosen with a click.
         h.state_mut().state.explorer_collapsed = true;
         h.state_mut().state.panel_collapsed = true;
         h.run();
@@ -12388,17 +11076,11 @@ fn the_reuse_chooser_keeps_inside_the_canvas_scrolls_its_rows_and_keeps_each_tex
     }
 }
 
-/// The elements selected, by id.
 fn selected_ids(h: &Harness<'static, Shell>) -> Vec<archforge_mof::Uuid> {
     let s = h.state().session.as_ref().unwrap();
     s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()
 }
 
-/// A card its diagram's kind draws itself takes the place of the canvas's own (the sketch's box
-/// and word, none of the canvas's rows), while the canvas's other cards stay its own; its part over
-/// the card takes a press as the card does and says its words on hover; its label is read out whole
-/// and shown on hover; and the canvas still draws the selection ring round it and gives its problem
-/// badge back. In light and dark.
 #[test]
 fn a_card_its_kind_draws_replaces_the_canvass_and_keeps_the_ring_badge_parts_and_labels() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -12414,23 +11096,18 @@ fn a_card_its_kind_draws_replaces_the_canvass_and_keeps_the_ring_badge_parts_and
         let body = rect_of(&h, &format!("workspace.canvas.node.{b}"));
         let part = rect_of(&h, &format!("workspace.canvas.node.{b}.sketch-part"));
         assert!(!body.contains(part.center()), "{theme:?}: the part lies outside the card");
-        // A click on the part selects the card's element.
         click(&mut h, part.center());
         let element = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(crate::canvas::element_of(st, st.by_uuid(node).unwrap(), archforge_diagram::node::ELEMENT).unwrap()).unwrap()
         };
         assert_eq!(selected_ids(&h), vec![element], "{theme:?}: the part selects its card");
-        // The canvas draws the selection ring round the kind's card.
         let accent = egui::Color32::from(crate::ux::palette(theme == ThemeKind::Dark).accent);
         let ring = body.expand(4.0);
         let ringed = h.output().shapes.iter().any(|c| {
             matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.color == accent && r.rect.min.distance(ring.min) < 0.5 && r.rect.max.distance(ring.max) < 0.5)
         });
         assert!(ringed, "{theme:?}: the selection ring");
-        // Neither the part's words nor the label's are painted anywhere but in their tooltips: with
-        // the pointer on empty canvas, none shows; on the part, its words; on the label, its
-        // sentence. Each is moved to and settled before it is read, whatever the click left.
         let shown = |h: &Harness<'static, Shell>, words: &str| painted(h).iter().filter(|t| *t == words).count();
         let settle_at = |h: &mut Harness<'static, Shell>, at: egui::Pos2| {
             h.event(egui::Event::PointerMoved(at));
@@ -12442,17 +11119,14 @@ fn a_card_its_kind_draws_replaces_the_canvass_and_keeps_the_ring_badge_parts_and
         let off = body.center_bottom() + egui::vec2(0.0, 150.0);
         settle_at(&mut h, off);
         assert_eq!((shown(&h, SKETCH_PART_SAYS), shown(&h, SKETCH_LABEL_SAYS)), (0, 0), "{theme:?}: off the card, no hover text");
-        // The pointer on the part shows its words, a gesture under way or not.
         settle_at(&mut h, part.center());
         assert_eq!(shown(&h, SKETCH_PART_SAYS), 1, "{theme:?}: the part's words on hover");
         settle_at(&mut h, off);
         assert_eq!(shown(&h, SKETCH_PART_SAYS), 0, "{theme:?}: gone off the part");
-        // The label is read out whole, as a label, and shown whole on hover.
         let said = h.get_by_label(SKETCH_LABEL_SAYS).accesskit_node();
         assert_eq!(said.role(), egui::accesskit::Role::Label, "{theme:?}");
         settle_at(&mut h, label.center());
         assert_eq!(shown(&h, SKETCH_LABEL_SAYS), 1, "{theme:?}: the label's tooltip");
-        // Drawn with no shell, the kind's card gives its problem badge back.
         let session = h.state_mut().session.take().unwrap();
         drop(h);
         let st = session.doc();
@@ -12464,16 +11138,12 @@ fn a_card_its_kind_draws_replaces_the_canvass_and_keeps_the_ring_badge_parts_and
     }
 }
 
-/// The name typed in place on a card its kind draws goes where the kind says, from the very frame
-/// the double click opens it, and stays there while it is typed; a canvas card's goes in its
-/// header. In light and dark.
 #[test]
 fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_first_frame() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _d, a, b) = sketch_drawn_harness(theme);
         let body = rect_of(&h, &format!("workspace.canvas.node.{b}"));
         let part = sketch_part(body, 1.0);
-        // The frame the second click lands in opens the name, and the field is in the part.
         let at = rect_of(&h, &format!("workspace.canvas.node.{b}.sketch-part")).center();
         h.event(egui::Event::PointerMoved(at));
         for _ in 0..2 {
@@ -12489,7 +11159,6 @@ fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_fir
         h.run();
         assert_eq!(rect_of(&h, "workspace.canvas.rename"), part, "{theme:?}: still there while typed");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Party's card is the canvas's: its name is typed in its header.
         for _ in 0..45 {
             h.step();
         }
@@ -12500,9 +11169,6 @@ fn the_name_typed_on_a_card_its_kind_draws_goes_where_the_kind_says_from_the_fir
     }
 }
 
-/// A note's link ends at what its notation says a node's drawing fills, its body or, from below, its name, and at
-/// the card of any other element: the last dash reaches it, over the empty rest of the node. There a press
-/// takes the link, and beside it the node; a link drawn by hand is let go on what shows (AR-1073).
 #[test]
 fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
     use archforge_notations::fake::{PART, part};
@@ -12538,7 +11204,6 @@ fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
         s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect::<Vec<_>>()
     };
     let drawn = |h: &Harness<'static, Shell>, link: &str| rect_of(h, &format!("workspace.canvas.edge.{link}")).shrink(6.0);
-    // The first runs up to the right from the body; the second hangs under the name.
     let up = drawn(&h, &links[0]);
     let under = drawn(&h, &links[1]);
     assert!((up.left() - figure.right()).abs() < 0.5 && (under.top() - name.bottom()).abs() < 0.5, "{up:?} at {figure:?}, {under:?} at {name:?}");
@@ -12552,7 +11217,6 @@ fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
         press(&mut h, at);
         assert_eq!(selected(&h), std::slice::from_ref(takes), "a press at {at:?}");
     }
-    // Party moved under the empty part of the other shows there, and a link let go on it goes to it.
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("diagram.move", &serde_json::json!({ "nodes": [a], "dx": 350, "dy": 0 })).unwrap();
     s.execute("diagram.disconnect", &serde_json::json!({ "edge": links[2] })).unwrap();
@@ -12572,7 +11236,6 @@ fn a_notes_link_ends_at_the_figure_its_notation_outlines() {
     assert_eq!(to_party.filter(|e| crate::canvas::element_of(s.doc(), *e, archforge_diagram::edge::TARGET) == Some(node)).count(), 1);
 }
 
-/// Where each dash of the canvas's dashed lines begins and ends, as last painted.
 fn dash_ends(h: &Harness<'static, Shell>) -> Vec<egui::Pos2> {
     fn walk(s: &egui::Shape, out: &mut Vec<egui::Pos2>) {
         match s {
@@ -12588,7 +11251,6 @@ fn dash_ends(h: &Harness<'static, Shell>) -> Vec<egui::Pos2> {
     out
 }
 
-/// The colour a line is painted in, by its path's stroke.
 fn path_colour(s: &egui::Shape) -> Option<egui::Color32> {
     match s {
         egui::Shape::Path(p) => match p.stroke.color {
@@ -12599,10 +11261,6 @@ fn path_colour(s: &egui::Shape) -> Option<egui::Color32> {
     }
 }
 
-/// The kinds move a line's ends before the canvas draws it: the line starts where the sketch moved
-/// its end, the end is written down as moved, and what the kind gave is painted right after the
-/// line, in its ink; a selected line's end handle sits at the moved end. What a kind draws by the
-/// line's name goes over it, from where the name sits. In light and dark.
 #[test]
 fn a_lines_ends_move_as_the_kinds_say_and_what_they_draw_goes_over_the_line_and_by_its_name() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12626,7 +11284,6 @@ fn a_lines_ends_move_as_the_kinds_say_and_what_they_draw_goes_over_the_line_and_
         );
         assert!(ids(&h).iter().any(|i| *i == format!("workspace.canvas.sketch-caption.{e}")), "{theme:?}: drawn by the line's name");
         assert!(painted(&h).iter().any(|t| t == SKETCH_CAPTION), "{theme:?}");
-        // Selected, the line's source handle sits where its end moved to.
         let element = {
             let st = h.state().session.as_ref().unwrap().doc();
             let edge = st.by_uuid(archforge_mof::Uuid::parse(&e).unwrap()).unwrap();
@@ -12639,8 +11296,6 @@ fn a_lines_ends_move_as_the_kinds_say_and_what_they_draw_goes_over_the_line_and_
     }
 }
 
-/// What a kind draws over a card goes over the card and its selection ring, for the canvas's own
-/// cards and those a kind drew itself alike. In light and dark.
 #[test]
 fn what_the_kinds_draw_over_a_card_goes_over_every_card_and_its_ring() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12649,7 +11304,6 @@ fn what_the_kinds_draw_over_a_card_goes_over_every_card_and_its_ring() {
             assert!(ids(&h).iter().any(|i| *i == format!("workspace.canvas.sketch-over.{node}")), "{theme:?}: over {node}");
         }
         assert_eq!(painted(&h).iter().filter(|t| *t == SKETCH_OVER).count(), 2, "{theme:?}");
-        // Party selected: its ring, then what the kind draws over it.
         let party = rect_of(&h, &format!("workspace.canvas.node.{a}"));
         click(&mut h, party.center());
         h.run();
@@ -12666,8 +11320,6 @@ fn what_the_kinds_draw_over_a_card_goes_over_every_card_and_its_ring() {
     }
 }
 
-/// What the kinds draw among the links between nodes goes over the lines, after what a kind gave
-/// to go over a line's end, and under the cards. In light and dark.
 #[test]
 fn what_the_kinds_draw_among_the_links_goes_over_the_lines_and_under_the_cards() {
     in_both_appearances(|theme| {
@@ -12684,16 +11336,10 @@ fn what_the_kinds_draw_among_the_links_goes_over_the_lines_and_under_the_cards()
     });
 }
 
-/// The sketch kind that opens [`SKETCH_OPENS`] whole, last, after another kind and the diagram's own,
-/// neither of which does: what opens is asked of every kind, and the editor of the diagram's own.
 static OPENING_KINDS: &[&dyn crate::kinds::DiagramKind] = &[&OtherKind, &SketchKind(SKETCH), &SketchKind(SKETCH_OPENER)];
 
-/// The sketch kind that opens a class named [`SKETCH_OPENS`] whole.
 const SKETCH_OPENER: &str = "test.opening";
 
-/// A double click on a card a kind of the shell opens whole opens its element's editor with no row,
-/// though the diagram's own kind does not say so; with no kind saying so, a double click on the
-/// card's header names it in place. In light and dark.
 #[test]
 fn a_double_click_on_a_card_a_kind_opens_whole_opens_its_editor() {
     in_both_appearances(|theme| {
@@ -12710,11 +11356,9 @@ fn a_double_click_on_a_card_a_kind_opens_whole_opens_its_editor() {
         s.execute("sketch.class.rename", &serde_json::json!({ "class": customer.to_string(), "name": SKETCH_OPENS })).unwrap();
         h.run();
         let header = rect_of(&h, &format!("workspace.canvas.node.{b}")).left_top() + egui::vec2(60.0, 30.0);
-        // No kind of the shell opens it whole: its header names it in place.
         double_click(&mut h, header);
         assert!(h.state().canvas.rename.as_ref().is_some_and(|r| r.text == SKETCH_OPENS), "{theme:?}: {:?}", h.state().canvas.rename);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // The other sketch kind opens it whole: the editor opens with no row, and nothing is named.
         h.state_mut().kinds = OPENING_KINDS;
         for _ in 0..45 {
             h.step();
@@ -12726,10 +11370,6 @@ fn a_double_click_on_a_card_a_kind_opens_whole_opens_its_editor() {
     });
 }
 
-/// The kinds are asked what they draw of a card and a line, and the links between nodes, whatever
-/// kind the diagram is of, each once: drawn with no kind of its own, the sketch still draws its
-/// links, draws over the cards and moves the line's end; drawn as a sketch, it does each once, its
-/// line's name included; the other kind registered before it draws its own links once too.
 #[test]
 fn every_kind_is_asked_once_what_it_draws_of_cards_and_lines() {
     let (mut h, d, a, b, e) = sketch_harness();
@@ -12761,12 +11401,8 @@ fn every_kind_is_asked_once_what_it_draws_of_cards_and_lines() {
     );
 }
 
-/// No notation's screens: the sketch's package then has no notation in the shell to word it.
 static NO_UIS: &[&dyn crate::notation_ui::NotationUi] = &[];
 
-/// The word over a diagram's Properties field for what it is of: the word that element's notation
-/// gives it, and when no notation of the shell words it, the word of the diagram's own kind for
-/// what its diagrams are of, never a word of the shell's.
 #[test]
 fn a_diagrams_properties_word_what_it_is_of_by_its_notation_else_by_its_kind() {
     in_both_appearances(|theme| {
@@ -12774,34 +11410,25 @@ fn a_diagrams_properties_word_what_it_is_of_by_its_notation_else_by_its_kind() {
         h.state_mut().state.theme = theme;
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [d] })).unwrap();
         h.run();
-        // The word painted just above the field that names what the diagram is of.
         let word_over = |h: &Harness<'static, Shell>| {
             let field = rect_of(h, "workspace.properties.schema");
             let above = egui::Rect::from_min_max(egui::pos2(field.left() - 1.0, field.top() - 20.0), egui::pos2(field.right(), field.top() - 1.0));
             texts_in(h, above).into_iter().map(|(t, _)| t).collect::<Vec<_>>()
         };
-        // The sketch notation words the package, as it words everything, "Class".
         assert_eq!(word_over(&h), ["Class"], "{theme:?}");
         assert!(painted(&h).iter().any(|t| t == "Diagram · of sales"), "{theme:?}: {:?}", painted(&h));
-        // With no notation to word the package, the sketch kind's word for what its diagrams are of.
         h.state_mut().notation_uis = NO_UIS;
         h.run();
         assert_eq!(word_over(&h), ["Package"], "{theme:?}");
     });
 }
 
-/// The sketch notation in the shell's explorers, search and panels, for the tests alone: a package
-/// at the top of the Models tree with its classes under it, each class found by the search as a
-/// Class of its package, and a class's Properties a section of its attributes. Its name (`sketch`)
-/// is the one it signs what it says of a removal with, so two of them are told apart.
 struct SketchUi(&'static str);
 
-/// The fake notation's packages in `store`.
 fn sketch_packages(store: &archforge_mof::Store) -> Vec<archforge_mof::Obj> {
     store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_mof::toy::PACKAGE)).collect()
 }
 
-/// The package `selection` is, or the one the class `selection` sits in.
 fn sketch_package_of(store: &archforge_mof::Store, selection: Option<archforge_mof::Obj>) -> Option<archforge_mof::Obj> {
     let o = selection?;
     match store.class_of(o).ok()? {
@@ -12811,7 +11438,6 @@ fn sketch_package_of(store: &archforge_mof::Store, selection: Option<archforge_m
     }
 }
 
-/// The classes of the fake notation's package `pkg`.
 fn sketch_classes(store: &archforge_mof::Store, pkg: archforge_mof::Obj) -> Vec<archforge_mof::Obj> {
     store
         .list(pkg, archforge_mof::toy::PACKAGE_PACKAGED_ELEMENT)
@@ -12822,56 +11448,30 @@ fn sketch_classes(store: &archforge_mof::Store, pkg: archforge_mof::Obj) -> Vec<
         .collect()
 }
 
-/// The name of an element whose Delete and K the sketch takes on the canvas itself.
 const SKETCH_HELD: &str = "Held by the sketch";
 
-/// The start of the name of a class the sketch finds broken as stored, as no edit could leave it
-/// ([`NotationUi::invalid_stored`](crate::notation_ui::NotationUi::invalid_stored)).
 const SKETCH_BROKEN: &str = "Broken";
 
-/// The start of the name of an element the sketch finds a problem in
-/// ([`NotationUi::problems`](crate::notation_ui::NotationUi::problems)).
 const SKETCH_FAULTY: &str = "Faulty";
 
 thread_local! {
-    /// How often the sketch was asked for its problems, on this thread.
     static SKETCH_PROBLEMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    /// How often the sketch was asked what its model breaks as stored, on this thread.
     static SKETCH_INVALID_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    /// How many packages the sketch was asked for the Models rows of, on this thread.
     static SKETCH_TREES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The name of a class the sketch hands up to its package when it is removed, as a nested package
-/// hands what it holds up in a notation that does.
 const SKETCH_HANDS_UP: &str = "Hands up";
 
-/// The name of a class whose Properties end in a select of [`SKETCH_COLOURS`] with a check box beside
-/// it and one under it, the sketch's state, so a test sees the select's keys reach its menu and
-/// neither check box.
 const SKETCH_COLOURED: &str = "Coloured";
 
-/// What the select of a class named [`SKETCH_COLOURED`] offers.
 const SKETCH_COLOURS: [&str; 3] = ["Red", "Green", "Blue"];
 
-/// The menu of the select of a class named [`SKETCH_COLOURED`].
 const SKETCH_COLOUR_MENU: crate::panels::MenuId = crate::panels::MenuId::of(archforge_mof::toy::INDEX, "sketch.colour");
 
-/// Whether the selection is one element named [`SKETCH_HELD`].
 fn sketch_holds_selection(cx: &crate::cx::Ctx) -> bool {
     cx.session.as_ref().is_some_and(|s| matches!(s.view().selection.as_slice(), [o] if archforge_core::name_of(s.doc(), *o) == SKETCH_HELD))
 }
 
-/// The sketch notation's state: the selection it was last told of
-/// ([`NotationUi::selection_moved`](crate::notation_ui::NotationUi::selection_moved)), so a test
-/// sees it asked, and whether an editor card of its own is open or a drawing of its own is under
-/// way, which a test sets to see the shell ask whether the notation is editing, whether a menu of
-/// its own is open on the canvas, which holds the keys, a mark a test leaves to see whose state
-/// it is reading, a mark that belongs to the project and goes with it from view to view
-/// ([`NotationState::hand_over`](archforge_shell_api::notation_ui::NotationState::hand_over)), how
-/// often it was told the session's history was replaced, the tabs it was told closed, and the
-/// colour picked and the check boxes beside and under it of a class named
-/// [`SKETCH_COLOURED`].
 #[derive(Default)]
 struct SketchState {
     told: Option<Option<archforge_mof::Uuid>>,
@@ -12885,16 +11485,11 @@ struct SketchState {
     colour: usize,
     beside: bool,
     below: bool,
-    /// The job its control methods run for the agent hook's tests, and the jobs started so far;
-    /// while `silent`, the hook answers no call, as a notation that lists a method it does not
-    /// answer.
     job: Option<SketchJob>,
     jobs: u64,
     silent: bool,
 }
 
-/// The sketch's job (`sketch.job.*`, ADR 0006): its number, the input time it started at, and how
-/// it stands, a word; `done`, set by a test, finishes it at the next frame.
 struct SketchJob {
     number: u64,
     at: f64,
@@ -12902,45 +11497,35 @@ struct SketchJob {
     done: bool,
 }
 
-/// The seconds a sketch's job may stay pending.
 const SKETCH_DEADLINE: f64 = 2.0;
 
 impl archforge_shell_api::notation_ui::NotationState for SketchState {
-    /// Counts it, so a test sees it told.
     fn history_replaced(&mut self) {
         self.replaced += 1;
     }
-    /// Hands its project's mark to `next`, so a test sees it go from view to view.
     fn hand_over(&mut self, next: &mut dyn archforge_shell_api::notation_ui::NotationState) {
         if let Some(next) = <dyn std::any::Any>::downcast_mut::<SketchState>(next) {
             next.carried = std::mem::take(&mut self.carried);
         }
     }
-    /// Keeps it, so a test sees it told.
     fn tab_closed(&mut self, diagram: archforge_mof::Uuid) {
         self.closed.push(diagram);
     }
-    /// While its card is open or its drawing under way.
     fn editing(&self) -> bool {
         self.card || self.drawing
     }
-    /// While its menu is open on the canvas.
     fn holding_keys(&self) -> usize {
         usize::from(self.menu)
     }
 }
 
 impl crate::notation_ui::NotationUi for SketchUi {
-    /// The toy metamodel's, the fake notation's model.
     fn metamodel(&self) -> u16 {
         archforge_mof::toy::INDEX
     }
-    /// A package is a top row of the Models tree.
     fn is_top(&self, store: &archforge_mof::Store, member: archforge_mof::Obj) -> bool {
         store.class_of(member).ok() == Some(archforge_mof::toy::PACKAGE)
     }
-    /// The package, its classes under it and each class's attributes under the class; a filter
-    /// keeps the rows whose names hold it and the rows they sit under.
     fn tree(&self, store: &archforge_mof::Store, pkg: archforge_mof::Obj, t: &crate::explorer::Tree<'_>) -> Vec<crate::explorer::Row> {
         SKETCH_TREES.set(SKETCH_TREES.get() + 1);
         let mut under = Vec::new();
@@ -12989,7 +11574,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         out
     }
-    /// A package for Models' `+`, and a class beside it once a package or a class is selected.
     fn offers(&self, store: &archforge_mof::Store, selection: Option<archforge_mof::Obj>) -> Vec<crate::notation_ui::Offer> {
         let offer = |key, word: &str| crate::notation_ui::Offer { key, word: word.into() };
         match sketch_package_of(store, selection) {
@@ -12997,8 +11581,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             None => vec![offer("package", "Package")],
         }
     }
-    /// A package named `Package 1` or the next free number, or a class of the selection's package
-    /// named so, through the fake notation's commands.
     fn add(&self, cx: &mut crate::cx::Ctx, key: &str, sel: Option<archforge_mof::Obj>) -> Option<Result<crate::notation_ui::Added, String>> {
         let store = cx.session.as_ref()?.doc();
         let names = |list: Vec<archforge_mof::Obj>| list.into_iter().map(|o| archforge_core::name_of(store, o)).collect::<Vec<_>>();
@@ -13023,8 +11605,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
                 .map(|id| crate::notation_ui::Added { id, parents }),
         )
     }
-    /// Grows a class's box an earlier version left shorter than a row for its name and one for each
-    /// attribute, as a notation whose boxes show their rows does.
     fn open_repair(&self, store: &mut archforge_mof::Store) {
         let mut grow = Vec::new();
         for c in store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_mof::toy::CLASS)).collect::<Vec<_>>() {
@@ -13044,7 +11624,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             store.set(n, archforge_diagram::node::HEIGHT, archforge_mof::Value::Real(height)).unwrap();
         }
     }
-    /// A package and a class are what File → Generate… can be about.
     fn scope_word(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<String> {
         match store.class_of(obj).ok()? {
             c if c == archforge_mof::toy::PACKAGE => Some("Package".into()),
@@ -13052,7 +11631,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             _ => None,
         }
     }
-    /// A package's or a class's name, through its own rename command.
     fn rename(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<(&'static str, &'static str)> {
         match store.class_of(obj).ok()? {
             c if c == archforge_mof::toy::PACKAGE => Some(("sketch.package.rename", "package")),
@@ -13060,22 +11638,17 @@ impl crate::notation_ui::NotationUi for SketchUi {
             _ => None,
         }
     }
-    /// Its one rename that may empty a name, which no other notation knows, so a test sees it asked.
     fn may_be_unnamed(&self, cmd: &str) -> bool {
         cmd == SKETCH_UNNAMED
     }
-    /// The package and its classes, the rows that open.
     fn foldable(&self, store: &archforge_mof::Store, pkg: archforge_mof::Obj) -> Vec<archforge_mof::Obj> {
         std::iter::once(pkg).chain(sketch_classes(store, pkg)).collect()
     }
-    /// What an element sits in: an attribute's class and its package, a class's package.
     fn parents(&self, store: &archforge_mof::Store, o: archforge_mof::Obj) -> Vec<archforge_mof::Obj> {
         std::iter::successors(store.container(o).ok().flatten().map(|(c, _)| c), |c| store.container(*c).ok().flatten().map(|(p, _)| p))
             .filter(|c| store.class_of(*c).ok() != Some(archforge_core::MODEL))
             .collect()
     }
-    /// None, but for the sketch named `second`: a row of its own, so a test tells two sketches'
-    /// tables apart. Only a shell given the sketches' screens parts registers it.
     fn catalogues(&self) -> &'static [crate::i18n::Rows] {
         match self.0 {
             "sketch" => SKETCH_CATALOGUE,
@@ -13083,24 +11656,18 @@ impl crate::notation_ui::NotationUi for SketchUi {
             _ => &[],
         }
     }
-    /// The package and the class, which its Models `+` makes, and the generalization and the
-    /// association, which its commands make.
     fn created_classes(&self) -> &'static [archforge_mof::ClassId] {
         &[archforge_mof::toy::PACKAGE, archforge_mof::toy::CLASS, archforge_mof::toy::GENERALIZATION, archforge_mof::toy::ASSOCIATION]
     }
-    /// Its one refusal of its own, something that is no sketch, signed with its name, so a test
-    /// sees it asked.
     fn said(&self, _: &[&'static dyn crate::notation_ui::NotationUi], reason: &archforge_engine::Reason) -> Option<String> {
         match reason {
             archforge_engine::Reason::NotA { kind: "sketch", name } => Some(format!("{name} is not drawn in the {}.", self.0)),
             _ => None,
         }
     }
-    /// Why its one command is not available, signed with its name, so a test sees it asked.
     fn disabled(&self, reason: &str) -> Option<String> {
         (reason == SKETCH_UNAVAILABLE).then(|| format!("The {} has nothing to draw yet.", self.0))
     }
-    /// Its kinds with their article, the sketch by its name, so a test sees it asked.
     fn a_kind(&self, kind: &str) -> Option<String> {
         Some(match kind {
             "sketch" => format!("a {}", self.0),
@@ -13109,18 +11676,12 @@ impl crate::notation_ui::NotationUi for SketchUi {
             _ => return None,
         })
     }
-    /// A class's attributes as its fields, by its name, so a test sees it asked.
     fn list_heading(&self, class: archforge_mof::ClassId) -> Option<String> {
         (class == archforge_mof::toy::PROPERTY).then(|| format!("Fields of the {}", self.0))
     }
-    /// A skill for every class, signed with its name, so a test sees it asked; none for the other
-    /// kinds of its metamodel, which leaves the shell's words.
     fn skill_target(&self, kind: archforge_mof::ClassId, _: &str) -> Option<String> {
         (kind == archforge_mof::toy::CLASS).then(|| format!("every class of the {}", self.0))
     }
-    /// Chat counts its class as a kind of its own, its attribute as a line and its operation as a
-    /// part of its class, unlike UML, so a test sees each asked; a description's comment it leaves
-    /// to be counted as an element.
     fn chat_kind(&self, table: &str) -> Option<crate::notation_ui::ChatKind> {
         Some(match table {
             "sketch_class" => crate::notation_ui::ChatKind::Own("sketched"),
@@ -13129,26 +11690,18 @@ impl crate::notation_ui::NotationUi for SketchUi {
             _ => return None,
         })
     }
-    /// Its classes in Chat's count, signed with its name, so a test sees it asked.
     fn chat_count(&self, kind: &str, n: u64) -> Option<String> {
         (kind == "sketched").then(|| format!("{n} drawn in the {}", self.0))
     }
-    /// Shorter than any other notation's, so a field that takes it is told apart.
     fn name_limit(&self) -> usize {
         SKETCH_NAME_LIMIT
     }
-    /// Shorter than any other notation's, so a field that takes it is told apart.
     fn description_limit(&self) -> usize {
         SKETCH_DESCRIPTION_LIMIT
     }
-    /// The sketch keeps nothing of its own between frames but the selection it was last told of.
     fn new_state(&self) -> Box<dyn archforge_shell_api::notation_ui::NotationState> {
         Box::new(SketchState::default())
     }
-    /// The sketch's job: each frame or call, a pending job a test finished is ready, and one
-    /// pending [`SKETCH_DEADLINE`] seconds of input time is past its deadline, with a repaint asked
-    /// for by then; `sketch.job.request` starts a new one in its place, `.status` says how one
-    /// stands and `.cancel` stops it while pending; another job's number is expiredResult.
     fn agent(
         &self,
         cx: &mut crate::cx::Ctx,
@@ -13186,8 +11739,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         Some(Ok(serde_json::json!({ "request": job.number, "state": job.state })))
     }
-    /// A class held over a package in Models would go into it (the drop itself is not run by the
-    /// tests that ask); nothing else is dropped.
     fn drop_on(
         &self,
         store: &archforge_mof::Store,
@@ -13198,12 +11749,9 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let package = store.class_of(target).ok() == Some(archforge_mof::toy::PACKAGE);
         (class && package).then(|| ("sketch.class.move", serde_json::json!({})))
     }
-    /// A class held over the package it is in already: a drop there is refused.
     fn drop_refused(&self, store: &archforge_mof::Store, dragged: archforge_mof::Obj, target: archforge_mof::Obj) -> bool {
         store.container(dragged).ok().flatten().is_some_and(|(owner, _)| owner == target)
     }
-    /// Every element whose name starts with [`SKETCH_FAULTY`] has one problem, its name and then
-    /// words of the language shown; counted, so a test sees how often it was asked.
     fn problems(
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
@@ -13215,8 +11763,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let named = store.alive().map(|o| (o, archforge_core::name_of(store, o))).filter(|(_, name)| name.starts_with(SKETCH_FAULTY));
         out.extend(named.map(|(element, name)| crate::problems::Problem { element, text: format!("{name}: {}", crate::i18n::tr("No description")) }));
     }
-    /// Every class whose name starts with [`SKETCH_BROKEN`] breaks a stored rule, each a finding
-    /// on the class itself; counted, so a test sees how often it was asked.
     fn invalid_stored(&self, store: &archforge_mof::Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
         SKETCH_INVALID_ASKED.with(|n| n.set(n.get() + 1));
         let broken = store.alive().filter(|o| store.class_of(*o).ok() == Some(archforge_mof::toy::CLASS));
@@ -13227,15 +11773,12 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let total = findings.len();
         (total > 0).then(|| archforge_shell_api::notation_ui::Invalid { found: "A broken class found.".into(), findings, total })
     }
-    /// An attribute's problems are held by its class, so Properties on the attribute shows them.
     fn problem_holder(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> archforge_mof::Obj {
         match store.class_of(obj).ok() {
             Some(c) if c == archforge_mof::toy::PROPERTY => store.container(obj).ok().flatten().map_or(obj, |(owner, _)| owner),
             _ => obj,
         }
     }
-    /// Delete on an element named [`SKETCH_HELD`], selected alone, is the sketch's, which writes it
-    /// down and removes nothing; on anything else Delete goes on to the shared removals.
     fn canvas_delete(&self, cx: &mut crate::cx::Ctx, shift: bool) -> bool {
         let held = sketch_holds_selection(cx);
         if held {
@@ -13243,8 +11786,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         held
     }
-    /// K on an element named [`SKETCH_HELD`], selected alone, is the sketch's chord, which it writes
-    /// down; no other key, and no key on anything else.
     fn canvas_keys(&self, cx: &mut crate::cx::Ctx, ui: &egui::Ui) -> bool {
         let held = sketch_holds_selection(cx) && ui.input(|i| i.key_pressed(egui::Key::K));
         if held {
@@ -13252,8 +11793,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         held
     }
-    /// The classes' attributes go with them, counted in its own words and signed with its name, so a
-    /// test sees it asked and the dialog say it; nothing goes with anything else.
     fn consequences(
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
@@ -13266,13 +11805,9 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let with = if taken.one() { "it" } else { "them" };
         (attributes > 0).then(|| format!("{attributes} attributes go with {with} in the {}.", self.0)).into_iter().collect()
     }
-    /// A class named [`SKETCH_HANDS_UP`] hands what it holds up.
     fn hands_up(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> bool {
         store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(store, obj) == SKETCH_HANDS_UP
     }
-    /// Names each element of its own that is removed and counts them, signed with its name, so a test
-    /// sees what reached it and which of two answered, and says that each one named
-    /// [`SKETCH_HANDS_UP`] hands up.
     fn before_removal(
         &self,
         store: &archforge_mof::Store,
@@ -13291,13 +11826,10 @@ impl crate::notation_ui::NotationUi for SketchUi {
             handed_up: objs.iter().filter(|o| name(o) == SKETCH_HANDS_UP).map(|o| format!("{} hands up in the {}.", name(o), self.0)).collect(),
         }
     }
-    /// Says the word and how many names its removal gave, in its own words.
     fn removed_text(&self, what: &str, removal: &archforge_shell_api::notation_ui::Removal) -> String {
         format!("{what} gone from the {} with {} named", self.0, removal.went.len())
     }
-    /// The sketch draws nothing over the canvas.
     fn canvas_overlay(&self, _: &mut crate::cx::Ctx, _: &mut egui::Ui, _: crate::notation_ui::Layer, _: &crate::notation_ui::Overlaid<'_>) {}
-    /// The sketch notation's search entries: a class, under its package, and an attribute, under its class.
     fn entry(&self, store: &archforge_mof::Store, o: archforge_mof::Obj) -> Option<archforge_shell_api::notation_ui::Entry> {
         let owner = store.container(o).ok().flatten().map(|(c, _)| archforge_core::name_of(store, c)).unwrap_or_default();
         let (icon, order, kind) = match store.class_of(o).ok()? {
@@ -13312,7 +11844,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             detail: archforge_shell_api::notation_ui::Detail::new(kind.into(), owner),
         })
     }
-    /// A class's words, as Properties names it.
     fn words(&self, store: &archforge_mof::Store, o: archforge_mof::Obj) -> Option<crate::notation_ui::Words> {
         Some(crate::notation_ui::Words {
             kind: "Class · sketch".into(),
@@ -13322,7 +11853,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             name: archforge_core::name_of(store, o),
         })
     }
-    /// A class's words, which say so of one the diagram open does not show.
     fn words_on(&self, store: &archforge_mof::Store, o: archforge_mof::Obj, open: Option<archforge_mof::Obj>) -> Option<crate::notation_ui::Words> {
         let mut words = self.words(store, o)?;
         let shown = |d| archforge_diagram::views_of(store, o).2.into_iter().any(|n| archforge_diagram::diagram_of(store, n) == Some(d));
@@ -13331,14 +11861,11 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         Some(words)
     }
-    /// Keeps the selection it is told of, so a test sees it asked.
     fn selection_moved(&self, cx: &mut crate::cx::Ctx, subject: Option<archforge_mof::Uuid>) {
         if let Some(state) = cx.notation_states.own_mut::<SketchState>() {
             state.told = Some(subject);
         }
     }
-    /// With two or more elements selected, all of them its classes, a row naming how many, in
-    /// place of the selection's panel.
     fn properties_in_place(&self, cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, r: egui::Rect, y: f32) -> bool {
         let Some(session) = cx.session.as_ref() else { return false };
         let (store, selection) = (session.doc(), &session.view().selection);
@@ -13351,8 +11878,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
         crate::ux::text(&ui.painter().clone(), row.min, &text, crate::ux::types::UI, p.text, None);
         true
     }
-    /// A class's attributes in a section of the shared controls, a row each, then the shared name
-    /// field; for a class named [`SKETCH_COLOURED`], a shared select and check boxes beside and under it.
     fn body(&self, cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, r: egui::Rect, y: f32, subject: &crate::panels::Subject) {
         let attributes = cx
             .session
@@ -13376,7 +11901,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
             let _ = crate::panels::control_cx(cx, ui, &format!("workspace.properties.sketch.attribute.{i}"), "row", row, true).accessible_name(a);
             crate::ux::text(&ui.painter().clone(), row.min, a, crate::ux::types::UI, p.text, None);
         }
-        // The shared name field, under the attributes.
         let at = egui::pos2(r.left() + 16.0, y + attributes.len() as f32 * 28.0 + 8.0);
         crate::panels::name_field_cx(cx, ui, p, at, r.width() - 32.0, subject, "sketch.class.rename", "class");
         if subject.obj.zip(cx.session.as_ref()).is_some_and(|(o, s)| archforge_core::name_of(s.doc(), o) == SKETCH_COLOURED) {
@@ -13385,8 +11909,6 @@ impl crate::notation_ui::NotationUi for SketchUi {
     }
 }
 
-/// The select of a class named [`SKETCH_COLOURED`] at `at`, half of `width` wide, its menu when open,
-/// and a check box beside it and one under it, kept in the sketch's state.
 fn sketch_colour(cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, at: egui::Pos2, width: f32) {
     use archforge_shell_api::panels::{check_cx, menu_cx, select_field_cx};
     let Some((colour, mut beside, mut below)) = cx.notation_states.own::<SketchState>().map(|s| (s.colour, s.beside, s.below)) else { return };
@@ -13402,11 +11924,8 @@ fn sketch_colour(cx: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Pale
     }
 }
 
-/// The automation id of the select of a class named [`SKETCH_COLOURED`].
 const SKETCH_COLOUR: &str = "workspace.properties.sketch.colour";
 
-/// A class named [`SKETCH_COLOURED`] selected in `theme`, the keyboard on its select, as Tab
-/// brings it there, and its menu shut.
 fn coloured(theme: ThemeKind) -> Harness<'static, Shell> {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
     {
@@ -13422,23 +11941,16 @@ fn coloured(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// The colour picked, by its word, and whether the check boxes beside and under the select are ticked.
 fn sketch_colour_state(h: &Harness<'static, Shell>) -> (&'static str, bool, bool) {
     let state = h.state().notation_states.own::<SketchState>().unwrap();
     (SKETCH_COLOURS[state.colour], state.beside, state.below)
 }
 
-/// Where the open menu's keys are: the row they reached, and the control the keyboard is on.
 fn menu_keys(h: &Harness<'static, Shell>) -> (Option<usize>, Option<String>) {
     let reached = h.state().panels.menu_reached.as_ref().filter(|(of, _)| of == SKETCH_COLOUR).map(|(_, i)| *i);
     (reached, focused(h))
 }
 
-/// A shared select opened by the keyboard keeps it while its menu is open (AR-866): Enter opens
-/// the menu, each Arrow Down moves its row and never the keyboard, Arrow Right moves neither, and
-/// Enter picks the row reached; the colour is set, the keyboard stays on the select, and the check
-/// boxes beside and under it, which the arrows walked the keyboard to before, are not ticked. Once
-/// the menu is shut the arrows move the keyboard again.
 #[test]
 fn a_selects_open_menu_keeps_the_arrows_and_enter() {
     use egui::{Key, Modifiers};
@@ -13468,16 +11980,12 @@ fn a_selects_open_menu_keeps_the_arrows_and_enter() {
     });
 }
 
-/// Arrow Down in the frame right after Enter opened the menu reaches its first row; Arrow Up there
-/// stays on it and keeps the keyboard on the select, and Enter then picks that first row (AR-866).
 #[test]
 fn arrow_up_at_a_selects_first_row_stays_there() {
     let colour = Some(SKETCH_COLOUR.to_string());
     in_both_appearances(|theme| {
         let mut h = coloured(theme);
         h.state_mut().notation_states.own_mut::<SketchState>().unwrap().colour = 2;
-        // Arrow Down in the frame right after the one Enter opened the menu in, as when nothing is
-        // drawn between the two presses: the select already holds the keys.
         for k in [egui::Key::Enter, egui::Key::ArrowDown] {
             h.key_down_modifiers(egui::Modifiers::NONE, k);
             h.key_up_modifiers(egui::Modifiers::NONE, k);
@@ -13495,9 +12003,6 @@ fn arrow_up_at_a_selects_first_row_stays_there() {
     });
 }
 
-/// Escape closes the open menu back onto the select: nothing is picked or ticked, the selection
-/// and the model stay as they were, and the keyboard is on the select (AR-866); the next Escape
-/// lets the select go.
 #[test]
 fn escape_closes_a_selects_menu_back_onto_it() {
     in_both_appearances(|theme| {
@@ -13515,85 +12020,66 @@ fn escape_closes_a_selects_menu_back_onto_it() {
     });
 }
 
-/// The notations the sketch's tests give the shell: the worded notation, which answers for none of
-/// the sketch's elements, first, then the sketch's, so what is asked of an element's own notation
-/// is told apart from what the first notation would answer.
 static SKETCH_UIS: &[&dyn crate::notation_ui::NotationUi] = &[&WordsUi, &SketchUi("sketch")];
 
-/// Two sketch notations told apart by name, both answering for UML's metamodel, so a test sees
-/// which of them answers and in what order.
 static FIRST_SKETCH: SketchUi = SketchUi("first");
 static SECOND_SKETCH: SketchUi = SketchUi("second");
 static TWO_SKETCH_UIS: &[&dyn crate::notation_ui::NotationUi] = &[&FIRST_SKETCH, &SECOND_SKETCH];
 
-/// The sketch notation's catalogue table, one catalogue for each language in the languages' order
-/// with its word and the access letters of its kind's Model menu rows, so the shell's tests see a
-/// notation's table registered and looked up beside the shell's own.
 static SKETCH_CATALOGUE: &[crate::i18n::Rows] = &[
     crate::i18n::Rows {
         code: "en",
         catalogue: "sketch.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\nstr\t\tSketch\tSketch\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "str\t\tSketch\tSketch\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "de",
         catalogue: "sketch-de.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tSkizze\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tSkizze\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "es",
         catalogue: "sketch-es.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tBoceto\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tBoceto\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "fr",
         catalogue: "sketch-fr.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tCroquis\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tCroquis\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "pt-PT",
         catalogue: "sketch-pt-PT.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tEsboço\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tEsboço\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "ja",
         catalogue: "sketch-ja.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tスケッチ\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\tスケッチ\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
     crate::i18n::Rows {
         code: "zh-Hans",
         catalogue: "sketch-zh-Hans.tsv",
-        text: "# The sketch notation's catalogue, for the shell's tests.\n# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\t草图\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
+        text: "# Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.\nstr\t\tSketch\t草图\nstr\taccess\tmodel.sketch-class\tC\nstr\taccess\tmodel.sketch-inherit\tI\n",
     },
 ];
 
-/// The second sketch's catalogue, a row only it says, in English and in German.
 static SECOND_SKETCH_ROWS: &[crate::i18n::Rows] = &[
     crate::i18n::Rows { code: "en", catalogue: "second-sketch.tsv", text: "str\t\tSecond sketch\tSecond sketch\n" },
     crate::i18n::Rows { code: "de", catalogue: "second-sketch-de.tsv", text: "str\t\tSecond sketch\tZweite Skizze\n" },
 ];
 
-/// The popover of kinds the second sketch's kind walks with the keys.
 const SECOND_KINDS: &str = "second.kinds";
 
-/// The popover of kinds the sketch kind walks with the keys.
 const SKETCH_POPOVER: &str = "sketch.kinds";
 
-/// Two more sketch kinds, both of the second sketch's part, so a part with more than one kind
-/// lists them in its order.
 static SECOND_SKETCH_KINDS: [SketchKind; 2] = [SketchKind("test.second"), SketchKind("test.third")];
 
-/// A screens registry of two parts: the sketch with its kind, then the second sketch with two
-/// kinds of its own.
 static SKETCH_SCREENS: archforge_shell_api::screens::ScreensRegistry = archforge_shell_api::screens::ScreensRegistry::new(&[
     archforge_shell_api::screens::ScreensPart { ui: &FIRST_SKETCH, kinds: &[&SketchKind(SKETCH)] },
     archforge_shell_api::screens::ScreensPart { ui: &SECOND_SKETCH, kinds: &[&SECOND_SKETCH_KINDS[0], &SECOND_SKETCH_KINDS[1]] },
 ]);
 
-/// A screens registry gives the shell its notations, its diagram kinds and the notations'
-/// catalogue tables from the parts it was given: every part's notation in the parts' order, every
-/// part's kinds part after part, each part's in its own order, and each part's table in the
-/// parts' order. The lists are made once: asked again, the same lists come back.
 #[test]
 fn a_screens_registry_lists_its_parts_notations_kinds_and_catalogues_in_order() {
     let parts = SKETCH_SCREENS.parts();
@@ -13612,10 +12098,6 @@ fn a_screens_registry_lists_its_parts_notations_kinds_and_catalogues_in_order() 
     assert!(std::ptr::eq(SKETCH_SCREENS.kinds(), SKETCH_SCREENS.kinds()), "made once");
 }
 
-/// A shell takes its notations, its diagram kinds, its notations' states and its catalogues from
-/// the screens parts it is given, not from any fixed list: given the sketches' parts, it knows the
-/// two sketches and their three kinds, keeps the sketch's state, and finds the second sketch's row
-/// in German, which no other shell registers.
 #[test]
 fn a_shell_takes_its_notations_kinds_states_and_catalogues_from_the_screens_parts_it_is_given() {
     let shell = Shell::new(Services::default(), NOTATIONS, &SKETCH_SCREENS);
@@ -13630,22 +12112,13 @@ fn a_shell_takes_its_notations_kinds_states_and_catalogues_from_the_screens_part
     assert_eq!(said, "Zweite Skizze", "the second sketch's catalogue is registered");
 }
 
-/// The sketch notation's limits, shorter than any other notation's, so a field that takes them is
-/// told apart from one that takes another's.
 const SKETCH_NAME_LIMIT: usize = 40;
 const SKETCH_DESCRIPTION_LIMIT: usize = 100;
 
-/// Why the sketch's one command is not available, as its availability check would give it.
 const SKETCH_UNAVAILABLE: &str = "nothing to draw";
 
-/// The sketch's rename that may leave its element unnamed.
 const SKETCH_UNNAMED: &str = "sketch.link.rename";
 
-/// The refusal words ask the notations the shell registered, not the app's own list: the sketch,
-/// which the shell knows here and the app does not, says its own refusal, names its own kind in the
-/// shell's sentence and says why its command is not available, each through an engine's refusal as
-/// the shell says it; a shell given no notation, which does not know the sketch, leaves the
-/// engine's English.
 #[test]
 fn the_refusal_words_ask_the_notations_the_shell_registered() {
     use archforge_engine::{CommandError, EngineError, Reason};
@@ -13665,10 +12138,6 @@ fn the_refusal_words_ask_the_notations_the_shell_registered() {
     assert_eq!(alone, ["Refused in English.", "Refused in English.", "Nothing to draw."]);
 }
 
-/// Whether a name of nothing but spaces is refused is asked of the notations the shell registered,
-/// not of a fixed list: the sketch, registered after another notation, may leave its element unnamed, and its classes, which it never
-/// lets go unnamed, are refused; a shell given no notation refuses the sketch's rename too, as the
-/// sketch is not its own.
 #[test]
 fn an_empty_name_is_refused_by_the_notations_the_shell_registered() {
     crate::i18n::set_language("en");
@@ -13685,10 +12154,6 @@ fn an_empty_name_is_refused_by_the_notations_the_shell_registered() {
     assert_eq!(shell.panels.notice.take().as_deref(), Some("A name can't be empty."));
 }
 
-/// Chat counts what a tool row names as the notations the shell registered say, not as a fixed
-/// list: the sketch counts a class as a kind of its own in its words, an attribute as a line and an
-/// operation as a part of its class, which is not counted, where a shell given no notation counts
-/// each as an element; a kind it does not know is an element. The tool rows the window draws and the changes a turn keeps ask the shell's notations.
 #[test]
 fn chats_counts_ask_the_notations_the_shell_registered() {
     use crate::chat_store::{Anchor, AnchorRole, ToolFacts, ToolStatus};
@@ -13712,7 +12177,6 @@ fn chats_counts_ask_the_notations_the_shell_registered() {
     assert_eq!(tool_words(SKETCH_UIS, &read(named.clone())).0, "Read 3 drawn in the sketch, 2 lines");
     assert_eq!(tool_words(none, &read(named)).0, "Read 4 elements, 3 elements");
     assert!(!counted(SKETCH_UIS, "sketch_operation") && counted(none, "sketch_operation"));
-    // What a row is about, unnamed: one of its kind, several of one kind, or elements of several.
     let mut added = read(vec![at(1, AnchorRole::Target, "sketch_class")]);
     (added.command, added.changed_model) = (Some("sketch.class.add".into()), true);
     assert_eq!(tool_words(SKETCH_UIS, &added).0, "Added 1 drawn in the sketch");
@@ -13720,7 +12184,6 @@ fn chats_counts_ask_the_notations_the_shell_registered() {
     assert_eq!(tool_words(SKETCH_UIS, &added).0, "Added 2 drawn in the sketch");
     added.anchors.push(at(3, AnchorRole::Target, "sketch_property"));
     assert_eq!(tool_words(SKETCH_UIS, &added).0, "Added 3 elements");
-    // The window's tool row asks the shell's notations, the worded notation's before the sketch's.
     let (mut h, rig) = chat_harness(ThemeKind::Light, true);
     h.state_mut().notation_uis = SKETCH_UIS;
     ask_in_chat(&mut h, "What is on the diagram?");
@@ -13733,9 +12196,6 @@ fn chats_counts_ask_the_notations_the_shell_registered() {
     .unwrap();
     h.run();
     assert!(painted(&h).iter().any(|t| t.contains("drawn in the sketch")), "{:?}", painted(&h));
-    // What a read's answer named is kept as the sketch counts it: Order's operation `total`, which
-    // the answer names, is a part of its class to the sketch, so it is neither kept nor in the
-    // row's count, while Order's attributes are.
     let order = crate::chat_fixture::element(h.state(), archforge_mof::toy::CLASS, "Order").unwrap();
     let total = crate::chat_fixture::element(h.state(), archforge_mof::toy::OPERATION, "total").unwrap();
     let answer = crate::chat_fixture::call(
@@ -13756,8 +12216,6 @@ fn chats_counts_ask_the_notations_the_shell_registered() {
     assert!(kept > 0 && facts.anchors.iter().all(|a| a.element != total && a.metaclass != "sketch_operation"), "{facts:?}");
     assert_eq!(facts.element_count, Some(u32::try_from(kept).unwrap()), "{facts:?}");
     chat_event(&mut h, &rig, crate::chat::ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
-    // A turn's changes keep what the sketch counts: a description's comment is listed beside the
-    // class described.
     let at = rect_of(&h, "workspace.chat.allow-changes").center();
     click(&mut h, at);
     ask_in_chat(&mut h, "Describe Customer");
@@ -13777,24 +12235,14 @@ fn chats_counts_ask_the_notations_the_shell_registered() {
     only_what_every_notation_is_asked();
 }
 
-/// A notation that answers for no element, as no class is of its metamodel, and only says words of
-/// its own: an association with its article, a sentence for an enum type without literals, a row
-/// of its own catalogue, and a repair that leaves a tag in the model. Registered before the sketch
-/// ([`SKETCH_UIS`]), it is asked before it, so a test sees that the words a notation says inside its
-/// own sentences, a model's kind words, the catalogues and an opening's repair ask the notations the
-/// shell registered, not the app's own list, and that an element's own notation answers for it.
 struct WordsUi;
 
-/// The worded notation's word for an association with its article.
 const WORDED_ASSOCIATION: &str = "a worded association";
 
-/// The worded notation's sentence for an enum type without literals.
 const WORDED_LITERALS: &str = "The words want a literal.";
 
-/// The worded notation's own catalogue row, the same in every language but German.
 const WORDED_ROW: &str = "A worded row";
 
-/// The worded notation's catalogues: its one row in every language, German's own text.
 static WORDED_CATALOGUES: &[crate::i18n::Rows] = &[
     crate::i18n::Rows { code: "en", catalogue: "words/en.tsv", text: "str\t\tA worded row\tA worded row\n" },
     crate::i18n::Rows { code: "de", catalogue: "words/de.tsv", text: "str\t\tA worded row\tEine Wortzeile\n" },
@@ -13806,24 +12254,14 @@ static WORDED_CATALOGUES: &[crate::i18n::Rows] = &[
 ];
 
 thread_local! {
-    /// The methods the worded notation ([`WordsUi`]) was asked on this thread, so a test sees which.
     static WORDS_ASKED: std::cell::RefCell<std::collections::BTreeSet<&'static str>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
-/// Writes down that the worded notation was asked `method`.
 fn words_asked(method: &'static str) {
     WORDS_ASKED.with_borrow_mut(|asked| asked.insert(method));
 }
 
-/// What the shell asks every notation it knows, whatever element it is about: whether a member is
-/// a top of Models, what every notation offers at the root, what it says of a refusal, of a
-/// command that is off and of a kind, how Chat counts a table, whether a command may leave its
-/// element unnamed, whether it takes Properties in place or the canvas's keys, its catalogues and
-/// the classes it makes, what it draws over the canvas, its repair as a project opens, its own
-/// state, its problems, what its model breaks as stored while the session was opened on a model
-/// invalid as stored, and that the selection moved. The worded notation is asked nothing else
-/// while the sketch's elements are shown: the rest is asked of an element's own notation.
 const EVERY_NOTATION_ASKS: &[&str] = &[
     "a_kind",
     "canvas_delete",
@@ -13845,40 +12283,31 @@ const EVERY_NOTATION_ASKS: &[&str] = &[
     "selection_moved",
 ];
 
-/// Fails the test when the worded notation was asked anything the shell asks only an element's
-/// own notation ([`EVERY_NOTATION_ASKS`] apart).
 fn only_what_every_notation_is_asked() {
     let asked = WORDS_ASKED.with_borrow(Clone::clone);
     let wrong: Vec<&str> = asked.into_iter().filter(|m| !EVERY_NOTATION_ASKS.contains(m)).collect();
     assert!(wrong.is_empty(), "the worded notation was asked what only an element's own notation is asked: {wrong:?}");
 }
 
-/// What the sketch harness checks after every frame: the other kind and the worded notation were
-/// asked only what every kind and every notation are.
 fn only_what_every_kind_and_notation_is_asked() {
     only_what_every_kind_is_asked();
     only_what_every_notation_is_asked();
 }
 
-/// The worded notation's own command, the one it lets leave its element unnamed.
 const WORDED_UNNAMED: &str = "words.thing.rename";
 
 impl crate::notation_ui::NotationUi for WordsUi {
-    /// A metamodel no class is of, so it answers for no element.
     fn metamodel(&self) -> u16 {
         u16::MAX
     }
-    /// No element, so no top of Models.
     fn is_top(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         words_asked("is_top");
         false
     }
-    /// No rows in Models.
     fn tree(&self, _: &archforge_mof::Store, _: archforge_mof::Obj, _: &crate::explorer::Tree<'_>) -> Vec<crate::explorer::Row> {
         words_asked("tree");
         Vec::new()
     }
-    /// Nothing at the model's root; at an element, a word of its own.
     fn offers(&self, _: &archforge_mof::Store, selection: Option<archforge_mof::Obj>) -> Vec<crate::notation_ui::Offer> {
         match selection {
             None => {
@@ -13891,22 +12320,18 @@ impl crate::notation_ui::NotationUi for WordsUi {
             }
         }
     }
-    /// Refuses in its own words.
     fn add(&self, _: &mut crate::cx::Ctx, _: &str, _: Option<archforge_mof::Obj>) -> Option<Result<crate::notation_ui::Added, String>> {
         words_asked("add");
         Some(Err("The words add nothing.".into()))
     }
-    /// Its own command and field.
     fn rename(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<(&'static str, &'static str)> {
         words_asked("rename");
         Some((WORDED_UNNAMED, "words"))
     }
-    /// Refuses every name in its own words.
     fn rename_refusal(&self, _: &archforge_mof::Store, _: archforge_mof::Obj, _: &str) -> Option<String> {
         words_asked("rename_refusal");
         Some("The words keep their name.".into())
     }
-    /// One thing goes with anything, in its own words.
     fn consequences(
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
@@ -13916,7 +12341,6 @@ impl crate::notation_ui::NotationUi for WordsUi {
         words_asked("consequences");
         vec!["A worded thing goes with it.".into()]
     }
-    /// New inside ▸ in its own words, making nothing.
     fn inside(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
         words_asked("inside");
         Some(archforge_shell_api::notation_ui::Inside {
@@ -13928,22 +12352,18 @@ impl crate::notation_ui::NotationUi for WordsUi {
             split: None,
         })
     }
-    /// Refuses in its own words.
     fn add_inside(&self, _: &mut crate::cx::Ctx, _: &str, _: archforge_mof::Obj) -> Option<Result<archforge_mof::Uuid, String>> {
         words_asked("add_inside");
         Some(Err("The words make nothing inside.".into()))
     }
-    /// Keeps everything, in its own words.
     fn remove_refusal(&self, _: &[&'static dyn crate::notation_ui::NotationUi], _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("remove_refusal");
         Some("The words keep it.".into())
     }
-    /// Every element hands what it holds up.
     fn hands_up(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         words_asked("hands_up");
         true
     }
-    /// Its own word for what goes.
     fn before_removal(&self, _: &archforge_mof::Store, _: &archforge_shell_api::explorer::Taken) -> archforge_shell_api::notation_ui::Removal {
         words_asked("before_removal");
         archforge_shell_api::notation_ui::Removal {
@@ -13952,52 +12372,42 @@ impl crate::notation_ui::NotationUi for WordsUi {
             ..Default::default()
         }
     }
-    /// The word in its own sentence.
     fn removed_text(&self, what: &str, _: &archforge_shell_api::notation_ui::Removal) -> String {
         words_asked("removed_text");
         format!("{what} gone from the words")
     }
-    /// Refuses every drop.
     fn drop_refused(&self, _: &archforge_mof::Store, _: archforge_mof::Obj, _: archforge_mof::Obj) -> bool {
         words_asked("drop_refused");
         true
     }
-    /// A command of its own for every drop.
     fn drop_on(&self, _: &archforge_mof::Store, _: archforge_mof::Obj, _: archforge_mof::Obj) -> Option<(&'static str, serde_json::Value)> {
         words_asked("drop_on");
         Some(("words.thing.move", serde_json::Value::Null))
     }
-    /// Refuses in its own words.
     fn run_drop(&self, _: &mut crate::cx::Ctx, _: &'static str, _: serde_json::Value) -> Result<(), String> {
         words_asked("run_drop");
         Err("The words move nothing.".into())
     }
-    /// Takes no skills, in its own words.
     fn no_skills(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("no_skills");
         Some("The words take no skills.".into())
     }
-    /// Its own words for every target.
     fn skill_target(&self, _: archforge_mof::ClassId, _: &str) -> Option<String> {
         words_asked("skill_target");
         Some("every worded thing".into())
     }
-    /// Everything holds something.
     fn has_children(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         words_asked("has_children");
         true
     }
-    /// No row opens.
     fn foldable(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Vec<archforge_mof::Obj> {
         words_asked("foldable");
         Vec::new()
     }
-    /// No rows to open.
     fn parents(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Vec<archforge_mof::Obj> {
         words_asked("parents");
         Vec::new()
     }
-    /// A search entry of its own.
     fn entry(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_shell_api::notation_ui::Entry> {
         words_asked("entry");
         Some(archforge_shell_api::notation_ui::Entry {
@@ -14007,12 +12417,10 @@ impl crate::notation_ui::NotationUi for WordsUi {
             detail: archforge_shell_api::notation_ui::Detail::new("Words".into(), String::new()),
         })
     }
-    /// Shows nothing on the canvas.
     fn shown(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
         words_asked("shown");
         None
     }
-    /// Finds no problem, as it holds no element.
     fn problems(
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
@@ -14022,17 +12430,14 @@ impl crate::notation_ui::NotationUi for WordsUi {
     ) {
         words_asked("problems");
     }
-    /// Finds nothing broken as stored, as it holds no element.
     fn invalid_stored(&self, _: &archforge_mof::Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
         words_asked("invalid_stored");
         None
     }
-    /// The model's root holds every problem.
     fn problem_holder(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> archforge_mof::Obj {
         words_asked("problem_holder");
         archforge_core::skills::model_of(store).unwrap_or(obj)
     }
-    /// Words of its own for Properties.
     fn words(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<crate::notation_ui::Words> {
         words_asked("words");
         Some(crate::notation_ui::Words {
@@ -14043,143 +12448,111 @@ impl crate::notation_ui::NotationUi for WordsUi {
             name: "Worded".into(),
         })
     }
-    /// Its own word for an element without a name.
     fn unnamed(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("unnamed");
         Some("Unworded".into())
     }
-    /// The same beside another one.
     fn unnamed_in_full(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("unnamed_in_full");
         Some("Unworded in full".into())
     }
-    /// A heading of its own.
     fn heading(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("heading");
         Some("Worded heading".into())
     }
-    /// No page of its own.
     fn page(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
         words_asked("page");
         None
     }
-    /// Keeps nothing typed, only writing down that it was asked.
     fn selection_moved(&self, _: &mut crate::cx::Ctx, _: Option<archforge_mof::Uuid>) {
         words_asked("selection_moved");
     }
-    /// Takes Properties in place only with an element of its own selected, which no test makes.
     fn properties_in_place(&self, _: &mut crate::cx::Ctx, _: &mut egui::Ui, _: &crate::ux::Palette, _: egui::Rect, _: f32) -> bool {
         words_asked("properties_in_place");
         false
     }
-    /// Draws its own word, as Properties shows none of its elements.
     fn body(&self, _: &mut crate::cx::Ctx, ui: &mut egui::Ui, p: &crate::ux::Palette, r: egui::Rect, y: f32, _: &crate::panels::Subject) {
         words_asked("body");
         crate::ux::text(ui.painter(), egui::pos2(r.left() + 16.0, r.top() + y), "Worded body", crate::ux::types::UI, p.text, None);
     }
-    /// Its sentence for an enum type without literals ([`WORDED_LITERALS`]), so a test sees it asked
-    /// before the sketch.
     fn said(&self, _: &[&'static dyn crate::notation_ui::NotationUi], reason: &archforge_engine::Reason) -> Option<String> {
         words_asked("said");
         matches!(reason, archforge_engine::Reason::TooFew { kind: "enum literal", min: 1 }).then(|| WORDED_LITERALS.to_string())
     }
-    /// Its own command's reason alone.
     fn disabled(&self, reason: &str) -> Option<String> {
         words_asked("disabled");
         (reason == "words.nothing").then(|| "The words have nothing yet.".into())
     }
-    /// Its own command alone may leave its element unnamed ([`WORDED_UNNAMED`]).
     fn may_be_unnamed(&self, cmd: &str) -> bool {
         words_asked("may_be_unnamed");
         cmd == WORDED_UNNAMED
     }
-    /// Its one row ([`WORDED_CATALOGUES`]).
     fn catalogues(&self) -> &'static [crate::i18n::Rows] {
         words_asked("catalogues");
         WORDED_CATALOGUES
     }
-    /// Creates nothing.
     fn created_classes(&self) -> &'static [archforge_mof::ClassId] {
         words_asked("created_classes");
         &[]
     }
-    /// Its own word for every class.
     fn kind_word(&self, _: archforge_mof::ClassId) -> Option<String> {
         words_asked("kind_word");
         Some("worded".into())
     }
-    /// Its own heading for every list.
     fn list_heading(&self, _: archforge_mof::ClassId) -> Option<String> {
         words_asked("list_heading");
         Some("Worded list".into())
     }
-    /// Its word for an association ([`WORDED_ASSOCIATION`]), so a test sees it asked before the
-    /// sketch.
     fn a_kind(&self, kind: &str) -> Option<String> {
         words_asked("a_kind");
         (kind == "association").then(|| WORDED_ASSOCIATION.to_string())
     }
-    /// Its own word for every scope.
     fn scope_word(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("scope_word");
         Some("the words".into())
     }
-    /// Its own table alone, as a kind of its own.
     fn chat_kind(&self, table: &str) -> Option<crate::notation_ui::ChatKind> {
         words_asked("chat_kind");
         (table == "words_thing").then_some(crate::notation_ui::ChatKind::Own("worded"))
     }
-    /// Its own count for every kind.
     fn chat_count(&self, _: &str, n: u64) -> Option<String> {
         words_asked("chat_count");
         Some(format!("{n} worded"))
     }
-    /// None of its own, so the longest of the shell's is another notation's.
     fn name_limit(&self) -> usize {
         0
     }
-    /// None of its own, so the longest of the shell's is another notation's.
     fn description_limit(&self) -> usize {
         0
     }
-    /// Deletes nothing on the canvas, holding no element.
     fn canvas_delete(&self, _: &mut crate::cx::Ctx, _: bool) -> bool {
         words_asked("canvas_delete");
         false
     }
-    /// Takes no key on the canvas, holding no element.
     fn canvas_keys(&self, _: &mut crate::cx::Ctx, _: &egui::Ui) -> bool {
         words_asked("canvas_keys");
         false
     }
-    /// Draws nothing over the canvas.
     fn canvas_overlay(&self, _: &mut crate::cx::Ctx, _: &mut egui::Ui, _: crate::notation_ui::Layer, _: &crate::notation_ui::Overlaid<'_>) {
         words_asked("canvas_overlay");
     }
-    /// A way out of its own.
     fn resolve_hint(&self) -> Option<String> {
         words_asked("resolve_hint");
         Some("The words would fix it".into())
     }
-    /// Writes down that it was asked.
     fn resolve(&self, _: &mut crate::cx::Ctx, _: archforge_mof::Uuid) {
         words_asked("resolve");
     }
-    /// Leaves a tag in the model, so a test sees an opening's repair ask it.
     fn open_repair(&self, store: &mut archforge_mof::Store) {
         words_asked("open_repair");
         let _ = store.create(archforge_core::TAG);
     }
-    /// The sketch's state, unused.
     fn new_state(&self) -> Box<dyn archforge_shell_api::notation_ui::NotationState> {
         words_asked("new_state");
         Box::new(SketchState::default())
     }
 }
 
-/// The catalogues registered are those of the notations a shell is given: the worded notation's
-/// row, which no notation of the app holds, is found in German once its catalogues are registered
-/// with the notations it comes with, as a shell registers its own.
 #[test]
 fn the_catalogues_of_the_notations_a_shell_is_given_are_registered() {
     crate::i18n::register_notations(SKETCH_UIS.iter().map(|ui| ui.catalogues()));
@@ -14189,9 +12562,6 @@ fn the_catalogues_of_the_notations_a_shell_is_given_are_registered() {
     crate::i18n::set_language("en");
 }
 
-/// An opening repairs a model with the shell's notations, not the app's own list: the shell's
-/// repair over the app's notations leaves an empty model as it is; with the worded notation
-/// registered, its repair runs too and leaves its tag.
 #[test]
 fn an_opening_repairs_a_model_with_the_notations_the_shell_registered() {
     let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
@@ -14218,7 +12588,6 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     let o = |name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
     let (pkg, party) = (o("sales"), o("Party"));
     let (pkg_id, party_id) = (st.uuid(pkg).unwrap(), st.uuid(party).unwrap());
-    // The tree: the package at the top, its classes under it once it is open.
     let rows = |h: &Harness<'static, Shell>| {
         crate::explorer::rows(h.state().notation_uis, h.state().session.as_ref().unwrap().doc(), &h.state().explorer)
             .into_iter()
@@ -14230,7 +12599,6 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     h.run();
     assert_eq!(rows(&h), [(0, "sales".to_string()), (1, "Party".to_string()), (1, "Customer".to_string())]);
     assert!(ids(&h).iter().any(|i| *i == format!("workspace.explorer.row.{party_id}")), "the class has a row");
-    // The search finds a class as its notation lists it.
     let index = crate::project_search::index(h.state().kinds, h.state().notation_uis, h.state().session.as_ref().unwrap().doc());
     let (_, found) = crate::project_search::hits(&index, "part");
     assert!(
@@ -14238,7 +12606,6 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
         "{:?}",
         found.iter().map(|e| &e.label).collect::<Vec<_>>()
     );
-    // Properties: the class's own words and its notation's section.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [party_id.to_string()] })).unwrap();
     h.state_mut().state.show_panel(crate::state::Panel::Properties);
     h.run();
@@ -14247,8 +12614,6 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.sketch.attribute.0"), "the class's attributes section");
 }
 
-/// Showing an element in Models drops the filter and closes the + menu only where Models has a row for it, so
-/// asking for one it does not list takes nothing away.
 #[test]
 fn showing_what_models_has_no_row_for_leaves_its_filter() {
     let (mut h, ..) = sketch_harness();
@@ -14267,8 +12632,6 @@ fn showing_what_models_has_no_row_for_leaves_its_filter() {
     }
 }
 
-/// Properties names the selection as its notation does on the diagram open (AR-951): a class the
-/// open diagram does not show by the words its notation has for that, one it shows by its own.
 #[test]
 fn properties_names_the_selection_by_the_diagram_open() {
     let (mut h, ..) = sketch_harness();
@@ -14291,15 +12654,10 @@ fn properties_names_the_selection_by_the_diagram_open() {
     assert!(texts.iter().any(|t| t == "Class · sketch"), "{texts:?}");
 }
 
-/// Every notation the shell registered is told of the selection on each frame the right panel
-/// draws, whichever panel it shows, before that panel, so what it had typed for the element selected
-/// before ends as leaving its field would: the sketch, which the app does not know, is told under
-/// Chat, Appearance and Skills as under Properties.
 #[test]
 fn the_notations_are_told_of_the_selection_whichever_panel_shows() {
     use crate::state::Panel;
     let (mut h, ..) = sketch_harness();
-    // The states of the notations the shell registered, the sketch's among them.
     h.state_mut().notation_states = crate::notation_ui::NotationStates::new(SKETCH_UIS);
     let (party, customer) = {
         let st = h.state().session.as_ref().unwrap().doc();
@@ -14315,10 +12673,6 @@ fn the_notations_are_told_of_the_selection_whichever_panel_shows() {
     }
 }
 
-/// A notation that draws its own panel in place of the selection's takes Properties: with two of
-/// the sketch's classes selected, the sketch's row for them is drawn, and neither the selection's
-/// heading and description nor the first class's body; with one selected, the selection's panel is
-/// drawn as before.
 #[test]
 fn a_notations_own_panel_takes_properties_in_place_of_the_selections() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14352,10 +12706,6 @@ fn a_notations_own_panel_takes_properties_in_place_of_the_selections() {
     }
 }
 
-/// A name typed in place takes as many characters as its element's notation lets it have
-/// (AR-785): a class of the sketch notation, whose names are shorter than any other's, on the
-/// canvas, in the Models tree and in Properties; a diagram's name the diagrams' rules allow, and
-/// the filter of Models the most any name has. A description takes what its notation's does.
 #[test]
 fn a_name_typed_in_place_takes_what_its_notation_allows() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14363,7 +12713,6 @@ fn a_name_typed_in_place_takes_what_its_notation_allows() {
     }
 }
 
-/// [`a_name_typed_in_place_takes_what_its_notation_allows`] in one appearance.
 fn names_typed_in_place(theme: ThemeKind) {
     use crate::notation_ui::{description_limit, longest_name, name_limit_of};
     let (mut h, d, a, ..) = sketch_harness();
@@ -14377,9 +12726,6 @@ fn names_typed_in_place(theme: ThemeKind) {
     let longest = archforge_diagram::rules::MAX_NAME.max(SKETCH_NAME_LIMIT);
     assert!(SKETCH_NAME_LIMIT < longest, "the sketch's limit is told apart from the others'");
     assert_eq!(name_limit_of(h.state(), party), SKETCH_NAME_LIMIT);
-    // A diagram's name takes the diagrams' own limit, never another notation's, so its field takes
-    // no name `diagram.rename` refuses. Every limit is 128 today, so this names the constant
-    // rather than telling the values apart.
     assert_eq!(name_limit_of(h.state(), archforge_mof::Uuid::parse(&d).unwrap()), archforge_diagram::rules::MAX_NAME, "a diagram");
     assert_eq!(name_limit_of(h.state(), archforge_mof::Uuid([7; 16])), longest, "an element not in the model");
     assert_eq!(longest_name(SKETCH_UIS), longest);
@@ -14388,14 +12734,12 @@ fn names_typed_in_place(theme: ThemeKind) {
         assert_eq!(description_limit(SKETCH_UIS, st, st.by_uuid(party).unwrap()), SKETCH_DESCRIPTION_LIMIT);
     }
     let typed = "y".repeat(longest + 20);
-    // On the canvas: the name is selected whole, so typing replaces it, up to the sketch's limit.
     h.state_mut().canvas.rename = Some(crate::editing::NodeRename::new(archforge_mof::Uuid::parse(&a).unwrap(), party, "Party".into()));
     h.run();
     h.event(egui::Event::Text(typed.clone()));
     h.run();
     assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.text.chars().count()), Some(SKETCH_NAME_LIMIT), "on the canvas");
     h.state_mut().canvas.rename = None;
-    // In the Models tree.
     h.state_mut().explorer.expanded.insert(pkg);
     h.state_mut().explorer.rename = Some(crate::explorer::Rename::fresh(party, "Party".into()));
     h.run();
@@ -14405,7 +12749,6 @@ fn names_typed_in_place(theme: ThemeKind) {
     assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.text.chars().count()), Some(SKETCH_NAME_LIMIT), "in the Models tree");
     h.state_mut().explorer.rename = None;
     h.run();
-    // In Properties, the name and the description, each as the sketch's limits allow.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [party.to_string()] })).unwrap();
     h.state_mut().state.show_panel(crate::state::Panel::Properties);
     h.run();
@@ -14421,7 +12764,6 @@ fn names_typed_in_place(theme: ThemeKind) {
         assert_eq!(kept, Some(limit), "{field}");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     }
-    // The filter takes any name whole.
     let at = rect_of(&h, "workspace.explorer.filter").center();
     click(&mut h, at);
     h.event(egui::Event::Text(typed));
@@ -14429,9 +12771,6 @@ fn names_typed_in_place(theme: ThemeKind) {
     assert_eq!(h.state().explorer.filter.chars().count(), longest, "the filter");
 }
 
-/// The narrow context reaches the shell's own parts, each borrowed apart: two of them are held at
-/// once, what is changed through it lands on the shell, what it only reads is the shell's, and its
-/// read-only twin, from the shell or from the context, reads the same parts.
 #[test]
 fn the_narrow_context_reaches_the_shells_own_parts() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -14468,9 +12807,6 @@ fn the_narrow_context_reaches_the_shells_own_parts() {
     assert!(shell.session.as_ref().unwrap().doc().by_uuid(id).is_some(), "the package is in the shell's model");
 }
 
-/// What the narrow context asks of the rest of the shell is carried out after the call returns, in
-/// the order asked, once: the rows a selected element sits under open in Models only then, and
-/// the next call does not open them again.
 #[test]
 fn the_narrow_contexts_requests_run_in_order_once_after_the_call() {
     use crate::cx::Request;
@@ -14500,14 +12836,10 @@ fn the_narrow_contexts_requests_run_in_order_once_after_the_call() {
     shell.explorer.expanded.clear();
     shell.cx(|cx| assert!(cx.requests.is_empty(), "a new call starts with nothing asked"));
     assert!(shell.explorer.expanded.is_empty(), "a request runs once");
-    // Asked alone in a context of its own, the rows open as that call returns.
     shell.cx(|cx| archforge_shell_api::panels::select_element_cx(cx, class));
     assert!(shell.explorer.expanded.contains(&pkg), "a context of its own carries the request out too");
 }
 
-/// The narrow context reaches each notation's own state, the shell's: what is changed through it
-/// lands on the shell, and its read-only twin, from the shell or from the context, reads the same
-/// states.
 #[test]
 fn the_narrow_context_reaches_each_notations_own_state() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -14523,9 +12855,6 @@ fn the_narrow_context_reaches_each_notations_own_state() {
     assert_eq!(shell.notation_states.own::<SketchState>().unwrap().mark, 1, "changed through the context, changed on the shell");
 }
 
-/// A panel the narrow context asks for shows, unfolded, once the call returns; of two asked in one
-/// call the one asked last shows, as the requests run in the order asked, and a new call asks
-/// nothing again.
 #[test]
 fn the_narrow_context_shows_the_panel_asked_last() {
     use crate::cx::Request;
@@ -14545,9 +12874,6 @@ fn the_narrow_context_shows_the_panel_asked_last() {
     assert!(shell.state.panel_collapsed, "a request runs once");
 }
 
-/// An explorer the narrow context asks for shows, unfolded, once the call returns; of two asked in
-/// one call the one asked last shows, as the requests run in the order asked, and a new call asks
-/// nothing again.
 #[test]
 fn the_narrow_context_shows_the_explorer_asked_last() {
     use crate::cx::Request;
@@ -14567,9 +12893,6 @@ fn the_narrow_context_shows_the_explorer_asked_last() {
     assert!(shell.state.explorer_collapsed, "a request runs once");
 }
 
-/// A name the narrow context asks Models to open for typing opens once the call returns: the filter
-/// goes, so the row is listed, the name is selected whole, so typing replaces it, and Models has
-/// the keyboard; a new call asks nothing again.
 #[test]
 fn the_narrow_context_opens_a_new_name_in_models() {
     use crate::cx::Request;
@@ -14586,9 +12909,6 @@ fn the_narrow_context_opens_a_new_name_in_models() {
     assert_eq!((shell.explorer.filter.as_str(), &shell.explorer.rename, shell.explorer.focused), ("order", &None, false), "a request runs once");
 }
 
-/// A removal the narrow context asks the delete dialog about opens the dialog once the call
-/// returns; of two asked in one call the one asked last is asked, as the requests run in the order
-/// asked, and a new call asks nothing again.
 #[test]
 fn the_narrow_context_opens_the_delete_dialog_asked_last() {
     use crate::cx::Request;
@@ -14608,10 +12928,6 @@ fn the_narrow_context_opens_the_delete_dialog_asked_last() {
     assert_eq!(shell.explorer.delete, None, "a request runs once");
 }
 
-/// The shared removals ask the removed element's notation what to say (AR-789): Delete on a line
-/// toasts the sketch's own words for it, then what the sketch worked out before the removal; the
-/// Models tree's dialog says the same of the element's name; each notation speaks of its own
-/// elements alone, of a diagram none, in the order of the notations. In light and dark.
 #[test]
 fn the_shared_removals_say_what_the_elements_notation_says() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14619,8 +12935,6 @@ fn the_shared_removals_say_what_the_elements_notation_says() {
     }
 }
 
-/// [`the_shared_removals_say_what_the_elements_notation_says`] in one appearance: the sample class
-/// diagram, its UML elements answered by the sketch notation.
 fn shared_removals_ask_the_notation(theme: ThemeKind) {
     let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
     h.state_mut().notation_uis = SKETCH_UIS;
@@ -14646,7 +12960,6 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
         let said = archforge_shell_api::notation_ui::before_removal(TWO_SKETCH_UIS, st, &of(&[order]));
         assert_eq!(said.went, ["Order in the first"], "{theme:?}: of two for one metamodel the first alone, as it is asked for the rest");
     }
-    // Delete on a generalization's line: the sketch's words for it, then what it saw.
     let g = {
         let st = h.state().session.as_ref().unwrap().doc();
         let drawn = |o: &archforge_mof::Obj| !archforge_diagram::views_of(st, *o).1.is_empty();
@@ -14662,8 +12975,6 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
     assert_eq!(toast.as_deref(), Some("Class gone from the sketch with 1 named · the sketch saw 1 go"), "{theme:?}");
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.state_mut().canvas.toast = None;
-    // With two notations for the line's metamodel, the one that gives the toast is the one asked
-    // what goes: the toast names its one answer, not both notations'.
     h.state_mut().notation_uis = TWO_SKETCH_UIS;
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [g.to_string()] })).unwrap();
     h.run();
@@ -14675,7 +12986,6 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
     h.state_mut().canvas.toast = None;
     h.state_mut().notation_uis = SKETCH_UIS;
     h.run();
-    // Order removed in the Models tree, through its dialog: the same words, as the sketch names something.
     let order = named(&h, archforge_mof::toy::CLASS, "Order");
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [order.to_string()] })).unwrap();
     h.run();
@@ -14688,10 +12998,6 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
     assert_eq!(toast.as_deref(), Some("Order gone from the sketch with 1 named · the sketch saw 1 go"), "{theme:?}");
 }
 
-/// The delete dialog says what goes with an element as the element's notation says it, not the
-/// notation registered before it, in its own words, and asks only when something goes: a sketch class shown on no diagram goes at once from
-/// Models when the sketch says nothing goes with it, and asks with the sketch's sentence when it
-/// has an attribute; the canvas's Delete from the model says the same. In light and dark.
 #[test]
 fn the_delete_dialog_says_what_the_notation_says_goes_with_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14728,7 +13034,6 @@ fn the_delete_dialog_says_what_the_notation_says_goes_with_it() {
         assert!(alive(&h, &held), "{theme:?}: nothing removed unasked");
         assert!(painted_has(&h, "1 attributes go with it in the sketch."), "{theme:?}: {:?}", painted(&h));
         h.state_mut().explorer.delete = None;
-        // Order on the canvas, through Delete from the model: its attributes, as the sketch says.
         let (attributes, order, node) = {
             let st = h.state().session.as_ref().unwrap().doc();
             let o = st.by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap();
@@ -14743,13 +13048,6 @@ fn the_delete_dialog_says_what_the_notation_says_goes_with_it() {
     }
 }
 
-/// An element its notation hands up goes at once from Models when nothing goes with it, its toast
-/// counting the relationships `element.remove` took along, two or one, in English and German, with
-/// Undo; with something going, the dialog lists what the notation says it hands up, and the toast
-/// after it counts them too, and the canvas's Delete from the model lists it as well. One Undo
-/// brings everything back (AR-677). The fake notation hands no
-/// diagram up, so the shell's counts are proven on its relationships; UML's diagrams are proven in
-/// the app. In light and dark.
 #[test]
 fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14798,13 +13096,11 @@ fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up
         }
         h.state_mut().state.language = "en".into();
         h.run();
-        // With one generalization gone first, the one left is counted alone.
         h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [gens[1]] })).unwrap();
         remove(&mut h);
         assert_eq!(toast(&h), Some(("Hands up removed · 1 relationship removed · the sketch saw 1 go".into(), true)), "{theme:?}");
         undo(&mut h);
         undo(&mut h);
-        // With an attribute going too, the dialog asks and lists what the sketch says it hands up.
         let s = h.state_mut().session.as_mut().unwrap();
         let attribute = s.execute("sketch.attribute.add", &serde_json::json!({ "class": hands, "name": "kept" })).unwrap().value["id"].clone();
         let attribute = attribute.as_str().unwrap().to_string();
@@ -14817,7 +13113,6 @@ fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up
         assert_eq!(toast(&h), Some(("Hands up removed · 2 relationships removed · the sketch saw 1 go".into(), true)), "{theme:?}");
         undo(&mut h);
         assert!([&hands, &attribute].into_iter().chain(&gens).all(|o| alive(&h, o)), "{theme:?}: one Undo brings everything back");
-        // The canvas's Delete from the model lists it too.
         let d = h.state().canvas.active.unwrap().to_string();
         let p = serde_json::json!({ "diagram": d, "element": hands, "x": 900, "y": 600 });
         let node = h.state_mut().session.as_mut().unwrap().execute("diagram.place", &p).unwrap().value["id"].as_str().unwrap().to_string();
@@ -14830,9 +13125,6 @@ fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up
     }
 }
 
-/// A row Properties selects opens the rows its element sits under in Models, as its notation names
-/// them (AR-785): exactly the rows of what holds it (an attribute's and a generalization's class
-/// and package, an association's package), and a class's package.
 #[test]
 fn a_row_properties_selects_opens_the_rows_its_notation_names() {
     use std::collections::BTreeSet;
@@ -14872,7 +13164,6 @@ fn a_row_properties_selects_opens_the_rows_its_notation_names() {
     assert_eq!(h.state().session.as_ref().unwrap().view().selection.len(), 1, "and it is selected");
 }
 
-/// Clicks the field `id` and types `text` into it.
 fn type_into(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -14880,7 +13171,6 @@ fn type_into(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     h.run();
 }
 
-/// Every text the last frame painted, with the box its galley took.
 fn text_boxes(h: &Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
         match s {
@@ -14894,9 +13184,7 @@ fn text_boxes(h: &Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     out
 }
 
-/// Every rectangle the last frame painted, with its fill and its stroke's colour.
 fn rect_shapes(h: &Harness<'static, Shell>) -> Vec<(egui::Rect, egui::Color32, egui::Color32)> {
-    /// Collects every rectangle under `s` with its fill and its stroke's colour.
     fn walk(s: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Color32, egui::Color32)>) {
         match s {
             egui::Shape::Rect(r) => out.push((r.rect, r.fill, r.stroke.color)),
@@ -14909,10 +13197,7 @@ fn rect_shapes(h: &Harness<'static, Shell>) -> Vec<(egui::Rect, egui::Color32, e
     out
 }
 
-/// Every level line segment the last frame painted: its left and right ends, its height, its
-/// thickness and its colour.
 fn level_lines(h: &Harness<'static, Shell>) -> Vec<(f32, f32, f32, f32, egui::Color32)> {
-    /// Collects every level line segment under `s`.
     fn walk(s: &egui::Shape, out: &mut Vec<(f32, f32, f32, f32, egui::Color32)>) {
         match s {
             egui::Shape::LineSegment { points: [a, b], stroke } if (a.y - b.y).abs() < 0.01 => {
@@ -14927,8 +13212,6 @@ fn level_lines(h: &Harness<'static, Shell>) -> Vec<(f32, f32, f32, f32, egui::Co
     out
 }
 
-/// The sample class model with the Chat panel shown, over the fake agents host and conversations
-/// kept in memory (`crate::chat_fixture`), Claude set up when `ready`.
 fn chat_harness(theme: ThemeKind, ready: bool) -> (Harness<'static, Shell>, crate::chat_fixture::Rig) {
     crate::i18n::set_language("en");
     let mut shell = Shell::new(Services { ids: Some(test_ids()), ..Services::default() }, NOTATIONS, &SCREENS);
@@ -14939,44 +13222,37 @@ fn chat_harness(theme: ThemeKind, ready: bool) -> (Harness<'static, Shell>, crat
     (h, rig)
 }
 
-/// Types `text` into the composer and presses Enter, as the person does.
 fn ask_in_chat(h: &mut Harness<'static, Shell>, text: &str) {
     let at = rect_of(h, "workspace.chat.composer").center();
     click(h, at);
     h.event(egui::Event::Text(text.into()));
     h.run();
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
-    // The composer's caret blinks while it has the keyboard: let it go, so the window settles.
     h.ctx.memory_mut(|m| m.surrender_focus(crate::widgets::egui_id("workspace.chat.composer")));
     h.run();
 }
 
-/// The host says `event` of the conversation shown.
 fn chat_event(h: &mut Harness<'static, Shell>, rig: &crate::chat_fixture::Rig, event: crate::chat::ChatEvent) {
     let key = crate::chat_fixture::key(h.state());
     assert!(rig.agents.emit(&key, event), "the shell takes the conversation's events");
     h.run();
 }
 
-/// How many times `text` is painted whole.
 fn painted_times(h: &Harness<'static, Shell>, text: &str) -> usize {
     painted(h).iter().filter(|t| t.as_str() == text).count()
 }
 
-/// The conversation shown, as the store keeps it.
 fn kept_chat(h: &Harness<'static, Shell>, rig: &crate::chat_fixture::Rig) -> crate::chat_store::fake::Kept {
     let id = h.state().chat_panel.chat.as_ref().map(|c| c.id).unwrap();
     rig.store.kept(id).unwrap()
 }
 
-/// The fake host's conversation calls: starts, sends, stops, ends.
 fn chat_calls(rig: &crate::chat_fixture::Rig) -> (usize, usize, usize, usize) {
     use std::sync::atomic::Ordering::Relaxed;
     let c = &rig.agents.calls;
     (c.start.load(Relaxed), c.send.load(Relaxed), c.stop.load(Relaxed), c.end.load(Relaxed))
 }
 
-/// Chat settles for a hold: the turn is stopped once, and it is settled only when its end is written.
 #[test]
 fn chat_settles_once_the_turn_has_ended_and_its_end_is_written() {
     use crate::hold::ChatSettling::{Settled, Waiting};
@@ -15000,7 +13276,6 @@ fn chat_settles_once_the_turn_has_ended_and_its_end_is_written() {
     assert_eq!(rig.store.kept(id).unwrap().turns[0].outcome, crate::chat_store::Outcome::Stopped);
 }
 
-/// Past the limit the operation is refused and the hold ends as failed, so a close that waited asks.
 #[test]
 fn chat_that_does_not_settle_in_time_ends_the_hold_as_failed() {
     use crate::hold::{
@@ -15024,7 +13299,6 @@ fn chat_that_does_not_settle_in_time_ends_the_hold_as_failed() {
     assert!(h.state().ask.is_some(), "the close that waited asks again");
 }
 
-/// A question answered while held starts no turn, and the composer takes no new one until the end.
 #[test]
 fn while_held_a_question_starts_no_turn_and_the_composer_refuses() {
     use crate::chat_panel::TurnState;
@@ -15050,7 +13324,6 @@ fn while_held_a_question_starts_no_turn_and_the_composer_refuses() {
     assert_eq!(chat_calls(&rig).1, sent + 1);
 }
 
-/// A deletion on its way keeps Chat from settling; one in another project does not.
 #[test]
 fn a_deletion_on_its_way_is_waited_for_only_in_its_own_project() {
     use crate::hold::ChatSettling::{Settled, Waiting};
@@ -15075,21 +13348,15 @@ fn a_deletion_on_its_way_is_waited_for_only_in_its_own_project() {
     assert_eq!(h.state_mut().settle_chat(), Settled, "the other project's deletion is not this one's");
 }
 
-/// A turn's end failed with `kind`.
 fn failed_turn(kind: crate::chat::FailureKind) -> crate::chat::ChatEvent {
     crate::chat::ChatEvent::TurnEnded(crate::chat::TurnEnd::Failed(crate::chat::ChatFailure { kind, detail: "x".into(), reset: None }))
 }
 
-/// The choices of Settings ▸ AI Agents as an earlier build kept them, its switch for Chat `on` or
-/// off, Claude the default with Sonnet (AR-237).
 fn earlier_agent_choices(on: bool) -> crate::ai_agents::AgentPrefs {
     let file = format!(r#"{{"agents":{{"default_agent":"Claude","claude_model":"sonnet","chat_uses_model":{on}}}}}"#);
     serde_json::from_str::<UiState>(&file).unwrap().agents
 }
 
-/// With Claude set up as the default agent, a new conversation is ready to ask with no switch
-/// involved (AR-237): the composer shows, and a question starts Claude's program and reaches it,
-/// even with an earlier build's switch read as off. In both appearances.
 #[test]
 fn a_new_conversation_is_ready_to_ask_as_soon_as_the_default_agent_is_set_up() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -15110,8 +13377,6 @@ fn a_new_conversation_is_ready_to_ask_as_soon_as_the_default_agent_is_set_up() {
     }
 }
 
-/// With no agent set up, Chat shows only the setup prompt with Configure agent (AR-237), even with
-/// an earlier build's switch read as on: no composer, and nothing starts. In both appearances.
 #[test]
 fn without_an_agent_set_up_chat_shows_only_the_setup_prompt() {
     const PROMPT: &str = "Chat answers with Claude or Codex, run by the program installed on this computer. Set one up in Settings.";
@@ -15132,15 +13397,11 @@ fn without_an_agent_set_up_chat_shows_only_the_setup_prompt() {
     }
 }
 
-/// Chat's readiness is the default agent's alone (AR-237): Claude's key found refused by the test
-/// message shows the setup prompt; Codex signed in with ChatGPT, its sign-in not read yet and its
-/// program found, is ready. In both appearances.
 #[test]
 fn chat_is_ready_exactly_when_the_default_agent_is() {
     use crate::ai_agents::{CodexSignIn, Provider};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, rig) = chat_harness(theme, true);
-        // Claude is the first of the two agents.
         h.state_mut().agents.refused[0] = Some("401 invalid x-api-key".into());
         h.run();
         assert_eq!(crate::chat_panel::set_up(h.state(), Provider::Claude), Some(false), "{theme:?}: a refused key");
@@ -15156,11 +13417,9 @@ fn chat_is_ready_exactly_when_the_default_agent_is() {
     }
 }
 
-/// B1 without an agent (AR-63 rewritten): Configure agent opens Settings; B2 with one: intro, chips, composer, badge, switch.
 #[test]
 fn the_chat_icon_opens_configure_agent_without_an_agent_and_a_ready_conversation_with_one() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        // B1: no agent set up. Configure agent opens Settings on AI Agents; no composer.
         let (mut h, _rig) = chat_harness(theme, false);
         assert_eq!(h.state().state.panel, crate::state::Panel::Agent);
         assert!(painted_has(&h, "No agent set up yet") && painted_has(&h, "Configure agent"), "{theme:?}: {:?}", painted(&h));
@@ -15173,8 +13432,6 @@ fn the_chat_icon_opens_configure_agent_without_an_agent_and_a_ready_conversation
         click(&mut h, at);
         assert_eq!(h.state().settings.as_ref().map(|d| d.section), Some(crate::settings::Section::Agents), "{theme:?}");
 
-        // B2: ready. The intro, the three chips, the notice, the composer with Claude's badge and
-        // Send, Allow changes off.
         let (mut h, _rig) = chat_harness(theme, true);
         for text in ["Ask about Commerce platform", "These and everything the agent reads are sent to the provider.", "Allow changes to the model"] {
             assert!(painted_has(&h, text), "{theme:?}: {text} in {:?}", painted(&h));
@@ -15195,12 +13452,10 @@ fn the_chat_icon_opens_configure_agent_without_an_agent_and_a_ready_conversation
             assert!(found.iter().any(|i| i == id), "{theme:?}: {id} in {found:?}");
         }
         assert!(!h.state().chat_panel.chat.as_ref().unwrap().allow_changes, "a conversation starts read-only");
-        // Nothing of Properties is drawn under it; back to Properties, the selection is as it was.
         assert!(!found.iter().any(|i| i.starts_with("workspace.properties.") || i.starts_with("workspace.skills.")), "{theme:?}");
         let at = rect_of(&h, "workspace.panels.properties").center();
         click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t == "Order"));
-        // Its icon again shows the same conversation; a second click on the open panel folds the dock.
         let chat = h.state().chat_panel.chat.as_ref().map(|c| c.id);
         let at = rect_of(&h, "workspace.panels.agent").center();
         click(&mut h, at);
@@ -15210,10 +13465,6 @@ fn the_chat_icon_opens_configure_agent_without_an_agent_and_a_ready_conversation
     }
 }
 
-/// Enter sends from the composer only with no modifier, read from the press itself: holding Shift
-/// it starts a line, Alt with it too, and with Alt alone, a Mac's Control or the command key of
-/// either shape it does nothing; a Shift+Enter whose Shift is let go by the end of its frame is
-/// still a new line.
 #[test]
 fn enter_sends_only_with_no_modifier_held_on_the_press() {
     use egui::Modifiers as M;
@@ -15238,8 +13489,6 @@ fn enter_sends_only_with_no_modifier_held_on_the_press() {
     });
 }
 
-/// The "Sign-in expired" card of a Codex conversation reads Codex's sign-in again (AR-222), so
-/// Settings shows it expired, with its email, without a restart. In both appearances.
 #[test]
 fn a_codex_sign_in_expired_card_reads_the_sign_in_again() {
     use crate::ai_agents::{CodexAccount, Provider};
@@ -15261,8 +13510,6 @@ fn a_codex_sign_in_expired_card_reads_the_sign_in_again() {
         assert_eq!(rig.agents.calls.account.load(Relaxed), reads + 1, "{theme:?}: the card read the sign-in again");
         h.run();
         assert_eq!(h.state().agents.codex, Some(Ok(CodexAccount::Expired { email: "you@example.com".into() })), "expired, its email kept");
-        // Should the codex program still read it as signed in (it may not try to refresh it), the
-        // card's word stands until a sign-in or a sign-out.
         *rig.agents.account.lock().unwrap() = Ok(CodexAccount::SignedIn { email: "you@example.com".into(), plan: None });
         crate::ai_agents::reread_account(h.state_mut());
         h.run();
@@ -15271,9 +13518,6 @@ fn a_codex_sign_in_expired_card_reads_the_sign_in_again() {
     }
 }
 
-/// A parked tab's Codex conversation whose turn ends with an expired sign-in reads Codex's sign-in
-/// again and shows it expired, with its email, as the conversation shown does (AR-222). In both
-/// appearances.
 #[test]
 fn a_parked_codex_conversations_sign_in_expired_card_reads_the_sign_in_again() {
     use crate::ai_agents::{CodexAccount, Provider};
@@ -15301,9 +13545,6 @@ fn a_parked_codex_conversations_sign_in_expired_card_reads_the_sign_in_again() {
     }
 }
 
-/// While the agent's program retries a provider it cannot reach, the turn says so with the attempt
-/// it reports, and Stop stays (AR-224); text from the provider takes the line away, and when the
-/// retries give up for a lost network the usual Connection lost card shows. In both appearances.
 #[test]
 fn while_the_agent_retries_the_turn_says_so_with_the_attempt_and_stop_stays() {
     use crate::chat::{ChatEvent, FailureKind};
@@ -15316,16 +13557,13 @@ fn while_the_agent_retries_the_turn_says_so_with_the_attempt_and_stop_stays() {
         chat_event(&mut h, &rig, ChatEvent::Retrying { attempt: 2, max: Some(10) });
         assert!(painted_has(&h, "Trying again, attempt 2 of 10…") && !painted_has(&h, "attempt 1 of 10…"));
         assert!(ids(&h).iter().any(|i| i == "workspace.chat.stop"), "{theme:?}: Stop stays");
-        // Text from the provider: it got through, the line goes.
         chat_event(&mut h, &rig, ChatEvent::Text { delta: "Payment is".into() });
         assert!(!painted(&h).iter().any(|t| t.contains("Trying again")));
-        // Retrying again, then giving up: the usual card, the line gone.
         chat_event(&mut h, &rig, ChatEvent::Retrying { attempt: 3, max: None });
         assert!(painted_has(&h, "No answer from Claude's provider yet. Trying again, attempt 3…"), "no most said: none shown");
         chat_event(&mut h, &rig, failed_turn(FailureKind::Network));
         assert!(painted_has(&h, "Connection lost"));
         assert!(!painted(&h).iter().any(|t| t.contains("Trying again")));
-        // Stop while it retries stops the turn.
         ask_in_chat(&mut h, "And Invoice?");
         chat_event(&mut h, &rig, ChatEvent::Retrying { attempt: 0, max: Some(10) });
         assert!(painted_has(&h, "No answer from Claude's provider yet. Trying again…"), "no attempt reported: none said");
@@ -15336,9 +13574,6 @@ fn while_the_agent_retries_the_turn_says_so_with_the_attempt_and_stop_stays() {
     }
 }
 
-/// Choosing in Conversations the conversation already shown brings it back read-only, as any
-/// conversation opened again (AR-226): Allow changes goes off, its program, started with changes
-/// allowed, ends, and the next question starts it again read-only. In both appearances.
 #[test]
 fn choosing_the_conversation_shown_from_conversations_brings_it_back_read_only() {
     use crate::chat::ChatEvent;
@@ -15351,7 +13586,6 @@ fn choosing_the_conversation_shown_from_conversations_brings_it_back_read_only()
         chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
         assert_eq!(rig.agents.started.lock().unwrap().last().map(|s| s.allow_changes), Some(true), "{theme:?}");
         let shown = h.state().chat_panel.chat.as_ref().unwrap().id;
-        // Conversations, then the conversation shown, the only one listed.
         let at = rect_of(&h, "workspace.chat.history").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.chat.history.0").center();
@@ -15362,7 +13596,6 @@ fn choosing_the_conversation_shown_from_conversations_brings_it_back_read_only()
         assert!(!chat.allow_changes, "{theme:?}: back read-only");
         assert_eq!(h.state().chat_panel.view, crate::chat_panel::View::Conversation, "{theme:?}");
         assert_eq!(chat_calls(&rig).3, 1, "{theme:?}: its program, started with changes allowed, ended");
-        // The next question starts the program again, read-only, where it was.
         ask_in_chat(&mut h, "And Product?");
         let started = rig.agents.started.lock().unwrap().clone();
         assert_eq!(started.len(), 2, "{theme:?}: started again");
@@ -15370,8 +13603,6 @@ fn choosing_the_conversation_shown_from_conversations_brings_it_back_read_only()
     }
 }
 
-/// The same with a program slow to end (AR-226): a question asked before its end waits for it,
-/// then starts the program again read-only. In both appearances.
 #[test]
 fn a_question_asked_while_the_reopened_conversations_program_ends_starts_it_read_only() {
     use crate::chat::ChatEvent;
@@ -15401,7 +13632,6 @@ fn a_question_asked_while_the_reopened_conversations_program_ends_starts_it_read
     }
 }
 
-/// Stop keeps the reply so far, marked cut off and kept; an unreachable program's turn ends here.
 #[test]
 fn stop_keeps_the_reply_so_far_marked_cut_off_and_keeps_it_in_the_project() {
     use crate::chat::ChatEvent;
@@ -15425,7 +13655,6 @@ fn stop_keeps_the_reply_so_far_marked_cut_off_and_keeps_it_in_the_project() {
             chat.messages
         );
         assert!(ids(&h).iter().any(|i| i == "workspace.chat.send"), "{theme:?}: Send is back");
-        // A program that cannot be reached any more: the turn ends here as stopped.
         ask_in_chat(&mut h, "And Customer?");
         rig.agents.running.lock().unwrap().clear();
         let at = rect_of(&h, "workspace.chat.stop").center();
@@ -15434,7 +13663,6 @@ fn stop_keeps_the_reply_so_far_marked_cut_off_and_keeps_it_in_the_project() {
     }
 }
 
-/// Send again runs the failed turn in place: no new turn, the question shown and kept once.
 #[test]
 fn send_again_runs_the_failed_turn_in_place_and_its_question_shows_and_is_kept_once() {
     use crate::chat::{ChatEvent, FailureKind};
@@ -15460,8 +13688,6 @@ fn send_again_runs_the_failed_turn_in_place_and_its_question_shows_and_is_kept_o
     assert_eq!(kept_chat(&h, &rig).turns.len(), 1);
     assert!(!ids(&h).iter().any(|i| i == "workspace.chat.turn.1.retry"), "a completed turn is not sent again");
 
-    // A lost connection puts the question back in the empty composer, its bubble gone; edited and
-    // sent, it replaces the kept one in place.
     let second = "List the classes without one.";
     ask_in_chat(&mut h, second);
     chat_event(&mut h, &rig, failed_turn(FailureKind::Network));
@@ -15480,19 +13706,16 @@ fn send_again_runs_the_failed_turn_in_place_and_its_question_shows_and_is_kept_o
     assert_eq!(h.state().chat_panel.draft, "");
 }
 
-/// The draft survives a project's refusal, a kept key in the question and a lost connection.
 #[test]
 fn the_draft_survives_a_lost_connection_and_a_project_that_refuses_the_question() {
     use crate::chat::FailureKind;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, rig) = chat_harness(theme, true);
-        // The project refuses: nothing is sent, the draft stays and the panel says why.
         *rig.store.refuse.lock().unwrap() = Some("the disk is full".into());
         ask_in_chat(&mut h, "Which classes have no description yet?");
         assert_eq!(h.state().chat_panel.draft, "Which classes have no description yet?", "{theme:?}");
         assert!(painted_has(&h, "This conversation could not be saved: the disk is full"), "{theme:?}: {:?}", painted(&h));
         assert_eq!(chat_calls(&rig), (0, 0, 0, 0), "{theme:?}: nothing reached the agent");
-        // A question holding a kept key is refused before anything is written.
         *rig.store.refuse.lock().unwrap() = None;
         h.state_mut().chat_panel.draft.clear();
         ask_in_chat(&mut h, &format!("Why does {} fail?", crate::chat_fixture::KEY));
@@ -15500,8 +13723,6 @@ fn the_draft_survives_a_lost_connection_and_a_project_that_refuses_the_question(
         assert!(h.state().chat_panel.draft.contains(crate::chat_fixture::KEY), "{theme:?}: kept for the person to edit");
         assert!(rig.store.chats.lock().unwrap().iter().all(|c| !c.row.title.contains(crate::chat_fixture::KEY)));
         assert_eq!(chat_calls(&rig), (0, 0, 0, 0), "{theme:?}");
-        // Sent once it can be: the draft empties. A lost connection with a new draft typed meanwhile
-        // keeps that draft; the question stays in its bubble.
         h.state_mut().chat_panel.draft.clear();
         ask_in_chat(&mut h, "Which classes have no description yet?");
         assert_eq!(h.state().chat_panel.draft, "");
@@ -15509,7 +13730,6 @@ fn the_draft_survives_a_lost_connection_and_a_project_that_refuses_the_question(
         click(&mut h, at);
         h.event(egui::Event::Text("And the next one".into()));
         h.run();
-        // While the reply runs, typing works and Enter waits.
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(chat_calls(&rig).1, 1, "{theme:?}: Enter waits for the reply");
         assert!(painted_has(&h, "Stop the reply first"), "{theme:?}");
@@ -15520,13 +13740,11 @@ fn the_draft_survives_a_lost_connection_and_a_project_that_refuses_the_question(
     }
 }
 
-/// The badge names the model; Settings never switch a started conversation; the badge does, between turns.
 #[test]
 fn the_badge_names_the_model_and_a_changed_setting_never_switches_a_running_conversation() {
     use crate::ai_agents::Provider;
     use crate::chat::ChatEvent;
     let (mut h, rig) = chat_harness(ThemeKind::Light, true);
-    // A conversation that has not started follows Settings.
     h.state_mut().state.agents.claude_model = "opus".into();
     h.run();
     assert!(painted_has(&h, "Claude · Opus"));
@@ -15535,7 +13753,6 @@ fn the_badge_names_the_model_and_a_changed_setting_never_switches_a_running_conv
     ask_in_chat(&mut h, "Hello");
     chat_event(&mut h, &rig, ChatEvent::Started { model: crate::chat_fixture::NAMED.into(), access: true });
     chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
-    // Settings change: the conversation keeps its agent and model, and its program.
     h.state_mut().state.agents.default_agent = Provider::Codex;
     h.state_mut().state.agents.claude_model = "opus".into();
     h.run();
@@ -15543,7 +13760,6 @@ fn the_badge_names_the_model_and_a_changed_setting_never_switches_a_running_conv
     ask_in_chat(&mut h, "And again");
     assert_eq!(chat_calls(&rig), (1, 2, 0, 0), "the same program, no new start");
     chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
-    // While a reply runs, the badge, the switch, New conversation and the history wait.
     ask_in_chat(&mut h, "Third");
     for id in ["workspace.chat.badge", "workspace.chat.allow-changes", "workspace.chat.new", "workspace.chat.history"] {
         let at = rect_of(&h, id).center();
@@ -15553,8 +13769,6 @@ fn the_badge_names_the_model_and_a_changed_setting_never_switches_a_running_conv
     assert!(!h.state().chat_panel.menu && !shown.allow_changes && shown.turns.len() == 3, "nothing changed while it ran");
     assert_eq!(h.state().chat_panel.view, crate::chat_panel::View::Conversation);
     chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
-    // The badge's menu: once started, the conversation's own agent only; Opus picked ends the idle
-    // program, and the next question starts it again where it was, on Opus.
     let at = rect_of(&h, "workspace.chat.badge").center();
     click(&mut h, at);
     assert!(h.state().chat_panel.menu);
@@ -15573,7 +13787,6 @@ fn the_badge_names_the_model_and_a_changed_setting_never_switches_a_running_conv
     assert_eq!((started[1].provider, started[1].model.as_str(), started[1].resume), (Provider::Claude, "opus", true));
 }
 
-/// Only a web link in a reply is a control, and it opens only after its confirmation.
 #[test]
 fn only_a_web_link_in_a_reply_opens_and_only_after_its_confirmation() {
     use crate::chat::ChatEvent;
@@ -15611,8 +13824,6 @@ fn only_a_web_link_in_a_reply_opens_and_only_after_its_confirmation() {
     assert_eq!(h.state().chat_panel.link, None);
 }
 
-/// The Chat transcript and the keyboard (AR-477): the page keys scroll it while a link has the
-/// keyboard, Tab reaches every link and it follows, and a reply coming in leaves the place.
 mod chat_keys {
     use egui::{Key, Modifiers};
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -15620,13 +13831,10 @@ mod chat_keys {
     use super::*;
     use crate::chat::{ChatEvent, TurnEnd};
 
-    /// Six answered questions, three links in each reply, at the design's window height: the
-    /// transcript shown at its end, its first links far above the fold.
     fn long_chat(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixture::Rig) {
         long_chat_in(theme, false)
     }
 
-    /// The same, in wider fonts given before the first question when `wider`.
     fn long_chat_in(theme: ThemeKind, wider: bool) -> (Harness<'static, Shell>, crate::chat_fixture::Rig) {
         let (mut h, rig) = chat_harness(theme, true);
         if wider {
@@ -15645,32 +13853,24 @@ mod chat_keys {
         (h, rig)
     }
 
-    /// The id of the `n`th link of the transcript.
     fn link(n: usize) -> String {
         format!("workspace.chat.link.{n}")
     }
 
-    /// How far the transcript is scrolled.
     fn scroll(h: &Harness<'static, Shell>) -> f32 {
         h.state().chat_panel.scroll
     }
 
-    /// Whether the control `id` is listed and drawn whole in the transcript.
     fn whole(h: &Harness<'static, Shell>, id: &str) -> bool {
         has_id(h, id) && h.state().chat_panel.area.unwrap().contains_rect(rect_of(h, id))
     }
 
-    /// Presses `key_` and asserts that the transcript went to `to`, the keyboard still on `id`.
     fn press_to(h: &mut Harness<'static, Shell>, key_: Key, to: f32, id: &str) {
         key(h, key_, Modifiers::NONE);
         assert_eq!(scroll(h), to, "{key_:?}");
         assert!(focused_on(h, id), "{key_:?} left the keyboard on {id}");
     }
 
-    /// While a link has the keyboard, the page keys scroll the transcript, in a frame the key asks
-    /// for; not with the keyboard nowhere, with the control key, with a link's confirmation or the
-    /// menu bar open, also in the frame a click of the pointer or a screen reader opens it in, nor
-    /// from the composer, which keeps its keys.
     #[test]
     fn the_page_keys_scroll_the_transcript_while_a_link_has_the_keyboard() {
         in_both_appearances(|theme| {
@@ -15684,7 +13884,6 @@ mod chat_keys {
             assert!(whole(&h, &last) && scroll(&h) == room, "{theme:?}: the last link shows, nothing moved");
             h.key_down(Key::PageUp);
             h.step();
-            // The frame after the key's was drawn because the key's frame asked for it.
             h.step();
             let asked = h.ctx.repaint_causes().iter().any(|c| c.file.ends_with("chat_view.rs"));
             assert!(asked, "{theme:?}: Page Up asks for the frame that draws it: {:?}", h.ctx.repaint_causes());
@@ -15705,7 +13904,6 @@ mod chat_keys {
             assert!(h.state().chat_panel.link.is_none(), "{theme:?}: Escape closes it");
             focus_on(&mut h, &last);
             press_to(&mut h, Key::Home, 0.0, &last);
-            // The in-window menu bar opened by F10 leaves the keyboard on the link; its keys are its own.
             h.state_mut().in_window_menu = true;
             key(&mut h, Key::F10, Modifiers::NONE);
             assert!(h.state().menu_bar.open.is_some() && focused_on(&h, &last), "{theme:?}: F10 opens the bar's first menu");
@@ -15714,11 +13912,7 @@ mod chat_keys {
                 assert_eq!(scroll(&h), 0.0, "{theme:?}: {key_:?} with the menu bar open");
             }
             key(&mut h, Key::Escape, Modifiers::NONE);
-            // Nor in the frame of the click that opens the bar, by the pointer or a screen reader (AR-522).
-            // The pointer's click also takes the keyboard from the link as the link is drawn, before
-            // the transcript reads the keys; the screen reader's leaves it there.
             for pointer in [true, false] {
-                // The keyboard given back to the link brings it into view: Home leaves room to page down.
                 press_to(&mut h, Key::Home, 0.0, &last);
                 open_file_with(&mut h, Key::PageDown, Modifiers::NONE, pointer);
                 assert_eq!(scroll(&h), 0.0, "{theme:?}: with the click that opens the menu bar, by the pointer: {pointer}");
@@ -15730,7 +13924,6 @@ mod chat_keys {
             focus_on(&mut h, &last);
             key(&mut h, Key::End, Modifiers::NONE);
             assert_eq!(scroll(&h), room, "{theme:?}: End with the menu bar closed");
-            // The composer keeps Home and End: what is typed after them lands at its ends.
             let at = rect_of(&h, "workspace.chat.composer").center();
             click(&mut h, at);
             h.event(egui::Event::Text("abc".into()));
@@ -15743,7 +13936,6 @@ mod chat_keys {
         });
     }
 
-    /// The shell gives egui wider fonts in the next frame, where a face that loads is given.
     fn widen(h: &mut Harness<'static, Shell>) {
         let mut fonts = h.ctx.fonts(|f| f.definitions().clone());
         fonts.families.entry(egui::FontFamily::Name("ux-regular".into())).or_default().insert(0, "Hack".into());
@@ -15755,9 +13947,6 @@ mod chat_keys {
         assert_eq!(first(h), "Hack");
     }
 
-    /// Replies laid out before the fonts change are laid out again in the new ones, shown or not:
-    /// from the end, the first reply's second link, which a screen reader moves to, comes into view
-    /// where it sits, as in a conversation laid out in the new fonts from the start.
     #[test]
     fn replies_are_laid_out_again_when_the_fonts_change() {
         in_both_appearances(|theme| {
@@ -15777,8 +13966,6 @@ mod chat_keys {
         });
     }
 
-    /// In a window so short, under a composer of six lines, that the transcript shows less than two
-    /// lines, Page Up still moves it a line.
     #[test]
     fn a_page_key_moves_at_least_a_line_in_a_short_transcript() {
         in_both_appearances(|theme| {
@@ -15802,8 +13989,6 @@ mod chat_keys {
         });
     }
 
-    /// From the first link, out of view, Tab lands on every link in turn and Shift+Tab from the last
-    /// on each back, none skipped, and the transcript brings each whole into view.
     #[test]
     fn tab_and_shift_tab_reach_every_link_and_the_transcript_follows() {
         in_both_appearances(|theme| {
@@ -15827,8 +14012,6 @@ mod chat_keys {
         });
     }
 
-    /// Tab and End in one frame: the transcript goes to its end and brings the link Tab moved to into
-    /// view from there, never back to its start.
     #[test]
     fn tab_and_end_in_one_frame_bring_the_link_into_view_from_the_end() {
         in_both_appearances(|theme| {
@@ -15836,7 +14019,6 @@ mod chat_keys {
             let room = scroll(&h);
             focus_on(&mut h, &link(16));
             press_to(&mut h, Key::Home, 0.0, &link(16));
-            // The harness gives each queued event a frame of its own: both go into the next frame's input.
             for pressed in [true, false] {
                 for key_ in [Key::Tab, Key::End] {
                     let event = egui::Event::Key { key: key_, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
@@ -15850,10 +14032,6 @@ mod chat_keys {
         });
     }
 
-    /// A reply coming in while a link has the keyboard and the transcript is paged up leaves the
-    /// place; back at the end by End, the end stays in view as the reply grows. A long piece that
-    /// comes in the frame Tab is pressed takes the transcript to its new end, and the link the
-    /// keyboard goes to is brought into view from there.
     #[test]
     fn a_reply_coming_in_leaves_the_place_the_keys_paged_to() {
         in_both_appearances(|theme| {
@@ -15863,7 +14041,6 @@ mod chat_keys {
             let last = link(17);
             focus_on(&mut h, &last);
             let more = "\n\nThe order keeps its lines, and each line names a product and how many.";
-            // A piece comes in the frame right after Page Up's.
             h.key_down(Key::PageUp);
             h.step();
             let paged = scroll(&h);
@@ -15880,7 +14057,6 @@ mod chat_keys {
             focus_on(&mut h, &link(16));
             key(&mut h, Key::End, Modifiers::NONE);
             assert!(h.state().chat_panel.at_end && focused_on(&h, &link(16)), "{theme:?}: on link 16 at the end");
-            // Tab moves the keyboard in the frame it is pressed, the frame the long piece comes in.
             assert!(rig.agents.emit(&crate::chat_fixture::key(h.state()), ChatEvent::Text { delta: more.repeat(30) }));
             h.key_down(Key::Tab);
             h.step();
@@ -15890,24 +14066,18 @@ mod chat_keys {
         });
     }
 
-    /// The transcript's own Tab stop.
     const STOP: &str = "workspace.chat.transcript";
 
-    /// The canvas's controls of the diagram's boxes in the frame.
     fn boxes(h: &Harness<'static, Shell>) -> usize {
         ids(h).into_iter().filter(|i| i.starts_with("workspace.canvas.node.")).count()
     }
 
-    /// Whether the transcript's focus ring is painted, in the focus colour just inside its edge.
     fn ringed(h: &Harness<'static, Shell>) -> bool {
         let (focus, area) = (crate::ux::palette(h.state().state.theme.is_dark()).focus, h.state().chat_panel.area.unwrap());
         let ring = |s: &egui::Shape| matches!(s, egui::Shape::Rect(r) if r.stroke.color == egui::Color32::from(focus) && r.rect == area.shrink(2.0));
         h.output().shapes.iter().any(|c| ring(&c.shape))
     }
 
-    /// Six answered questions whose replies hold no link, at the design's window height, Order
-    /// selected on the canvas: the transcript at its end, with nothing in it to take the keyboard
-    /// but itself.
     fn plain_chat(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixture::Rig) {
         let (mut h, rig) = chat_harness(theme, true);
         let text = "The order keeps its lines, and each line names a product and how many. ".repeat(6);
@@ -15921,10 +14091,6 @@ mod chat_keys {
         (h, rig)
     }
 
-    /// With no link or button in it, Tab reaches the transcript itself, which a screen reader hears
-    /// as the conversation, and nothing moves; while it has the keyboard, the page keys scroll it in
-    /// a frame the key asks for, and Delete stays away from the canvas; not with the menu bar open,
-    /// also in the frame a click of the pointer or a screen reader opens it in, nor from the composer.
     #[test]
     fn the_transcript_takes_the_keyboard_for_its_page_keys_with_no_link_in_it() {
         in_both_appearances(|theme| {
@@ -15933,7 +14099,6 @@ mod chat_keys {
             let page = h.state().chat_panel.area.unwrap().height() - crate::ux::types::UI.line;
             let node = h.get_by_label("Conversation").accesskit_node();
             assert_eq!(node.role(), egui::accesskit::Role::Log, "{theme:?}: a screen reader hears what it is");
-            // The pointer leaves, so nothing shows for it; Tab from the agent's badge reaches the transcript.
             h.event(egui::Event::PointerMoved(egui::pos2(10.0, 600.0)));
             focus_on(&mut h, "workspace.chat.badge");
             assert!(!ringed(&h), "{theme:?}: no ring while the badge has the keyboard");
@@ -15956,11 +14121,9 @@ mod chat_keys {
             press_to(&mut h, Key::Home, 0.0, STOP);
             press_to(&mut h, Key::PageDown, page, STOP);
             press_to(&mut h, Key::End, room, STOP);
-            // Delete, which takes Order off the diagram while the canvas has the keys, stays away from it.
             h.state_mut().canvas.focused = true;
             key(&mut h, Key::Delete, Modifiers::NONE);
             assert!(focused_on(&h, STOP) && boxes(&h) == boxes_before, "{theme:?}: Delete left the canvas alone");
-            // The in-window menu bar holds the keys, also in the frame a click opens it in.
             h.state_mut().in_window_menu = true;
             key(&mut h, Key::F10, Modifiers::NONE);
             assert!(h.state().menu_bar.open.is_some() && focused_on(&h, STOP), "{theme:?}: F10 opens the bar's first menu");
@@ -15975,14 +14138,12 @@ mod chat_keys {
                 assert!(h.state().menu_bar.open.is_none(), "{theme:?}: Escape closed the menu bar, by the pointer: {pointer}");
             }
             h.state_mut().in_window_menu = false;
-            // The composer keeps Home: what is typed after it lands at its start.
             focus_on(&mut h, "workspace.chat.composer");
             h.event(egui::Event::Text("abc".into()));
             key(&mut h, Key::Home, Modifiers::NONE);
             h.event(egui::Event::Text("x".into()));
             h.run();
             assert_eq!((h.state().chat_panel.draft.as_str(), scroll(&h)), ("xabc", room), "{theme:?}: Home in the composer");
-            // With nothing holding the keyboard, the canvas takes Delete.
             h.ctx.memory_mut(|m| m.surrender_focus(crate::widgets::egui_id("workspace.chat.composer")));
             h.state_mut().canvas.focused = true;
             key(&mut h, Key::Delete, Modifiers::NONE);
@@ -15990,8 +14151,6 @@ mod chat_keys {
         });
     }
 
-    /// The history of B7 with 19 older conversations under its five, 24 rows at the design's window
-    /// height, the open one first: its later rows under the fold.
     fn long_history(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixture::Rig) {
         use crate::chat_store::{Row, fake::Kept};
         let (mut h, rig) = chat_harness(theme, true);
@@ -16016,31 +14175,21 @@ mod chat_keys {
         (h, rig)
     }
 
-    /// The id of the history's row `i`.
     fn row(i: usize) -> String {
         format!("workspace.chat.history.{i}")
     }
 
-    /// Whether the history's row `i` is listed and shows whole: inside the list, from where its
-    /// first row starts unscrolled to the panel's foot, where its resize handle ends.
     fn row_whole(h: &Harness<'static, Shell>, i: usize) -> bool {
         let (r, foot) = (rect_of(h, &row(i)), rect_of(h, "workspace.panel.resize").bottom());
         let first = r.top() - i as f32 * 50.0 + h.state().chat_panel.history_scroll;
         r.top() >= first && r.bottom() <= foot
     }
 
-    /// Presses `key_` and asserts that the keyboard went to the row `to`, which shows whole.
     fn press_to_row(h: &mut Harness<'static, Shell>, key_: Key, to: usize) {
         key(h, key_, Modifiers::NONE);
         assert!(focused_on(h, &row(to)) && row_whole(h, to), "{key_:?}: on {:?}, not row {to}", focused(h));
     }
 
-    /// While a row of the history has the keyboard, Page Down and Page Up move it by what shows less
-    /// a row, End and Home to the last row and the first, each brought whole into view, Home's own
-    /// frame drawing the list from its top; not with the keyboard nowhere, with the control key as
-    /// Windows and Linux send it, under the row's menu or the confirmation (a screen reader can put
-    /// the keyboard on a row there), or with the in-window menu bar open, also in the frame a click
-    /// opens it in.
     #[test]
     fn the_page_keys_move_the_keyboard_through_the_history() {
         in_both_appearances(|theme| {
@@ -16050,12 +14199,10 @@ mod chat_keys {
             assert!(scroll(&h) == 0.0 && focused(&h).is_none(), "{theme:?}: with the keyboard nowhere");
             let top = rect_of(&h, &row(0)).top();
             focus_on(&mut h, &row(0));
-            // 780 points show: a page is 730, fourteen rows on.
             for (key_, to) in [(Key::PageDown, 14), (Key::PageDown, 23), (Key::Home, 0), (Key::End, 23), (Key::PageUp, 9), (Key::PageUp, 0)] {
                 press_to_row(&mut h, key_, to);
             }
             assert_eq!(scroll(&h), 0.0, "{theme:?}: back at the top");
-            // The frame Home is pressed in draws the first row at the list's top: none comes after.
             press_to_row(&mut h, Key::End, 23);
             h.key_down(Key::Home);
             h.step();
@@ -16064,8 +14211,6 @@ mod chat_keys {
             h.run();
             key(&mut h, Key::End, Modifiers::CTRL.plus(Modifiers::COMMAND));
             assert!(focused_on(&h, &row(0)) && scroll(&h) == 0.0, "{theme:?}: not with the control key");
-            // ⇧F10 opens the row's menu and ⌫ the confirmation, each taking the keyboard; a screen
-            // reader can still put it on a row under them.
             for (key_, modifiers, menu) in [(Key::F10, Modifiers::SHIFT, true), (Key::Backspace, Modifiers::NONE, false)] {
                 key(&mut h, key_, modifiers);
                 focus_on(&mut h, &row(0));
@@ -16078,7 +14223,6 @@ mod chat_keys {
                 let closed = h.state().chat_panel.row_menu.is_none() && h.state().chat_panel.ask.is_none();
                 assert!(closed && focused_on(&h, &row(0)), "{theme:?}: Escape gives the row the keyboard back");
             }
-            // F10's menu bar leaves the keyboard on the row, and holds the keys.
             h.state_mut().in_window_menu = true;
             key(&mut h, Key::F10, Modifiers::NONE);
             assert!(h.state().menu_bar.open.is_some() && focused_on(&h, &row(0)), "{theme:?}: F10 opens the bar's first menu");
@@ -16096,11 +14240,6 @@ mod chat_keys {
         });
     }
 
-    /// From the first row, Tab lands on each row in turn, and Shift+Tab from the last on each back,
-    /// none skipped, each brought whole into view; the frame Tab moves the keyboard in asks for the
-    /// next, which brings it there. The wheel moves the list from the row with the keyboard; Home
-    /// and End bring the first and the last row back whole, the keyboard on them already; and a row
-    /// the wheel left just past either edge is reached all the same.
     #[test]
     fn tab_and_shift_tab_reach_every_row_of_the_history_and_it_follows() {
         in_both_appearances(|theme| {
@@ -16127,22 +14266,17 @@ mod chat_keys {
                 }
                 assert_eq!(&landed, order, "{theme:?}: every row in turn, Shift: {shift}");
             }
-            // The wheel leaves the first row or the last cut, the keyboard still on it, and the list
-            // stays there; Home or End brings it whole into view, though the keyboard stays.
             for (to, dy, key_) in [(0, -20.0, Key::Home), (23, 20.0, Key::End)] {
                 press_to_row(&mut h, key_, to);
                 let at = rect_of(&h, &row(to)).center();
                 h.event(egui::Event::PointerMoved(at));
                 let (unit, phase, source) = (egui::MouseWheelUnit::Point, egui::TouchPhase::Move, egui::MouseWheelSource::Wheel);
                 h.event(egui::Event::MouseWheel { unit, delta: egui::vec2(0.0, dy), modifiers: Modifiers::NONE, phase, source });
-                // The wheel's scroll eases in over a few frames.
                 h.run_steps(12);
                 h.run();
                 assert!(focused_on(&h, &row(to)) && !row_whole(&h, to), "{theme:?}: the wheel cut row {to}, the keyboard on it");
                 press_to_row(&mut h, key_, to);
             }
-            // The wheel can leave the next row just past either edge: Tab and Shift+Tab reach it. The
-            // pointer leaves, so no row shows its bin for it.
             h.event(egui::Event::PointerMoved(egui::pos2(10.0, 600.0)));
             for (from, scroll, shift, to) in [(15, 19.0, false, 16), (5, 249.0, true, 4)] {
                 focus_on(&mut h, &row(from));
@@ -16155,9 +14289,6 @@ mod chat_keys {
         });
     }
 
-    /// In the smallest window the history shows three rows whole and cuts the fourth: Tab from the
-    /// third reaches the fourth and the fifth, each brought whole into view, and End and Home its
-    /// ends. A page key moves at least to the next row that can be read, past rows that cannot.
     #[test]
     fn in_the_smallest_window_tab_and_the_page_keys_reach_every_row_of_the_history() {
         in_both_appearances(|theme| {
@@ -16171,8 +14302,6 @@ mod chat_keys {
             press_to_row(&mut h, Key::Home, 0);
             press_to_row(&mut h, Key::End, 4);
             press_to_row(&mut h, Key::Home, 0);
-            // A page is 130 points: Page Down from the first row goes past the two under it, which
-            // cannot be read, to the fourth; Page Up from there back to the first.
             if let Some(Ok(rows)) = h.state_mut().chat_panel.history.as_mut() {
                 rows[1].entry = Err("its provider is not one Archforge knows".into());
                 rows[2].entry = Err("its provider is not one Archforge knows".into());
@@ -16183,9 +14312,6 @@ mod chat_keys {
         });
     }
 
-    /// In the smallest window, with the four rows under the third unreadable, Tab from the third row
-    /// lands on the eighth, the next that can be read, far past the list's foot, and Shift+Tab from
-    /// there back on the third, far past its top; each brought whole into view.
     #[test]
     fn tab_and_shift_tab_reach_the_next_readable_row_past_unreadable_ones() {
         in_both_appearances(|theme| {
@@ -16208,7 +14334,6 @@ mod chat_keys {
     }
 }
 
-/// The history lists the project's conversations and opens one whole, read-only, resuming its program.
 #[test]
 fn the_history_lists_the_projects_conversations_and_opens_one_whole_and_read_only() {
     use crate::chat::ChatEvent;
@@ -16231,7 +14356,6 @@ fn the_history_lists_the_projects_conversations_and_opens_one_whole_and_read_onl
     let rows: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.chat.history.")).collect();
     assert_eq!(rows.len(), 2);
     assert!(painted_has(&h, "Today 14:26 · Claude · 2 messages") && painted_has(&h, "Today 14:26 · Claude · 1 message"), "{:?}", painted(&h));
-    // The older one, opened again: whole, read-only, its program not started until asked.
     let at = rect_of(&h, "workspace.chat.history.1").center();
     click(&mut h, at);
     let shown = h.state().chat_panel.chat.as_ref().unwrap();
@@ -16246,9 +14370,6 @@ fn the_history_lists_the_projects_conversations_and_opens_one_whole_and_read_onl
     assert_eq!(kept_chat(&h, &rig).turns.len(), 2, "its turns go on from where they were");
 }
 
-/// A chip removed before the first question stays removed when the conversation is opened again
-/// from Conversations (AR-227): it is kept in the project with the conversation, not drawn, and
-/// the next question's context line leaves it out. In both appearances.
 #[test]
 fn a_removed_chip_stays_removed_when_the_conversation_is_opened_again() {
     use crate::chat::ChatEvent;
@@ -16262,7 +14383,6 @@ fn a_removed_chip_stays_removed_when_the_conversation_is_opened_again() {
         chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
         let first = h.state().chat_panel.chat.as_ref().unwrap().id;
         assert_eq!(rig.store.kept(first).unwrap().row.removed, std::collections::BTreeSet::from([Chip::Diagram]), "{theme:?}");
-        // Another conversation, then the first again from Conversations.
         let at = rect_of(&h, "workspace.chat.new").center();
         click(&mut h, at);
         assert!(ids(&h).iter().any(|i| i == "workspace.chat.chip.diagram.remove"), "{theme:?}: a new conversation has every chip");
@@ -16284,9 +14404,6 @@ fn a_removed_chip_stays_removed_when_the_conversation_is_opened_again() {
     }
 }
 
-/// A chip removed in a conversation already in the project is kept at once, and putting it back is
-/// kept too (AR-227): opened again, the conversation shows the chip and sends it. In both
-/// appearances.
 #[test]
 fn putting_a_removed_chip_back_is_kept_with_the_conversation() {
     use crate::chat::ChatEvent;
@@ -16306,7 +14423,6 @@ fn putting_a_removed_chip_back_is_kept_with_the_conversation() {
         let writes = rig.store.log.lock().unwrap().len();
         crate::chat_panel::set_chip(h.state_mut(), Chip::Selection, false);
         assert_eq!(rig.store.log.lock().unwrap().len(), writes, "{theme:?}: nothing changed, nothing written");
-        // Opened again after another conversation: the chip is there and goes with the question.
         let at = rect_of(&h, "workspace.chat.new").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.chat.history").center();
@@ -16322,9 +14438,6 @@ fn putting_a_removed_chip_back_is_kept_with_the_conversation() {
     }
 }
 
-/// A chip removal the project refused is not lost (AR-227): the chip stays removed, the panel says
-/// the conversation could not be saved, and the next question keeps the whole set first, so the
-/// latest set is the one stored. In both appearances.
 #[test]
 fn a_refused_chip_removal_is_kept_again_with_the_next_question() {
     use crate::chat::ChatEvent;
@@ -16341,7 +14454,6 @@ fn a_refused_chip_removal_is_kept_again_with_the_next_question() {
         assert!(!ids(&h).iter().any(|i| i == "workspace.chat.chip.diagram.remove"), "{theme:?}: still removed here");
         assert!(painted_has(&h, "This conversation could not be saved: the disk is full"), "{theme:?}: {:?}", painted(&h));
         assert!(rig.store.kept(first).unwrap().row.removed.is_empty(), "{theme:?}: not kept yet");
-        // The project takes writes again: the next question keeps the removal before it goes.
         *rig.store.refuse.lock().unwrap() = None;
         ask_in_chat(&mut h, "And Payment?");
         let log = rig.store.log.lock().unwrap().clone();
@@ -16352,17 +14464,12 @@ fn a_refused_chip_removal_is_kept_again_with_the_next_question() {
     }
 }
 
-/// Answers every write the fake store holds back with a refusal, `why`.
 fn refuse_held(rig: &crate::chat_fixture::Rig, why: &str) {
     for (_, tx) in rig.store.held.lock().unwrap().drain(..) {
         let _ = tx.send(Err(crate::chat_store::Refusal::Failed(why.into())));
     }
 }
 
-/// A question asked while a chip removal is still unanswered waits for the set to be kept
-/// (AR-227): it is not written or sent first, and when the project refuses the set the question
-/// stays in the box with the reason; asked again once the project takes writes, the set is kept
-/// first. In both appearances.
 #[test]
 fn a_question_waits_for_an_unanswered_chip_removal_and_stays_when_it_is_refused() {
     use crate::chat::ChatEvent;
@@ -16383,7 +14490,6 @@ fn a_question_waits_for_an_unanswered_chip_removal_and_stays_when_it_is_refused(
         let log = rig.store.log.lock().unwrap().clone();
         assert_eq!(log[log.len() - 2..], ["chips", "chips"], "{theme:?}: the set is kept again first, the question waits: {log:?}");
         assert_eq!(sent_texts(&rig).len(), sent, "{theme:?}: nothing sent yet");
-        // The project refuses: the question stays in the box with the reason, nothing asked.
         refuse_held(&rig, "the disk is full");
         rig.store.hold.store(false, SeqCst);
         h.run();
@@ -16392,8 +14498,6 @@ fn a_question_waits_for_an_unanswered_chip_removal_and_stays_when_it_is_refused(
         assert_eq!(asks(&rig), asked, "{theme:?}: the question was not written");
         assert_eq!(sent_texts(&rig).len(), sent, "{theme:?}: not sent");
         assert!(rig.store.kept(first).unwrap().row.removed.is_empty(), "{theme:?}");
-        // Sent again: the set is kept, then the question goes without the diagram. Each answer is
-        // taken on a frame of its own (the window looks again every 100 ms while it waits).
         crate::chat_panel::send(h.state_mut());
         for _ in 0..3 {
             h.run();
@@ -16406,8 +14510,6 @@ fn a_question_waits_for_an_unanswered_chip_removal_and_stays_when_it_is_refused(
     }
 }
 
-/// A chip removal the project refuses after the removal was drawn is said without other input
-/// (AR-227): the panel keeps looking while the write is unanswered. In both appearances.
 #[test]
 fn a_late_refused_chip_removal_is_said_without_other_input() {
     use crate::chat::ChatEvent;
@@ -16428,8 +14530,6 @@ fn a_late_refused_chip_removal_is_said_without_other_input() {
     }
 }
 
-/// The Chat panel's history of page 07 (B7): five conversations kept, the first open, the history
-/// shown; their ids in the list's order.
 fn chat_history(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixture::Rig, Vec<archforge_mof::Uuid>) {
     let (mut h, rig) = chat_harness(theme, true);
     let chats = crate::chat_fixture::history(h.state_mut(), &rig).unwrap();
@@ -16437,40 +14537,30 @@ fn chat_history(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixtu
     (h, rig, chats)
 }
 
-/// The pointer moved to `at`, nothing pressed.
 fn point_at(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));
     h.run();
 }
 
-/// The widget the keyboard is on, by automation id.
 fn focused(h: &Harness<'static, Shell>) -> Option<String> {
     let id = h.ctx.memory(|m| m.focused())?;
     h.state().widgets().iter().find(|w| crate::widgets::egui_id(&w.id) == id).map(|w| w.id.clone())
 }
 
-/// The keyboard put on the control `id`, as Tab would bring it there.
 fn focus_on(h: &mut Harness<'static, Shell>, id: &str) {
     h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(id)));
     h.run();
 }
 
-/// Moves the fixed clock on by `secs` and draws a frame.
 fn later(h: &mut Harness<'static, Shell>, rig: &crate::chat_fixture::Rig, secs: u64) {
     rig.now.fetch_add(secs, std::sync::atomic::Ordering::Relaxed);
     h.run();
 }
 
-/// The folders the fake host removed.
 fn forgotten(rig: &crate::chat_fixture::Rig) -> Vec<String> {
     rig.agents.forgotten.lock().unwrap().clone()
 }
 
-/// B7a to B7c through the bin (AR-217): the bin shows on the row the pointer is on, the
-/// confirmation names the conversation and what deleting does, starts on Cancel and Escape gives
-/// the row its focus back; Delete takes the row away, writes one deletion, leaves the model and its
-/// undo history alone, and the toast offers Undo, which brings the conversation back whole without
-/// its folder ever being removed, and the row returns in its place with the keyboard on it.
 #[test]
 fn the_bin_asks_first_and_undo_on_the_toast_brings_the_conversation_back_whole() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -16530,20 +14620,14 @@ fn the_bin_asks_first_and_undo_on_the_toast_brings_the_conversation_back_whole()
         assert_eq!(focused(&h).as_deref(), Some("workspace.chat.history.2"), "{theme:?}: in its place, with the keyboard on it");
         later(&mut h, &rig, 60);
         assert!(forgotten(&rig).is_empty(), "{theme:?}: a conversation brought back keeps its folder");
-        // The pointer was used last: no ring shows on the row the keyboard is on.
         assert!(!crate::settings::keyboard_last(&h.ctx));
     }
 }
 
-/// The row's menu (right-click, the menu key, ⇧F10) and ⌫ or Delete on the focused row open the
-/// same confirmation; the toast stays while the pointer is on it and closes eight seconds after,
-/// only then letting the folder go; ⌘Z meanwhile is the model's undo and never brings the
-/// conversation back; and while the toast is up, a new conversation skips the deleted one's label.
 #[test]
 fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_closes() {
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
     let row = rect_of(&h, "workspace.chat.history.0");
-    // With the canvas holding the keys, the menu's keys never reach it.
     h.state_mut().canvas.focused = true;
     let selected = h.state().session.as_ref().unwrap().view().selection.clone();
     let revision = h.state().session.as_ref().unwrap().revision();
@@ -16560,14 +14644,12 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
     click(&mut h, at);
     assert!(h.state().chat_panel.ask.as_ref().is_some_and(|a| a.chat == chats[0]), "the menu's item asks");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // The keys on the focused row act alone: with a modifier ⌫, Delete and the menu key ask nothing.
     focus_on(&mut h, "workspace.chat.history.0");
     for (k, more) in [egui::Key::Backspace, egui::Key::Delete, egui::Key::Menu].into_iter().flat_map(|k| NOT_ALONE.map(|m| (k, m))) {
         key(&mut h, k, more);
         let quiet = h.state().chat_panel.ask.is_none() && h.state().chat_panel.row_menu.is_none();
         assert!(quiet && focused(&h).as_deref() == Some("workspace.chat.history.0"), "{k:?} with {more:?}");
     }
-    // The keys on the focused row: ⌫, Delete, the menu key and ⇧F10.
     for (k, m, menu) in [
         (egui::Key::Backspace, egui::Modifiers::NONE, false),
         (egui::Key::Delete, egui::Modifiers::NONE, false),
@@ -16587,7 +14669,6 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
                 h.state().chat_panel.row_menu.as_ref().is_some_and(|r| r.chat == chats[0] && r.reached == Some(0)),
                 "{k:?} opens the menu, Open reached"
             );
-            // Its keys act alone: with a modifier they move, pick and close nothing.
             for (k, more) in [egui::Key::ArrowDown, egui::Key::Enter, egui::Key::Escape].into_iter().flat_map(|k| NOT_ALONE.map(|m| (k, m))) {
                 key(&mut h, k, more);
                 let open = h.state().chat_panel.row_menu.as_ref().is_some_and(|r| r.reached == Some(0));
@@ -16601,7 +14682,6 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.state().chat_panel.ask.is_none());
     }
-    // Deleted with Enter on the focused Delete button.
     focus_on(&mut h, "workspace.chat.history.0");
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
@@ -16610,19 +14690,16 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
     h.run();
     let key_of = chats[0].to_string();
     assert!(rig.store.kept(chats[0]).is_none());
-    // ⌘Z with nothing focused is the model's: the conversation stays deleted.
     h.ctx.memory_mut(|m| m.surrender_focus(crate::widgets::egui_id("workspace.chat.history.0")));
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     h.run();
     assert!(rig.store.kept(chats[0]).is_none() && !rig.store.log.lock().unwrap().contains(&"restore"), "⌘Z never restores");
-    // A new conversation while Undo is offered: past Chat 5, the deleted one's label, the highest.
     let at = rect_of(&h, "workspace.chat.new").center();
     click(&mut h, at);
     ask_in_chat(&mut h, "A new question");
     assert_eq!(h.state().chat_panel.chat.as_ref().and_then(|c| c.origin.clone()).as_deref(), Some("Chat 6"));
     let at = rect_of(&h, "workspace.chat.history").center();
     click(&mut h, at);
-    // The pointer on the toast holds it past its time.
     let toast = rect_of(&h, "workspace.chat.toast");
     point_at(&mut h, toast.center());
     for _ in 0..6 {
@@ -16630,7 +14707,6 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
     }
     assert!(ids(&h).iter().any(|i| i == "workspace.chat.toast"), "held while the pointer is on it");
     point_at(&mut h, egui::pos2(10.0, 600.0));
-    // So does the keyboard on Undo.
     focus_on(&mut h, "workspace.chat.toast.undo");
     for _ in 0..6 {
         later(&mut h, &rig, 5);
@@ -16645,8 +14721,6 @@ fn the_menu_and_the_keys_ask_the_same_and_the_folder_goes_only_when_the_toast_cl
     assert_eq!(forgotten(&rig), [key_of], "its folder goes once the toast closed, and only its");
 }
 
-/// ⇧F10 on the focused row opens its menu only as itself: with Alt more, a Mac's Control or the
-/// command key of either shape it opens nothing, and the keyboard stays on the row.
 #[test]
 fn shift_f10_opens_a_conversations_menu_only_with_shift_alone() {
     use egui::Modifiers as M;
@@ -16663,16 +14737,10 @@ fn shift_f10_opens_a_conversations_menu_only_with_shift_alone() {
     });
 }
 
-/// Deleting the open conversation while its reply runs (AR-217): the confirmation says the reply
-/// stops first; its reply so far is kept and its turn ends stopped, both written before the
-/// deletion; the next row opens and takes the keyboard, then the one above; the last one deleted
-/// leaves a new empty conversation (B2) and the keyboard on New conversation.
 #[test]
 fn the_open_conversation_stops_first_and_gives_way_to_the_next_one() {
     use crate::chat::ChatEvent;
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
-    // The first conversation, open, asked again and answering. The panel itself keeps the history
-    // shut while a reply runs; it is shown here as when one starts while it is open.
     let at = rect_of(&h, "workspace.chat.history").center();
     click(&mut h, at);
     ask_in_chat(&mut h, "And the rest?");
@@ -16700,7 +14768,6 @@ fn the_open_conversation_stops_first_and_gives_way_to_the_next_one() {
     assert_eq!(h.state().chat_panel.chat.as_ref().map(|c| c.id), Some(chats[1]), "the next one opens");
     assert_eq!(h.state().chat_panel.view, crate::chat_panel::View::History, "the history stays");
     assert_eq!(focused(&h).as_deref(), Some("workspace.chat.history.0"));
-    // The last row of the list, open: the one above opens.
     let last = rect_of(&h, "workspace.chat.history.3").center();
     click(&mut h, last);
     let at = rect_of(&h, "workspace.chat.history").center();
@@ -16712,7 +14779,6 @@ fn the_open_conversation_stops_first_and_gives_way_to_the_next_one() {
     h.run();
     assert_eq!(h.state().chat_panel.chat.as_ref().map(|c| c.id), Some(chats[3]), "the one above opens");
     assert_eq!(focused(&h).as_deref(), Some("workspace.chat.history.2"), "the row above takes the keyboard");
-    // Then every other one: the last leaves a new, empty conversation and New conversation.
     for _ in 0..3 {
         focus_on(&mut h, "workspace.chat.history.0");
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
@@ -16726,9 +14792,6 @@ fn the_open_conversation_stops_first_and_gives_way_to_the_next_one() {
     assert_eq!(focused(&h).as_deref(), Some("workspace.chat.new"));
 }
 
-/// A deletion confirmed while its conversation's question is still on its way to the project waits
-/// for it: the question lands first, its turn ends stopped, then the deletion; Undo then brings
-/// back a conversation with no turn left running (AR-217).
 #[test]
 fn a_deletion_waits_for_a_question_on_its_way() {
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
@@ -16759,11 +14822,6 @@ fn a_deletion_waits_for_a_question_on_its_way() {
     assert!(back.turns.iter().all(|t| t.outcome != crate::chat_store::Outcome::Running), "no turn left running");
 }
 
-/// Undo pressed before the deletion finished runs once it has, and keeps the folder; a deletion
-/// whose toast is still up when its project closes, or when Archforge quits, lets its folder go
-/// then; one still waiting for the project then hands its answer to the host, which lets the
-/// folder go only once deleted, and an Undo still waiting keeps it once the conversation is back
-/// (AR-217).
 #[test]
 fn undo_before_the_deletion_finished_runs_after_it_and_closing_or_quitting_settles_the_folders() {
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
@@ -16785,7 +14843,6 @@ fn undo_before_the_deletion_finished_runs_after_it_and_closing_or_quitting_settl
     assert_eq!(log.iter().rev().take(2).rev().copied().collect::<Vec<_>>(), ["delete", "restore"], "{log:?}");
     assert!(rig.store.kept(chats[2]).is_some(), "brought back");
     assert!(forgotten(&rig).is_empty());
-    // A toast still up when the project closes: its folder goes.
     let row = rect_of(&h, "workspace.chat.history.3");
     point_at(&mut h, row.center());
     let bin = rect_of(&h, "workspace.chat.history.3.delete");
@@ -16796,7 +14853,6 @@ fn undo_before_the_deletion_finished_runs_after_it_and_closing_or_quitting_settl
     h.state_mut().close_project();
     h.run();
     assert_eq!(forgotten(&rig), [chats[3].to_string()], "closing the project settles it");
-    // And at quit: a toast still up in the project shown lets its folder go.
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
     let row = rect_of(&h, "workspace.chat.history.4");
     point_at(&mut h, row.center());
@@ -16806,8 +14862,6 @@ fn undo_before_the_deletion_finished_runs_after_it_and_closing_or_quitting_settl
     click(&mut h, at);
     h.state_mut().before_exit();
     assert_eq!(forgotten(&rig), [chats[4].to_string()], "quitting settles it");
-    // Quitting while a deletion, and another one's Undo, wait for the writer: the host takes
-    // their answers; the deleted one's folder goes, the one brought back keeps its own.
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
     rig.store.hold.store(true, std::sync::atomic::Ordering::SeqCst);
     for (row, undo) in [(4, false), (3, true)] {
@@ -16830,10 +14884,6 @@ fn undo_before_the_deletion_finished_runs_after_it_and_closing_or_quitting_settl
     assert!(rig.store.kept(chats[3]).is_some() && rig.store.kept(chats[4]).is_none());
 }
 
-/// Undo pressed before the deletion answered, then the project closed (AR-218): the host is handed
-/// both answers. When the deletion fails and the restoration after it fails too (the project could
-/// not read its list), the conversation is still listed and its folder stays; only a deletion that
-/// was made and a restoration that did not bring it back let the folder go.
 #[test]
 fn an_undo_before_a_failed_deletion_keeps_the_folder_of_a_conversation_still_listed_at_close() {
     use crate::chat_store::{Answer, Refusal};
@@ -16850,7 +14900,6 @@ fn an_undo_before_a_failed_deletion_keeps_the_folder_of_a_conversation_still_lis
         click(&mut h, at);
         h.state_mut().close_project();
         h.run();
-        // The writer answers the deletion as the case says, then refuses the restoration.
         let held: Vec<_> = std::mem::take(&mut *rig.store.held.lock().unwrap());
         let kinds: Vec<&str> = held.iter().map(|(w, _)| w.kind()).collect();
         assert_eq!(kinds, ["delete", "restore"], "both wait for the writer");
@@ -16869,8 +14918,6 @@ fn an_undo_before_a_failed_deletion_keeps_the_folder_of_a_conversation_still_lis
     }
 }
 
-/// Only some refusals of a restoration mean the conversation stays deleted: a changed branch may
-/// still list it, so its folder stays, while the refusals that always let it go still do.
 #[test]
 fn a_restore_refused_for_a_changed_branch_keeps_the_folder_and_only_that_reason_decides() {
     use crate::chat_store::{Answer, Refusal};
@@ -16892,7 +14939,6 @@ fn a_restore_refused_for_a_changed_branch_keeps_the_folder_and_only_that_reason_
             click(&mut h, at);
             let at = rect_of(&h, "workspace.chat.toast.undo").center();
             click(&mut h, at);
-            // The writes are answered and never run: the new branch still holds the conversation.
             let held: Vec<_> = std::mem::take(&mut *rig.store.held.lock().unwrap());
             let mut answers = [Ok(Answer::Deleted { before: "0".repeat(32) }), Err(refusal.clone())].into_iter();
             for (_, tx) in held {
@@ -16907,10 +14953,6 @@ fn a_restore_refused_for_a_changed_branch_keeps_the_folder_and_only_that_reason_
     }
 }
 
-/// A deleted branch lets go of the folders of the conversations only on it, a running program
-/// ended first, once it is seen gone and only then: no refusal lets go of any, nor does a project
-/// that stopped answering. An answer still comes after the project closed, and at quit one that
-/// has come is taken; a conversation a panel shows keeps its folder. In both appearances.
 #[test]
 fn a_deleted_branchs_conversation_folders_go_only_once_it_is_seen_gone() {
     use crate::BranchNotDeleted::{Failed, InUse, Moved, Unclear};
@@ -16956,11 +14998,6 @@ fn a_deleted_branchs_conversation_folders_go_only_once_it_is_seen_gone() {
     }
 }
 
-/// A conversation started while the host removes its private folder (AR-218), as a copy of the
-/// project can: the host refuses the start, the turn says it is not started yet as the conversation
-/// is being removed (AR-225), with Send again, and nothing hangs; the refused start keeps the
-/// folder although the deletion went through, and once the removal is done, Send again starts it.
-/// In both appearances.
 #[test]
 fn a_conversation_started_while_its_folder_is_being_removed_says_so_and_sends_again_once_done() {
     use crate::ai_agents::FolderGoes;
@@ -16973,14 +15010,12 @@ fn a_conversation_started_while_its_folder_is_being_removed_says_so_and_sends_ag
         let _ = crate::chat::end(h.state(), &key);
         h.run();
         assert!(rig.agents.running.lock().unwrap().is_empty(), "its program ended");
-        // A copy of the project deleted it, and its folder's removal waits for that project's answer.
         let (tx, rx) = std::sync::mpsc::channel();
         let removal = crate::ai_agents::AgentHost::forget_after(&*rig.agents, &key, vec![(rx, FolderGoes::IfDeleted)]);
         let starts = chat_calls(&rig).0;
         ask_in_chat(&mut h, "Second question");
         assert_eq!(chat_calls(&rig).0, starts + 1, "a start was asked");
         assert!(rig.agents.running.lock().unwrap().is_empty(), "and refused");
-        // Its own card says why and what to do (AR-225), not the generic No answer.
         assert!(
             painted_has(&h, "Not started yet") && painted_has(&h, "This conversation is being removed. Try again in a moment."),
             "{theme:?}: {:?}",
@@ -16989,7 +15024,6 @@ fn a_conversation_started_while_its_folder_is_being_removed_says_so_and_sends_ag
         assert!(!painted_has(&h, "No answer") && !painted_has(&h, "Claude stopped before answering."));
         assert!(ids(&h).iter().any(|i| i == "workspace.chat.turn.2.retry"), "{theme:?}: Send again is offered");
         assert!(ids(&h).iter().any(|i| i == "workspace.chat.send"), "the composer is free: nothing hangs");
-        // The copy's deletion went through, but a panel here asked for the conversation: its folder stays.
         tx.send(Ok(Answer::Deleted { before: "0".repeat(32) })).unwrap();
         rig.agents.settle_after();
         assert_eq!(removal.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), Ok(false));
@@ -17001,8 +15035,6 @@ fn a_conversation_started_while_its_folder_is_being_removed_says_so_and_sends_ag
     }
 }
 
-/// When a re-read of the list fails, the rows read before stay and their changes are off, saying
-/// why: the bin and the menu's item are disabled and ⌫ asks nothing (AR-217).
 #[test]
 fn with_chat_writing_off_the_bin_and_the_item_are_disabled_and_say_why() {
     let (mut h, rig, chats) = chat_history(ThemeKind::Dark);
@@ -17027,13 +15059,11 @@ fn with_chat_writing_off_the_bin_and_the_item_are_disabled_and_say_why() {
     focus_on(&mut h, "workspace.chat.history.2");
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert!(h.state().chat_panel.ask.is_none() && rig.store.kept(chats[2]).is_some(), "nor ⌫");
-    // A row that cannot be read gets a disabled bin of its own.
     let unreadable = crate::chat_store::Listed { id: chats[0], entry: Err("its provider is not one Archforge knows".into()) };
     let panel = crate::chat_panel::Panel::default();
     assert_eq!(crate::chat_delete::refusal(&panel, &unreadable.entry).as_deref(), Some("This conversation cannot be read"));
 }
 
-/// A title holding the confirmation's own placeholders is shown as it was typed (AR-217).
 #[test]
 fn a_title_holding_placeholders_is_named_as_typed_in_the_confirmation() {
     let (mut h, rig, chats) = chat_history(ThemeKind::Light);
@@ -17048,8 +15078,6 @@ fn a_title_holding_placeholders_is_named_as_typed_in_the_confirmation() {
     assert_eq!(summary.as_deref(), Some("Why {agent} said {when} and {messages} · 12 messages with Codex, yesterday"));
 }
 
-/// A conversation's age in its confirmation: today, yesterday, a day and month this year, with the
-/// year before.
 #[test]
 fn a_conversations_age_says_today_yesterday_or_its_date() {
     crate::i18n::set_language("en");
@@ -17061,7 +15089,6 @@ fn a_conversations_age_says_today_yesterday_or_its_date() {
     assert_eq!(crate::chat_delete::age(clock.now - 400 * day, clock), "3 Oct 2025");
 }
 
-/// A tool row comes from the channel's answer; an origin acts only while its turn runs.
 #[test]
 fn a_tool_row_is_worded_from_the_channels_answer_and_only_a_running_turn_of_the_project_shown_may_act() {
     use crate::chat::ChatEvent;
@@ -17079,23 +15106,18 @@ fn a_tool_row_is_worded_from_the_channels_answer_and_only_a_running_turn_of_the_
         ("engine.execute", Some("diagram.get"), crate::chat_store::ToolStatus::Done)
     );
     assert!(facts.anchors.iter().any(|a| a.role == crate::chat_store::AnchorRole::Read && a.metaclass == "sketch_class"), "{facts:?}");
-    // The window's own controls and the command list make no row.
     fx::call(h.state_mut(), "engine.commands", serde_json::json!({})).unwrap();
     assert_eq!(kept_chat(&h, &rig).messages.len(), kept.messages.len());
     chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
-    // Its turn over, the conversation's origin may not act.
     let refused =
         fx::call(h.state_mut(), "engine.execute", serde_json::json!({ "command": "diagram.get", "params": { "diagram": diagram.to_string() } }));
     assert!(refused.unwrap_err().contains("has no turn running"));
 }
 
-/// The messages the fake agent was sent, in order.
 fn sent_texts(rig: &crate::chat_fixture::Rig) -> Vec<String> {
     rig.agents.sent.lock().unwrap().iter().map(|(_, t)| t.clone()).collect()
 }
 
-/// A Stop the program never answers ends the program and the turn after the grace, so the panel
-/// never sticks; closing a project lets its conversation go until its program has ended.
 #[test]
 fn a_stop_the_program_never_answers_ends_the_turn_after_the_grace() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -17113,8 +15135,6 @@ fn a_stop_the_program_never_answers_ends_the_turn_after_the_grace() {
     assert!(ids(&h).iter().any(|i| i == "workspace.chat.send"));
 }
 
-/// A reply cut to its limit is kept marked shortened, and says so read back; a conversation opened
-/// again while its program still ends waits for that end before its next question starts it again.
 #[test]
 fn a_cut_reply_is_kept_shortened_and_a_conversation_reopened_while_ending_waits_for_its_end() {
     use crate::chat::ChatEvent;
@@ -17128,7 +15148,6 @@ fn a_cut_reply_is_kept_shortened_and_a_conversation_reopened_while_ending_waits_
         "kept cut and marked"
     );
     assert!(painted_has(&h, "The reply was shortened to fit."));
-    // Let go of, then opened again while its program still ends (held as a slow program's end).
     let id = h.state().chat_panel.chat.as_ref().unwrap().id;
     let key = crate::chat_fixture::key(h.state());
     rig.agents.hold_ends.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -17150,9 +15169,6 @@ fn a_cut_reply_is_kept_shortened_and_a_conversation_reopened_while_ending_waits_
     assert!(sent_texts(&rig).last().is_some_and(|t| t.starts_with("Go on")));
 }
 
-/// A card says why its turn cannot be undone: a version in view is only for now, and a Restore
-/// ends that history for good, however the new session's revisions happen to fall. Never by the
-/// numbers of another session: a card does not move to undone because a revision matches.
 #[test]
 fn a_cards_undo_goes_by_the_history_its_turn_was_made_in() {
     use crate::chat::ChatEvent;
@@ -17188,7 +15204,6 @@ fn a_cards_undo_goes_by_the_history_its_turn_was_made_in() {
         chat_event(&mut h, &rig, ChatEvent::TurnEnded(crate::chat::TurnEnd::Completed));
         assert_eq!(refusal(&h), None, "{theme:?}");
         assert!(ids(&h).iter().any(|i| i == undo));
-        // A version in view: the history is only set aside, and comes back with current work.
         let preview = another(&mut h);
         h.state_mut().show_version(preview, "c1".into());
         h.run();
@@ -17199,7 +15214,6 @@ fn a_cards_undo_goes_by_the_history_its_turn_was_made_in() {
         h.run();
         assert_eq!(refusal(&h), None, "{theme:?}: as it was");
         assert!(ids(&h).iter().any(|i| i == undo));
-        // A Restore: a new session and a new history, whichever revision it is at.
         let restored = another(&mut h);
         h.state_mut().install(restored, false);
         h.run();
@@ -17219,8 +15233,6 @@ fn a_cards_undo_goes_by_the_history_its_turn_was_made_in() {
     }
 }
 
-/// The branch a project was left on goes with its opening, stays through being opened again, and
-/// reads as none from a file from before branches or when it is planted and too long.
 #[test]
 fn the_branch_a_project_was_left_on_is_kept_with_it() {
     let (mut h, host) = saving_harness(None, None);
@@ -17241,8 +15253,6 @@ fn the_branch_a_project_was_left_on_is_kept_with_it() {
     assert_eq!(planted.branch_of(std::path::Path::new("/tmp/Planted.archforge")), None);
 }
 
-/// A project that could not open on its branch says so in the status bar, in both appearances, and
-/// opens on `main` from then on.
 #[test]
 fn the_status_bar_says_why_a_project_is_not_on_its_branch() {
     use crate::BranchNotice::{CannotOpen, Gone};
@@ -17262,8 +15272,6 @@ fn the_status_bar_says_why_a_project_is_not_on_its_branch() {
     }
 }
 
-/// A failed attempt's cut reply does not mark the next attempt's: Send again starts the turn's
-/// per-attempt state afresh.
 #[test]
 fn send_again_starts_the_attempts_state_afresh() {
     use crate::chat::{ChatEvent, FailureKind};
@@ -17271,7 +15279,6 @@ fn send_again_starts_the_attempts_state_afresh() {
     ask_in_chat(&mut h, "Write a lot");
     chat_event(&mut h, &rig, ChatEvent::Text { delta: "y".repeat(crate::chat_panel::REPLY_BYTES + 10) });
     chat_event(&mut h, &rig, failed_turn(FailureKind::Other));
-    // (The long reply has scrolled its card's Send again out of view: sent again as the card does.)
     crate::chat_panel::retry(h.state_mut(), None);
     h.run();
     let turn = h.state().chat_panel.chat.as_ref().unwrap().turns.last().unwrap();
@@ -17287,8 +15294,6 @@ fn send_again_starts_the_attempts_state_afresh() {
     assert_eq!(replies, [true, false], "the first attempt's reply was cut, the second's not");
 }
 
-/// Closing a project while a reply runs ends its turn as stopped there and then, the reply so far
-/// kept, written to that project: for the project shown and for a parked one.
 #[test]
 fn closing_a_project_while_a_reply_runs_keeps_the_reply_and_the_stopped_turn() {
     use crate::chat::ChatEvent;
@@ -17299,7 +15304,6 @@ fn closing_a_project_while_a_reply_runs_keeps_the_reply_and_the_stopped_turn() {
             .filter_map(|m| if let StoredBody::Reply { text, complete, .. } = &m.body { Some((text.clone(), *complete)) } else { None })
             .collect()
     };
-    // Shown.
     let (mut h, rig) = chat_harness(ThemeKind::Light, true);
     ask_in_chat(&mut h, "Explain Order");
     chat_event(&mut h, &rig, ChatEvent::Text { delta: "Order holds".into() });
@@ -17310,7 +15314,6 @@ fn closing_a_project_while_a_reply_runs_keeps_the_reply_and_the_stopped_turn() {
     let kept = rig.store.kept(id).unwrap();
     assert_eq!(kept.turns[0].outcome, Outcome::Stopped);
     assert_eq!(replies(&kept), [("Order holds".to_string(), false)]);
-    // Parked: its stop asked when its tab was left, not answered before it closes.
     let (mut h, rig) = chat_harness(ThemeKind::Light, true);
     ask_in_chat(&mut h, "Explain Payment");
     chat_event(&mut h, &rig, ChatEvent::Text { delta: "Payment is".into() });
@@ -17328,7 +15331,6 @@ fn closing_a_project_while_a_reply_runs_keeps_the_reply_and_the_stopped_turn() {
     assert!(rig.store.projects.lock().unwrap().iter().all(|p| p.ends_with("Commerce platform.archforge")), "written to its own project");
 }
 
-/// Leaving the tab stops the running turn, written to its own project; closing ends the conversation.
 #[test]
 fn leaving_the_projects_tab_stops_its_running_turn_and_closing_it_ends_its_conversation() {
     use crate::chat::ChatEvent;
@@ -17339,14 +15341,12 @@ fn leaving_the_projects_tab_stops_its_running_turn_and_closing_it_ends_its_conve
     h.state_mut().open_project(crate::Opened { name: "Second".into(), path: "/tmp/Second.archforge".into(), ..Default::default() });
     h.run();
     assert_eq!(chat_calls(&rig).2, 1, "leaving the tab stopped the turn");
-    // Its end arrives while it is parked, and is written to its own project.
     assert!(rig.agents.emit(&key, ChatEvent::TurnEnded(crate::chat::TurnEnd::Stopped)));
     h.run();
     let parked = h.state().tabs[first].parked.as_ref().unwrap();
     let id = parked.chat_panel.chat.as_ref().unwrap().id;
     assert_eq!(rig.store.kept(id).unwrap().turns[0].outcome, crate::chat_store::Outcome::Stopped);
     assert!(rig.store.projects.lock().unwrap().iter().all(|p| p.ends_with("Commerce platform.archforge")));
-    // A parked turn whose stop is never answered ends after the grace, against its own project.
     let (mut h2, rig2) = chat_harness(ThemeKind::Light, true);
     ask_in_chat(&mut h2, "Another long question");
     let first2 = h2.state().active.unwrap();
@@ -17358,14 +15358,11 @@ fn leaving_the_projects_tab_stops_its_running_turn_and_closing_it_ends_its_conve
     let id2 = parked.chat_panel.chat.as_ref().unwrap().id;
     assert_eq!(rig2.store.kept(id2).unwrap().turns[0].outcome, crate::chat_store::Outcome::Stopped);
     assert_eq!(chat_calls(&rig2).3, 1, "its program was ended");
-    // Closing it ends its program.
     h.state_mut().close_tab(first);
     h.run();
     assert_eq!(chat_calls(&rig).3, 1, "closing the project ended its conversation");
 }
 
-/// Chat's workspace with a schema selected and File ▸ Generate… open for it, and the queue of
-/// control requests attached as the app attaches it on every start. The sender keeps the queue open.
 fn generate_with_the_queue(
     theme: ThemeKind,
 ) -> (Harness<'static, Shell>, std::sync::Arc<crate::ai_agents::fake::Fake>, std::sync::mpsc::Sender<crate::control::ControlRequest>) {
@@ -17382,7 +15379,6 @@ fn generate_with_the_queue(
     (h, f, queue)
 }
 
-/// AR-244: the queue is attached on every start, so it must not read as the person's agent access.
 #[test]
 fn generate_says_agent_access_is_off_with_the_queue_attached_and_no_control_port() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -17390,7 +15386,6 @@ fn generate_says_agent_access_is_off_with_the_queue_attached_and_no_control_port
         assert!(h.state().control.is_some(), "{theme:?}: the queue is attached");
         assert!(painted_has(&h, "Agent access is off: start Archforge with --control <port>"), "{theme:?}: {:?}", painted(&h));
         assert!(!painted_has(&h, "Agent access is on"), "{theme:?}: {:?}", painted(&h));
-        // Chat's access is its own: a conversation holding it leaves the message alone.
         assert!(f.access(true), "{theme:?}");
         h.run();
         assert!(h.state().chats.holds_access(), "{theme:?}");
@@ -17399,18 +15394,15 @@ fn generate_says_agent_access_is_off_with_the_queue_attached_and_no_control_port
     }
 }
 
-/// AR-244: only the person's own access says on, whether or not the queue or Chat's access is there.
 #[test]
 fn generate_says_agent_access_is_on_when_the_person_turned_it_on_for_this_start() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, f, _queue) = generate_with_the_queue(theme);
-        // The worded notation before the sketch's: the scope is worded by the element's own.
         h.state_mut().notation_uis = SKETCH_UIS;
         h.state_mut().set_own_agent_access(true);
         h.run();
         assert!(painted_has(&h, "Agent access is on: a connected agent reads this context through MCP."), "{theme:?}: {:?}", painted(&h));
         assert!(!painted_has(&h, "Agent access is off"), "{theme:?}: {:?}", painted(&h));
-        // A conversation holding Chat's access and giving it back changes nothing.
         assert!(f.access(true), "{theme:?}");
         h.run();
         assert!(painted_has(&h, "Agent access is on: a connected agent"), "{theme:?}: {:?}", painted(&h));
@@ -17418,7 +15410,6 @@ fn generate_says_agent_access_is_on_when_the_person_turned_it_on_for_this_start(
         h.run();
         assert!(!h.state().chats.holds_access(), "{theme:?}");
         assert!(painted_has(&h, "Agent access is on: a connected agent"), "{theme:?}: {:?}", painted(&h));
-        // The flag alone decides: with no queue at all it still says on.
         h.state_mut().control = None;
         h.run();
         assert!(painted_has(&h, "Agent access is on: a connected agent"), "{theme:?}: {:?}", painted(&h));
@@ -17427,7 +15418,6 @@ fn generate_says_agent_access_is_on_when_the_person_turned_it_on_for_this_start(
     }
 }
 
-/// A window over `shell`, as the workspace harness builds one.
 fn harness_over(shell: Shell) -> Harness<'static, Shell> {
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, shell: &mut Shell| {
@@ -17440,13 +15430,6 @@ fn harness_over(shell: Shell) -> Harness<'static, Shell> {
     h
 }
 
-/// Opens the fake notation's sample model on a sketch diagram in the context's project, as the app's
-/// notations open theirs: the package Commerce with Customer, Order, PricingService, Product,
-/// OrderLine, Payment, Catalog and CardPayment laid out in three rows, their attributes and
-/// operations, the associations places (Customer to Order), holds (Order to OrderLine), and the
-/// unnamed ones between OrderLine and Product, Catalog and Product and Order and Payment, and
-/// CardPayment a kind of Payment, every line drawn and the named ones labelled; saved, with nothing
-/// to undo. Gives the diagram's id.
 fn open_sample(cx: &mut crate::cx::Ctx) -> Result<archforge_mof::Uuid, String> {
     let session = cx.session.as_mut().ok_or("the sample needs a session")?;
     let mut run = |cmd: &str, p: serde_json::Value| -> Result<String, String> {
@@ -17508,7 +15491,6 @@ fn open_sample(cx: &mut crate::cx::Ctx) -> Result<archforge_mof::Uuid, String> {
         run("diagram.label", serde_json::json!({ "edge": edge.to_string(), "kind": "name", "at": "middle" }))?;
     }
     run("view.select", serde_json::json!({ "ids": [] }))?;
-    // Read back from its rows, as an opening reads a project: saved, with nothing to undo.
     let (tables, junctions) = NOTATIONS.storage();
     let rows = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
     let n = std::sync::atomic::AtomicU64::new(1 << 32);
@@ -17525,7 +15507,6 @@ fn open_sample(cx: &mut crate::cx::Ctx) -> Result<archforge_mof::Uuid, String> {
     Ok(d)
 }
 
-/// [`related_sample`] in `theme` in a window of `size`.
 fn related_sample_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, std::collections::BTreeMap<String, String>) {
     let mut h = workspace_harness(theme, size);
     h.state_mut().cx(open_sample).unwrap();
@@ -17545,9 +15526,7 @@ fn related_sample_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Sh
     (h, nodes)
 }
 
-/// The boxes of the icons the last frame painted in `color`: each a mesh tinted that colour.
 fn icon_boxes(h: &Harness<'static, Shell>, color: crate::ux::Colour) -> Vec<egui::Rect> {
-    /// Collects the box of every mesh under `s` tinted `color` throughout.
     fn walk(s: &egui::Shape, color: crate::ux::Colour, out: &mut Vec<egui::Rect>) {
         match s {
             egui::Shape::Mesh(m) if !m.vertices.is_empty() && m.vertices.iter().all(|v| v.color == egui::Color32::from(color)) => {
@@ -17562,21 +15541,18 @@ fn icon_boxes(h: &Harness<'static, Shell>, color: crate::ux::Colour) -> Vec<egui
     out
 }
 
-/// The id of the live element of `class` named `name`.
 fn named(h: &Harness<'static, Shell>, class: archforge_mof::ClassId, name: &str) -> archforge_mof::Uuid {
     let st = h.state().session.as_ref().unwrap().doc();
     let o = st.alive().find(|o| st.class_of(*o).ok() == Some(class) && archforge_core::name_of(st, *o) == name).expect(name);
     st.uuid(o).unwrap()
 }
 
-/// The node that shows `element` on the open diagram.
 fn node_of(h: &Harness<'static, Shell>, element: archforge_mof::Uuid) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let n = archforge_diagram::views_of(st, st.by_uuid(element).unwrap()).2[0];
     st.uuid(n).unwrap().to_string()
 }
 
-/// Clicks the field `id`, selects what it holds and types `text` over it.
 fn retype(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -17597,11 +15573,9 @@ fn quitting_asks_about_each_unsaved_project_in_turn_and_cancel_stops_it() {
     h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
     h.run_steps(2);
     add_schema(&mut h, "books");
-    // Both tabs and the title mark their unsaved changes.
     assert_eq!(h.state().title(), "• Library — Archforge");
     assert!(h.state().tab_unsaved(0) && h.state().tab_unsaved(1));
     assert!(painted(&h).iter().any(|t| t == "• Commerce platform"), "{:?}", painted(&h));
-    // Quit: the first unsaved project is asked about; Cancel stops quitting, nothing closes.
     h.state_mut().request_quit();
     h.run_steps(2);
     assert!(h.state().quitting());
@@ -17611,7 +15585,6 @@ fn quitting_asks_about_each_unsaved_project_in_turn_and_cancel_stops_it() {
     click(&mut h, at);
     h.run_steps(2);
     assert!(!h.state().quitting() && h.state().ask.is_none() && h.state().tabs.len() == 2);
-    // Quit again: Save for Commerce (it closes once saved), then Don't save for Library.
     h.state_mut().request_quit();
     h.run_steps(2);
     let at = rect_of(&h, "close-ask.save").center();
@@ -17626,7 +15599,6 @@ fn quitting_asks_about_each_unsaved_project_in_turn_and_cancel_stops_it() {
     click(&mut h, at);
     assert_eq!(host.discarded.lock().unwrap().as_slice(), [std::path::PathBuf::from("/tmp/Library.archforge")]);
     host.closings.lock().unwrap().pop().expect("Library closes without writing").send(Ok(())).unwrap();
-    // Every project answered: quitting is confirmed and the window closes.
     h.run_steps(3);
     assert!(h.state().quit_confirmed() && !h.state().quitting(), "the window is asked to close once every project is answered");
 }
@@ -17634,14 +15606,12 @@ fn quitting_asks_about_each_unsaved_project_in_turn_and_cancel_stops_it() {
 #[test]
 fn a_project_whose_changes_cannot_be_written_closes_only_after_saying_its_changes_are_lost() {
     let (mut h, host) = saving_harness(Some(commerce()), None);
-    // Saved, so closing asks nothing; the host cannot write and refuses.
     let at = rect_of(&h, "workspace.header.project.0.close").center();
     click(&mut h, at);
     h.run_steps(2);
     host.closings.lock().unwrap().pop().expect("the host is asked").send(Err("the project server stopped".into())).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().close_error(), Some(&crate::CloseError::Said("the project server stopped".into())));
-    // Closing again offers Close without writing, which asks once more.
     let at = rect_of(&h, "workspace.header.project.0.close").center();
     click(&mut h, at);
     h.run_steps(2);
@@ -17661,7 +15631,6 @@ fn a_project_whose_changes_cannot_be_written_closes_only_after_saying_its_change
     assert!(h.state().tabs.is_empty());
 }
 
-/// An `app.save` as the control channel brings it.
 fn channel_save(h: &mut Harness<'static, Shell>, origin: Option<&str>, params: serde_json::Value) -> Result<serde_json::Value, String> {
     let (reply, _answer) = std::sync::mpsc::channel();
     let request = crate::control::ControlRequest {
@@ -17678,8 +15647,6 @@ fn channel_save(h: &mut Harness<'static, Shell>, origin: Option<&str>, params: s
     crate::control::answer_request(h.state_mut(), &request)
 }
 
-/// An agent's save carries its description to the host; only text is taken, and text that a save
-/// under way could not use is refused rather than lost. The revision is not checked, as nobody reviewed.
 #[test]
 fn an_agents_save_carries_its_description_and_never_loses_it() {
     use crate::SavedBy::Agent;
@@ -17705,7 +15672,6 @@ fn an_agents_save_carries_its_description_and_never_loses_it() {
     }
 }
 
-/// The close question's Save goes through the same save as the key: no description, the person's name.
 #[test]
 fn the_close_questions_save_is_the_persons_save() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -17723,8 +15689,6 @@ fn the_close_questions_save_is_the_persons_save() {
     }
 }
 
-/// A save at the window records the name from Settings; one over the control channel records an
-/// agent, by its label or without one, which the path decides, whatever the name says.
 #[test]
 fn a_save_records_whether_the_person_or_an_agent_asked() {
     use crate::SavedBy::{Agent, Person};
@@ -17754,7 +15718,6 @@ fn a_save_records_whether_the_person_or_an_agent_asked() {
     }
 }
 
-/// A chat write refused for a changed branch says so in the panel's words.
 #[test]
 fn a_chat_write_refused_for_a_changed_branch_says_so() {
     crate::i18n::set_language("en");
@@ -17762,8 +15725,6 @@ fn a_chat_write_refused_for_a_changed_branch_says_so() {
     assert_eq!(words, "This conversation could not be saved: the branch changed while it was on its way");
 }
 
-/// A failed save says whether a version exists, in each of the ways it can stand, and so does
-/// one whose answer was lost; none of them marks the work saved.
 #[test]
 fn a_failed_save_says_whether_a_version_exists() {
     use crate::VersionAfter::{Made, None as NoVersion, Unknown};
@@ -17782,7 +15743,6 @@ fn a_failed_save_says_whether_a_version_exists() {
             add_schema(&mut h, "shop");
             h.state_mut().save();
             let answer = host.saves.lock().unwrap().pop().unwrap();
-            // With no answer at all the sender goes away, as when the writer stops.
             if let Some(e) = error {
                 answer.send(Err(e)).unwrap();
             } else {
@@ -17795,8 +15755,6 @@ fn a_failed_save_says_whether_a_version_exists() {
     }
 }
 
-/// Save version saves the state reviewed: the host gets its description, a model that moved
-/// never reaches the host, and the host's own "changed" reads the same; plain Save has none.
 #[test]
 fn a_reviewed_save_reaches_the_host_only_while_the_model_stands_where_it_was_reviewed() {
     let changed = "The project changed after you reviewed it, so nothing was saved. Review the changes and save again.";
@@ -17840,7 +15798,6 @@ fn save_on_close_waits_for_a_running_save_and_asks_again_when_edits_came_in_mean
     h.run_steps(2);
     assert_eq!(host.saves.lock().unwrap().len(), 1, "the running save is waited for, not a second one");
     assert!(host.closed.lock().unwrap().is_empty(), "nothing closes before the save answers");
-    // An edit arrives while the save runs: once it answers, the question comes again.
     add_schema(&mut h, "crm");
     host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
     h.run_steps(2);
@@ -17877,12 +15834,9 @@ fn a_picker_that_cannot_appear_is_said_on_home_and_a_cancel_says_nothing() {
         Shell::new(services, NOTATIONS, &SCREENS),
     );
     h.run();
-    // A cancel, taken on the next frame: nothing to say.
     h.state_mut().open_from_picker();
     h.run();
     assert_eq!(h.state().picker_error, None);
-    // A picker that could not appear: Home says why, in its own words, for Open and for Pin a
-    // folder alike; a later pick that shows a picker clears it.
     unavailable.store(true, std::sync::atomic::Ordering::SeqCst);
     h.state_mut().open_from_picker();
     h.run();
@@ -17897,23 +15851,18 @@ fn a_picker_that_cannot_appear_is_said_on_home_and_a_cancel_says_nothing() {
     h.state_mut().pin_from_picker();
     h.run();
     assert_eq!(h.state().picker_error.as_deref(), Some("this system has no desktop portal"));
-    // Home's picker says it pins a folder.
     assert!(titles.lock().unwrap().iter().all(|t| t == "Pin a folder") && !titles.lock().unwrap().is_empty(), "{:?}", titles.lock().unwrap());
 }
 
-/// Home's controls that start an opening or a pick, off while a folder pick waits (AR-749).
 const HOME_OPENINGS: [&str; 4] = ["home.recent.0", "home.start.open-project", "strip.open-project", "home.pin-folder"];
 
-/// Whether `id` is live, as the pointer over it shows: the pointing hand.
 fn points(h: &mut Harness<'static, Shell>, id: &str) -> bool {
     h.event(egui::Event::PointerMoved(rect_of(h, id).center()));
     h.run();
     h.output().platform_output.cursor_icon == egui::CursorIcon::PointingHand
 }
 
-/// The fill and stroke colours of the rectangles the last frame painted exactly over `id`.
 fn painted_over(h: &Harness<'static, Shell>, id: &str) -> Vec<(egui::Color32, egui::Color32)> {
-    /// Collects every rectangle over `r` under `s`.
     fn walk(s: &egui::Shape, r: egui::Rect, out: &mut Vec<(egui::Color32, egui::Color32)>) {
         match s {
             egui::Shape::Rect(x) if x.rect == r => out.push((x.fill, x.stroke.color)),
@@ -17926,11 +15875,6 @@ fn painted_over(h: &Harness<'static, Shell>, id: &str) -> Vec<(egui::Color32, eg
     out
 }
 
-/// A folder pick is answered on a later frame (AR-737): until the answer is in, New project is off,
-/// a recent project opens nothing and looks off, Open and Pin a folder stay on and a second pick
-/// takes the first one's place (AR-760), and the window looks again for the answer. A picker that
-/// says it could not appear is said on Home until a pick chooses a folder, one that answers nothing
-/// is asked why, and a host gone without answering counts as a cancel, without that question.
 #[test]
 fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
     type Waiting = std::sync::Arc<std::sync::Mutex<Vec<std::sync::mpsc::Sender<Picked>>>>;
@@ -17975,19 +15919,14 @@ fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
         let at = rect_of(&h, "home.pin-folder").center();
         click(&mut h, at);
         assert!(crate::actions::available(h.state(), "home.pin-folder") && h.state().can_open_project(), "{theme:?}: both pickers stay on");
-        // New project's handler waits too, however it is reached: its dialog would stand over the pick.
         crate::new_project::open(h.state_mut());
         assert!(h.state().new_project.is_none(), "{theme:?}: no dialog over the pick");
-        // New project too, from its menu item and from Home's card: an Open answer would find the dialog.
         let new = rect_of(&h, "home.start.new-project").center();
         click(&mut h, new);
         assert!(!crate::actions::available(h.state(), "file.new") && h.state().new_project.is_none(), "{theme:?}: New project off");
-        // No other opening starts meanwhile, so none is running when an Open answer comes.
         let row = rect_of(&h, "home.recent.0").center();
         click(&mut h, row);
         assert!(!h.state().is_opening(), "{theme:?}: a recent project opens nothing while the pick waits");
-        // A recent project looks off meanwhile, its card in the gallery too (AR-749); Home's ways to
-        // Open and Pin stay on (AR-760).
         assert!(HOME_OPENINGS[1..].iter().all(|id| points(&mut h, id)), "{theme:?}: Open and Pin stay on while the pick waits");
         let p = crate::ux::palette(theme.is_dark());
         assert!(
@@ -18034,11 +15973,8 @@ fn a_folder_pick_is_answered_on_a_later_frame_and_one_at_a_time() {
     }
 }
 
-/// The folder picks a [`pick_waits_harness`] was asked for, each answered when the test says.
 type PickWaits = std::sync::Arc<std::sync::Mutex<Vec<std::sync::mpsc::Sender<Picked>>>>;
 
-/// Home in `theme` with Library among the recent projects and Models pinned: a folder pick waits
-/// until the test answers it, and the project picker counts its calls and answers a cancel.
 fn pick_waits_harness(
     theme: ThemeKind,
 ) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, PickWaits, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
@@ -18079,13 +16015,6 @@ fn pick_waits_harness(
     (h, host, asked, opens)
 }
 
-/// A recent project's More menu keeps the row the arrow keys reached when a folder pick ending
-/// brings its opening back above it: Enter removes, as the row reached says, and opens nothing. An
-/// opening reached that a pick starting takes away runs nothing in its place, an arrow with Enter
-/// in the frame the opening comes back runs nothing unseen, a click stays on the row pressed when
-/// the opening takes its place before the release or on the press's frame, and a screen reader's
-/// click runs the row it names and nothing once that row is gone (AR-749). A pinned folder's
-/// opening stays while a pick waits, as Open does (AR-760).
 #[test]
 fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18098,7 +16027,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
         let rows = |h: &Harness<'static, Shell>| ids(h).into_iter().filter(|i| i.starts_with(&format!("{id}."))).count();
         assert_eq!(rows(&h), 1, "{theme:?}: {id} offers no opening while the pick waits");
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-        // The pick ends with a cancel, taken on the frame that reads Enter.
         drop(waits.lock().unwrap().pop().expect("a pick was asked for"));
         press_now(&mut h, egui::Key::Enter);
         let s = h.state();
@@ -18106,8 +16034,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
         assert_eq!(opened, (false, 0, 0), "{theme:?}: {id}: Enter opened nothing");
         let left = (s.state.recent.len(), s.state.pinned.len());
         assert_eq!(left, (0, 1), "{theme:?}: {id}: the row reached ran");
-        // The row reached, then the pick ends and Up with Enter come in that frame: Up reaches
-        // the opening, not yet seen, so Enter waits for it to be drawn.
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
@@ -18123,8 +16049,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
         let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: Enter ran no row unseen");
         assert_eq!(rows(&h), 2, "{theme:?}: {id}: the menu stays, its opening drawn");
-        // Nothing reached, then the pick ends and Down with Enter come in that frame: Enter
-        // picks nothing, as no row was reached before the arrow.
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
@@ -18141,7 +16065,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
             ((false, 0, 0), 1, 1),
             "{theme:?}: {id}: Enter with nothing reached ran nothing"
         );
-        // The opening reached, then a pick starts: Enter runs nothing in its place.
         let (mut h, host, _waits, opens) = pick_waits_harness(theme);
         h.state_mut().panels.menu = Some(menu);
         h.run();
@@ -18152,9 +16075,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
         let s = h.state();
         let opened = (s.is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!((opened, s.state.recent.len(), s.state.pinned.len()), ((false, 0, 0), 1, 1), "{theme:?}: {id}: nothing ran");
-        // A press on the row, then the pick ends and the opening takes the row's place before
-        // the release, or on the press's own frame: the click stays the row's, never handed to
-        // the opening.
         for same_frame in [false, true] {
             let (mut h, host, waits, opens) = pick_waits_harness(theme);
             h.state_mut().pin_from_picker();
@@ -18183,7 +16103,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
             let left = (s.state.recent.len(), s.state.pinned.len());
             assert_eq!(left, (0, 1), "{theme:?}: {id}, same frame {same_frame}: the row pressed ran");
         }
-        // A screen reader's click has no press to match, and runs its row.
         let (mut h, ..) = pick_waits_harness(theme);
         h.state_mut().panels.menu = Some(menu);
         h.run();
@@ -18191,8 +16110,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
         reader_click(&mut h, archforge_shell_api::panels::menu_row_id(id, (other, ""), 0));
         let left = (h.state().state.recent.len(), h.state().state.pinned.len());
         assert_eq!(left, (0, 1), "{theme:?}: {id}: a screen reader's click ran its row");
-        // A screen reader's click on the opening as a pick starts and takes it away runs
-        // nothing in its place.
         let (mut h, host, _waits, opens) = pick_waits_harness(theme);
         h.state_mut().panels.menu = Some(menu);
         h.run();
@@ -18208,9 +16125,6 @@ fn a_more_menus_reached_row_stays_when_a_pick_ending_brings_its_opening_back() {
     }
 }
 
-/// A menu's rows of one text (types of one name, told apart by their notes) are rows of their own
-/// to the toolkit, even two of one note: a click on the first picks the first. The row the keys
-/// reached stays the row of its note when rows change places (AR-749).
 #[test]
 fn a_menus_rows_of_one_text_are_told_apart() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18240,7 +16154,6 @@ fn a_menus_rows_of_one_text_are_told_apart() {
         let at = rect_of(&h, "test.menu.0").center();
         click(&mut h, at);
         assert_eq!(picks.lock().unwrap().as_slice(), [(0, "Sales".to_string())], "{theme:?}: the first row, alone, not its twin");
-        // Billing reached, then the two change places: Enter picks Billing where it went.
         h.state_mut().panels.menu = Some(crate::panels::MenuId::shell("rows"));
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -18250,18 +16163,11 @@ fn a_menus_rows_of_one_text_are_told_apart() {
     }
 }
 
-/// Twin rows of one text and note (template parameters `T` of two templates) keep their own ids
-/// however far the menu is scrolled: with the first out of sight, a screen reader's click meant
-/// for it runs nothing, and the second answers only to its own; a twin added is numbered with the
-/// rest; and a click on the frame a twin goes or a moment after, or a press held while it goes,
-/// runs nothing (AR-749).
 #[test]
 fn a_menus_twin_rows_keep_their_ids_when_it_scrolls() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         crate::i18n::set_language("en");
         let picks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        // Where the twins are: two apart, a third added above, the first gone, two side by side,
-        // and the first of those gone.
         const TWINS: [&[usize]; 5] = [&[0, 3], &[0, 1, 4], &[2], &[0, 1], &[0]];
         let mode = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (picked, now) = (picks.clone(), mode.clone());
@@ -18295,34 +16201,26 @@ fn a_menus_twin_rows_keep_their_ids_when_it_scrolls() {
         assert!(picks.lock().unwrap().is_empty(), "{theme:?}: the click meant for the first twin ran nothing");
         reader_click(&mut h, twin(1));
         assert_eq!(picks.lock().unwrap().as_slice(), [3], "{theme:?}: the second twin answers to its own");
-        // A third twin comes in above: the rows are numbered again, the last now the third.
         mode.store(1, std::sync::atomic::Ordering::SeqCst);
         h.state_mut().panels.menu_scroll = Some(("test.long".to_string(), 70.0));
         h.run_steps(8);
         reader_click(&mut h, twin(2));
         assert_eq!(picks.lock().unwrap().as_slice(), [3, 4], "{theme:?}: the third twin answers to its own");
-        // Back to two twins, then the first goes on the frame a click meant for it comes: the
-        // survivor takes its number, and the click runs nothing. On the next frame, rows
-        // unchanged, the survivor answers to it.
         mode.store(0, std::sync::atomic::Ordering::SeqCst);
         h.state_mut().panels.menu_scroll = Some(("test.long".to_string(), 0.0));
         h.run();
         mode.store(2, std::sync::atomic::Ordering::SeqCst);
         reader_click(&mut h, twin(0));
         assert_eq!(picks.lock().unwrap().as_slice(), [3, 4], "{theme:?}: the click meant for the twin gone ran nothing");
-        // And on the frame after, from a screen reader still reading the rows before.
         mode.store(0, std::sync::atomic::Ordering::SeqCst);
         h.run_steps(8);
         mode.store(2, std::sync::atomic::Ordering::SeqCst);
         h.step();
         reader_click(&mut h, twin(0));
         assert_eq!(picks.lock().unwrap().as_slice(), [3, 4], "{theme:?}: nor a moment later");
-        // Once the moment has passed, rows unchanged, the survivor answers to it.
         h.run_steps(8);
         reader_click(&mut h, twin(0));
         assert_eq!(picks.lock().unwrap().as_slice(), [3, 4, 2], "{theme:?}: the survivor, on rows unchanged");
-        // Twins side by side: a press on the first, which goes while the press is held, so the
-        // second moves under the pointer: the release picks nothing.
         mode.store(3, std::sync::atomic::Ordering::SeqCst);
         h.run();
         let at = rect_of(&h, "test.long.0").center();
@@ -18333,7 +16231,6 @@ fn a_menus_twin_rows_keep_their_ids_when_it_scrolls() {
         h.input_mut().events.push(button(true));
         h.step();
         mode.store(4, std::sync::atomic::Ordering::SeqCst);
-        // Held past the moment a click is held for after a change, though still a click.
         h.run_steps(6);
         h.input_mut().events.push(button(false));
         h.step();
@@ -18345,11 +16242,8 @@ fn a_menus_twin_rows_keep_their_ids_when_it_scrolls() {
     }
 }
 
-/// The texts and notes a [`rows_menu`] shows, as the test sets them.
 type MenuRowsSet = std::sync::Arc<std::sync::Mutex<(Vec<String>, Vec<String>)>>;
 
-/// Home in `theme` with the menu `test.rows` drawn over it, its rows as `rows` holds them on each
-/// frame, every row it picks pushed onto `picks`; its keys are the menu's, as for an open menu.
 fn rows_menu(theme: ThemeKind, rows: &MenuRowsSet, picks: &std::sync::Arc<std::sync::Mutex<Vec<usize>>>) -> Harness<'static, Shell> {
     crate::i18n::set_language("en");
     let (shown, picked) = (rows.clone(), picks.clone());
@@ -18374,14 +16268,10 @@ fn rows_menu(theme: ThemeKind, rows: &MenuRowsSet, picks: &std::sync::Arc<std::s
     h
 }
 
-/// Rows of their texts and notes, for a [`rows_menu`].
 fn menu_rows(rows: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     rows.iter().map(|(text, note)| (text.to_string(), note.to_string())).unzip()
 }
 
-/// When the rows change and a twin of the row the keys reached comes in where it stood, or leaves
-/// another in its place, the reach is dropped, so Enter runs no twin; on rows unchanged the keys
-/// still reach a twin and Enter runs it (AR-749).
 #[test]
 fn a_menus_reach_on_a_twin_is_dropped_when_the_rows_change() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18395,14 +16285,11 @@ fn a_menus_reach_on_a_twin_is_dropped_when_the_rows_change() {
         h.run_steps(8);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(picks.lock().unwrap().is_empty(), "{theme:?}: Enter ran neither twin");
-        // The rows as they are now, unchanged: the keys reach the second twin and Enter runs it.
         for _ in 0..3 {
             key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         }
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(picks.lock().unwrap().as_slice(), [2], "{theme:?}: the twin reached ran");
-        // The first of two twins reached, then it goes and the other moves up into its place:
-        // dropped too, as the rows before had the twin.
         let mut h = rows_menu(theme, &rows, &picks);
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -18410,7 +16297,6 @@ fn a_menus_reach_on_a_twin_is_dropped_when_the_rows_change() {
         h.run_steps(8);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(picks.lock().unwrap().as_slice(), [2], "{theme:?}: Enter ran not the twin left");
-        // A twin reached a moment after the rows changed: Enter runs it only once the moment has passed.
         let mut h = rows_menu(theme, &rows, &picks);
         *rows.lock().unwrap() = menu_rows(&[t, t, ("B", "")]);
         for pressed in [egui::Key::ArrowDown, egui::Key::Enter] {
@@ -18425,9 +16311,6 @@ fn a_menus_reach_on_a_twin_is_dropped_when_the_rows_change() {
     }
 }
 
-/// Rows coming in above the row the keys reached move it out of sight: the menu scrolls to keep it
-/// in sight, and Enter runs it; a row it still shows after the change leaves the scroll as it was
-/// (AR-749).
 #[test]
 fn a_menus_reach_moved_by_new_rows_is_kept_in_sight() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18440,12 +16323,10 @@ fn a_menus_reach_moved_by_new_rows_is_kept_in_sight() {
             key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         }
         let scroll = |h: &Harness<'static, Shell>| h.state().panels.menu_scroll.as_ref().map(|(_, offset)| *offset);
-        // One row above: the row reached still shows, and the menu does not scroll.
         let before = scroll(&h);
         *rows.lock().unwrap() = set([vec!["New 0".to_string()], numbered(0, 44)].concat());
         h.run();
         assert_eq!(scroll(&h), before, "{theme:?}: no scroll for a row still in sight");
-        // Forty rows above: the row reached is kept in sight, and Enter runs it.
         *rows.lock().unwrap() = set([numbered(100, 140), vec!["New 0".to_string()], numbered(0, 44)].concat());
         h.run();
         assert!(ids(&h).iter().any(|i| i == "test.rows.43"), "{theme:?}: Row 2, now the 44th, in sight: {:?}", ids(&h));
@@ -18454,9 +16335,6 @@ fn a_menus_reach_moved_by_new_rows_is_kept_in_sight() {
     }
 }
 
-/// A row the keys bring to a menu's edge leaves the next row, which only touches that edge,
-/// undrawn: going down, the row below the one brought to the foot; going up, the row above the
-/// one brought to the top (AR-867).
 #[test]
 fn a_menus_row_only_touching_its_edge_is_not_drawn() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18493,8 +16371,6 @@ fn a_menus_row_says_the_whole_of_its_text() {
     }
 }
 
-/// Clicks the control the toolkit knows as `id` as a screen reader does, with no pointer press, on
-/// the next frame.
 fn reader_click(h: &mut Harness<'static, Shell>, id: egui::Id) {
     let (action, target_tree) = (egui::accesskit::Action::Click, egui::accesskit::TreeId::ROOT);
     let target_node = id.accesskit_id();
@@ -18503,8 +16379,6 @@ fn reader_click(h: &mut Harness<'static, Shell>, id: egui::Id) {
     h.run();
 }
 
-/// Presses `key`, alone, on the very next frame: [`key`] gives the modifiers a frame of their own
-/// first.
 fn press_now(h: &mut Harness<'static, Shell>, key: egui::Key) {
     let modifiers = egui::Modifiers::NONE;
     h.input_mut().events.push(egui::Event::Key { key, pressed: true, modifiers, repeat: false, physical_key: None });
@@ -18512,22 +16386,15 @@ fn press_now(h: &mut Harness<'static, Shell>, key: egui::Key) {
     h.run();
 }
 
-/// Enter in Home's search runs the row last shown highlighted: a folder pick ending on that frame
-/// lists Library above it, a row a pick has taken off the list meanwhile runs nothing in its
-/// place, a query typed is listed on its own frame, the arrows move on from the row in sight (with
-/// Enter in their frame too), and a click stays on the row pressed when Library takes its place
-/// before the release (AR-749).
 #[test]
 fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
-        // The list's first heading and its first row, as drawn.
         let first = |h: &Harness<'static, Shell>| {
             let texts = painted(h);
             let at = texts.iter().position(|t| ["PROJECTS", "PINNED FOLDERS", "ACTIONS"].contains(&t.as_str()))?;
             texts.get(at..at + 2).map(<[String]>::to_vec)
         };
-        // While a pick waits, the list starts with the pinned folder, which opens as Open does (AR-760).
         h.state_mut().pin_from_picker();
         h.run();
         crate::home_search::open_with(h.state_mut(), "");
@@ -18537,7 +16404,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         press_now(&mut h, egui::Key::Enter);
         assert_eq!(opens.load(std::sync::atomic::Ordering::SeqCst), 1, "{theme:?}: the pinned folder shown ran");
         assert!(!h.state().is_opening() && host.opens.lock().unwrap().is_empty(), "{theme:?}: Library did not open");
-        // Library shown first, then a pick starts: Enter runs nothing in its place.
         crate::home_search::open_with(h.state_mut(), "");
         h.run();
         assert_eq!(first(&h), Some(vec!["PROJECTS".to_string(), "Library".to_string()]), "{theme:?}");
@@ -18547,7 +16413,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         assert_eq!(opens.load(std::sync::atomic::Ordering::SeqCst), 1, "{theme:?}: the row now first did not run");
         assert!(!h.state().is_opening() && h.state().home_search.open, "{theme:?}: nothing opened, and the list stays");
         assert_eq!(waits.lock().unwrap().len(), 1, "{theme:?}: the pick still waits");
-        // What is typed is listed on its own frame, so Enter on the next runs its first row.
         drop(waits.lock().unwrap().pop());
         crate::home_search::close(h.state_mut());
         h.run();
@@ -18557,7 +16422,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         h.step();
         press_now(&mut h, egui::Key::Enter);
         assert_ne!(h.state().state.theme, shown, "{theme:?}: the appearance switch typed for ran");
-        // The arrow on the frame a pick ends moves on from the row in sight, not from its place.
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
@@ -18569,7 +16433,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         assert!(h.state().new_project.is_some(), "{theme:?}: New project, after the pinned folder, ran");
         let opened = (h.state().is_opening(), host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(opened, (false, 0, 0), "{theme:?}: no project or pinned folder ran");
-        // Down and Enter in one frame run the row after the one in sight.
         let (mut h, host, _waits, opens) = pick_waits_harness(theme);
         crate::home_search::open_with(h.state_mut(), "");
         h.run();
@@ -18579,8 +16442,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         h.run();
         let opened = (host.opens.lock().unwrap().len(), opens.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(opened, (0, 1), "{theme:?}: the pinned folder after Library ran, not Library");
-        // Down and Enter together on the frame a pick ends, from the last row: Down wraps over the
-        // rows drawn, not onto Library, which takes a frame to be seen before Enter runs a row.
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
@@ -18596,8 +16457,6 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
         assert_eq!(opened, (false, 0, 0), "{theme:?}: Library, not yet seen, did not open");
         let after = (h.state().state.theme, h.state().state.recent_view, h.state().state.recent_sort);
         assert!(after == before && h.state().home_search.open, "{theme:?}: nothing ran, and the list stays");
-        // A press on the pinned folder, then the pick ends and Library takes its row before the
-        // release: the click stays the pinned folder's. A screen reader's click runs the row it names.
         let (mut h, host, waits, opens) = pick_waits_harness(theme);
         h.state_mut().pin_from_picker();
         h.run();
@@ -18621,9 +16480,7 @@ fn enter_in_homes_search_runs_the_row_last_shown_while_it_is_still_listed() {
     }
 }
 
-/// The colour the last frame painted `text` in, the first time it painted it whole.
 fn text_colour(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
-    /// The colour of `text` under `s`, if `s` paints it.
     fn walk(s: &egui::Shape, text: &str) -> Option<egui::Color32> {
         match s {
             egui::Shape::Text(t) if t.galley.job.text == text => {
@@ -18638,9 +16495,7 @@ fn text_colour(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32>
     h.output().shapes.iter().find_map(|c| walk(&c.shape, text))
 }
 
-/// The tints of the meshes the last frame painted inside `id`: its icons, drawn as textures.
 fn icons_in(h: &Harness<'static, Shell>, id: &str) -> Vec<egui::Color32> {
-    /// Collects the tint of every mesh inside `r` under `s`.
     fn walk(s: &egui::Shape, r: egui::Rect, out: &mut Vec<egui::Color32>) {
         match s {
             egui::Shape::Mesh(m) if !m.vertices.is_empty() && m.vertices.iter().all(|v| r.contains(v.pos)) => {
@@ -18655,9 +16510,6 @@ fn icons_in(h: &Harness<'static, Shell>, id: &str) -> Vec<egui::Color32> {
     out
 }
 
-/// An opening waiting for the hold turns the title strip's Open project off and draws it muted, as
-/// it turns File ▸ Open off: a click would be turned away. Once the opening has run, it is back
-/// (AR-749).
 #[test]
 fn an_opening_waiting_for_the_hold_turns_the_strips_open_project_off() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -18682,7 +16534,6 @@ fn an_opening_waiting_for_the_hold_turns_the_strips_open_project_off() {
     }
 }
 
-/// A diagram takes a skill from the Skills panel, and shows its package's skill as inherited.
 #[test]
 fn a_diagram_takes_a_skill_from_the_skills_panel_and_shows_its_schemas_as_inherited() {
     let (mut h, _, diagram) = diagram_harness();
@@ -18707,7 +16558,6 @@ fn a_diagram_takes_a_skill_from_the_skills_panel_and_shows_its_schemas_as_inheri
     assert_eq!(h.state().canvas.active, Some(st.uuid(own[0]).unwrap()), "it opens in its tab");
 }
 
-/// The links the last frame asked the window to open.
 fn opened_links(h: &Harness<'static, Shell>) -> Vec<String> {
     h.output()
         .platform_output
@@ -18732,7 +16582,6 @@ fn help_opens_about_archforge_whose_support_destinations_say_they_are_not_set_up
         assert!(texts.iter().any(|t| t == "About Archforge") && texts.iter().any(|t| t == "Support Archforge"), "{theme:?}: {texts:?}");
         assert!(texts.iter().any(|t| t == "GitHub Sponsors") && texts.iter().any(|t| t == "Ko-fi"), "{texts:?}");
         assert_eq!(texts.iter().filter(|t| *t == "Not set up yet").count(), 2, "{texts:?}");
-        // A destination that is not set up opens nothing.
         let row = rect_of(&h, "about.support.ko-fi").center();
         h.event(egui::Event::PointerMoved(row));
         for pressed in [true, false] {
@@ -18751,7 +16600,6 @@ fn help_opens_about_archforge_whose_support_destinations_say_they_are_not_set_up
 fn about_scrolls_its_body_in_a_short_window_and_keeps_done_clear() {
     let mut h = harness(ThemeKind::Light);
     h.state_mut().services.support = crate::support::Destinations { github_sponsors: None, ko_fi: Some("https://ko-fi.com/archforge".into()) };
-    // The smallest window the app allows.
     h.set_size(egui::vec2(800.0, 400.0));
     h.state_mut().open_about();
     h.run();
@@ -18772,14 +16620,11 @@ fn about_scrolls_its_body_in_a_short_window_and_keeps_done_clear() {
     }
     let r = ko_fi(&h).expect("Ko-fi in view");
     assert!(r.bottom() <= foot, "{r:?} ends above the footer at {foot}");
-    // A click on Done is Done's, not the row's.
     let at = rect_of(&h, "about.done").center();
     click(&mut h, at);
     assert!(h.state().about.is_none());
 }
 
-/// New project from the native menu, with a project open: the dialog draws over the workspace,
-/// and with nothing in it holding the keyboard no key reaches what is behind it.
 #[test]
 fn new_project_over_the_workspace_keeps_the_keys_from_it() {
     in_both_appearances(|theme| {
@@ -18795,7 +16640,6 @@ fn new_project_over_the_workspace_keeps_the_keys_from_it() {
         crate::actions::run(h.state_mut(), crate::actions::NEW);
         h.run();
         assert!(has_id(&h, "new-project.name"), "{theme:?}: the dialog shows");
-        // The keyboard off the dialog's field, so only the hold keeps the keys from what is behind.
         h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
         for (k, m) in
             [(egui::Key::Delete, egui::Modifiers::NONE), (egui::Key::Backspace, egui::Modifiers::NONE), (egui::Key::Z, egui::Modifiers::COMMAND)]
@@ -18807,7 +16651,6 @@ fn new_project_over_the_workspace_keeps_the_keys_from_it() {
     });
 }
 
-/// While About is open, no key reaches the Models explorer or the workspace behind it.
 #[test]
 fn while_about_is_open_no_key_reaches_the_models_explorer_or_the_workspace_behind_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
@@ -18817,7 +16660,6 @@ fn while_about_is_open_no_key_reaches_the_models_explorer_or_the_workspace_behin
     crate::explorer::add(h.state_mut(), "class");
     h.run();
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // The table, childless, selected in Models with the explorer holding the keys.
     let rows = crate::explorer::rows(h.state().notation_uis, h.state().session.as_ref().unwrap().doc(), &h.state().explorer);
     let at = rect_of(&h, &format!("workspace.explorer.row.{}", rows[1].id)).center();
     click(&mut h, at);
@@ -18829,7 +16671,6 @@ fn while_about_is_open_no_key_reaches_the_models_explorer_or_the_workspace_behin
         st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_mof::toy::CLASS)).count()
     };
     assert_eq!(tables(&h), 1);
-    // About opens as the native menu opens it: nothing in the dialog has the keyboard yet.
     h.state_mut().open_about();
     h.run();
     for (k, m) in [
@@ -18853,7 +16694,6 @@ fn while_about_is_open_no_key_reaches_the_models_explorer_or_the_workspace_behin
     assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing was done or undone");
     assert!(h.state().explorer.delete.is_none() && h.state().explorer.rename.is_none());
     assert!(h.state().generate.is_none(), "Generate does not open over About");
-    // Escape closes About and goes no further; then the explorer's keys work again.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(h.state().about.is_none());
     assert_eq!(h.state().session.as_ref().unwrap().view().selection, selection);
@@ -18862,19 +16702,15 @@ fn while_about_is_open_no_key_reaches_the_models_explorer_or_the_workspace_behin
     assert_ne!(h.state().session.as_ref().unwrap().view().selection, selection, "the arrows walk the tree again");
 }
 
-/// ⇧F10 opens the menu of the row selected in Models only as itself: with Alt more, a Mac's
-/// Control or the command key of either shape it opens nothing.
 #[test]
 fn shift_f10_opens_the_models_row_menu_only_with_shift_alone() {
     use egui::Modifiers as M;
     in_both_appearances(|theme| {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
-        // The worded notation before the sketch's: the row's menu asks the element's own.
         h.state_mut().notation_uis = SKETCH_UIS;
         crate::explorer::add(h.state_mut(), "package");
         h.run();
         key(&mut h, egui::Key::Escape, M::NONE);
-        // The new schema stays selected; a click on it would name it in place.
         let rows = crate::explorer::rows(h.state().notation_uis, h.state().session.as_ref().unwrap().doc(), &h.state().explorer);
         h.state_mut().explorer.focused = true;
         h.run();
@@ -18900,8 +16736,6 @@ fn a_created_project_opens_its_model_without_waiting_for_the_pointer() {
         ..Default::default()
     }))
     .unwrap();
-    // The frame that takes the answer opens the project's tab; its model opens on the next frame,
-    // which the window asks for at once rather than waiting for the pointer to move.
     h.step();
     assert!(h.state().project.is_some(), "the tab is open");
     assert!(h.ctx.has_requested_repaint(), "the window asks for the frame that opens the model");
@@ -18917,7 +16751,6 @@ fn the_new_project_dialog_calls_a_project_the_folder_it_is_kept_in() {
     assert!(!texts.iter().any(|t| t.contains("versioned file") || t.contains("project file")), "a project is a folder, never a file: {texts:?}");
 }
 
-/// A host whose Dolt is missing until the test installs it; it counts the looks for it.
 #[derive(Default)]
 struct DoltHost {
     installed: std::sync::atomic::AtomicBool,
@@ -18929,7 +16762,6 @@ impl crate::ProjectHost for DoltHost {
         std::sync::mpsc::channel().1
     }
 
-    /// Counts the look, and answers at once whether dolt is installed, as the host is told.
     fn find_dolt(&self) -> std::sync::mpsc::Receiver<Result<(), String>> {
         self.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -18950,8 +16782,6 @@ fn dolt_harness(theme: ThemeKind, installed: bool) -> (Harness<'static, Shell>, 
     (h, host)
 }
 
-/// A press and release on `id` in one frame, after the pointer has come to it, so the frame's
-/// output holds what the click asked for.
 fn click_in_one_frame(h: &mut Harness<'static, Shell>, id: &str) {
     let at = centre_of(h, id);
     h.event(egui::Event::PointerMoved(at));
@@ -18976,7 +16806,6 @@ fn home_says_when_dolt_is_missing_with_its_install_page_and_looks_again() {
         assert!(texts.iter().any(|t| t == "Install Dolt to keep your projects"), "{theme:?}: {texts:?}");
         click_in_one_frame(&mut h, "home.dolt.install");
         assert_eq!(opened_links(&h), [crate::home::DOLT_INSTALL], "{theme:?}: Dolt's installation page, in the browser");
-        // Installed meanwhile: Look again finds it, and Home is as it always was.
         host.installed.store(true, std::sync::atomic::Ordering::SeqCst);
         let at = centre_of(&h, "home.dolt.look-again");
         click(&mut h, at);
@@ -18993,7 +16822,6 @@ fn home_says_when_dolt_is_missing_with_its_install_page_and_looks_again() {
 fn a_project_made_or_opened_ends_the_notice_without_looking_again() {
     let (mut h, host) = dolt_harness(ThemeKind::Light, false);
     assert!(h.state().dolt_missing.is_some());
-    // Dolt was installed and a project opened, Look again never pressed.
     h.state_mut().open_project(crate::Opened { name: "Commerce".into(), path: "/Users/robin/Commerce.archforge".into(), ..Default::default() });
     assert!(h.state().dolt_missing.is_none());
     assert_eq!(host.looks.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -19017,7 +16845,6 @@ fn the_new_project_dialog_links_to_dolts_install_page_when_dolt_is_missing() {
     answer(&mut h, &host, Err(crate::CreateError::DoltMissing { detail: "no dolt on the PATH".into() }));
     click_in_one_frame(&mut h, "new-project.install-dolt");
     assert_eq!(opened_links(&h), [crate::home::DOLT_INSTALL]);
-    // Any other failure has no such link.
     let at = centre_of(&h, "new-project.create");
     press(&mut h, at);
     answer(&mut h, &host, Err(crate::CreateError::Failed { detail: "the server did not start".into() }));
@@ -19034,15 +16861,12 @@ fn the_activity_rail_puts_diagrams_above_models_in_its_look_and_its_keyboard_ord
             rect_of(&h, "workspace.explorers.source-control"),
         );
         assert!(diagrams.bottom() <= models.top() && models.bottom() <= source.top(), "{theme:?}: Diagrams, then Models, then Source Control");
-        // Tab follows the order the controls are made in, which is the order drawn.
         let ids = ids(&h);
         let at = |id: &str| ids.iter().position(|i| i == id).unwrap();
         assert!(at("workspace.explorers.diagrams") < at("workspace.explorers.models"), "{theme:?}: {ids:?}");
     }
 }
 
-/// Settings → AI Agents over Home, from the fake agents host set up by `setup`; the window is tall
-/// enough to show the whole page. The look at start has run once, and its answers are in.
 fn agents_harness(
     theme: ThemeKind,
     setup: impl FnOnce(&mut crate::ai_agents::fake::Fake),
@@ -19072,7 +16896,6 @@ fn agents_harness(
     (h, f)
 }
 
-/// Opens Settings → AI Agents the way a person does: the avatar, then the section.
 fn open_agents(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, "home.header.account").center();
     click(h, at);
@@ -19081,7 +16904,6 @@ fn open_agents(h: &mut Harness<'static, Shell>) {
     h.run();
 }
 
-/// The fake's calls: look, keys, save, remove, test, account, login, cancel, logout.
 fn calls(f: &crate::ai_agents::fake::Fake) -> [usize; 9] {
     use std::sync::atomic::Ordering::Relaxed;
     let c = &f.calls;
@@ -19136,21 +16958,16 @@ fn settings_has_a_profile_and_an_ai_agents_section_with_done_in_the_footer() {
             assert!(found.iter().any(|i| i == id), "{theme:?}: {id} in {found:?}");
         }
         assert!(!found.iter().any(|i| i == "settings.name"), "Profile's field is not on AI Agents");
-        // Escape closes it.
         h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
         h.run();
         assert!(h.state().settings.is_none());
     }
 }
 
-/// Launching looks for the programs alone; opening AI Agents reads the keys once and Codex's
-/// account on each opening (AR-222), and sends nothing. In both appearances.
 #[test]
 fn opening_ai_agents_reads_the_keys_once_and_sends_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, f) = agents_harness(theme, |_| {});
-        // The look at start: the programs once; no key read, no account read (it starts the codex
-        // program) and nothing sent.
         for _ in 0..5 {
             h.run();
         }
@@ -19165,14 +16982,12 @@ fn opening_ai_agents_reads_the_keys_once_and_sends_nothing() {
         keys_read[5] = 1;
         assert_eq!(calls(&f), keys_read, "opening the page read the keys and Codex's account once, and asked for nothing else");
         assert!(painted_has(&h, "Saved in the macOS Keychain"), "the store the read found");
-        // Kept: closed and opened again, the page reads nothing more.
         let at = rect_of(&h, "settings.done").center();
         click(&mut h, at);
         open_agents(&mut h);
         keys_read[5] = 2;
         assert_eq!(calls(&f), keys_read, "the keys are kept until Look again, a save or a removal; Codex's account is read again (AR-222)");
         assert_eq!(f.calls.outward(), 0, "no test message and no sign-in");
-        // Opening Settings on a shell without the services draws the page and asks nothing either.
         crate::i18n::set_language("en");
         let mut bare = harness(ThemeKind::Dark);
         let at = rect_of(&bare, "home.header.account").center();
@@ -19187,7 +17002,6 @@ fn opening_ai_agents_reads_the_keys_once_and_sends_nothing() {
 fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
     use crate::ai_agents::{AccountError, CodexAccount, Key, LoginEvent, Program, Store, System};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        // A2: found, nothing set up: the model selects wait, Send test message waits.
         let (mut h, _) = agents_harness(theme, |_| {});
         open_agents(&mut h);
         assert!(painted_has(&h, "Found · claude 2.1.317") && painted_has(&h, "Found · codex 0.166.0"));
@@ -19195,7 +17009,6 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         let at = rect_of(&h, "settings.agents.claude.model").center();
         click(&mut h, at);
         assert!(h.state().settings.as_ref().unwrap().agents.menu.is_none(), "{theme:?}: the model waits for a key");
-        // A3: Claude missing with its install steps; Codex on a saved API key.
         let (mut h, _) = agents_harness(theme, |f| {
             let mut look = f.look.lock().unwrap();
             look.claude = Program::Missing;
@@ -19217,11 +17030,9 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         click(&mut h, at);
         h.run();
         assert!(painted_has(&h, "Claude not found · Codex ready"), "{theme:?}: the badge sums it up");
-        // A newer version than tested is accepted with a warning.
         let (mut h, _) = agents_harness(theme, |f| f.look.lock().unwrap().claude = Program::Found { version: "2.9.0".into(), tested: false });
         open_agents(&mut h);
         assert!(painted_has(&h, "Not yet tested with this version · claude 2.9.0"));
-        // A4: ready: the key masked, Codex signed in, Check connection green.
         let (mut h, _) = agents_harness(theme, |f| {
             f.look.lock().unwrap().claude_key = Key::Saved { last4: "4F2a".into() };
             *f.account.lock().unwrap() = Ok(CodexAccount::SignedIn { email: "you@example.com".into(), plan: Some("ChatGPT Plus".into()) });
@@ -19233,7 +17044,6 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         click(&mut h, at);
         h.run();
         assert!(painted_has(&h, "Checked just now · Claude ready · Codex ready"));
-        // A5: the key refused by a test message, Codex's sign-in expired.
         let (mut h, f) = agents_harness(theme, |f| {
             f.look.lock().unwrap().claude_key = Key::Saved { last4: "4F2a".into() };
             *f.account.lock().unwrap() = Ok(CodexAccount::Expired { email: "you@example.com".into() });
@@ -19250,7 +17060,6 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         click(&mut h, at);
         h.run();
         assert!(painted_has(&h, "Claude key refused · Codex sign-in expired"));
-        // A6: the device code, Copy, Open sign-in page and Cancel.
         let (mut h, f) = agents_harness(theme, |f| {
             *f.login.lock().unwrap() =
                 vec![LoginEvent::DeviceCode { code: "WXYZ-4821".into(), url: "https://auth.openai.com/codex/device".into(), minutes: 15 }];
@@ -19267,7 +17076,6 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         click(&mut h, at);
         assert_eq!(f.calls.cancel.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert!(h.state().agents.login.is_none());
-        // A sign-in that finishes shows who is signed in.
         let (mut h, _) = agents_harness(theme, |f| {
             *f.login.lock().unwrap() = vec![LoginEvent::Done(CodexAccount::SignedIn { email: "you@example.com".into(), plan: None })];
         });
@@ -19276,11 +17084,9 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
         click(&mut h, at);
         h.run();
         assert!(painted_has(&h, "Signed in as you@example.com"));
-        // The real accounts service before AR-202: sign-in says it is not available yet.
         let (mut h, _) = agents_harness(theme, |f| *f.account.lock().unwrap() = Err(AccountError::NotAvailableYet));
         open_agents(&mut h);
         assert!(painted_has(&h, "Signing in with ChatGPT is not available in this version yet."));
-        // A8: a system agents do not run on yet.
         let (mut h, f) = agents_harness(theme, |f| f.system = System::NotYet);
         open_agents(&mut h);
         assert!(painted_has(&h, "Not available on this system yet"));
@@ -19293,7 +17099,6 @@ fn every_designed_state_of_ai_agents_draws_from_the_fake_in_both_appearances() {
 fn a_key_is_saved_shown_masked_replaced_and_removed() {
     let (mut h, f) = agents_harness(ThemeKind::Light, |_| {});
     open_agents(&mut h);
-    // Save key waits for a key.
     let before = calls(&f);
     let at = rect_of(&h, "settings.agents.claude.save").center();
     click(&mut h, at);
@@ -19307,7 +17112,6 @@ fn a_key_is_saved_shown_masked_replaced_and_removed() {
     click(&mut h, at);
     h.run();
     assert_eq!(f.saved.lock().unwrap().as_slice(), &[(crate::ai_agents::Provider::Claude, "4F2a".to_string())]);
-    // Saved: masked to its last four, with Replace and Remove; the model may be chosen now.
     assert!(painted_has(&h, "•••••••••••••••••••• 4F2a"));
     assert!(!painted_has(&h, "canary"), "the key is never shown again");
     assert!(ids(&h).iter().any(|i| i == "settings.agents.claude.key.masked"));
@@ -19316,7 +17120,6 @@ fn a_key_is_saved_shown_masked_replaced_and_removed() {
     let at = rect_of(&h, "settings.agents.claude.model.2").center();
     click(&mut h, at);
     assert_eq!(h.state().state.agents.claude_model, "opus");
-    // Replace opens the field again; a new key replaces the saved one.
     let at = rect_of(&h, "settings.agents.claude.replace").center();
     click(&mut h, at);
     h.event(egui::Event::Text("sk-ant-api03-second-key-9z9Z".into()));
@@ -19325,7 +17128,6 @@ fn a_key_is_saved_shown_masked_replaced_and_removed() {
     click(&mut h, at);
     h.run();
     assert!(painted_has(&h, "•••••••••••••••••••• 9z9Z"), "the new key replaced the old one");
-    // A key with a space in it is refused under the field.
     let at = rect_of(&h, "settings.agents.claude.replace").center();
     click(&mut h, at);
     h.event(egui::Event::Text("not a key".into()));
@@ -19336,7 +17138,6 @@ fn a_key_is_saved_shown_masked_replaced_and_removed() {
     assert!(painted_has(&h, "A key is one word, without spaces."));
     let at = rect_of(&h, "settings.agents.claude.cancel").center();
     click(&mut h, at);
-    // Remove.
     let at = rect_of(&h, "settings.agents.claude.remove").center();
     click(&mut h, at);
     h.run();
@@ -19353,7 +17154,6 @@ fn without_a_secure_store_keys_cannot_be_saved_but_chatgpt_sign_in_works() {
         open_agents(&mut h);
         assert!(painted_has(&h, "No secure store on this system"));
         assert!(painted_has(&h, "Can't be saved: there is no secure store to keep it in."));
-        // The key field takes no typing and Save key does nothing.
         let at = rect_of(&h, "settings.agents.claude.key").center();
         click(&mut h, at);
         h.event(egui::Event::Text("sk-ant-api03-canary-0000-4F2a".into()));
@@ -19362,23 +17162,18 @@ fn without_a_secure_store_keys_cannot_be_saved_but_chatgpt_sign_in_works() {
         click(&mut h, at);
         h.run();
         assert_eq!(f.calls.save.load(std::sync::atomic::Ordering::Relaxed), 0, "{theme:?}: no key reaches the host");
-        // Codex's API key way is off; its ChatGPT sign-in is not.
         let at = rect_of(&h, "settings.agents.codex.way.api-key").center();
         click(&mut h, at);
         assert_eq!(h.state().state.agents.codex_sign_in, crate::ai_agents::CodexSignIn::ChatGpt);
         let at = rect_of(&h, "settings.agents.codex.sign-in").center();
         click(&mut h, at);
         assert_eq!(f.calls.login.load(std::sync::atomic::Ordering::Relaxed), 1, "{theme:?}: ChatGPT sign-in still starts");
-        // Why, in the system's words, and that a restart is what finds a store started later.
         assert!(painted_has(&h, "no Secret Service"));
         assert!(painted_has(&h, "Start one and restart Archforge to save keys"));
         assert!(!ids(&h).iter().any(|i| i == "settings.agents.store.look-again"), "looking again cannot find a store started later");
     }
 }
 
-/// The note that the codex program keeps its ChatGPT sign-in in its own files, so it works without
-/// the secure store, shows where no secure store opened, and only there (AR-236: the sign-in is in
-/// those files on every system, so the note follows the store alone).
 #[test]
 fn the_own_files_note_shows_where_no_secure_store_opened() {
     use crate::ai_agents::{CodexAccount, Store};
@@ -19403,9 +17198,6 @@ fn the_own_files_note_shows_where_no_secure_store_opened() {
     }
 }
 
-/// Settings ▸ AI Agents has no switch for Chat (AR-237): the default agent is kept in the
-/// preferences and read back, nothing of a switch is written, and the choices an earlier build kept
-/// with its switch, on or off, read as the same choices. In both appearances.
 #[test]
 fn ai_agents_has_no_chat_switch_and_keeps_the_default_agent() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -19476,9 +17268,6 @@ fn a_key_typed_and_not_saved_is_dropped_with_the_fields_memory_of_it() {
     assert_eq!(f.calls.save.load(std::sync::atomic::Ordering::Relaxed), 0, "nothing was saved");
 }
 
-/// A Codex sign-in that expires while Archforge runs shows as expired, with its email, after Check
-/// connection and after Settings opens again, without a restart (AR-222). The codex program reads
-/// an expired sign-in without an email; the one known before is kept. In both appearances.
 #[test]
 fn a_codex_sign_in_that_expires_mid_run_shows_as_expired_after_check_connection_and_reopening() {
     use crate::ai_agents::CodexAccount;
@@ -19490,7 +17279,6 @@ fn a_codex_sign_in_that_expires_mid_run_shows_as_expired_after_check_connection_
             });
             open_agents(&mut h);
             assert!(painted_has(&h, "Signed in as you@example.com"), "{trigger}");
-            // The sign-in expires; the codex program now reads it so, without an email.
             *f.account.lock().unwrap() = Ok(CodexAccount::Expired { email: String::new() });
             if trigger == "check connection" {
                 let at = rect_of(&h, "settings.agents.check").center();
@@ -19513,9 +17301,6 @@ fn a_codex_sign_in_that_expires_mid_run_shows_as_expired_after_check_connection_
     }
 }
 
-/// A Codex conversation found the sign-in expired before any read gave its email (the first read
-/// failed): a later read that still says signed in shows it expired, now with that email
-/// (AR-222, review). In both appearances.
 #[test]
 fn an_expiry_found_before_the_email_was_known_stays_once_a_read_brings_it() {
     use crate::ai_agents::{AccountError, CodexAccount};
@@ -19531,8 +17316,6 @@ fn an_expiry_found_before_the_email_was_known_stays_once_a_read_brings_it() {
     }
 }
 
-/// A read of Codex's account that began before a sign-out answers after it: its older answer is
-/// dropped, so the page keeps saying Not signed in (AR-222, review). In both appearances.
 #[test]
 fn an_account_read_older_than_a_sign_out_does_not_undo_it() {
     use crate::ai_agents::CodexAccount;
@@ -19542,7 +17325,6 @@ fn an_account_read_older_than_a_sign_out_does_not_undo_it() {
         });
         open_agents(&mut h);
         assert!(painted_has(&h, "Signed in as you@example.com"), "{theme:?}");
-        // A read again begins, slow to answer; meanwhile the person signs out.
         f.hold_account.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::ai_agents::reread_account(h.state_mut());
         h.run();
@@ -19551,7 +17333,6 @@ fn an_account_read_older_than_a_sign_out_does_not_undo_it() {
         click(&mut h, at);
         h.run();
         assert!(painted_has(&h, "Not signed in"), "{theme:?}");
-        // The older read answers "signed in" now: dropped.
         f.release_account();
         h.run();
         assert_eq!(h.state().agents.codex, Some(Ok(CodexAccount::NotSignedIn)), "{theme:?}");
@@ -19559,9 +17340,6 @@ fn an_account_read_older_than_a_sign_out_does_not_undo_it() {
     }
 }
 
-/// A read of Codex's account that began before a sign-in answers after it: its older answer is
-/// dropped, so the page keeps the new sign-in; a Check connection that waited only for that read
-/// ends at once, saying Codex is ready (AR-222, review). In both appearances.
 #[test]
 fn an_account_read_older_than_a_sign_in_does_not_undo_it_nor_hold_check_connection() {
     use crate::ai_agents::{CodexAccount, LoginEvent};
@@ -19571,14 +17349,11 @@ fn an_account_read_older_than_a_sign_in_does_not_undo_it_nor_hold_check_connecti
         });
         open_agents(&mut h);
         assert!(painted_has(&h, "Not signed in"), "{theme:?}");
-        // Check connection reads the account again, slow to answer; meanwhile the person signs in.
         f.hold_account.store(true, std::sync::atomic::Ordering::Relaxed);
         let at = rect_of(&h, "settings.agents.check").center();
         click(&mut h, at);
         assert_eq!(f.held_account.lock().unwrap().len(), 1, "{theme:?}: the read waits");
         assert!(h.state().agents.checking(), "{theme:?}: the check waits for it");
-        // Frame by frame: the click starts the sign-in, the next frame takes its end; the check
-        // ends in that same frame, as nothing else asks for one more.
         let at = rect_of(&h, "settings.agents.codex.sign-in").center();
         h.event(egui::Event::PointerMoved(at));
         for pressed in [true, false] {
@@ -19591,16 +17366,12 @@ fn an_account_read_older_than_a_sign_in_does_not_undo_it_nor_hold_check_connecti
         h.run();
         assert!(painted_has(&h, "Signed in as you@example.com"), "{theme:?}");
         assert!(painted_has(&h, "Codex ready"), "{theme:?}: {:?}", painted(&h));
-        // The older read answers "not signed in" now: dropped.
         f.release_account();
         h.run();
         assert!(painted_has(&h, "Signed in as you@example.com") && !painted_has(&h, "Not signed in"), "{theme:?}");
     }
 }
 
-/// A sign-in found expired, then read as another account signed in, is that other account's: its
-/// later reads show it signed in, not expired, as no conversation found it so (AR-222, review). In
-/// both appearances.
 #[test]
 fn another_account_read_after_an_expiry_is_not_taken_as_expired() {
     use crate::ai_agents::CodexAccount;
@@ -19611,7 +17382,6 @@ fn another_account_read_after_an_expiry_is_not_taken_as_expired() {
         crate::ai_agents::sign_in_expired(h.state_mut());
         h.run();
         assert_eq!(h.state().agents.codex, Some(Ok(CodexAccount::Expired { email: "a@example.com".into() })), "{theme:?}");
-        // Another account is signed in now, outside this window.
         *f.account.lock().unwrap() = signed_in("b@example.com");
         for read in ["first", "second"] {
             crate::ai_agents::reread_account(h.state_mut());
@@ -19622,8 +17392,6 @@ fn another_account_read_after_an_expiry_is_not_taken_as_expired() {
     }
 }
 
-/// A sign-in that runs out of time, or that the codex program cancels, says so under the sign-in
-/// in the page's words, and the sign-in can start again.
 #[test]
 fn a_sign_in_that_times_out_or_is_cancelled_by_codex_says_so() {
     use crate::ai_agents::{AccountError, LoginEvent};
@@ -19649,9 +17417,6 @@ fn a_sign_in_that_times_out_or_is_cancelled_by_codex_says_so() {
     }
 }
 
-/// The device-code card shows the sign-in page's address the codex program sent, beside the code,
-/// as text a person can select, with an icon that copies it, so the code can be entered on another
-/// device (AR-223). An address Archforge would not open is not shown, and nothing copies it.
 #[test]
 fn the_device_code_card_shows_the_sign_in_address_to_select_and_copy() {
     use crate::ai_agents::LoginEvent;
@@ -19669,13 +17434,11 @@ fn the_device_code_card_shows_the_sign_in_address_to_select_and_copy() {
         assert!(ids(&h).iter().any(|i| i == id), "{id}");
     }
     assert!(rect_of(&h, "settings.agents.codex.address").top() > rect_of(&h, "settings.agents.codex.code").bottom(), "under the code");
-    // The address is text to select: clicking it gives it a text cursor, and it stays as sent.
     let at = rect_of(&h, "settings.agents.codex.address").center();
     click(&mut h, at);
     let field = crate::widgets::egui_id("settings.agents.codex.address");
     assert!(egui::text_edit::TextEditState::load(&h.ctx, field).and_then(|s| s.cursor.char_range()).is_some(), "the address is selectable");
     assert!(painted_has(&h, url), "selecting it changes nothing");
-    // Copy puts exactly the address on the clipboard.
     let at = rect_of(&h, "settings.agents.codex.copy-address").center();
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -19693,7 +17456,6 @@ fn the_device_code_card_shows_the_sign_in_address_to_select_and_copy() {
         })
         .collect();
     assert_eq!(copied, vec![url.to_string()]);
-    // An address off the sign-in host is neither shown nor copied.
     let (mut h, _) = agents_harness(ThemeKind::Light, |f| {
         *f.login.lock().unwrap() =
             vec![LoginEvent::DeviceCode { code: "WXYZ-4821".into(), url: "https://example.com/codex/device".into(), minutes: 15 }];
@@ -19740,7 +17502,6 @@ fn starting_and_opening_other_pages_reads_no_key() {
         h.run();
     }
     assert_eq!(keys(&f), 0, "launching never touches the secure store");
-    // Settings on Profile, About, Home's search: still no key read.
     let at = rect_of(&h, "home.header.account").center();
     click(&mut h, at);
     assert!(ids(&h).iter().any(|i| i == "settings.name"));
@@ -19753,7 +17514,6 @@ fn starting_and_opening_other_pages_reads_no_key() {
     let at = rect_of(&h, "home.header.search").center();
     click(&mut h, at);
     assert_eq!(keys(&f), 0, "no page but AI Agents reads a key");
-    // AI Agents reads them once; Look again reads them again.
     h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
     h.run();
     open_agents(&mut h);
@@ -19771,7 +17531,6 @@ fn a_key_saved_while_the_keys_are_being_read_stays_when_the_read_answers() {
     });
     open_agents(&mut h);
     assert!(!h.state().agents.keys_known(), "the read is still running");
-    // Saved while the read runs: the store answers the save at once.
     let at = rect_of(&h, "settings.agents.claude.key").center();
     click(&mut h, at);
     h.event(egui::Event::Text("sk-ant-api03-saved-meanwhile-4F2a".into()));
@@ -19781,14 +17540,11 @@ fn a_key_saved_while_the_keys_are_being_read_stays_when_the_read_answers() {
     h.run();
     let saved = crate::ai_agents::Key::Saved { last4: "4F2a".into() };
     assert_eq!(h.state().agents.look.claude_key, saved);
-    // The read, begun before the save, answers with no Claude key: the saved one stays, and the
-    // read's answer is taken for the other agent.
     f.release_keys();
     h.run();
     assert!(h.state().agents.keys_known());
     assert_eq!(h.state().agents.look.claude_key, saved, "the older read does not undo the save");
     assert_eq!(h.state().agents.look.codex_key, crate::ai_agents::Key::Saved { last4: "9c1E".into() });
-    // A later read applies in full again.
     crate::ai_agents::look(h.state_mut());
     h.run();
     f.release_keys();
@@ -19796,7 +17552,6 @@ fn a_key_saved_while_the_keys_are_being_read_stays_when_the_read_answers() {
     assert_eq!(h.state().agents.look.claude_key, saved, "the store holds it now");
 }
 
-/// The workspace over a project with the fake agents host: its programs found, nothing else set up.
 fn chat_workspace(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<crate::ai_agents::fake::Fake>) {
     use crate::ai_agents::{Look, Provider, fake};
     crate::i18n::set_language("en");
@@ -19817,9 +17572,7 @@ fn chat_workspace(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<
     (h, f)
 }
 
-/// The fill colours of the filled circles drawn in the last frame.
 fn painted_dots(h: &Harness<'static, Shell>) -> Vec<egui::Color32> {
-    /// Collects the fill of every filled circle under `s`.
     fn walk(s: &egui::Shape, out: &mut Vec<egui::Color32>) {
         match s {
             egui::Shape::Circle(c) => out.push(c.fill),
@@ -19834,12 +17587,10 @@ fn painted_dots(h: &Harness<'static, Shell>) -> Vec<egui::Color32> {
     out
 }
 
-/// A conversation id: a lowercase UUID numbered `n`.
 fn chat_id(n: u64) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
 }
 
-/// A Claude conversation `n` that may only read.
 fn chat_start(n: u64, provider: crate::ai_agents::Provider) -> crate::chat::ChatStart {
     crate::chat::ChatStart {
         chat: chat_id(n),
@@ -19852,17 +17603,14 @@ fn chat_start(n: u64, provider: crate::ai_agents::Provider) -> crate::chat::Chat
     }
 }
 
-/// The status bar's Agent item: one state at a time, a real control that opens Settings on AI Agents by click or by Tab and Enter.
 #[test]
 fn the_status_bar_says_whether_chat_holds_agent_access_and_opens_ai_agents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, f) = chat_workspace(theme);
         let p = crate::ux::palette(theme.is_dark());
-        // Off: the purple dot and its words, one state at a time.
         assert!(painted_has(&h, "Agent access off") && !painted_has(&h, "Chat is using the model"), "{theme:?}");
         assert!(painted_dots(&h).contains(&egui::Color32::from(p.purple)), "{theme:?}: the purple dot");
         assert!(ids(&h).iter().any(|i| i == "workspace.status.agent"));
-        // Held: the accent dot and "Chat is using the model".
         assert!(f.access(true));
         h.run();
         assert!(h.state().chats.holds_access());
@@ -19871,7 +17619,6 @@ fn the_status_bar_says_whether_chat_holds_agent_access_and_opens_ai_agents() {
             painted_dots(&h).contains(&egui::Color32::from(p.accent)) && !painted_dots(&h).contains(&egui::Color32::from(p.purple)),
             "{theme:?}: the accent dot alone"
         );
-        // A control: the pointer over it shows the hand and says where it leads.
         let at = rect_of(&h, "workspace.status.agent").center();
         h.event(egui::Event::PointerMoved(at));
         for _ in 0..90 {
@@ -19879,12 +17626,10 @@ fn the_status_bar_says_whether_chat_holds_agent_access_and_opens_ai_agents() {
         }
         assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::PointingHand, "{theme:?}");
         assert!(painted_has(&h, "AI Agents"), "{theme:?}: its tooltip");
-        // A click opens Settings on AI Agents.
         click(&mut h, at);
         assert_eq!(h.state().settings.as_ref().map(|d| d.section), Some(crate::settings::Section::Agents), "{theme:?}");
         h.state_mut().settings = None;
         h.run();
-        // Closed again: off. Reached with Tab, Enter opens Settings on AI Agents too.
         assert!(f.access(false));
         h.run();
         assert!(painted_has(&h, "Agent access off") && !painted_has(&h, "Chat is using the model"), "{theme:?}");
@@ -19903,7 +17648,6 @@ fn the_status_bar_says_whether_chat_holds_agent_access_and_opens_ai_agents() {
     }
 }
 
-/// A conversation's id, duplicate and the 64 kept are checked in the shell; its events are kept in order within the cap, the end never dropped.
 #[test]
 fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in_order() {
     use crate::ai_agents::Provider;
@@ -19911,7 +17655,6 @@ fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in
     use std::sync::atomic::Ordering::Relaxed;
     let (mut h, f) = agents_harness(ThemeKind::Light, |_| {});
     assert_eq!(f.calls.connect.load(Relaxed), 1, "the window connected its events once");
-    // A bad id is refused here, never asked of the host.
     for bad in ["", "Chat 1", "00000000-0000-4000-8000-00000000000G", "00000000-0000-4000-8000-0000000000001", "../../etc/passwd"] {
         let mut start = chat_start(1, Provider::Claude);
         start.chat = bad.into();
@@ -19919,7 +17662,6 @@ fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in
         assert!(crate::chat::send(h.state(), bad, "hi".into()).is_err());
     }
     assert_eq!(f.calls.start.load(Relaxed), 0);
-    // A Claude conversation: started once, a second start refused; Codex's account stays unread.
     crate::chat::start(h.state_mut(), chat_start(1, Provider::Claude)).unwrap();
     assert_eq!(f.calls.start.load(Relaxed), 1, "the host is asked");
     crate::chat::send(h.state(), &chat_id(1), "hi".into()).unwrap();
@@ -19927,11 +17669,9 @@ fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in
     assert_eq!(crate::chat::start(h.state_mut(), chat_start(1, Provider::Claude)), Err(ChatRefusal::AlreadyRunning));
     h.run();
     assert_eq!(f.calls.account.load(Relaxed), 0, "a Claude conversation does not read Codex's account");
-    // A Codex conversation reads it, the first time only.
     crate::chat::start(h.state_mut(), chat_start(2, Provider::Codex)).unwrap();
     h.run();
     assert_eq!(f.calls.account.load(Relaxed), 1, "a Codex conversation reads Codex's account");
-    // Events in order; past the cap the later ones are dropped and counted, but the end is kept.
     let one = chat_id(1);
     assert!(f.emit(&one, ChatEvent::Started { model: "sonnet".into(), access: false }));
     for n in 0..MAX_WAITING + 9 {
@@ -19943,12 +17683,10 @@ fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in
     assert_eq!(h.state().chats.dropped(&one), 11, "ten past the cap, and one to make room for the end");
     let events = crate::chat::take_events(h.state_mut(), &one);
     assert_eq!(events.len(), MAX_WAITING);
-    // The oldest gave its place to the end: the events from the first text on, in order.
     assert_eq!(events.first(), Some(&ChatEvent::Text { delta: "0".into() }));
     assert_eq!(events.get(MAX_WAITING - 2), Some(&ChatEvent::Text { delta: (MAX_WAITING - 2).to_string() }));
     assert_eq!(events.last(), Some(&ChatEvent::Ended { failure: None }), "the end is never dropped");
     assert!(crate::chat::take_events(h.state_mut(), &one).is_empty(), "an ended conversation, its events taken, is forgotten");
-    // At most 64 kept: ended conversations whose events wait count, the 65th is refused.
     crate::chat::end(h.state(), &chat_id(2)).unwrap();
     h.run();
     for n in 3..=(MAX_SESSIONS as u64 + 1) {
@@ -19959,12 +17697,10 @@ fn a_conversation_is_checked_before_the_host_is_asked_and_its_events_are_kept_in
     assert_eq!(h.state().chats.kept(), MAX_SESSIONS);
     let refused = crate::chat::start(h.state_mut(), chat_start(100, Provider::Claude));
     assert_eq!(refused, Err(ChatRefusal::TooMany { most: MAX_SESSIONS }));
-    // Taking one conversation's events makes room again.
     crate::chat::take_events(h.state_mut(), &chat_id(3));
     assert!(crate::chat::start(h.state_mut(), chat_start(100, Provider::Claude)).is_ok());
 }
 
-/// Waiting events are capped by their bytes in the shell and on the host's ticket.
 #[test]
 fn a_conversations_waiting_events_are_capped_by_their_bytes_too() {
     use crate::ai_agents::Provider;
@@ -19978,7 +17714,6 @@ fn a_conversations_waiting_events_are_capped_by_their_bytes_too() {
     }
     h.run();
     assert_eq!(h.state().chats.dropped(&one), 1, "the third would pass the bytes' cap");
-    // The end still comes, making room by dropping the oldest: here a failure as long as a message.
     let failure = crate::chat::ChatFailure { kind: crate::chat::FailureKind::Other, detail: "y".repeat(MAX_WAITING_BYTES / 3), reset: None };
     let end = ChatEvent::Ended { failure: Some(failure) };
     f.emit(&one, end.clone());
@@ -19987,7 +17722,6 @@ fn a_conversations_waiting_events_are_capped_by_their_bytes_too() {
     let events = crate::chat::take_events(h.state_mut(), &one);
     assert_eq!(events.len(), 2, "one message and the end");
     assert_eq!(events.last(), Some(&end));
-    // The host's own count: places are taken by events and bytes, and given back as tickets drop.
     let waiting = std::sync::Arc::new(crate::chat::Waiting::default());
     let first = crate::chat::Ticket::take(&waiting, MAX_WAITING_BYTES / 2 + 1).unwrap();
     assert!(crate::chat::Ticket::take(&waiting, MAX_WAITING_BYTES / 2).is_none(), "past the bytes' cap");
@@ -19995,16 +17729,10 @@ fn a_conversations_waiting_events_are_capped_by_their_bytes_too() {
     assert!(crate::chat::Ticket::take(&waiting, MAX_WAITING_BYTES / 2).is_some(), "given back");
 }
 
-/// What the open project has selected.
 fn selection(h: &Harness<'static, Shell>) -> Vec<archforge_mof::Obj> {
     h.state().session.as_ref().unwrap().view().selection.clone()
 }
 
-/// The kind of a diagram, the kind of the diagram shown and whether the open popover takes the
-/// keys are asked of the kinds the shell registered, and the kind shown is the active tab's: the
-/// sketch diagram is the sketch kind's, which kinds without it do not know; the second sketch's
-/// popover, which the second sketch's kind walks with the keys, holds none in the shell, as that
-/// kind is not the shell's. With no tab active, or no project open, no kind shows.
 #[test]
 fn the_kinds_asked_are_the_shells_and_the_kind_shown_is_the_active_tabs() {
     let (mut h, d, ..) = sketch_harness();
@@ -20017,8 +17745,6 @@ fn the_kinds_asked_are_the_shells_and_the_kind_shown_is_the_active_tabs() {
     assert!(archforge_shell_api::kinds::kind_of(others, store, diagram).is_none(), "kinds without the sketch's know no sketch");
     assert_eq!(crate::kinds::active_kind(shell).map(|k| k.kind()), Some(SKETCH));
     assert!(archforge_shell_api::kinds::active_kind(others, &shell.canvas, shell.session.as_ref()).is_none());
-    // Every kind is asked whether the open popover takes the keys: the sketch's, after the other
-    // kind, and the other kind's own.
     for (popover, kind) in [(SKETCH_POPOVER, "the sketch"), (OTHER_POPOVER, "the other kind")] {
         shell.canvas.popover = Some(popover);
         assert!(crate::kinds::popover_takes_keys(shell), "{kind}'s popover takes the keys");
@@ -20040,9 +17766,6 @@ fn the_kinds_asked_are_the_shells_and_the_kind_shown_is_the_active_tabs() {
     assert!(crate::kinds::active_kind(shell).is_none(), "no project open");
 }
 
-/// The zoom the user makes is the diagram's kind's to follow once (AR-788): zooms made before a
-/// drawing add up, and once a diagram whose kind follows none has drawn, none is left over for the
-/// next. In light and dark.
 #[test]
 fn a_zoom_made_is_the_kinds_to_follow_once() {
     let mut state = crate::canvas::State::default();
@@ -20062,51 +17785,36 @@ fn a_zoom_made_is_the_kinds_to_follow_once() {
     }
 }
 
-/// A test-only notation over the fake notation's model that draws and places as the fake notation
-/// does, but a click on Order's figure selects Order's package. The fake notation selects what was
-/// clicked, so only a notation like this one shows that the canvas asks a node's notation what a click on it
-/// selects, and draws a card selected with it (AR-784, ADR 0005).
 struct PackageClicks;
 
 impl archforge_diagram::Notation for PackageClicks {
-    /// The fake notation's name, as the notation it stands in for.
     fn name(&self) -> &'static str {
         "Sketch"
     }
-    /// The fake notation's metamodel.
     fn metamodel(&self) -> u16 {
         archforge_mof::toy::INDEX
     }
-    /// The fake notation's diagram kinds.
     fn kinds(&self) -> &'static [&'static str] {
         archforge_notations::fake::Sketch.kinds()
     }
-    /// As the fake notation answers.
     fn needs_element(&self, kind: &str) -> bool {
         archforge_notations::fake::Sketch.needs_element(kind)
     }
-    /// As the fake notation answers.
     fn is_of(&self, kind: &str, class: archforge_mof::ClassId) -> bool {
         archforge_notations::fake::Sketch.is_of(kind, class)
     }
-    /// As the fake notation answers, and a package too, so its own card can stand beside its
-    /// classes'.
     fn shows(&self, kind: &str, class: archforge_mof::ClassId) -> bool {
         archforge_notations::fake::Sketch.shows(kind, class) || (kind == SKETCH && class == archforge_mof::toy::PACKAGE)
     }
-    /// As the fake notation answers.
     fn may_show(&self, store: &archforge_mof::Store, diagram: archforge_mof::Obj, element: archforge_mof::Obj) -> bool {
         archforge_notations::fake::Sketch.may_show(store, diagram, element)
     }
-    /// As the fake notation answers.
     fn connects(&self, kind: &str, class: archforge_mof::ClassId) -> bool {
         archforge_notations::fake::Sketch.connects(kind, class)
     }
-    /// As the fake notation answers.
     fn ends(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> Option<(archforge_mof::Obj, archforge_mof::Obj)> {
         archforge_notations::fake::Sketch.ends(store, element)
     }
-    /// The fake notation's card, so the diagram draws as it does.
     fn card(
         &self,
         store: &archforge_mof::Store,
@@ -20115,11 +17823,9 @@ impl archforge_diagram::Notation for PackageClicks {
     ) -> Option<archforge_diagram::figure::Card> {
         archforge_notations::fake::Sketch.card(store, element, diagram)
     }
-    /// The fake notation's line, so the diagram draws as it does.
     fn line(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> Option<archforge_diagram::figure::Line> {
         archforge_notations::fake::Sketch.line(store, element)
     }
-    /// A click on Order's figure selects Order's package; anything else selects itself.
     fn selects_as(&self, store: &archforge_mof::Store, element: archforge_mof::Obj) -> archforge_mof::Obj {
         if store.class_of(element).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(store, element) == "Order" {
             store.container(element).ok().flatten().map_or(element, |(package, _)| package)
@@ -20129,11 +17835,8 @@ impl archforge_diagram::Notation for PackageClicks {
     }
 }
 
-/// A project of [`PackageClicks`] alone.
 static PACKAGE_CLICKS: &[&dyn archforge_diagram::Notation] = &[&PackageClicks];
 
-/// The sample class diagram open in `theme`, its session over a view of [`PackageClicks`]: Order's
-/// card's node, Order's package, and Customer with its card's node.
 fn package_clicks_sample(theme: ThemeKind) -> (Harness<'static, Shell>, String, archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj) {
     let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
     let d = h.state_mut().cx(open_sample).unwrap();
@@ -20162,29 +17865,19 @@ fn package_clicks_sample(theme: ThemeKind) -> (Harness<'static, Shell>, String, 
     (h, node, package, customer, customer_node)
 }
 
-/// The centre of the card `node` on the canvas.
 fn card(h: &Harness<'static, Shell>, node: &str) -> egui::Pos2 {
     rect_of(h, &format!("workspace.canvas.node.{node}")).center()
 }
 
-/// Whether the last frame stroked a rectangle in the accent colour of `theme` round the centre of
-/// `card`, as a selected card is drawn.
 fn card_ringed(h: &Harness<'static, Shell>, theme: ThemeKind, card: egui::Rect) -> bool {
     let accent = crate::ux::palette(theme == ThemeKind::Dark).accent;
     rect_shapes(h).iter().any(|(r, _, stroke)| *stroke == egui::Color32::from(accent) && r.contains(card.center()) && r.width() >= card.width() - 4.0)
 }
 
-/// What a click on a node selects is its notation's answer, on every way a node is selected (a
-/// click with Select, a drag that starts a move, Select all, a marquee, and a click with the
-/// Note, Link, Class and Inherit tools); while that answer is selected the card draws
-/// selected, shows its resize handles and moves with the rest of the selection, the first drag
-/// that makes the selection included: through a notation whose click on Order selects its package.
-/// In light and dark.
 #[test]
 fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, node, package, customer, customer_node) = package_clicks_sample(theme);
-        // The other kind and the worded notation first: the diagram's own kind is asked.
         (h.state_mut().kinds, h.state_mut().notation_uis) = (SKETCH_KINDS, SKETCH_UIS);
         let clear = |h: &mut Harness<'static, Shell>| {
             h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
@@ -20197,7 +17890,6 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
         assert_eq!(selection(&h), vec![package], "{theme:?}: a click with Select");
         h.run();
         assert!(card_ringed(&h, theme, rect_of(&h, &format!("workspace.canvas.node.{node}"))), "{theme:?}: the card draws selected with its package");
-        // Its package selected, the card is the one selected node: its corner handle resizes it.
         let order_node = h.state().session.as_ref().unwrap().doc().by_uuid(archforge_mof::Uuid::parse(&node).unwrap()).unwrap();
         let bounds =
             |h: &Harness<'static, Shell>, n: archforge_mof::Obj| archforge_diagram::grid::bounds_of(h.state().session.as_ref().unwrap().doc(), n);
@@ -20205,8 +17897,6 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
         let corner = rect_of(&h, &format!("workspace.canvas.node.{node}")).expand(4.0).right_bottom();
         drag(&mut h, corner, corner + egui::vec2(40.0, 30.0));
         assert!(bounds(&h, order_node).width > before.width, "{theme:?}: resized by its handle");
-        // With Customer selected beside the package, a drag on Customer's card moves Order's too,
-        // and keeps the selection.
         let customer_id = h.state().session.as_ref().unwrap().doc().uuid(customer).unwrap().to_string();
         let package_id = h.state().session.as_ref().unwrap().doc().uuid(package).unwrap().to_string();
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [package_id, customer_id] })).unwrap();
@@ -20240,9 +17930,6 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
             click(&mut h, at);
             assert_eq!(selection(&h), vec![package], "{theme:?}: a click with {tool:?}");
         }
-        // With the package's own card on the diagram, the first drag on Order, unselected, moves
-        // both cards, as the selection it makes takes both in, and so does the first drag on the
-        // package's card; a drag on Customer moves Customer alone.
         clear(&mut h);
         let (d_id, package_id) = {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -20264,12 +17951,9 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
         assert_eq!(selection(&h), vec![package], "{theme:?}: the drag selects the package");
         assert!(bounds(&h, order_node).x > order_was.x, "{theme:?}: Order moves");
         assert!(bounds(&h, package_node).x > package_was.x, "{theme:?}: and the package's card with it, on the first drag");
-        // The other way round: the first drag on the package's card, unselected, moves Order's too,
-        // as selecting the package takes Order's card in.
         clear(&mut h);
         let (order_was, package_was) = (bounds(&h, order_node), bounds(&h, package_node));
         let package_card = h.state().session.as_ref().unwrap().doc().uuid(package_node).unwrap().to_string();
-        // The package's card brought into view, its centre at the canvas's.
         let canvas = rect_of(&h, "workspace.canvas");
         let (zoom, pan) = (h.state().canvas.zoom, h.state().canvas.pan);
         let centre = egui::pos2((package_was.x + package_was.width / 2.0) as f32, (package_was.y + package_was.height / 2.0) as f32);
@@ -20290,17 +17974,12 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
     }
 }
 
-/// What lies on top at a point is what was drawn last there (AR-558): a card's parts and labels lie
-/// over it and under every card drawn after it, of a part and a label of one card over each other
-/// the label, of two labels of one card the one drawn later, and none where nothing is. A figure without a card is
-/// there by its parts alone, not by its rectangle or the box around its label (AR-1073).
 #[test]
 fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     use crate::canvas::{CardLabel, CardPart, OnTop, on_top};
     let id = |n: u8| archforge_mof::Uuid::parse(&format!("019a2bc3-2280-7000-8000-0000000000{n:02x}")).unwrap();
     let (a, b) = (id(1), id(2));
     let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
-    // Card a, then card b over its right half; a's part and label lie inside a, both across b too.
     let cards = [(a, Some(r(0.0, 0.0, 200.0, 100.0))), (b, Some(r(100.0, 0.0, 200.0, 100.0)))];
     let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
     let label = |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into() };
@@ -20314,7 +17993,6 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     assert_eq!(top(150.0, 15.0), Some(OnTop::Card), "b over a's part");
     assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "b over a's label");
     assert_eq!(top(350.0, 50.0), None, "nothing");
-    // The same with b a figure without a card, a part of it at the right end of a's, its label around both.
     let figure = CardPart { rect: r(150.0, 10.0, 60.0, 20.0), node: b, hover: None };
     let (cards, parts) = ([cards[0], (b, None)], [parts[0].clone(), figure]);
     let labels = [CardLabel { node: b, ..label(r(100.0, 0.0, 200.0, 100.0), "around") }];

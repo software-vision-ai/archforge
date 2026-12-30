@@ -1,6 +1,3 @@
-//! What the Diagrams list, a diagram's tab and the search over the project say of a diagram, and how
-//! the list folds (AR-1051).
-
 use super::toolbars::press;
 use super::*;
 use archforge_ui_egui::testing::said;
@@ -8,12 +5,10 @@ use egui::accesskit::{Node, Role};
 
 const LIST: &str = "workspace.explorers.diagrams";
 
-/// The group of the diagrams of `kind` in the Diagrams list.
 fn group(kind: &str) -> String {
     format!("workspace.diagrams.group.{kind}")
 }
 
-/// Adds a diagram of `kind` named `name` of a new package named `package`.
 fn diagram(h: &mut Harness<'static, Shell>, kind: &str, package: &str, name: &str) -> archforge_mof::Uuid {
     let mut id = |cmd: &str, p: serde_json::Value| {
         let made = archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap();
@@ -24,29 +19,23 @@ fn diagram(h: &mut Harness<'static, Shell>, kind: &str, package: &str, name: &st
     archforge_mof::Uuid::parse(&made).unwrap()
 }
 
-/// What a screen reader is told of the control `id`; none when it finds no such control.
 fn node(h: &Harness<'static, Shell>, id: &str) -> Option<Node> {
     use egui_kittest::kittest::NodeT as _;
     let id = archforge_shell_api::widgets::egui_id(id).accesskit_id();
     h.root().children_recursive().map(|n| n.accesskit_node()).find(|n| n.locate().0 == id).map(|n| n.data().clone())
 }
 
-/// The names of the rows the search over the project shows for `query`, as a screen reader says them.
 pub(super) fn found(h: &mut Harness<'static, Shell>, query: &str) -> Vec<String> {
     archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
     h.run();
     listed(h)
 }
 
-/// The names of the rows the open search shows, as a screen reader says them.
 pub(super) fn listed(h: &Harness<'static, Shell>) -> Vec<String> {
     use egui_kittest::kittest::NodeT as _;
     h.root().children_recursive().map(|n| n.accesskit_node()).filter(|n| n.role() == Role::MenuItem).filter_map(|n| n.label()).collect()
 }
 
-/// Two diagrams of one name are told apart by what kind of diagram each is, or its type where the kind
-/// has types: in their tabs as in the Diagrams list, and in the search. A tab no other shares its name
-/// with is its name alone.
 #[test]
 fn two_diagrams_of_one_name_are_told_apart_in_the_tabs_and_in_the_search() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -77,8 +66,6 @@ fn two_diagrams_of_one_name_are_told_apart_in_the_tabs_and_in_the_search() {
     assert_eq!(said(&h, &format!("workspace.tabs.{cases}")).map(|(name, ..)| name).as_deref(), Some("Overview"));
 }
 
-/// A diagram without a name is found by the words the list and its tab show for it, in the language
-/// chosen, in the list's filter and in the search.
 #[test]
 fn a_diagram_without_a_name_is_found_by_the_words_shown_for_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -99,8 +86,6 @@ fn a_diagram_without_a_name_is_found_by_the_words_shown_for_it() {
     }
 }
 
-/// A click on a group while the list is filtered, which opens every group, changes nothing then or once
-/// the filter is cleared; without a filter it folds the group and opens it again.
 #[test]
 fn a_filtered_list_folds_no_group() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -125,9 +110,6 @@ fn a_filtered_list_folds_no_group() {
     assert!(shown(&h), "open again");
 }
 
-/// A screen reader hears whether a group in Diagrams is open or folded, and opens and folds it; an
-/// empty group and a diagram, which do not fold, say nothing of it, and nor does a filtered list's
-/// group, which stays open.
 #[test]
 fn a_group_in_diagrams_says_whether_it_is_open() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));

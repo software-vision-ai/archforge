@@ -1,6 +1,3 @@
-//! What Properties say of a diagram whose kind tells what it may be of apart (AR-994), and the way from
-//! there to its row in Models, with the fake notation's outline and Models tree.
-
 use super::*;
 use egui::{Key, Modifiers};
 
@@ -13,8 +10,6 @@ fn run_in(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value)
     made["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// A workspace with the packages Sales and Billing, a class Desk in each, and an outline of Billing's Desk
-/// selected; gives the ids of Sales, of that Desk and of the outline.
 fn outline_of_desk() -> (Harness<'static, Shell>, String, String, String) {
     let mut h = with_packages(ThemeKind::Light, APART_THEN_SKETCH, &["Sales", "Billing"]);
     let packages: Vec<String> = {
@@ -35,7 +30,6 @@ fn select(h: &mut Harness<'static, Shell>, id: &str) {
     run_in(h, "view.select", serde_json::json!({ "ids": [id] }));
 }
 
-/// Whether the row of `id` is selected and whole in sight in Models.
 fn in_sight(h: &Harness<'static, Shell>, id: &str) -> bool {
     let selected = h.state().session.as_ref().unwrap().view().selection.first().copied();
     let store = h.state().session.as_ref().unwrap().doc();
@@ -43,8 +37,6 @@ fn in_sight(h: &Harness<'static, Shell>, id: &str) -> bool {
     selected.and_then(|o| store.uuid(o).ok()).map(|u| u.to_string()).as_deref() == Some(id) && row.is_some_and(|w| w.rect[3] - w.rect[1] >= 31.9)
 }
 
-/// The kind's word stands under the diagram's title, and its context by path and kind. A diagram of a kind
-/// that does not tell its elements apart has its Properties as they were.
 #[test]
 fn a_kind_that_tells_its_elements_apart_has_them_in_properties() {
     let (mut h, sales, ..) = outline_of_desk();
@@ -61,8 +53,6 @@ fn a_kind_that_tells_its_elements_apart_has_them_in_properties() {
     assert!(painted(&h).iter().any(|t| t == "Diagram · of Sales"), "{:?}", painted(&h));
 }
 
-/// Show in Models brings the row into sight each time: from another explorer, with Models folded away, with
-/// its package folded since, with a filter that hides it, and scrolled away, though it was the row last shown.
 #[test]
 fn show_in_models_finds_the_row_whatever_hides_it() {
     let (mut h, sales, desk, d) = outline_of_desk();
@@ -74,7 +64,6 @@ fn show_in_models_finds_the_row_whatever_hides_it() {
         ("another explorer", |shell| shell.state.show_explorer(crate::state::Explorer::Diagrams)),
         ("folded away", |shell| shell.state.explorer_collapsed = true),
         ("rows folded", |shell| shell.explorer.expanded.clear()),
-        // Billing, made last, and not Sales.
         ("its package alone folded", |shell| {
             shell.explorer.expanded.pop_last();
         }),
@@ -95,7 +84,6 @@ fn show_in_models_finds_the_row_whatever_hides_it() {
     for (way, hide) in ways {
         let all: Vec<_> = open.iter().map(|p| h.state().session.as_ref().unwrap().doc().uuid(*p).unwrap()).collect();
         h.state_mut().explorer.expanded.extend(all);
-        // The row last shown is the one asked for, so nothing newly selected brings it back.
         select(&mut h, &desk);
         hide(h.state_mut());
         h.run();
@@ -106,14 +94,11 @@ fn show_in_models_finds_the_row_whatever_hides_it() {
         assert!(in_sight(&h, &desk), "{way}: {:?}", h.state().explorer.scroll);
         assert!(h.state().explorer.expanded.is_superset(&open), "{way}: what was open stays open");
         assert_eq!(h.state().explorer.filter, "", "{way}");
-        // The tree has the keys.
         key(&mut h, Key::ArrowUp, Modifiers::NONE);
         assert!(!in_sight(&h, &desk), "{way}: the arrow goes on from it");
     }
 }
 
-/// However it was pressed, the tree has the keys after, as after a click on the row: the arrows move the
-/// selection and F2 opens the name, though the canvas had the keys before.
 #[test]
 fn show_in_models_gives_the_tree_its_keys() {
     for pressed in [None, Some(Key::Enter), Some(Key::Space)] {
@@ -139,10 +124,6 @@ fn show_in_models_gives_the_tree_its_keys() {
     }
 }
 
-/// Show in Models, and Open in Models on a card, end a name open in Models, on whichever element and wherever its
-/// field is: what the person typed is written, once, whatever an agent called the element meanwhile, and a name
-/// left as it was, one refused and one whose element is gone are not. No name stays open and nothing is said, so
-/// the arrows go from row to row.
 #[test]
 fn showing_an_element_in_models_ends_the_name_open_there() {
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -156,7 +137,6 @@ fn showing_an_element_in_models_ends_the_name_open_there() {
     for act in [SHOW, OPEN] {
         for away in ["", "the rail", "the wheel"] {
             for typed in [None, Some("Shop"), Some("")] {
-                // An element removed is not there to be shown, so its name was open on another row.
                 for (meanwhile, itself) in [
                     (Meanwhile::Nothing, true),
                     (Meanwhile::Nothing, false),
@@ -220,7 +200,6 @@ fn showing_an_element_in_models_ends_the_name_open_there() {
         } else {
             let at = rect_of(&h, &format!("workspace.canvas.node.{card}")).left_top() + egui::vec2(60.0, 100.0);
             right_click(&mut h, at);
-            // The fake kind has a menu for some cards alone, by their names, which the cases change.
             let [node, element] = [&card, &desk].map(|id| archforge_mof::Uuid::parse(id).unwrap());
             h.state_mut().canvas.menu = Some(crate::editing::ElementMenu { node, element, at });
             h.run();
@@ -241,8 +220,6 @@ fn showing_an_element_in_models_ends_the_name_open_there() {
         assert_eq!(revision(&h), before + u64::from(written), "{at}");
         assert!(h.state().explorer.rename.is_none(), "{at}");
         assert_eq!((&h.state().explorer.notice, &h.state().canvas.notice), (&None, &None), "{at}");
-        // Show in Models gives the tree the keys. Open in Models leaves them with the canvas it was picked on, so
-        // a click on a row comes first, its package's, which the one shown follows.
         let on = match act {
             SHOW => Key::ArrowUp,
             _ => {
@@ -255,8 +232,6 @@ fn showing_an_element_in_models_ends_the_name_open_there() {
     }
 }
 
-/// The key that pressed Show in Models opens no name while it is held down and repeats, however long and from
-/// whichever explorer; what is typed then goes nowhere, and Enter pressed anew opens the name, as after a click.
 #[test]
 fn a_key_held_on_show_in_models_opens_no_name() {
     use crate::state::Explorer;
@@ -289,8 +264,6 @@ fn a_key_held_on_show_in_models_opens_no_name() {
     }
 }
 
-/// Skills, which show nothing of the context below, say in the line under the name what the diagram is of, so
-/// two of one name and kind are told apart there; Properties say the kind there.
 #[test]
 fn skills_say_what_a_diagram_is_of() {
     let (mut h, sales, _, of_desk) = outline_of_desk();
@@ -310,7 +283,6 @@ fn skills_say_what_a_diagram_is_of() {
     }
 }
 
-/// With more rows open than Models draws, the others fold so that the one asked for shows.
 #[test]
 fn a_row_past_the_most_models_draws_is_shown() {
     let (mut h, sales, desk, d) = outline_of_desk();
@@ -328,12 +300,10 @@ fn a_row_past_the_most_models_draws_is_shown() {
     assert!(!h.state().explorer.expanded.contains(&sales));
 }
 
-/// Where Models has no row for what a diagram is of, nothing offers to go there.
 #[test]
 fn what_models_does_not_list_is_not_shown_there() {
     let (mut h, ..) = outline_of_desk();
     h.state_mut().notation_uis = NO_UIS;
-    // Another revision of the model, as what was read of this one is kept.
     run_in(&mut h, "sketch.package.add", serde_json::json!({ "name": "Stock" }));
     let d = h.state().session.as_ref().unwrap().doc();
     let d = d.alive().find(|o| d.class_of(*o) == Ok(archforge_diagram::DIAGRAM)).and_then(|o| d.uuid(o).ok()).unwrap().to_string();
@@ -341,11 +311,9 @@ fn what_models_does_not_list_is_not_shown_there() {
     assert!(ids(&h).iter().any(|i| i == CONTEXT) && !ids(&h).iter().any(|i| i == SHOW), "{:?}", ids(&h));
 }
 
-/// What the context reads as is worked out once for each state of the model, and not for each frame.
 #[test]
 fn the_context_is_read_once_for_a_state_of_the_model() {
     let (mut h, _, _, d) = outline_of_desk();
-    // The Models tree, which asks for rows too, is not shown.
     h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
     h.run();
     let asked = |h: &mut Harness<'static, Shell>| {

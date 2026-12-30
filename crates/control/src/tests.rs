@@ -1,6 +1,5 @@
 use super::*;
 
-/// A fresh folder for one test's token file.
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("archforge-control-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -8,8 +7,6 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// A server whose handler echoes its method and parameters, and its origin when there is one, a
-/// panic for `boom`.
 fn echo(name: &str) -> (Server, PathBuf) {
     let dir = folder(name);
     let handler: Handler = Arc::new(|call: Call<'_>| match call.method {
@@ -21,13 +18,9 @@ fn echo(name: &str) -> (Server, PathBuf) {
     (Server::start(0, &dir, handler).unwrap(), dir)
 }
 
-/// A folder of a test's own, made new (never one found there) and private to this user, removed on
-/// every way out of the test, a failing assertion included.
 struct OwnFolder(PathBuf);
 
 impl OwnFolder {
-    /// Makes a new folder under the temporary directory, named for `name`, this process and a
-    /// count, trying the next count while a name is taken.
     fn new(name: &str) -> std::io::Result<OwnFolder> {
         let path = |n: u32| std::env::temp_dir().join(format!("archforge-control-{name}-{}-{n}", std::process::id()));
         let n = (0u32..1000)
@@ -41,13 +34,11 @@ impl OwnFolder {
 }
 
 impl Drop for OwnFolder {
-    /// Removes the folder and what is in it.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-/// Sends raw `lines` on a fresh connection and gives what came back before it closed.
 fn raw(port: u16, lines: &[&[u8]]) -> Vec<u8> {
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -77,19 +68,15 @@ fn the_token_file_is_trusted_only_when_it_is_ours_alone() {
     write_token(&path, &token).unwrap();
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(read_token(&path).unwrap(), token);
-    // An earlier start's file is replaced.
     let next = mint_token().unwrap();
     write_token(&path, &next).unwrap();
     assert_eq!(read_token(&path).unwrap(), next);
-    // Readable by others: not trusted.
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(read_token(&path).is_err());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    // A link to it: not trusted.
     let link = token_path(&dir, 4712);
     std::os::unix::fs::symlink(&path, &link).unwrap();
     assert!(read_token(&link).is_err());
-    // Not a token: refused; a folder in its place: never removed.
     std::fs::write(token_path(&dir, 4713), "short").unwrap();
     std::fs::set_permissions(token_path(&dir, 4713), std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(read_token(&token_path(&dir, 4713)).is_err());
@@ -134,17 +121,14 @@ fn a_call_with_the_token_is_answered_and_anything_else_closes_the_connection() {
         json!({ "method": "engine.commands", "params": { "filter": filter } })
     );
     assert_eq!(client.call("refuse", json!({})), Err(CallError::Refused("refused on purpose".into())));
-    // A handler that panics answers with an error, and the channel goes on.
     assert!(matches!(client.call("boom", json!({})), Err(CallError::Refused(_))));
     assert!(client.call("again", json!({})).is_ok());
-    // A wrong token, no token, a malformed or a huge first line: closed without a word.
     let wrong = Client::with_token(port, mint_token().unwrap());
     assert!(matches!(wrong.call("engine.commands", json!({})), Err(CallError::Unreachable(_))));
     assert!(raw(port, &[b"{\"id\":1,\"method\":\"x\"}\n"]).is_empty());
     assert!(raw(port, &[b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"]).is_empty());
     let huge = vec![b'x'; MAX_LINE + 10];
     assert!(raw(port, &[&huge, b"\n"]).is_empty());
-    // After the first line: an unknown key or a bad line is an error reply, the connection stays.
     let token = read_token(&token_path(&dir, port)).unwrap();
     let first = format!("{{\"id\":1,\"method\":\"a\",\"token\":\"{token}\"}}\n");
     let out =
@@ -155,7 +139,6 @@ fn a_call_with_the_token_is_answered_and_anything_else_closes_the_connection() {
     assert!(replies[1]["error"].as_str().unwrap().contains("unknown key \"extra\""));
     assert_eq!(replies[2]["ok"], false);
     assert!(replies[3]["error"].as_str().unwrap().contains("params"));
-    // Dropping the server removes its token file.
     drop(server);
     assert!(!token_path(&dir, port).exists());
 }
@@ -183,7 +166,6 @@ fn a_peer_that_drips_its_first_line_is_closed_on_time() {
     let started = Instant::now();
     let mut closed = false;
     while started.elapsed() < Duration::from_secs(4) {
-        // A byte now and then, never a line break.
         if s.write_all(b"{").is_err() {
             closed = true;
             break;
@@ -207,7 +189,6 @@ fn an_origin_is_short_printable_text_and_anything_else_is_refused_by_name() {
     assert_eq!(check_origin(""), Err(OriginError::Empty));
     assert_eq!(check_origin("   "), Err(OriginError::Empty));
     assert_eq!(check_origin(&"x".repeat(MAX_ORIGIN + 1)), Err(OriginError::TooLong { chars: MAX_ORIGIN + 1 }));
-    // Counted in characters, not bytes.
     assert_eq!(check_origin(&"é".repeat(MAX_ORIGIN)), Ok(()));
     assert_eq!(check_origin(" Chat"), Err(OriginError::Padded));
     assert_eq!(check_origin("Chat "), Err(OriginError::Padded));
@@ -227,11 +208,9 @@ fn an_origin_is_short_printable_text_and_anything_else_is_refused_by_name() {
     ] {
         assert_eq!(check_origin(bad), Err(OriginError::NotPrintable { at, code }), "{bad:?}");
     }
-    // Every refusal says what was wrong.
     let said = check_origin("Chat\u{202E}1").unwrap_err().to_string();
     assert!(said.contains("U+202E") && said.contains("printable"), "{said}");
     assert!(check_origin(&"x".repeat(65)).unwrap_err().to_string().contains("at most 64"));
-    // A client is never made with an origin the server would refuse.
     let client = Client::with_token(1, mint_token().unwrap());
     assert!(client.with_origin(Some("Chat\n2".into())).is_err());
 }
@@ -246,10 +225,8 @@ fn the_origin_travels_beside_the_params_and_a_bad_one_is_refused() {
         chat.call("engine.execute", json!({ "command": "x" })).unwrap(),
         json!({ "method": "engine.execute", "params": { "command": "x" }, "origin": "Chat 1" })
     );
-    // Without one, the handler gets none.
     let plain = Client::new(&dir, port).unwrap();
     assert_eq!(plain.call("m", json!({})).unwrap(), json!({ "method": "m", "params": {} }));
-    // A bad origin on the wire is an error reply naming it, never passed on.
     let token = read_token(&token_path(&dir, port)).unwrap();
     let first = format!("{{\"id\":1,\"method\":\"a\",\"token\":\"{token}\"}}\n");
     let long = format!("{{\"id\":3,\"method\":\"c\",\"origin\":\"{}\"}}\n", "x".repeat(MAX_ORIGIN + 1));
@@ -271,8 +248,6 @@ fn the_origin_travels_beside_the_params_and_a_bad_one_is_refused() {
     assert_eq!(replies[4]["result"]["origin"], "Chat 2");
 }
 
-/// A handler that answers each call with its role and whether its token is live, and holds a call
-/// to `wait` until the token is revoked (as a request queued for the window waits).
 fn roles() -> Handler {
     Arc::new(|call: Call<'_>| {
         if call.method == "wait" {
@@ -285,7 +260,6 @@ fn roles() -> Handler {
     })
 }
 
-/// Opens a connection, sends `first` and reads its reply, keeping the connection.
 fn held(port: u16, first: &str) -> (TcpStream, BufReader<TcpStream>, Value) {
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -295,12 +269,10 @@ fn held(port: u16, first: &str) -> (TcpStream, BufReader<TcpStream>, Value) {
     (s, r, reply)
 }
 
-/// Whether anything listens on `port` of the loopback interface.
 fn listens(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)).is_ok()
 }
 
-/// Each grant has its own private file and role; revoking one answers its held connection and its waiting request, removes its file and leaves the others.
 #[cfg(unix)]
 #[test]
 fn each_grant_has_its_own_file_and_role_and_a_revoked_one_is_refused() {
@@ -323,8 +295,6 @@ fn each_grant_has_its_own_file_and_role_and_a_revoked_one_is_refused() {
     let writer = Client::from_token_file(full.path(), port).unwrap();
     assert_eq!(reader.call("m", json!({})).unwrap(), json!({ "role": "ReadOnly", "live": true }));
     assert_eq!(writer.call("m", json!({})).unwrap(), json!({ "role": "Full", "live": true }));
-    // A connection holding the read-only token: revoking it answers REVOKED and closes it, and a
-    // request waiting in the handler sees its liveness go false.
     let token = read_token(read.path()).unwrap();
     let (mut s, mut r, first) = held(port, &format!("{{\"id\":1,\"method\":\"m\",\"token\":\"{token}\"}}\n"));
     assert_eq!(first["result"]["role"], "ReadOnly");
@@ -339,7 +309,6 @@ fn each_grant_has_its_own_file_and_role_and_a_revoked_one_is_refused() {
     assert_eq!(read_line(&mut r, MAX_REPLY).unwrap(), None, "then closed");
     assert!(!path.exists(), "its file is gone");
     assert!(matches!(Client::with_token(port, token).call("m", json!({})), Err(CallError::Unreachable(_))), "the revoked token opens nothing");
-    // The other grant goes on.
     assert_eq!(server.grants(), 1);
     assert!(writer.call("m", json!({})).is_ok());
     drop(full);
@@ -347,7 +316,6 @@ fn each_grant_has_its_own_file_and_role_and_a_revoked_one_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Closing an opening revokes its grants, answers a held connection "revoked", removes the files and stops listening, within a bounded time.
 #[cfg(unix)]
 #[test]
 fn closing_a_server_revokes_every_grant_answers_held_connections_and_stops_listening() {
@@ -360,7 +328,6 @@ fn closing_a_server_revokes_every_grant_answers_held_connections_and_stops_liste
     let token = read_token(&path).unwrap();
     let (_s, mut r, first) = held(port, &format!("{{\"id\":1,\"method\":\"m\",\"token\":\"{token}\"}}\n"));
     assert_eq!(first["ok"], true);
-    // The grant outlives nothing: the close revokes it.
     assert!(grant.live());
     let started = Instant::now();
     let watch = server.listener_watch();
@@ -370,12 +337,10 @@ fn closing_a_server_revokes_every_grant_answers_held_connections_and_stops_liste
     let last: Value = serde_json::from_slice(&read_line(&mut r, MAX_REPLY).unwrap().unwrap()).unwrap();
     assert_eq!(last["error"], REVOKED, "{last}");
     assert!(!path.exists(), "the file went with the close");
-    // Judged by the server's own listener, never by the freed port, which anything may bind (AR-229).
     assert!(watch.closed(), "nothing listens after the close");
     drop(grant);
 }
 
-/// A token file is never created over another, and removed only while its name holds the very file written.
 #[cfg(unix)]
 #[test]
 fn a_token_file_is_never_made_over_another_and_removed_only_while_it_is_the_same_file() {
@@ -387,20 +352,16 @@ fn a_token_file_is_never_made_over_another_and_removed_only_while_it_is_the_same
     let mine = dir.join("control-1-1111111111111111.token");
     let token = mint_token().unwrap();
     let id = create_token_file(&mine, &token).ok().unwrap();
-    // Replaced by another file under the same name: left alone.
     std::fs::remove_file(&mine).unwrap();
     std::fs::write(&mine, "another").unwrap();
     remove_token_file(&mine, id, &token);
     assert!(mine.exists(), "a file that is not the one written is left");
-    // Another start's token under the very same device and inode, as when Linux hands the removed
-    // file's inode number to the next file made: left alone, since its token is not this one.
     std::fs::remove_file(&mine).unwrap();
     let id = create_token_file(&mine, &token).ok().unwrap();
     let theirs = mint_token().unwrap();
     std::fs::write(&mine, format!("{theirs}\n")).unwrap();
     remove_token_file(&mine, id, &token);
     assert_eq!(std::fs::read_to_string(&mine).ok(), Some(format!("{theirs}\n")), "another start's token file under the same identity is left");
-    // A link to the very file in its place: left alone, never followed.
     std::fs::remove_file(&mine).unwrap();
     let id = create_token_file(&mine, &token).ok().unwrap();
     let aside = dir.join("aside.token");
@@ -410,7 +371,6 @@ fn a_token_file_is_never_made_over_another_and_removed_only_while_it_is_the_same
     assert!(std::fs::symlink_metadata(&mine).is_ok() && aside.exists(), "a link is left, and the file it names");
     std::fs::remove_file(&mine).unwrap();
     std::fs::remove_file(&aside).unwrap();
-    // The very file, holding its token: removed.
     let id = create_token_file(&mine, &token).ok().unwrap();
     remove_token_file(&mine, id, &token);
     assert!(!mine.exists());
@@ -424,7 +384,6 @@ fn a_request_too_large_is_refused_before_it_is_sent() {
     assert!(matches!(client.call("engine.execute", big), Err(CallError::Refused(e)) if e.contains("larger")));
 }
 
-/// A small deterministic random source for the fuzz test.
 struct Rng(u64);
 
 impl Rng {
@@ -473,19 +432,16 @@ fn hostile_lines_never_bring_the_channel_down() {
             line.push(b'\n');
             lines.push(line);
         }
-        // Half the rounds start without the token: those connections close at once.
         if round % 2 == 1 {
             lines.remove(0);
         }
         let refs: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
         let _ = raw(port, &refs);
     }
-    // The channel still answers.
     let client = Client::new(&dir, port).unwrap();
     assert!(client.call("still.there", json!({})).is_ok());
 }
 
-/// The packaged layout: the application's executable and the command-line tool in one folder.
 fn layout(name: &str, with_cli: bool) -> (PathBuf, PathBuf) {
     let dir = folder(name);
     let exe = dir.join(if cfg!(windows) { "archforge.exe" } else { "archforge" });
@@ -500,10 +456,8 @@ fn layout(name: &str, with_cli: bool) -> (PathBuf, PathBuf) {
 fn the_command_line_tool_is_found_beside_the_executable_before_any_development_folder() {
     let (dir, exe) = layout("cli-beside", true);
     let (dev, _) = layout("cli-beside-dev", true);
-    // The executable's own folder, links followed (the temporary folder may be one).
     let beside = std::fs::canonicalize(&dir).unwrap().join(CLI_FILE);
     assert_eq!(find_cli(&exe, std::slice::from_ref(&dev)), Ok(beside));
-    // A development folder is looked in only when nothing lies beside the executable.
     let (_, lone) = layout("cli-beside-lone", false);
     assert_eq!(find_cli(&lone, std::slice::from_ref(&dev)), Ok(dev.join(CLI_FILE)));
 }
@@ -524,7 +478,6 @@ fn a_missing_command_line_tool_is_a_typed_error_naming_every_place_looked_at() {
     assert_eq!(looked, expected);
     let message = CliError::NotFound { looked }.to_string();
     assert!(message.contains(&dir.join(CLI_FILE).display().to_string()), "{message}");
-    // A folder named like the tool is not the tool.
     std::fs::create_dir(dir.join(CLI_FILE)).unwrap();
     assert!(matches!(find_cli(&exe, &[]), Err(CliError::NotFound { .. })));
 }
@@ -543,15 +496,11 @@ fn a_linked_executable_finds_the_command_line_tool_beside_the_file_it_links_to()
     let elsewhere = folder("cli-linked-bin");
     let link = elsewhere.join("archforge");
     std::os::unix::fs::symlink(&exe, &link).unwrap();
-    // Another install's tool beside the link is not this application's.
     std::fs::write(elsewhere.join(CLI_FILE), b"another install").unwrap();
     let found = find_cli(&link, &[]).unwrap();
     assert_eq!(found, std::fs::canonicalize(&dir).unwrap().join(CLI_FILE));
 }
 
-/// A server's listener watch says closed only once its listening socket is closed (AR-229): open
-/// while it serves, closed once it is dropped, whatever binds the freed port since; and never
-/// closed for a server still running, so a check by it fails on a listener really left open.
 #[test]
 fn a_listener_watch_says_closed_only_once_the_socket_is_closed() {
     let echoes = || -> Handler { Arc::new(|call: Call<'_>| Ok(json!({ "method": call.method }))) };
@@ -562,11 +511,8 @@ fn a_listener_watch_says_closed_only_once_the_socket_is_closed() {
     assert!(!watch.closed(), "open while it serves");
     drop(server);
     assert!(watch.closed(), "closed once dropped");
-    // Another socket on the freed port changes nothing.
     let squatter = std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
     assert!(watch.closed(), "still closed with the port taken again: {:?}", squatter.as_ref().map(|_| ()));
-    // A server still open, its port free of anything else: its watch does not say closed, so a
-    // check by it fails on a listener left open.
     let left_own = OwnFolder::new("listener-watch-left").unwrap();
     let left = Server::start(0, &left_own.0, echoes()).unwrap();
     let left_watch = left.listener_watch();
@@ -576,10 +522,6 @@ fn a_listener_watch_says_closed_only_once_the_socket_is_closed() {
     drop(squatter);
 }
 
-/// A grant bound to a conversation speaks only for it (AR-230): the handler gets the bound origin
-/// and conversation key whatever the request names, a request naming another origin is refused
-/// before the handler, and an unbound grant passes the request's own origin with no conversation.
-/// A bound origin the channel would refuse is refused at the grant.
 #[cfg(unix)]
 #[test]
 fn a_bound_grant_speaks_only_for_its_conversation() {
@@ -596,11 +538,9 @@ fn a_bound_grant_speaks_only_for_its_conversation() {
     assert_eq!(own.call("m", json!({})).unwrap(), mine, "its own origin");
     let other = Client::with_token(port, token).with_origin(Some("Chat 2".into())).unwrap();
     assert!(matches!(other.call("m", json!({})), Err(CallError::Refused(e)) if e.contains("speaks for \"Chat 1\"")));
-    // Unbound: the request's own label, and no conversation.
     let free = server.grant(Role::Full, None).unwrap();
     let labelled = Client::from_token_file(free.path(), port).unwrap().with_origin(Some("Chat 2".into())).unwrap();
     assert_eq!(labelled.call("m", json!({})).unwrap(), json!({ "origin": "Chat 2", "conversation": null }));
-    // A bound origin the channel refuses, or no key, is refused at the grant.
     assert!(server.grant(Role::Full, Some(Bound { key: "k".into(), origin: " padded".into() })).is_err());
     assert!(server.grant(Role::Full, Some(Bound { key: String::new(), origin: "Chat 3".into() })).is_err());
     drop((grant, free, server));

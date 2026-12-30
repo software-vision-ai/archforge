@@ -1,12 +1,3 @@
-//! Skills: text the user writes on a model element to guide the AI when it
-//! draws, names, changes the model or exports it. A skill sits on a subject (a schema, a package,
-//! a table, a column, a diagram, or the whole model when it has none), may aim at a kind below the subject
-//! (every table, every relationship, columns of a type) and is inherited down the hierarchy: the
-//! effective skills of an element are those of its levels outermost first, then its own, so
-//! the most specific is read last; a skill with the name of an earlier one replaces it. The core
-//! knows no notation: what may carry a skill and what a skill may aim at comes from the
-//! notation's view through [`SkillHost`], as the diagram commands take their policy from theirs.
-
 use std::collections::{BTreeSet, HashMap};
 
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, View, cmd};
@@ -19,106 +10,69 @@ use crate::{MODEL, SKILL, SkillTrigger, model, named_element, skill};
 type C<'a, V> = Ctx<'a, Store, V>;
 type R = Result<Json, CommandError>;
 
-/// The most characters in a skill's name, description, body, dialect and type pattern.
 pub const MAX_NAME: usize = 128;
 pub const MAX_DESCRIPTION: usize = 256;
 pub const MAX_BODY: usize = 16_000;
 pub const MAX_DIALECT: usize = 32;
 pub const MAX_TYPE_PATTERN: usize = 64;
-/// The most triggers one skill names: every literal once.
 pub const MAX_TRIGGERS: usize = 4;
 
-/// The type categories a type pattern may name instead of an exact type.
 pub const CATEGORIES: &[&str] = &["text", "number", "date", "boolean", "binary"];
 
-/// Why a command is not available.
 pub const NO_MODEL: &str = "The project has no model root yet.";
 pub const NO_SKILLS: &str = "There is no skill yet.";
 
-/// An element's type as a skill's type pattern reads it (AR-1009).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TypeNames {
-    /// The type's own name, which an exact pattern names: a built-in type's, or that of a type the
-    /// model defines.
     pub name: String,
-    /// The built-in type whose category counts: the same one, the one a type of the model is based
-    /// on, or empty for a type based on none.
     pub built_in: String,
 }
 
-/// What a notation declares about skills: which of its elements may carry one, which kinds a
-/// skill may aim at, and where a column's type is read from.
 pub trait SkillHost: View<Store> {
-    /// The selection, which a new skill joins.
     fn selection_mut(&mut self) -> &mut Vec<Obj>;
-    /// The classes whose elements may be a skill's subject, besides the model root.
     fn skill_subjects(&self) -> Vec<ClassId>;
-    /// The classes a skill may aim at, each with the word the user sees (`table`, `relationship`,
-    /// `column`).
     fn skill_kinds(&self) -> Vec<(ClassId, &'static str)>;
-    /// Classes that are kinds of their own when a skill is aimed, though no skill names them: an
-    /// element of one is reached only by a skill for its own kind, never by one for a broader kind
-    /// it conforms to. None by default.
     fn aim_only_kinds(&self) -> Vec<ClassId> {
         Vec::new()
     }
-    /// The classes whose elements have a type a pattern can match.
     fn typed_classes(&self) -> Vec<ClassId>;
-    /// The type of `element`, of one of those classes, as a pattern reads it.
     fn type_of(&self, store: &Store, element: Obj) -> TypeNames;
-    /// Why `element`, of a subject or kind class, still carries no skill and is aimed at by none,
-    /// when it does not: in UML an association's end is a property but no attribute.
     fn skill_problem(&self, store: &Store, element: Obj) -> Option<&'static str> {
         let _ = (store, element);
         None
     }
-    /// The level a skill is inherited from above `element` when it is not the element's
-    /// container: a diagram's is the element it shows. None follows the container.
     fn level_above(&self, store: &Store, element: Obj) -> Option<Obj> {
         let _ = (store, element);
         None
     }
 }
 
-// Rules.
-
-/// What is wrong with a name or a text: the end of the English sentence "the name ...", which
-/// it displays as, or, for another rule's problem, a whole sentence; and the same as a typed reason,
-/// for an interface to say in its own words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
-    /// The problem typed.
     pub reason: Reason,
     words: String,
 }
 
 impl Problem {
-    /// The problem `reason`, said in English as `words`, the end of a sentence "the name ..." or a
-    /// whole sentence.
     pub fn new(reason: Reason, words: impl Into<String>) -> Problem {
         Problem { reason, words: words.into() }
     }
 
-    /// Longer than `max` characters.
     pub fn too_long(max: usize) -> Problem {
         Problem::new(Reason::TooLong { max }, format!("is longer than {max} characters"))
     }
 
-    /// Starts or ends with a space.
     pub fn edge_space() -> Problem {
         Problem::new(Reason::EdgeSpace, "starts or ends with a space")
     }
 }
 
 impl std::fmt::Display for Problem {
-    /// The English words, as "is empty".
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.words)
     }
 }
 
-/// Why a name is not acceptable, as the end of the sentence "the name ...". One of spaces only is an
-/// empty name.
 pub fn name_problem(name: &str, max: usize) -> Option<Problem> {
     if name.trim().is_empty() {
         return Some(Problem::new(Reason::NameEmpty, "is empty"));
@@ -135,8 +89,6 @@ pub fn name_problem(name: &str, max: usize) -> Option<Problem> {
     None
 }
 
-/// Why a text is not acceptable: longer than `max` characters, or a control character other than
-/// a line break or a tab.
 pub fn text_problem(text: &str, max: usize) -> Option<Problem> {
     if text.chars().count() > max {
         return Some(Problem::too_long(max));
@@ -147,25 +99,19 @@ pub fn text_problem(text: &str, max: usize) -> Option<Problem> {
     None
 }
 
-/// Holds a control or hidden character.
 fn hidden_character() -> Problem {
     Problem::new(Reason::ControlCharacter, "holds a control or hidden character")
 }
 
-/// A character that renders as nothing or reorders what follows: a control character, a zero-width
-/// or bidirectional format character. A skill is text the AI reads as instructions, so a body that
-/// shows one thing and reads as another is refused.
 pub fn hidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
 }
 
-/// The trigger a literal names.
 pub fn trigger_named(word: &str) -> Option<SkillTrigger> {
     let w = word.trim().to_lowercase();
     (0..).map_while(SkillTrigger::from_index).find(|t| t.literal() == w)
 }
 
-/// The trigger literals, for a refusal: "modelling, drawing, naming or export".
 pub fn trigger_words() -> String {
     let all: Vec<&str> = (0..).map_while(SkillTrigger::from_index).map(SkillTrigger::literal).collect();
     match all.split_last() {
@@ -175,12 +121,10 @@ pub fn trigger_words() -> String {
     }
 }
 
-/// The project's model root, when there is one.
 pub fn model_of(store: &Store) -> Option<Obj> {
     store.alive().find(|o| store.class_of(*o).ok() == Some(MODEL))
 }
 
-/// The skills of the store, in the order the model lists them.
 pub fn skills(store: &Store) -> Vec<Obj> {
     match model_of(store) {
         Some(m) => store.list(m, model::SKILL).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|s| store.is_alive(*s)).collect(),
@@ -188,12 +132,10 @@ pub fn skills(store: &Store) -> Vec<Obj> {
     }
 }
 
-/// The subject a skill sits on, or None for the whole model.
 pub fn subject_of(store: &Store, s: Obj) -> Option<Obj> {
     store.get(s, skill::SUBJECT).ok().and_then(|v| v.as_ref()).filter(|o| store.is_alive(*o))
 }
 
-/// A skill's name, or empty.
 pub fn name_of(store: &Store, s: Obj) -> String {
     crate::name_of(store, s)
 }
@@ -202,7 +144,6 @@ fn string_of(store: &Store, o: Obj, prop: PropId) -> String {
     store.get(o, prop).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// A skill's triggers, in order; empty means it applies always.
 pub fn triggers_of(store: &Store, s: Obj) -> Vec<SkillTrigger> {
     store
         .list(s, skill::TRIGGER)
@@ -215,20 +156,14 @@ pub fn triggers_of(store: &Store, s: Obj) -> Vec<SkillTrigger> {
         .collect()
 }
 
-/// The skills whose subject is `obj` or anything it contains: what goes with `obj`.
 pub fn skills_on(store: &Store, obj: Obj) -> Vec<Obj> {
     skills(store).into_iter().filter(|s| subject_of(store, *s).is_some_and(|o| o == obj || store.contains(obj, o))).collect()
 }
 
-/// Whether a skill named `name` may sit on `subject` (None: the model): no other skill of that
-/// name sits there.
 pub fn skill_name_free(store: &Store, subject: Option<Obj>, name: &str, except: Option<Obj>) -> bool {
     name_taken(store, subject, name, except, "name").is_ok()
 }
 
-/// Refuses `name`, about the parameter `key`, when another skill of that name, whatever the case,
-/// sits on `subject` (None: the model), but for `except`: the English names that skill, and the
-/// reason is typed with its name.
 fn name_taken(store: &Store, subject: Option<Obj>, name: &str, except: Option<Obj>, key: &str) -> Result<(), CommandError> {
     match skills(store).into_iter().find(|s| Some(*s) != except && subject_of(store, *s) == subject && same_name(&name_of(store, *s), name)) {
         Some(other) => {
@@ -239,8 +174,6 @@ fn name_taken(store: &Store, subject: Option<Obj>, name: &str, except: Option<Ob
     }
 }
 
-/// The key under which a class is named in a skill: the metamodel's name, a dot, the class's
-/// name, such as `er.Entity`.
 pub fn class_key(store: &Store, class: ClassId) -> Option<String> {
     let u = store.universe();
     let mm = u.metamodels().find(|m| m.index == class.metamodel())?;
@@ -248,19 +181,14 @@ pub fn class_key(store: &Store, class: ClassId) -> Option<String> {
     Some(format!("{}.{}", mm.name, c.name))
 }
 
-/// The kind a key names among those the notation declares, and its word: three comparisons, not a
-/// walk over the universe.
 pub fn kind_by_key<V: SkillHost>(view: &V, store: &Store, key: &str) -> Option<(ClassId, &'static str)> {
     view.skill_kinds().into_iter().find(|(c, _)| class_key(store, *c).as_deref() == Some(key))
 }
 
-/// The class a key names, when the universe has it (a walk over every class: for `problems`).
 pub fn class_by_key(store: &Store, key: &str) -> Option<ClassId> {
     store.universe().classes().find(|c| class_key(store, *c).as_deref() == Some(key))
 }
 
-/// The category of an SQL-ish type name, when it is one of [`CATEGORIES`]: read from its first word,
-/// which a letter outside A to Z belongs to like any other, so `INTÉRÊT` is no `INT` (AR-1008).
 pub fn category_of(type_name: &str) -> Option<&'static str> {
     let t = type_name.trim().to_uppercase();
     let ends = |c: char| c.is_whitespace() || (c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_');
@@ -296,7 +224,6 @@ pub fn category_of(type_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a type pattern (an exact type name or a category) matches a type name, whatever the case.
 pub fn type_matches(pattern: &str, type_name: &str) -> bool {
     let p = pattern.trim();
     let lower = p.to_lowercase();
@@ -306,13 +233,6 @@ pub fn type_matches(pattern: &str, type_name: &str) -> bool {
     same_name(p, type_name.trim())
 }
 
-/// Whether a skill aims at `element`: it names no kind (it applies to everything below its
-/// subject), or the element's own kind, with a type pattern its type matches. The element's own
-/// kind is the most specific of the notations' kinds its class conforms to, the aim-only kinds
-/// among them: a UML enumeration and a primitive type are DataTypes in the metamodel, yet a skill
-/// for every data type reaches neither; one for every enumeration reaches an enumeration, and one
-/// for every primitive type a primitive type. An element its notation says carries no skill (a
-/// built-in type) is aimed at by no kind.
 pub fn aims_at<V: SkillHost>(view: &V, store: &Store, s: Obj, element: Obj) -> bool {
     let applies = string_of(store, s, skill::APPLIES_TO);
     if applies.is_empty() {
@@ -324,7 +244,6 @@ pub fn aims_at<V: SkillHost>(view: &V, store: &Store, s: Obj, element: Obj) -> b
     if !universe.conforms(class, TypeRef::Class(kind)) || view.skill_problem(store, element).is_some() {
         return false;
     }
-    // A kind between the element's class and the skill's is closer: the element is of that one.
     let mut kinds = view.skill_kinds().into_iter().map(|(k, _)| k).chain(view.aim_only_kinds());
     let closer = kinds.any(|k| k != kind && universe.conforms(class, TypeRef::Class(k)) && universe.conforms(k, TypeRef::Class(kind)));
     if closer {
@@ -342,7 +261,6 @@ pub fn aims_at<V: SkillHost>(view: &V, store: &Store, s: Obj, element: Obj) -> b
     type_matches(&pattern, if category { &ty.built_in } else { &ty.name })
 }
 
-/// How specific a skill's target is: nothing named, a kind, a kind with a type.
 fn specificity(store: &Store, s: Obj) -> u8 {
     if string_of(store, s, skill::APPLIES_TO).is_empty() {
         0
@@ -353,8 +271,6 @@ fn specificity(store: &Store, s: Obj) -> u8 {
     }
 }
 
-/// An element's levels outermost first, then the element itself: its containers, or where the
-/// notation's view names another level above an element (a diagram's element), that one.
 pub fn levels<V: SkillHost>(view: &V, store: &Store, element: Obj) -> Vec<Obj> {
     let mut chain = vec![element];
     let mut seen = BTreeSet::from([element]);
@@ -371,20 +287,13 @@ pub fn levels<V: SkillHost>(view: &V, store: &Store, element: Obj) -> Vec<Obj> {
     chain
 }
 
-/// One effective skill of an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveSkill {
     pub skill: Obj,
-    /// The level it comes from: the element, one of its levels above, or None for the model root.
     pub origin: Option<Obj>,
-    /// The deeper skill of the same name that replaces it, when one does.
     pub overridden_by: Option<Obj>,
 }
 
-/// The skills that apply to `element` for `trigger` (None: for every trigger), outermost first
-/// and, within a level, the least specific first, so the AI reads the most specific last. A
-/// skill named like an earlier one is kept, marked as overriding it. An element whose containment
-/// does not reach the model root (a second root, which `problems` reports) gets no model-level skill.
 pub fn effective_skills<V: SkillHost>(view: &V, store: &Store, element: Obj, trigger: Option<SkillTrigger>) -> Vec<EffectiveSkill> {
     let all = skills(store);
     let model = model_of(store);
@@ -419,16 +328,12 @@ pub fn effective_skills<V: SkillHost>(view: &V, store: &Store, element: Obj, tri
     out
 }
 
-/// What the core's skill rules report over a whole store.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SkillProblem {
-    /// Two skills of one name on one subject.
     DuplicateName { subject: Option<Obj>, name: String, skills: [Obj; 2] },
-    /// A skill whose subject is gone, or whose kind no metamodel has.
     Dangling(Obj),
 }
 
-/// The skill rules over the whole store: names unique per subject, subjects alive, kinds known.
 pub fn problems(store: &Store) -> Vec<SkillProblem> {
     let mut out = Vec::new();
     let mut seen: HashMap<(Option<Obj>, String), Obj> = HashMap::new();
@@ -454,9 +359,6 @@ pub fn problems(store: &Store) -> Vec<SkillProblem> {
     out
 }
 
-/// The first two skills of one name on one subject, found in time linear in the skills: the name
-/// rule a model is checked by as it opens. Skills of one name on different subjects are not one:
-/// the more specific overrides the other.
 pub fn first_duplicate(store: &Store) -> Option<SkillProblem> {
     let mut seen: HashMap<(Option<Obj>, String), Obj> = HashMap::new();
     for s in skills(store) {
@@ -469,11 +371,7 @@ pub fn first_duplicate(store: &Store) -> Option<SkillProblem> {
     None
 }
 
-/// A skill's name is one for its subject, or for the model where it has none: what a merge of two
-/// branches keeps of [`first_duplicate`].
 pub const CLAIMS: &[Claim] = &[Claim { of: "skill name", classes: &[SKILL], key: &[Key::OneOrNone(skill::SUBJECT), Key::Name] }];
-
-// Commands.
 
 fn has_model<V: SkillHost>(f: &Facts<'_, Store, V>) -> Result<(), &'static str> {
     if model_of(f.doc).is_some() { Ok(()) } else { Err(NO_MODEL) }
@@ -487,7 +385,6 @@ fn refuse(key: &str, why: impl Into<String>) -> CommandError {
     CommandError::about(key, why)
 }
 
-/// A store refusal, as the command's failure.
 fn fail(e: Invalid) -> CommandError {
     CommandError::new(e.to_string())
 }
@@ -504,7 +401,6 @@ fn uuid_json(store: &Store, obj: Obj) -> Json {
     store.uuid(obj).map(|u| Json::String(u.to_string())).unwrap_or(Json::Null)
 }
 
-/// The live element the id under `key` names.
 fn any_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let id = text(p, key);
     let Some(uuid) = Uuid::parse(id) else { return Err(refuse(key, format!("{id:?} is not an id"))) };
@@ -519,8 +415,6 @@ fn skill_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     Ok(s)
 }
 
-/// The subject under `key`: empty or the model's id for the whole model, else an element of a
-/// class the notation allows; a refusal names the id given and why it carries no skill.
 fn subject_param<V: SkillHost>(view: &V, store: &Store, p: &Params, key: &str) -> Result<Option<Obj>, CommandError> {
     if text(p, key).is_empty() {
         return Ok(None);
@@ -535,9 +429,6 @@ fn subject_param<V: SkillHost>(view: &V, store: &Store, p: &Params, key: &str) -
     }
 }
 
-/// Why `o` cannot carry a skill, when it cannot: its class is none the notations name as a
-/// subject, or its notation says why (an association's end). The model carries skills. The shell
-/// asks this before it offers to add one, so it offers only what `skill.add` takes.
 pub fn subject_problem<V: SkillHost>(view: &V, store: &Store, o: Obj) -> Option<String> {
     let class = store.class_of(o).ok()?;
     if class == MODEL {
@@ -551,9 +442,6 @@ pub fn subject_problem<V: SkillHost>(view: &V, store: &Store, o: Obj) -> Option<
     view.skill_problem(store, o).map(str::to_string)
 }
 
-/// The kind under `applies_to` (a word the subject's notation declares, any notation's for the
-/// model, or empty) and the type pattern under `type_pattern`, checked together: a pattern needs
-/// the typed kind.
 fn target_params<V: SkillHost>(view: &V, store: &Store, p: &Params, subject: Option<Obj>) -> Result<(Option<String>, Option<String>), CommandError> {
     let word = text(p, "applies_to").trim().to_lowercase();
     let pattern = text(p, "type_pattern").trim().to_string();
@@ -590,7 +478,6 @@ fn target_params<V: SkillHost>(view: &V, store: &Store, p: &Params, subject: Opt
     Err(refuse("type_pattern", format!("only a skill for every {} can name a type", words.join(" or every "))))
 }
 
-/// The triggers under `triggers`: literals, none twice.
 fn triggers_param(p: &Params) -> Result<Vec<SkillTrigger>, CommandError> {
     let items = p.get("triggers").and_then(Json::as_array).cloned().unwrap_or_default();
     if items.len() > MAX_TRIGGERS {
@@ -608,7 +495,6 @@ fn triggers_param(p: &Params) -> Result<Vec<SkillTrigger>, CommandError> {
     Ok(out)
 }
 
-/// Every field of a skill, validated together.
 struct Fields {
     name: String,
     description: String,
@@ -619,8 +505,6 @@ struct Fields {
     type_pattern: Option<String>,
 }
 
-/// A skill's fields from `p`, each checked: its name free on `subject` but for `except`, its
-/// description, body, triggers, dialect and the kind and type it aims at.
 fn fields<V: SkillHost>(view: &V, store: &Store, p: &Params, subject: Option<Obj>, except: Option<Obj>) -> Result<Fields, CommandError> {
     let name = text(p, "name").to_string();
     if let Some(problem) = name_problem(&name, MAX_NAME) {
@@ -653,7 +537,6 @@ fn opt(s: &str) -> Value {
     if s.is_empty() { Value::Null } else { Value::str(s) }
 }
 
-/// Writes every field onto a skill.
 fn write(st: &mut Store, s: Obj, f: &Fields) -> Result<(), Invalid> {
     st.set(s, named_element::NAME, Value::str(&f.name))?;
     st.set(s, skill::DESCRIPTION, opt(&f.description))?;
@@ -670,11 +553,8 @@ fn write(st: &mut Store, s: Obj, f: &Fields) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// A skill as the queries report it.
 pub fn skill_json<V: SkillHost>(view: &V, store: &Store, s: Obj) -> Json {
     let applies = string_of(store, s, skill::APPLIES_TO);
-    // The word the notation uses for the kind; a key no declared kind has is reported as it is
-    // stored, never as "" (which means the subject itself).
     let word = kind_by_key(view, store, &applies).map(|(_, w)| w).unwrap_or(applies.as_str());
     json!({
         "id": uuid_json(store, s),
@@ -726,7 +606,6 @@ fn skill_rename<V: SkillHost>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, s)? }))
 }
 
-/// Writes a skill's text alone, as its editor saves it while it is written.
 fn skill_set_body<V: SkillHost>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let s = skill_of(ctx.doc, p, "skill")?;
     let body = text(p, "body");
@@ -746,7 +625,6 @@ fn skill_remove<V: SkillHost>(ctx: &mut C<'_, V>, p: &Params) -> R {
 fn skill_move<V: SkillHost>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let s = skill_of(ctx.doc, p, "skill")?;
     let subject = subject_param(&*ctx.view, ctx.doc, p, "subject")?;
-    // A skill that aims at a kind stays within that kind's notation.
     let applies = string_of(ctx.doc, s, skill::APPLIES_TO);
     if let (Some(o), Some((kind, word))) = (subject, kind_by_key(&*ctx.view, ctx.doc, &applies))
         && ctx.doc.class_of(o).ok().map(|c| c.metamodel()) != Some(kind.metamodel())
@@ -793,7 +671,6 @@ fn skill_effective<V: SkillHost>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "skills": items }))
 }
 
-/// The skill commands for a notation whose view is `V`.
 pub fn specs<V: SkillHost>() -> Vec<CommandSpec<Store, V>> {
     vec![
         cmd!(

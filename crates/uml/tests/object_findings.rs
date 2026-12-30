@@ -1,12 +1,3 @@
-//! What objects and links have provably wrong against their class model (AR-939), read from the one
-//! findings source and through `uml.object.findings`: a value of another type, values past an upper
-//! bound, a unique value repeated, a slot of a feature no classifier has, two slots of one feature, an
-//! object at a link's end of another type, and more links at an object than the end across allows. A
-//! value whose type the model cannot tell is unresolved, and an example that says only part of what it
-//! could, or uses a subclass or a class realizing an interface, has nothing wrong.
-//!
-//! Values and links that no longer fit come from an edit to the class model, which goes through. What
-//! no command makes is put into the store, as a file gives it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -23,7 +14,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -34,7 +24,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML, its ids counted up from `start`.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -52,7 +41,6 @@ fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// `s`'s model as saving and reopening it gives it, new ids counted up from `start`.
 fn reopened(s: &S, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -61,7 +49,6 @@ fn reopened(s: &S, start: u64) -> Store {
     st
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
@@ -71,9 +58,6 @@ fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The model made by the commands, in the project named Model: the package Shop with the class Person
-/// (name : String, age : Integer [0..1], tags : String [*], friend : Person [0..1]), Employee
-/// specializing it and Dog.
 struct Shop {
     s: S,
     shop: String,
@@ -117,15 +101,12 @@ impl Shop {
         run(&mut self.s, "uml.slot.set", json!({ "object": object, "feature": feature, "values": values }));
     }
 
-    /// Gives the attribute `attribute` the fields of `to`, as `uml.attribute.set` takes them.
     fn change(&mut self, attribute: &str, to: Json) {
         let mut p = json!({ "attribute": attribute });
         p.as_object_mut().unwrap().extend(to.as_object().unwrap().clone());
         run(&mut self.s, "uml.attribute.set", p);
     }
 
-    /// A binary association named `name` from Person, at the end `owner`, to Dog, at the end `pet`, each
-    /// end with its multiplicity and whether it is unique.
     fn owns(&mut self, name: &str, owner: (&str, bool), pet: (&str, bool)) -> String {
         let a = run(&mut self.s, "uml.association.add", json!({ "from": self.person, "to": self.dog, "name": name }));
         for (end, role, (multiplicity, unique)) in [(0, "owner", owner), (1, "pet", pet)] {
@@ -139,15 +120,12 @@ impl Shop {
         run(&mut self.s, "uml.link.add", json!({ "association": association, "ends": ends }))
     }
 
-    /// Changes the model as a file may hold it, past what the commands allow.
     fn as_a_file(&mut self, change: impl FnOnce(&mut Store)) {
         let mut st = reopened(&self.s, (1 << 40) + (self.s.doc().alive().count() as u64) * (1 << 20));
         change(&mut st);
         self.s = session_over(st);
     }
 
-    /// What the objects' rules find, in the findings' order, each as its rule, its status unless it is a
-    /// violation, and its paths.
     fn found(&self) -> Vec<String> {
         said(self.s.doc(), &self.s)
     }
@@ -163,7 +141,6 @@ fn said(st: &Store, s: &S) -> Vec<String> {
     found.iter().filter(|f| RULES.contains(&f.rule)).map(line).collect()
 }
 
-/// A new slot of `o` for `feature` holding `held`, values made already.
 fn slot_of(st: &mut Store, o: Obj, feature: Obj, held: &[Obj]) -> Obj {
     let s = st.create(SLOT).unwrap();
     st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
@@ -180,11 +157,6 @@ fn value(st: &mut Store, given: &Given) -> Obj {
 
 const NOTHING: [&str; 0] = [];
 
-// What is reported.
-
-/// A value that is none of its attribute's type is a violation, one for each, said by the object, the
-/// slot, the attribute, the value and what the value names, each in full from its package: a whole
-/// number of an attribute now a String, and an object of an attribute now typed by another class.
 #[test]
 fn a_value_of_another_type_is_a_violation_said_by_its_paths() {
     let mut f = shop();
@@ -203,7 +175,6 @@ fn a_value_of_another_type_is_a_violation_said_by_its_paths() {
     );
 }
 
-/// More values than the attribute's upper bound takes are one violation of the slot.
 #[test]
 fn more_values_than_the_upper_bound_are_a_violation() {
     let mut f = shop();
@@ -215,9 +186,6 @@ fn more_values_than_the_upper_bound_are_a_violation() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// An expression may give no value or several (UML 2.5.1 §8.6.22), so one in a slot of a bounded
-/// attribute leaves the bound unresolved, alone in it too; a slot whose other values pass the bound is a
-/// violation, and one of an attribute without a bound is neither.
 #[test]
 fn an_expression_leaves_an_upper_bound_unresolved() {
     let mut f = shop();
@@ -244,8 +212,6 @@ fn an_expression_leaves_an_upper_bound_unresolved() {
     assert_eq!(found, all);
 }
 
-/// One value several times in a unique attribute is one violation of the slot, about the first value
-/// that comes again.
 #[test]
 fn a_value_repeated_in_a_unique_attribute_is_one_violation() {
     let mut f = shop();
@@ -260,8 +226,6 @@ fn a_value_repeated_in_a_unique_attribute_is_one_violation() {
     );
 }
 
-/// A slot of an attribute none of the object's classifiers has is a violation: Dog's breed on a Person,
-/// and anything on an object of no classifier.
 #[test]
 fn a_slot_of_an_attribute_no_classifier_has_is_a_violation() {
     let mut f = shop();
@@ -282,8 +246,6 @@ fn a_slot_of_an_attribute_no_classifier_has_is_a_violation() {
     );
 }
 
-/// A slot of an inherited attribute is a violation once the object's class redefines that attribute: jim
-/// of Employee names himself by Person's name, then Employee has one of its own in its place.
 #[test]
 fn a_slot_of_an_attribute_its_class_redefines_is_a_violation() {
     let mut f = shop();
@@ -296,8 +258,6 @@ fn a_slot_of_an_attribute_its_class_redefines_is_a_violation() {
     assert_eq!(f.found(), ["object.slot.feature: Model::Shop::jim | Model::Shop::jim::name | Model::Shop::Person::name"]);
 }
 
-/// So is one of an attribute that a file gives an enumeration, once the object's enumeration, which
-/// specializes it, redefines that attribute.
 #[test]
 fn a_slot_of_an_attribute_its_enumeration_redefines_is_a_violation() {
     let mut f = shop();
@@ -326,7 +286,6 @@ fn a_slot_of_an_attribute_its_enumeration_redefines_is_a_violation() {
     assert_eq!(f.found(), ["object.slot.feature: Model::Shop::odd | Model::Shop::odd::code | Model::Shop::Code::code"]);
 }
 
-/// Several slots of one attribute are one violation naming every slot.
 #[test]
 fn two_slots_of_one_attribute_are_one_violation_naming_both() {
     let mut f = shop();
@@ -343,7 +302,6 @@ fn two_slots_of_one_attribute_are_one_violation_naming_both() {
     assert_eq!(found[0].subjects[2..], slots, "each slot is named");
 }
 
-/// Two slots that break one rule on one attribute are two findings, as each names its slot.
 #[test]
 fn each_of_two_slots_gets_its_own_finding() {
     let mut f = shop();
@@ -359,9 +317,6 @@ fn each_of_two_slots_gets_its_own_finding() {
     assert_eq!(upper, 2, "{:#?}", f.found());
 }
 
-/// An object at a link's end that is no instance of the end's type is a violation, said by the link as
-/// its row in Models has it: rex, no Dog once his classifier is gone from the file and Person in its
-/// place.
 #[test]
 fn an_object_of_another_class_at_a_links_end_is_a_violation() {
     let mut f = shop();
@@ -383,9 +338,6 @@ fn an_object_of_another_class_at_a_links_end_is_a_violation() {
     );
 }
 
-/// More links at an object than the upper bound of the end across are a violation about the object,
-/// the end and the links: don has three dogs where an owner has two at most, and rex, once jim owns him
-/// too, has two owners where a dog has one.
 #[test]
 fn more_links_at_an_object_than_the_end_across_allows_are_a_violation() {
     let mut f = shop();
@@ -406,9 +358,6 @@ fn more_links_at_an_object_than_the_end_across_allows_are_a_violation() {
     assert_eq!(f.found()[1], about_rex, "one owner at most");
 }
 
-/// An n-ary association's end bounds the links that join one object at each of the other ends (UML
-/// 2.5.1 §11.5.3.1): two visits of don and rex to different vets pass a bound of one vet, two of don
-/// with different dogs do not.
 #[test]
 fn an_nary_end_bounds_the_links_of_the_same_objects_at_all_the_others() {
     let mut f = shop();
@@ -430,9 +379,6 @@ fn an_nary_end_bounds_the_links_of_the_same_objects_at_all_the_others() {
     );
 }
 
-/// What a literal's slot, or that of an instance no package holds, has wrong is reported as an object's
-/// is, as a file may hold either; an attribute a file gives an enumeration is one its literals and an
-/// object of it may set.
 #[test]
 fn a_literal_and_an_instance_no_package_holds_are_checked_too() {
     let mut f = shop();
@@ -466,18 +412,12 @@ fn a_literal_and_an_instance_no_package_holds_are_checked_too() {
     );
 }
 
-/// The id of the type that types the attribute `attribute`.
 fn type_of(f: &Shop, attribute: &str) -> String {
     let st = f.s.doc();
     let ty = st.get(obj(st, attribute), typed_element::TYPE).unwrap().as_ref().unwrap();
     st.uuid(ty).unwrap().to_string()
 }
 
-/// An object's own value (AR-926) that is of none of its classifiers, which `uml.object.set` refuses and
-/// a file may hold, is a violation said by the object, the value and what the value names: a text for an
-/// Integer, and rex, a Dog, for a Person. What the command writes is right: a whole number for an
-/// Integer, a text for an Integer and a String, and a literal's value is its own; an expression for a
-/// class cannot be told, and a value of an object of no classifier has no type to fit.
 #[test]
 fn an_objects_value_of_none_of_its_classifiers_is_a_violation() {
     let mut f = shop();
@@ -514,7 +454,6 @@ fn an_objects_value_of_none_of_its_classifiers_is_a_violation() {
     );
 }
 
-/// An object without a name is said by its classifier, never by an id, and a long value is cut short.
 #[test]
 fn an_object_without_a_name_and_a_long_value_read_plainly() {
     let mut f = shop();
@@ -529,9 +468,6 @@ fn an_object_without_a_name_and_a_long_value_read_plainly() {
     );
 }
 
-/// Which kind of value is of which type: `.` fits, `x` is a violation and `?` cannot be told. A number is
-/// of every type that has it, however it was typed: 4 an Integer, a Real and an UnlimitedNatural, -1 and
-/// -4.0 no UnlimitedNatural, 4.5 a Real alone, and `*` an UnlimitedNatural alone.
 #[test]
 fn each_kind_of_value_fits_the_types_that_have_it() {
     let mut f = shop();
@@ -588,7 +524,6 @@ fn each_kind_of_value_fits_the_types_that_have_it() {
     assert_eq!(
         table,
         [
-            //                4    -1   4.0  -4.0 4.5  true "a"  7    *    Open rex  expr null
             "Integer          .    .    .    .    x    x    x    .    x    x    x    ?    .",
             "Real             .    .    .    .    .    x    x    .    x    x    x    ?    .",
             "Boolean          x    x    x    x    x    .    x    x    x    x    x    ?    .",
@@ -602,11 +537,6 @@ fn each_kind_of_value_fits_the_types_that_have_it() {
     );
 }
 
-// What the model cannot tell.
-
-/// A value the model cannot check against its type is unresolved, never a violation: text of a data
-/// type and of a primitive type of the model's own, an expression of any type, and an object of no
-/// classifier.
 #[test]
 fn a_value_whose_type_the_model_cannot_tell_is_unresolved() {
     let mut f = shop();
@@ -632,8 +562,6 @@ fn a_value_whose_type_the_model_cannot_tell_is_unresolved() {
     assert!(others.iter().all(|line| line.starts_with("object.slot.upper unresolved: ")), "{others:#?}");
 }
 
-/// A value typed by a template's parameter or by a UML metaclass is unresolved, as neither says what
-/// an instance of it is.
 #[test]
 fn a_type_that_stands_for_another_is_unresolved() {
     let mut f = shop();
@@ -653,9 +581,6 @@ fn a_type_that_stands_for_another_is_unresolved() {
     }
 }
 
-/// Two expressions are one value repeated when everything they say is the same, every body with its
-/// language, in order, and the behavior: the same text in two languages is not, nor are two expressions
-/// that share only their first body.
 #[test]
 fn expressions_are_one_value_repeated_when_all_they_say_is_the_same() {
     let repeated = |expressions: [&[(&str, &str)]; 2], behaves: bool| {
@@ -692,8 +617,6 @@ fn expressions_are_one_value_repeated_when_all_they_say_is_the_same() {
     assert!(!repeated([&[("", "x")], &[("", "x")]], true), "a behavior gives one of them");
 }
 
-/// A repeat only expressions make is unresolved, as two alike may give two values; a value that surely
-/// comes again is a violation, and the slot's one finding, whatever comes before it.
 #[test]
 fn a_repeat_of_expressions_alone_is_unresolved() {
     let mut f = shop();
@@ -712,8 +635,6 @@ fn a_repeat_of_expressions_alone_is_unresolved() {
     assert_eq!(found, [format!("object.slot.unique unresolved: {}", about("don", "x")), format!("object.slot.unique: {}", about("jim", "\"b\""))]);
 }
 
-/// An object of an association class may have a slot for each of its ends, as a file gives it one, and
-/// so may one of an association class specializing it, a private end's among them.
 #[test]
 fn an_association_classs_object_has_slots_for_its_ends() {
     let mut f = shop();
@@ -739,8 +660,6 @@ fn an_association_classs_object_has_slots_for_its_ends() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// A whole number is one value of a type of numbers whichever kind of literal a file gives it, told to
-/// its last digit, and two values of a type that is none.
 #[test]
 fn a_number_given_by_two_kinds_of_literal_is_one_value_repeated() {
     let repeated = |ty: &str, held: [Given; 2]| {
@@ -770,10 +689,6 @@ fn a_number_given_by_two_kinds_of_literal_is_one_value_repeated() {
     assert!(!repeated("Money", [Given::Integer(4), Given::Real(4.0)]), "nothing says how Money writes its values");
 }
 
-// What is never reported.
-
-/// An example that says only part of what it could has nothing wrong: no slot of an attribute, fewer
-/// values than the lower bound, null in place of a value, no link where one is needed.
 #[test]
 fn a_partial_example_has_nothing_wrong() {
     let mut f = shop();
@@ -786,7 +701,6 @@ fn a_partial_example_has_nothing_wrong() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// Nulls are no values: as many as a file holds neither pass an upper bound nor repeat one another.
 #[test]
 fn nulls_are_neither_counted_nor_repeated() {
     let mut f = shop();
@@ -799,8 +713,6 @@ fn nulls_are_neither_counted_nor_repeated() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// An object of a subclass, and of a class realizing the interface, is an instance of the type, in a
-/// slot and at a link's end.
 #[test]
 fn an_object_of_a_subclass_or_of_a_realizing_class_fits() {
     let mut f = shop();
@@ -817,9 +729,6 @@ fn an_object_of_a_subclass_or_of_a_realizing_class_fits() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// A literal is a value of every enumeration that inherits it (UML 2.5.1 §10.2.3): Open of Base stays
-/// right once its attribute takes Extended, which specializes Base. An object does not: jim, a Person, is
-/// no Employee.
 #[test]
 fn a_literal_fits_an_enumeration_that_inherits_it() {
     let mut f = shop();
@@ -838,9 +747,6 @@ fn a_literal_fits_an_enumeration_that_inherits_it() {
     assert!(f.found()[0].ends_with(" | Model::Shop::jim"), "{:#?}", f.found());
 }
 
-/// An instance of a classifier that substitutes for the type is right where the type is expected (UML
-/// 2.5.1 §9.9.22), in a slot and at a link's end, and so are those of a classifier specializing it; not
-/// the other way round. The commands take them there too.
 #[test]
 fn an_object_of_a_substituting_class_fits() {
     let mut f = shop();
@@ -862,9 +768,6 @@ fn an_object_of_a_substituting_class_fits() {
     assert_eq!(f.found().len(), 1, "Dog does not substitute for Person: {:#?}", f.found());
 }
 
-/// A link has a slot for each end of its association, an end a class owns and an inherited one, as a
-/// file may hold them, among them; and how many values the slot holds is never asked of the end's
-/// bounds, which count links: a second object there is the end's shape (`link.end.shape`).
 #[test]
 fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     let mut f = shop();
@@ -890,8 +793,6 @@ fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::Person::pet"]);
 }
 
-/// A link's slot of an inherited end is a violation once its own association redefines that end, as one
-/// of an attribute is.
 #[test]
 fn a_links_slot_of_an_end_its_association_redefines_is_a_violation() {
     let mut f = shop();
@@ -915,8 +816,6 @@ fn a_links_slot_of_an_end_its_association_redefines_is_a_violation() {
     assert!(f.found()[0].starts_with("object.slot.feature: ") && f.found()[0].ends_with(" | Model::Shop::owns::pet"), "{:#?}", f.found());
 }
 
-/// A link that a file gives two associations counts for each: don and rex have one pet link of `owns`
-/// that is the second of `breeds` too, whose end takes one.
 #[test]
 fn a_link_of_two_associations_counts_for_both() {
     let mut f = shop();
@@ -935,8 +834,6 @@ fn a_link_of_two_associations_counts_for_both() {
     assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::breeds::pet | "), "{:#?}", f.found());
 }
 
-/// An instance that an association and a class classify, as a file may give it, is asked of the class's
-/// attributes what an object is, and of the association's ends what a link is.
 #[test]
 fn an_attribute_of_a_link_that_is_an_object_too_is_checked_as_an_objects() {
     let mut f = shop();
@@ -958,10 +855,6 @@ fn an_attribute_of_a_link_that_is_an_object_too_is_checked_as_an_objects() {
     assert_eq!(rules, ["object.slot.upper", "object.slot.type"], "{:#?}", f.found());
 }
 
-/// A link object, an association class's instance (UML 2.5.1 §11.5.3.2), is a link and an object at
-/// once (AR-946): its links count against the bounds of the ends, an object at an end is asked the end's
-/// type as a link's is, and its attributes are asked what an object's are, narrowed or retyped below its
-/// values.
 #[test]
 fn a_link_object_is_checked_as_a_link_and_as_an_object() {
     let mut f = shop();
@@ -994,9 +887,6 @@ fn a_link_object_is_checked_as_a_link_and_as_an_object() {
     assert_eq!(f.found(), [&[pet(&by_don)], &attributes[..], &[pet(&by_jim), walkers]].concat(), "rex at pet is asked as a link's end");
 }
 
-/// A number stays right under every type that has it, however it was typed: an Integer's and an
-/// UnlimitedNatural's after the attribute is made a Real, a whole Real's after it is made an Integer or an
-/// UnlimitedNatural. One with a fraction is no Integer.
 #[test]
 fn a_number_stays_right_under_every_type_that_has_it() {
     let mut f = shop();
@@ -1023,9 +913,6 @@ fn a_number_stays_right_under_every_type_that_has_it() {
     assert!(f.found()[0].ends_with("::4.5"), "{:#?}", f.found());
 }
 
-/// A qualified end's bound across counts the links of one qualifier value, which no link holds, so with
-/// a String it is never passed, but for a bound of 0, which any link passes; the other end's bound
-/// still counts.
 #[test]
 fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
     let mut f = shop();
@@ -1047,11 +934,6 @@ fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
     assert!(found.iter().all(|line| line.contains(" | Model::Shop::owns::pet | ")), "{found:#?}");
 }
 
-/// A qualifier of a Boolean or of an enumeration has so many values, so more dogs than the bound allows
-/// under all of them together pass it under one: three where each of two values takes one. A qualifier
-/// that need not have a value has one case more, one that may have two has their sets too, or their
-/// lists where it is ordered, repeats among them where it is not unique, and one without an upper bound
-/// has no end unless it is unique, as it then holds each value once at most.
 #[test]
 fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     let mut f = shop();
@@ -1113,8 +995,6 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     assert_eq!(crowded(&f), 1, "the four sets of two values do not");
 }
 
-/// A null beside the object at a link's end is a second value, so the end has no object of its own
-/// (`link.end.shape`) and the link is not counted.
 #[test]
 fn a_null_beside_the_object_at_a_links_end_is_its_shape() {
     let mut f = shop();
@@ -1131,8 +1011,6 @@ fn a_null_beside_the_object_at_a_links_end_is_its_shape() {
     assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"]);
 }
 
-/// A qualifier that takes no value is filled in one way whatever its type, so the bound across counts
-/// every link, a String's too.
 #[test]
 fn a_qualifier_of_no_value_leaves_one_group() {
     let mut f = shop();
@@ -1148,9 +1026,6 @@ fn a_qualifier_of_no_value_leaves_one_group() {
     assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | "), "{:#?}", f.found());
 }
 
-/// A link whose slot for an end names several objects, as a file may have it, joins none that can be
-/// told, so its end's shape is the finding (`link.end.shape`) and it is not counted, whichever comes
-/// first.
 #[test]
 fn a_link_naming_two_objects_at_one_end_is_not_counted() {
     for rex_first in [true, false] {
@@ -1170,8 +1045,6 @@ fn a_link_naming_two_objects_at_one_end_is_not_counted() {
     }
 }
 
-/// Where one end is unique and the other is not, several links may join the same two objects (UML 2.5.1
-/// §11.5.3.1), so they count once at the unique end and each at the other.
 #[test]
 fn links_repeated_over_an_end_that_is_not_unique_count_once_at_the_unique_one() {
     let mut f = shop();
@@ -1191,8 +1064,6 @@ fn links_repeated_over_an_end_that_is_not_unique_count_once_at_the_unique_one() 
     assert_eq!(f.found().len(), 1, "don has two dogs: {:#?}", f.found());
 }
 
-/// Two links between the same two objects are one object at a unique end (UML 2.5.1 §11.5.3.1), though the
-/// other end is unique too, so a bound of one takes them; where the end is not unique they are two.
 #[test]
 fn the_same_objects_linked_twice_are_one_at_a_unique_end() {
     let mut f = shop();
@@ -1206,8 +1077,6 @@ fn the_same_objects_linked_twice_are_one_at_a_unique_end() {
     assert_eq!(f.found(), [format!("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | {link} | {link}")]);
 }
 
-/// A link a file leaves without an object at an end is counted at neither end, and an upper bound no
-/// literal gives is passed by nothing.
 #[test]
 fn a_link_without_an_object_and_a_bound_no_literal_gives_are_left_out() {
     let mut f = shop();
@@ -1228,9 +1097,6 @@ fn a_link_without_an_object_and_a_bound_no_literal_gives_are_left_out() {
     assert_eq!(f.found(), NOTHING);
 }
 
-// The source.
-
-/// Undoing the edit that made a value wrong drops its finding, and redoing it brings it back.
 #[test]
 fn undoing_a_retype_drops_the_finding() {
     let mut f = shop();
@@ -1245,8 +1111,6 @@ fn undoing_a_retype_drops_the_finding() {
     assert_eq!(found(&f), 1);
 }
 
-/// A model with something wrong in each rule, for what reads the findings: a package Shop and, inside
-/// it, Yard. Each rule is broken once, and one value is unresolved.
 fn all_wrong() -> (Shop, String) {
     let mut f = shop();
     let person = f.person.clone();
@@ -1265,7 +1129,6 @@ fn all_wrong() -> (Shop, String) {
     let drawn = f.link(&owns, &[&jim, &rex]);
     f.link(&owns, &[&jim, &max]);
     let two_pets = f.link(&owns, &[&don, &rex]);
-    // The line of jim's link to rex, which the file moves onto max's card.
     let d = run(&mut f.s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": yard, "name": "Yard" }));
     let place = |f: &mut Shop, o: &str, x: u32| run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
     let (at_jim, at_rex, at_max) = (place(&mut f, &jim, 0), place(&mut f, &rex, 400), place(&mut f, &max, 800));
@@ -1292,7 +1155,6 @@ fn all_wrong() -> (Shop, String) {
     (f, yard)
 }
 
-/// A project saved and opened again has the same findings, in the same order.
 #[test]
 fn a_reopened_project_has_the_same_findings() {
     let (f, _) = all_wrong();
@@ -1306,9 +1168,6 @@ fn a_reopened_project_has_the_same_findings() {
     assert_eq!(said(again.doc(), &again), before);
 }
 
-// `uml.object.findings`.
-
-/// The answer of `uml.object.findings` for `p`, which changes nothing.
 fn listed(s: &mut S, p: Json) -> Json {
     let (before, undo) = (s.doc().changes(), s.undo_label().map(str::to_string));
     let out = s.execute("uml.object.findings", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
@@ -1323,8 +1182,6 @@ fn refused(s: &mut S, p: Json) -> CommandError {
     }
 }
 
-/// The command lists what the one source holds of the objects' rules, and nothing of another's, in its
-/// order: the whole model's, or those whose object sits in a package or one inside it.
 #[test]
 fn the_command_lists_the_sources_findings_of_the_model_or_a_package() {
     let (mut f, yard) = all_wrong();
@@ -1358,8 +1215,6 @@ fn the_command_lists_the_sources_findings_of_the_model_or_a_package() {
     assert_eq!(listed(&mut f.s, json!({ "package": empty }))["total"], 0);
 }
 
-/// Page after page, each continued by the cursor of the one before, the findings are the whole list;
-/// a cursor is refused with another package, once the model changed, and when it is none.
 #[test]
 fn findings_are_paged_and_a_cursor_expires_with_the_model() {
     let (mut f, yard) = all_wrong();
@@ -1375,8 +1230,6 @@ fn findings_are_paged_and_a_cursor_expires_with_the_model() {
         }
     }
     assert_eq!(paged, whole);
-    // A change tried and taken back, or refused as it is tried, is none: the list goes on. No later state
-    // is taken for the one tried.
     let odd = run(&mut f.s, "uml.class.add", json!({ "package": yard, "name": "Odd" }));
     let cursor = listed(&mut f.s, json!({ "page_size": 1 }))["next_cursor"].clone();
     let tried = f.s.trial("element.remove", &json!({ "ids": [odd] }), |st, _| st.changes()).unwrap();
@@ -1397,13 +1250,6 @@ fn findings_are_paged_and_a_cursor_expires_with_the_model() {
     assert_eq!(refused(&mut f.s, json!({ "package": person })).key.as_deref(), Some("package"));
 }
 
-// A measurement.
-
-/// What checking the objects and links adds to the findings' source, which collects once for each
-/// revision of the model: at most one frame, 16 ms, over 500 objects of 4 slots each and 1,000 links.
-/// The findings are collected with and without the objects' rules by turns, and the three things
-/// planted wrong, two ages of which one is text and a fifth dog, are found each time, so the work is
-/// done.
 #[test]
 #[ignore = "a measurement, in release"]
 fn checking_500_objects_and_1000_links_adds_at_most_a_frame() {
@@ -1423,7 +1269,6 @@ fn checking_500_objects_and_1000_links_adds_at_most_a_frame() {
         }
     }
     for i in 0..1000 {
-        // Each of the 250 people has four dogs, as many as a pet's end takes.
         f.link(&owns, &[&objects[(i % 250) * 2], &objects[((i % 250 + i / 250) % 250) * 2 + 1]]);
     }
     f.link(&owns, &[&objects[0], &objects[11]]);

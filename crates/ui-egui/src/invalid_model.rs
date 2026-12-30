@@ -1,12 +1,3 @@
-//! The banner of a model invalid as stored (AR-632; design E14, "Invalid stored model"): over the
-//! centre while the open session was opened on a model that broke, as stored, rules no edit can
-//! break (`Session::invalid`) and the model still breaks one. It says what each notation found,
-//! that the authored contents remain, and lists the first findings, each of which goes to the
-//! element it comes from. What the notations find (`NotationUi::invalid_stored`) is asked once a
-//! revision and language, never once a frame, so a finding put right leaves the list after the
-//! edit, the banner goes with the last one, and a language chosen says the findings in it. A rule about what the model holds, which an edit can break as
-//! well, raises no banner: its findings stay in Problems.
-
 use archforge_engine::Revision;
 use archforge_mof::Obj;
 use archforge_shell_api::notation_ui::Invalid;
@@ -18,24 +9,17 @@ use crate::i18n::{fmt, tr, trn};
 use crate::ux::{self, Palette, icons, types};
 use crate::workspace::room;
 
-/// The banner's automation id.
 pub(crate) const BANNER: &str = "workspace.invalid-model.banner";
 
-/// How many findings the banner lists; it says how many more there are past them.
 const LISTED: usize = 3;
 
-/// The height of a finding's row, and of the line saying how many more there are.
 const ROW: f32 = 28.0;
 
-/// What the notations found in the open session's model at a revision of it, in a language.
 pub(crate) struct Kept {
     at: (Revision, String),
     found: Vec<Invalid>,
 }
 
-/// Asks the notations what of their rules no edit can break the open session's model breaks, when
-/// the session was opened on a model invalid as stored and is at another revision, or the
-/// interface in another language, than last asked; forgets what was found for any other session.
 pub(crate) fn refresh(shell: &mut Shell) {
     let Some(session) = shell.session.as_ref().filter(|s| s.invalid().is_some()) else {
         shell.invalid_model = None;
@@ -49,9 +33,6 @@ pub(crate) fn refresh(shell: &mut Shell) {
     shell.invalid_model = Some(Kept { at, found });
 }
 
-/// Draws the banner over the top of `r` while the model breaks what [`refresh`] found: the band
-/// saying what was found, a row for each of the first findings, which a click or Enter takes to the
-/// element it comes from, and how many more there are. Gives the room left below it.
 pub(crate) fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Rect {
     let Some(kept) = shell.invalid_model.as_ref().filter(|kept| !kept.found.is_empty()) else { return r };
     let found: Vec<&str> = kept.found.iter().map(|f| f.found.as_str()).collect();
@@ -87,8 +68,6 @@ pub(crate) fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> 
     Rect::from_min_max(pos2(r.left(), y), r.max)
 }
 
-/// Goes to `element`, as the project search goes to an element it found: selected, and shown on
-/// the open diagram or the first that draws it.
 fn go_to(shell: &mut Shell, element: Obj) {
     let id = shell.session.as_ref().and_then(|s| s.doc().uuid(element).ok());
     if let Some(id) = id {

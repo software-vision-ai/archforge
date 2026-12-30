@@ -1,11 +1,5 @@
-//! ER's refusals in the chosen language that take a row of the shell's catalogue, which ER's
-//! screens crate's test context does not register: said through the whole window.
-
 use super::*;
 
-/// An index column's direction or nulls order that is none of the words, or no word, is said in
-/// the chosen language under the choice's label, with the words taken, one of only spaces as no
-/// choice given, though not one whose word comes after 40 spaces; a word of another place is not ER's to say. In a window of the design's height, in light and dark (AR-491).
 #[test]
 fn an_er_index_column_word_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -28,7 +22,6 @@ fn an_er_index_column_word_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused("nulls", json!([1])), array, "{theme:?}");
         let none = "Richtung: Es ist keine Möglichkeit angegeben. Möglich sind ascending, descending.";
         assert_eq!(refused("direction", json!(" ")), none, "{theme:?}");
-        // A word after more spaces than the typed word keeps is no blank.
         assert_eq!(refused("direction", json!(format!("{}up", " ".repeat(40)))), up, "{theme:?}");
         let diagram = archforge_engine::NotOneOf {
             what: archforge_engine::WordPlace::DiagramKind,
@@ -41,9 +34,6 @@ fn an_er_index_column_word_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A key a step would break is said in the chosen language with why in the same words, and keys built
-/// on each other too deep too; a reason inside it this can't say leaves the whole to the engine's
-/// English. In light and dark (AR-493).
 #[test]
 fn an_er_key_a_step_would_break_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -74,8 +64,6 @@ fn an_er_key_a_step_would_break_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The selection's removal refused is said in the chosen language: an element removed where it is
-/// edited, and a part of a subtype's key without its subtype. In light and dark (AR-508).
 #[test]
 fn an_er_removal_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -94,10 +82,6 @@ fn an_er_removal_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A relationship that does not resolve into a mapping table, a table that does not collapse into
-/// a relationship and one that cannot be associative are said in the chosen language by the rule
-/// they break, a table with no foreign key within its primary key apart from one with one, and a
-/// mapping table a step would break with why in the same words. In light and dark (AR-505).
 #[test]
 fn an_er_mapping_table_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{MappingRule as M, Reason};
@@ -139,10 +123,6 @@ fn an_er_mapping_table_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A column's generation refused is said in the chosen language by the rule it breaks, a column on
-/// a domain that would break with why in the same words, and a key or identity column asked to be
-/// nullable; a reason inside it this can't say leaves the whole to the engine's English. In light
-/// and dark (AR-494).
 #[test]
 fn an_er_columns_generation_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{GenerationRule as G, Reason};
@@ -181,9 +161,6 @@ fn an_er_columns_generation_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A column's or a domain's size that does not fit its type is said in the chosen language by the
-/// rule it breaks, with the type and the size; a column without a type name of its own as taking no
-/// size, whichever part was given. In light and dark (AR-496).
 #[test]
 fn an_er_size_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{Reason, SizeRule as R};
@@ -212,10 +189,6 @@ fn an_er_size_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A column's own default, collation, place and link refused are said in the chosen language: a
-/// default none of its enum type's literals in the words UML says it in, also for a column that
-/// would break; a default or collation its domain gives; a place past the table's last, singular
-/// and plural; and an unlink of a column that follows none. In light and dark (AR-495).
 #[test]
 fn an_er_columns_default_collation_place_and_link_refused_are_said_in_the_chosen_language() {
     use archforge_engine::{DefaultKind, Reason};
@@ -242,9 +215,6 @@ fn an_er_columns_default_collation_place_and_link_refused_are_said_in_the_chosen
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// What a column is typed by, refused, is said in the chosen language: a type name that holds its
-/// own size, a domain and an enum type together, and a type name or a size beside a domain or an
-/// enum type; a part neither knows is left to the engine's English. In light and dark (AR-497).
 #[test]
 fn what_an_er_column_is_typed_by_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -268,9 +238,6 @@ fn what_an_er_column_is_typed_by_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A check's expression and a domain's checks refused are said in the chosen language: no
-/// expression in a constraint's words, too many checks, one named twice, an item of another shape,
-/// and an item's key the list does not take, also one without a name. In light and dark (AR-499).
 #[test]
 fn an_er_checks_refused_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -298,9 +265,6 @@ fn an_er_checks_refused_are_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A sequence's numbers and owner and a view's query refused are said in the chosen language: each
-/// rule the numbers break, an owner of another schema, of no table, of no type and of a type that is
-/// no whole number, and a query by the text rules' rows. In light and dark (AR-507).
 #[test]
 fn an_er_sequences_numbers_owner_and_views_query_refused_are_said_in_the_chosen_language() {
     use archforge_engine::{Reason, SequenceRule as Rule};

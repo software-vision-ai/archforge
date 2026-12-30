@@ -1,9 +1,3 @@
-//! Naming a branch (`docs/design/versioning.md`, sections 8 and 10, frames V5.2, V5.3, V5.7 to
-//! V5.9): New branch… from current work, or Start a branch here… from a version, and the switch to
-//! it once the host has made it, or Rename… from a branch row's menu, each with the name field and
-//! its refusal under it; and Delete… from that menu, saying what goes with the branch, and why it
-//! stays when it does.
-
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -15,38 +9,22 @@ use crate::settings::{Look, button, control};
 use crate::ux::{self, Palette, icons, types};
 use crate::{BranchCounts, BranchEntry, BranchRefused, ProjectHost, Shell, whole, widgets};
 
-/// The most characters the field takes: more than a name may hold, so a long paste shows as too
-/// long rather than cut.
 const MOST: usize = 200;
 
-/// What the dialog holds between frames.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Naming {
     pub(crate) text: String,
-    /// The name has been typed in, so an empty one is said to be.
     edited: bool,
-    /// Why the host refused the last try, until the name changes.
     refused: Option<String>,
-    /// A creation is on its way.
     waiting: bool,
-    /// The branch to make from current work, as stored, once the save under way has ended.
     after_save: Option<String>,
-    /// The field has been given the keyboard; Enter gives it up, so it is given back.
     focused: bool,
-    /// The branch being renamed, as stored; none while a new branch is named.
     renaming: Option<String>,
-    /// A rename to this name, stored and as shown, whose outcome couldn't be told: only asking for
-    /// it again settles it, so it is the one name offered, and a branch listed under it doesn't
-    /// count as taking it.
     unsettled: Option<(String, String)>,
-    /// The branch to delete, in place of naming one.
     deleting: Option<Doomed>,
-    /// The version a new branch starts at, and how it is named; none for current work.
     start: Option<(String, String)>,
 }
 
-/// A branch asked to be deleted: its name as stored and as shown, and what goes with it once read,
-/// or why that couldn't be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Doomed {
     name: String,
@@ -54,50 +32,37 @@ pub(crate) struct Doomed {
     counts: Option<Result<BranchCounts, String>>,
 }
 
-/// The host's count of what goes with the branch the dialog deletes, on its way. Opening Delete…
-/// again replaces it, and a dialog gone takes no answer.
 pub(crate) type Counting = Receiver<Result<BranchCounts, String>>;
 
-/// A creation or rename asked for: the project and session it was asked over, the name as stored,
-/// the branch renamed (none for a creation), and the host's answer on its way.
 pub(crate) struct Making {
     about: (PathBuf, u64),
     name: String,
     renaming: Option<String>,
-    /// It deletes the branch `name`.
     deleting: bool,
     answer: Receiver<Result<(), BranchRefused>>,
 }
 
-/// Whether New branch… and Rename… are offered: the host keeps branches for the project shown, it
-/// is not held by another operation, and no creation or rename is on its way.
 pub(crate) fn offered(shell: &Shell) -> bool {
     let host = shell.services.projects.as_ref().zip(shell.project.as_ref());
     shell.versions.making.is_none() && !shell.is_held() && host.is_some_and(|(h, o)| h.current_branch(&o.path).is_some())
 }
 
-/// Opens New branch… over the work shown, with the field empty.
 pub(crate) fn open(shell: &mut Shell) {
     ask(shell, Naming::default());
 }
 
-/// Opens Start a branch here… at the version `commit`, called `named`, with the field empty.
 pub(crate) fn open_at(shell: &mut Shell, commit: String, named: String) {
     ask(shell, Naming { start: Some((commit, named)), ..Naming::default() });
 }
 
-/// Whether Start a branch here… is offered for the version `commit`: as New branch… is, and only
-/// for a version that can be read.
 pub(crate) fn offered_at(shell: &Shell, commit: &str) -> bool {
     offered(shell) && !shell.versions.unavailable.contains_key(commit)
 }
 
-/// Opens Rename… for the branch `b` over the work shown, the field holding its name.
 pub(crate) fn open_rename(shell: &mut Shell, b: &BranchEntry) {
     ask(shell, Naming { text: b.shown.clone(), renaming: Some(b.name.clone()), ..Naming::default() });
 }
 
-/// Opens Delete… for the branch `b`, and reads what goes with it.
 pub(crate) fn open_delete(shell: &mut Shell, b: &BranchEntry) {
     let doomed = Doomed { name: b.name.clone(), shown: b.shown.clone(), counts: None };
     if let (Some(path), Some(host)) = (ask(shell, Naming { deleting: Some(doomed), ..Naming::default() }), shell.services.projects.clone()) {
@@ -105,16 +70,12 @@ pub(crate) fn open_delete(shell: &mut Shell, b: &BranchEntry) {
     }
 }
 
-/// Puts the dialog holding `naming` over the work shown, where it is offered; gives the project.
 fn ask(shell: &mut Shell, naming: Naming) -> Option<PathBuf> {
     let path = shell.project.as_ref().filter(|_| offered(shell)).map(|o| o.path.clone())?;
     shell.ask = Some(Ask::Branch { path: path.clone(), generation: shell.session_generation(), naming });
     Some(path)
 }
 
-/// The name to store for `text`, or why it can't be one: the host's own refusal, or a branch
-/// listed with that name in any case, as the project compares names, or a rename to settle first.
-/// Neither the branch `renaming` nor the name of a rename to settle is counted as taken.
 fn checked(
     host: &dyn ProjectHost,
     listed: &[BranchEntry],
@@ -132,13 +93,10 @@ fn checked(
     Ok(name)
 }
 
-/// What a person is told of a rename to `shown` whose outcome couldn't be told.
 fn pending(shown: &str) -> String {
     fmt(&tr("Archforge could not tell whether the branch was renamed to {name}. Rename it to {name} again to find out."), &[("name", shown)])
 }
 
-/// What a person is told of a refusal; of a rename when `renaming` names the name, as shown, whose
-/// outcome is unsettled or would be.
 fn words(refused: &BranchRefused, renaming: Option<&str>) -> String {
     match (refused, renaming.is_some()) {
         (BranchRefused::Taken, _) => tr("That name is already in use."),
@@ -153,7 +111,6 @@ fn words(refused: &BranchRefused, renaming: Option<&str>) -> String {
     }
 }
 
-/// What a person is told of a delete refused, or whose outcome couldn't be told.
 fn undeleted(refused: &BranchRefused) -> String {
     match refused {
         BranchRefused::Moved => tr("The project changed before the branch was deleted, so it stays."),
@@ -163,7 +120,6 @@ fn undeleted(refused: &BranchRefused) -> String {
     }
 }
 
-/// Takes the host's count of what goes with a branch asked to be deleted, for its dialog still up.
 fn counted(shell: &mut Shell, ctx: &egui::Context) {
     let Some(read) = shell.versions.counting.as_ref() else { return };
     let counts = match read.try_recv() {
@@ -178,17 +134,12 @@ fn counted(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// Once a frame: takes the host's count for a delete, and its answer to a creation, a rename or a
-/// delete, and reads the branches again. Done, the dialog closes and a new branch is gone to;
-/// refused, the dialog says why. Either only while the dialog is up over the session it was asked
-/// over. A rename or a delete that may be done takes the ways back told so far with it.
 pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     counted(shell, ctx);
     let Some(making) = shell.versions.making.as_ref() else { return };
     let answer = match making.answer.try_recv() {
         Ok(answer) => answer,
         Err(TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(100)),
-        // The host may have made it before it stopped.
         Err(TryRecvError::Disconnected) => Err(BranchRefused::Unclear("the host stopped without an answer".into())),
     };
     let Some(Making { about, name, renaming, deleting, .. }) = shell.versions.making.take() else { return };
@@ -206,7 +157,6 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
         Ok(()) if deleting => shell.ask = None,
         Ok(()) => {
             shell.ask = None;
-            // A rename of the branch in use is where the project reopens.
             if let Some(from) = renaming {
                 return shell.branch_renamed(&about.0, &from, &name);
             }
@@ -218,9 +168,6 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
         Err(refused) => {
             shell.failures += 1;
             if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
-                // The field takes the keyboard back, so the name can be changed at once.
-                // The host settles an unclear rename only when the same one is asked for again, so
-                // the first one stays the rename to ask for.
                 if matches!(refused, BranchRefused::Unclear(_)) && renaming.is_some() {
                     let shown = shell.services.projects.as_ref().map_or_else(|| name.clone(), |h| h.branch_shown(&name));
                     naming.unsettled.get_or_insert((name, shown));
@@ -233,7 +180,6 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// A save has ended: goes on with the branch that waited for it, if the dialog still is about the work shown.
 pub(crate) fn create_after_save(shell: &mut Shell) {
     let (saving, session) = (shell.is_saving(), shell.session_generation());
     let Some(Ask::Branch { generation, naming, .. }) = shell.ask.as_mut().filter(|_| !saving) else { return };
@@ -244,15 +190,10 @@ pub(crate) fn create_after_save(shell: &mut Shell) {
     }
 }
 
-/// Asks the host to make the branch stored as `name` from current work or the version the dialog
-/// starts at, to rename the branch the dialog renames to it, or to delete the branch `name`. Before a creation or a rename of the
-/// branch in use, as before a switch and a save, the skill text and description being typed are
-/// kept and handed over first; one that can't be kept stops it, its reason under the field.
 fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
     let Some(Ask::Branch { path, naming, .. }) = shell.ask.as_ref() else { return };
     let (renaming, deleting, start) = (naming.renaming.clone(), naming.deleting.is_some(), naming.start.clone());
     let in_use = renaming.as_ref().is_none_or(|from| host.current_branch(path).is_some_and(|now| from.eq_ignore_ascii_case(&now)));
-    // A delete leaves current work alone: the branch in use is never deleted.
     if deleting {
         let path = path.clone();
         let answer = crate::chat_delete::delete_branch(shell, &path, &name);
@@ -271,8 +212,6 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
     }
     let mut saved = None;
     if renaming.is_none() && start.is_none() {
-        // A save takes the work handed over before it, and one refused may leave the project without it. So the
-        // work goes over again only behind it, and the branch is made from that.
         if shell.is_saving() {
             if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
                 (naming.waiting, naming.after_save) = (true, Some(name));
@@ -290,8 +229,6 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
     made(shell, name, renaming, answer);
 }
 
-/// Keeps the host's `answer` to what the dialog asked for the branch `name`: made, renamed from
-/// `renaming`, or deleted. The dialog waits for it.
 fn made(shell: &mut Shell, name: String, renaming: Option<String>, answer: Receiver<Result<(), BranchRefused>>) {
     let Some(Ask::Branch { path, generation, naming }) = shell.ask.as_mut() else { return };
     let deleting = naming.deleting.is_some();
@@ -299,9 +236,6 @@ fn made(shell: &mut Shell, name: String, renaming: Option<String>, answer: Recei
     (naming.waiting, naming.refused) = (true, None);
 }
 
-/// Draws the dialog over the window and acts on it. While a creation, rename or delete is on its
-/// way nothing closes it and nothing more is asked. Escape closes it pressed alone; with a modifier
-/// it is the name field's.
 pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, mut naming: Naming) {
     let (Some(host), Some(path)) = (shell.services.projects.clone(), shell.project.as_ref().map(|o| o.path.clone())) else {
         shell.ask = None;
@@ -341,8 +275,6 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, mut naming: Naming) {
     }
 }
 
-/// What the dialog is headed and a screen reader calls it: what it makes or renames, or the branch
-/// it asks about, or could not delete.
 fn title(n: &Naming) -> String {
     match (&n.deleting, &n.renaming, &n.start) {
         (Some(d), ..) if n.refused.is_some() => fmt(&tr("Couldn't delete {branch}"), &[("branch", &d.shown)]),
@@ -353,9 +285,6 @@ fn title(n: &Naming) -> String {
     }
 }
 
-/// The dialog's card: what a branch is and where it starts, or for a rename what it leaves alone,
-/// the name field and what is wrong with the name. Gives the name to make or rename to, when the
-/// main button or Enter asks for it, and whether Cancel was clicked.
 fn card(
     shell: &mut Shell,
     ui: &mut egui::Ui,
@@ -383,16 +312,13 @@ fn card(
         None => (what, tr("Create"), "branch-ask.create"),
     };
     let mut lines = vec![(ux::galley_rows(&paint, &what, types::SMALL, p.text_secondary, Some(inner), 3), p.text_secondary, 14.0)];
-    // A rename starts nowhere: only a new branch says where.
     if n.renaming.is_none() {
         lines[0].2 = 8.0;
         lines.push((ux::galley_rows(&paint, &start, types::SMALL, p.text, Some(inner), 4), p.text, 14.0));
     }
     let checked = name(&n.text);
-    // The host's refusal of the name typed, else what is wrong with it once it has been typed in.
     let problem = n.refused.clone().or_else(|| checked.clone().err().filter(|_| n.edited));
     let (said, ink) = problem.map_or_else(|| (fmt(&tr("At most {n} characters."), &[("n", "60")]), p.text_muted), |why| (why, p.danger));
-    // All of the words, in as many rows as the window has room for: the rest scrolls into sight.
     let hint = ux::galley_rows(&paint, &said, types::CAPTION, ink, Some(inner), usize::MAX);
     let around = 46.0 + lines.iter().map(|(g, _, gap)| g.size().y + gap).sum::<f32>() + 49.0 + 16.0 + 28.0 + 20.0;
     let hint_height = hint.size().y.min((window.height() - 32.0 - around).max(3.0 * types::CAPTION.line));
@@ -421,8 +347,6 @@ fn card(
     } else {
         whole::selectable(ui, (at.min, hint, ink), "branch-ask");
     }
-    // Of the text as typed this frame, so Create never makes a name the field no longer shows; a
-    // rename to the name the branch has is no rename.
     let live = (!n.waiting).then(|| name(&n.text).ok()).flatten().filter(|to| n.renaming.as_ref() != Some(to));
     let top = frame.bottom() - 48.0;
     let width_of = |text: &str| (ux::galley(&paint, text, types::UI, p.text, None).size().x + 20.0).ceil();
@@ -433,8 +357,6 @@ fn card(
     (live.filter(|_| create.clicked() || enter), cancel.clicked())
 }
 
-/// Where a branch from a version starts, as a template over `{version}` and `{branch}`: viewing
-/// ends on it, and unsaved work shown stays on the branch in use.
 fn starts_at(shell: &Shell) -> String {
     let at = tr("It starts from the version of {version}.");
     if shell.viewing.is_some() {
@@ -446,7 +368,6 @@ fn starts_at(shell: &Shell) -> String {
     }
 }
 
-/// What goes with the branch `d`, as the delete's card says it.
 fn goes_with(d: &Doomed) -> String {
     match &d.counts {
         None => tr("Counting what goes with it…"),
@@ -460,10 +381,6 @@ fn goes_with(d: &Doomed) -> String {
     }
 }
 
-/// The delete's card (frame V5.8): what goes with the branch once read, that it leaves the list
-/// and may remain in the project folder, and that there is no Undo; refused, why it stays, in that
-/// place (V5.9). Gives the branch to delete when Delete branch is clicked, once what goes with it
-/// is read or can't be, and whether Cancel was.
 fn doomed_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (window, title): (Rect, &str), n: &Naming, d: &Doomed) -> (Option<String>, bool) {
     let paint = ui.painter().clone();
     let width = 480.0_f32.min(window.width() - 32.0).max(240.0);

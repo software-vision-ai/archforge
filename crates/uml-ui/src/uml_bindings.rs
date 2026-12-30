@@ -1,20 +1,3 @@
-//! Template bindings in Properties and on the canvas (AR-131, design page 08, frames C2 and C3).
-//!
-//! Drawing: the Relationship tool's Template binding is dragged from the bound class to the
-//! template. Releasing it on a template commits nothing: a draft opens in Properties, headed New
-//! template binding, with its Bound element and Template, and `Substitutions · n`, one row per
-//! parameter with a selector of the arguments that fit it, a parameter with a default showing it
-//! with a `default` tag. While the draft is open its line is drawn dashed in the accent colour
-//! between the two cards. Apply adds the binding, its substitutions, its line and its label as one
-//! undo step and selects it; a parameter without a default and without an argument keeps the
-//! draft open and is named on the danger tint ("T needs an argument: pick a class."). Cancel or
-//! Escape drops the draft and leaves the model and its history as they were, and so does selecting
-//! something else.
-//!
-//! A binding selected shows its Bound element and Template as selects, and its substitutions as
-//! selectors, each written as one undo step when picked (`uml.template-binding.set`); another
-//! template opens the draft over the binding, its arguments to pick before Apply.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::bindings;
 use archforge_uml::templates::{self, Kind};
@@ -30,34 +13,21 @@ use archforge_shell_api::notation_ui::{NotationUi, Subject};
 use archforge_shell_api::panels::{FIELD, PAD, run_cx, section_cx, select_field_cx};
 use archforge_shell_api::state::Panel;
 
-/// The ids' stem: `workspace.properties.templateBinding.bound`, `.template`,
-/// `.substitution.<k>.argument`, `.cancel`, `.apply`, `.refusal`.
 const ID: &str = "workspace.properties.templateBinding";
 
-/// The draft's help under its buttons, and the binding's under its substitutions: too long for
-/// one line of code, so the catalogue test reads them through [`texts`].
 const DRAFT_HELP: &str = "Releasing the line on a template opens this. The line stays dashed in the accent colour until Apply; one undo step then adds the binding with its arguments. Cancel or Esc removes the draft and leaves nothing.";
 const SELECTOR_HELP: &str = "Each selector lists only the arguments that fit its parameter: its kind, and its constraint or what specialises it. A parameter on its default follows the template's default.";
 const LINE_HELP: &str = "The line reads «bind» with each parameter and its argument, and points at the template. The binding keeps its arguments in the model; it is neither a dependency nor a realization.";
 
-/// A binding before it is written: a new one drawn on the canvas, or another template picked for an
-/// existing one. Nothing reaches the model until Apply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindingDraft {
-    /// The binding whose template is being changed, or none for a new one.
     pub binding: Option<Uuid>,
-    /// The diagram and the two nodes the new binding's line joins, from the bound element's to the
-    /// template's.
     pub diagram: Option<Uuid>,
     pub nodes: Option<(Uuid, Uuid)>,
     pub bound: Uuid,
     pub template: Uuid,
-    /// Each parameter of the template with the argument picked, as the commands take it (a built-in
-    /// type's name or a classifier's id), empty for none or the default.
     pub args: Vec<(Uuid, String)>,
-    /// Why Apply was refused, shown on the danger tint until the arguments change.
     pub refused: Option<String>,
-    /// The selection the draft was opened over: selecting anything else drops it.
     pub opened_over: Option<Uuid>,
 }
 
@@ -65,13 +35,10 @@ fn name_of(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The template's parameters, each with no argument yet.
 fn empty_args(store: &Store, template: Obj) -> Vec<(Uuid, String)> {
     templates::parameters(store, template).into_iter().filter_map(|p| Some((store.uuid(p).ok()?, String::new()))).collect()
 }
 
-/// Opens the draft of a new binding from the class of `nodes.0` to the template of `nodes.1` on
-/// diagram `d`, in Properties.
 pub fn open_new(cx: &mut Ctx, d: Obj, nodes: (Uuid, Uuid), bound: Obj, template: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let (Ok(b), Ok(t)) = (store.uuid(bound), store.uuid(template)) else { return };
@@ -92,7 +59,6 @@ pub fn open_new(cx: &mut Ctx, d: Obj, nodes: (Uuid, Uuid), bound: Obj, template:
     cx.requests.push(Request::ShowPanel(Panel::Properties));
 }
 
-/// Opens the draft over binding `b` for another template, `template`, its arguments to pick.
 fn open_for_template(cx: &mut Ctx, b: Obj, template: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let (Ok(id), Ok(t)) = (store.uuid(b), store.uuid(template)) else { return };
@@ -111,22 +77,16 @@ fn open_for_template(cx: &mut Ctx, b: Obj, template: Obj) {
     }
 }
 
-/// The line of a new binding's draft on diagram `d`, from the bound class's node to the template's:
-/// the nodes it joins, while one is open there.
 pub fn draft_line(cx: &CtxRef, d: Obj) -> Option<(Uuid, Uuid)> {
     let draft = uml(cx.notation_states).and_then(|uml| uml.binding.as_ref()).filter(|b| b.binding.is_none())?;
     let store = cx.session.as_ref()?.doc();
     (draft.diagram == store.uuid(d).ok()).then_some(draft.nodes).flatten()
 }
 
-/// A new binding's draft over the canvas `on` (AR-131): dashed in the accent colour from the bound
-/// class to the template until Apply, nothing in the model yet; its nodes where a gesture under way
-/// previews them.
 pub(crate) fn draw_draft(cx: &CtxRef, ui: &egui::Ui, on: &archforge_shell_api::notation_ui::Overlaid<'_>) {
     let Some((from, to)) = draft_line(cx, on.d) else { return };
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
-    // Where each node is drawn, read from the index the canvas drew from (AR-946).
     let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, on.d);
     let rect =
         |id: Uuid| store.by_uuid(id).map(|n| archforge_shell_api::canvas::drawn_node(store, session.view(), &on.view, on.overrides, &grid, n).1);
@@ -135,8 +95,6 @@ pub(crate) fn draw_draft(cx: &CtxRef, ui: &egui::Ui, on: &archforge_shell_api::n
     }
 }
 
-/// Draws the draft's line between the rectangles `from` and `to` on screen: dashed in the accent
-/// colour, an open arrow at the template, as the binding will draw once applied.
 fn paint_draft(paint: &egui::Painter, p: &Palette, from: Rect, to: Rect, z: f32) {
     let start = archforge_shell_api::canvas::exit_point(from, to.center());
     let end = archforge_shell_api::canvas::exit_point(to, from.center());
@@ -145,8 +103,6 @@ fn paint_draft(paint: &egui::Painter, p: &Palette, from: Rect, to: Rect, z: f32)
     archforge_shell_api::canvas::line_mark(paint, archforge_diagram::figure::EndMark::OpenArrow, end, start, stroke, z, p.surface);
 }
 
-/// The argument a parameter shows, as the commands take it: the draft's pick, or the binding's
-/// substitution (empty for its default).
 fn value_now(store: &Store, binding: Option<Obj>, draft: Option<&BindingDraft>, p: Obj) -> String {
     if let Some(d) = draft {
         let id = store.uuid(p).ok();
@@ -156,8 +112,6 @@ fn value_now(store: &Store, binding: Option<Obj>, draft: Option<&BindingDraft>, 
     crate::uml_templates::value_of(store, actual)
 }
 
-/// An argument of `kind`, in the user's words, as the placeholder of a parameter still to be given
-/// one says it.
 fn choose(kind: Option<Kind>) -> String {
     match kind {
         Some(Kind::Interface) => tr("Choose an interface"),
@@ -168,7 +122,6 @@ fn choose(kind: Option<Kind>) -> String {
     }
 }
 
-/// A parameter's kind as its row says it after its name: class, data type.
 fn kind_note(kind: Option<Kind>) -> String {
     match kind {
         Some(Kind::Interface) => tr("interface"),
@@ -179,7 +132,6 @@ fn kind_note(kind: Option<Kind>) -> String {
     }
 }
 
-/// What a parameter still needs, in the user's words: `T needs an argument: pick a class.`
 pub(crate) fn needs(name: &str, kind: Option<Kind>) -> String {
     let line = match kind {
         Some(Kind::Interface) => tr("{name} needs an argument: pick an interface."),
@@ -191,9 +143,6 @@ pub(crate) fn needs(name: &str, kind: Option<Kind>) -> String {
     fmt(&line, &[("name", name)])
 }
 
-/// What the parameters `params`, each with its kind, need, none having a default, in the user's
-/// words: one as [`needs`] says it, several listed with their kinds, `T (class) and K (data type)
-/// have no default, so each needs an argument.`; None for none.
 pub(crate) fn lacking(params: &[(&str, Kind)]) -> Option<String> {
     match params {
         [] => None,
@@ -206,9 +155,6 @@ pub(crate) fn lacking(params: &[(&str, Kind)]) -> Option<String> {
     }
 }
 
-/// The arguments parameter `p` may take, each as it reads and as the commands take it: Default
-/// (its default) first when it has one, then the classifiers of its kind that fit its constraint,
-/// the built-in types among them where its kind takes them.
 fn argument_choices(store: &Store, p: Obj) -> Vec<(String, String)> {
     let Some(kind) = templates::kind_of(store, p) else { return Vec::new() };
     let mut out: Vec<(String, String)> = Vec::new();
@@ -223,7 +169,6 @@ fn argument_choices(store: &Store, p: Obj) -> Vec<(String, String)> {
     out
 }
 
-/// The classifiers that may bind `template` in place of the bound element of binding `b`.
 fn bound_choices(store: &Store, b: Obj, template: Obj) -> Vec<Obj> {
     let mut out: Vec<Obj> = store
         .alive()
@@ -234,7 +179,6 @@ fn bound_choices(store: &Store, b: Obj, template: Obj) -> Vec<Obj> {
     out
 }
 
-/// The templates `bound` may bind in place of binding `b`'s.
 fn template_choices(store: &Store, b: Obj, bound: Obj) -> Vec<Obj> {
     let mut out: Vec<Obj> = store
         .alive()
@@ -245,7 +189,6 @@ fn template_choices(store: &Store, b: Obj, bound: Obj) -> Vec<Obj> {
     out
 }
 
-/// A read-only field with its label, as the draft shows the two ends its line joins.
 fn fixed_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, id: &str, label: &str, value: &str) {
     let paint = ui.painter();
     ux::text(paint, at, label, types::CAPTION, p.text_secondary, Some(width.max(0.0)));
@@ -255,7 +198,6 @@ fn fixed_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, i
     archforge_shell_api::panels::named_control_cx(cx, ui, id, "field", field, false, &format!("{label}: {value}"));
 }
 
-/// The refusal on the danger tint, with its icon; gives its height.
 fn refusal_box(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, why: &str) -> f32 {
     let paint = ui.painter();
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 42.0).max(0.0)), 8);
@@ -267,8 +209,6 @@ fn refusal_box(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, w
     card.height()
 }
 
-/// What the draft still needs, in the user's words, or none: each parameter without a default and
-/// without an argument named, and those that may keep their defaults.
 fn missing_words(store: &Store, draft: &BindingDraft) -> Option<String> {
     let template = store.by_uuid(draft.template)?;
     let params = templates::parameters(store, template);
@@ -292,8 +232,6 @@ fn missing_words(store: &Store, draft: &BindingDraft) -> Option<String> {
     Some(said)
 }
 
-/// The Binding section and the substitutions of a binding (`binding`) or of the open draft; gives
-/// the y under them.
 #[allow(clippy::too_many_arguments, reason = "the section is drawn into the panel for one binding or its draft")]
 fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, binding: Option<Obj>, draft: bool, heading: bool) -> f32 {
     let paint = ui.painter().clone();
@@ -309,8 +247,6 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
     };
     let (Some(bound), Some(template)) = (bound, template) else { return y };
     let params = templates::parameters(store, template);
-    // Each parameter with its name, kind, argument as the commands take it, default and what its
-    // selector shows, read before anything is drawn.
     let rows: Vec<(Obj, String, Option<Kind>, String, Option<String>, String)> = params
         .iter()
         .map(|q| {
@@ -327,10 +263,8 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
         .collect();
     let current_template = binding.and_then(|b| bindings::template_of(store, b));
     let (bound_name, template_name) = (name_of(store, bound), name_of(store, template));
-    // Properties titles a binding's own panel Binding; the draft's heading is its own.
     let mut y = if heading { section_cx(cx, ui, p, r, y, &tr("Binding"), None).unwrap_or(y + 50.0) } else { y };
     let (bound_id, template_id) = (format!("{ID}.bound"), format!("{ID}.template"));
-    // A new binding's ends are the line just drawn; an existing one's are picked here.
     let (mut bound_field, mut template_field) = (None, None);
     if d.as_ref().is_some_and(|d| d.binding.is_none()) {
         fixed_field(cx, ui, p, pos2(left, y), half, &bound_id, &tr("Bound element"), &bound_name);
@@ -354,7 +288,6 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
     y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0);
     let refused_now = d.as_ref().and_then(|d| d.refused.clone());
     let mut fields: Vec<Rect> = Vec::new();
-    // The selectors take what the parameters' names leave, at least half the width.
     let wide = (width - 96.0).max(half);
     let narrow = (width - wide - 8.0).max(0.0);
     for (k, (_, name, kind, value, default, shown)) in rows.iter().enumerate() {
@@ -401,7 +334,6 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
         fields.push(field);
         y += FIELD + 12.0;
     }
-    // The menus over everything drawn so far.
     let store_now = cx.session.as_ref().map(|s| s.doc());
     if let (Some(k), Some(store)) = (cx.panels.menu.and_then(|m| m.index_in(menus::BINDING_ARGUMENT)), store_now)
         && let (Some((q, ..)), Some(field)) = (rows.get(k), fields.get(k))
@@ -440,13 +372,10 @@ fn sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, bindi
     y
 }
 
-/// The argument `value` picked for parameter `q`: into the draft, or written to binding `binding`
-/// as one undo step.
 fn pick_argument(cx: &mut Ctx, binding: Option<Obj>, q: Obj, value: String) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Ok(qid) = store.uuid(q) else { return };
     let binding_id = binding.and_then(|b| store.uuid(b).ok());
-    // A draft over this binding, or a new one, takes the pick; nothing is written.
     if let Some(d) = uml_mut(cx.notation_states).and_then(|uml| uml.binding.as_mut()).filter(|d| binding.is_none() || d.binding == binding_id) {
         match d.args.iter_mut().find(|(x, _)| *x == qid) {
             Some(slot) => slot.1 = value,
@@ -463,7 +392,6 @@ fn pick_argument(cx: &mut Ctx, binding: Option<Obj>, q: Obj, value: String) {
     }
 }
 
-/// Binding `b` moved to the bound element `c`, its arguments kept, as one undo step.
 fn set_bound(cx: &mut Ctx, b: Obj, c: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let (Ok(b), Ok(c)) = (store.uuid(b), store.uuid(c)) else { return };
@@ -472,8 +400,6 @@ fn set_bound(cx: &mut Ctx, b: Obj, c: Obj) {
     }
 }
 
-/// The draft's foot: what it still needs on the danger tint, Cancel and Apply, and the help under
-/// them; gives the y under it. The draft drew its controls since `own`, for Escape to know them.
 fn draft_foot(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, own: usize, mut y: f32) -> f32 {
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let left = r.left() + PAD;
@@ -533,7 +459,6 @@ fn draft_foot(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, own: usize,
     y
 }
 
-/// Writes the draft as one undo step, or says what it still needs and keeps it open.
 pub fn apply_draft(cx: &mut Ctx) {
     let Some(draft) = uml(cx.notation_states).and_then(|uml| uml.binding.clone()) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -589,8 +514,6 @@ pub fn apply_draft(cx: &mut Ctx) {
     }
 }
 
-/// Properties while a new binding's draft is open (C3): its heading, the Binding section, the
-/// substitutions and the draft's foot. True when it drew, so the selection's panel is not drawn.
 pub(crate) fn draft_panel(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> bool {
     drop_stale(cx);
     if uml(cx.notation_states).and_then(|uml| uml.binding.as_ref()).is_none_or(|d| d.binding.is_some()) {
@@ -608,8 +531,6 @@ pub(crate) fn draft_panel(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
     true
 }
 
-/// Drops a draft whose elements are gone, whose diagram is no longer the open one, or whose
-/// selection has moved on: a draft belongs to the gesture that opened it.
 pub(crate) fn drop_stale(cx: &mut Ctx) {
     let Some(d) = uml(cx.notation_states).and_then(|uml| uml.binding.clone()) else { return };
     let store = cx.session.as_ref().map(|s| s.doc());
@@ -626,8 +547,6 @@ pub(crate) fn drop_stale(cx: &mut Ctx) {
     }
 }
 
-/// A binding's Properties (C2): its Bound element and Template, then its substitutions; with
-/// another template picked, the draft over it.
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
     let Some(o) = subject.obj else { return };
     drop_stale(cx);
@@ -645,37 +564,28 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     paint.galley(pos2(r.left() + PAD, below + 4.0), g, p.text_muted.into());
 }
 
-/// The kind line of a binding's Properties: `Binding · OrderRepository binds Repository · model, in
-/// every diagram`.
 pub(crate) fn kind_line(store: &Store, b: Obj) -> String {
     let bound = templates::bound_element(store, b).map(|o| name_of(store, o)).unwrap_or_default();
     let template = bindings::template_of(store, b).map(|o| name_of(store, o)).unwrap_or_default();
     fmt(&tr("Binding · {bound} binds {template} · model, in every diagram"), &[("bound", &bound), ("template", &template)])
 }
 
-/// What Models writes after a class that binds templates: `binds Repository`.
 pub(crate) fn binds_note(store: &Store, c: Obj) -> Option<String> {
     let names: Vec<String> =
         bindings::bindings_of(store, c).into_iter().filter_map(|b| bindings::template_of(store, b)).map(|t| name_of(store, t)).collect();
     (!names.is_empty()).then(|| fmt(&tr("binds {template}"), &[("template", &names.join(", "))]))
 }
 
-/// Why the Template binding tool starts no line at `element`, in the user's words.
 pub(crate) fn start_problem(store: &Store, element: Obj) -> Option<String> {
     let ok = store.class_of(element).is_ok_and(bindings::can_bind) && !archforge_uml::members::is_built_in(store, element);
     (!ok).then(|| tr("Only a class, an interface or a data type binds a template"))
 }
 
-/// Why `bound` may not bind `template`, in the user's words, when it may not: the model's rule said
-/// as a refusal of the engine is, by the notations of `uis`. `except` is a binding being
-/// reconnected.
 pub fn refusal(uis: &[&'static dyn NotationUi], store: &Store, bound: Obj, template: Obj, except: Option<Obj>) -> Option<String> {
     let problem = bindings::problem(store, bound, template, except)?;
     Some(archforge_shell_api::panels::said(uis, &problem.reason(store, bound, template)).unwrap_or_else(|| problem.said(store, bound, template)))
 }
 
-/// Whether moving binding `b`'s template end onto `template` needs arguments first: a parameter
-/// of it has no default. Said at the canvas's top, in the user's words.
 pub(crate) fn needs_arguments(store: &Store, template: Obj) -> Option<String> {
     templates::parameters(store, template)
         .into_iter()
@@ -683,7 +593,6 @@ pub(crate) fn needs_arguments(store: &Store, template: Obj) -> Option<String> {
         .then(|| tr("Pick another template in the binding's Properties, where its arguments are chosen."))
 }
 
-/// Drops the draft whose bound element, template or binding is gone.
 pub(crate) fn retain_valid(draft: &mut Option<BindingDraft>, store: &Store) {
     if draft.as_ref().is_some_and(|d| {
         store.by_uuid(d.bound).is_none() || store.by_uuid(d.template).is_none() || d.binding.is_some_and(|b| store.by_uuid(b).is_none())
@@ -692,7 +601,6 @@ pub(crate) fn retain_valid(draft: &mut Option<BindingDraft>, store: &Store) {
     }
 }
 
-/// Every word this module says through `tr` at run time, for the catalogue.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     [DRAFT_HELP, SELECTOR_HELP, LINE_HELP].into_iter()

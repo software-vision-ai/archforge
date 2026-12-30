@@ -1,21 +1,3 @@
-//! What a command does to places and marks ([`crate::places`]), worked out once, at its end, from
-//! the ops it recorded: every way a command, a repair or an import changes a list is seen alike,
-//! and the ops that carry it ([`Op::Placed`]) are part of the same step, with an exact inverse.
-//!
-//! - An element that joined a list with additions, or was moved in it, gets a rank between its
-//!   neighbours; every other entry keeps its own. One that is where it was keeps its rank too.
-//! - An entry of a list decided as a whole has the rank of its position, counted from the start: its
-//!   mark says the order and no ranks, so one order has one set of ranks, whichever moves led to it.
-//! - A list whose order changed, or that an element from another owner or list joined, is marked;
-//!   an element made in the command joins without a word, and removing one leaves the mark alone.
-//! - A list decided as a whole is marked whenever its entries, their order or anything held inside
-//!   one of them is not what it was before the command. The mark takes in all that is inside it by
-//!   then, so that what an entry went through before it came here counts too.
-//! - The tree is marked when an element that may close a loop of owners got another.
-//!
-//! A store given no rules marks nothing, and places every list as one with additions: nobody merges
-//! what it holds.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
@@ -25,20 +7,14 @@ use crate::meta::PropId;
 use crate::places::{ListRule, Mark, Rank, before, spread};
 use crate::value::Value;
 
-/// One list of one object.
 pub(crate) type List = (Obj, PropId);
 
-/// What a mark is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Marked {
-    /// Who owns whom, in the whole model, as far as a loop of owners may come of it.
     Tree,
-    /// One list of one object.
     List(Obj, PropId),
 }
 
-/// What a step changed of places and marks: each object and each mark once, with what it had
-/// before and what it has after.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placing {
     pub(crate) ranks: Vec<(Obj, Option<Rank>, Option<Rank>)>,
@@ -64,38 +40,27 @@ impl Placing {
     }
 }
 
-/// What a command's ops did to one list.
 #[derive(Default)]
 struct Touched {
-    /// The ops, by their place among the command's.
     ops: Vec<usize>,
     inserted: bool,
-    /// Whether an entry was taken out, or changed its place.
     taken: bool,
     moved: bool,
-    /// The elements put in or moved.
     entries: Vec<Obj>,
-    /// Whether every entry may have moved.
     all: bool,
 }
 
-/// What a command did, as far as places and marks hang on it.
 #[derive(Default)]
 struct Step {
     made: HashSet<Obj>,
-    /// Where each element that was put somewhere or taken from somewhere was before.
     was: BTreeMap<Obj, Option<List>>,
     lists: BTreeMap<List, Touched>,
-    /// The value each single slot held before.
     slots: BTreeMap<List, Value>,
-    /// What the command placed and marked itself, as a restore does from the rows it reads.
     placed: HashSet<Obj>,
     marked: HashSet<Marked>,
 }
 
 impl Store {
-    /// Places and marks what `ops`, the whole of a command, left, and adds what it did to them. It
-    /// refuses nothing: a command is never undone for its places.
     pub(super) fn place_all(&mut self, ops: &mut Vec<Op>) {
         if !self.placing || self.corrupt.is_some() || ops.is_empty() {
             return;
@@ -167,14 +132,10 @@ impl Store {
     fn placing_of(&self, step: &Step, ops: &[Op]) -> Placing {
         let mut out = Placing::default();
         let marks_too = !self.rules.is_empty();
-        // What made each list's mark change, beside the mark it had: a set, whatever order the
-        // command took.
         let mut why: BTreeMap<Marked, BTreeSet<[u8; 16]>> = BTreeMap::new();
         for (list, touched) in &step.lists {
-            // Where a rank is a position, taking an entry out moves those behind it.
             if touched.inserted || touched.moved || (touched.taken && self.by_position(list.1)) {
                 for (part, rank) in self.ranks_in(*list, touched, step) {
-                    // One that something held before, this list or another, is no addition.
                     let was_held = step.was.get(&part).is_none_or(Option::is_some);
                     if was_held && marks_too && self.rules.of(list.1) == ListRule::Additions {
                         let what = Digest::of("placed").with(&self.id_of(part)).with(rank.bytes());
@@ -186,7 +147,6 @@ impl Store {
         }
         for (part, was) in &step.was {
             let Some(now) = self.held_by(*part) else { continue };
-            // What a list holds no more, or a single property holds now, has no rank.
             if !now.is_some_and(|(_, prop)| self.is_list(prop)) && self.rank(*part).is_some() {
                 out.ranks.push((*part, self.rank(*part).cloned(), None));
             }
@@ -213,7 +173,6 @@ impl Store {
         out
     }
 
-    /// The entries of `list` that get another rank, each with it.
     fn ranks_in(&self, list: List, touched: &Touched, step: &Step) -> Vec<(Obj, Rank)> {
         if !self.holds_parts(list.1) || !self.is_alive(list.0) {
             return Vec::new();
@@ -230,20 +189,15 @@ impl Store {
         let mut open: HashSet<Obj> =
             if touched.all { (0..values.len()).filter_map(entry).collect() } else { touched.entries.iter().copied().collect() };
         open.retain(|o| self.held_by(*o) == Some(Some(list)));
-        // An entry that was put in or moved keeps the rank it had here as long as it fits.
         let kept = |o: Obj| {
             let here = step.placed.contains(&o) || step.was.get(&o).is_none_or(|was| *was == Some(list));
             self.rank(o).filter(|_| here).map(|rank| (rank, self.uuid_of(o)))
         };
         let mut out = Vec::new();
-        // From the end, where most entries are put: a long list is walked no further than the first
-        // of them.
         let mut high: Option<(Rank, crate::id::Uuid)> = None;
         let mut run: Vec<Obj> = Vec::new();
         let mut at = values.len();
         let mut left = open.len();
-        // The place of the next entry that stays for sure, further on towards the start; the places
-        // up to which there is none need no second look.
         let mut low: Option<usize> = None;
         let mut searched = values.len();
         while left > 0 || !run.is_empty() {
@@ -295,20 +249,14 @@ impl Store {
         out
     }
 
-    /// Whether the rank of an entry of `list` is its position.
     fn by_position(&self, list: PropId) -> bool {
         !self.rules.is_empty() && self.rules.of(list) == ListRule::Whole
     }
 
-    /// The rank of its position for every entry that has another: in a list decided as a whole, and in
-    /// one that has room for no more between two of its entries.
     fn afresh(&self, values: &[Value]) -> Vec<(Obj, Rank)> {
         values.iter().filter_map(Value::as_ref).enumerate().map(|(at, o)| (o, Rank::at(at))).filter(|(o, rank)| self.rank(*o) != Some(rank)).collect()
     }
 
-    /// The lists decided as a whole in which the command changed something, at any depth, each by the
-    /// list whose mark it has. What a value names as inside it ([`crate::places::Inside`]) is held in
-    /// the value's lists too.
     fn changed_as_a_whole(&self, step: &Step, ops: &[Op]) -> BTreeSet<List> {
         let whole = |(owner, prop): List| (self.is_list(prop) && self.rules.of(prop) == ListRule::Whole).then(|| (owner, self.rules.marked_as(prop)));
         let mut found = BTreeSet::new();
@@ -341,9 +289,7 @@ impl Store {
         found
     }
 
-    /// Whether a list, which holds `now`, is not what it was before `ops`.
     fn list_changed(&self, prop: PropId, now: &[Value], touched: &Touched, ops: &[Op]) -> bool {
-        // Values only put in, or only taken out, leave another list.
         if !touched.moved && touched.inserted != touched.taken {
             return true;
         }
@@ -363,8 +309,6 @@ impl Store {
         self.as_seen(prop, now) != self.as_seen(prop, &was)
     }
 
-    /// The values of the list `prop` in the order anyone may see: a list without order in the order
-    /// of its entries' ids, whatever order it has in memory.
     fn as_seen<'v>(&self, prop: PropId, values: &'v [Value]) -> Vec<&'v Value> {
         let mut values: Vec<&Value> = values.iter().collect();
         if self.rules.of(prop) == ListRule::NoOrder {
@@ -373,8 +317,6 @@ impl Store {
         values
     }
 
-    /// All that is inside `list`, and the lists that share its mark, as it is now: at any depth,
-    /// whoever put it there and when. A slot or a list that holds nothing is left out.
     fn all_inside(&self, (owner, list): List) -> Digest {
         let mut digest = Digest::of("inside");
         let (mut seen, mut open) = (HashSet::new(), Vec::new());
@@ -382,7 +324,6 @@ impl Store {
             digest = self.with_held(digest, (owner, list), &mut seen, &mut open);
         }
         while let Some(part) = open.pop() {
-            // An empty word, which no class is called, so what follows is the next element.
             digest = digest.with(&[]).with(&self.id_of(part));
             let stored = self.reg.class.get(part.0 as usize).and_then(|class| self.universe.info(*class)).map(|info| &info.stored);
             for prop in stored.into_iter().flatten() {
@@ -392,8 +333,6 @@ impl Store {
         digest
     }
 
-    /// Adds what one slot or list holds, and to `open` the elements that are inside it and not among
-    /// those `seen`.
     fn with_held(&self, digest: Digest, (obj, prop): List, seen: &mut HashSet<Obj>, open: &mut Vec<Obj>) -> Digest {
         let mut add = |digest: Digest, value: &Value| {
             if let Some(part) = value.as_ref() {
@@ -427,7 +366,6 @@ impl Store {
             Value::Null => digest.with(b"none"),
             Value::Bool(b) => digest.with(b"bool").with(&[u8::from(*b)]),
             Value::Int(i) => digest.with(b"int").with(&i.to_be_bytes()),
-            // Both zeros are one value.
             Value::Real(r) => digest.with(b"real").with(&if *r == 0.0 { 0 } else { r.to_bits() }.to_be_bytes()),
             Value::Str(s) => digest.with(b"text").with(s.as_bytes()),
             Value::Unlimited(n) => digest.with(b"natural").with(&n.map(u64::to_be_bytes).unwrap_or_default()).with(&[u8::from(n.is_some())]),
@@ -436,11 +374,6 @@ impl Store {
         }
     }
 
-    /// What the rules take for granted, checked wherever tests run: every list a command writes was
-    /// given a rule, what a single property holds never gets another holder, and what moves without
-    /// a mark of the tree stands inside no element of its own class or of one it holds in a list. An
-    /// element a single property holds, such as the class a template parameter stands for, goes
-    /// nowhere, so no loop is closed by its going there.
     #[cfg(feature = "testing")]
     fn check_rules(&self, step: &Step) {
         if self.rules.is_empty() {
@@ -480,12 +413,10 @@ impl Store {
         self.reg.class.get(obj.0 as usize).is_some_and(|class| self.rules.is_leaf(*class))
     }
 
-    /// What holds a live `obj`; none for one that is gone.
     fn held_by(&self, obj: Obj) -> Option<Option<List>> {
         if self.is_alive(obj) { self.reg.container.get(obj.0 as usize).copied() } else { None }
     }
 
-    /// The id of an object, gone or not.
     fn uuid_of(&self, obj: Obj) -> crate::id::Uuid {
         self.reg.uuid.get(obj.0 as usize).copied().unwrap_or(crate::id::Uuid([0; 16]))
     }
@@ -511,8 +442,6 @@ mod tests {
     use crate::places::{ListRules, MAX_RANK};
     use crate::toy::{self, CLASS, CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE, PROPERTY};
 
-    /// In a list decided as a whole a command writes the ranks of the entries whose position changed,
-    /// and of no other. A store without rules writes the entry it moved alone.
     #[test]
     fn the_entries_whose_position_changed_get_another_rank_and_no_other() {
         let rules = ListRules::new([(CLASS_OWNED_ATTRIBUTE, ListRule::Whole), (CLASS_FEATURE, ListRule::NoOrder)], [PROPERTY], []);
@@ -540,8 +469,6 @@ mod tests {
         }
     }
 
-    /// Where no rank is left between two entries, or an entry has none, the whole list gets fresh
-    /// ranks and a mark: an addition then changes its order as another branch sees it.
     #[test]
     fn a_full_gap_places_the_whole_list_afresh_and_marks_it() {
         for full in [true, false] {

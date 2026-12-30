@@ -1,12 +1,5 @@
-//! `cargo xtask resize <in.png> <out.png> <size> [--grid]`: scales a square PNG down to `size`
-//! pixels a side for the packaging scripts' icon sizes. Each pixel is the average of the source
-//! pixels it covers, alpha premultiplied so a transparent edge stays clean. With `--grid` the
-//! picture is set on the platform icon grid: its tile is 824/1024 of the side, centred, with a
-//! clear margin round it.
-
 use std::io::Cursor;
 
-/// The largest file and side read, and the largest side written.
 const MAX_FILE: usize = 64 * 1024 * 1024;
 const MAX_SIDE: u32 = 8192;
 
@@ -37,7 +30,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     write(output, size, &image)
 }
 
-/// A square PNG's side and its pixels as 8-bit RGBA.
 fn read(path: &str) -> Result<(usize, Vec<u8>), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     if bytes.len() > MAX_FILE {
@@ -64,12 +56,10 @@ fn read(path: &str) -> Result<(usize, Vec<u8>), String> {
     Ok((side, rgba))
 }
 
-/// The first `len` bytes of a decoded picture, or why there are fewer.
 fn short<'a>(buf: &'a [u8], len: usize, path: &str) -> Result<&'a [u8], String> {
     buf.get(..len).ok_or_else(|| format!("{path}: the picture is shorter than its header says"))
 }
 
-/// The source pixels each of `to` pixels covers along `from`, with the share each gives.
 fn weights(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
     let step = from as f32 / to as f32;
     (0..to)
@@ -89,12 +79,8 @@ fn weights(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
         .collect()
 }
 
-/// `rgba`, `from` pixels a side, averaged down to `to` pixels a side. The same average as the
-/// shell's `ux::scale_rgba` (crates/ui-egui/src/ux/mod.rs), which draws the app icon in the window and
-/// the bar; keep the two in step.
 fn scale(rgba: &[u8], from: usize, to: usize) -> Vec<u8> {
     let w = weights(from, to);
-    // Premultiplied, across first, then down.
     let mut across = vec![0f32; from * to * 4];
     for y in 0..from {
         for (x, ws) in w.iter().enumerate() {
@@ -146,7 +132,6 @@ mod tests {
 
     #[test]
     fn an_average_keeps_colour_and_coverage_and_a_clear_edge_stays_clean() {
-        // Two by two: opaque red, opaque blue, and two clear pixels whose colour must not leak.
         let src = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0, 0, 255, 0, 0];
         let one = scale(&src, 2, 1);
         assert_eq!(one, [128, 0, 128, 128]);

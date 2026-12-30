@@ -1,7 +1,3 @@
-//! The same step on two branches (cases 84 to 89): one that makes something only where it is not
-//! there yet, or that puts one element in the place of another, makes the same element on both, so
-//! the merge is clean and there is one. On one branch the element can go and be made again.
-
 use archforge_diagram::{DIAGRAM, EDGE};
 use archforge_er::{ENTITY, RELATIONSHIP, UNIQUE_CONSTRAINT};
 use archforge_mof::digest::Digest;
@@ -9,9 +5,6 @@ use archforge_uml::{CLASS, EXTENSION, MODEL};
 
 use super::*;
 
-/// A project without the UML library: a profile of three stereotypes that extend nothing, a schema of
-/// two tables with a mapping table between them, drawn on two diagrams, a relationship between them
-/// that is not resolved, and two columns that are not unique.
 pub(crate) fn unused() -> (Session, Named) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Unused", ids(0)).unwrap();
     let mut o = Named::new();
@@ -58,13 +51,11 @@ fn unique(e: &Do, column: &str, unique: bool) -> Edit {
     ("er.attribute.set-flags", json!({ "attribute": e.id(column), "primary_key": false, "nullable": "auto", "unique": unique }))
 }
 
-/// The id the flag of `column` gives its constraint, which the step fixes.
 fn flagged(e: &Do, column: &str) -> Json {
     let column = Uuid::parse(e.id(column).as_str().unwrap()).unwrap();
     json!(Digest::of("er unique").with(&column.0).element().to_string())
 }
 
-/// Gives the constraint `of` the `columns` and the `name`; it is `$given` from then on.
 fn constraint(e: &Do, of: Json, columns: &[&str], name: &str) -> Edit {
     ("er.unique.set", json!({ "unique": of, "columns": e.ids(columns), "name": name, "nulls_distinct": true, "as": "given" }))
 }
@@ -73,17 +64,12 @@ fn collapse(e: &Do, table: &str) -> Edit {
     ("er.relationship.collapse", json!({ "entity": e.id(table) }))
 }
 
-/// 84 to 86: what a step makes once is there once when both branches took it, whatever each did
-/// around it: undone and redone, undone and taken again, taken back and taken again, a version
-/// restored in between. Where what it makes would differ in anything, the merge is refused.
 #[test]
 fn the_same_step_on_two_branches_makes_one_thing() {
     let all = unused();
     let e = Do(&all.1);
-    // Each of the two diagrams shows the open relationship as well, by a line of its own.
     let one_relationship = || Want::Count(vec![(RELATIONSHIP, 2), (ENTITY, 2), (EDGE, 2 * 2)]);
     let one_constraint = || Want::Count(vec![(UNIQUE_CONSTRAINT, 1), (RELATIONSHIP, 3), (EDGE, 2 * 3)]);
-    // Two stereotypes each extend every metaclass there is.
     let library = |classes: usize| Want::Count(vec![(MODEL, 1), (CLASS, classes), (EXTENSION, 2 * classes)]);
     let one_library = || library(1);
     let step = |n: usize, side: usize| match n {
@@ -102,7 +88,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
             vec![step(0), save(), undo(), save(), step(0)],
             vec![step(0), undo(), step(0)],
             vec![step(0), save(), restore(0), step(0)],
-            // The version that has it is restored, after one that has not.
             vec![step(0), save(), restore(0), restore(1)],
         ];
         for way in ways {
@@ -125,7 +110,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
             [vec![on(true)], vec![unique(&e, "phone", true)]],
             Want::Count(vec![(UNIQUE_CONSTRAINT, 2)]),
         ),
-        // Made anew, the constraint stands behind the other's, and no mark says so.
         (
             "85 unique off and on, so it stands last / a column added",
             vec![on(true), unique(&e, "phone", true)],
@@ -139,7 +123,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
             library(2),
         ),
     ]);
-    // A cell of what the step makes differs: its place, or what it says.
     let more = json!({ "from": e.id("right"), "to": e.id("left"), "name": "more" });
     let described = vec![e.describe("between", "Who knows whom"), collapse(&e, "between")];
     let by_hand = json!({ "entity": e.id("left"), "columns": e.ids(&["left key", "mail"]), "name": "both" });
@@ -157,8 +140,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
             [vec![("er.unique.add", by_hand), on(true)], vec![on(true)]],
             Want::Refused("model_part"),
         ),
-        // The metaclass Association stands second in one library and first in the other. Fixed places
-        // are for AR-998.
         (
             "86 Class and then Association / Association",
             vec![],
@@ -172,7 +153,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
             Want::Refused("model_claim"),
         ),
     ]);
-    // 87 and 88 make a second one, which the spec accepts.
     let profile_diagram = || vec![("uml.profile.diagram", json!({ "profile": e.id("Marks") }))];
     let resolved = |name: &str| vec![("er.relationship.resolve", json!({ "relationship": e.id("open"), "name": name }))];
     pairs.extend([
@@ -188,9 +168,6 @@ fn the_same_step_on_two_branches_makes_one_thing() {
     hold("same-step", &all, &pairs);
 }
 
-/// 108 to 110 and 113: an id fixed by a step stands for what the step acts on. The constraint a
-/// column's flag made goes on under a new id once it is given other columns, so what one branch made
-/// anew by the flag never meets the other's constraint over several columns under one id.
 #[test]
 fn a_flags_constraint_given_other_columns_is_another_one_on_every_branch() {
     let all = unused();
@@ -239,11 +216,6 @@ fn a_flags_constraint_given_other_columns_is_another_one_on_every_branch() {
     );
 }
 
-/// 124 to 127: the relationship a mapping table is collapsed into stands for the table and its two ends,
-/// and so do its lines. Both people go back to before the table was collapsed, give it ends and collapse it
-/// again: with other ends it makes another relationship, so nothing said of the first passes to it and no
-/// two are mixed, and with the same ends it makes the first again. The ends the other way round are other
-/// ends, also where both are one table and only their roles tell them apart.
 #[test]
 fn a_mapping_table_given_other_ends_is_collapsed_into_another_relationship() {
     let mut all = unused();
@@ -270,7 +242,6 @@ fn a_mapping_table_given_other_ends_is_collapsed_into_another_relationship() {
     let itself = |from: &'static str, to: &'static str| collapsed([("left", from), ("left", to)]);
     let again = |edits: Vec<Edit>| [vec![restore(0)], edits].concat();
     let named = || vec![("er.relationship.rename", json!({ "relationship": "$it", "name": "knows" }))];
-    // Beside the others there are, `n` of what the table is collapsed into, each drawn by one line.
     let made = |n: usize| Want::Count(vec![(ENTITY, 4), (RELATIONSHIP, 3 + n), (EDGE, 2 * 3 + n)]);
     let first = || ends("left", "right");
     let round = || ends("right", "left");
@@ -302,15 +273,11 @@ fn a_mapping_table_given_other_ends_is_collapsed_into_another_relationship() {
     );
 }
 
-/// 89: an end added to an association of three on one branch while the other places its diamond on one
-/// diagram and the class of the new end on another: the merge is clean, the lines are those the diagrams had,
-/// and the new end has none until all are drawn.
 #[test]
 fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_drawn() {
     let env = Env::new("same-legs");
     let schema = schema();
     let (mut s, o) = crowd();
-    // One diagram shows the four classes and not the diamond, the other all but the fourth class.
     let diagrams = [("no diamond", ["A", "B", "C", "D"], "meet"), ("no D", ["A", "B", "C", "meet"], "D")].map(|(name, shown, missing)| {
         let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": o["P"], "name": name }));
         for (n, what) in shown.into_iter().enumerate() {
@@ -321,7 +288,6 @@ fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_draw
     });
     let first = rows_of(s.doc(), &schema);
     let project = project_of(&env, &schema, "Legs", &first);
-    // The lines of the diagram `d` at the diamond, each with the class it goes to.
     let legs = |s: &Session, d: &str| -> BTreeSet<(String, Uuid)> {
         let st = s.doc();
         let [meet, d] = [&o["meet"], d].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
@@ -351,7 +317,6 @@ fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_draw
     for (d, missing) in &diagrams {
         let drawn = legs(&found.session, d);
         assert_eq!(drawn, legs(&lines[1].s, d), "{missing} placed: the lines are those the branch that placed it has");
-        // A diamond just placed has no line yet; the diagram that had it has one for each end but the new.
         let had: &[&str] = if *missing == "D" { &["A", "B", "C"] } else { &[] };
         assert_eq!(classes(&drawn), had, "{missing} placed: the new end has no line yet");
         run(&mut found.session, "diagram.connect-all", json!({ "diagram": d }));

@@ -1,14 +1,5 @@
-//! UML's refusals said in the chosen language through the whole window, in words that take rows
-//! of the shell's catalogue too: the engine's typed refusals of UML's commands and rules, what a
-//! move or a removal would leave behind, and the applications the delete dialog names.
-
 use super::*;
 
-/// A template parameter rule broken is said in the chosen language in the template editor's words,
-/// never in the engine's English: a kind not supported, a parameter too many, a constraint and a
-/// default of another kind, a parameter a binding gives no argument, a kind a binding's argument
-/// would not fit, and a parameter a binding substitutes or a template's last. In light and dark
-/// (AR-442).
 #[test]
 fn a_template_rule_broken_is_said_in_the_chosen_language() {
     use archforge_ui_egui::i18n::{fmt, tr};
@@ -63,10 +54,6 @@ fn a_template_rule_broken_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A profile unapplied, a stereotype removed, moved or given other metaclasses, and a package that
-/// applies or holds a profile removed, while elements use the stereotypes, are said in the chosen
-/// language with the uses named or counted, never in the engine's English. In light and dark
-/// (AR-437).
 #[test]
 fn a_use_that_refuses_is_said_in_the_chosen_language() {
     use archforge_engine::{InUse, Reason, Used};
@@ -118,7 +105,6 @@ fn a_use_that_refuses_is_said_in_the_chosen_language() {
         ] {
             assert_eq!(refused(&mut h, cmd, p), said, "{theme:?}: in German");
         }
-        // What Models says before it asks, and what Properties says under Extends, are those words.
         let st = h.state().session.as_ref().unwrap().doc();
         let before_asking = uml_profiles::removal_refusal(
             archforge_ui_egui::testing::notation_uis(h.state()),
@@ -134,10 +120,8 @@ fn a_use_that_refuses_is_said_in_the_chosen_language() {
             click(&mut h, at);
         }
         assert_eq!(uml_of(h.state()).profile_refused.as_ref().map(|r| r.why.clone()), Some(on_class.clone()), "{theme:?}");
-        // A third element, and the uses are counted.
         id(&mut h, "uml.stereotype.apply", json!({ "element": invoice, "stereotype": entity }));
         assert_eq!(refused(&mut h, "uml.profile.unapply", unapply), in_package(&on(&trn("{n} element", "{n} elements", 3))), "{theme:?}");
-        // A package that would take a used profile along has no parent, which no command makes.
         let held = Used::HeldProfile { package: "Tools".into(), profile: "Audit".into() };
         let said = archforge_shell_api::panels::said(
             SCREENS.notation_uis(),
@@ -145,7 +129,6 @@ fn a_use_that_refuses_is_said_in_the_chosen_language() {
         );
         let holds = tr("{name} holds the profile {profile}, which is in use: {uses}. Remove those first.");
         assert_eq!(said, Some(fmt(&holds, &[("name", "Tools"), ("profile", "Audit"), ("uses", &on("Order"))])), "{theme:?}");
-        // UML's own: a metaclass, named, and the library that keeps it.
         let (class, library) = {
             let st = h.state().session.as_ref().unwrap().doc();
             let id = |o: Option<archforge_mof::Obj>| st.uuid(o.unwrap()).unwrap().to_string();
@@ -160,14 +143,9 @@ fn a_use_that_refuses_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// An element in use that has no name is said by its kind, with its article, in the user's
-/// language, never as an empty name (AR-807): an unnamed generalization beside a named
-/// association, an unnamed association and an association end with no role, in English and in
-/// German; a kind the catalogues don't name is an element.
 #[test]
 fn an_unnamed_element_in_use_is_said_by_its_kind() {
     use archforge_engine::{InUse, Named, Reason, Used};
-    // The app's shell registers its catalogues and its notations', whose rows this says.
     let _shell = archforge_ui_egui::Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
     let unnamed = |kind| Named::Unnamed { kind };
     let said = |names: Vec<Named>| {
@@ -195,14 +173,9 @@ fn an_unnamed_element_in_use_is_said_by_its_kind() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A literal a value names is refused naming the element its stereotype is applied to by its
-/// name or, having none, by its kind, and an application on no element as on none, to be
-/// changed in the file, in English and in French, and in German, with the preposition the
-/// kind words take; never by an id or an empty name (AR-808).
 #[test]
 fn a_literal_valued_names_its_element_by_its_kind_or_none() {
     use archforge_engine::{AppliedTo, LiteralValued, Named, Reason};
-    // The app's shell registers its catalogues and its notations', whose rows this says.
     let _shell = archforge_ui_egui::Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
     let said = |element| {
         let valued = LiteralValued { literal: "lazy".into(), property: "fetch".into(), stereotype: "Entity".into(), element };
@@ -242,15 +215,6 @@ fn a_literal_valued_names_its_element_by_its_kind_or_none() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A constraint's and a description's own rules, refused by the engine, are said in the chosen
-/// language: an expression that states no rule, a context that owns none, an element no constraint
-/// names or one named twice, too many elements, an element that takes no description and a
-/// description too long; and braces with nothing to sit by are said under the editor's form
-/// buttons, any other refusal of Apply under it, with nothing written, and Cancel closes the
-/// editor. In a window of the design's height, where the German panel's Constraints section is cut
-/// by the fold, so the body is scrolled to the section and the editor before they are pressed
-/// (AR-467); a refusal brings the editor's buttons back into view (AR-469). In light and dark
-/// (AR-447).
 #[test]
 fn a_constraint_rule_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -281,7 +245,6 @@ fn a_constraint_rule_refused_is_said_in_the_chosen_language() {
         let most = fmt(&tr("A constraint names at most {max} elements."), &[("max", "256")]);
         assert_eq!(most, "Eine Einschränkung nennt höchstens 256 Elemente.", "{theme:?}");
         assert_eq!(refused(&mut h, "uml.constraint.add", made(json!(vec![&order; 257]))), most, "{theme:?}");
-        // A description: on a constraint, which takes none, and one too long for a class.
         let rule =
             archforge_ui_egui::testing::run(h.state_mut(), "uml.constraint.add", json!({ "context": payment, "expression": "x" })).unwrap()["id"]
                 .clone();
@@ -289,14 +252,12 @@ fn a_constraint_rule_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused(&mut h, "element.describe", json!({ "element": rule, "text": "About it" })), takes_none, "{theme:?}");
         let long = fmt(&tr("It can't be longer than {max} characters."), &[("max", "4096")]);
         assert_eq!(refused(&mut h, "element.describe", json!({ "element": order, "text": "x".repeat(4097) })), long, "{theme:?}");
-        // An element with 64 comments, which only a file holds, is said from its reason.
         let comments = tr("This element owns {max} comments or more, so its description can't be found. Remove some in the file first.");
         assert_eq!(
             archforge_shell_api::panels::said(SCREENS.notation_uis(), &Reason::TooManyComments { max: 64 }),
             Some(fmt(&comments, &[("max", "64")])),
             "{theme:?}"
         );
-        // Braces picked in the editor for a class the diagram no longer shows: said under the form.
         archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", json!({ "nodes": [node] })).unwrap();
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [order] })).unwrap();
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
@@ -314,8 +275,6 @@ fn a_constraint_rule_refused_is_said_in_the_chosen_language() {
         assert_eq!((edit.refused.as_deref(), edit.refused_at), (Some(braces.as_str()), Some("show")), "{theme:?}");
         assert!(braces.starts_with("Geschweifte Klammern") && painted(&h).contains(&braces), "{theme:?}: said in German in the editor");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: nothing written");
-        // Any other refusal of Apply is said under it, as a sentence: here the diagram as the element.
-        // The refusal brought the editor's foot into view (AR-469): Apply is pressed where it shows.
         let shown = h.state().canvas.active.unwrap();
         uml_of_mut(h.state_mut()).constraint.as_mut().expect("the editor").elements = vec![shown];
         h.run();
@@ -324,26 +283,18 @@ fn a_constraint_rule_refused_is_said_in_the_chosen_language() {
         let edit = uml_of(h.state()).constraint.clone().expect("the editor stays open");
         assert_eq!((edit.refused.as_deref(), edit.refused_at), (Some(outside.as_str()), None), "{theme:?}");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: nothing written");
-        // A control above what shows is not listed either.
         let above = "workspace.properties.attributes.add";
         assert!(!ids(&h).iter().any(|i| i == above), "{theme:?}: Attributes is scrolled out above the editor's foot");
-        // Cancel, under the refusal and in view with it, closes the editor and writes nothing.
         let at = rect_of(&h, "workspace.properties.constraint.cancel").center();
         click(&mut h, at);
         assert!(uml_of(h.state()).constraint.is_none(), "{theme:?}: Cancel closes the editor");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: nothing written");
-        // The control above is found by wheeling up.
         let at = reached_in_properties(&mut h, above);
         assert!(h.state().panels.body.is_some_and(|b| b.contains(at)) && rect_of(&h, above).center() == at, "{theme:?}: reached by wheeling up");
     }
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The constraint commands' parameters, refused by the engine, are said in the chosen language: an
-/// id missing, as the id of what the parameter takes, or of no element, an element listed as no id,
-/// an element that is no constraint or no UML structure diagram, a place past the last, one coordinate
-/// alone or one too far; so are a coordinate that is no number and a constraint among no element's
-/// constraints. In a window of the design's height, in light and dark (AR-476).
 #[test]
 fn a_constraint_parameter_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -375,7 +326,6 @@ fn a_constraint_parameter_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused(&mut h, "uml.constraint.set", json!({ "constraint": order, "name": "n" })), not_one, "{theme:?}");
         let not_diagram = fmt(&tr("{name} is not a UML structure diagram."), &[("name", "Order")]);
         assert_eq!(refused(&mut h, "uml.constraint.show", json!({ "diagram": order, "constraint": c })), not_diagram, "{theme:?}");
-        // A place past the last, one coordinate alone and one too far.
         let place = tr("There is no place {at} among the constraints. Give a place from 0 to {last}, or -1 for the last.");
         assert_eq!(
             refused(&mut h, "uml.constraint.move", json!({ "constraint": c, "at": 3 })),
@@ -386,7 +336,6 @@ fn a_constraint_parameter_refused_is_said_in_the_chosen_language() {
         assert_eq!(alone, tr("Give both x and y, or neither to place it where it reads."), "{theme:?}");
         let far = refused(&mut h, "uml.constraint.show", json!({ "diagram": diagram, "constraint": c, "x": 0, "y": 2e6 }));
         assert_eq!(far, fmt(&tr("The {axis} is farther than {max} from the origin."), &[("axis", "y"), ("max", "1000000")]), "{theme:?}");
-        // No number and a constraint outside any element's constraints, which only a file or a caller gives.
         let nan = archforge_shell_api::panels::said(SCREENS.notation_uis(), &Reason::CoordinateNotANumber { axis: "x" });
         assert_eq!(nan, Some(fmt(&tr("The {axis} is not a number."), &[("axis", "x")])), "{theme:?}");
         let unlisted = archforge_shell_api::panels::said(SCREENS.notation_uis(), &Reason::NoContext);
@@ -395,11 +344,6 @@ fn a_constraint_parameter_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The lists of properties a property subsets and redefines, refused by the engine, are said in
-/// the chosen language: too many for each list, an object with another key, an item that is no id,
-/// no such element and a property named twice, with nothing written; so is leaf refused for a
-/// built-in type and for a property something redefines. In light and dark (AR-466). An empty id
-/// is said as no id given, never as no element with the id (AR-480).
 #[test]
 fn a_target_list_or_leaf_refused_is_said_in_the_chosen_language() {
     use archforge_ui_egui::i18n::{fmt, tr};
@@ -435,7 +379,6 @@ fn a_target_list_or_leaf_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused("redefines", json!([{ "id": "" }])), empty, "{theme:?}");
         assert_eq!(refused("redefines", json!([all, all])), tr("An element is named twice. Name each element once."), "{theme:?}");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: nothing written");
-        // Made leaf: refused for a built-in type, and for a property something redefines.
         id(&mut h, "uml.attribute.add", json!({ "class": order, "name": "count", "type": "Integer" }));
         id(&mut h, "uml.generalization.add", json!({ "specific": order, "general": item }));
         archforge_ui_egui::testing::run(h.state_mut(), "uml.attribute.set", json!({ "attribute": lines, "redefines": [all] })).unwrap();
@@ -452,10 +395,6 @@ fn a_target_list_or_leaf_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A property's default and the properties it subsets and redefines, refused by the engine, are
-/// said in the chosen language: a default each type's default does not read, one too long, one a
-/// new type does not fit, typed anew or left out, and a target for the rule it breaks, with nothing
-/// written. In light and dark (AR-475).
 #[test]
 fn a_default_or_target_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{DefaultKind, Reason};
@@ -503,7 +442,6 @@ fn a_default_or_target_refused_is_said_in_the_chosen_language() {
         let unfit = |ty: &str| fmt(&tr("The default value {value} does not fit {type}; change or clear it first."), &[("value", "3"), ("type", ty)]);
         assert_eq!(refused("uml.attribute.set", json!({ "attribute": size, "type": "Boolean", "default": "3" })), unfit("Boolean"), "{theme:?}");
         assert_eq!(refused("uml.attribute.set", json!({ "attribute": size, "type": "Boolean" })), unfit("Boolean"), "{theme:?}");
-        // A target, for the rule it breaks, in the list it is in.
         let target = |said: String, name: &str| fmt(&said, &[("name", name)]);
         for (key, t, name, said) in [
             ("subsets", &order, "Order", tr("{name} is not a property this one can subset.")),
@@ -515,7 +453,6 @@ fn a_default_or_target_refused_is_said_in_the_chosen_language() {
             assert_eq!(refused("uml.attribute.set", json!({ "attribute": all, key: [t] })), target(said, name), "{theme:?}: {key} {name}");
         }
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "{theme:?}: nothing written");
-        // A default no other type reads, and one that does not fit having no type.
         let text = Reason::DefaultUnread { value: "x".into(), kind: DefaultKind::Text };
         assert_eq!(
             archforge_shell_api::panels::said(SCREENS.notation_uis(), &text),
@@ -528,10 +465,6 @@ fn a_default_or_target_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A move that would take used stereotypes out of the packages that apply their profiles is said in
-/// the chosen language, the uses named: a class and a package dropped on another package in Models,
-/// and a class given another owner. So are a list of metaclasses that holds no names and a
-/// stereotype in no profile. Nothing moves. In light and dark (AR-449).
 #[test]
 fn a_move_that_strands_stereotypes_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -569,7 +502,6 @@ fn a_move_that_strands_stereotypes_is_said_in_the_chosen_language() {
             let package = archforge_uml::commands::package_of(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap());
             package.map(|p| archforge_core::name_of(st, p))
         };
-        // Dropped on Other in Models: the class, then the package that holds a used one.
         let root = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
@@ -584,10 +516,8 @@ fn a_move_that_strands_stereotypes_is_said_in_the_chosen_language() {
             assert_eq!(h.state().explorer.notice.as_deref(), Some(said.as_str()), "{theme:?}");
             assert_eq!(home(&h, dragged).as_deref(), Some("Commerce"), "{theme:?}: it stays where it was");
         }
-        // Given another owner, as the Owner menu does.
         let owner = json!({ "classifier": order, "owner": holder });
         assert_eq!(archforge_ui_egui::testing::run(h.state_mut(), "uml.classifier.set-owner", owner).err(), Some(german.to_string()), "{theme:?}");
-        // A list of metaclasses that holds a number, and a stereotype in no profile.
         let extends = json!({ "stereotype": entity, "extends": [7] });
         let names = archforge_ui_egui::testing::run(h.state_mut(), "uml.stereotype.set", extends).err();
         assert_eq!(names.as_deref(), Some("Die Metaklassen als Liste von Namen angeben."), "{theme:?}");
@@ -601,10 +531,6 @@ fn a_move_that_strands_stereotypes_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The engine's typed refusals are said in the chosen language, never in the engine's English: a
-/// name another schema has, a package moved into one it holds, a class depending on itself, a
-/// model that can't be changed at the moment, and a package named Types moved in Properties beside
-/// the package Types (AR-563). In light and dark (AR-429).
 #[test]
 fn the_engines_refusals_are_said_in_the_chosen_language() {
     let renamed = |h: &mut Harness<'static, Shell>, name: &str| {
@@ -620,14 +546,12 @@ fn the_engines_refusals_are_said_in_the_chosen_language() {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
         h.state_mut().state.language = "de".into();
         h.run();
-        // A name another schema has, whatever the case: the kind and the other's name in German.
         assert_eq!(renamed(&mut h, "Shop"), None, "{theme:?}: the first takes the name");
         let refused = renamed(&mut h, "shop").unwrap_or_default();
         let schema = archforge_ui_egui::i18n::tr_ctx("refusal", "a schema");
         assert_ne!(schema, "a schema", "{theme:?}: the catalogue has the kind in German");
         assert!(refused.to_lowercase().contains(&schema.to_lowercase()) && refused.contains("Shop"), "{theme:?}: {refused}");
         assert!(!refused.contains("named"), "{theme:?}: not the engine's English: {refused}");
-        // The model can't be changed at the moment.
         archforge_ui_egui::explorer::add(h.state_mut(), "schema");
         h.run();
         h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
@@ -639,7 +563,6 @@ fn the_engines_refusals_are_said_in_the_chosen_language() {
         assert_ne!(said, "The model cannot be changed at the moment; nothing was changed.", "{theme:?}: the catalogue has it in German");
         assert_eq!(h.state().explorer.rename.as_ref().and_then(|r| r.refused.clone()), Some(said), "{theme:?}");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // A package dropped onto a package it holds, in Models.
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
         let (root, sales, lines, order) = {
             let s = h.state_mut().session.as_mut().unwrap();
@@ -658,7 +581,6 @@ fn the_engines_refusals_are_said_in_the_chosen_language() {
         let said = archforge_ui_egui::i18n::tr("A package cannot go into itself or a package it holds.");
         assert_ne!(said, "A package cannot go into itself or a package it holds.", "{theme:?}: the catalogue has it in German");
         assert_eq!(h.state().explorer.notice.as_deref(), Some(said.as_str()), "{theme:?}");
-        // A class that would depend on itself: the reason a canvas or a panel shows.
         let refused = archforge_ui_egui::testing::run(
             h.state_mut(),
             "uml.dependency.add",
@@ -669,7 +591,6 @@ fn the_engines_refusals_are_said_in_the_chosen_language() {
         assert_ne!(class, "a class", "{theme:?}: the catalogue has the kind in German");
         assert!(refused.to_lowercase().starts_with(&class.to_lowercase()), "{theme:?}: {refused}");
         assert!(refused.starts_with(char::is_uppercase) && !refused.contains("depend"), "{theme:?}: a sentence, not the engine's English: {refused}");
-        // A package named Types moved in Properties to the root, where the package Types is (AR-563).
         let nested = {
             let s = h.state_mut().session.as_mut().unwrap();
             let count = serde_json::json!({ "class": order.to_string(), "name": "count", "type": "Integer" });
@@ -699,9 +620,6 @@ fn the_engines_refusals_are_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The delete dialog of an element its stereotypes are applied to names the applications that go
-/// with it in the chosen language, in UML's own words, after the relationships that go. In light and
-/// dark.
 #[test]
 fn the_delete_dialog_names_the_applications_in_the_chosen_language() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -724,8 +642,6 @@ fn the_delete_dialog_names_the_applications_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// What a line joins, said where one other than a dependency starts or ends at a package, and the
-/// Relationship tool's tooltip for a dependency, in the chosen language. In light and dark.
 #[test]
 fn what_a_line_joins_at_a_package_is_said_in_the_chosen_language() {
     use uml_relate::Relate;
@@ -750,18 +666,11 @@ fn what_a_line_joins_at_a_package_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A delete in Models that UML's rules refuse is said under the tree in the chosen language, in every
-/// language and never with an internal id: of the root package, with the package Types in it and
-/// before it has one, of a package in Types whose contents would take a built-in type's name there,
-/// and of a class a template or a binding needs: as an argument, as the default a binding takes, and
-/// as what an argument or a default specializes its parameter's constraint by. The model stays as it
-/// was (AR-1052).
 #[test]
 fn a_delete_refused_in_models_is_said_in_every_language() {
     use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
     use serde_json::json;
     let (mut wrong, missing) = (Vec::new(), std::cell::RefCell::new(Vec::new()));
-    // Removes `removed` as Models does, saying yes where it asks: what is said under the tree then.
     let refused = |h: &mut Harness<'static, Shell>, removed: &str| {
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [removed] })).unwrap();
         let before = h.state().session.as_ref().unwrap().revision();

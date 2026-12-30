@@ -1,7 +1,3 @@
-//! The View menu: its rows in the design's order, Find… and its keys, the zooms and Whole diagram
-//! as the minimap's controls do them, and Minimap and the rows of the explorers and panels, which
-//! show and hide theirs and are ticked while it shows.
-
 use egui::{Key, Modifiers};
 
 use super::*;
@@ -11,7 +7,6 @@ use crate::menu_bar::why_off;
 use crate::state::{Explorer, Panel};
 use crate::view_menu::{CHAT, DIAGRAMS, MINIMAP, MODELS, PROPERTIES, VIEW_MENU, WHOLE, ZOOM_IN, ZOOM_OUT};
 
-/// The diagram harness in `theme`, with the bar drawn in the window.
 fn view_harness(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, ..) = diagram_harness();
     h.state_mut().state.theme = theme;
@@ -20,14 +15,11 @@ fn view_harness(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// The point of the diagram at the canvas's centre.
 fn at_centre(h: &Harness<'static, Shell>) -> egui::Vec2 {
     let c = &h.state().canvas;
     (c.size / 2.0 - c.pan) / c.zoom
 }
 
-/// The menu holds the design's rows; Find… opens the search from the menu and from ⌘K, and is off
-/// while a field has the keyboard; the zooms keep the centre, Whole diagram fits as the minimap does.
 #[test]
 fn the_rows_find_zoom_and_fit() {
     in_both_appearances(|theme| {
@@ -64,10 +56,6 @@ fn the_rows_find_zoom_and_fit() {
     });
 }
 
-/// Minimap shows and hides the minimap, and each explorer's or panel's row shows it, or folds it
-/// away while it shows, as its rail icon does; another's row changes to that one. Each is ticked
-/// only while its own shows. Without a diagram, or under a version's details, the canvas's rows are
-/// off, and on Home only Find… is on and nothing is ticked.
 #[test]
 fn the_rows_show_and_hide_the_minimap_explorers_and_panels() {
     in_both_appearances(|theme| {
@@ -77,7 +65,6 @@ fn the_rows_show_and_hide_the_minimap_explorers_and_panels() {
         assert_eq!((h.state().canvas.minimap_open, ticked(h.state(), MINIMAP)), (false, Some(false)), "{theme:?}: hidden");
         run(h.state_mut(), MINIMAP);
         assert_eq!((h.state().canvas.minimap_open, ticked(h.state(), MINIMAP)), (true, Some(true)), "{theme:?}: shown again");
-        // A version's details over the canvas leave its rows nothing to act on.
         h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
         h.state_mut().state.show_explorer(Explorer::SourceControl);
         crate::version_details::open(h.state_mut(), version_row("c1", None, (None, false), "2026-11-08T15:30:00Z"));
@@ -115,8 +102,6 @@ fn the_rows_show_and_hide_the_minimap_explorers_and_panels() {
     });
 }
 
-/// A dialog over the window turns the rows off but leaves their ticks: the explorer, the panel and
-/// the minimap still show behind it. Closed again, the rows are on and still ticked.
 #[test]
 fn a_dialog_turns_the_rows_off_and_leaves_their_ticks() {
     in_both_appearances(|theme| {
@@ -137,9 +122,6 @@ fn a_dialog_turns_the_rows_off_and_leaves_their_ticks() {
     });
 }
 
-/// In the bar's menu a row that shows and hides is a check box to a screen reader, checked while
-/// its thing shows, and wears a tick only then; choosing it hides the thing and unticks the row. A
-/// row that only acts stays a plain menu item with no checked state.
 #[test]
 fn a_row_with_a_tick_is_a_check_box_checked_while_its_thing_shows() {
     use egui::accesskit::{Role, Toggled};
@@ -148,7 +130,6 @@ fn a_row_with_a_tick_is_a_check_box_checked_while_its_thing_shows() {
         let mut h = view_harness(theme);
         h.state_mut().state.show_panel(Panel::Properties);
         let accent = crate::ux::palette(theme.is_dark()).accent;
-        // The row alone: a panel's name is its rail icon's and its header's too.
         let said = |h: &Harness<'static, Shell>, name: &str| {
             let rows: Vec<_> = h
                 .get_all_by_label(name)
@@ -175,8 +156,6 @@ fn a_row_with_a_tick_is_a_check_box_checked_while_its_thing_shows() {
     });
 }
 
-/// A bar with no room for the search's field keeps Find… off and says why, and closes a list that
-/// was open, its keys with it; with room again, ⌘K opens it.
 #[test]
 fn find_waits_for_room_for_the_search() {
     in_both_appearances(|theme| {
@@ -198,8 +177,6 @@ fn find_waits_for_room_for_the_search() {
     });
 }
 
-/// On a canvas too narrow for it, a folded minimap can't be shown: the row is off and unticked,
-/// says why, and leaves it folded.
 #[test]
 fn minimap_waits_for_a_wide_enough_canvas() {
     in_both_appearances(|theme| {
@@ -217,8 +194,6 @@ fn minimap_waits_for_a_wide_enough_canvas() {
     });
 }
 
-/// On a canvas wide enough but too short for the minimap's box, Minimap is off and says why, and
-/// an open minimap gives way to its button rather than to nothing: not shown, so not ticked.
 #[test]
 fn minimap_waits_for_a_tall_enough_canvas() {
     in_both_appearances(|theme| {

@@ -9,7 +9,6 @@ repository.workspace = true
 publish = false
 
 [features]
-# Helpers for the tests of crates that bring their commands; never shipped.
 testing = []
 
 [dependencies]

@@ -1,10 +1,3 @@
-//! Classifier templates through the engine (AR-130): template parameters added, edited, moved and
-//! removed, each one undo step, the signature made with the first and gone with the last; a
-//! parameter's identity kept across rename, reorder and a change of kind, with what it types; the
-//! kinds not supported yet refused, never converted; a default and a constraint checked against
-//! the kind; a parameter a binding substitutes kept, its kind and constraint kept fitting the
-//! binding; the parameter's classifier kept out of the model's own; the signature box on two
-//! diagrams; saved as rows and read back identical; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -17,7 +10,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -28,7 +20,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -42,19 +33,16 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// The storage's tables and junctions: the core's, the diagrams' and UML's.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     (tables, junctions)
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -62,13 +50,11 @@ fn session() -> S {
     session_over(st)
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes nothing.
 fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was not refused"));
@@ -76,7 +62,6 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
@@ -86,7 +71,6 @@ fn alive(s: &S, id: &str) -> bool {
     st.by_uuid(Uuid::parse(id).unwrap()).is_some_and(|o| st.is_alive(o))
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -104,7 +88,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -116,8 +99,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// A package `shop` with Repository, Order, Entity (Order specializes it), the data type Money and
-/// the enumeration Status, and a UML structure diagram of `shop` showing Repository and Order.
 struct Shop {
     shop: String,
     repository: String,
@@ -144,24 +125,19 @@ fn shop(s: &mut S) -> Shop {
     Shop { shop, repository, order, entity, money, status, d }
 }
 
-/// The template parameters `uml.template-parameter.list` gives for `c`.
 fn listed(s: &mut S, c: &str) -> Vec<Json> {
     s.execute("uml.template-parameter.list", &json!({ "classifier": c })).unwrap().value["parameters"].as_array().unwrap().clone()
 }
 
-/// The names of `c`'s template parameters, in their order.
 fn names(s: &mut S, c: &str) -> Vec<String> {
     listed(s, c).iter().map(|p| p["name"].as_str().unwrap().to_string()).collect()
 }
 
-/// The rows of `c`'s signature box on diagram `d`.
 fn rows_of(s: &S, c: &str, d: &str) -> Vec<String> {
     let st = s.doc();
     archforge_uml::figures::card(st, obj(st, c), obj(st, d)).unwrap().template
 }
 
-/// A parameter is added, edited, moved and removed, each one undo step; the signature comes with
-/// the first and goes with the last, and the card's box lists the parameters in order.
 #[test]
 fn parameters_are_added_edited_moved_and_removed_each_one_undo_step() {
     let mut s = session();
@@ -179,27 +155,23 @@ fn parameters_are_added_edited_moved_and_removed_each_one_undo_step() {
     assert_eq!(rows_of(&s, &shop.repository, &shop.d), ["T : Class", "Key : DataType = Integer"]);
     let first = one_step(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "E", "kind": "enumeration", "at": 0 }));
     assert_eq!(names(&mut s, &shop.repository), ["E", "T", "Key"]);
-    // Edited: a field left out is kept, an empty one cleared.
     one_step(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "name": "Id" }));
     assert_eq!(rows_of(&s, &shop.repository, &shop.d)[2], "Id : DataType = Integer", "the kind and default kept");
     one_step(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "default": "" }));
     assert_eq!(rows_of(&s, &shop.repository, &shop.d)[2], "Id : DataType");
     one_step(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "constraint": shop.entity, "default": shop.order }));
     assert_eq!(rows_of(&s, &shop.repository, &shop.d)[1], "T : Class > Entity = Order");
-    // Moved.
     one_step(&mut s, "uml.template-parameter.move", json!({ "parameter": first, "at": 2 }));
     assert_eq!(names(&mut s, &shop.repository), ["T", "Id", "E"]);
     one_step(&mut s, "uml.template-parameter.move", json!({ "parameter": first, "at": 0 }));
     one_step(&mut s, "uml.template-parameter.move", json!({ "parameter": first, "at": -1 }));
     assert_eq!(names(&mut s, &shop.repository), ["T", "Id", "E"], "-1 is the last place");
-    // The signature's parameter list keeps the owned order, as UML has both lists.
     let st = s.doc();
     let sig = templates::signature(st, obj(st, &shop.repository)).unwrap();
     assert_eq!(
         st.list(sig, archforge_uml::template_signature::PARAMETER).unwrap(),
         st.list(sig, archforge_uml::template_signature::OWNED_PARAMETER).unwrap()
     );
-    // Removed through element.remove, one undo step each; the last takes the signature along.
     for (id, left) in [(&first, 2), (&key, 1)] {
         let before = picture(s.doc());
         s.execute("element.remove", &json!({ "ids": [id] })).unwrap();
@@ -217,8 +189,6 @@ fn parameters_are_added_edited_moved_and_removed_each_one_undo_step() {
     assert_eq!(s.execute("uml.class.get", &json!({ "class": shop.repository })).unwrap().value["template_parameters"], json!([]));
 }
 
-/// Renaming, reordering and changing the kind keep the parameter's id and what it types: the
-/// template's own members typed by it follow it.
 #[test]
 fn identity_and_references_are_kept_across_rename_reorder_and_kind() {
     let mut s = session();
@@ -251,10 +221,8 @@ fn identity_and_references_are_kept_across_rename_reorder_and_kind() {
     assert_eq!(element(&mut s, &t), t_el, "a rename keeps the classifier");
     assert_eq!(card(&s), ["+ items : Item [*]", "+ find(key : Key) : Item"]);
     assert_eq!(names(&mut s, &shop.repository), ["Key", "Item"]);
-    // The parameter's id names it, and so does its classifier's.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key_el, "name": "Id" }));
     assert_eq!(names(&mut s, &shop.repository), ["Id", "Item"]);
-    // A kind changed: the parameter keeps its id, its new classifier types what the old one did.
     one_step(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "kind": "interface" }));
     let new_el = element(&mut s, &t);
     assert_ne!(new_el, t_el);
@@ -266,7 +234,6 @@ fn identity_and_references_are_kept_across_rename_reorder_and_kind() {
     assert_eq!(rows_of(&s, &shop.repository, &shop.d), ["Id : DataType", "Item : Interface"]);
 }
 
-/// Value and Operation are named kinds, refused as not supported yet, and nothing is made of them.
 #[test]
 fn the_kinds_not_supported_yet_are_refused_never_converted() {
     let mut s = session();
@@ -283,8 +250,6 @@ fn the_kinds_not_supported_yet_are_refused_never_converted() {
     assert!(e.contains("kind"), "{e}");
 }
 
-/// A default is a classifier of the model of the parameter's kind that fits its constraint; the
-/// other wrong edits are refused too, changing nothing.
 #[test]
 fn a_default_must_be_a_classifier_of_the_kind_and_the_other_wrong_edits_are_refused() {
     let mut s = session();
@@ -293,20 +258,17 @@ fn a_default_must_be_a_classifier_of_the_kind_and_the_other_wrong_edits_are_refu
     let key = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "Key", "kind": "data-type" }));
     let undo = s.undo_label().map(str::to_string);
     for (cmd, p, said) in [
-        // Of the kind: a data type's default is a data type (a primitive or an enumeration is one).
         ("uml.template-parameter.set", json!({ "parameter": key, "default": shop.order }), "a default of a data type parameter is a data type"),
         ("uml.template-parameter.set", json!({ "parameter": t, "default": shop.money }), "a default of a class parameter is a class"),
         ("uml.template-parameter.set", json!({ "parameter": t, "default": "Integer" }), "a default of a class parameter"),
         ("uml.template-parameter.set", json!({ "parameter": t, "default": "Decimal" }), "neither a type's id"),
         ("uml.template-parameter.set", json!({ "parameter": t, "default": shop.shop }), "not a type"),
-        // Fitting the constraint: Order specializes Entity, Repository does not.
         (
             "uml.template-parameter.set",
             json!({ "parameter": t, "constraint": shop.entity, "default": shop.repository }),
             "neither is Entity nor specializes it",
         ),
         ("uml.template-parameter.set", json!({ "parameter": key, "constraint": shop.entity }), "constrain it to a data type"),
-        // Names, places, owners.
         ("uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "t" }), "has a template parameter named T already"),
         ("uml.template-parameter.set", json!({ "parameter": key, "name": "T" }), "has a template parameter named T already"),
         ("uml.template-parameter.set", json!({ "parameter": key, "name": "t" }), r#"Some(NameTaken { kind: "template parameter", name: "T" })"#),
@@ -320,16 +282,13 @@ fn a_default_must_be_a_classifier_of_the_kind_and_the_other_wrong_edits_are_refu
         assert!(e.contains(said), "{said}: {e}");
     }
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
-    // Fitting ones are taken: a primitive type and an enumeration are data types, Order fits Entity.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "default": "Integer" }));
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "default": shop.status }));
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "constraint": shop.entity, "default": shop.order }));
     let p = &listed(&mut s, &shop.repository)[0];
     assert_eq!((p["constraint"]["name"].as_str(), p["default"]["name"].as_str()), (Some("Entity"), Some("Order")));
-    // A default that goes leaves the parameter without one.
     s.execute("element.remove", &json!({ "ids": [shop.status] })).unwrap();
     assert_eq!(listed(&mut s, &shop.repository)[1]["default"], Json::Null);
-    // A template holds at most 32.
     for i in 2..templates::MAX_PARAMETERS {
         run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": format!("P{i}") }));
     }
@@ -337,8 +296,6 @@ fn a_default_must_be_a_classifier_of_the_kind_and_the_other_wrong_edits_are_refu
     assert!(e.contains("at most 32"), "{e}");
 }
 
-/// A parameter's classifier is its template's own: no other classifier is typed by it, and the
-/// classifier commands, the diagram and the skills leave it alone.
 #[test]
 fn a_parameter_s_classifier_stays_its_template_s_own() {
     let mut s = session();
@@ -362,9 +319,6 @@ fn a_parameter_s_classifier_stays_its_template_s_own() {
     assert!(types["types"].as_array().unwrap().iter().all(|t| t["id"] != json!(el)), "the type list leaves it out");
 }
 
-/// A binding made by `uml.template-binding.add` (AR-131) in a copy of `s`: the class
-/// OrderRepository binds Repository, T to Order and Key to Integer. Gives the session over the copy
-/// and the binding's id.
 fn bound(s: &S, shop: &Shop) -> (S, String) {
     let (tables, junctions) = tables();
     let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
@@ -380,9 +334,6 @@ fn bound(s: &S, shop: &Shop) -> (S, String) {
     (s, id)
 }
 
-/// A binding built straight in the store, as a project edited by hand may hold one, with its
-/// substitutions or, without `substitute`, none: OrderRepository naming Repository's signature
-/// alone, which the commands never make while a parameter has no default.
 fn bind(s: &S, shop: &Shop, substitute: bool) -> (S, String) {
     let (tables, junctions) = tables();
     let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
@@ -410,15 +361,12 @@ fn bind(s: &S, shop: &Shop, substitute: bool) -> (S, String) {
     (session_over(st), id)
 }
 
-/// A parameter a binding substitutes is never removed, and its kind and constraint change only
-/// while the binding's argument fits; renaming, reordering and its default change freely.
 #[test]
 fn a_parameter_a_binding_uses_is_kept_and_kept_fitting() {
     let mut s = session();
     let shop = shop(&mut s);
     let t = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "T" }));
     let key = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "Key", "kind": "data-type" }));
-    // Integer, made in Types by its first use.
     run(&mut s, "uml.attribute.add", json!({ "class": shop.order, "name": "id", "type": "Integer" }));
     let (mut s, binding) = bound(&s, &shop);
     let e = refused(&mut s, "element.remove", json!({ "ids": [key] }));
@@ -427,17 +375,14 @@ fn a_parameter_a_binding_uses_is_kept_and_kept_fitting() {
     assert!(e.contains("OrderRepository binds Key to Integer") && e.contains("it is not an enumeration"), "{e}");
     let e = refused(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "constraint": shop.repository }));
     assert!(e.contains("OrderRepository binds T to Order") && e.contains("constrained to Repository"), "{e}");
-    // What still fits is taken: Order specializes Entity, Integer is a primitive type.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "constraint": shop.entity }));
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "kind": "primitive-type" }));
-    // Renaming, reordering and the default change freely: the binding follows the parameter.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "name": "Id", "default": "" }));
     run(&mut s, "uml.template-parameter.move", json!({ "parameter": key, "at": 0 }));
     let p = &listed(&mut s, &shop.repository)[0];
     assert_eq!(p["name"], json!("Id"));
     assert_eq!(p["bound_by"][0]["binding"], json!(binding));
     assert_eq!(p["bound_by"][0]["actual"]["name"], json!("Integer"));
-    // The template removed takes its binding along, the bound class kept.
     let before = picture(s.doc());
     s.execute("element.remove", &json!({ "ids": [shop.repository] })).unwrap();
     assert!(!alive(&s, &binding));
@@ -445,10 +390,6 @@ fn a_parameter_a_binding_uses_is_kept_and_kept_fitting() {
     assert_eq!(picture(s.doc()), before);
 }
 
-/// A binding that names the template's signature with no substitution still needs that
-/// signature: removing the last parameter, which would take the signature along, is refused before
-/// anything is written, the store and the history as they were; so is removing every parameter at
-/// once. A parameter that is not the last goes, and the template removed takes the binding along.
 #[test]
 fn a_binding_without_substitutions_keeps_the_last_parameter() {
     let mut s = session();
@@ -458,14 +399,11 @@ fn a_binding_without_substitutions_keeps_the_last_parameter() {
     let (mut s, binding) = bind(&s, &shop, false);
     let st = s.doc();
     assert!(templates::users(st, obj(st, &t)).is_empty() && templates::users(st, obj(st, &key)).is_empty(), "no substitution");
-    // Both at once would take the signature the binding names.
     let undo = s.undo_label().map(str::to_string);
     let e = refused(&mut s, "element.remove", json!({ "ids": [t, key] }));
     assert!(e.contains("OrderRepository binds Repository") && e.contains("its last template parameter"), "{e}");
-    // One that is not the last goes.
     run(&mut s, "element.remove", json!({ "ids": [key] }));
     assert_eq!(names(&mut s, &shop.repository), ["T"]);
-    // The last is refused before anything is written: the store and the history as they were.
     let undo_after = s.undo_label().map(str::to_string);
     assert_ne!(undo_after, undo);
     let e = refused(&mut s, "element.remove", json!({ "ids": [t] }));
@@ -474,13 +412,10 @@ fn a_binding_without_substitutions_keeps_the_last_parameter() {
     assert!(alive(&s, &binding) && names(&mut s, &shop.repository) == ["T"]);
     let st = s.doc();
     assert!(templates::last_parameter_problem(st, obj(st, &t)).is_some(), "the shell asks the same rule");
-    // The template and its last parameter removed together take the binding along.
     run(&mut s, "element.remove", json!({ "ids": [shop.repository, t] }));
     assert!(!alive(&s, &binding) && !alive(&s, &shop.repository));
 }
 
-/// A nested package that goes hands its template up, so a parameter of it named beside the package
-/// goes on its own, and is kept while a binding needs it (AR-1002).
 #[test]
 fn a_parameter_removed_with_the_nested_package_around_its_template_goes() {
     let mut s = session();
@@ -495,11 +430,9 @@ fn a_parameter_removed_with_the_nested_package_around_its_template_goes() {
     assert!(!alive(&s, &inner) && !alive(&s, &t), "both named went");
     assert_eq!(names(&mut s, &stock), ["U"], "the template moved up with the parameter not named");
     s.undo().unwrap();
-    // A template inside a classifier that goes takes its parameters along.
     one_step(&mut s, "element.remove", json!({ "ids": [inner, outer, v] }));
     assert!(!alive(&s, &nested) && !alive(&s, &v) && alive(&s, &stock));
     s.undo().unwrap();
-    // One a binding substitutes is refused, as it is without the package.
     let bound = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "OrderStock" }));
     let arguments = json!({ "T": shop.order, "U": shop.order });
     run(&mut s, "uml.template-binding.add", json!({ "bound": bound, "template": stock, "arguments": arguments }));
@@ -507,9 +440,6 @@ fn a_parameter_removed_with_the_nested_package_around_its_template_goes() {
     assert!(e.contains("OrderStock binds U to Order"), "{e}");
 }
 
-/// A template that goes only because an association class goes with one of its ends takes its
-/// parameters along too: one named beside it is not held to the binding that goes with it, nor to a
-/// constraint its default would no longer meet (AR-1002).
 #[test]
 fn a_parameter_named_beside_a_template_an_association_class_takes_along_goes() {
     let mut s = session();
@@ -520,7 +450,6 @@ fn a_parameter_named_beside_a_template_an_association_class_takes_along_goes() {
     let line = run(&mut s, "uml.association-class.add", json!({ "from": x, "to": y, "name": "Line" }));
     let slot = run(&mut s, "uml.nested.add", json!({ "owner": line, "kind": "class", "name": "Slot" }));
     let v = run(&mut s, "uml.template-parameter.add", json!({ "classifier": slot, "name": "V" }));
-    // Part is a Base through X alone.
     run(&mut s, "uml.generalization.add", json!({ "specific": x, "general": base }));
     run(&mut s, "uml.generalization.add", json!({ "specific": part, "general": x }));
     let z = run(&mut s, "uml.template-parameter.add", json!({ "classifier": slot, "name": "Z", "constraint": base, "default": part }));
@@ -532,8 +461,6 @@ fn a_parameter_named_beside_a_template_an_association_class_takes_along_goes() {
     assert!(!alive(&s, &slot) && !alive(&s, &v) && !alive(&s, &binding) && alive(&s, &bound));
 }
 
-/// A binding that goes in the same step stands in the way of no template parameter: named itself, or
-/// going with the class that binds; one that stays still does (AR-1007).
 #[test]
 fn a_parameter_goes_with_the_binding_that_uses_it() {
     let (mut s, shop, t, key, order_repo) = templated();
@@ -561,9 +488,6 @@ fn a_parameter_goes_with_the_binding_that_uses_it() {
     assert!(names(&mut s, &shop.repository).is_empty() && alive(&s, &other));
 }
 
-/// An association class that goes with one of its ends takes what it nests along, so a template, a
-/// binding's class or an argument in it refuses nothing, and a binding named beside it goes before
-/// it; a binding that stays keeps an argument nested there, named (AR-1007).
 #[test]
 fn what_an_association_class_takes_along_refuses_no_removal() {
     let mut s = session();
@@ -572,7 +496,6 @@ fn what_an_association_class_takes_along_refuses_no_removal() {
     let [x, y, base, part, bound] = ["X", "Y", "Base", "Part", "Bound"].map(|n| class(&mut s, n));
     let line = run(&mut s, "uml.association-class.add", json!({ "from": x, "to": y, "name": "Line" }));
     let slot = run(&mut s, "uml.nested.add", json!({ "owner": line, "kind": "class", "name": "Slot" }));
-    // Part is a Base through X alone.
     run(&mut s, "uml.generalization.add", json!({ "specific": x, "general": base }));
     run(&mut s, "uml.generalization.add", json!({ "specific": part, "general": x }));
     let parameter = |s: &mut S, of: &str, more: Json| {
@@ -580,12 +503,10 @@ fn what_an_association_class_takes_along_refuses_no_removal() {
         p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         run(s, "uml.template-parameter.add", p)
     };
-    // The template goes, with the parameter whose default would no longer fit.
     parameter(&mut s, &slot, json!({ "constraint": base, "default": part }));
     one_step(&mut s, "element.remove", json!({ "ids": [x] }));
     assert!(!alive(&s, &line) && !alive(&s, &slot) && alive(&s, &part));
     s.undo().unwrap();
-    // The class that binds goes, with the binding whose argument would no longer fit.
     let v = parameter(&mut s, &shop.repository, json!({ "constraint": base }));
     let bind = |s: &mut S, bound: &str, argument: &str| {
         run(s, "uml.template-binding.add", json!({ "bound": bound, "template": shop.repository, "arguments": { "V": argument } }))
@@ -596,14 +517,12 @@ fn what_an_association_class_takes_along_refuses_no_removal() {
     assert!(!alive(&s, &holder) && !alive(&s, &b) && alive(&s, &v));
     s.undo().unwrap();
     run(&mut s, "element.remove", json!({ "ids": [holder] }));
-    // A binding named goes, whether or not its argument still fits.
     let b = bind(&mut s, &bound, &part);
     let e = refused(&mut s, "element.remove", json!({ "ids": [x] }));
     assert!(e.contains("Bound binds V to Part, and Part would no longer specialize Base"), "{e}");
     one_step(&mut s, "element.remove", json!({ "ids": [x, b] }));
     s.undo().unwrap();
     run(&mut s, "element.remove", json!({ "ids": [b] }));
-    // The argument is nested in what goes.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": v, "constraint": "" }));
     let b = bind(&mut s, &bound, &slot);
     let e = refused(&mut s, "element.remove", json!({ "ids": [x] }));
@@ -615,8 +534,6 @@ fn what_an_association_class_takes_along_refuses_no_removal() {
     }
 }
 
-/// A parameter's default that goes with the association class around it is kept by a binding that
-/// relies on it, whether the parameter has a constraint or not, and goes with that binding (AR-1007).
 #[test]
 fn a_default_an_association_class_takes_along_is_kept_by_the_binding_that_relies_on_it() {
     for constrained in [true, false] {
@@ -638,7 +555,6 @@ fn a_default_an_association_class_takes_along_is_kept_by_the_binding_that_relies
     }
 }
 
-/// Every diagram that shows the template draws the same box: the content is the model's.
 #[test]
 fn the_signature_box_is_drawn_on_every_diagram_that_shows_the_template() {
     let mut s = session();
@@ -659,8 +575,6 @@ fn the_signature_box_is_drawn_on_every_diagram_that_shows_the_template() {
     }
 }
 
-/// Template parameters, their kinds, constraints, defaults and order, saved as rows, read back
-/// identical, and a model with them opens.
 #[test]
 fn templates_are_saved_and_read_back_identical() {
     let mut s = session();
@@ -683,7 +597,6 @@ fn templates_are_saved_and_read_back_identical() {
     assert_eq!(rows_of(&back, &shop.repository, &shop.d), ["S : Enumeration", "T : Class > Entity = Order", "Key : DataType = Integer"]);
 }
 
-/// The sweep over the template commands breaks nothing.
 #[test]
 fn the_sweep_over_templates_breaks_nothing() {
     let mut s = session();
@@ -699,15 +612,10 @@ fn the_sweep_over_templates_breaks_nothing() {
     assert!(calls > 50, "{calls}");
 }
 
-/// A removal that takes away the only specialization path by which a parameter's default, or a
-/// binding's argument, fits its constraint is refused before anything goes, the store and the
-/// history as they were: a generalization, or a classifier in the middle of the chain. Another
-/// path kept, the same removal goes ahead; a constraint that goes itself asks nothing.
 #[test]
 fn a_removal_that_breaks_a_parameter_s_constraint_is_refused() {
     let mut s = session();
     let shop = shop(&mut s);
-    // Entity ← Order (from `shop`); Entity ← Record ← Invoice.
     let record = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "Record" }));
     let invoice = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "Invoice" }));
     let up = run(&mut s, "uml.generalization.add", json!({ "specific": record, "general": shop.entity }));
@@ -719,25 +627,20 @@ fn a_removal_that_breaks_a_parameter_s_constraint_is_refused() {
     );
     run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "Key", "kind": "data-type" }));
     let undo = s.undo_label().map(str::to_string);
-    // The default's only path: through Record's generalization, or Record itself.
     for ids in [json!([up]), json!([record])] {
         let e = refused(&mut s, "element.remove", json!({ "ids": ids }));
         assert!(e.contains("Invoice, the default of Repository's template parameter T, would no longer specialize Entity"), "{e}");
         assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
     }
-    // Another path kept: Invoice specializes Entity directly too; then either removal goes.
     let direct = run(&mut s, "uml.generalization.add", json!({ "specific": invoice, "general": shop.entity }));
     run(&mut s, "element.remove", json!({ "ids": [up] }));
     s.undo().unwrap();
     run(&mut s, "element.remove", json!({ "ids": [direct] }));
-    // A constraint that goes takes the question along: removing Entity is allowed.
     run(&mut s, "element.remove", json!({ "ids": [shop.entity] }));
     let st = s.doc();
     assert!(templates::constraint_of(st, obj(st, &t)).is_none(), "the constraint went with Entity");
 }
 
-/// A binding's argument that would no longer specialize its parameter's constraint stands in the
-/// way of the removal, naming the binding; the store and the history are untouched.
 #[test]
 fn a_removal_that_breaks_a_binding_s_argument_is_refused() {
     let mut s = session();
@@ -745,7 +648,6 @@ fn a_removal_that_breaks_a_binding_s_argument_is_refused() {
     run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "T", "constraint": shop.entity }));
     run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "Key", "kind": "data-type" }));
     run(&mut s, "uml.attribute.add", json!({ "class": shop.order, "name": "id", "type": "Integer" }));
-    // OrderRepository binds T to Order, which specializes Entity through one generalization.
     let (mut s, _) = bound(&s, &shop);
     let st = s.doc();
     let order = obj(st, &shop.order);
@@ -757,9 +659,6 @@ fn a_removal_that_breaks_a_binding_s_argument_is_refused() {
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
 }
 
-/// Shop with Repository a template of `T : Class > Entity` and `Key : DataType = Integer`, and the
-/// class OrderRepository beside it on the diagram. Gives Shop, T's and Key's ids and
-/// OrderRepository's.
 fn templated() -> (S, Shop, String, String, String) {
     let mut s = session();
     let shop = shop(&mut s);
@@ -771,22 +670,15 @@ fn templated() -> (S, Shop, String, String, String) {
     (s, shop, t, key, order_repo)
 }
 
-/// What `uml.template-binding.list` gives for `c`.
 fn bindings(s: &mut S, c: &str) -> Json {
     s.execute("uml.template-binding.list", &json!({ "classifier": c })).unwrap().value
 }
 
-/// The label of binding `b`'s line.
 fn label(s: &S, b: &str) -> String {
     let st = s.doc();
     archforge_uml::figures::slot_text(st, obj(st, b), "name")
 }
 
-/// A binding is a real TemplateBinding with its substitutions, made in one undo step: the bound
-/// element owns it, it names the template's signature, each argument is a substitution of a
-/// parameter, and a parameter left out uses its default. Its line runs from the bound element to
-/// the template, dashed with an open arrow, labelled `«bind» <T -> Order, Key -> Integer>`; it is
-/// neither a dependency nor a realization, and the bound class keeps its identity.
 #[test]
 fn a_binding_is_made_with_its_substitutions_in_one_undo_step() {
     let (mut s, shop, t, key, order_repo) = templated();
@@ -808,7 +700,6 @@ fn a_binding_is_made_with_its_substitutions_in_one_undo_step() {
     assert!(line.dashed && line.styled);
     assert_eq!(line.ends[1].mark, archforge_diagram::figure::EndMark::OpenArrow);
     assert_eq!(archforge_uml::figures::text_slots(archforge_uml::TEMPLATE_BINDING), ["name"]);
-    // The reads: list, the relationship list, and both ends.
     let read = bindings(&mut s, &order_repo);
     assert_eq!(read["binds"][0]["arguments"][0]["argument"]["name"], json!("Order"));
     assert_eq!(
@@ -818,12 +709,10 @@ fn a_binding_is_made_with_its_substitutions_in_one_undo_step() {
     assert_eq!(bindings(&mut s, &shop.repository)["bound_by"][0]["id"], json!(b));
     let rels = s.execute("uml.relationship.list", &json!({ "class": shop.repository })).unwrap().value;
     assert_eq!(rels["relationships"].as_array().unwrap().iter().filter(|r| r["kind"] == json!("template_binding")).count(), 1);
-    // Distinct from a dependency and a realization: no name, no other kind's commands.
     let e = refused(&mut s, "uml.relationship.rename", json!({ "relationship": b, "name": "x" }));
     assert!(e.contains("no association or dependency"), "{e}");
     let st = s.doc();
     assert!(!st.universe().conforms(archforge_uml::TEMPLATE_BINDING, archforge_mof::TypeRef::Class(archforge_uml::DEPENDENCY)));
-    // Drawn on two diagrams from one element: the same label on each.
     let d2 = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "name": "Overview", "element": shop.shop }));
     for (c, x) in [(&order_repo, 0.0), (&shop.repository, 400.0)] {
         run(&mut s, "diagram.place", json!({ "diagram": d2, "element": c, "x": x, "y": 0.0 }));
@@ -844,16 +733,12 @@ fn a_binding_is_made_with_its_substitutions_in_one_undo_step() {
     }
     let st = s.doc();
     assert_eq!(archforge_diagram::views_of(st, binding).1.len(), 2, "a line on each diagram");
-    // Renaming a parameter or an argument changes the label on every diagram, nothing stored.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "name": "Item" }));
     run(&mut s, "uml.class.rename", json!({ "class": shop.order, "name": "Purchase" }));
     assert_eq!(label(&s, &b), "«bind» <Item -> Purchase, Key -> Integer>");
     assert_eq!(templates::users(s.doc(), obj(s.doc(), &t))[0].0, obj(s.doc(), &b));
 }
 
-/// What a binding is refused for, said with a reason, the store and the history untouched: a
-/// parameter without a default needs an argument, an argument must fit its parameter's kind and
-/// constraint, each parameter is named once, and the classifier rules hold.
 #[test]
 fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
     let (mut s, shop, t, _key, order_repo) = templated();
@@ -882,8 +767,6 @@ fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
         assert!(e.contains(said), "{said}: {e}");
     }
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
-    // A parameter that has gone, which a screen names by its id, is said whole to an agent, with the
-    // template and the parameters it has, and is typed for the screen; a name of none is not.
     let gone = "00000000-0000-7000-8000-000000000000";
     for (key, typed) in [(gone, true), ("U", false)] {
         let p = add(json!({ "T": shop.order, key: shop.order }));
@@ -894,7 +777,6 @@ fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
         let reason = typed.then(|| archforge_engine::Reason::NoElement { id: key.into() });
         assert_eq!(e.reason, reason, "{key}");
     }
-    // A second binding of the same template, and a cycle, are refused too.
     let b = run(&mut s, "uml.template-binding.add", add(json!({ "T": shop.order })));
     let e = refused(&mut s, "uml.template-binding.add", add(json!({ "T": shop.order })));
     assert!(e.contains("OrderRepository binds Repository already"), "{e}");
@@ -904,8 +786,6 @@ fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
     assert!(alive(&s, &b));
 }
 
-/// An argument names its parameter whatever the case, as a template tells its parameters apart, so
-/// two spellings of one name are one parameter given twice (AR-1003).
 #[test]
 fn an_argument_names_its_parameter_whatever_the_case() {
     let mut s = session();
@@ -921,7 +801,6 @@ fn an_argument_names_its_parameter_whatever_the_case() {
     let read = bindings(&mut s, &bound);
     let argument = &read["binds"][0]["arguments"][0];
     assert_eq!((&argument["parameter"]["id"], &argument["argument"]["name"]), (&json!(parameter), &json!("Entity")));
-    // An id is that parameter's, though one before it is named like it in capitals.
     run(&mut s, "element.remove", json!({ "ids": [b] }));
     let other = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "K" }));
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": parameter, "name": other.to_uppercase() }));
@@ -935,8 +814,6 @@ fn an_argument_names_its_parameter_whatever_the_case() {
     assert_eq!(given(&other), Some(json!("Order")));
 }
 
-/// A parameter left out uses its default, whatever it is at the time; a parameter without a default
-/// is not added to a bound template, nor a default cleared that a binding relies on.
 #[test]
 fn a_parameter_left_out_uses_its_default() {
     let (mut s, shop, t, key, order_repo) = templated();
@@ -950,16 +827,12 @@ fn a_parameter_left_out_uses_its_default() {
     assert!(e.contains("gives V no argument, so V needs a default"), "{e}");
     run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "V", "kind": "enumeration", "default": shop.status }));
     assert_eq!(label(&s, &b), "«bind» <T -> Order, Key -> Money, V -> Status>");
-    // T has its argument, so its default may be cleared; Key, once given one, too.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": t, "default": "" }));
     run(&mut s, "uml.template-binding.set", json!({ "binding": b, "arguments": { "Key": "Integer" } }));
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": key, "default": "" }));
     assert_eq!(label(&s, &b), "«bind» <T -> Order, Key -> Integer, V -> Status>");
 }
 
-/// A binding's arguments, bound element and template are edited, each one undo step, everything
-/// checked first: an argument changed or taken back to its default, another bound element keeping
-/// the arguments, another template taking its own arguments; its ends move on the canvas too.
 #[test]
 fn a_binding_is_edited_with_undo_and_redo() {
     let (mut s, shop, _t, _key, order_repo) = templated();
@@ -978,7 +851,6 @@ fn a_binding_is_edited_with_undo_and_redo() {
     assert!(e.contains("T has no default"), "{e}");
     let e = refused(&mut s, "uml.template-binding.set", json!({ "binding": b, "arguments": { "T": shop.repository } }));
     assert!(e.contains("does not fit T"), "{e}");
-    // Another bound element keeps the arguments; the line follows on the diagram.
     let other = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "InvoiceRepository" }));
     run(&mut s, "diagram.place", json!({ "diagram": shop.d, "element": other, "x": 400.0, "y": 400.0 }));
     let node = |s: &S, c: &str| {
@@ -994,9 +866,7 @@ fn a_binding_is_edited_with_undo_and_redo() {
     let edge = archforge_diagram::views_of(st, obj(st, &b)).1[0];
     assert_eq!(st.get(edge, archforge_diagram::edge::SOURCE).unwrap().as_ref().map(|n| st.uuid(n).unwrap().to_string()), Some(node(&s, &other)));
     assert_eq!(label(&s, &b), "«bind» <T -> Invoice, Key -> Integer>");
-    // Reconnected on the canvas: the source to another class keeps the arguments.
     one_step(&mut s, "uml.relationship.reconnect", json!({ "relationship": b, "end": "source", "class": order_repo }));
-    // Another template: the target moves only when that one needs no argument, else set names them.
     let pair = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "Pair" }));
     run(&mut s, "uml.template-parameter.add", json!({ "classifier": pair, "name": "A" }));
     let e = refused(&mut s, "uml.relationship.reconnect", json!({ "relationship": b, "end": "target", "class": pair }));
@@ -1008,9 +878,6 @@ fn a_binding_is_edited_with_undo_and_redo() {
     assert!(archforge_diagram::views_of(st, obj(st, &b)).1.is_empty(), "the diagram does not show Pair, so the line goes");
 }
 
-/// Removing what a binding names leaves nothing dangling: a classifier used as an argument is
-/// refused naming the binding, the store and the history untouched; the binding removed goes with
-/// its substitutions and lines; the bound element and the template each take it along.
 #[test]
 fn removing_what_a_binding_names_is_refused_or_takes_the_binding_along() {
     let (mut s, shop, t, _key, order_repo) = templated();
@@ -1027,25 +894,19 @@ fn removing_what_a_binding_names_is_refused_or_takes_the_binding_along() {
     let e = refused(&mut s, "element.remove", json!({ "ids": [t] }));
     assert!(e.contains("OrderRepository binds T to Order"), "{e}");
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
-    // With the binding going too, the argument goes.
     let before = picture(s.doc());
     run(&mut s, "element.remove", json!({ "ids": [shop.order, order_repo] }));
     assert!(!alive(&s, &b) && !alive(&s, &shop.order));
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // The binding alone goes with its substitutions; then the argument may go.
     let subs: Vec<Obj> = archforge_uml::bindings::substitutions(s.doc(), obj(s.doc(), &b));
     one_step(&mut s, "element.remove", json!({ "ids": [b] }));
     assert!(subs.iter().all(|x| !s.doc().is_alive(*x)) && alive(&s, &order_repo));
     s.undo().unwrap();
-    // The template removed takes the binding along, the bound class kept.
     run(&mut s, "element.remove", json!({ "ids": [shop.repository] }));
     assert!(!alive(&s, &b) && alive(&s, &order_repo));
 }
 
-/// A classifier a binding uses only as a parameter's default is refused too, naming the binding, which
-/// would be left without an argument; it goes once the binding has one of its own, or with the
-/// binding, the template or the parameter (AR-1012).
 #[test]
 fn removing_the_default_a_binding_relies_on_is_refused() {
     let (mut s, shop, t, _key, order_repo) = templated();
@@ -1053,7 +914,6 @@ fn removing_the_default_a_binding_relies_on_is_refused() {
     let (fallback, holder) = (class(&mut s, "Fallback"), class(&mut s, "Holder"));
     let inside = run(&mut s, "uml.nested.add", json!({ "owner": holder, "kind": "class", "name": "Inside" }));
     let v = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "V", "default": fallback }));
-    // No binding relies on it yet: the default goes, as before.
     one_step(&mut s, "element.remove", json!({ "ids": [fallback] }));
     s.undo().unwrap();
     let b = run(&mut s, "uml.template-binding.add", json!({ "bound": order_repo, "template": shop.repository, "arguments": { "T": shop.order } }));
@@ -1065,7 +925,6 @@ fn removing_the_default_a_binding_relies_on_is_refused() {
         assert!(!alive(&s, &fallback) && !alive(&s, with));
         s.undo().unwrap();
     }
-    // One nested in a class that goes is held to the same.
     run(&mut s, "uml.template-parameter.set", json!({ "parameter": v, "default": inside }));
     let e = refused(&mut s, "element.remove", json!({ "ids": [holder] }));
     assert!(e.contains("V -> Inside, the default of V"), "{e}");
@@ -1075,8 +934,6 @@ fn removing_the_default_a_binding_relies_on_is_refused() {
     assert!(!alive(&s, &inside) && alive(&s, &t));
 }
 
-/// A binding and its substitutions saved as rows read back identical, and the binding reads the
-/// same in the session over them.
 #[test]
 fn bindings_are_saved_and_read_back_identical() {
     let (mut s, shop, _t, _key, order_repo) = templated();
@@ -1092,7 +949,6 @@ fn bindings_are_saved_and_read_back_identical() {
     assert_eq!(label(&back, &b), "«bind» <T -> Order, Key -> Integer>");
 }
 
-/// The sweep over the binding commands breaks nothing.
 #[test]
 fn the_sweep_over_bindings_breaks_nothing() {
     let (mut s, shop, t, _key, order_repo) = templated();
@@ -1106,10 +962,6 @@ fn the_sweep_over_bindings_breaks_nothing() {
     assert!(calls > 20, "{calls}");
 }
 
-/// Every template binding rule broken carries its reason typed beside the unchanged English, for
-/// an interface to say in its own words: an enumeration binding, a class with no parameter as a
-/// template, a data type binding a class template, a template binding itself, a second binding,
-/// and a cycle; added, set and reconnected (AR-436).
 #[test]
 fn every_binding_rule_broken_carries_its_reason_typed() {
     use archforge_engine::{End, EngineError, Reason};
@@ -1152,10 +1004,6 @@ fn every_binding_rule_broken_carries_its_reason_typed() {
     }
 }
 
-/// Every template parameter rule broken carries its reason typed, with the names it is about,
-/// beside the unchanged English: a kind not supported, a constraint and a default of another kind,
-/// a default outside its constraint, a parameter too many, one a binding gives no argument, a kind a binding's argument would not
-/// fit, and a parameter a binding substitutes or a template's last that a binding names (AR-442).
 #[test]
 fn every_template_rule_broken_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Parameter, Reason};
@@ -1212,10 +1060,6 @@ fn every_template_rule_broken_carries_its_reason_typed() {
     }
 }
 
-/// Every binding argument rule broken carries its reason typed beside the unchanged English: an
-/// argument that does not fit, one missing (on add, and on a set or a reconnect to a template whose
-/// two parameters have no default, both named), one sent back to a default that is not there, too
-/// many, and a built-in type's name taken in Types, which only a hand-edited project holds (AR-442).
 #[test]
 fn every_argument_rule_broken_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Parameter, Reason};

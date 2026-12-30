@@ -1,6 +1,3 @@
-//! A project's model in its Dolt database: written, saved, closed and opened
-//! again, it comes back identical; the unsaved state follows the writes and the saves; a project
-//! made for other tables is refused. Needs dolt 2.9 or later, as the project tests do.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -19,12 +16,9 @@ use archforge_project::{EARLIER_MODELS, Error, MOST_UNKNOWN_KINDS, ModelSchema, 
 use mysql::prelude::Queryable;
 use serde_json::{Value as Json, json};
 
-/// A folder of its own in the temporary directory, removed when dropped, so on every path. It is
-/// made with `create_dir`, which fails for a name already there: no two runs ever share one.
 struct Folder(PathBuf);
 
 impl Folder {
-    /// Makes a folder whose name starts with `prefix`, under the first number still free.
     fn new(prefix: &str) -> Folder {
         for n in 0..100_000 {
             let path = std::env::temp_dir().join(format!("{prefix}-{n}"));
@@ -41,14 +35,12 @@ impl Folder {
 impl std::ops::Deref for Folder {
     type Target = Path;
 
-    /// The folder's path.
     fn deref(&self) -> &Path {
         &self.0
     }
 }
 
 impl Drop for Folder {
-    /// Removes the folder and what it holds.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -61,7 +53,6 @@ struct Env {
 }
 
 impl Env {
-    /// Folders of its own for the test called `name`, and the dolt the tests run against.
     fn new(name: &str) -> Env {
         let base = Folder::new(&format!("af-pm-{name}"));
         let run_root = Folder::new(&format!("afm-{name}"));
@@ -70,7 +61,6 @@ impl Env {
         Env { base, run_root, dolt }
     }
 
-    /// Server options that keep everything in this test's folders.
     fn opts(&self) -> ServerOptions {
         ServerOptions {
             run_root: Some(self.run_root.0.clone()),
@@ -81,7 +71,6 @@ impl Env {
 }
 
 impl Drop for Env {
-    /// Stops what still runs from the run root; the folders go once the fields are dropped.
     fn drop(&mut self) {
         let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(&self.run_root.0).stderr(Stdio::null()).status();
     }
@@ -97,7 +86,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// The model tables of the fake notation, with the core's and the diagrams'.
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
@@ -110,9 +98,6 @@ fn run(s: &mut Session, cmd: &str, p: Json) -> String {
     out.value.get("id").and_then(Json::as_str).unwrap_or_default().to_string()
 }
 
-/// The test model, on the fake notation: a package of two classes, one with an attribute, the
-/// other with an operation, an association between them, a sketch of the package showing the first,
-/// and a skill on the package.
 fn model() -> Session {
     let mut s = archforge_notations::fake::NOTATIONS.new_project_session("Commerce platform", ids(0)).unwrap();
     let shop = run(&mut s, "sketch.package.add", json!({ "name": "shop" }));
@@ -135,7 +120,6 @@ fn rows_of(st: &Store, schema: &ModelSchema) -> rows::Rows {
     rows::snapshot(st, schema.tables(), &schema.junctions()).unwrap()
 }
 
-/// Whether the list `name` has a table: one of parts has none, as each part's own row says its place.
 fn has_a_table(schema: &ModelSchema, name: &str) -> bool {
     schema.references().any(|(table, column)| (table, column) == (name, "owner"))
 }
@@ -154,7 +138,6 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
     assert!(project.commit("Saved by the test").unwrap());
     assert!(!project.has_unsaved().unwrap());
     assert!(!project.commit("Nothing to save").unwrap(), "a save with nothing new is a save");
-    // Writing twice replaces, never doubles.
     project.write_model(&schema, &written).unwrap();
     assert!(!project.has_unsaved().unwrap(), "the same rows again change nothing");
     let path = project.path().to_path_buf();
@@ -165,13 +148,10 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
     let mut back = archforge_notations::fake::NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut back, &read, schema.tables(), &schema.junctions()).unwrap();
     assert_eq!(rows_of(&back, &schema), written, "the model comes back identical");
-    // The last save is in the history with its message.
     let mut c = again.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     let newest: String = c.query_first("SELECT message FROM dolt_log ORDER BY date DESC LIMIT 1").unwrap().unwrap();
     assert_eq!(newest, "Saved by the test");
-    // The project holds the tables its rows went to, not every table of the model: a table it
-    // lacks reads as empty.
     let held: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     let lists = schema.junctions();
     let used = written.tables.iter().filter(|t| !t.is_empty()).count()
@@ -181,21 +161,18 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
         used + 8,
         "the tables used, the settings, the list of the tables used, the elements, what may exist once, the marks, what rests on what, and the mark of the work"
     );
-    // The packet limit is the one the server is started with.
     let packet: u64 = c.query_first("SELECT @@max_allowed_packet").unwrap().unwrap();
     assert_eq!(packet, archforge_dolt::MAX_PACKET as u64);
     drop(c);
     again.close().unwrap();
 }
 
-/// A connection to the project's working set.
 fn working(project: &Project) -> mysql::Conn {
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c
 }
 
-/// The foreign key to the elements that each column has, by its table and its name.
 fn held_by(c: &mut mysql::Conn) -> BTreeMap<(String, String), String> {
     let rows: Vec<(String, String, String)> = c
         .query(
@@ -206,13 +183,10 @@ fn held_by(c: &mut mysql::Conn) -> BTreeMap<(String, String), String> {
     rows.into_iter().map(|(table, column, name)| ((table, column), name)).collect()
 }
 
-/// The hash of the project's last commit.
 fn head_of(project: &Project) -> String {
     working(project).query_first("SELECT HASHOF('HEAD')").unwrap().unwrap()
 }
 
-/// What reading a version must leave alone: the working set's hash, the head, how many commits
-/// and how many branches there are.
 fn untouched(project: &Project) -> (String, String, i64, i64) {
     let mut c = working(project);
     let unsaved: String = c.query_first("SELECT DOLT_HASHOF_DB('WORKING')").unwrap().unwrap();
@@ -221,14 +195,12 @@ fn untouched(project: &Project) -> (String, String, i64, i64) {
     (unsaved, head_of(project), commits, branches)
 }
 
-/// Rows read back, in the order a snapshot gives them, so they compare with rows written.
 fn restored(read: &rows::Rows, schema: &ModelSchema) -> rows::Rows {
     let mut back = archforge_notations::fake::NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut back, read, schema.tables(), &schema.junctions()).unwrap();
     rows_of(&back, schema)
 }
 
-/// Each version reads back as saved, while unsaved work, the head and the history stay as they were.
 #[test]
 fn a_version_reads_as_it_was_saved_and_reading_it_changes_nothing() {
     let env = Env::new("version");
@@ -248,7 +220,6 @@ fn a_version_reads_as_it_was_saved_and_reading_it_changes_nothing() {
     run(&mut s, "sketch.package.add", json!({ "name": "unsaved" }));
     let current = rows_of(s.doc(), &schema);
     project.write_model(&schema, &current).unwrap();
-    // Three different states, so only the one asked for can match.
     assert_ne!(first, second);
     assert_ne!(second, current);
 
@@ -259,7 +230,6 @@ fn a_version_reads_as_it_was_saved_and_reading_it_changes_nothing() {
     assert!(project.has_unsaved().unwrap(), "the unsaved work is still unsaved");
     assert_eq!(restored(&project.read_model(&schema).unwrap(), &schema), current, "and is still what the project holds");
 
-    // The server itself refuses a write over a version.
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{first_hash}`")).unwrap();
     assert!(c.query_drop("DELETE FROM settings").is_err(), "a version takes no writes");
@@ -268,7 +238,6 @@ fn a_version_reads_as_it_was_saved_and_reading_it_changes_nothing() {
     project.close().unwrap();
 }
 
-/// A version's shapes come from that commit: a working set of another shape does not refuse it.
 #[test]
 fn a_version_is_checked_against_its_own_table_shapes() {
     let env = Env::new("shapes");
@@ -279,7 +248,6 @@ fn a_version_is_checked_against_its_own_table_shapes() {
     project.write_model(&schema, &written).unwrap();
     project.commit("Saved").unwrap();
     let hash = head_of(&project);
-    // Only the working set takes another shape: the commit keeps the one it was saved with.
     working(&project).query_drop("ALTER TABLE diagram_style DROP COLUMN `avoid`").unwrap();
     let refused = project.read_model(&schema).err();
     assert!(matches!(&refused, Some(Error::Damaged { why, .. }) if why.contains("diagram_style")), "the working set is checked: {refused:?}");
@@ -287,7 +255,6 @@ fn a_version_is_checked_against_its_own_table_shapes() {
     project.close().unwrap();
 }
 
-/// Text that is no hash, a hash Dolt does not know and another branch's commit are all refused.
 #[test]
 fn only_a_commit_on_the_projects_own_line_is_a_version() {
     let env = Env::new("notversion");
@@ -296,7 +263,6 @@ fn only_a_commit_on_the_projects_own_line_is_a_version() {
     project.prepare_model(&schema).unwrap();
     project.write_model(&schema, &rows_of(model().doc(), &schema)).unwrap();
     project.commit("Saved").unwrap();
-    // A real commit, well shaped and known to Dolt, on another line.
     let mut c = working(&project);
     c.query_drop("CALL DOLT_BRANCH('side')").unwrap();
     c.query_drop("USE `project/side`").unwrap();
@@ -317,8 +283,6 @@ fn only_a_commit_on_the_projects_own_line_is_a_version() {
     project.close().unwrap();
 }
 
-/// Another branch's version reads on that branch's line, as saved there, while the current branch
-/// stays where it was; on a line it is not on, it is refused.
 #[test]
 fn another_branchs_version_reads_on_its_own_line() {
     use archforge_project::SafeBranch;
@@ -347,13 +311,11 @@ fn another_branchs_version_reads_on_its_own_line() {
     project.close().unwrap();
 }
 
-/// Commits everything the working set of `c` holds and gives the new commit's hash.
 fn commit_all(c: &mut mysql::Conn, message: &str) -> String {
     c.exec_drop("CALL DOLT_COMMIT('-Am', ?, '--author', 'Test <test@localhost>')", (message,)).unwrap();
     c.query_first("SELECT HASHOF('HEAD')").unwrap().unwrap()
 }
 
-/// A project with the test model saved in it, its tables prepared.
 fn saved_project(env: &Env, schema: &ModelSchema) -> Project {
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "History", "test", &timestamp(1_761_670_800)).unwrap();
     project.prepare_model(schema).unwrap();
@@ -362,15 +324,11 @@ fn saved_project(env: &Env, schema: &ModelSchema) -> Project {
     project
 }
 
-/// A version saved by an earlier Archforge reads as the real upgrade leaves those rows, column for
-/// column, while the commit and the working set stay as they were.
 #[test]
 fn a_version_from_before_an_upgrade_reads_as_the_upgrade_leaves_it() {
     let env = Env::new("earlier");
     let schema = schema();
     let project = saved_project(&env, &schema);
-    // As an earlier Archforge saved it: later columns (one optional, two that a new object fills),
-    // a list table and the list of the tables in use all missing, and a row the fills must reach.
     let mut c = working(&project);
     let style = held_by(&mut c).remove(&("diagram_diagram".into(), "style".into())).expect("a diagram's style is held");
     c.query_drop(format!("ALTER TABLE diagram_diagram DROP FOREIGN KEY `{style}`")).unwrap();
@@ -383,7 +341,6 @@ fn a_version_from_before_an_upgrade_reads_as_the_upgrade_leaves_it() {
     c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (EARLIER_MODELS[EARLIER_MODELS.len() - 1],)).unwrap();
     let saved = commit_all(&mut c, "Saved by an earlier Archforge");
     drop(c);
-    // The real upgrade of those same rows, in the working set, is what the version must read as.
     project.prepare_model(&schema).unwrap();
     let upgraded = project.read_model(&schema).unwrap();
     let before = untouched(&project);
@@ -392,7 +349,6 @@ fn a_version_from_before_an_upgrade_reads_as_the_upgrade_leaves_it() {
     project.close().unwrap();
 }
 
-/// A reader reads a version by itself, and once its project has closed it reads nothing.
 #[test]
 fn a_version_reader_reads_on_its_own_and_fails_once_the_project_has_closed() {
     let env = Env::new("reader");
@@ -405,7 +361,6 @@ fn a_version_reader_reads_on_its_own_and_fails_once_the_project_has_closed() {
     assert!(matches!(reader.read_model_at(&schema, &hash), Err(Error::Server(_) | Error::Sql { .. })));
 }
 
-/// Each commit Archforge cannot read names its own reason, and which commit it was about.
 #[test]
 fn a_version_of_a_shape_this_archforge_cannot_read_is_refused_with_its_reason() {
     let env = Env::new("foreign");
@@ -434,8 +389,6 @@ fn a_version_of_a_shape_this_archforge_cannot_read_is_refused_with_its_reason() 
     project.close().unwrap();
 }
 
-/// The fingerprint decides, not the columns: under this Archforge's own, an earlier shape is
-/// damage, though the same columns under an earlier fingerprint would read.
 #[test]
 fn a_version_of_this_archforges_fingerprint_must_have_exactly_its_shape() {
     let env = Env::new("exact");
@@ -458,16 +411,11 @@ fn a_project_made_for_other_tables_is_refused() {
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c.query_drop("INSERT INTO settings (`key`, `value`) VALUES ('model_schema', '0123456789abcdef')").unwrap();
-    // A fingerprint no earlier Archforge made: refused as it is, nothing added. The reason comes
-    // before the path, so that Home's card says it first.
     let refused = project.prepare_model(&schema).expect_err("another Archforge's model");
     assert!(matches!(refused, Error::OtherModel { .. }));
     assert!(refused.to_string().starts_with("it was made by another version of Archforge; "), "{refused}");
     let tables: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     assert_eq!(tables, 1, "only the settings");
-    // An earlier Archforge's fingerprint over a project that has every table of its own, each case
-    // with one table that is not an earlier shape, which alone refuses it: without that table the
-    // project is brought up to date.
     let earlier = "UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'";
     c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
     project.prepare_model(&schema).unwrap();
@@ -504,8 +452,6 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     let written = rows_of(s.doc(), &schema);
     project.write_model(&schema, &written).unwrap();
     project.commit("Saved").unwrap();
-    // As an earlier Archforge left it: the diagram's style and a style's routing and avoid (the
-    // last columns: one optional, two that a new object fills), and a list table, missing.
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     let references = held_by(&mut c);
@@ -525,38 +471,26 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     rows::restore(&mut back, &read, schema.tables(), &schema.junctions()).unwrap();
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
-    // The style an earlier Archforge wrote takes what a new style holds: routing as the diagram, no avoiding.
     let filled: (i64, i64) =
         c.query_first("SELECT routing, avoid FROM diagram_style WHERE id = UNHEX('00000000000000000000000000000abc')").unwrap().unwrap();
     assert_eq!(filled, (0, 0));
     let held: String = c.query_first("SELECT `value` FROM settings WHERE `key` = 'model_schema'").unwrap().unwrap();
     assert_eq!(held, schema.fingerprint(), "the fingerprint is the current one");
-    // The column that refers to an element comes with its foreign key, named as a new project's.
     let mut expected = references;
     expected.retain(|(table, _), _| table != "core_skill_trigger");
     assert_eq!(held_by(&mut c), expected);
     c.query_drop("UPDATE diagram_diagram SET style = UNHEX('00000000000000000000000000000def')").expect_err("a style that is no element is refused");
-    // The tables it held are the ones in use; the one it lacked is not.
     let in_use: i64 = c.query_first("SELECT COUNT(*) FROM model_tables WHERE name IN ('diagram_style', 'core_skill_trigger')").unwrap().unwrap();
     assert_eq!(in_use, 1);
-    // Opened again, nothing more to add.
     project.prepare_model(&schema).unwrap();
     drop(c);
     project.close().unwrap();
 }
 
-/// The kinds outside the known ones are read raw, before the project is prepared: none without a
-/// diagram table; on a table of an earlier shape whose text compares without case, each kind once
-/// and apart from those differing only in case, an empty one as `""`, a long one cut to 256 bytes
-/// at a character's end, at most [`MOST_UNKNOWN_KINDS`]; in another character set, known kinds are
-/// still known; a kind longer than any text, unless kinds outside the known ones came before it,
-/// another kind of table, and a generated `kind` are refused. The reading writes nothing.
 #[test]
 fn the_diagram_kinds_outside_the_known_ones_are_read_raw_on_every_shape() {
     let env = Env::new("kinds");
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Kinds", "test", &timestamp(1_761_670_800)).unwrap();
-    // The kinds the caller knows: the fake notation's and another, `draft`, that sorts before
-    // every kind in the rows but the empty one and its own upper case.
     let (main, known) = (SafeBranch::default(), ["draft", archforge_notations::fake::KIND]);
     assert_eq!(project.unknown_diagram_kinds(&main, &known).unwrap(), Vec::<String>::new(), "no diagram table");
     let mut c = working(&project);
@@ -570,11 +504,8 @@ fn the_diagram_kinds_outside_the_known_ones_are_read_raw_on_every_shape() {
     for n in 0..20 {
         c.exec_drop("INSERT INTO diagram_diagram (id, kind) VALUES (?, ?)", (100 + n, format!("k{n:02}"))).unwrap();
     }
-    // Known kinds that none of the diagrams has leave every row read to the unknown ones.
     let most = project.unknown_diagram_kinds(&main, &["absent.a", "absent.b"]).unwrap();
     assert_eq!((most.len(), &most[..4]), (MOST_UNKNOWN_KINDS, &["".to_string(), "DRAFT".into(), "draft".into(), "k00".into()][..]));
-    // A kind longer than any text a model holds is refused, as the model's reading refuses it, unless
-    // kinds outside the known ones are read, before it or after it: those refuse the branch anyway.
     c.query_drop("INSERT INTO diagram_diagram (id, kind) VALUES (200, REPEAT('y', 262141))").unwrap();
     let after = project.unknown_diagram_kinds(&main, &known).unwrap();
     c.query_drop("UPDATE diagram_diagram SET id = 0 WHERE id = 200").unwrap();
@@ -585,8 +516,6 @@ fn the_diagram_kinds_outside_the_known_ones_are_read_raw_on_every_shape() {
     c.query_drop("CREATE TABLE diagram_diagram (id INT NOT NULL PRIMARY KEY, kind VARCHAR(64) CHARACTER SET utf16 NULL)").unwrap();
     c.query_drop("INSERT INTO diagram_diagram (id, kind) VALUES (1, 'draft'), (2, 'legacy.kind')").unwrap();
     assert_eq!(project.unknown_diagram_kinds(&main, &known).unwrap(), ["legacy.kind"], "another character set");
-    // Only a kind read whole matches a known one: one longer than what is read is unknown, though
-    // the part read is known; and the kinds given are in byte order once cut.
     c.query_drop("DROP TABLE diagram_diagram").unwrap();
     c.query_drop("CREATE TABLE diagram_diagram (id INT NOT NULL PRIMARY KEY, kind MEDIUMTEXT NULL)").unwrap();
     let (a, b, c257) = ("a".repeat(256), "b".repeat(255), "c".repeat(257));
@@ -596,8 +525,6 @@ fn the_diagram_kinds_outside_the_known_ones_are_read_raw_on_every_shape() {
     }
     let given = project.unknown_diagram_kinds(&main, &[a.as_str(), c257.as_str()]).unwrap();
     assert_eq!(given, [a.clone(), b.clone(), format!("{b}z"), "c".repeat(256)], "cut kinds unknown, in byte order");
-    // A generated `kind` holds no stored kind: damaged, as the model's shape check finds it, not
-    // its computed value given as a kind (AR-752).
     for generated in ["VIRTUAL", "STORED"] {
         c.query_drop("DROP TABLE diagram_diagram").unwrap();
         c.query_drop(format!(
@@ -621,8 +548,6 @@ fn a_long_text_in_any_script_is_written_and_read_back_whole() {
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Long", "test", &timestamp(1_761_670_800)).unwrap();
     project.prepare_model(&schema).unwrap();
-    // The longest text the store takes, in a script of three bytes a character: more than a TEXT
-    // column holds. (Commands cap their parameters lower, so the rows carry it directly.)
     let mut written = rows_of(model().doc(), &schema);
     let entities = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
     let name = schema.tables()[entities].columns.iter().position(|c| c.name == "name").unwrap();
@@ -652,20 +577,16 @@ fn a_damaged_database_is_refused_with_a_reason_and_without_reading_it() {
         assert!(matches!(e, Error::Damaged { .. }), "{e:?}");
         e.to_string()
     };
-    // A column of a type longer than the one written: its cells could be any size.
     let e = refused(&mut c, &["ALTER TABLE sketch_class MODIFY `name` LONGTEXT NULL"], &["ALTER TABLE sketch_class MODIFY `name` MEDIUMTEXT NULL"]);
     assert!(e.contains("shape"), "{e}");
-    // A view in place of a table.
     let e = refused(
         &mut c,
         &["RENAME TABLE sketch_class TO sketch_class_kept", "CREATE VIEW sketch_class AS SELECT * FROM sketch_class_kept"],
         &["DROP VIEW sketch_class", "RENAME TABLE sketch_class_kept TO sketch_class"],
     );
     assert!(e.contains("not a table"), "{e}");
-    // A column more, or one missing.
     let e = refused(&mut c, &["ALTER TABLE sketch_class ADD COLUMN `extra` INT NULL"], &["ALTER TABLE sketch_class DROP COLUMN `extra`"]);
     assert!(e.contains("shape"), "{e}");
-    // A generated column of the right name and type, computed on every read.
     let e = refused(
         &mut c,
         &[
@@ -675,15 +596,12 @@ fn a_damaged_database_is_refused_with_a_reason_and_without_reading_it() {
         &["ALTER TABLE sketch_association DROP COLUMN `name`", "ALTER TABLE sketch_association ADD COLUMN `name` MEDIUMTEXT NULL AFTER `id`"],
     );
     assert!(e.contains("shape"), "{e}");
-    // A model table named in another case: the database finds it under either name, so it is
-    // neither read as missing nor cleared as the model's.
     let e = refused(
         &mut c,
         &["RENAME TABLE sketch_class TO class_kept", "RENAME TABLE class_kept TO SKETCH_CLASS"],
         &["RENAME TABLE SKETCH_CLASS TO class_kept", "RENAME TABLE class_kept TO sketch_class"],
     );
     assert!(e.contains("another case"), "{e}");
-    // A table far wider than any model table, beside the ones read: refused, not read short.
     let wide: Vec<String> = (0..700).map(|i| format!("ADD COLUMN `w{i}` INT NULL")).collect();
     let drop_wide: Vec<String> = (0..700).map(|i| format!("DROP COLUMN `w{i}`")).collect();
     let e = refused(
@@ -692,18 +610,14 @@ fn a_damaged_database_is_refused_with_a_reason_and_without_reading_it() {
         &[&format!("ALTER TABLE sketch_class {}", drop_wide.join(", "))],
     );
     assert!(e.contains("more columns"), "{e}");
-    // A table the model uses, gone: refused as lost, not read as never used.
     let e = refused(&mut c, &["RENAME TABLE sketch_property TO property_kept"], &["RENAME TABLE property_kept TO sketch_property"]);
     assert!(e.contains("missing"), "{e}");
-    // The list of the tables in use, of another shape: a name written to it could be cut short.
     let e = refused(
         &mut c,
         &["ALTER TABLE model_tables MODIFY `name` VARCHAR(63) NOT NULL"],
         &["ALTER TABLE model_tables MODIFY `name` VARCHAR(64) NOT NULL"],
     );
     assert!(e.contains("shape"), "{e}");
-    // The places of the parts and the marks are the only record of a list of parts: one that cannot
-    // be is refused, never left out.
     c.query_drop("SET foreign_key_checks = 0").unwrap();
     let part = "(SELECT * FROM (SELECT `id` FROM model_part WHERE `place` IS NOT NULL ORDER BY `id` LIMIT 1) AS one)";
     let kept: Vec<u8> = c.query_first(format!("SELECT `place` FROM model_part WHERE `id` = {part}")).unwrap().unwrap();
@@ -726,14 +640,11 @@ fn a_damaged_database_is_refused_with_a_reason_and_without_reading_it() {
     assert!(e.contains("names a list this Archforge does not know"), "{e}");
     let e = refused(&mut c, &[&mark("", 1), &mark("", 2)], &[clear]);
     assert!(e.contains("marked twice"), "{e}");
-    // After every repair the model reads again.
     assert!(project.read_model(&schema).is_ok());
     drop(c);
     project.close().unwrap();
 }
 
-/// A failed save says whether a version exists, by the head and by whether the server answered;
-/// a retry then finds nothing left and makes no second version.
 #[test]
 fn a_save_says_whether_it_made_a_version_and_a_retry_makes_no_second_one() {
     use archforge_project::{AfterFailure, Author, Saved};
@@ -745,14 +656,11 @@ fn a_save_says_whether_it_made_a_version_and_a_retry_makes_no_second_one() {
     project.write_model(&schema, &rows_of(model().doc(), &schema)).unwrap();
     let lost = || mysql::Error::IoError(std::io::ErrorKind::TimedOut.into());
 
-    // The server refuses an empty message: it answered, the head did not move, so no version.
     let refused = project.save_version("", &Author::person("")).unwrap_err();
     assert_eq!(refused.version, AfterFailure::NoVersion, "{}", refused.error);
-    // A lost reply with a head that did not move: the commit may still be running.
     assert_eq!(project.save_with(|_| Err(lost())).unwrap_err().version, AfterFailure::CannotTell);
     assert!(project.has_unsaved().unwrap(), "the work is still there");
 
-    // The commit went through and only its reply was lost: the moved head proves the version.
     let made = project.save_with(|c| c.query_drop("CALL DOLT_COMMIT('-m', 'Kept', '--author', 'T <t@t>')").and(Err(lost()))).unwrap_err();
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
@@ -762,7 +670,6 @@ fn a_save_says_whether_it_made_a_version_and_a_retry_makes_no_second_one() {
     project.close().unwrap();
 }
 
-/// The versions of a line: every kind of commit in one history, read a page at a time.
 #[test]
 fn the_versions_are_saves_only_newest_first_and_a_page_starts_after_a_version() {
     use archforge_project::CHAT_AUTHOR;
@@ -777,14 +684,12 @@ fn the_versions_are_saves_only_newest_first_and_a_page_starts_after_a_version() 
     };
     let now = || timestamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
 
-    // The root, the creation and a chat commit: nothing to list yet.
     let chat = commit("Chat 1: turn 1", CHAT_AUTHOR);
     assert_eq!(project.versions(None, 50).unwrap().versions, []);
 
     let before = now();
     let automatic = commit("Saved 2026-11-08T10:00:00Z", "Archforge <archforge@localhost>");
     let after = now();
-    // A person's name decides nothing: this one is named like the chat, the next chat like a person.
     let typed = commit("Saved the day", "Archforge chat <archforge@localhost>");
     commit("Chat 1: turn 2", "Ada <chat@localhost>");
     let agent = commit("Work of the agent", "Chat 3 <agent@localhost>");
@@ -802,7 +707,6 @@ fn the_versions_are_saves_only_newest_first_and_a_page_starts_after_a_version() 
     assert_eq!(first.versions[1].author.as_deref(), Some("Chat 3"));
     assert!(first.versions[1].by_agent);
 
-    // A save made meanwhile shifts nothing: the next page still starts after the same version.
     commit("One more", "Ada <archforge@localhost>");
     let second = project.versions(Some(&agent), 2).unwrap();
     assert_eq!(hashes(&second), [typed.clone(), automatic.clone()]);
@@ -821,8 +725,6 @@ fn the_versions_are_saves_only_newest_first_and_a_page_starts_after_a_version() 
     project.close().unwrap();
 }
 
-/// On a branch, the versions from where it parts from `main` on are marked shared, whatever page
-/// they come on and though `main` has moved since; on `main` none is.
 #[test]
 fn a_branch_marks_the_versions_it_shares_with_main() {
     use archforge_project::SafeBranch;
@@ -837,7 +739,6 @@ fn a_branch_marks_the_versions_it_shares_with_main() {
     let mut main = on_branch(&project, "main");
     let first = commit(&mut main, "First", saved);
     let second = commit(&mut main, "Second", saved);
-    // The branch parts at a chat commit, which is not a version itself.
     commit(&mut main, "Chat 1: turn 1", archforge_project::CHAT_AUTHOR);
     main.query_drop("CALL DOLT_BRANCH('other')").unwrap();
     main.query_drop("CALL DOLT_BRANCH('same')").unwrap();
@@ -863,8 +764,6 @@ fn a_branch_marks_the_versions_it_shares_with_main() {
     project.close().unwrap();
 }
 
-/// Dolt takes every stored name as a branch, keeps names apart that differ only in case as typed,
-/// and a `USE` of each reaches that branch.
 #[test]
 fn every_typed_name_is_a_branch_dolt_takes_and_a_use_reaches() {
     use archforge_project::SafeBranch;
@@ -903,19 +802,16 @@ fn every_typed_name_is_a_branch_dolt_takes_and_a_use_reaches() {
     project.close().unwrap();
 }
 
-/// A project with the branches named, each on its own connection for the test to write through.
 fn on_branch(project: &Project, branch: &str) -> mysql::Conn {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
     c
 }
 
-/// What the list says of each branch, in order.
 fn listed(project: &Project, max: usize) -> Vec<(String, Option<bool>, bool)> {
     project.branches(max).unwrap().listed.into_iter().map(|b| (b.name, b.unsaved, b.current)).collect()
 }
 
-/// Reads, writes, saves and a reader made before the move all follow the current branch.
 #[test]
 fn every_connection_follows_the_current_branch() {
     use archforge_project::SafeBranch;
@@ -950,7 +846,6 @@ fn every_connection_follows_the_current_branch() {
     project.close().unwrap();
 }
 
-/// Each branch answers for itself, chat changes are not unsaved work, and a bad name is kept.
 #[test]
 fn the_branch_list_reads_each_branch_and_counts_only_the_model() {
     use archforge_project::{SafeBranch, UnsafeBranch};
@@ -975,7 +870,6 @@ fn the_branch_list_reads_each_branch_and_counts_only_the_model() {
     };
     assert_eq!(listed(&project, 10), expected(Some(false), Some(false)));
 
-    // The current branch's own status differs from each branch's, so only theirs can decide.
     main.query_drop("CREATE TABLE sketch_on_main (id INT PRIMARY KEY)").unwrap();
     on_branch(&project, "a;b").query_drop("CREATE TABLE sketch_x (id INT PRIMARY KEY)").unwrap();
     assert_eq!(listed(&project, 10), expected(Some(true), None), "chatty stays clean though main is not, and a;b cannot be read");
@@ -994,8 +888,6 @@ fn the_branch_list_reads_each_branch_and_counts_only_the_model() {
     project.close().unwrap();
 }
 
-/// A list over the most branches is refused before anything is read: the refusal comes even where
-/// a connection could not be opened.
 #[test]
 fn a_list_of_more_branches_than_the_most_is_refused_before_it_is_read() {
     use archforge_project::{MAX_BRANCHES, SafeBranch};
@@ -1012,8 +904,6 @@ fn a_list_of_more_branches_than_the_most_is_refused_before_it_is_read() {
     project.close().unwrap();
 }
 
-/// A commit that went through on one branch is reported with that branch's head, however the
-/// current branch moved before the failure was looked at; a branch gone by then cannot be told.
 #[test]
 fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
     use archforge_project::{AfterFailure, SafeBranch};
@@ -1053,7 +943,6 @@ fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
     project.close().unwrap();
 }
 
-/// A project with its model saved and the branches named made from it.
 fn with_branches(env: &Env, schema: &ModelSchema, branches: &[&str]) -> Project {
     let project =
         Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Commerce platform", "test", &timestamp(1_761_670_800)).unwrap();
@@ -1067,7 +956,6 @@ fn with_branches(env: &Env, schema: &ModelSchema, branches: &[&str]) -> Project 
     project
 }
 
-/// Each hazard refuses the branch that has it, by its own reason and only that branch.
 #[test]
 fn a_branch_is_checked_for_itself_and_the_current_one_decides_nothing() {
     use archforge_project::{FORMAT, SafeBranch};
@@ -1116,7 +1004,6 @@ fn a_branch_is_checked_for_itself_and_the_current_one_decides_nothing() {
     assert!(missing.contains("its project/nosuchbranch database cannot be used"), "{missing}");
     unmoved(&project);
 
-    // The other way round: from a current branch with each hazard, a clean target passes.
     for name in ["newer", "trigger", "procedure", "event"] {
         project.set_current_branch(found(name));
         assert_eq!(project.check_branch(&found("clean"), &schema).unwrap(), on_main, "seen from {name}");
@@ -1125,8 +1012,6 @@ fn a_branch_is_checked_for_itself_and_the_current_one_decides_nothing() {
     project.close().unwrap();
 }
 
-/// A branch that has not had its model prepared gets it there and nowhere else, its own rows are
-/// what comes back, and conversation tables waiting on it are no part of the check.
 #[test]
 fn a_branch_is_prepared_and_read_on_its_own() {
     use archforge_project::SafeBranch;
@@ -1135,7 +1020,6 @@ fn a_branch_is_prepared_and_read_on_its_own() {
     let project =
         Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Commerce platform", "test", &timestamp(1_761_670_800)).unwrap();
     let found = |name: &str| SafeBranch::found(name).unwrap();
-    // Made before the model was: this branch has no fingerprint yet.
     on_branch(&project, "main").query_drop("CALL DOLT_BRANCH('fresh')").unwrap();
     project.prepare_model(&schema).unwrap();
     project.write_model(&schema, &rows_of(model().doc(), &schema)).unwrap();
@@ -1150,9 +1034,6 @@ fn a_branch_is_prepared_and_read_on_its_own() {
     project.close().unwrap();
 }
 
-/// One row for every table and one entry for every list of the model, every reference among them to
-/// the first table's row, every part a row more of its own, and a mark for every list and for who owns
-/// whom.
 fn one_of_each(schema: &ModelSchema) -> rows::Rows {
     use rows::Cell;
     let universe = archforge_notations::fake::NOTATIONS.universe().unwrap();
@@ -1174,7 +1055,6 @@ fn one_of_each(schema: &ModelSchema) -> rows::Rows {
     };
     let mut rows = rows::Rows { tables: schema.tables().iter().zip(&id).map(|(t, id)| vec![row(t, *id)]).collect(), ..rows::Rows::default() };
     let mut part = |rows: &mut rows::Rows, p: PropId| {
-        // A part of the last table's class where the list takes any element.
         let fits = |t: &archforge_mof::schema::Table| universe.conforms(t.class, universe.prop(p).unwrap().ty);
         let at = schema.tables().iter().position(fits).unwrap_or(schema.tables().len() - 1);
         let id = next();
@@ -1197,11 +1077,6 @@ fn one_of_each(schema: &ModelSchema) -> rows::Rows {
     rows
 }
 
-/// Every element has one row in one table, and every column that holds an element's id is a foreign
-/// key to it, by what the database says of its columns: an element's owner, and a list's owner and its
-/// entries too. One that names no element is refused, and so is an element's removal while something
-/// names it. What rests on an element refers to it by its anchor, with the digest that has, and to no
-/// other.
 #[test]
 fn every_reference_to_an_element_is_a_foreign_key() {
     let env = Env::new("held");
@@ -1225,7 +1100,6 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     let held: BTreeSet<(String, String)> = held_by(&mut c).into_keys().collect();
     assert_eq!(held, of_an_element);
     assert_eq!(held, schema.references().map(|(table, column)| (table.to_string(), column.to_string())).collect(), "every list was made");
-    // Nothing of these rests on anything.
     c.query_drop("INSERT INTO model_rest SELECT id, id, owner_and_claim FROM model_anchor LIMIT 1").unwrap();
     for (table, column) in &held {
         let refused = c.query_drop(format!("UPDATE `{table}` SET `{column}` = UNHEX('00000000000000000000000000000abc')"));
@@ -1250,7 +1124,6 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     let refused = c.query_drop("DELETE FROM model_part").expect_err("elements that others name");
     assert!(refused.to_string().contains("Foreign key violation"), "{refused}");
     drop(c);
-    // Everything goes at once all the same, and comes back.
     let mut none = written.clone();
     none.tables.iter_mut().for_each(Vec::clear);
     none.junctions.iter_mut().for_each(Vec::clear);
@@ -1265,9 +1138,6 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     project.close().unwrap();
 }
 
-/// A write touches only the rows that differ from those the project holds, in the tables of the
-/// lists as in the others, and an edit written and undone leaves nothing unsaved. What an addition
-/// writes says nothing of its neighbours nor of the list.
 #[test]
 fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsaved() {
     let env = Env::new("differ");
@@ -1281,7 +1151,6 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     let base = rows_of(s.doc(), &schema);
     project.write_model(&schema, &base).unwrap();
     assert!(project.commit("Saved").unwrap());
-    // On a branch of its own, every change of a row of the model leaves a line behind.
     working(&project).query_drop("CALL DOLT_BRANCH('watched')").unwrap();
     project.set_current_branch(SafeBranch::typed("watched").unwrap());
     let mut c = project.server().connect().unwrap();
@@ -1327,7 +1196,6 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     project.write_model(&schema, &renamed).unwrap();
     let of = [("update", "sketch_class"), ("update", "model_part"), ("delete", "model_claim"), ("insert", "model_claim")];
     assert_eq!(touched(&mut c), expected(&of), "another name");
-    // A class that rests on its package has a row more, which follows the package's name.
     project.write_model(&schema, &base).unwrap();
     touched(&mut c);
     run(&mut s, "sketch.class.add", json!({ "package": sales, "name": archforge_notations::fake::UNIT }));
@@ -1345,7 +1213,6 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     assert_eq!(touched(&mut c), expected(&[&updated[..], &[("delete", "model_claim"), ("insert", "model_claim")]].concat()), "its package renamed");
     s.undo().unwrap();
     drop(c);
-    // The same on main, where nothing watches.
     project.set_current_branch(SafeBranch::default());
     project.prepare_model(&schema).unwrap();
     s.redo().unwrap();
@@ -1357,9 +1224,6 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     project.close().unwrap();
 }
 
-/// A project saved before its elements had a table of their own, or before that table said their
-/// places, is refused as made for other tables and left as it is: under an earlier Archforge's
-/// fingerprint, though its tables could take every column they lack, and without a fingerprint.
 #[test]
 fn a_project_saved_before_its_elements_were_held_is_refused_and_left_as_it_is() {
     let env = Env::new("before-parts");
@@ -1395,8 +1259,6 @@ fn a_project_saved_before_its_elements_were_held_is_refused_and_left_as_it_is() 
     project.close().unwrap();
 }
 
-/// A project that lost the table of what may exist once is damaged: it is neither read nor written,
-/// so a merge is never left without it.
 #[test]
 fn a_project_without_what_holds_it_together_is_neither_read_nor_written() {
     let env = Env::new("no-claims");
@@ -1414,8 +1276,6 @@ fn a_project_without_what_holds_it_together_is_neither_read_nor_written() {
     project.close().unwrap();
 }
 
-/// Don't save takes away the tables made since the last save, whose rows refer to each other's, and
-/// the rows go there again.
 #[test]
 fn tables_first_used_since_a_save_go_with_dont_save() {
     let env = Env::new("dont-save");
@@ -1436,9 +1296,6 @@ fn tables_first_used_since_a_save_go_with_dont_save() {
     project.close().unwrap();
 }
 
-/// A table first used since the last version goes again once nothing is in it, with its name in the
-/// list of those in use, so an edit undone leaves nothing unsaved, closed and opened again too. One
-/// the last version has stays, though nothing is in it.
 #[test]
 fn a_table_first_used_since_the_last_version_goes_with_its_last_row() {
     let env = Env::new("first-use");
@@ -1478,9 +1335,6 @@ fn a_table_first_used_since_the_last_version_goes_with_its_last_row() {
     project.close().unwrap();
 }
 
-/// A Save that fails leaves the work as it was before, and what it staged counts for nothing: undone
-/// then, it leaves nothing unsaved, a table first used for it included, and there is nothing to
-/// save. The same when the reply was lost and what was staged stays: the next Save finds nothing new.
 #[test]
 fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     let env = Env::new("failed-save");
@@ -1498,7 +1352,6 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     let more = rows_of(s.doc(), &schema);
     let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere").map(|()| String::new());
     let lost = |_: &mut mysql::Conn| Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
-    // Work in tables the last version has, and work that is the first of its kind.
     for work in [&more, &edited] {
         project.write_model(&schema, work).unwrap();
         assert_eq!(project.save_with(refused).unwrap_err().version, archforge_project::AfterFailure::NoVersion);
@@ -1517,9 +1370,6 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     project.close().unwrap();
 }
 
-/// A Save whose staging fails, refused part of the way or with its reply lost after it staged
-/// everything, is as one whose commit fails: the work stays, and undone it leaves nothing unsaved, a
-/// table first used for it included, and nothing to save.
 #[test]
 fn work_undone_after_a_save_whose_staging_failed_leaves_nothing_unsaved() {
     type Staging = fn(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>;
@@ -1544,7 +1394,6 @@ fn work_undone_after_a_save_whose_staging_failed_leaves_nothing_unsaved() {
         tables.iter().try_for_each(|t| c.exec_drop("CALL DOLT_ADD(?)", (t.as_str(),)))?;
         Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
     };
-    // Work in tables the last version has, and work that is the first of its kind.
     for (staging, work) in [refused, lost].into_iter().flat_map(|staging| [(staging, &more), (staging, &edited)]) {
         project.write_model(&schema, work).unwrap();
         let failed = project.save_with_steps(staging, |_| panic!("a commit after the staging failed")).unwrap_err();
@@ -1559,10 +1408,6 @@ fn work_undone_after_a_save_whose_staging_failed_leaves_nothing_unsaved() {
     project.close().unwrap();
 }
 
-/// A write that fails in its transaction takes away the tables it made for its rows, which the
-/// database keeps although nothing went there: the model does not record them, and a Save would
-/// take them for tables the version needs. So the project is not unsaved for it, a Save right after
-/// makes no version, and an edit into such a table and its undo leave nothing unsaved.
 #[test]
 fn a_write_that_fails_takes_back_the_tables_it_made() {
     let env = Env::new("failed-write");
@@ -1579,7 +1424,6 @@ fn a_write_that_fails_takes_back_the_tables_it_made() {
     };
     let saved = tables(&project);
     let edited = rows_of(model().doc(), &schema);
-    // A row twice in a table the last version lacks: its key refuses it inside the transaction.
     let first = (0..schema.tables().len()).find(|t| base.tables[*t].is_empty() && !edited.tables[*t].is_empty()).unwrap();
     let mut twice = edited.clone();
     let again = twice.tables[first][0].clone();
@@ -1597,10 +1441,6 @@ fn a_write_that_fails_takes_back_the_tables_it_made() {
     project.close().unwrap();
 }
 
-/// A Save's staging that lands after the Save gave up is no change of its own: a Save unstages
-/// first and commits what the working set changed since the last version. So the work stays
-/// unsaved, and undone, a table first used for it included, it leaves nothing unsaved and nothing to
-/// save.
 #[test]
 fn work_staged_after_its_save_gave_up_and_undone_leaves_nothing_unsaved() {
     let env = Env::new("late-staging");
@@ -1618,7 +1458,6 @@ fn work_staged_after_its_save_gave_up_and_undone_leaves_nothing_unsaved() {
     let edited = rows_of(model().doc(), &schema);
     run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
     let more = rows_of(s.doc(), &schema);
-    // Work in tables the last version has, and work that is the first of its kind.
     for work in [&more, &edited] {
         project.write_model(&schema, work).unwrap();
         let lost = || Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
@@ -1639,12 +1478,6 @@ fn work_staged_after_its_save_gave_up_and_undone_leaves_nothing_unsaved() {
     project.close().unwrap();
 }
 
-/// A table of the model that the last version lacks and `model_tables` does not name goes when the
-/// project is prepared, as each opening does, staged or not: an empty one that a write that failed
-/// left, as when the database stopped while it took its tables away, and one with its rows that
-/// `dolt reset --hard` or `dolt stash` left. So the project opens saved, and a Save makes no version.
-/// Preparing a project that holds no such table writes nothing; one the last version has and one that
-/// is not the model's stay.
 #[test]
 fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     let env = Env::new("left-tables");
@@ -1659,7 +1492,6 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     let first: Vec<&str> =
         (0..schema.tables().len()).filter(|t| base.tables[*t].is_empty() && !edited.tables[*t].is_empty()).map(|t| schema.tables()[t].name).collect();
     assert!(first.len() >= 3, "{first:?}");
-    // Each table as a first use makes it.
     project.write_model(&schema, &edited).unwrap();
     let made: Vec<String> = first[..3]
         .iter()
@@ -1676,7 +1508,6 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     let saved = tables(&project);
     project.prepare_model(&schema).unwrap();
     assert_eq!((untouched(&project), staged(&mut c)), (before.clone(), stage), "nothing left, nothing written");
-    // Left as a failed write leaves them, one also staged, as a late staging leaves it.
     c.query_drop(&made[0]).unwrap();
     c.query_drop(&made[1]).unwrap();
     c.exec_drop("CALL DOLT_ADD(?)", (first[1],)).unwrap();
@@ -1690,8 +1521,6 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     assert!(!project.commit("Nothing new").unwrap());
     assert_eq!(untouched(&project), before);
     project.close().unwrap();
-    // With its rows, as a reset and a stash on the command line leave it, beside a table that is not
-    // the model's.
     for left in ["CALL DOLT_RESET('--hard')", "CALL DOLT_STASH('push', 'aside')"] {
         let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
         project.prepare_model(&schema).unwrap();
@@ -1712,7 +1541,6 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
         assert_eq!(project.read_model(&schema).unwrap(), base, "{left}");
         project.close().unwrap();
     }
-    // In a project never saved a reset leaves every table, and so the work.
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "New", "test", &timestamp(1_761_670_800)).unwrap();
     let path = project.path().to_path_buf();
     project.prepare_model(&schema).unwrap();
@@ -1726,14 +1554,6 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     project.close().unwrap();
 }
 
-/// Under a name of the model's somebody may have made a table of their own. It is told by its definition:
-/// the project is refused with the table's name and stays as it was, whatever the table lacks or has
-/// beside, staged or not, empty or not, and with it a table that would be taken away. Its columns alone
-/// do not tell it: one with the model's columns and no key or another, or with a type, a default, a rule
-/// or an index of its own, stays with its rows as well, also where that index or a foreign key has the name
-/// Archforge gives one of its own. So it is when the table is made while the project
-/// is open: no write goes through, and none takes it away. Once the person has given it another name the
-/// project opens. One that Archforge left goes all the same where a merge dropped its foreign keys.
 #[test]
 fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_is_refused() {
     let env = Env::new("own-table");
@@ -1751,12 +1571,10 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
     let made = first.iter().map(|table| c.query_first::<(String, String), _>(format!("SHOW CREATE TABLE `{table}`")).unwrap().unwrap().1);
     let made: Vec<String> = made.collect();
     project.write_model(&schema, &base).unwrap();
-    // The first in the order of their names, which would go before the other is come to.
     let (left, own) = (first.iter().min().unwrap(), first.iter().max().unwrap());
     let [as_left, as_own] = [left, own].map(|table| &made[first.iter().position(|t| t == table).unwrap()]);
     let theirs = format!("CREATE TABLE `{own}` (id INT PRIMARY KEY, note TEXT)");
     assert_eq!(*own, "sketch_property", "the columns below are this one's");
-    // As Archforge makes it, but for the foreign keys and what `from` becomes, with a row.
     let bare = |made: &str| {
         let lines: Vec<&str> = made.lines().filter(|line| !line.contains("FOREIGN KEY")).collect();
         assert!(lines.len() < made.lines().count(), "{made}");
@@ -1798,7 +1616,6 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         other => panic!("{what}: {other:?}"),
     };
     for (what, statements) in ways {
-        // While the project is open.
         for statement in &statements {
             c.query_drop(statement).unwrap();
         }
@@ -1807,13 +1624,11 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
             refused(project.write_model(&schema, rows), what);
             assert_eq!((untouched(&project), held(&mut c)), before, "{what}: nothing is written");
         }
-        // As it opens, beside a table that would go.
         c.query_drop(as_left).unwrap();
         let before = (untouched(&project), held(&mut c));
         refused(project.prepare_model(&schema), what);
         refused(project.check_branch(&SafeBranch::default(), &schema).map(|_| ()), what);
         assert_eq!((untouched(&project), held(&mut c)), before, "{what}: nothing is taken away");
-        // In a project whose first preparation stopped halfway.
         c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
         let halfway = untouched(&project);
         refused(project.prepare_model(&schema), what);
@@ -1828,7 +1643,6 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         c.query_drop("DROP TABLE own_table").unwrap();
         assert!(!project.has_unsaved().unwrap(), "{what}");
     }
-    // One that somebody committed is as little the model's, and another name is the way out as well.
     c.query_drop(format!("CREATE TABLE `{own}` (id INT PRIMARY KEY, note TEXT)")).unwrap();
     c.query_drop(format!("INSERT INTO `{own}` VALUES (1, 'keep')")).unwrap();
     c.query_drop("CALL DOLT_COMMIT('-A', '-m', 'Theirs')").unwrap();
@@ -1847,11 +1661,6 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
     project.close().unwrap();
 }
 
-/// Before a project's model is prepared for the first time, somebody may have made a table under the name
-/// of one the project keeps beside the metamodels' own, which would be written over later. Each is told by
-/// its definition as the model's are, so a table with Archforge's columns and no key, or an index more, has
-/// the project refused and stays with its rows. Those an earlier preparation left halfway are taken as they
-/// are, with or without their foreign keys.
 #[test]
 fn a_table_under_the_name_of_one_that_holds_the_model_together_is_told_before_the_first_preparation() {
     let env = Env::new("own-together");
@@ -1903,7 +1712,6 @@ fn a_table_under_the_name_of_one_that_holds_the_model_together_is_told_before_th
             c.query_drop(format!("DROP TABLE `{table}`")).unwrap();
         }
     }
-    // Three of them there already, as after a preparation that stopped, one without its foreign key.
     for statement in [&made[0], &made[1], &bare[3]] {
         c.query_drop(statement).unwrap();
     }
@@ -1915,16 +1723,12 @@ fn a_table_under_the_name_of_one_that_holds_the_model_together_is_told_before_th
     project.close().unwrap();
 }
 
-/// The marks of the work the project holds, on its current branch.
 fn marks(project: &Project) -> Vec<Vec<u8>> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{}`", project.current_branch().stored())).unwrap();
     c.query("SELECT mark FROM model_work ORDER BY mark").unwrap()
 }
 
-/// Every write that leaves the model with unsaved work gives it another mark, also one more write of
-/// the same work and a redo. Once the model is as the last version has it, the marks are that
-/// version's, two where it is a merge, whatever was staged. A setting and a conversation are no work.
 #[test]
 fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() {
     let env = Env::new("marked");
@@ -1937,7 +1741,6 @@ fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() 
         rows_of(s.doc(), &schema)
     };
     let (base, more, most) = (with("shop"), with("sales"), with("stock"));
-    // The first of its kind too, whose tables go with it.
     let first = rows_of(model().doc(), &schema);
     let write = |rows: &rows::Rows| {
         project.write_model(&schema, rows).unwrap();
@@ -1968,7 +1771,6 @@ fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() 
     project.discard("2026-01-01T00:00:00.000Z").unwrap();
     assert_eq!(write(&base), saved, "discarded");
 
-    // Neither a setting nor a conversation is work on the model.
     let mut c = working(&project);
     c.query_drop("INSERT INTO settings VALUES ('own', 'x')").unwrap();
     assert_eq!(write(&base).0, saved.0, "a setting");
@@ -1977,7 +1779,6 @@ fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() 
     assert_eq!(write(&base), saved, "a conversation");
     c.query_drop("DROP TABLE chat").unwrap();
 
-    // A merge of two versions, on a branch of its own, has the marks of both.
     for (branch, package) in [("theirs", "sales"), ("both", "stock")] {
         c.exec_drop("CALL DOLT_BRANCH(?)", (branch,)).unwrap();
         project.set_current_branch(SafeBranch::typed(branch).unwrap());
@@ -2001,16 +1802,12 @@ fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() 
     project.close().unwrap();
 }
 
-/// The foreign keys of the project, each with its table.
 fn keys(c: &mut mysql::Conn) -> BTreeSet<(String, String)> {
     let query = "SELECT table_name, constraint_name FROM information_schema.table_constraints
                  WHERE constraint_schema = 'project' AND constraint_type = 'FOREIGN KEY'";
     c.query(query).unwrap().into_iter().collect()
 }
 
-/// Dolt drops the foreign keys of the tables no version has yet when it merges beside them. Opening puts
-/// each back as it was, which is unsaved work, and changes no row. When what one of them holds is gone
-/// the project is refused, says what refers to it, and stays as it is.
 #[test]
 fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
     let env = Env::new("keys");
@@ -2041,14 +1838,12 @@ fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
     assert_eq!(made(&mut c), as_made, "each table as it was made");
     assert_eq!(project.read_model(&schema).unwrap(), written);
     assert_ne!(marks(&project), mark, "what is put back is work of its own");
-    // Saved without them, as `dolt commit` does, the project has unsaved work once they are back.
     drop_keys(&mut c, &|table| table == "sketch_property");
     c.query_drop("CALL DOLT_COMMIT('-A', '-m', 'By hand', '--author', 'T <t@t>')").unwrap();
     project.prepare_model(&schema).unwrap();
     assert_eq!((keys(&mut c), project.has_unsaved().unwrap()), (all.clone(), true));
     assert!(project.commit("Saved").unwrap());
 
-    // What a row refers to goes, as in a merge the keys no longer stop. Others are missing as well.
     c.query_drop("INSERT INTO model_rest SELECT id, id, owner_and_claim FROM model_anchor LIMIT 1").unwrap();
     for (table, column, kind) in [
         ("sketch_property", "type", "a property"),
@@ -2071,7 +1866,6 @@ fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
         project.prepare_model(&schema).unwrap();
         assert_eq!(keys(&mut c), all, "{table}");
     }
-    // A table of another shape is refused for that, as with its keys, and no other gets its keys back.
     drop_keys(&mut c, &|table| table == "sketch_property" || table == "core_tag_element");
     c.query_drop("ALTER TABLE sketch_property ADD COLUMN more INT").unwrap();
     let before = (untouched(&project), keys(&mut c));
@@ -2082,9 +1876,6 @@ fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
     project.close().unwrap();
 }
 
-/// A merge beside unsaved work can remove what the work refers to and leave the foreign key that says
-/// so. The project is refused as when the key is gone too, for every column that refers to an element,
-/// and stays as it is, also when a foreign key of another table is to be put back.
 #[test]
 fn a_reference_to_what_is_gone_is_refused_also_where_its_foreign_key_is_there() {
     let env = Env::new("broken");
@@ -2139,8 +1930,6 @@ fn a_reference_to_what_is_gone_is_refused_also_where_its_foreign_key_is_there() 
     project.close().unwrap();
 }
 
-/// Rows that refer to an element that is not among them are refused before anything is written, for
-/// every column that refers to one: the writing asks the database's foreign keys nothing.
 #[test]
 fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
     let env = Env::new("dangling");
@@ -2167,7 +1956,6 @@ fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
         }
         refused(&rows, &format!("{table}.{column} refers to {gone}"));
     }
-    // The lists without a table too, what owns their entries and the entries themselves, and a mark.
     for (at, j) in lists.iter().enumerate() {
         let [mut owner, mut entry, mut marked] = [sound.clone(), sound.clone(), sound.clone()];
         owner.junctions[at][0].0 = gone;
@@ -2179,7 +1967,6 @@ fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
         marked.order.marks[at][0].0 = gone;
         refused(&marked, &format!("model_order.{} refers to {gone}", j.name));
     }
-    // One element in two lists that own it: only one of them could be kept.
     let mut twice = sound.clone();
     let [one, other] = ["core_model_member", "core_folder_member"].map(|name| lists.iter().position(|j| j.name == name).unwrap());
     twice.junctions[one][0].2 = sound.junctions[other][0].2.clone();
@@ -2189,8 +1976,6 @@ fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
     project.close().unwrap();
 }
 
-/// A row without a value its column must have is refused, though the column was added by an upgrade
-/// and so has a default: what the model does not say is not made up.
 #[test]
 fn a_value_a_row_lacks_is_refused_and_never_filled_in() {
     let env = Env::new("lacks");
@@ -2205,7 +1990,6 @@ fn a_value_a_row_lacks_is_refused_and_never_filled_in() {
     let is_abstract = schema.tables()[class].columns.iter().position(|c| c.name == "is_abstract").unwrap();
     let mut lacking = sound.clone();
     for (n, row) in (0u8..).zip(&mut lacking.tables[class]) {
-        // Rows the table does not hold yet: the same ones would be written over.
         row[0] = rows::Cell::Id(Uuid([0xcd ^ n; 16]));
         row[is_abstract] = rows::Cell::Null;
     }
@@ -2222,8 +2006,6 @@ fn a_value_a_row_lacks_is_refused_and_never_filled_in() {
     project.close().unwrap();
 }
 
-/// 1800 classes of a package of their own, each with an attribute: many more rows than one statement
-/// takes.
 fn many_classes(s: &mut Session) -> Vec<String> {
     let package = run(s, "sketch.package.add", json!({ "name": "sales" }));
     let class = |n| {
@@ -2234,9 +2016,6 @@ fn many_classes(s: &mut Session) -> Vec<String> {
     (0..1800).map(class).collect()
 }
 
-/// A large write that fails near its end, here where a trigger refuses the claim of a new class,
-/// changes nothing, though the tables before had most of their rows taken out; the same rows go in
-/// once it no longer fails.
 #[test]
 fn a_large_write_that_fails_part_way_changes_nothing() {
     let env = Env::new("half");
@@ -2270,9 +2049,6 @@ fn a_large_write_that_fails_part_way_changes_nothing() {
     project.close().unwrap();
 }
 
-/// However much of a model an edit takes out, changes or puts back, the tables hold exactly its
-/// rows, every reference still held, and taking all of it out takes no longer than putting it in: for
-/// each row that goes, the database is not made to look for the rows that refer to it.
 #[test]
 fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came() {
     let env = Env::new("large");
@@ -2307,8 +2083,6 @@ fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came()
         came.push(timed(&whole));
         assert!(!project.has_unsaved().unwrap());
     }
-    // A third of the classes, scattered and then the last ones of the package's list: more rows stay
-    // than go. Then every class and claim another.
     for third in [classes.iter().step_by(3).collect::<Vec<_>>(), classes[1200..].iter().collect()] {
         run(&mut s, "element.remove", json!({ "ids": third }));
         timed(&rows_of(s.doc(), &schema));
@@ -2323,8 +2097,6 @@ fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came()
     }
     timed(&renamed);
     timed(&whole);
-    // Many marks, and many entries of a list without order, are told apart by more than their owner:
-    // a third of either goes, while most stay.
     let at = |name: &str| schema.junctions().iter().position(|j| j.name == name).unwrap();
     let (feature, tagged) = (at("sketch_class_feature"), at("core_tag_element"));
     let ids: Vec<Uuid> = classes.iter().map(|id| Uuid::parse(id).unwrap()).collect();
@@ -2352,8 +2124,6 @@ fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came()
     project.close().unwrap();
 }
 
-/// Two elements that claim the same, as rows written past the commands may, never stop a write: the
-/// one of the lower id has the claim until its name is another.
 #[test]
 fn two_elements_that_claim_the_same_are_written_and_one_has_the_claim() {
     let env = Env::new("claimed-twice");
@@ -2379,14 +2149,10 @@ fn two_elements_that_claim_the_same_are_written_and_one_has_the_claim() {
     project.close().unwrap();
 }
 
-/// The id of a row, its first cell.
 fn id_of(row: &[rows::Cell]) -> Uuid {
     if let rows::Cell::Id(id) = &row[0] { *id } else { panic!("a row without an id") }
 }
 
-/// An element's own row changes with its owner and with its name, and a name it has not is no
-/// exception: two branches that change one each, or its owner apart, conflict in the one cell. It
-/// changes with nothing else, and is what it was once both are.
 #[test]
 fn an_elements_row_changes_with_its_owner_whether_or_not_it_has_a_name() {
     let env = Env::new("owner-cell");
@@ -2405,7 +2171,6 @@ fn an_elements_row_changes_with_its_owner_whether_or_not_it_has_a_name() {
     let order = rows.tables[class].iter().position(|row| row[name] == rows::Cell::Text("Order".into())).unwrap();
     let id = id_of(&rows.tables[class][order]);
     let packages: Vec<Uuid> = rows.tables[package].iter().map(|row| id_of(row)).collect();
-    // Both lists of a package that have the class in them name its owner.
     let owned = |rows: &mut rows::Rows, owner: Uuid| {
         let lists = schema.junctions();
         for (_, list) in lists.iter().zip(&mut rows.junctions).filter(|(j, _)| j.name.starts_with("sketch_package_")) {
@@ -2433,9 +2198,6 @@ fn an_elements_row_changes_with_its_owner_whether_or_not_it_has_a_name() {
     project.close().unwrap();
 }
 
-/// A rule no table keeps is refused as the schema is made: what two branches each add to a list that
-/// does not own its entries would stand at one position. A list's rule is part of the fingerprint, as
-/// its table hangs on it.
 #[test]
 fn a_list_rule_no_table_keeps_is_refused() {
     let fake = &archforge_notations::fake::NOTATIONS;
@@ -2450,10 +2212,6 @@ fn a_list_rule_no_table_keeps_is_refused() {
     assert_ne!(whole, unordered);
 }
 
-/// A rule of what may exist once that the tables cannot answer is refused with its reason as the
-/// schema is made, never left out of the claims: a class without a table, a property its class does
-/// not store, and two rules under one word, whose claims would be taken for each other's. Every
-/// rule is part of the fingerprint, as the projects written under it hold its claims.
 #[test]
 fn a_claim_the_tables_cannot_hold_is_refused() {
     let fake = &archforge_notations::fake::NOTATIONS;

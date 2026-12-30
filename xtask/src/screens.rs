@@ -1,15 +1,3 @@
-//! `cargo xtask screens`: every screen of the application in both appearances, as release
-//! evidence.
-//!
-//! Renders each screen the app's `snapshot` example knows, in the light and the dark
-//! appearance, into the ignored `plan/screens/`, and writes beside them one contact sheet per
-//! appearance (`light.html`, `dark.html`) with every picture under its screen's name. The names are
-//! read from the app's one list of screens (`offscreen::SCREENS`, written as the `screens!`
-//! list in `offscreen.rs`), so a screen added there is rendered here too.
-//! `--gallery <dir>` renders the README's gallery and the wiki's guide screens alone, as the release
-//! workflow does to attach them to every release. The pictures are never committed; a picture is compared by eye, not by pixel, so a font or
-//! theme change never breaks the gate.
-
 use std::path::Path;
 
 use crate::util;
@@ -17,21 +5,9 @@ use crate::util;
 const SIZE: (u32, u32) = (1440, 900);
 const THEMES: [&str; 2] = ["light", "dark"];
 
-/// The README's gallery, in its order: a screen of the snapshot example and the file stem it is
-/// published as (`screenshot-<stem>-<light|dark>.png`, attached to every release). Only screens of
-/// what the application does today.
 pub const GALLERY: [(&str, &str); 4] =
     [("home", "home"), ("workspace-cross-schema", "er-diagram"), ("workspace-class-members", "class-diagram"), ("workspace-generate", "generate")];
 
-/// The wiki's guide screens: a screen of the snapshot example and the file stem it is published as,
-/// beside the README's gallery (`screenshot-<stem>-<light|dark>.png`, attached to every release).
-/// The wiki loads them from the latest release; the README shows none of them. The guide's last
-/// ten are the manual's UML structure walkthrough's (409-B, 409-C, 409-D, 409-E, 409-F). Then come the
-/// chat pages' screens: AI Agents set up and with a program to install, the Chat panel ready, and a
-/// turn's changes as one undo step. The next nine are the versions pages' (AR-351): four of the
-/// manual's Versions chapter for the overview, and five of the two step-by-step pages' own project.
-/// The last five are the manual's walkthrough of object diagrams, UML 2.5.1's Figures 9.28 to 9.32
-/// (AR-960).
 pub const WIKI_GALLERY: [(&str, &str); 48] = [
     ("workspace-guide-classifier-kinds", "guide-classifier-kinds"),
     ("workspace-guide-relate-kinds", "guide-relate-kinds"),
@@ -83,16 +59,9 @@ pub const WIKI_GALLERY: [(&str, &str); 48] = [
     ("workspace-slot-path-figure", "guide-object-slot-path"),
 ];
 
-/// The file of the app that holds its one list of screens, `offscreen::SCREENS`.
 pub const LIST: &str = "apps/archforge/src/offscreen.rs";
 
-/// The screens the snapshot example's `--screen` takes, in order: the names of the `screens!` list
-/// in `offscreen` (the text of [`LIST`]), one `"<name>" => <Screen>,` row each under its doc
-/// comment. The task runner cannot depend on the app, which would build the whole interface
-/// before every task, so it reads the list's text; a row in any other shape is refused, never
-/// skipped, so no screen is left out unseen.
 pub fn screens(offscreen: &str) -> Result<Vec<String>, String> {
-    // `lines` ends a line at LF or CRLF, so the list reads the same from a checkout of either.
     let mut lines = offscreen.lines().skip_while(|line| *line != "screens! {");
     if lines.next().is_none() {
         return Err(format!("{LIST} has no `screens! {{ … }}` list"));
@@ -128,14 +97,11 @@ pub fn screens(offscreen: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// The screens of the app's list, read from [`LIST`] in this checkout ([`screens`]).
 pub fn listed() -> Result<Vec<String>, String> {
     let list = util::root().join(LIST);
     screens(&std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?)
 }
 
-/// Renders `screen` in `theme` at the release's size to the PNG `out`, through the app's `snapshot`
-/// example.
 fn render(screen: &str, theme: &str, out: &Path) -> Result<(), String> {
     let mut cmd = util::cargo();
     cmd.args(["run", "-q", "-p", "archforge", "--features", "snapshot", "--example", "snapshot", "--"]).arg(out).args([
@@ -149,7 +115,6 @@ fn render(screen: &str, theme: &str, out: &Path) -> Result<(), String> {
     util::run(cmd).map_err(|e| format!("the screen {screen} in {theme} could not be rendered: {e}"))
 }
 
-/// A contact sheet: every screen's picture in `theme`, under its name, in a grid.
 fn sheet(screens: &[String], theme: &str) -> String {
     let (page, ink) = if theme == "dark" { ("#12171E", "#E6EBF2") } else { ("#F5F7FA", "#1B2B3C") };
     let figures: String = screens
@@ -166,14 +131,10 @@ fn sheet(screens: &[String], theme: &str) -> String {
     )
 }
 
-/// `dir` as the caller meant it, from where they ran the command: the renderer runs from the
-/// repository's root, where a relative path would point elsewhere.
 fn resolved(dir: &Path) -> Result<std::path::PathBuf, String> {
     std::path::absolute(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// `cargo xtask screens --gallery <dir>`: the README's gallery and the wiki's guide screens in both
-/// appearances, into `dir`.
 pub fn gallery(out: &Path) -> Result<(), String> {
     let out = &resolved(out)?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -192,9 +153,6 @@ pub fn gallery(out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo xtask screens`: renders every screen of the shell's list in both appearances under
-/// `plan/screens`, with a contact sheet for each; `--gallery <dir>` renders the published galleries
-/// there instead.
 pub fn run(args: &[String]) -> Result<(), String> {
     match args {
         [] => {}
@@ -219,8 +177,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// A gallery directory given as a relative path is taken from where the command ran, not from
-    /// the repository root.
     #[test]
     fn a_relative_gallery_directory_is_taken_from_where_the_command_ran() {
         let dir = resolved(Path::new("pictures")).unwrap();
@@ -228,8 +184,6 @@ mod tests {
         assert_eq!(dir, std::env::current_dir().unwrap().join("pictures"));
     }
 
-    /// The names are read from the `screens!` list, doc comments between them, and a row in any
-    /// other shape is refused with its line, never skipped.
     #[test]
     fn the_screens_are_read_from_the_shells_list_and_an_unread_row_is_refused() {
         let list = |rows: &str| format!("macro_rules! screens {{\n}}\n\nscreens! {{\n{rows}}}\n\nimpl Screen {{}}\n");
@@ -253,15 +207,12 @@ mod tests {
         assert!(page.contains("home-dark.png") && page.contains("<figcaption>home</figcaption>") && page.contains("(1)"));
     }
 
-    /// Every screen the offscreen renderer can draw is one the snapshot example names, so the
-    /// command renders them all.
     #[test]
     fn every_screen_of_the_gallery_is_one_the_snapshot_example_names() {
         let named = screens(&std::fs::read_to_string(util::root().join(LIST)).unwrap()).unwrap();
         for (screen, _) in GALLERY {
             assert!(named.iter().any(|n| n == screen), "the gallery's {screen} is no screen of the snapshot example");
         }
-        // The README shows each, from the latest release, in both appearances.
         let readme = std::fs::read_to_string(util::root().join("README.md")).unwrap();
         for (_, stem) in GALLERY {
             for theme in THEMES {
@@ -273,8 +224,6 @@ mod tests {
         }
     }
 
-    /// Every guide screen the wiki shows is one the snapshot example names, and each is published
-    /// under its own name, apart from the README's.
     #[test]
     fn every_screen_of_the_wiki_gallery_is_one_the_snapshot_example_names() {
         let named = screens(&std::fs::read_to_string(util::root().join(LIST)).unwrap()).unwrap();
@@ -287,8 +236,6 @@ mod tests {
         assert!(shared.is_empty(), "two published screenshots share a name: {shared:?}");
     }
 
-    /// Every guide picture a chapter of the user manual loads from the latest release is one the
-    /// release publishes, in both appearances, so no picture of the manual stays broken.
     #[test]
     fn every_guide_picture_the_manual_loads_is_one_the_release_publishes() {
         let dir = util::root().join("docs/manual");
@@ -305,8 +252,6 @@ mod tests {
         assert!(loaded > 0, "the manual loads its guide pictures from the latest release");
     }
 
-    /// The release guide's numbers of pictures are the galleries' own, so a screen added to either
-    /// gallery changes them there too.
     #[test]
     fn the_release_guide_counts_the_pictures_the_galleries_publish() {
         let text = std::fs::read_to_string(util::root().join("docs/releasing.md")).unwrap();
@@ -321,8 +266,6 @@ mod tests {
         }
     }
 
-    /// The wiki's chat pages load the AI Agents and Chat screens from the latest release, so every
-    /// release publishes them under the names those pages use.
     #[test]
     fn the_wiki_gallery_publishes_the_chat_pages_screens() {
         for pair in [
@@ -335,9 +278,6 @@ mod tests {
         }
     }
 
-    /// The wiki's three versions pages load the Versions chapter's screens and their own
-    /// tryout's from the latest release, so every release publishes them under the names those
-    /// pages use.
     #[test]
     fn the_wiki_gallery_publishes_the_versions_pages_screens() {
         for pair in [
@@ -355,8 +295,6 @@ mod tests {
         }
     }
 
-    /// The wiki's guide publishes the picture of each figure that the manual's walkthrough of object
-    /// diagrams shows.
     #[test]
     fn the_wiki_gallery_publishes_the_object_diagrams_walkthrough() {
         let chapter = std::fs::read_to_string(util::root().join("docs/manual/05-uml-class-model.md")).unwrap();
@@ -373,8 +311,6 @@ mod tests {
         }
     }
 
-    /// The shell's list of screens reads whole, every row in its one shape, and names every screen
-    /// once.
     #[test]
     fn the_shells_list_of_screens_reads_whole() {
         let named = screens(&std::fs::read_to_string(util::root().join(LIST)).unwrap()).unwrap();

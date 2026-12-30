@@ -1,15 +1,3 @@
-//! Chat's conversations kept in the project (AR-205 over AR-206): the shell's [`ChatStore`] on the
-//! host. Every write runs on the project's writer thread ([`crate::projects`]), in order with the
-//! model's rows, Save and Don't save, so no chat write races a model write or a reset.
-//!
-//! A question, and the title a new conversation takes from it, is checked against the API keys in
-//! the system's secure store before anything is written: on one of the agents host's threads, never
-//! on the writer, since reading a key may wait for the system to ask the person. A question holding
-//! a key is refused and nothing is written; only then does the write reach the writer, which writes
-//! it as checked. A store that cannot be read refuses the question too: it could not be checked.
-//!
-//! The shell's times are seconds since 1970; the project stores them as RFC 3339 text in UTC.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,51 +14,38 @@ use archforge_ui_egui::chat_store::{
     StoredTurn, ToolFacts, ToolStatus, Write,
 };
 
-/// The project's conversations, through the projects host's writer and the agents host's keys.
 pub struct Chats {
     projects: Arc<crate::projects::Projects>,
     agents: Arc<crate::agents::Agents>,
-    /// The commit before each conversation's last deletion, by project, as the writer made it: an
-    /// Undo pressed before its deletion answered restores from it ([`Write::Restore`] without one).
     deleted: Before,
 }
 
-/// The commits before deletions, read and written on the writer alone.
 type Before = Arc<std::sync::Mutex<std::collections::HashMap<(PathBuf, Uuid), String>>>;
 
 impl Chats {
-    /// The store of conversations over `projects`' writer, checking questions with `agents`' keys.
     pub fn new(projects: Arc<crate::projects::Projects>, agents: Arc<crate::agents::Agents>) -> Chats {
         Chats { projects, agents, deleted: Before::default() }
     }
 }
 
-/// A store that holds no key: what the writer checks a question against once the agents host has
-/// checked it against the real one, so the writer never waits on the system's store.
 struct Checked;
 
 impl SecretStore for Checked {
-    /// No key: the question was checked against the system's store before it came here.
     fn get(&self, name: &SecretName) -> Result<Secret, SecretError> {
         Err(SecretError::NotFound { name: name.as_str().to_string() })
     }
-    /// Never keeps one.
     fn set(&self, _name: &SecretName, _secret: &Secret) -> Result<(), SecretError> {
         Err(SecretError::NoSecureStore { reason: "the chat writer keeps no keys".into() })
     }
-    /// Has none to remove.
     fn delete(&self, _name: &SecretName) -> Result<Deleted, SecretError> {
         Ok(Deleted::WasAbsent)
     }
 }
 
-/// The time the project stores for `secs`.
 fn stamp(secs: u64) -> String {
     project::timestamp(secs)
 }
 
-/// Seconds since 1970 of a time as the project stores it, `2026-11-06T14:02:11Z`; none for any
-/// other text.
 pub fn seconds(text: &str) -> Option<u64> {
     let b = text.as_bytes();
     if b.len() != 20 || b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') || b.get(10) != Some(&b'T') || b.get(19) != Some(&b'Z') {
@@ -89,7 +64,6 @@ pub fn seconds(text: &str) -> Option<u64> {
     if !(1..=12).contains(&m) || !(1..=month_days).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
         return None;
     }
-    // Howard Hinnant's days from civil.
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -100,7 +74,6 @@ pub fn seconds(text: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + hh * 3_600 + mm * 60 + ss).ok()
 }
 
-/// The project's code for the shell's provider.
 fn provider_to(p: Provider) -> project::Provider {
     match p {
         Provider::Claude => project::Provider::Claude,
@@ -108,7 +81,6 @@ fn provider_to(p: Provider) -> project::Provider {
     }
 }
 
-/// The shell's provider for the project's code.
 fn provider_from(p: project::Provider) -> Provider {
     match p {
         project::Provider::Claude => Provider::Claude,
@@ -116,7 +88,6 @@ fn provider_from(p: project::Provider) -> Provider {
     }
 }
 
-/// The provider whose key a refusal names, from its secret's name.
 fn provider_of_key(name: &str) -> Option<Provider> {
     if name == SecretName::ANTHROPIC_API_KEY.as_str() {
         Some(Provider::Claude)
@@ -127,7 +98,6 @@ fn provider_of_key(name: &str) -> Option<Provider> {
     }
 }
 
-/// The project's neutral category of a failure; no key saved is kept as a refused key.
 fn error_to(kind: FailureKind) -> project::TurnError {
     match kind {
         FailureKind::MissingRuntime => project::TurnError::MissingRuntime,
@@ -140,7 +110,6 @@ fn error_to(kind: FailureKind) -> project::TurnError {
     }
 }
 
-/// The shell's kind of a kept failure.
 fn error_from(e: project::TurnError) -> FailureKind {
     match e {
         project::TurnError::MissingRuntime => FailureKind::MissingRuntime,
@@ -153,7 +122,6 @@ fn error_from(e: project::TurnError) -> FailureKind {
     }
 }
 
-/// The project's outcome of a turn.
 fn outcome_to(o: Outcome) -> project::TurnOutcome {
     match o {
         Outcome::Running => project::TurnOutcome::Running,
@@ -164,7 +132,6 @@ fn outcome_to(o: Outcome) -> project::TurnOutcome {
     }
 }
 
-/// The shell's outcome of a kept turn.
 fn outcome_from(o: project::TurnOutcome) -> Outcome {
     match o {
         project::TurnOutcome::Running => Outcome::Running,
@@ -175,7 +142,6 @@ fn outcome_from(o: project::TurnOutcome) -> Outcome {
     }
 }
 
-/// The project's state of a turn's changes.
 fn state_to(s: ChangeState) -> project::ChangeState {
     match s {
         ChangeState::Applied => project::ChangeState::Applied,
@@ -184,7 +150,6 @@ fn state_to(s: ChangeState) -> project::ChangeState {
     }
 }
 
-/// The shell's state of a kept turn's changes.
 fn state_from(s: project::ChangeState) -> ChangeState {
     match s {
         project::ChangeState::Applied => ChangeState::Applied,
@@ -193,7 +158,6 @@ fn state_from(s: project::ChangeState) -> ChangeState {
     }
 }
 
-/// The project's role of an anchor.
 fn role_to(r: AnchorRole) -> project::AnchorRole {
     match r {
         AnchorRole::Project => project::AnchorRole::Project,
@@ -204,7 +168,6 @@ fn role_to(r: AnchorRole) -> project::AnchorRole {
     }
 }
 
-/// The shell's role of a kept anchor.
 fn role_from(r: project::AnchorRole) -> AnchorRole {
     match r {
         project::AnchorRole::Project => AnchorRole::Project,
@@ -215,7 +178,6 @@ fn role_from(r: project::AnchorRole) -> AnchorRole {
     }
 }
 
-/// The shell's anchors as the project takes them.
 fn anchors_to(given: &[Anchor]) -> Vec<project::NewAnchor> {
     given
         .iter()
@@ -223,7 +185,6 @@ fn anchors_to(given: &[Anchor]) -> Vec<project::NewAnchor> {
         .collect()
 }
 
-/// The project's status of a tool call.
 fn status_to(s: ToolStatus) -> project::ToolStatus {
     match s {
         ToolStatus::Done => project::ToolStatus::Done,
@@ -232,8 +193,6 @@ fn status_to(s: ToolStatus) -> project::ToolStatus {
     }
 }
 
-/// A kept tool row's status as the panel words it: the runtime's own refusal is a refusal too, and
-/// a call left running when the turn ended failed.
 fn status_from(s: project::ToolStatus) -> ToolStatus {
     match s {
         project::ToolStatus::Done => ToolStatus::Done,
@@ -242,7 +201,6 @@ fn status_from(s: project::ToolStatus) -> ToolStatus {
     }
 }
 
-/// The project's kind of a change to an element.
 fn kind_to(k: ChangeKind) -> project::ChangeKind {
     match k {
         ChangeKind::Added => project::ChangeKind::Added,
@@ -251,33 +209,25 @@ fn kind_to(k: ChangeKind) -> project::ChangeKind {
     }
 }
 
-/// A refusal from the project, in the shell's terms.
 fn refused(e: project::Error) -> Refusal {
     match e {
         project::Error::HeldKey { name } => Refusal::HeldKey { provider: provider_of_key(&name) },
         project::Error::ChatListed { .. } => Refusal::Listed,
         project::Error::ChangedOutside => Refusal::ChangedOutside,
-        // The panel names the conversation itself: only the reason.
         project::Error::ChatNotDeleted { why, .. } | project::Error::ChatNotRestored { why, .. } => Refusal::Failed(why),
         e => Refusal::Failed(e.to_string()),
     }
 }
 
-/// How many labels a new conversation tries past the highest it read.
 const ORIGIN_TRIES: u32 = 16;
 
-/// The next free `Chat N` of the project: one past the highest kept and the highest of `skip`, the
-/// labels of conversations deleted while their Undo is still offered.
 fn next_origin(listed: &[project::Listed], skip: &[String]) -> String {
     archforge_ui_egui::chat_store::next_origin(listed.iter().filter_map(|l| l.entry.as_ref().ok()).map(|s| s.chat.origin.as_str()), skip)
 }
 
-/// Runs one write against the open project, on the writer.
 fn apply(p: &project::Project, write: Write, created_by: &str, deleted: &Before) -> Result<Answer, Refusal> {
     match write {
         Write::Create { chat, title, provider, model, skip, now } => {
-            // One past the highest label read and those skipped; a conversation whose row cannot
-            // be read may hold that one, so the next ones are tried, a few.
             let first = next_origin(&p.list_chats().map_err(refused)?, &skip);
             let n: u32 = first.strip_prefix("Chat ").and_then(|n| n.parse().ok()).unwrap_or(1);
             let mut last = None;
@@ -363,7 +313,6 @@ fn apply(p: &project::Project, write: Write, created_by: &str, deleted: &Before)
             Ok(Answer::Done)
         }
         Write::Delete { chat } => {
-            // A commit kept from an earlier deletion of it never serves this one.
             deleted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&(p.path().to_path_buf(), chat));
             let done = p.delete_chat(chat).inspect_err(|e| log::warn!("the conversation {chat} was not deleted: {e}")).map_err(refused)?;
             log::info!("the conversation {chat} ({}) was deleted after commit {}", done.origin, done.before);
@@ -373,7 +322,6 @@ fn apply(p: &project::Project, write: Write, created_by: &str, deleted: &Before)
         Write::Restore { chat, from } => {
             let remembered = deleted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&(p.path().to_path_buf(), chat)).cloned();
             let Some(from) = from.or(remembered) else {
-                // No deletion of it to undo: listed, or its deletion failed.
                 let listed = p.list_chats().is_ok_and(|l| l.iter().any(|c| c.id == chat));
                 log::warn!("the conversation {chat} was not brought back: no deletion of it was asked here");
                 return Err(if listed { Refusal::Listed } else { Refusal::Failed("no deletion of it was asked in this project".into()) });
@@ -387,8 +335,6 @@ fn apply(p: &project::Project, write: Write, created_by: &str, deleted: &Before)
     }
 }
 
-/// A kept conversation's row, in the shell's terms: refused when its chips removed name an anchor
-/// role that is not a chip, which the project never reads back.
 fn row(chat: project::Chat, messages: u32) -> Result<Row, String> {
     let updated_at = seconds(&chat.updated_at).ok_or_else(|| format!("its last activity {:?} is not a time", chat.updated_at))?;
     let removed = chat.removed_chips.iter().map(|r| chip_from(*r)).collect::<Result<BTreeSet<Chip>, String>>()?;
@@ -404,7 +350,6 @@ fn row(chat: project::Chat, messages: u32) -> Result<Row, String> {
     })
 }
 
-/// A context chip as the project keeps it: its anchor role.
 fn chip_to(chip: Chip) -> project::AnchorRole {
     match chip {
         Chip::Project => project::AnchorRole::Project,
@@ -413,7 +358,6 @@ fn chip_to(chip: Chip) -> project::AnchorRole {
     }
 }
 
-/// The context chip a kept anchor role names; refused for a role that is not a chip.
 fn chip_from(role: project::AnchorRole) -> Result<Chip, String> {
     match role {
         project::AnchorRole::Project => Ok(Chip::Project),
@@ -423,7 +367,6 @@ fn chip_from(role: project::AnchorRole) -> Result<Chip, String> {
     }
 }
 
-/// A whole conversation read back, in the shell's terms.
 fn stored(c: project::Conversation) -> Result<Stored, String> {
     let questions = u32::try_from(c.messages.iter().filter(|m| matches!(m.message.role, project::Role::User | project::Role::Assistant)).count())
         .unwrap_or(u32::MAX);
@@ -477,7 +420,6 @@ fn stored(c: project::Conversation) -> Result<Stored, String> {
     Ok(Stored { row: row(c.chat, questions)?, turns, messages })
 }
 
-/// The text a write asks to keep that a person typed: a question, or the title made from one.
 fn typed(write: &Write) -> Option<&str> {
     match write {
         Write::Create { title, .. } => Some(title),
@@ -488,7 +430,6 @@ fn typed(write: &Write) -> Option<&str> {
 }
 
 impl ChatStore for Chats {
-    /// The conversations, read on the writer.
     fn list(&self, project: &Path) -> Receiver<Result<Vec<Listed>, String>> {
         self.projects.on_writer(project, |p| {
             let listed = p.list_chats().map_err(|e| e.to_string())?;
@@ -496,15 +437,11 @@ impl ChatStore for Chats {
         })
     }
 
-    /// One conversation, whole, read on the writer.
     fn load(&self, project: &Path, chat: Uuid) -> Receiver<Result<Stored, String>> {
         self.projects.on_writer(project, move |p| p.load_chat(chat).map_err(|e| e.to_string()).and_then(stored))
     }
 
-    /// A write on the writer; one that keeps what a person typed is checked against the keys
-    /// first, on the agents host's thread, and reaches the writer only once it passed.
     fn write(&self, project: &Path, write: Write) -> Receiver<Result<Answer, Refusal>> {
-        // Taken here, before any key check: the branch may change while the check runs.
         let generation = self.projects.generation_of(project);
         let Some(text) = typed(&write).map(str::to_string) else {
             return write_now(&self.projects, project, generation, write, &self.deleted);
@@ -534,7 +471,6 @@ impl ChatStore for Chats {
     }
 }
 
-/// Sends `write` to the writer for the project at `project`; a project no longer open refuses it.
 fn write_now(
     projects: &crate::projects::Projects,
     project: &Path,
@@ -566,7 +502,6 @@ fn write_now(
 mod tests {
     use super::*;
 
-    /// A time the project stores reads back exactly; any other text is refused.
     #[test]
     fn a_stored_time_reads_back_as_the_seconds_it_was_made_from() {
         for secs in [0, 1_762_437_731, 1_794_060_120, 4_102_444_799] {
@@ -586,7 +521,6 @@ mod tests {
         }
     }
 
-    /// A project without conversations starts at Chat 1.
     #[test]
     fn the_next_origin_is_one_past_the_highest_kept() {
         assert_eq!(next_origin(&[], &[]), "Chat 1");

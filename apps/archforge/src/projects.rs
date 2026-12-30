@@ -1,24 +1,3 @@
-//! The host's projects: creates and opens them on a worker thread, keeps those that are open (one
-//! per tab of the window, at most [`MAX_OPEN`], each with its own server), and writes their models
-//! as the user works (owner decision) on a writer thread: each project's newest
-//! rows a moment after its last change, all of them in one transaction; Save writes what waits and
-//! commits it, under a description when one is given (AR-247). A failed write keeps the rows and tries again with the next change or Save; the
-//! status bar says why meanwhile.
-//!
-//! One creation or opening runs at a time, and a project joins the open ones only once it is
-//! ready, so a failure changes nothing that is open. Rows and saves name their project: any that
-//! arrive for one no longer open are dropped, never written into another. Closing a project runs
-//! as an opening does, one at a time, and writes what waits for it first; when that fails the
-//! project stays open and the window is told, so its tab stays. Dolt is found on the worker the
-//! first time, never on the interface thread.
-//!
-//! The project's conversations (AR-206) are written on the same writer, in the order they are
-//! asked with the model's rows, Save and Don't save: a chat job runs against the open project
-//! there. Opening marks turns left running as interrupted and commits what of the conversations
-//! was not; closing commits what waits; Don't save runs on the writer too, so no chat write can
-//! come between the conversations being kept and the model being put back. On exit what waits is written, the running work is cancelled and waited for, then every
-//! open project's server is stopped.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -42,178 +21,82 @@ use archforge_ui_egui::{
     SavedBy, VersionAfter, VersionEntry, VersionRead, VersionReadError, VersionsPage, WriteError, Writing,
 };
 
-/// How long the writer waits after a change for the next one before it writes.
 const SETTLE: Duration = Duration::from_millis(300);
-/// How long a closing, or the exit, waits for pending writes.
 const FLUSH_BUDGET: Duration = Duration::from_secs(10);
-/// The most a restore may take on the writer before its outcome counts as unclear.
 const RESTORE_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// How often the wait for a restore looks whether Archforge is exiting.
 const RESTORE_WAIT_STEP: Duration = Duration::from_millis(200);
-/// The most reads of one project's versions that run at once.
 const MOST_READS: usize = 4;
-/// The most projects open at once, one per tab: each runs a database server.
 const MAX_OPEN: usize = archforge_ui_egui::MAX_TABS;
 
-/// A model handed to the writer: its rows, or a copy frozen on the interface thread whose rows the
-/// writer builds, so that thread never does.
 enum Handed {
     Rows(Rows),
-    /// A model as frozen, with the notations it was made of, whose tables its rows are built in.
     Model(Box<archforge_mof::Frozen>, &'static archforge_notations::Notations),
 }
 
-/// What a new branch starts from.
 enum BranchFrom {
-    /// A version, as its hash.
     Version(String),
-    /// Current work. With nothing of it unsaved the model comes along, for the new branch alone.
     Work(Option<(Box<archforge_mof::Frozen>, &'static archforge_notations::Notations)>),
 }
 
-/// The writer's work: a project's rows to write; a save (write what waits, then commit the
-/// project named, recorded as who asked, under the description given or an automatic one, or only
-/// write when no project is named) with its answer; or a flush of one project (write what waits, answer whether that
-/// project's rows reached it).
-///
-/// The generation a job carries is its project's when the job was asked for, before any key check;
-/// a job of another generation is refused rather than applied to a branch it was not made for.
 enum Job {
-    /// The model, its generation, and the words to record if that generation has passed, put in
-    /// the language shown while still on the interface thread.
     Write(PathBuf, Handed, u64, String),
     Save(Option<(PathBuf, SavedBy, u64)>, Option<Described>, Sender<Result<Saved, SaveError>>),
     Flush(PathBuf, Sender<Result<(), String>>),
-    /// Forget what waits for a project without writing it (Close without writing), then answer.
     Drop(PathBuf, Sender<()>),
-    /// Don't save: keep a project's conversations and put its model back to its last save, then
-    /// forget what waits for it and answer. The flag is the claim: whoever sets it first, the writer
-    /// to run the job or the closing that stopped waiting for it, decides, so a job given up on is
-    /// never run late.
     Discard(PathBuf, Arc<AtomicBool>, Sender<Result<(), String>>),
-    /// Work on a project's conversations: run against the project while it is open (none when it
-    /// is not or its generation has passed), in order with every other job; it answers through its
-    /// own channel.
     Chat(PathBuf, u64, ChatJob),
-    /// Move a project to another branch; the generation is the project's when it was asked for. The
-    /// state its first step read, whose rows go on screen, comes with it.
     Switch(PathBuf, SafeBranch, (u64, u64), Arc<JobWatch>, Shown, Sender<Result<Switched, SwitchError>>),
-    /// The first step of a switch: everything but the move. Generation and open instance as for
-    /// [`Job::Switch`], whose watch keeps the switch under way until the writer is done with it.
     CheckSwitch(PathBuf, SafeBranch, (u64, u64), Shown, Sender<Result<CheckedBranch, SwitchError>>),
-    /// Make a branch at a version, or from current work when none is named; the generation and the
-    /// open instance are the project's when it was asked for.
     CreateBranch(PathBuf, SafeBranch, BranchFrom, u64, u64, Sender<Result<BranchCreated, CreateBranchError>>),
-    /// Tells a test whether the writer takes the last write to have left rows behind.
     #[cfg(test)]
     Peek(Sender<bool>),
-    /// Delete a branch; the generation and the open instance are the project's when it was asked for.
     DeleteBranch(PathBuf, SafeBranch, u64, u64, Sender<Result<Vec<Uuid>, DeleteJobError>>),
-    /// Rename a branch, from the name to the name; the generation and the open instance are the
-    /// project's when it was asked for.
     RenameBranch(PathBuf, SafeBranch, SafeBranch, u64, u64, Sender<Result<(), RenameJobError>>),
-    /// Restore a version of a project, the open instance and generation it was asked for with it;
-    /// see [`JobWatch`] for what it shares with those waiting.
     Restore(PathBuf, RestoreRequest, u64, u64, Arc<JobWatch>, Sender<Result<Restored, RestoreError>>),
 }
 
-/// The state of a branch as the first step of a switch read it, for the move to go by: the window shows
-/// the rows of that step, so what changes the branch between the two is a change from outside.
 type Shown = Arc<Mutex<Option<archforge_project::Taken>>>;
 
-/// What a job on the writer shares with the wait for it and with its read-back; held in the mark
-/// of a restore whose outcome is unknown, it also says which restore set that mark.
 #[derive(Default)]
 struct JobWatch {
-    /// The claim, as for [`Job::Discard`]: whoever sets it first, the writer to run the job or the
-    /// wait that gave up on it, decides, so a job given up on is never run late.
     claim: AtomicBool,
-    /// The newest version just before the job's commit, and the branch the job ran on; none until
-    /// the job has got that far.
     before_commit: Mutex<Option<(String, SafeBranch)>>,
-    /// A switch only: the writer has finished the job, however it went.
     finished: AtomicBool,
-    /// The read-back found this restore's version. Set and read under the lock on the marks, so
-    /// that it and the writer's mark decide in either order.
     confirmed: AtomicBool,
 }
 
-/// A version to restore, and who asks.
 pub struct RestoreRequest {
-    /// The version's commit.
     pub commit: String,
-    /// When the version was saved, as the list says it, for the new version's message.
     pub saved_at: String,
-    /// When the restore was asked for, as the list says it, for the name unsaved work is kept under.
     pub before_at: String,
     pub by: SavedBy,
-    /// What an opening does to a model with the shell's notations, applied to both sides of the
-    /// comparison.
     pub repair: archforge_ui_egui::Repair,
 }
 
-/// How a restore that did not fail went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Restored {
-    /// A new version holds the old model; `kept_work` says unsaved work was saved first.
     Version { kept_work: bool },
-    /// Nothing differed from the version, so no version of it was made.
     Same { kept_work: bool },
 }
 
-/// Why a restore stopped.
 #[derive(Debug)]
 pub enum RestoreError {
-    /// A switch moved the project after this restore was asked for.
     BranchChanged,
-    /// The project was closed after this restore was asked for, though it may be open again.
     Reopened,
     NotOpen,
-    /// What waits could not be written: the rows are kept for the next write.
     Unwritten(String),
-    /// The version could not be read.
     Version(archforge_project::Error),
-    /// It could not start: nothing changed.
     Failed(String),
-    /// The unsaved work could not be kept as a version: no version was made and nothing changed.
     WorkNotKept(String),
-    /// Whether the unsaved work was kept as a version cannot be told. The model did not change.
     WorkUnknown(String),
-    /// The version was not restored and no version of it was made. `kept_work` says whether the
-    /// unsaved work was kept as a version first. The work's rows were written back, or, when
-    /// `written_back` is false, they wait to be written with the next change.
-    NotRestored {
-        why: String,
-        kept_work: bool,
-        written_back: bool,
-    },
-    /// Whether the version was committed cannot be told, so nothing was written over it. Further
-    /// restores of this project are refused until it has been closed or this restore's read-back
-    /// has found it finished.
-    CannotTell {
-        why: String,
-        kept_work: bool,
-    },
-    /// An earlier restore of this project ended in [`RestoreError::CannotTell`].
+    NotRestored { why: String, kept_work: bool, written_back: bool },
+    CannotTell { why: String, kept_work: bool },
     OutcomeUnknown,
-    /// Something else changed the project, so nothing was written over it. When some of the version was
-    /// written before that, the work's rows wait to be written. `kept_work` says whether the unsaved work was
-    /// kept as a version first.
-    ChangedOutside {
-        kept_work: bool,
-    },
-    /// The version holds diagrams of these kinds, which no notation knows, as an opening names
-    /// them, where the notations know the `accepted` ones: refused once what waited was written, as
-    /// every restore first writes it, and before any of the version was written or any version
-    /// made (AR-551).
-    UnsupportedKinds {
-        kinds: Vec<String>,
-        accepted: Vec<&'static str>,
-    },
+    ChangedOutside { kept_work: bool },
+    UnsupportedKinds { kinds: Vec<String>, accepted: Vec<&'static str> },
 }
 
 impl std::fmt::Display for RestoreError {
-    /// The reason in English, as the project's own errors give it; a screen words it through `tr`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RestoreError::BranchChanged => f.write_str("a switch moved the project first"),
@@ -236,49 +119,36 @@ impl std::fmt::Display for RestoreError {
 
 impl std::error::Error for RestoreError {}
 
-/// The reason, in English, that `holder` (a version, a branch) holds diagrams of `kinds` no notation
-/// knows, where the notations know the `accepted` ones.
 fn unknown_kinds_reason(f: &mut std::fmt::Formatter<'_>, holder: &str, kinds: &[String], accepted: &[&str]) -> std::fmt::Result {
-    // Quoted, so an empty kind or one holding a comma reads as it is stored.
     let quoted = kinds.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>().join(", ");
     write!(f, "{holder} holds diagrams of kinds no notation knows: {quoted}; the kinds known are {}", accepted.join(", "))
 }
 
-/// The person's words for a version or a branch refused, with nothing changed, as it holds diagrams
-/// of `kinds` no notation knows: as the window refuses a model it cannot build, the kinds as stored.
 fn unsupported_kinds_words(kinds: &[String]) -> String {
     fmt(&tr("{why} Nothing was changed."), &[("why", &archforge_ui_egui::unsupported_kinds(kinds))])
 }
 
-/// What a failed restore's reason adds about the version of the unsaved work.
 fn kept_note(kept_work: bool) -> &'static str {
     if kept_work { "; the unsaved work was kept as a version" } else { "" }
 }
 
-/// How a switch of branch went.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Switched {
-    /// The project is on the branch now, whose model this is.
     Moved(Arc<Rows>),
-    /// It was on that branch already, under this or another case: nothing moved.
     AlreadyThere,
 }
 
-/// What the first step of a switch found on the target branch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckedBranch {
     pub rows: Arc<Rows>,
-    /// Whether the branch holds work not saved as a version.
     pub unsaved: bool,
 }
 
-/// The two steps of a switch: the check, already asked of the writer, and the move.
 pub struct SwitchSteps {
     pub check: Receiver<Result<CheckedBranch, SwitchError>>,
     pub moving: SwitchMove,
 }
 
-/// The second step of a switch, to run once the window has built the branch's model.
 pub struct SwitchMove {
     inner: Arc<Inner>,
     path: PathBuf,
@@ -290,8 +160,6 @@ pub struct SwitchMove {
 }
 
 impl SwitchMove {
-    /// The move as the window runs it: it hands the move to the writer within the limit and reads
-    /// back an answer that did not come.
     pub fn into_job(self) -> ReplacementJob {
         let SwitchMove { inner, path, target, asked, under_way, shown, limit } = self;
         let run = {
@@ -302,7 +170,6 @@ impl SwitchMove {
         ReplacementJob { run: Box::new(run), read_back: Box::new(read_back) }
     }
 
-    /// Hands the move to the writer and returns at once, its answer with its exact reason.
     #[cfg(test)]
     pub fn run(self) -> Receiver<Result<Switched, SwitchError>> {
         let (tx, rx) = channel();
@@ -313,37 +180,21 @@ impl SwitchMove {
     }
 }
 
-/// Why a project did not move to another branch: it stays where it was, with its work.
 #[derive(Debug)]
 pub enum SwitchError {
-    /// Another switch moved the project after this one was asked for.
     BranchChanged,
-    /// The project was closed after this was asked for, though it may be open again.
     Reopened,
-    /// The project is on that branch already, under this or another case.
     AlreadyOnIt,
-    /// Another switch of this project is under way.
     UnderWay,
-    /// The step gave no answer in time; a move that had not started never will.
     NoAnswer,
     NotOpen,
-    /// What waits could not be written: the rows are kept for the next write.
     Unwritten(WriteError),
-    /// The target branch did not pass what an opening checks.
     Checks(archforge_project::Error),
-    /// The model's tables could not be described, or the writer has stopped.
     Failed(String),
-    /// The target branch holds diagrams of these kinds, which no notation knows, as an opening
-    /// names them, where the notations know the `accepted` ones: read raw and refused before its
-    /// checks, so nothing was written to it (AR-761).
-    UnsupportedKinds {
-        kinds: Vec<String>,
-        accepted: Vec<&'static str>,
-    },
+    UnsupportedKinds { kinds: Vec<String>, accepted: Vec<&'static str> },
 }
 
 impl std::fmt::Display for SwitchError {
-    /// The reason in English, as the project's own errors give it; a screen words it through `tr`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SwitchError::BranchChanged => f.write_str("another switch moved the project first"),
@@ -363,9 +214,6 @@ impl std::fmt::Display for SwitchError {
 impl std::error::Error for SwitchError {}
 
 impl SwitchError {
-    /// What a person is told. The project stayed on its branch in every case, and nothing more is
-    /// claimed, as the check may have upgraded the target's tables, except for a target refused for
-    /// its diagram kinds, which was refused before anything was written to it.
     pub fn words(&self) -> String {
         match self {
             SwitchError::AlreadyOnIt => tr("You are already on this branch."),
@@ -381,24 +229,17 @@ impl SwitchError {
     }
 }
 
-/// Why the writer made no branch.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CreateBranchError {
-    /// A switch moved the project after this was asked for.
     BranchChanged,
-    /// The project was closed after this was asked for, though it may be open again.
     Reopened,
     NotOpen,
-    /// What waits could not be written: the rows are kept for the next write.
     Unwritten(String),
-    /// The project's own refusal or failure.
     Creation(BranchCreationError),
-    /// The model's tables could not be described, or the writer has stopped.
     Failed(String),
 }
 
 impl std::fmt::Display for CreateBranchError {
-    /// The reason in English, as the project's own errors give it; a screen words it through `tr`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CreateBranchError::BranchChanged => f.write_str("another switch moved the project first"),
@@ -412,23 +253,16 @@ impl std::fmt::Display for CreateBranchError {
 
 impl std::error::Error for CreateBranchError {}
 
-/// Why the writer deleted no branch. Its `Display` text is English, for logs only: the screen
-/// (AR-292) words each variant through `tr` and never shows `to_string()`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeleteJobError {
-    /// A switch moved the project after this was asked for.
     BranchChanged,
-    /// The project was closed after this was asked for, though it may be open again.
     Reopened,
     NotOpen,
-    /// The project's own refusal, failure or uncertainty.
     Delete(DeleteBranchError),
-    /// The writer has stopped.
     Failed(String),
 }
 
 impl std::fmt::Display for DeleteJobError {
-    /// The reason in English, as the project's own errors give it; a screen words it through `tr`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DeleteJobError::BranchChanged => f.write_str("another switch moved the project first"),
@@ -442,22 +276,16 @@ impl std::fmt::Display for DeleteJobError {
 
 impl std::error::Error for DeleteJobError {}
 
-/// Why the writer renamed no branch.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RenameJobError {
-    /// A switch moved the project after this was asked for.
     BranchChanged,
-    /// The project was closed after this was asked for, though it may be open again.
     Reopened,
     NotOpen,
-    /// The project's own refusal or failure.
     Rename(RenameBranchError),
-    /// The writer has stopped.
     Failed(String),
 }
 
 impl std::fmt::Display for RenameJobError {
-    /// The reason in English, as the project's own errors give it; a screen words it through `tr`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RenameJobError::BranchChanged => f.write_str("another switch moved the project first"),
@@ -471,31 +299,23 @@ impl std::fmt::Display for RenameJobError {
 
 impl std::error::Error for RenameJobError {}
 
-/// Why a job on the conversations has no project to run against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoProject {
     NotOpen,
-    /// The project's branch changed after the job was asked for.
     OtherBranch,
 }
 
-/// How many sets of rows a project has been handed, and how many of those the writer has taken from its queue.
-/// What waits at the writer is always the last one it took.
 #[derive(Default)]
 struct HandedOver {
     given: u64,
     taken: u64,
 }
 
-/// A save's description, and how many sets of rows its project had been handed when the save was
-/// asked: its key check runs off the writer, so rows handed over meanwhile can reach the writer
-/// first, and they are not the state being saved.
 struct Described {
     text: String,
     handed: u64,
 }
 
-/// A job on a project's conversations, run on the writer thread.
 type ChatJob = Box<dyn FnOnce(Result<&Project, NoProject>) + Send>;
 
 pub struct Projects {
@@ -503,75 +323,47 @@ pub struct Projects {
 }
 
 struct Inner {
-    /// The application's settings folder: Dolt's home and the server records go there.
     settings: PathBuf,
-    /// Who creates projects, for their settings: the version line.
     created_by: String,
-    /// Held for a whole creation, opening or closing, so two never race.
     job: Mutex<()>,
-    /// The open projects, one per tab.
     open: Mutex<Vec<Project>>,
     dolt: Mutex<Option<Dolt>>,
     cancel: Arc<AtomicBool>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
-    /// The model's tables, described once.
     schema: Mutex<Option<Arc<ModelSchema>>>,
-    /// The writer thread's inbox, started with the first write.
     writer: Mutex<Option<Sender<Job>>>,
-    /// How writing stands, per project with rows waiting or a failed write.
     writing: Mutex<BTreeMap<PathBuf, Writing>>,
-    /// The closings and the reads of versions under way, waited for at exit.
     closers: Mutex<Vec<std::thread::JoinHandle<()>>>,
-    /// A reader of each open project's versions. Apart from `open`, which the writer holds while
-    /// it writes, so that a read is held up by no write and holds up none.
     readers: Mutex<BTreeMap<PathBuf, Arc<OpenReader>>>,
-    /// Each project's switch generation: absent is 0, and nothing has moved it yet.
     generations: Mutex<BTreeMap<PathBuf, u64>>,
-    /// The switch asked for on each project, under way for as long as anything still holds it.
     switches: Mutex<BTreeMap<PathBuf, std::sync::Weak<JobWatch>>>,
-    /// The projects a restore of which ended with its outcome unknown, each with that restore,
-    /// until they are closed or that restore's read-back finds it finished.
     restores_unknown: Mutex<BTreeMap<PathBuf, Arc<JobWatch>>>,
-    /// How many times each project has closed, as the instance a job names: absent is 0.
     instances: Mutex<BTreeMap<PathBuf, u64>>,
-    /// Runs in both steps of a switch, once the target is checked, for a test to act just before
-    /// the move or its first step's end; and in a switch's read-back between its two reads.
     #[cfg(test)]
     before_move: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// What is to go wrong in a restore, for a test: each fault is used once.
     #[cfg(test)]
     restore_faults: Mutex<Vec<Fault>>,
-    /// Makes committing the waiting conversations fail, for a test.
     #[cfg(test)]
     fail_chats: AtomicBool,
-    /// Makes the next description of the model's tables fail, once.
     #[cfg(test)]
     fail_schema: AtomicBool,
-    /// What each project has been handed. Whether something waits ([`Writing::pending`]) goes by it, so that is
-    /// said and taken back under this lock.
     handed: Mutex<BTreeMap<PathBuf, HandedOver>>,
-    /// Who checks a description against the kept API keys; while nobody does, a description is refused.
     keys: OnceLock<Arc<crate::agents::Agents>>,
 }
 
-/// An open project's reader, and how many reads are using it now. The count is the cap's and the
-/// closing's only measure: a clone of this held for any other reason changes neither.
 struct OpenReader {
     reader: VersionReader,
     under_way: AtomicUsize,
 }
 
-/// One read under way, counted from when it was let in until this is dropped, on every path.
 struct ReadUnderWay(Arc<OpenReader>);
 
 impl Drop for ReadUnderWay {
-    /// Gives the read's place back.
     fn drop(&mut self) {
         self.0.under_way.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-/// A lock that a panic elsewhere left poisoned is taken over: the data behind it is still whole.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -610,21 +402,14 @@ impl Projects {
         }
     }
 
-    /// Who creates projects and conversations: the version line.
     pub fn created_by(&self) -> &str {
         &self.inner.created_by
     }
 
-    /// Names who checks a save's description against the kept API keys. Only the first call counts.
     pub fn check_descriptions_with(&self, agents: Arc<crate::agents::Agents>) {
         let _ = self.inner.keys.set(agents);
     }
 
-    /// Stops, on a thread of its own, the database servers a crashed or killed Archforge left
-    /// running for any project whose record the sweep can list (a listing cut short is logged), and
-    /// logs what it stopped: for the start-up. It holds the job lock, so no opening or creation
-    /// meets a record while it is swept. `None` when the thread could not start; the next opening
-    /// of each project still recovers its own server.
     pub fn stop_orphans(&self) -> Option<std::thread::JoinHandle<()>> {
         let inner = self.inner.clone();
         let sweep = move || {
@@ -642,8 +427,6 @@ impl Projects {
             .ok()
     }
 
-    /// Runs `job` on the writer against the open project at `path`, after every job sent before
-    /// it, and answers with what it gives; a project no longer open is an error.
     pub fn on_writer<T: Send + 'static>(
         &self,
         path: &Path,
@@ -652,8 +435,6 @@ impl Projects {
         on_writer(&self.inner, path, job)
     }
 
-    /// Starts moving `project` to `target` on the writer, and returns at once; see [`switch`]. The
-    /// window calls this and the read-back below once it has its hold (AR-289).
     #[cfg(test)]
     pub fn switch_branch(&self, project: &Path, target: SafeBranch) -> Receiver<Result<Switched, SwitchError>> {
         let (tx, rx) = channel();
@@ -664,19 +445,14 @@ impl Projects {
         rx
     }
 
-    /// Starts making the branch `name` at the version `start` on the writer, and returns at once;
-    /// see [`create_branch`].
     pub fn create_branch(&self, project: &Path, name: SafeBranch, start: String) -> Receiver<Result<BranchCreated, CreateBranchError>> {
         self.ask_for_branch(project, name, BranchFrom::Version(start))
     }
 
-    /// Starts making the branch `name` from current work on the writer, and returns at once.
     pub fn create_branch_from_work(&self, project: &Path, name: SafeBranch) -> Receiver<Result<BranchCreated, CreateBranchError>> {
         self.ask_for_branch(project, name, BranchFrom::Work(None))
     }
 
-    /// Reads, off the writer, what deleting `branch` would take with it, for its confirmation. An
-    /// answer from before a switch is dropped, as any read of the versions is.
     pub fn branch_counts(&self, project: &Path, branch: SafeBranch) -> Receiver<Result<BranchCounts, String>> {
         let counts = |c: archforge_project::BranchCounts| BranchCounts {
             versions_only_here: c.versions_only_here,
@@ -686,8 +462,6 @@ impl Projects {
         self.on_a_reader(project, move |reader| reader.branch_counts(&branch).map(counts).map_err(|e| e.to_string()))
     }
 
-    /// Starts deleting `branch` on the writer, and returns at once; see [`Project::delete_branch`].
-    /// The answer is the conversations whose folders can go. Delete… on a branch row asks for it.
     pub fn delete_branch(&self, project: &Path, branch: SafeBranch) -> Receiver<Result<Vec<Uuid>, DeleteJobError>> {
         let (tx, rx) = channel();
         let asked = (generation_of(&self.inner, project), instance_of(&self.inner, project));
@@ -697,8 +471,6 @@ impl Projects {
         rx
     }
 
-    /// Starts renaming the branch `from` to `to` on the writer, and returns at once; see
-    /// [`Project::rename_branch`].
     pub fn rename_branch(&self, project: &Path, from: SafeBranch, to: SafeBranch) -> Receiver<Result<(), RenameJobError>> {
         let (tx, rx) = channel();
         let asked = (generation_of(&self.inner, project), instance_of(&self.inner, project));
@@ -708,7 +480,6 @@ impl Projects {
         rx
     }
 
-    /// Hands the making of a branch to the writer, under the project's generation now.
     fn ask_for_branch(&self, project: &Path, name: SafeBranch, from: BranchFrom) -> Receiver<Result<BranchCreated, CreateBranchError>> {
         let (tx, rx) = channel();
         let generation = generation_of(&self.inner, project);
@@ -719,15 +490,10 @@ impl Projects {
         rx
     }
 
-    /// Asks for a switch of `project` to `target` in two steps, each within the limit of a job on
-    /// the writer: the check goes to the writer now, and the move runs once the window has built
-    /// the branch's model. See [`Projects::start_switch_within`].
     pub fn start_switch(&self, project: &Path, target: SafeBranch) -> Result<SwitchSteps, SwitchError> {
         self.start_switch_within(project, target, RESTORE_LIMIT)
     }
 
-    /// [`Projects::start_switch`] within `limit` for each step. Refused while another switch of the
-    /// project is under way, which holds from here until its move has ended or been dropped.
     fn start_switch_within(&self, project: &Path, target: SafeBranch, limit: Duration) -> Result<SwitchSteps, SwitchError> {
         let under_way = Arc::new(JobWatch::default());
         {
@@ -744,9 +510,6 @@ impl Projects {
         Ok(SwitchSteps { check, moving })
     }
 
-    /// Reads back, off the writer, whether a switch moved the project. It cannot be told until the
-    /// writer has finished the job, as one still running may yet move it; whether it has is read
-    /// before the branch, so that the branch is the one the job left.
     fn read_back_switch(&self, project: &Path, target: SafeBranch, watch: Arc<JobWatch>) -> Receiver<Result<bool, String>> {
         #[cfg(test)]
         let inner = self.inner.clone();
@@ -763,8 +526,6 @@ impl Projects {
         })
     }
 
-    /// Reads back, off the writer, whether `project` is on `target`, for when a switch's answer was
-    /// lost; an error says it cannot be told, and no answer at all means the same.
     #[cfg(test)]
     pub fn read_back_branch(&self, project: &Path, target: SafeBranch) -> Receiver<Result<bool, String>> {
         self.on_a_reader(project, move |reader| {
@@ -773,7 +534,6 @@ impl Projects {
         })
     }
 
-    /// Starts restoring a version of `project` on the writer, and returns at once; see [`restore`].
     #[cfg(test)]
     pub fn restore_version(&self, project: &Path, request: RestoreRequest) -> Receiver<Result<Restored, RestoreError>> {
         let (tx, rx) = channel();
@@ -785,13 +545,10 @@ impl Projects {
         rx
     }
 
-    /// The project's switch generation now, to take when a job is asked for.
     pub fn generation_of(&self, path: &Path) -> u64 {
         generation_of(&self.inner, path)
     }
 
-    /// Tells the window, as [`looked`] does, whether a job on the conversations of `path` that looks first found
-    /// the project as Archforge left it. While work waits to be written, only a write says that it is again.
     pub fn looker(&self, path: &Path) -> impl Fn(bool) + Send + use<> {
         let (inner, path) = (self.inner.clone(), path.to_path_buf());
         move |as_left| {
@@ -803,9 +560,6 @@ impl Projects {
         }
     }
 
-    /// Runs `job` on the writer against the open project at `path`, or says why there is none, after
-    /// every job sent before it, and answers with what it gives; nothing when the writer stopped.
-    /// `generation` is the project's when the job was asked for.
     pub fn on_writer_open<T: Send + 'static>(
         &self,
         path: &Path,
@@ -822,17 +576,11 @@ impl Projects {
         rx
     }
 
-    /// Cancels a running creation and waits for it within the stop budget (std's join has no
-    /// timeout, so it polls), then stops every open project's server. Runs on exit, on the interface
-    /// thread: it may hold it for up to about twice the stop budget.
     pub fn shutdown(&self) {
-        // Whatever waits to be written reaches the project before it closes.
         if let Err(e) = flush(&self.inner) {
             log::error!("at exit: {e:?}");
         }
         self.inner.cancel.store(true, Ordering::SeqCst);
-        // A start in progress can outlast this wait (its ready budget is longer): it is then left,
-        // and the marker and recovery cover what it leaves.
         let budget = ServerOptions::new(self.inner.settings.join("servers")).stop_budget;
         let started = Instant::now();
         if let Some(worker) = lock(&self.inner.worker).take() {
@@ -845,7 +593,6 @@ impl Projects {
                 log::warn!("a project creation was still running at exit; the next start recovers what it left");
             }
         }
-        // A closing still stopping its server finishes within the same budget.
         for closer in std::mem::take(&mut *lock(&self.inner.closers)) {
             while !closer.is_finished() && started.elapsed() < budget {
                 std::thread::sleep(Duration::from_millis(20));
@@ -866,8 +613,6 @@ impl Projects {
 }
 
 impl Projects {
-    /// Lets one more read of `project` in, counted under the lock that finds its reader, so no two
-    /// can take the last place. Refused past [`MOST_READS`] and for a project no longer open.
     fn take_a_read(&self, project: &Path) -> Result<ReadUnderWay, String> {
         let readers = lock(&self.inner.readers);
         let Some(open) = readers.get(project) else {
@@ -880,8 +625,6 @@ impl Projects {
         Ok(ReadUnderWay(open.clone()))
     }
 
-    /// The job that restores a version within `limit`, the project's open instance and generation
-    /// now, before the version is read.
     fn restore_job_within(&self, project: &Path, request: RestoreRequest, limit: Duration) -> ReplacementJob {
         let asked = (generation_of(&self.inner, project), instance_of(&self.inner, project));
         let message = restored_message(&request.saved_at);
@@ -895,19 +638,11 @@ impl Projects {
         ReplacementJob { run: Box::new(run), read_back: Box::new(read_back) }
     }
 
-    /// Reads back, off the writer, whether this restore finished: the job got to its commit and the
-    /// newest version is a new one, not the one before that commit, carrying `message`. The message
-    /// alone would not do: an earlier restore of a version saved at the same time has the same text
-    /// and may still be the newest. Anything else cannot be told, never that it did not finish, as
-    /// a commit whose reply was lost may still be running; so too once the project has closed or
-    /// its branch moved, the switch's own first step included. A restore found finished clears its own mark, never another restore's.
     fn read_back_restore(&self, project: &Path, message: String, asked: (u64, u64), watch: Arc<JobWatch>) -> Receiver<Result<bool, String>> {
         let (inner, path) = (self.inner.clone(), project.to_path_buf());
         self.on_a_reader(project, move |reader| {
             #[cfg(test)]
             hold_reading(&inner, ReadingAt::Start);
-            // The baseline first: read after the page, it could be newer than the page, which
-            // would then look like a new version though nothing has happened since.
             let before = lock(&watch.before_commit).clone();
             #[cfg(test)]
             hold_reading(&inner, ReadingAt::Baseline);
@@ -917,11 +652,8 @@ impl Projects {
                 newest.is_some_and(|v| before.as_ref().is_some_and(|(b, _)| *b != v.hash) && v.description.as_deref() == Some(message.as_str()));
             #[cfg(test)]
             hold_reading(&inner, ReadingAt::Page);
-            // After the page: a switch shows its target before its generation moves, so a page
-            // read from the target is found here; one read before the switch is refused as well.
             let same_branch = reader.active_branch().ok().and_then(|name| SafeBranch::found(&name).ok());
             let same_branch = before.as_ref().is_some_and(|(_, ran_on)| same_branch.is_some_and(|now| now.same_branch(ran_on)));
-            // Under the writer's lock, so that this and its mark decide in either order.
             let mut unknown = lock(&inner.restores_unknown);
             if !made || !same_branch || asked != (generation_of(&inner, &path), instance_of(&inner, &path)) {
                 return Err("whether the restore finished could not be told".to_string());
@@ -934,10 +666,7 @@ impl Projects {
         })
     }
 
-    /// Hands the writer `project`'s newest model, counted for any described save still being checked.
     fn hand(&self, project: &Path, model: Handed) {
-        // Counted, said and sent under one lock, so the count always agrees with the writer's queue, and what
-        // becomes of older work takes back nothing of this.
         let mut handed = lock(&self.inner.handed);
         handed.entry(project.to_path_buf()).or_default().given += 1;
         lock(&self.inner.writing).entry(project.to_path_buf()).or_default().pending = true;
@@ -950,11 +679,6 @@ impl Projects {
         }
     }
 
-    /// Runs `read` with the project's reader on a thread of its own and gives its answer. Only the
-    /// short lock on the readers is taken here, so the read waits for no write and no write waits
-    /// for it. Refused past [`MOST_READS`] reads under way, and for a project no longer open: its
-    /// reader has left the map, so a later read cannot reach it. An answer read across a change of
-    /// the project's branch is dropped: the receiver sees no answer rather than another branch's.
     fn on_a_reader<T: Send + 'static, E: From<String> + Send + 'static>(
         &self,
         project: &Path,
@@ -972,7 +696,6 @@ impl Projects {
         };
         let answer = tx.clone();
         let work = move || {
-            // In this order, so that a panic gives the place back before the sender goes.
             let (answer, slot) = (answer, slot);
             let result = read(&slot.0.reader);
             drop(slot);
@@ -995,8 +718,6 @@ impl Projects {
 }
 
 impl ProjectHost for Projects {
-    /// The check's answer goes to the window from a thread of its own, worded in the language shown
-    /// when the switch was asked for; the unsaved mark is set before the model goes.
     fn begin_branch_switch(&self, project: &Path, branch: String) -> Result<BranchSwitch, String> {
         let target = SafeBranch::found(&branch).map_err(|e| SwitchError::Failed(e.to_string()).words())?;
         let SwitchSteps { check, moving } = self.start_switch(project, target).map_err(|e| e.words())?;
@@ -1021,12 +742,10 @@ impl ProjectHost for Projects {
         Ok(BranchSwitch { read, unsaved, job: moving.into_job() })
     }
 
-    /// As it was typed where Archforge made it.
     fn branch_shown(&self, stored: &str) -> String {
         SafeBranch::found(stored).map_or_else(|_| stored.to_string(), |b| b.shown())
     }
 
-    /// Worded on the wait's own thread in the language shown when the job runs.
     fn restore_job(
         &self,
         project: &Path,
@@ -1038,7 +757,6 @@ impl ProjectHost for Projects {
         self.restore_job_within(project, RestoreRequest { commit, saved_at, before_at, by, repair }, RESTORE_LIMIT)
     }
 
-    /// The name typed, stored as the project stores it; a refusal worded as the dialog says it.
     fn branch_name(&self, typed: &str) -> Result<String, String> {
         SafeBranch::typed(typed).map(|b| b.stored().to_string()).map_err(|problem| match problem {
             BranchNameProblem::Empty => tr("Enter a name."),
@@ -1048,8 +766,6 @@ impl ProjectHost for Projects {
         })
     }
 
-    /// The writer's creation at the version `start`, or with none from current work, its answer put
-    /// as the window takes it. A branch made whose record stays is made.
     fn create_branch(&self, path: &Path, name: &str, start: Option<&str>) -> Receiver<Result<(), BranchRefused>> {
         let made = |name| match start {
             Some(start) => Projects::create_branch(self, path, name, start.to_string()),
@@ -1061,7 +777,6 @@ impl ProjectHost for Projects {
         }
     }
 
-    /// The writer's creation from current work, `model` along with it.
     fn create_branch_from_saved(
         &self,
         path: &Path,
@@ -1075,7 +790,6 @@ impl ProjectHost for Projects {
         }
     }
 
-    /// The writer's rename, its answer put as the window takes it.
     fn rename_branch(&self, path: &Path, from: &str, to: &str) -> Receiver<Result<(), BranchRefused>> {
         match (SafeBranch::found(from), SafeBranch::found(to)) {
             (Ok(from), Ok(to)) => branch_answer(Projects::rename_branch(self, path, from, to), |()| {}, not_renamed),
@@ -1083,7 +797,6 @@ impl ProjectHost for Projects {
         }
     }
 
-    /// Read off the writer, as [`Projects::branch_counts`] is.
     fn branch_counts(&self, path: &Path, branch: &str) -> Receiver<Result<BranchCounts, String>> {
         match SafeBranch::found(branch) {
             Ok(branch) => Projects::branch_counts(self, path, branch),
@@ -1095,8 +808,6 @@ impl ProjectHost for Projects {
         }
     }
 
-    /// The writer's delete, its answer put as the window takes it, on a thread of its own as only
-    /// the writer can answer it.
     fn delete_branch(&self, path: &Path, name: &str) -> Receiver<Result<Vec<Uuid>, BranchNotDeleted>> {
         match SafeBranch::found(name) {
             Ok(branch) => deleted_answer(Projects::delete_branch(self, path, branch), |wait| {
@@ -1110,13 +821,10 @@ impl ProjectHost for Projects {
         }
     }
 
-    /// Opens the project on `main`, with no branch stored for it.
     fn open(&self, path: &Path) -> Receiver<Result<Opened, CreateError>> {
         self.open_on(path, None)
     }
 
-    /// Opens the project on its own thread, on the stored `branch` when that can still be opened;
-    /// otherwise on `main`, and what is opened carries the reason as a notice.
     fn open_on(&self, path: &Path, branch: Option<&str>) -> Receiver<Result<Opened, CreateError>> {
         let (tx, rx) = channel();
         let inner = self.inner.clone();
@@ -1132,20 +840,14 @@ impl ProjectHost for Projects {
         rx
     }
 
-    /// Hands the writer `project`'s newest rows, counted for any described save still being checked.
     fn write(&self, project: &Path, rows: Rows) {
         self.hand(project, Handed::Rows(rows));
     }
 
-    /// Hands the writer `project`'s model as frozen, made of `notations`, for it to build the rows in
-    /// their tables, counted as `write`'s are.
     fn write_model(&self, project: &Path, model: archforge_mof::Frozen, notations: &'static archforge_notations::Notations) {
         self.hand(project, Handed::Model(Box::new(model), notations));
     }
 
-    /// Save, under `description` when one is given. A description of the wrong shape is refused
-    /// here; a good one is checked against the kept API keys first, and only then asked of the
-    /// writer, which answers [`SaveError::Changed`] when more rows came in during the check.
     fn save(&self, project: &Path, description: Option<String>, by: SavedBy) -> Receiver<Result<Saved, SaveError>> {
         let (tx, rx) = channel();
         let generation = generation_of(&self.inner, project);
@@ -1161,18 +863,14 @@ impl ProjectHost for Projects {
         rx
     }
 
-    /// A page of the project's versions, read on a thread of its own ([`Projects::on_a_reader`]).
     fn versions(&self, project: &Path, after: Option<String>, limit: usize) -> Receiver<Result<VersionsPage, String>> {
         self.on_a_reader(project, move |reader| reader.versions(after.as_deref(), limit).map(page_of).map_err(|e| e.to_string()))
     }
 
-    /// The project's first [`MAX_BRANCHES`] branches, read on a thread of its own
-    /// ([`Projects::on_a_reader`]); see [`branch_entries`].
     fn branches(&self, project: &Path) -> Receiver<Result<(Vec<BranchEntry>, bool), String>> {
         self.on_a_reader(project, |reader| branch_entries(reader, MAX_BRANCHES))
     }
 
-    /// The model a version of the project holds, read on a thread of its own ([`Projects::on_a_reader`]).
     fn read_version(&self, project: &Path, commit: String) -> Receiver<VersionRead> {
         let inner = self.inner.clone();
         self.on_a_reader(project, move |reader| {
@@ -1181,8 +879,6 @@ impl ProjectHost for Projects {
         })
     }
 
-    /// The model a version on another branch's line holds, read as [`Projects::read_version`] reads;
-    /// a name that can't be used has no versions to read.
     fn read_branch_version(&self, project: &Path, branch: &str, commit: String) -> Receiver<VersionRead> {
         let (inner, branch) = (self.inner.clone(), SafeBranch::found(branch));
         self.on_a_reader(project, move |reader| {
@@ -1192,7 +888,6 @@ impl ProjectHost for Projects {
         })
     }
 
-    /// The branch the project is on, from its reader: it waits for no write.
     fn current_branch(&self, project: &Path) -> Option<String> {
         lock(&self.inner.readers).get(project).map(|open| open.reader.current_branch().stored().to_string())
     }
@@ -1206,7 +901,6 @@ impl ProjectHost for Projects {
         let inner = self.inner.clone();
         let path = project.to_path_buf();
         let reply = tx.clone();
-        // Its server stops off the interface thread; what waits for it is written first.
         match std::thread::Builder::new().name("archforge-close".into()).spawn(move || close_job(&inner, &path, &reply)) {
             Ok(handle) => {
                 let mut closers = lock(&self.inner.closers);
@@ -1232,7 +926,6 @@ impl ProjectHost for Projects {
         let (tx, rx) = channel();
         let inner = self.inner.clone();
         let reply = tx.clone();
-        // `dolt version` runs off the interface thread; one that is found is kept for every project.
         let looked = std::thread::Builder::new().name("archforge-dolt".into()).spawn(move || {
             let answer = dolt(&inner).map(|_| ()).map_err(|e| match e {
                 CreateError::DoltMissing { detail } | CreateError::Failed { detail } | CreateError::FolderUnusable { detail } => detail,
@@ -1253,7 +946,6 @@ impl ProjectHost for Projects {
         let reply = tx.clone();
         match std::thread::Builder::new().name("archforge-create".into()).spawn(move || job(&inner, &folder, &name, &reply)) {
             Ok(handle) => {
-                // An earlier worker has finished or waits on the job lock; exit waits for the newest.
                 *lock(&self.inner.worker) = Some(handle);
             }
             Err(e) => {
@@ -1264,7 +956,6 @@ impl ProjectHost for Projects {
     }
 }
 
-/// One creation, on the worker thread.
 fn job(inner: &Inner, folder: &Path, name: &str, reply: &Sender<Result<Opened, CreateError>>) {
     let _job = lock(&inner.job);
     if let Err(e) = room(inner) {
@@ -1280,7 +971,6 @@ fn job(inner: &Inner, folder: &Path, name: &str, reply: &Sender<Result<Opened, C
         let hooks = Hooks { cancel: Some(inner.cancel.clone()), ..Hooks::default() };
         let project =
             Project::create_with(&dolt, &opts, folder, name, &inner.created_by, &archforge_project::timestamp(now), &hooks).map_err(kind)?;
-        // The project records which model it holds; each table comes with the first rows that go there.
         match schema(inner).and_then(|s| project.prepare_model(&s).map_err(kind)) {
             Ok(()) => Ok(project),
             Err(e) => {
@@ -1291,7 +981,6 @@ fn job(inner: &Inner, folder: &Path, name: &str, reply: &Sender<Result<Opened, C
     });
     let answer = match result {
         Ok(project) if inner.cancel.load(Ordering::SeqCst) => {
-            // Quitting while it ran: the project exists and is closed again, not kept open.
             let _ = project.close();
             Err(CreateError::Failed { detail: "Archforge is quitting".into() })
         }
@@ -1308,12 +997,8 @@ fn job(inner: &Inner, folder: &Path, name: &str, reply: &Sender<Result<Opened, C
     let _ = reply.send(answer);
 }
 
-/// One opening, on the worker thread: the project's server, its model's tables and rows. A project
-/// holding diagrams of kinds no notation knows is refused before anything is written.
 fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Result<Opened, CreateError>>) {
     let _job = lock(&inner.job);
-    // A project already open is read where it is (the window shows its tab when it has one),
-    // after what waits for it was written.
     let same = |p: &&Project| std::fs::canonicalize(path).is_ok_and(|c| c == p.path() || std::fs::canonicalize(p.path()).is_ok_and(|q| q == c));
     let held = lock(&inner.open).iter().find(same).map(|p| p.path().to_path_buf());
     if let Some(held) = held
@@ -1325,10 +1010,7 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
     let open = lock(&inner.open);
     if let Some(project) = open.iter().find(same) {
         let answer = schema(inner).and_then(|s| {
-            // Nothing that came in is taken over: a tab the project has goes on showing the model it has, and
-            // these rows go nowhere. The window hears of it, as after any other look.
             let read = project.read_work(&s).inspect_err(|e| looked::<()>(inner, project.path(), Err(e)));
-            // A merge made by hand since it opened is checked like any other, and its refusal says more.
             project.check_history(&project.current_branch(), &s).map_err(kind)?;
             let archforge_project::Work { rows, unsaved } = read.map_err(kind)?;
             Ok(Opened {
@@ -1351,8 +1033,6 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
     let result = dolt(inner).and_then(|dolt| {
         let opts = ServerOptions::new(inner.settings.join("servers"));
         let project = Project::open(&dolt, &opts, path).map_err(kind)?;
-        // Before anything that writes (recovery, the stored branch's checks, the preparation):
-        // refused as it is, with no tab opened.
         let unread = match known_kinds_only(&project, stored, |name| project.branch_named(name)) {
             Ok(unread) => unread,
             Err(e) => {
@@ -1360,31 +1040,22 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
                 return Err(e);
             }
         };
-        // Provisional, for recovery alone: told which branch it may open on, so that recovery keeps
-        // it, before anything lists or reads branches. `open_on_stored` below settles the branch.
-        // A record naming a stored branch that has gone is logged as protected, not as no branch;
-        // the record is removed all the same.
         if let Some(wanted) = stored.and_then(|name| SafeBranch::found(name).ok()) {
             project.set_current_branch(wanted);
         }
         project.recover_creation();
         let read = schema(inner).and_then(|s| {
             let notice = match (unread.stored, stored) {
-                // A stored branch whose kinds were not read is not opened, so not written: `main` is.
                 (Some(why), Some(name)) => {
                     project.set_current_branch(SafeBranch::default());
                     Some(branch_notice(name, why))
                 }
                 _ => stored.and_then(|name| project.open_on_stored(name, &s).err().map(|e| branch_notice(name, e))),
             };
-            // Fallen back to a `main` whose kinds could not be read: refused with why, before it is
-            // prepared. Before this, only recovery and the stored branch's checks ran, and they wrote
-            // to no branch whose kinds were not read and known.
             if let Some(e) = unread.main.filter(|_| project.current_branch().same_branch(&SafeBranch::default())) {
                 return Err(e);
             }
             let archforge_project::Work { rows, unsaved } = project.open_model(&s).map_err(kind)?;
-            // Damaged conversations never keep the model from opening: the chat panel says why.
             if let Err(e) = project.open_chats(&now()) {
                 log::warn!("the conversations of {} were not prepared: {e}", project.path().display());
             }
@@ -1417,15 +1088,6 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
     let _ = reply.send(answer);
 }
 
-/// Refuses a project just opened when the diagrams of a branch it could open on, the one `stored`
-/// names and `main`, are of kinds no notation knows, naming those kinds as stored, the stored
-/// branch's first, each once and at most [`MOST_UNKNOWN_KINDS`]: read raw, so before anything is
-/// written. `lookup` finds the branch a stored name means ([`Project::branch_named`]). A stored
-/// branch that is gone opens nowhere and is not read. One whose kinds cannot be read, or that cannot
-/// be looked up (its name not one, or the lookup failing), is not opened, so never written, and
-/// `main` opens with the reason, so a damaged branch never keeps the project from opening. Once the
-/// stored branch is read, `main` is only where the opening falls back to: a `main` whose kinds
-/// cannot be read then refuses only that fallback, with the reason given back here.
 fn known_kinds_only(
     project: &Project,
     stored: Option<&str>,
@@ -1442,7 +1104,6 @@ fn known_kinds_only(
             Ok(found) => (kinds, read) = (found, true),
             Err(e) => unread = not_read(branch.stored(), &e),
         },
-        // A lookup that failed now may not fail when the branch is opened: it is not read, so not opened.
         Some((name, Err(archforge_project::StoredBranch::CannotOpen(why)))) => unread = not_read(name, &why),
         _ => {}
     }
@@ -1460,15 +1121,11 @@ fn known_kinds_only(
     if kinds.is_empty() { Ok(KindsUnread { stored: unread, main: fallback }) } else { Err(CreateError::UnsupportedKinds { kinds }) }
 }
 
-/// What an opening goes on with once the kinds were read: why the stored branch is not opened, its
-/// kinds not having been read, and why `main` may not be fallen back to, its kinds not having been.
 struct KindsUnread {
     stored: Option<archforge_project::StoredBranch>,
     main: Option<CreateError>,
 }
 
-/// Adds `more` to `kinds` after them, a kind already there not again, until there are
-/// [`MOST_UNKNOWN_KINDS`].
 fn add_kinds(kinds: &mut Vec<String>, more: Vec<String>) {
     for kind in more {
         if kinds.len() < MOST_UNKNOWN_KINDS && !kinds.contains(&kind) {
@@ -1477,8 +1134,6 @@ fn add_kinds(kinds: &mut Vec<String>, more: Vec<String>) {
     }
 }
 
-/// The window's words for why the branch `stored` did not open. A name made in Archforge is shown
-/// as it was typed.
 fn branch_notice(stored: &str, why: archforge_project::StoredBranch) -> BranchNotice {
     let name = SafeBranch::found(stored).map_or_else(|_| stored.to_string(), |b| b.shown());
     match why {
@@ -1487,7 +1142,6 @@ fn branch_notice(stored: &str, why: archforge_project::StoredBranch) -> BranchNo
     }
 }
 
-/// Refuses another project when [`MAX_OPEN`] are open.
 fn room(inner: &Inner) -> Result<(), CreateError> {
     if lock(&inner.open).len() >= MAX_OPEN {
         return Err(CreateError::Failed { detail: format!("{MAX_OPEN} projects are open; close one to open another") });
@@ -1495,7 +1149,6 @@ fn room(inner: &Inner) -> Result<(), CreateError> {
     Ok(())
 }
 
-/// A project ready to be open joins the open ones.
 fn adopt(inner: &Inner, project: Project) -> Result<(), CreateError> {
     let mut open = lock(&inner.open);
     if open.len() >= MAX_OPEN {
@@ -1509,9 +1162,6 @@ fn adopt(inner: &Inner, project: Project) -> Result<(), CreateError> {
     Ok(())
 }
 
-/// Closes the project at `path`, one job at a time: what waits for it is written, then its server
-/// stops. When its changes cannot be written it stays open and the answer says why, so the window
-/// keeps its tab and nothing is lost.
 fn close_job(inner: &Arc<Inner>, path: &Path, reply: &Sender<Result<(), String>>) {
     let _job = lock(&inner.job);
     if let Err(e) = flush_one(inner, path) {
@@ -1537,11 +1187,6 @@ fn close_job(inner: &Arc<Inner>, path: &Path, reply: &Sender<Result<(), String>>
     let _ = reply.send(Ok(()));
 }
 
-/// Closes a project without writing what waits for it: the writer forgets its waiting rows, then
-/// the project closes. With `reset` (Don't save) it is first put back to its last save, and a
-/// reset that fails keeps it open, saying why; without (Close without writing) what was written
-/// stays, unsaved, for the next opening. A writer too busy to let go keeps it open too, so no
-/// forgotten rows can reach it later.
 fn discard_job(inner: &Arc<Inner>, path: &Path, reset: bool, reply: &Sender<Result<(), String>>) {
     let _job = lock(&inner.job);
     let busy = || {
@@ -1549,16 +1194,12 @@ fn discard_job(inner: &Arc<Inner>, path: &Path, reset: bool, reply: &Sender<Resu
         "the changes are still being written; try again in a moment".to_string()
     };
     if reset {
-        // On the writer, after every job sent before it: what waits is forgotten, the conversations
-        // are kept, then the model goes back to its last save.
         let (done, answer) = channel();
         let claim = Arc::new(AtomicBool::new(false));
         let undone = match writer(inner).send(Job::Discard(path.to_path_buf(), claim.clone(), done)) {
             Ok(()) => match answer.recv_timeout(FLUSH_BUDGET) {
                 Ok(answer) => answer,
-                // Given up on before the writer took it: it will not run.
                 Err(_) if claim.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok() => Err(busy()),
-                // The writer has taken it: its answer comes once the reset ends.
                 Err(_) => answer.recv().unwrap_or_else(|_| Err("the writer stopped".into())),
             },
             Err(_) => Err(busy()),
@@ -1597,8 +1238,6 @@ fn discard_job(inner: &Arc<Inner>, path: &Path, reset: bool, reply: &Sender<Resu
 }
 
 impl Projects {
-    /// Closes `project` without writing what waits for it, off the interface thread; with `reset`
-    /// put back to its last save first.
     fn close_unwritten(&self, project: &Path, reset: bool) -> Receiver<Result<(), String>> {
         let (tx, rx) = channel();
         let inner = self.inner.clone();
@@ -1620,12 +1259,10 @@ impl Projects {
 
 #[cfg(test)]
 impl Projects {
-    /// Waits until what waits for `project` is written, as a closing does first.
     pub(crate) fn flush_for_test(&self, project: &Path) -> Result<(), String> {
         flush_one(&self.inner, project)
     }
 
-    /// Runs `statement` on `branch` of the open `project`, as another program would.
     pub(crate) fn run_outside(&self, project: &Path, branch: &str, statement: &str) {
         let open = lock(&self.inner.open);
         let open = open.iter().find(|p| p.path() == project).expect("it is open");
@@ -1633,7 +1270,6 @@ impl Projects {
     }
 }
 
-/// The model's tables, described once from every notation's storage.
 fn schema(inner: &Inner) -> Result<Arc<ModelSchema>, CreateError> {
     #[cfg(test)]
     if inner.fail_schema.swap(false, Ordering::SeqCst) {
@@ -1654,7 +1290,6 @@ fn schema(inner: &Inner) -> Result<Arc<ModelSchema>, CreateError> {
     Ok(s)
 }
 
-/// The writer's inbox, starting the writer with the first job.
 fn writer(inner: &Arc<Inner>) -> Sender<Job> {
     let mut held = lock(&inner.writer);
     if let Some(tx) = held.as_ref() {
@@ -1669,15 +1304,8 @@ fn writer(inner: &Arc<Inner>) -> Sender<Job> {
     tx
 }
 
-/// The writer: each project's newest rows once changes settle; a save writes what waits, then
-/// commits. Rows that failed to be written are tried again with the next change or Save, not on a
-/// timer. What waits is one set of rows per open project at most.
 fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
     let mut waiting: BTreeMap<PathBuf, Handed> = BTreeMap::new();
-    // Whether the last write left rows behind, which then wait for the next change or Save. It
-    // changes only when a write was tried, or new rows come in, which any write needs first: so
-    // forgetting one project's rows says nothing of another's, and a value left over with nothing
-    // waiting is cleared before it can matter.
     let mut failed = false;
     loop {
         let job = if !waiting.is_empty() && !failed {
@@ -1720,7 +1348,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                     let _ = reply.send(Err(SaveError::BranchChanged));
                     continue;
                 }
-                // Before anything is written: the rows that came in stay waiting, as any others do.
                 if let (Some((p, ..)), Some(d)) = (&project, &described)
                     && lock(&inner.handed).get(p).map_or(0, |handed| handed.taken) != d.handed
                 {
@@ -1730,7 +1357,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                 write_waiting(inner, &mut waiting);
                 failed = !waiting.is_empty();
                 let answer = match project {
-                    // A save needs its own project's rows written; a flush needs all.
                     Some((p, ..)) if waiting.contains_key(&p) => Err(save_refused(unwritten(inner, &p))),
                     Some((p, by, _)) => commit(inner, &p, described.map(|d| d.text), &by),
                     None => match waiting.keys().next() {
@@ -1750,7 +1376,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
             }
             Some(Job::Discard(project, claim, reply)) => {
                 if claim.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-                    // The closing stopped waiting and kept the project open: nothing changes.
                     continue;
                 }
                 let undone = lock(&inner.open).iter().find(|p| p.path() == project).map(|p| p.discard(&now()));
@@ -1761,8 +1386,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                     }
                     None => Err(format!("{} is no longer open", project.display())),
                 };
-                // The rows waiting are forgotten only once the model is back at its save: a refused
-                // Don't save keeps the project open with every change it shows.
                 if answer.is_ok() {
                     waiting.remove(&project);
                 }
@@ -1771,7 +1394,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
             Some(Job::Chat(project, generation, job)) => {
                 let open = lock(&inner.open);
                 let moved = generation != generation_of(inner, &project);
-                // A failing job never stops the writer: the model's rows still get written.
                 let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     job(if moved { Err(NoProject::OtherBranch) } else { open.iter().find(|p| p.path() == project).ok_or(NoProject::NotOpen) })
                 }));
@@ -1784,12 +1406,10 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
             }
             Some(Job::Switch(project, target, asked, under_way, shown, reply)) => {
                 if under_way.claim.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-                    // The wait gave up on it before it started: it must not run late.
                     continue;
                 }
                 let answer = switch(inner, &project, target, asked, &shown, &mut waiting, &mut failed);
                 under_way.finished.store(true, Ordering::SeqCst);
-                // Released before the answer, so whoever has the answer can ask again at once.
                 drop(under_way);
                 let _ = reply.send(answer);
             }
@@ -1804,7 +1424,6 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
             }
             Some(Job::Restore(project, request, generation, instance, watch, reply)) => {
                 if watch.claim.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-                    // The wait gave up on it before it started: it must not run late.
                     continue;
                 }
                 let answer = restore(inner, &project, request, (generation, instance), &watch, &mut waiting, &mut failed);
@@ -1824,13 +1443,11 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
     }
 }
 
-/// Why `project`'s rows could not be written, as the last write said.
 fn unwritten(inner: &Inner, project: &Path) -> WriteError {
     let said = lock(&inner.writing).get(project).and_then(|w| w.error.clone());
     said.unwrap_or_else(|| WriteError::Failed("the changes could not be written".into()))
 }
 
-/// The answer of a save whose rows could not be written.
 fn save_refused(why: WriteError) -> SaveError {
     match why {
         WriteError::ChangedOutside => SaveError::ChangedOutside,
@@ -1838,7 +1455,6 @@ fn save_refused(why: WriteError) -> SaveError {
     }
 }
 
-/// Why the project could not be written, in the shell's terms.
 fn write_error(e: archforge_project::Error) -> WriteError {
     match e {
         archforge_project::Error::ChangedOutside => WriteError::ChangedOutside,
@@ -1846,8 +1462,6 @@ fn write_error(e: archforge_project::Error) -> WriteError {
     }
 }
 
-/// Keeps for the window what a job other than a write found of changes from outside in `project`: one stops
-/// Archforge from saving until a job goes through again. Another failure says nothing of that.
 fn looked<T>(inner: &Inner, project: &Path, answer: Result<T, &archforge_project::Error>) {
     let mut states = lock(&inner.writing);
     match answer {
@@ -1864,8 +1478,6 @@ fn looked<T>(inner: &Inner, project: &Path, answer: Result<T, &archforge_project
     }
 }
 
-/// Says that the writer has nothing of `project` left to write, and that nothing is wrong with writing to it. Work
-/// handed over since, which the writer has not taken from its queue yet, goes on waiting.
 fn waits_no_more(inner: &Inner, project: &Path) {
     let handed = lock(&inner.handed);
     let mut states = lock(&inner.writing);
@@ -1876,8 +1488,6 @@ fn waits_no_more(inner: &Inner, project: &Path) {
     }
 }
 
-/// Writes the waiting rows to their projects; those that fail stay waiting, and each project's
-/// state says how its own writing stands. Rows for a project that is no longer open are dropped.
 fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
     let targets: Vec<PathBuf> = waiting.keys().cloned().collect();
     for target in targets {
@@ -1890,8 +1500,6 @@ fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
             continue;
         };
         let Some(handed) = waiting.get_mut(&target) else { continue };
-        // A model handed over frozen is built here, off the interface thread, once: a write that
-        // fails after keeps its rows. One that can't be built waits as a write that failed does.
         if let Handed::Model(model, notations) = handed {
             let (tables, junctions) = notations.storage();
             match model.rows(&tables, &junctions) {
@@ -1924,8 +1532,6 @@ fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
     }
 }
 
-/// Records that `target`'s rows still wait, and why the write failed; the same failure again is
-/// logged once.
 fn failed_write(inner: &Inner, target: &Path, e: WriteError) {
     let mut states = lock(&inner.writing);
     let state = states.entry(target.to_path_buf()).or_default();
@@ -1936,11 +1542,6 @@ fn failed_write(inner: &Inner, target: &Path, e: WriteError) {
     state.error = Some(e);
 }
 
-/// Moves `path` to `target`, on the writer, after everything [`checked_target`] does. Only then do
-/// the connections move, the change ledger start again and, last, the generation move: a job
-/// asked for before that last step has the old generation and is refused when the writer reaches
-/// it. A branch the project is on already, in any case, moves nothing. The project goes by the state
-/// `shown`, as the first step left it.
 fn switch(
     inner: &Inner,
     path: &Path,
@@ -1958,7 +1559,6 @@ fn switch(
     match moved {
         Err(SwitchError::AlreadyOnIt) => Ok(Switched::AlreadyThere),
         Ok(there) => {
-            // What still waited is in this branch. What came in from outside stays on the branch left.
             if waiting.remove(path).is_some() {
                 *failed = !waiting.is_empty();
                 waits_no_more(inner, path);
@@ -1970,10 +1570,6 @@ fn switch(
     }
 }
 
-/// The first step of a switch, on the writer: what [`checked_target`] does, and no move. The
-/// target's checks may upgrade its tables, which stays: the project stays on the branch it was on.
-/// A target holding diagrams of kinds no notation knows is refused before those checks, so it is
-/// not written. What it read is left in `shown` for the move.
 fn check_switch(
     inner: &Inner,
     path: &Path,
@@ -1989,16 +1585,6 @@ fn check_switch(
     })
 }
 
-/// What both steps of a switch do, in this order, on the writer: a job from before a close or
-/// another switch is refused, and so is the branch the project is on, before anything is written;
-/// what waits is written, and may go on waiting; work that waits is why it stops here, unless a change from
-/// outside was known before that, as only then was the person told what becomes of the work; the target's
-/// checks that write nothing run and its diagram kinds are read raw, and a target holding kinds no notation
-/// knows is refused, naming them as an opening does, with nothing more written (AR-394's first decision: a
-/// refused branch is not written at all); the target is checked, which may upgrade its tables, and its model
-/// built; work that waits is why it stops here, unless the target holds it already; the waiting conversations
-/// are committed, which does not stop the switch when it fails, as their rows stay uncommitted on the
-/// branch left; and `then` runs on the result. `failed` changes only once the write has been tried.
 fn checked_target<T>(
     inner: &Inner,
     path: &Path,
@@ -2041,29 +1627,18 @@ fn checked_target<T>(
     then(project, read)
 }
 
-/// Whether a branch holds the work that `waits`, `there` being the rows read from it: going to one that does
-/// leaves nothing behind. Work that cannot be compared is taken for other work.
 fn is_there(waits: &Handed, there: &Rows) -> bool {
     matches!(waits, Handed::Rows(rows) if same_model(rows, there))
 }
 
-/// Whether the rows `one` and `other` are the same model: the same elements, and in each list the same entries in
-/// the same order. Rows that cannot be compared are taken for two models.
 pub fn same_model(one: &Rows, other: &Rows) -> bool {
     let (tables, mut lists) = archforge_notations::NOTATIONS.storage();
     for list in &mut lists {
-        // Also where the metamodel gives the order no meaning, as a person sees it all the same. Where nobody
-        // does, rows stand in the order of their ids.
         list.ordered = true;
     }
-    // As long as it takes: this runs on the writer.
     compare(one, other, &tables, &lists, usize::MAX).is_ok_and(|differences| differences.is_empty())
 }
 
-/// Refuses a switch to `target` when it holds diagrams of kinds no notation knows, naming them as an
-/// opening does, or when its kinds cannot be read: read raw, so before anything is written to it.
-/// The target's own checks that write nothing come first, so a branch that is gone, damaged or
-/// scripted is refused for that, as before.
 fn known_kinds_on(project: &Project, target: &SafeBranch) -> Result<(), SwitchError> {
     project.check_branch_settings(target).map_err(SwitchError::Checks)?;
     let accepted = archforge_notations::NOTATIONS.kinds();
@@ -2071,9 +1646,6 @@ fn known_kinds_on(project: &Project, target: &SafeBranch) -> Result<(), SwitchEr
     if kinds.is_empty() { Ok(()) } else { Err(SwitchError::UnsupportedKinds { kinds, accepted }) }
 }
 
-/// Whether what `classified` found means the restore goes on. A comparison too large to finish
-/// goes on, as the commit still finds out when nothing differs, at the cost of a possibly needless
-/// version of the unsaved work.
 fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, RestoreError> {
     match found {
         Ok(differences) => Ok(!differences.is_empty()),
@@ -2082,30 +1654,6 @@ fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, Restor
     }
 }
 
-/// Restores a version of `path` as a new version, on the writer. In this order: what waits is
-/// written; a version holding diagrams of kinds no notation knows is refused, as an opening refuses
-/// it, with nothing more written or made; the version is compared with what is stored, and when
-/// nothing differs nothing more is written or made; unsaved work is kept as a version; the version's
-/// rows are written in today's table shape, which leaves `settings` and the conversations as they are;
-/// and they are committed. Each of these steps is taken only while nothing else has changed the project.
-///
-/// The comparison is here, not in the window as step 6 of the design's order has it: this spares
-/// the frame and compares what is really stored, and nothing has been written at this point.
-///
-/// | Fails at | Versions made | The working set | The answer |
-/// |---|---|---|---|
-/// | The version's diagram kinds | None | Unchanged | [`RestoreError::UnsupportedKinds`] |
-/// | Keeping the work: no version | None | Unchanged | [`RestoreError::WorkNotKept`] |
-/// | Keeping the work: cannot tell | Perhaps that one | Unchanged | [`RestoreError::WorkUnknown`] |
-/// | Writing the rows, however it failed | Any of the work | The work's rows are written back | [`RestoreError::NotRestored`] |
-/// | The commit: no version | Any of the work | The work's rows are written back | [`RestoreError::NotRestored`] |
-/// | The commit: cannot tell | Any of the work, perhaps the restore | Left alone: nothing is written over it | [`RestoreError::CannotTell`] |
-/// | A change from outside, before the rows | Perhaps the work with that change | Unchanged | [`RestoreError::ChangedOutside`] |
-/// | A change from outside, later | Any of the work, perhaps the restore with that change | Left alone: the work's rows wait | [`RestoreError::ChangedOutside`] |
-///
-/// A commit that reported a failure but moved `HEAD` has finished, unless its version took in a change
-/// from outside. Rows written back are written as autosave writes them, and wait for the next change if
-/// that fails too.
 fn restore(
     inner: &Inner,
     path: &Path,
@@ -2141,15 +1689,12 @@ fn restore(
         open_as_asked(inner, path, (generation, instance), (RestoreError::Reopened, RestoreError::BranchChanged, RestoreError::NotOpen))?;
     let project = &open[at];
     let version = project.read_model_at(&schema, &request.commit).map_err(RestoreError::Version)?;
-    // Before the comparison, the work's version and the version's rows: one an opening would refuse
-    // is never written in (AR-551).
     known_kinds_in(&version)?;
     let current = project.read_work(&schema).map_err(stopped_by)?.rows;
     if !differs(archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &current, &version, &request.repair))? {
         return Ok(Restored::Same { kept_work: false });
     }
     let replaced = replace(inner, project, &schema, &request, &version, watch);
-    // While the project is still open: its closing, which forgets this, comes after.
     if matches!(replaced, Err(Stop::CannotTell { .. })) {
         let mut unknown = lock(&inner.restores_unknown);
         if !watch.confirmed.load(Ordering::SeqCst) {
@@ -2166,7 +1711,6 @@ fn restore(
             *failed = !waiting.is_empty();
             Err(RestoreError::NotRestored { why, kept_work, written_back: !waiting.contains_key(path) })
         }
-        // They wait, as nothing is written over what came in: the work on screen is written when that goes.
         Err(Stop::ChangedOutside { kept_work }) => {
             waiting.insert(path.to_path_buf(), Handed::Rows(current));
             write_waiting(inner, waiting);
@@ -2177,7 +1721,6 @@ fn restore(
     }
 }
 
-/// Why a restore could not look at the work, before it wrote anything.
 fn stopped_by(error: archforge_project::Error) -> RestoreError {
     match error {
         archforge_project::Error::ChangedOutside => RestoreError::ChangedOutside { kept_work: false },
@@ -2185,13 +1728,8 @@ fn stopped_by(error: archforge_project::Error) -> RestoreError {
     }
 }
 
-/// The most bytes of a kind a refused restore names, as an opening's reading of the kinds cuts it.
 const RESTORED_KIND_BYTES: usize = 256;
 
-/// Refuses a version's `rows` holding diagrams of kinds no notation knows, naming those kinds as
-/// stored, as an opening names them: each cut to [`RESTORED_KIND_BYTES`] at a character boundary,
-/// once, and at most [`MOST_UNKNOWN_KINDS`]; and the kinds the notations know. The notations'
-/// check gives each such diagram; of those, only the kinds named are copied into the refusal.
 fn known_kinds_in(rows: &Rows) -> Result<(), RestoreError> {
     let (tables, _) = archforge_notations::NOTATIONS.storage();
     archforge_notations::NOTATIONS.check_kinds_in_rows(rows, &tables).map_err(|refused| {
@@ -2208,8 +1746,6 @@ fn known_kinds_in(rows: &Rows) -> Result<(), RestoreError> {
     })
 }
 
-/// Hands a restore to the writer and returns its answer's channel at once, as a [`Job`]'s callback
-/// must. The limit's clock starts first, and a thread of its own waits for the writer within it.
 fn start_restore(
     inner: Arc<Inner>,
     path: PathBuf,
@@ -2233,12 +1769,10 @@ fn start_restore(
         let _ = answer.send(Err(JobFailure::Failed(format!("the restore could not start: {e}"))));
         return gives;
     }
-    // Should the writer have stopped, the reply's sender goes with the job, and the wait ends.
     let _ = writer(&inner).send(Job::Restore(path, request, generation, instance, watch, reply));
     gives
 }
 
-/// Waits for a restore's reply within `deadline` and gives the job's answer.
 fn forwarded(
     from_writer: &Receiver<Result<Restored, RestoreError>>,
     claim: &AtomicBool,
@@ -2248,8 +1782,6 @@ fn forwarded(
     answered(waited(from_writer, deadline, cancel), claim, job_answer, not_going_ahead)
 }
 
-/// Waits for the writer's reply until `deadline` or until Archforge exits; none if neither brought
-/// one, or the reply was lost.
 fn waited<T>(from_writer: &Receiver<T>, deadline: Instant, cancel: &AtomicBool) -> Option<T> {
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -2261,9 +1793,6 @@ fn waited<T>(from_writer: &Receiver<T>, deadline: Instant, cancel: &AtomicBool) 
     }
 }
 
-/// A job's answer once [`waited`] has ended. With no reply the claim decides, in one step: a job
-/// not started never will be, which is a plain failure; one that has started has an outcome nobody
-/// can tell yet.
 fn answered<T>(reply: Option<T>, claim: &AtomicBool, answer: fn(T) -> Result<(), JobFailure>, not_started: fn() -> String) -> Result<(), JobFailure> {
     match reply {
         Some(reply) => answer(reply),
@@ -2272,7 +1801,6 @@ fn answered<T>(reply: Option<T>, claim: &AtomicBool, answer: fn(T) -> Result<(),
     }
 }
 
-/// Runs `wait` on a thread of its own that a closing or an exit can wait for.
 fn spawn_wait(inner: &Inner, wait: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     let handle = std::thread::Builder::new().name("archforge-job-wait".into()).spawn(wait)?;
     let mut closers = lock(&inner.closers);
@@ -2281,8 +1809,6 @@ fn spawn_wait(inner: &Inner, wait: impl FnOnce() + Send + 'static) -> std::io::R
     Ok(())
 }
 
-/// Asks the writer for the first step of a switch and returns its answer's channel at once. An
-/// answer that does not come is [`SwitchError::NoAnswer`]: a check that still runs moves nothing.
 fn ask_for_check(
     inner: Arc<Inner>,
     path: PathBuf,
@@ -2302,13 +1828,10 @@ fn ask_for_check(
         let _ = told.send(Err(SwitchError::Failed(format!("the switch could not start: {e}"))));
         return check;
     }
-    // Should the writer have stopped, the reply's sender goes with the job, and the wait ends.
     let _ = writer(&inner).send(Job::CheckSwitch(path, target, asked, shown, reply));
     check
 }
 
-/// Hands the move of a switch to the writer and returns its answer's channel at once, as a
-/// [`ReplacementJob`]'s callback must. The limit's clock starts first.
 fn start_move(
     inner: Arc<Inner>,
     path: PathBuf,
@@ -2327,7 +1850,6 @@ fn start_move(
             archforge_ui_egui::i18n::set_language(language);
             let reply = waited(&from_writer, deadline, &inner.cancel);
             let outcome = answered(reply, &under_way.claim, switch_answer, || SwitchError::NoAnswer.words());
-            // Released before the answer, as the writer does.
             drop(under_way);
             let _ = answer.send(outcome);
         }
@@ -2340,7 +1862,6 @@ fn start_move(
     gives
 }
 
-/// A switch's answer as a [`ReplacementJob`] gives it, in the language of the thread it is made on.
 fn switch_answer(answer: Result<Switched, SwitchError>) -> Result<(), JobFailure> {
     answer.map(|_| ()).map_err(|error| {
         log::warn!("a switch stopped: {error}");
@@ -2348,15 +1869,10 @@ fn switch_answer(answer: Result<Switched, SwitchError>) -> Result<(), JobFailure
     })
 }
 
-/// What the log says of a restore that stopped: the exact reason, which the person's message may
-/// put together with others.
 fn stop_note(error: &RestoreError) -> String {
     format!("a restore stopped: {error}")
 }
 
-/// A restore's answer as a [`Job`] gives it, in the language of the thread it is made on. Only a
-/// commit that cannot be told is unclear. Each message is one whole sentence for its translator; a
-/// `{why}` in one is the project's own reason, in English, as its errors are wherever they show.
 fn job_answer(answer: Result<Restored, RestoreError>) -> Result<(), JobFailure> {
     let error = match answer {
         Ok(Restored::Version { .. }) => return Ok(()),
@@ -2376,7 +1892,6 @@ fn job_answer(answer: Result<Restored, RestoreError>) -> Result<(), JobFailure> 
         }
         RestoreError::OutcomeUnknown => JobFailure::Failed(earlier_unknown()),
         RestoreError::ChangedOutside { kept_work: false } => JobFailure::Failed(WriteError::ChangedOutside.words()),
-        // What to do now stands in the status bar; that the work is safe stands only here.
         RestoreError::ChangedOutside { kept_work: true } => {
             let why = archforge_project::Error::ChangedOutside.to_string();
             JobFailure::WorkSaved(fmt(&not_restored_template(true, true), &[("why", &why)]))
@@ -2391,7 +1906,6 @@ fn job_answer(answer: Result<Restored, RestoreError>) -> Result<(), JobFailure> 
     })
 }
 
-/// The sentence for a restore that wrote its rows and could not finish, by what became of the work.
 fn not_restored_template(kept_work: bool, written_back: bool) -> String {
     match (kept_work, written_back) {
         (false, true) => tr("The version could not be restored: {why}"),
@@ -2401,45 +1915,33 @@ fn not_restored_template(kept_work: bool, written_back: bool) -> String {
     }
 }
 
-/// The sentence for a restore whose work was kept and whose rows wait for the next change.
 fn kept_and_waiting() -> String {
     tr("The version could not be restored: {why}. Your unsaved work was kept as a version, and it will be written with your next change.")
 }
 
-/// The message of a restore refused as an earlier one's outcome could not be told.
 fn earlier_unknown() -> String {
     tr("Archforge could not tell whether an earlier restore finished. Close the project and open it again before restoring.")
 }
 
-/// The message of a restore that could not go ahead, whichever way the project had changed.
 fn not_going_ahead() -> String {
     tr("The restore could not go ahead because the project changed or was busy, so nothing was restored.")
 }
 
-/// The message of the version a restore makes of the version saved at `saved_at`.
 fn restored_message(saved_at: &str) -> String {
     format!("Restored the version of {saved_at}")
 }
 
-/// The message of the version unsaved work is kept as before a restore asked for at `before_at`.
 fn before_message(before_at: &str) -> String {
     format!("Before restoring {before_at}")
 }
 
-/// How a restore's writing stopped, and what is left to do about it.
 enum Stop {
-    /// The model did not change.
     Unchanged(RestoreError),
-    /// The version's rows may be in the working set and are not committed: the work's go back.
     WriteBack { why: String, kept_work: bool },
-    /// Something else changed the project once this had begun to write. The work's rows go back when that
-    /// goes.
     ChangedOutside { kept_work: bool },
-    /// The commit's outcome cannot be told.
     CannotTell { why: String, kept_work: bool },
 }
 
-/// Keeps the unsaved work as a version, writes the version's rows and commits them.
 fn replace(
     inner: &Inner,
     project: &Project,
@@ -2453,7 +1955,6 @@ fn replace(
     let author = author_of(&request.by);
     let kept_work = match save_step(inner, project, &before_message(&request.before_at), &author) {
         Ok(saved) => matches!(saved, archforge_project::Saved::Version { .. }),
-        // Even when there is a version: it holds more than the work.
         Err(f) if matches!(f.error, ChangedOutside) => return Err(Stop::Unchanged(RestoreError::ChangedOutside { kept_work: false })),
         Err(f) => match f.version {
             Version(_) => true,
@@ -2479,7 +1980,6 @@ fn replace(
     }
 }
 
-/// A save of a restore, and what a test made of it.
 fn save_step(inner: &Inner, project: &Project, message: &str, author: &Author) -> Result<archforge_project::Saved, archforge_project::SaveFailure> {
     #[cfg(test)]
     if let Some(Fault::Commit(_, told, lands)) = take_fault(inner, |f| matches!(f, Fault::Commit(start, ..) if message.starts_with(start))) {
@@ -2499,7 +1999,6 @@ fn save_step(inner: &Inner, project: &Project, message: &str, author: &Author) -
     project.save_version(message, author)
 }
 
-/// A write of a restore's rows, and what a test made of it.
 fn write_step(inner: &Inner, project: &Project, schema: &ModelSchema, rows: &Rows) -> Result<(), archforge_project::Error> {
     #[cfg(test)]
     if let Some(Fault::Write { lands }) = take_fault(inner, |f| matches!(f, Fault::Write { .. })) {
@@ -2512,24 +2011,16 @@ fn write_step(inner: &Inner, project: &Project, schema: &ModelSchema, rows: &Row
     project.write_model(schema, rows)
 }
 
-/// What goes wrong in a restore, for a test.
 #[cfg(test)]
 enum Fault {
-    /// The commit whose message starts so reports a failure, having landed or not.
     Commit(&'static str, Told, bool),
-    /// Writing the version's rows fails, having landed or not.
     Write { lands: bool },
-    /// The next writing of what waits fails.
     WriteBack,
-    /// Runs when the restore has started, or, when true, after a commit with a fault has landed.
     Hold(bool, Box<dyn FnOnce() + Send>),
-    /// Runs at this point of a read-back.
     Reading(ReadingAt, Box<dyn FnOnce() + Send>),
-    /// Runs just before a job picks its project, after any checks it made before writing.
     AtSelection(Box<dyn FnOnce() + Send>),
 }
 
-/// What a failed commit is judged to have left, for a test.
 #[cfg(test)]
 #[derive(Clone, Copy)]
 enum Told {
@@ -2540,7 +2031,6 @@ enum Told {
 
 #[cfg(test)]
 impl Told {
-    /// As the judgment of a commit whose new head is `hash`.
     fn after(self, hash: &str) -> archforge_project::AfterFailure {
         match self {
             Told::NoVersion => archforge_project::AfterFailure::NoVersion,
@@ -2550,7 +2040,6 @@ impl Told {
     }
 }
 
-/// The points of a read-back a test can hold it at.
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum ReadingAt {
@@ -2559,7 +2048,6 @@ enum ReadingAt {
     Page,
 }
 
-/// Runs the step a test has put at this point of a read-back.
 #[cfg(test)]
 fn hold_reading(inner: &Inner, here: ReadingAt) {
     if let Some(Fault::Reading(_, step)) = take_fault(inner, |f| matches!(f, Fault::Reading(at, _) if *at == here)) {
@@ -2567,7 +2055,6 @@ fn hold_reading(inner: &Inner, here: ReadingAt) {
     }
 }
 
-/// Takes the first fault `wanted` accepts, using it up.
 #[cfg(test)]
 fn take_fault(inner: &Inner, wanted: impl Fn(&Fault) -> bool) -> Option<Fault> {
     let mut faults = lock(&inner.restore_faults);
@@ -2575,14 +2062,11 @@ fn take_fault(inner: &Inner, wanted: impl Fn(&Fault) -> bool) -> Option<Fault> {
     Some(faults.remove(at))
 }
 
-/// The error a test's fault gives.
 #[cfg(test)]
 fn refused_by_test(project: &Project) -> archforge_project::Error {
     archforge_project::Error::Damaged { path: project.path().to_path_buf(), why: "a test refused".into() }
 }
 
-/// What a restore's commit says: no version when nothing differed after all, which a comparison
-/// too large to finish leaves to it.
 fn restored(saved: archforge_project::Saved, kept_work: bool) -> Restored {
     match saved {
         archforge_project::Saved::Version { .. } => Restored::Version { kept_work },
@@ -2590,11 +2074,6 @@ fn restored(saved: archforge_project::Saved, kept_work: bool) -> Restored {
     }
 }
 
-/// Makes the branch `name` of the project at `path`, on the writer, unless it has closed or a
-/// switch has moved it since this was asked for. From a version, what waits is left waiting, as it
-/// does not reach a version; from current work it is written first, and rows that cannot be written
-/// refuse it. Beside a change from outside they do not: the new branch gets them, and they go on
-/// waiting. When none wait it gets the saved model that came along, which is never among what waits.
 fn create_branch(
     inner: &Inner,
     path: &Path,
@@ -2615,13 +2094,11 @@ fn create_branch(
     if matches!(from, BranchFrom::Work(_)) {
         write_waiting(inner, waiting);
         *failed = !waiting.is_empty();
-        // Work that waits as something else changed the project goes to the new branch.
         let why = Some(unwritten(inner, path)).filter(|why| waiting.contains_key(path) && *why != WriteError::ChangedOutside);
         if let Some(why) = why {
             return Err(CreateBranchError::Unwritten(why.to_string()));
         }
     }
-    // Checked again now that nothing can move: writing what waits may have taken a while.
     let (open, at) = open_as_asked(
         inner,
         path,
@@ -2637,13 +2114,9 @@ fn create_branch(
         Some(Handed::Rows(rows)) => Some(rows),
         Some(Handed::Model(..)) | None => None,
     };
-    // They go on waiting until the project is on that branch: it may not get there, and then they are
-    // written here once what came in from outside is taken back.
     let mut made = project.create_branch_from_work(name, work, &schema);
     if made == Err(BranchCreationError::ChangedOutside) {
         looked::<()>(inner, path, Err(&archforge_project::Error::ChangedOutside));
-        // What the project holds is not what is on screen, and nothing waits: the saved model is, and it
-        // goes nowhere but to the new branch.
         if let (None, Some((model, notations))) = (work, saved) {
             let (tables, junctions) = notations.storage();
             let rows =
@@ -2654,14 +2127,6 @@ fn create_branch(
     made.map_err(CreateBranchError::Creation)
 }
 
-/// The open project at `path`, as the guard on the open projects and its place there, if it is
-/// still what a job was asked for under: `asked` is the generation and the open instance then, and
-/// `refusals` what to answer for a different instance, a different generation and no project.
-///
-/// All of it under the one lock, so that what passes is what the job gets. A closing removes the
-/// project and only later moves the instance, but nothing can reopen it until that closing is
-/// over, as both hold the job lock: so a project found here under the old instance is the old one,
-/// and one removed but not yet counted is simply not found. Nothing takes these in the other order.
 fn open_as_asked<'a, E>(
     inner: &'a Inner,
     path: &Path,
@@ -2683,23 +2148,18 @@ fn open_as_asked<'a, E>(
     Ok((open, at))
 }
 
-/// Deletes a branch of the project at `path`, on the writer, unless it has closed or a switch has
-/// moved it since this was asked for.
 fn delete_branch(inner: &Inner, path: &Path, branch: &SafeBranch, generation: u64, instance: u64) -> Result<Vec<Uuid>, DeleteJobError> {
     let (open, at) =
         open_as_asked(inner, path, (generation, instance), (DeleteJobError::Reopened, DeleteJobError::BranchChanged, DeleteJobError::NotOpen))?;
     open[at].delete_branch(branch).map_err(DeleteJobError::Delete)
 }
 
-/// Renames a branch of the project at `path`, on the writer, unless it has closed or a switch has
-/// moved it since this was asked for. What waits follows, as writes go to the current branch.
 fn rename_branch(inner: &Inner, path: &Path, from: &SafeBranch, to: &SafeBranch, generation: u64, instance: u64) -> Result<(), RenameJobError> {
     let (open, at) =
         open_as_asked(inner, path, (generation, instance), (RenameJobError::Reopened, RenameJobError::BranchChanged, RenameJobError::NotOpen))?;
     open[at].rename_branch(from, to).map_err(RenameJobError::Rename)
 }
 
-/// The writer's reason for deleting no branch, as the window takes it. None holds conversations.
 fn not_deleted(error: DeleteJobError) -> BranchNotDeleted {
     match error {
         DeleteJobError::BranchChanged | DeleteJobError::Reopened | DeleteJobError::NotOpen => BranchNotDeleted::Moved,
@@ -2709,10 +2169,6 @@ fn not_deleted(error: DeleteJobError) -> BranchNotDeleted {
     }
 }
 
-/// Waits for the writer's answer `job` to a delete on what `spawn` starts, as only the writer can
-/// answer it, and gives it as the window takes it. A wait that can't start leaves the delete on the
-/// writer, where it may still run, and a writer that stops without answering may have deleted the
-/// branch already: in either case whether the branch went can't be told.
 fn deleted_answer(
     job: Receiver<Result<Vec<Uuid>, DeleteJobError>>,
     spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
@@ -2732,9 +2188,6 @@ fn deleted_answer(
     rx
 }
 
-/// Waits on a thread of its own for the writer's answer `job`, as only the writer can answer it,
-/// and gives it as the window takes it: `kept` takes what a success holds, `refused` a refusal. A
-/// writer that stopped without answering may have done the job, so that can't be told.
 fn branch_answer<T: Send + 'static, E: Send + 'static>(
     job: Receiver<Result<T, E>>,
     kept: fn(T),
@@ -2747,36 +2200,30 @@ fn branch_answer<T: Send + 'static, E: Send + 'static>(
         let _ = reply.send(answer.and_then(|a| a.map(kept).map_err(refused)));
     };
     if let Err(e) = std::thread::Builder::new().name("archforge-branch-answer".into()).spawn(wait) {
-        // The job is on the writer already, so it may still run.
         let _ = tx.send(Err(BranchRefused::Unclear(format!("no thread could wait for the answer: {e}"))));
     }
     rx
 }
 
-/// An answer, already given, that nothing was tried, for `why`.
 fn refused_at_once(why: String) -> Receiver<Result<(), BranchRefused>> {
     let (tx, rx) = channel();
     let _ = tx.send(Err(BranchRefused::Failed(why)));
     rx
 }
 
-/// A branch made, as the window takes it; one whose record stays is said in the log.
 fn branch_made(created: BranchCreated) {
     if let BranchCreated::RecordStays { why } = created {
         log::warn!("a new branch was made, but its creation record stays until the next one is made or the project is opened: {why}");
     }
 }
 
-/// The writer's reason for making no branch, as the window takes it.
 fn not_made(error: CreateBranchError) -> BranchRefused {
     match error {
         CreateBranchError::Creation(BranchCreationError::NameTaken) => BranchRefused::Taken,
         CreateBranchError::Creation(BranchCreationError::RecordRemains) => BranchRefused::NotCleanedUp,
-        // That cleaning up failed as well is in the log: it is tried again before the next branch.
         CreateBranchError::Creation(BranchCreationError::Failed { why, .. } | BranchCreationError::NotCleanedUp { why, .. }) => {
             BranchRefused::Failed(why)
         }
-        // Trying again then hands the work over again, for a branch of its own.
         CreateBranchError::Creation(BranchCreationError::ChangedOutside)
         | CreateBranchError::BranchChanged
         | CreateBranchError::Reopened
@@ -2785,7 +2232,6 @@ fn not_made(error: CreateBranchError) -> BranchRefused {
     }
 }
 
-/// The writer's reason for renaming no branch, as the window takes it.
 fn not_renamed(error: RenameJobError) -> BranchRefused {
     match error {
         RenameJobError::Rename(RenameBranchError::NameTaken) => BranchRefused::Taken,
@@ -2797,7 +2243,6 @@ fn not_renamed(error: RenameJobError) -> BranchRefused {
     }
 }
 
-/// Commits what of the conversations waits.
 fn keep_conversations(inner: &Inner, project: &Project) -> Result<bool, archforge_project::Error> {
     #[cfg(test)]
     if inner.fail_chats.load(Ordering::SeqCst) {
@@ -2807,7 +2252,6 @@ fn keep_conversations(inner: &Inner, project: &Project) -> Result<bool, archforg
     project.commit_chats()
 }
 
-/// Hands a save to the writer; a writer that has stopped is the save's answer.
 fn send_save(
     inner: &Arc<Inner>,
     project: &Path,
@@ -2821,7 +2265,6 @@ fn send_save(
     }
 }
 
-/// Why a description of the wrong shape is refused, in the language shown.
 fn refusal(problem: DescriptionProblem) -> String {
     match problem {
         DescriptionProblem::Empty => tr("A description can't be empty."),
@@ -2833,10 +2276,6 @@ fn refusal(problem: DescriptionProblem) -> String {
     }
 }
 
-/// A save under `text`, once the text holds no kept API key: reading a key may wait for the system
-/// to ask the person, so that runs on the agents host's thread and the writer is never held up.
-/// Text that cannot be checked is not saved: it would stay in the project's history. Both refusals
-/// are put in words here, since `tr` reads the language of the thread that calls it.
 fn save_described(inner: &Arc<Inner>, project: &Path, by: SavedBy, generation: u64, text: String, reply: Sender<Result<Saved, SaveError>>) {
     let handed = lock(&inner.handed).get(project).map_or(0, |handed| handed.given);
     let held = tr("This description holds one of your saved API keys, so nothing was saved.");
@@ -2866,9 +2305,6 @@ fn save_described(inner: &Arc<Inner>, project: &Path, by: SavedBy, generation: u
     }
 }
 
-/// Save: a commit of everything written to the project at `target`, under `description` or else
-/// the automatic description, the time it was made, recorded as `by`; it says what that did to
-/// the history.
 fn commit(inner: &Inner, target: &Path, description: Option<String>, by: &SavedBy) -> Result<Saved, SaveError> {
     let author = author_of(by);
     let message = description.unwrap_or_else(|| format!("Saved {}", now()));
@@ -2882,10 +2318,6 @@ fn commit(inner: &Inner, target: &Path, description: Option<String>, by: &SavedB
     }
 }
 
-/// Takes `path`'s reader away and waits, within `budget`, for the reads already under way, so its
-/// server is not stopped under them. New reads are let in only through the map, so once the reader
-/// has left it the count of reads under way can only fall. A read that outlasts the
-/// budget fails when the server stops: a closing is never held up for longer.
 fn settle_reads(inner: &Inner, path: &Path, budget: Duration) {
     let Some(open) = lock(&inner.readers).remove(path) else { return };
     let running = || open.under_way.load(Ordering::SeqCst) > 0;
@@ -2898,8 +2330,6 @@ fn settle_reads(inner: &Inner, path: &Path, budget: Duration) {
     }
 }
 
-/// A version's read refused, by whether asking again can help. Damage counts as a failure that may
-/// pass, as a connection lost while listing a version's tables reads as damage too.
 fn version_read_error(e: archforge_project::Error) -> VersionReadError {
     log::warn!("a version could not be read: {e}");
     match e {
@@ -2910,8 +2340,6 @@ fn version_read_error(e: archforge_project::Error) -> VersionReadError {
     }
 }
 
-/// The branches `reader` lists, at most `max`, each with when its latest version was saved, and
-/// whether more exist. A name that can't be used has no versions to read.
 fn branch_entries(reader: &VersionReader, max: usize) -> Result<(Vec<BranchEntry>, bool), String> {
     let found = reader.branches(max).map_err(|e| e.to_string())?;
     let entry = |b: archforge_project::ListedBranch| {
@@ -2920,14 +2348,12 @@ fn branch_entries(reader: &VersionReader, max: usize) -> Result<(Vec<BranchEntry
             Err(_) => None,
         };
         let (latest, latest_version) = latest.map_or((None, None), |v| (Some(v.date), Some(v.hash)));
-        // Changes that can't be looked at may be the model's.
         let (shown, unsaved) = (b.usable.as_ref().map_or_else(|_| b.name.clone(), SafeBranch::shown), b.unsaved.unwrap_or(true));
         Ok(BranchEntry { name: b.name, shown, current: b.current, unsaved, latest, latest_version })
     };
     Ok((found.listed.into_iter().map(entry).collect::<Result<_, String>>()?, found.cut))
 }
 
-/// A page of versions in the shell's terms.
 fn page_of(page: archforge_project::Versions) -> VersionsPage {
     let versions = page.versions.into_iter().map(|v| VersionEntry {
         hash: v.hash,
@@ -2941,7 +2367,6 @@ fn page_of(page: archforge_project::Versions) -> VersionsPage {
     VersionsPage { versions: versions.collect(), more: page.more }
 }
 
-/// A commit's failure in the shell's terms, keeping what is known about a version.
 fn commit_error(failure: archforge_project::SaveFailure) -> SaveError {
     if matches!(failure.error, archforge_project::Error::ChangedOutside) {
         return SaveError::ChangedOutside;
@@ -2954,7 +2379,6 @@ fn commit_error(failure: archforge_project::SaveFailure) -> SaveError {
     SaveError::Commit { why: failure.error.to_string(), version }
 }
 
-/// Who a version is recorded as saved by.
 fn author_of(by: &SavedBy) -> Author {
     match by {
         SavedBy::Person(name) => Author::person(name),
@@ -2962,23 +2386,18 @@ fn author_of(by: &SavedBy) -> Author {
     }
 }
 
-/// The time now, as the project stores times.
 fn now() -> String {
     archforge_project::timestamp(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
 }
 
-/// The open instance of the project at `path` now: it moves each time the project closes.
 fn instance_of(inner: &Inner, path: &Path) -> u64 {
     lock(&inner.instances).get(path).copied().unwrap_or(0)
 }
 
-/// The switch generation of the project at `path` now.
 fn generation_of(inner: &Inner, path: &Path) -> u64 {
     lock(&inner.generations).get(path).copied().unwrap_or(0)
 }
 
-/// Runs `job` against the open project at `path` on the writer thread, after every job sent before
-/// it, and answers with what it gives; a project no longer open is an error.
 fn on_writer<T: Send + 'static>(
     inner: &Arc<Inner>,
     path: &Path,
@@ -3002,8 +2421,6 @@ fn on_writer<T: Send + 'static>(
     rx
 }
 
-/// Before a project closes: commits what of its conversations waits, on the writer. A failure only
-/// goes to the log: the rows stay in the project's working set, and the next opening commits them.
 fn keep_chats(inner: &Arc<Inner>, path: &Path) {
     let answer = on_writer(inner, path, |p| p.commit_chats().map_err(|e| e.to_string())).recv_timeout(FLUSH_BUDGET);
     match answer {
@@ -3013,8 +2430,6 @@ fn keep_chats(inner: &Arc<Inner>, path: &Path) {
     }
 }
 
-/// Waits until the writer has written what waits for `project`, within the flush budget; fails when
-/// it could not, or did not answer in time. Nothing waits when no writer runs.
 fn flush_one(inner: &Inner, project: &Path) -> Result<(), String> {
     let Some(tx) = lock(&inner.writer).clone() else { return Ok(()) };
     let (reply, answer) = channel();
@@ -3029,8 +2444,6 @@ fn flush_one(inner: &Inner, project: &Path) -> Result<(), String> {
     }
 }
 
-/// Waits until the writer has written what it holds, without a commit, within the flush budget;
-/// fails when it could not, or did not answer in time. Nothing waits when no writer runs.
 fn flush(inner: &Inner) -> Result<(), CreateError> {
     let Some(tx) = lock(&inner.writer).clone() else { return Ok(()) };
     let (reply, answer) = channel();
@@ -3045,7 +2458,6 @@ fn flush(inner: &Inner) -> Result<(), CreateError> {
     }
 }
 
-/// Dolt, found once: its home is prepared in the settings folder, its binary checked.
 fn dolt(inner: &Inner) -> Result<Dolt, CreateError> {
     let mut found = lock(&inner.dolt);
     if let Some(d) = found.as_ref() {
@@ -3059,7 +2471,6 @@ fn dolt(inner: &Inner) -> Result<Dolt, CreateError> {
     Ok(dolt)
 }
 
-/// A project error as the kind the dialog explains, with the technical text as its detail.
 fn kind(e: archforge_project::Error) -> CreateError {
     use archforge_dolt::Error as D;
     use archforge_project::Error as P;
@@ -3068,8 +2479,6 @@ fn kind(e: archforge_project::Error) -> CreateError {
         P::BadName { .. } => CreateError::BadName,
         P::NameTaken { .. } => CreateError::NameTaken,
         P::Unfinished { .. } => CreateError::Unfinished,
-        // A file-system failure in a creation comes from the folder steps (looking at the target,
-        // making it, writing its marker).
         P::FolderUnusable { .. } | P::Io { .. } => CreateError::FolderUnusable { detail },
         P::Server(
             D::BinaryMissing { .. } | D::BinaryNotAbsolute { .. } | D::VersionRefused { .. } | D::VersionUnreadable { .. } | D::HomeUnsafe { .. },
@@ -3100,9 +2509,6 @@ mod tests {
             .is_ok_and(|s| s.success())
     }
 
-    /// Removes a test's folder once the servers that wrote in it have stopped. A file can still
-    /// appear in it just after: the removal is tried again for a few seconds, and
-    /// what stayed is named when it never empties.
     fn remove_settled(base: &Path) {
         let started = Instant::now();
         loop {
@@ -3118,7 +2524,6 @@ mod tests {
         }
     }
 
-    /// The files under `dir`, at most twenty.
     fn left_in(dir: &Path) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let mut todo = vec![dir.to_path_buf()];
@@ -3135,17 +2540,12 @@ mod tests {
         out
     }
 
-    /// Closes `path` and waits for the answer.
     fn close(host: &Projects, path: &Path) -> Result<(), String> {
         host.close(path).recv_timeout(Duration::from_secs(60)).expect("the closing answers")
     }
 
-    /// The marker that makes this test binary act as an Archforge that is killed with a project
-    /// open, and the folder it works in.
     const ORPHAN_OWNER: &str = "ARCHFORGE_TEST_ORPHAN_OWNER";
 
-    /// Run only by the test below, as a process of its own: opens a project, saves a model, writes
-    /// another without saving, says so with its server's id, and waits to be killed.
     #[test]
     #[ignore = "run by the orphan test as a separate process"]
     fn orphan_owner() {
@@ -3160,11 +2560,9 @@ mod tests {
         std::thread::sleep(Duration::from_secs(120));
     }
 
-    /// Kills a server a failing test left behind, so no run leaves an orphan.
     struct KillOnDrop(u32);
 
     impl Drop for KillOnDrop {
-        /// Kills the server unless it is gone.
         fn drop(&mut self) {
             if !gone(self.0) {
                 let _ = std::process::Command::new("/bin/kill").args(["-KILL", &self.0.to_string()]).status();
@@ -3172,9 +2570,6 @@ mod tests {
         }
     }
 
-    /// An Archforge killed with a project open and with the server's watchdog leaves the server
-    /// running; the next start stops it, and the project opens with what was saved and written
-    /// (AR-422).
     #[test]
     fn a_server_a_killed_archforge_left_running_is_stopped_at_the_next_start_and_its_project_opens_whole() {
         use std::io::BufRead;
@@ -3196,12 +2591,10 @@ mod tests {
             }
         });
         let ready = rx.recv_timeout(Duration::from_secs(120));
-        // The watchdog goes first, as when a whole process group is killed: it would stop the server.
         let untied = ready.as_ref().is_ok_and(|server| {
             let watchdog = format!("archforge-server-watchdog {server}$");
             std::process::Command::new("/usr/bin/pkill").args(["-KILL", "-f", &watchdog]).status().unwrap().success()
         });
-        // SIGKILL: no exit path of the owner runs.
         owner.kill().unwrap();
         owner.wait().unwrap();
         let orphan = ready.expect("the owner opened its project");
@@ -3209,7 +2602,6 @@ mod tests {
         assert!(untied, "the server had a watchdog");
         assert!(!gone(orphan), "the server outlives the killed Archforge");
         sandbox.host.stop_orphans().unwrap().join().unwrap();
-        // Stopped means a zombie at least, which its new parent reaps a moment later.
         let started = Instant::now();
         while !gone(orphan) && started.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(20));
@@ -3221,7 +2613,6 @@ mod tests {
         assert!(back.unsaved, "and stays unsaved over the saved version");
     }
 
-    /// The run folder of the database server `pid`: the folder of the configuration it runs with.
     fn run_folder(pid: u32) -> PathBuf {
         let out = std::process::Command::new("/bin/ps").args(["-o", "command=", "-p", &pid.to_string()]).output().unwrap();
         let command = String::from_utf8(out.stdout).unwrap();
@@ -3229,16 +2620,12 @@ mod tests {
         Path::new(config).parent().unwrap().to_path_buf()
     }
 
-    /// A test that fails with a project open and written to, through the test host's guard, leaves
-    /// no database server running, and neither its own folder nor the server's run folder behind (AR-421).
     #[test]
     fn a_test_that_panics_with_a_project_open_leaves_no_server_and_no_folder() {
         let seen = Mutex::new(None);
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let sandbox = Sandbox::named("guard", None);
             let path = sandbox.project();
-            // A write starts the writer thread, which holds the host: dropping the host alone
-            // no longer stops its servers.
             sandbox.host.write(&path, model("shop"));
             assert_eq!(saved(&sandbox.host, &path), Ok(true));
             let pid = lock(&sandbox.host.inner.open)[0].server().pid();
@@ -3252,7 +2639,6 @@ mod tests {
         assert!(!run.exists(), "{} is left", run.display());
     }
 
-    /// The host keeps several projects open; closing one stops only its server, and exit stops the rest.
     #[test]
     fn the_host_keeps_several_projects_open_closes_one_on_request_and_all_on_exit() {
         let sandbox = Sandbox::named("host", None);
@@ -3261,14 +2647,11 @@ mod tests {
         let opened = wait(&host.create(&folder, "Commerce platform")).unwrap();
         assert_eq!(opened.path, folder.canonicalize().unwrap().join("Commerce platform.archforge"));
         let first_pid = lock(&host.inner.open)[0].server().pid();
-        // The same name again is refused, and the open project stays open.
         assert_eq!(wait(&host.create(&folder, "Commerce platform")), Err(CreateError::NameTaken));
-        // A second project opens beside the first.
         let second = wait(&host.create(&folder, "Library")).unwrap();
         assert_eq!(second.name, "Library");
         assert_eq!(open_paths(&host), [opened.path.clone(), second.path.clone()]);
         assert!(!gone(first_pid), "the first project's server still runs");
-        // Closing one stops its server and leaves the other open.
         close(&host, &opened.path).unwrap();
         let started = Instant::now();
         while !gone(first_pid) && started.elapsed() < Duration::from_secs(30) {
@@ -3283,8 +2666,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// Don't Save puts a project back to its last save (or to how it was created) and closes it;
-    /// closing without writing keeps what was written.
     #[test]
     fn dont_save_puts_a_project_back_to_its_last_save_and_closes_it() {
         let sandbox = Sandbox::named("discard", None);
@@ -3294,8 +2675,6 @@ mod tests {
         let shop = model("shop");
         host.write(&path, shop.clone());
         assert_eq!(saved(&host, &path), Ok(true));
-        // Changes written since the save, rows in a table first used since (UML's), and rows
-        // still waiting, are all thrown away.
         host.write(&path, with_uml_package("shop"));
         assert_eq!(host.flush_for_test(&path), Ok(()));
         host.write(&path, model("draft"));
@@ -3305,7 +2684,6 @@ mod tests {
         let back = wait(&host.open(&path)).unwrap();
         assert_eq!(back.model.as_deref(), Some(&shop), "back to its last save, the newer table gone");
         assert!(!back.unsaved, "nothing unsaved is left");
-        // Close without writing keeps what was written, unsaved, and forgets only what waits.
         let crm = model("crm");
         host.write(&path, crm.clone());
         assert_eq!(host.flush_for_test(&path), Ok(()));
@@ -3316,7 +2694,6 @@ mod tests {
         assert_eq!(back.model.as_deref(), Some(&crm), "what was written stays");
         assert!(back.unsaved);
         close(&host, &path).unwrap();
-        // A project never saved goes back to how it was created: it opens as one never touched.
         let untouched = wait(&host.create(&folder, "Untouched")).unwrap().path;
         close(&host, &untouched).unwrap();
         let as_created = wait(&host.open(&untouched)).unwrap();
@@ -3334,8 +2711,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// Don't Save through the host puts the model back to its save but keeps the conversations
-    /// written on the writer.
     #[test]
     fn dont_save_through_the_host_keeps_the_conversations_written_on_the_writer() {
         use archforge_project::{NewChat, NewQuestion, NewTurn, Provider, TurnEnd, TurnOutcome};
@@ -3348,7 +2723,6 @@ mod tests {
         let id = |n: u8| archforge_mof::Uuid::v7(1_762_400_000_000, [n; 10]);
         let chat = id(1);
         let answer = |rx: Receiver<Result<(), String>>| rx.recv_timeout(Duration::from_secs(60)).expect("the writer answers");
-        // A conversation and a turn, written on the writer in order with the model's rows.
         let made = on_writer(&host.inner, &path, move |p| {
             let now = archforge_project::timestamp(1_762_437_731);
             let new = NewChat {
@@ -3383,11 +2757,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// The host's store of conversations (`crate::chats`), over a real project and a secure store
-    /// in memory holding a canary key: a question asked, failed, sent again in place, edited and
-    /// sent again, its turn kept once; the chips removed kept; the conversation kept, the project
-    /// closed and opened again, and read back whole; a question holding the key refused with
-    /// nothing written.
     #[test]
     fn the_hosts_chat_store_runs_a_failed_turn_again_in_place_keeps_conversations_and_refuses_a_key() {
         use archforge_secrets::{MemoryStore, Secret, SecretName, SecretStore};
@@ -3409,7 +2778,6 @@ mod tests {
         let id = |n: u8| archforge_mof::Uuid::v7(1_762_400_000_000, [n; 10]);
         let now = 1_762_437_731;
         let chat = id(1);
-        // A question holding the kept key is refused before anything is written, conversation and all.
         let pasted = format!("Why is {CANARY} refused?");
         let refused =
             answer(chats.write(
@@ -3419,7 +2787,6 @@ mod tests {
         assert_eq!(refused, Err(Refusal::HeldKey { provider: Some(Provider::Claude) }));
         let listed = chats.list(&path).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         assert!(listed.is_empty(), "nothing was written");
-        // Made, asked, failed on a lost connection.
         let made = answer(chats.write(
             &path,
             Write::Create {
@@ -3451,7 +2818,6 @@ mod tests {
         assert_eq!(key_again, Err(Refusal::HeldKey { provider: Some(Provider::Claude) }), "an edited question is checked too");
         let failed = |now| Write::End { turn: id(2), outcome: Outcome::Failed, error: Some(FailureKind::Network), changes: None, now };
         assert_eq!(answer(chats.write(&path, failed(now + 3))), Ok(Answer::Done));
-        // Sent again as it was, and failed again; then edited and sent again, and answered.
         let rerun =
             |question: Option<(String, Vec<Anchor>)>, now| Write::Rerun { turn: id(2), model: "opus".into(), allow_changes: false, question, now };
         assert_eq!(answer(chats.write(&path, rerun(None, now + 4))), Ok(Answer::Done));
@@ -3473,10 +2839,8 @@ mod tests {
             answer(chats.write(&path, Write::End { turn: id(2), outcome: Outcome::Completed, error: None, changes: None, now: now + 8 })),
             Ok(Answer::Done)
         );
-        // The chips the person removed (AR-227), its last activity left alone.
         let removed = std::collections::BTreeSet::from([Chip::Diagram, Chip::Project]);
         assert_eq!(answer(chats.write(&path, Write::Chips { chat, removed: removed.clone() })), Ok(Answer::Done));
-        // Closed and opened again: the conversation is there, whole, its turn kept once.
         close(&host, &path).unwrap();
         let back = wait(&host.open(&path)).unwrap();
         assert!(!back.unsaved, "conversations never make a project unsaved");
@@ -3506,10 +2870,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// The host's store deletes a conversation on the writer after the writes asked before it (a
-    /// running turn ended stopped, its reply so far kept), answers with the commit before the
-    /// deletion, gives a new conversation a label past the deleted one's while it can come back,
-    /// and brings it back whole from that commit, once; a forged commit is refused (AR-217).
     #[test]
     fn the_hosts_chat_store_deletes_after_the_writes_before_it_and_brings_a_conversation_back_from_its_commit() {
         use archforge_ui_egui::ai_agents::Provider;
@@ -3547,8 +2907,6 @@ mod tests {
             now: now + 1,
         };
         assert_eq!(answer(chats.write(&path, ask)), Ok(Answer::Asked { number: 1 }));
-        // The turn still running is ended stopped, its reply so far kept, and deleted: asked one
-        // after the other without waiting, they run in that order on the writer.
         let reply =
             chats.write(&path, Write::Reply { id: id(4), turn: id(2), text: "So far".into(), complete: false, shortened: false, now: now + 2 });
         let end = chats.write(&path, Write::End { turn: id(2), outcome: Outcome::Stopped, error: None, changes: None, now: now + 3 });
@@ -3556,16 +2914,12 @@ mod tests {
         assert_eq!((answer(reply), answer(end)), (Ok(Answer::Done), Ok(Answer::Done)));
         let Ok(Answer::Deleted { before }) = answer(deleted) else { panic!("deleted") };
         assert!(chats.list(&path).recv_timeout(Duration::from_secs(60)).unwrap().unwrap().is_empty());
-        // A new conversation skips the label of the one that can still come back.
         assert_eq!(answer(chats.write(&path, create(other, vec!["Chat 1".into()]))), Ok(Answer::Created { origin: "Chat 2".into() }));
-        // Brought back whole, from the commit the deletion named; a forged one and a second time refused.
         let forged = answer(chats.write(&path, Write::Restore { chat, from: Some("0".repeat(32)) }));
         assert!(matches!(forged, Err(Refusal::Failed(why)) if why.contains("not a commit")), "a forged commit");
         assert_eq!(answer(chats.write(&path, Write::Restore { chat, from: Some(before.clone()) })), Ok(Answer::Done));
         let again = answer(chats.write(&path, Write::Restore { chat, from: Some(before) }));
         assert_eq!(again, Err(Refusal::Listed), "listed already");
-        // Undo pressed before the deletion answered: the restore names no commit, and takes the
-        // one the deletion just before it on the writer gave.
         let other_deleted = chats.write(&path, Write::Delete { chat: other });
         let undone = chats.write(&path, Write::Restore { chat: other, from: None });
         assert!(matches!(answer(other_deleted), Ok(Answer::Deleted { .. })));
@@ -3574,8 +2928,6 @@ mod tests {
             answer(chats.write(&path, Write::Restore { chat: id(9), from: None })),
             Err(Refusal::Failed("no deletion of it was asked in this project".into()))
         );
-        // A commit kept from an earlier deletion never serves a later one: deleted for good, a
-        // second deletion of it fails, and an Undo of that brings nothing back.
         assert!(matches!(answer(chats.write(&path, Write::Delete { chat: other })), Ok(Answer::Deleted { .. })));
         assert!(matches!(answer(chats.write(&path, Write::Delete { chat: other })), Err(Refusal::Failed(_))));
         assert_eq!(
@@ -3593,7 +2945,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// A model's rows with a schema and a UML package: rows in UML's tables too.
     fn with_uml_package(schema: &str) -> Rows {
         let mut n = 0u64;
         let ids = Box::new(move || {
@@ -3609,9 +2960,6 @@ mod tests {
         archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()
     }
 
-    /// Runs `read` while another thread holds the open-projects lock, which also stops the writer.
-    /// The holder lets go when told or after a bounded wait, so a read that waits for the lock
-    /// fails here instead of hanging the test.
     fn with_open_lock_held<T: Send>(host: &Projects, read: impl FnOnce() -> T) -> T {
         std::thread::scope(|scope| {
             let (locked, is_locked) = channel();
@@ -3629,7 +2977,6 @@ mod tests {
         })
     }
 
-    /// Ids counted from one, so that the same steps make the same ids.
     fn counted_ids() -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
         let mut n = 0u64;
         Box::new(move || {
@@ -3640,7 +2987,6 @@ mod tests {
         })
     }
 
-    /// A model's rows: a project with one schema of the given name.
     fn model(schema: &str) -> Rows {
         let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
         s.execute("er.schema.add", &serde_json::json!({ "name": schema })).unwrap();
@@ -3648,40 +2994,32 @@ mod tests {
         archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()
     }
 
-    /// A save of `project` without a description, and its answer.
     fn saved(host: &Projects, project: &Path) -> Result<bool, SaveError> {
         made(host.save(project, None, nobody()).recv_timeout(Duration::from_secs(60)).expect("the save answers"))
     }
 
-    /// A person with no name set, who asks for most of these tests' saves.
     fn nobody() -> SavedBy {
         SavedBy::Person(String::new())
     }
 
-    /// A save's answer as whether it made a version.
     fn made(answer: Result<Saved, SaveError>) -> Result<bool, SaveError> {
         answer.map(|saved| matches!(saved, Saved::Version { .. }))
     }
 
-    /// A save of `project` under `text`, and its answer.
     fn described(host: &Projects, project: &Path, text: &str) -> Result<bool, SaveError> {
         made(host.save(project, Some(text.to_string()), nobody()).recv_timeout(Duration::from_secs(60)).expect("the save answers"))
     }
 
-    /// What these tests ask of the shared test host.
     impl Sandbox {
-        /// A project made in the sandbox.
         fn project(&self) -> PathBuf {
             wait(&self.host.create(&self.base.join("p"), "Shop")).unwrap().path
         }
 
-        /// The project's commit messages, newest first.
         fn messages(&self) -> Vec<String> {
             lock(&self.host.inner.open)[0].newest_commit_messages(50).unwrap()
         }
     }
 
-    /// A store holding [`KEY`] as the Anthropic key.
     fn store_with_key() -> Box<dyn archforge_secrets::SecretStore> {
         use archforge_secrets::{MemoryStore, Secret, SecretName, SecretStore};
         let keys = MemoryStore::new();
@@ -3689,39 +3027,31 @@ mod tests {
         Box::new(keys)
     }
 
-    /// A key no real account has.
     const KEY: &str = "sk-ant-canary-0123456789";
 
-    /// The description given is the commit message as typed, and a save without one keeps its time.
     #[test]
     fn a_description_becomes_the_saved_message_exactly_and_a_save_without_one_stays_automatic() {
         let sandbox = Sandbox::new(Some(store_with_key()));
         let (host, path) = (&sandbox.host, sandbox.project());
         host.write(&path, model("a"));
-        // Bound as a value: quotes and other languages come back as typed.
         let typed = "Client's \"orders\" renamed · 顧客";
         assert_eq!(described(host, &path, typed), Ok(true));
         assert_eq!(sandbox.messages()[0], typed);
-        // A text shaped like one of the commit's options is still only the text: it makes a new
-        // version and amends nothing.
         let before = sandbox.messages().len();
         host.write(&path, model("b"));
         assert_eq!(described(host, &path, "--amend"), Ok(true));
         assert_eq!(sandbox.messages()[0], "--amend");
         assert_eq!(sandbox.messages().len(), before + 1);
-        // Without a description a save is described by its time, as before.
         host.write(&path, model("d"));
         assert_eq!(saved(host, &path), Ok(true));
         let automatic = sandbox.messages()[0].clone();
         let time = automatic.strip_prefix("Saved ").unwrap_or_else(|| panic!("automatic: {automatic}"));
         assert!(time.len() == 20 && time.ends_with('Z'), "an RFC 3339 time: {automatic}");
-        // Nothing new to save makes no version, described or not.
         let before = sandbox.messages();
         assert_eq!(described(host, &path, "Nothing changed"), Ok(false));
         assert_eq!(sandbox.messages(), before);
     }
 
-    /// Every refusal says its own reason, makes no version and leaves the work for the next save.
     #[test]
     fn a_refused_description_makes_no_version_and_the_work_stays_to_be_saved() {
         let sandbox = Sandbox::new(Some(store_with_key()));
@@ -3741,21 +3071,18 @@ mod tests {
             assert_eq!(described(host, &path, text), Err(SaveError::Failed(words)));
             assert_eq!(sandbox.messages(), before, "no version from {text:?}");
         }
-        // The refusal is in the language shown, though the check ran on another thread.
         archforge_ui_egui::i18n::set_language("de");
         let german = described(host, &path, KEY);
         let expected = tr("This description holds one of your saved API keys, so nothing was saved.");
         archforge_ui_egui::i18n::set_language("en");
         assert_eq!(german, Err(SaveError::Failed(expected.clone())));
         assert_ne!(expected, "This description holds one of your saved API keys, so nothing was saved.");
-        // What was being saved is still there for the next save, and the key is in no message.
         assert_eq!(described(host, &path, "After the refusals"), Ok(true));
         let after = sandbox.messages();
         assert_eq!(after[0], "After the refusals");
         assert!(after.iter().all(|m| !m.contains(KEY)));
     }
 
-    /// A save answers with the new version's hash or nothing new, and a failure keeps what is known.
     #[test]
     fn a_save_answers_with_its_hash_and_a_failed_commit_keeps_what_is_known() {
         let sandbox = Sandbox::new(None);
@@ -3774,7 +3101,6 @@ mod tests {
         assert_eq!(told(After::CannotTell), SaveError::Commit { why: why(), version: VersionAfter::Unknown });
     }
 
-    /// Who asked for a save reaches the version, whether or not the save is described.
     #[test]
     fn a_save_records_who_asked_for_it() {
         let sandbox = Sandbox::new(Some(store_with_key()));
@@ -3794,8 +3120,6 @@ mod tests {
         assert_eq!(author(SavedBy::Agent(None), "d", None), ("Agent".to_string(), "agent@localhost".to_string()));
     }
 
-    /// Versions come back while the open-projects lock is held, which also stops the writer, so
-    /// the read uses neither; the reader goes with the project and comes back with it.
     #[test]
     fn versions_are_read_without_the_writer_or_the_open_projects() {
         let sandbox = Sandbox::new(None);
@@ -3825,8 +3149,6 @@ mod tests {
         assert_eq!(read(None, 1).unwrap().versions[0].hash, newest.hash, "and comes back with it, on the new server");
     }
 
-    /// A version's model comes back while the open-projects lock is held, whatever came after it;
-    /// a reader goes with its project and a new one comes with the project opened again.
     #[test]
     fn a_version_is_read_without_the_writer_and_goes_with_the_project() {
         let sandbox = Sandbox::new(None);
@@ -3842,7 +3164,6 @@ mod tests {
         let thread = host.on_a_reader(&path, |_| Ok::<_, String>(std::thread::current().name().map(str::to_string)));
         assert_eq!(thread.recv_timeout(Duration::from_secs(30)).unwrap(), Ok(Some("archforge-versions".to_string())), "a thread of its own");
 
-        // A reader kept past the closing, as a read still running would be, reads nothing more.
         let stale = lock(&host.inner.readers).get(&path).unwrap().reader.clone();
         close(host, &path).unwrap();
         let shape = schema(&host.inner).unwrap();
@@ -3852,7 +3173,6 @@ mod tests {
         assert_eq!(*read(&first).unwrap(), model("a"), "the project opened again has a reader of its own");
     }
 
-    /// Only what cannot pass counts as lasting: damage may be a connection lost while listing.
     #[test]
     fn a_read_failure_is_typed_by_whether_asking_again_can_help() {
         use archforge_project::Error::{Damaged, ModelTooLarge, NotAVersion, VersionShape};
@@ -3863,14 +3183,12 @@ mod tests {
         assert!(matches!(&damage, VersionReadError::Failed(why) if why.contains("cannot be listed")), "{damage:?}");
     }
 
-    /// Reads past the cap are refused until one ends, and the cap is each project's own.
     #[test]
     fn reads_of_one_project_are_capped() {
         let sandbox = Sandbox::new(None);
         let (host, path) = (&sandbox.host, sandbox.project());
         let other = wait(&host.create(&sandbox.base.join("p"), "Other")).unwrap().path;
         let read = |project: &Path| host.versions(project, None, 1).recv_timeout(Duration::from_secs(30)).expect("the read answers");
-        // A clone held for another reason takes no place.
         let _kept: Vec<_> = (0..2 * MOST_READS).map(|_| lock(&host.inner.readers).get(&path).cloned().unwrap()).collect();
         let mut under_way: Vec<_> = (0..MOST_READS).map(|_| host.take_a_read(&path).expect("a place")).collect();
         let too_many = "Too many versions are being read at once. Try again in a moment.".to_string();
@@ -3885,7 +3203,6 @@ mod tests {
         assert!(read(&path).is_ok(), "one ended, so one may start");
     }
 
-    /// A read gives its place back however it ends, and a clone held outside a read holds up nothing.
     #[test]
     fn a_read_gives_its_place_back_on_every_path_and_a_clone_holds_no_closing_up() {
         let sandbox = Sandbox::new(None);
@@ -3898,7 +3215,6 @@ mod tests {
         assert_eq!(host.close(&path).recv_timeout(Duration::from_secs(5)).expect("the closing does not wait for the clone"), Ok(()));
     }
 
-    /// Closing waits for a read under way, and for no longer than its budget.
     #[test]
     fn closing_waits_for_the_reads_under_way_within_a_budget() {
         let sandbox = Sandbox::new(None);
@@ -3906,8 +3222,6 @@ mod tests {
         let open = lock(&host.inner.readers).get(&path).cloned().expect("the open project's reader");
         let under_way = host.take_a_read(&path).expect("a read");
 
-        // A read that does not end is given up on when the budget runs out. On a thread of its own,
-        // so that a wait with no bound fails here instead of hanging the test.
         lock(&host.inner.readers).insert(PathBuf::from("/held"), open.clone());
         let (inner, (done, settled)) = (host.inner.clone(), channel());
         std::thread::spawn(move || {
@@ -3924,13 +3238,10 @@ mod tests {
         assert_eq!(closing.recv_timeout(Duration::from_secs(60)).expect("the closing answers"), Ok(()));
     }
 
-    /// Moves `path`'s generation, as a switch of its branch will.
     fn switched(inner: &Inner, path: &Path) {
         *lock(&inner.generations).entry(path.to_path_buf()).or_default() += 1;
     }
 
-    /// Holds the writer at a job until the sender is used or dropped, so jobs asked for meanwhile
-    /// wait in its queue and a generation can move before it reaches them.
     fn hold_the_writer(host: &Projects, path: &Path) -> Sender<()> {
         let (release, wait) = channel::<()>();
         let (started, running) = channel::<()>();
@@ -3943,7 +3254,6 @@ mod tests {
         release
     }
 
-    /// Rows from before a switch are dropped and said to be, and another project's are not touched.
     #[test]
     fn a_write_from_before_the_switch_is_dropped_and_recorded_for_that_project_only() {
         let sandbox = Sandbox::new(None);
@@ -3961,21 +3271,17 @@ mod tests {
         assert_eq!(host.writing(&path), Writing { pending: false, error: Some(WriteError::Failed(words)) });
         assert_eq!(saved(host, &path), Ok(false), "the stale rows did not reach the project");
         assert_eq!(saved(host, &other), Ok(true), "the other project's job was not refused");
-        // The next change, of the generation now, is written and clears the word.
         host.write(&path, model("c"));
         assert_eq!(saved(host, &path), Ok(true));
         assert_eq!(host.writing(&path), Writing::default());
     }
 
-    /// A write that is dropped takes nothing back of other work: neither of what the writer could not write before
-    /// it, nor of what is still in the queue behind it.
     #[test]
     fn work_beside_a_dropped_write_goes_on_waiting() {
         for before in [true, false] {
             let sandbox = Sandbox::new(None);
             let (host, path) = (&sandbox.host, sandbox.project());
             if before {
-                // Both are in the queue before the writer goes on, so it is this flush that is refused.
                 let release = hold_the_writer(host, &path);
                 lock(&host.inner.restore_faults).push(Fault::WriteBack);
                 host.write(&path, model("b"));
@@ -4006,7 +3312,6 @@ mod tests {
         }
     }
 
-    /// A save is refused by its reason, its generation taken before the key check it waits on.
     #[test]
     fn a_save_from_before_the_switch_is_refused_even_across_its_key_check() {
         let gate = Arc::new(KeyGate::default());
@@ -4020,7 +3325,6 @@ mod tests {
         drop(release);
         assert_eq!(made(queued.recv_timeout(Duration::from_secs(60)).unwrap()), Err(SaveError::BranchChanged));
         let before = sandbox.messages();
-        // Across the key check: this project's move refuses it, another project's does not.
         for (moved, answer, next) in [(&other, Ok(true), "b"), (&path, Err(SaveError::BranchChanged), "c")] {
             gate.hold(true);
             let asked = host.save(&path, Some("Described".into()), nobody());
@@ -4033,7 +3337,6 @@ mod tests {
         assert_eq!(sandbox.messages().len(), before.len() + 1, "only the save in the other project's move made a version");
     }
 
-    /// A conversation write is refused by its reason, its generation also taken before the key check.
     #[test]
     fn a_chat_write_from_before_the_switch_is_refused_by_its_reason() {
         use archforge_ui_egui::ai_agents::Provider;
@@ -4053,7 +3356,6 @@ mod tests {
         gate.hold(false);
         assert_eq!(asked.recv_timeout(Duration::from_secs(60)).unwrap(), Err(Refusal::BranchChanged));
         assert!(chats.list(&path).recv_timeout(Duration::from_secs(60)).unwrap().unwrap().is_empty(), "nothing was written");
-        // A job with no key check: its reason, and a project not open keeps its own.
         let stale = host.generation_of(&path).saturating_sub(1);
         let reason = host.on_writer_open(&path, stale, |p| p.err()).recv_timeout(Duration::from_secs(60)).unwrap();
         assert_eq!(reason, Some(NoProject::OtherBranch));
@@ -4066,8 +3368,6 @@ mod tests {
         assert_eq!(read.recv_timeout(Duration::from_secs(60)).unwrap(), Err("the branch changed while it was on its way".to_string()));
     }
 
-    /// Conversations are numbered per branch: a new branch lists none and starts at Chat 1, and the
-    /// branch left keeps its own list and numbering.
     #[test]
     fn conversations_are_listed_and_numbered_per_branch() {
         use archforge_ui_egui::ai_agents::Provider;
@@ -4094,9 +3394,6 @@ mod tests {
         assert_eq!((listed(), made(4)), (2, "Chat 3".to_string()), "main keeps its own");
     }
 
-    /// A conversation neither starts nor goes on beside a change from outside, and the window is told of it as when a
-    /// write finds it. What a running answer writes goes on. Once the change is taken back a question goes through
-    /// and the window hears that too, but not while work still waits: only its write tells.
     #[test]
     fn a_question_beside_a_change_from_outside_is_refused_and_told() {
         use archforge_ui_egui::ai_agents::Provider;
@@ -4152,7 +3449,6 @@ mod tests {
         assert_eq!((host.writing(&path), work(host)), (Writing::default(), model("b")));
     }
 
-    /// An answer read across a switch is dropped; the same read with no switch answers.
     #[test]
     fn a_read_across_a_switch_gives_no_answer() {
         let sandbox = Sandbox::new(None);
@@ -4166,7 +3462,6 @@ mod tests {
         assert_eq!(across.recv_timeout(Duration::from_secs(30)), Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
     }
 
-    /// A saved project on `main` with the branches `elsewhere` (an earlier state) and `scripted`.
     fn branched() -> (Sandbox, PathBuf) {
         let sandbox = Sandbox::new(None);
         let path = sandbox.project();
@@ -4181,22 +3476,18 @@ mod tests {
         (sandbox, path)
     }
 
-    /// The branch named `name`.
     fn branch(name: &str) -> SafeBranch {
         SafeBranch::found(name).unwrap()
     }
 
-    /// Asks for a switch and gives its answer.
     fn switch_to(host: &Projects, path: &Path, name: &str) -> Result<Switched, SwitchError> {
         host.switch_branch(path, branch(name)).recv_timeout(Duration::from_secs(60)).expect("the switch answers")
     }
 
-    /// The branch the project is on, by its name.
     fn on(host: &Projects) -> String {
         lock(&host.inner.open)[0].current_branch().stored().to_string()
     }
 
-    /// A conversation with one change link, applied at the last save and undone since.
     fn undone_since_the_save(host: &Projects, path: &Path) -> (archforge_mof::Uuid, archforge_mof::Uuid) {
         use archforge_project::{
             ChangeKind, ChangeState, ChangedElement, NewChat, NewQuestion, NewTurn, Provider, TurnChanges, TurnEnd, TurnOutcome,
@@ -4228,8 +3519,6 @@ mod tests {
         (chat, turn)
     }
 
-    /// What Don't save leaves the conversation's change link as: back at its saved state while the
-    /// ledger still knows it, as it is once the ledger has started again.
     fn after_dont_save(host: &Projects, path: &Path, chat: archforge_mof::Uuid) -> Option<archforge_project::ChangeState> {
         let read = on_writer(&host.inner, path, move |p| {
             p.discard(&now()).map_err(|e| e.to_string())?;
@@ -4238,51 +3527,40 @@ mod tests {
         read.recv_timeout(Duration::from_secs(60)).unwrap().unwrap()
     }
 
-    /// The time the versions restored in these tests were saved at.
     const SAVED_AT: &str = "2026-11-08T14:02:11Z";
 
-    /// When the restores in these tests were asked for, as the list says it.
     const BEFORE_AT: &str = "8 Nov 15:42";
 
-    /// Restores `commit` and gives the answer.
     fn restore_of(host: &Projects, path: &Path, commit: &str) -> Result<Restored, RestoreError> {
         host.restore_version(path, restoring(commit)).recv_timeout(Duration::from_secs(60)).expect("the restore answers")
     }
 
-    /// A restore of `commit`, repaired as an opening repairs a model.
     fn restoring(commit: &str) -> RestoreRequest {
         let (saved_at, before_at) = (SAVED_AT.into(), BEFORE_AT.into());
         RestoreRequest { commit: commit.into(), saved_at, before_at, by: nobody(), repair: Box::new(opening_repair()) }
     }
 
-    /// What an opening does to a model with the app's notations, as a shell hands it to the host.
     fn opening_repair() -> impl Fn(&mut archforge_mof::Store) + Copy + Send + 'static {
         archforge_ui_egui::Shell::new(archforge_ui_egui::Services::default(), &archforge_notations::NOTATIONS, &crate::SCREENS).open_repair()
     }
 
-    /// The commit of the `n`th newest version of the open project.
     fn version(host: &Projects, n: usize) -> String {
         lock(&host.inner.open)[0].versions(None, 50).unwrap().versions[n].hash.clone()
     }
 
-    /// The model the open project's working set holds.
     fn work(host: &Projects) -> Rows {
         lock(&host.inner.open)[0].read_model(&schema(&host.inner).unwrap()).unwrap()
     }
 
-    /// Whether the open project reads as unsaved.
     fn unsaved(host: &Projects) -> bool {
         lock(&host.inner.open)[0].has_unsaved().unwrap()
     }
 
-    /// With unsaved work, a restore keeps it as a version, then makes the new version of the old
-    /// model; the project's settings, changed since that version, stay as they are now.
     #[test]
     fn a_restore_keeps_unsaved_work_then_makes_a_version_of_the_old_model() {
         let (sandbox, path) = branched();
         let host = &sandbox.host;
         lock(&host.inner.open)[0].run_on_branch("main", "UPDATE settings SET `value` = 'Renamed' WHERE `key` = 'name'").unwrap();
-        // Handed over just before: the restore writes it first, and keeps it.
         host.write(&path, model("c"));
         let old = version(host, 1);
         assert_eq!(restore_of(host, &path, &old).unwrap(), Restored::Version { kept_work: true });
@@ -4298,10 +3576,6 @@ mod tests {
         assert_eq!(lock(&host.inner.open)[0].settings().name, "Renamed");
     }
 
-    /// AR-551: a version holding diagrams of the earlier `uml.class` kind is refused by the restore
-    /// itself, naming that kind as an opening does, before anything is written or any version made:
-    /// the unsaved work stays as it was and unsaved, and so do the versions and the branches. The
-    /// window says so in the words of a version it cannot build. A version of known kinds restores.
     #[test]
     fn a_restore_of_a_version_holding_uml_class_diagrams_is_refused_before_anything_is_written() {
         let sandbox = Sandbox::new(None);
@@ -4343,8 +3617,6 @@ mod tests {
         assert_eq!(work(host), structure_diagram());
     }
 
-    /// A refused restore names the kinds as an opening does: each cut to [`RESTORED_KIND_BYTES`] at
-    /// a character boundary, once, in the order found and at most [`MOST_UNKNOWN_KINDS`] of them.
     #[test]
     fn a_refused_restore_names_each_kind_cut_once_and_at_most_the_most() {
         let mut rows = structure_diagram();
@@ -4366,13 +3638,10 @@ mod tests {
         let mut named = vec!["uml.class".to_string(), "k".repeat(RESTORED_KIND_BYTES - 1)];
         named.extend(more.iter().take(MOST_UNKNOWN_KINDS - 2).cloned());
         assert_eq!(kinds, named);
-        // The reason quotes each kind: an empty one, or one holding a comma, reads as stored.
         let odd = RestoreError::UnsupportedKinds { kinds: vec![String::new(), "a, b".into()], accepted: vec![archforge_er::DIAGRAM_KIND] };
         assert_eq!(odd.to_string(), "the version holds diagrams of kinds no notation knows: \"\", \"a, b\"; the kinds known are er");
     }
 
-    /// With only a conversation's rows uncommitted, the restore makes its own version alone and
-    /// leaves those rows uncommitted.
     #[test]
     fn a_restore_with_nothing_unsaved_makes_only_its_own_version_and_leaves_chats_alone() {
         use archforge_project::{NewChat, NewQuestion, NewTurn, Provider};
@@ -4404,7 +3673,6 @@ mod tests {
         assert_eq!(chats.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(true), "the conversation's rows were not committed");
     }
 
-    /// A version that holds what the work holds makes no version and writes nothing, unsaved or not.
     #[test]
     fn a_version_the_same_as_the_work_makes_no_version_and_writes_nothing() {
         let (sandbox, path) = branched();
@@ -4416,9 +3684,6 @@ mod tests {
         assert!(unsaved(host), "the unsaved work is as it was");
     }
 
-    /// A version restored here, on one branch, merges with another branch in Dolt as what it holds,
-    /// the places and the marks of its lists among it: whatever was done since it was saved is no
-    /// change for the other branch, and what is done after it is.
     #[test]
     fn a_version_the_app_restores_merges_as_what_it_holds() {
         use archforge_mof::Uuid;
@@ -4466,9 +3731,6 @@ mod tests {
             let attribute = id_of(s, attribute);
             run(s, "uml.attribute.move", json!({ "attribute": attribute, "at": 0 }));
         }
-        /// What both branches start from, each step a version; what is done, saved, before the version
-        /// this many before the newest is restored; what is done after it; what the other branch does;
-        /// and the class's attributes as merged, or none where the merge is refused.
         struct Case {
             what: &'static str,
             common: &'static [Step],
@@ -4601,7 +3863,6 @@ mod tests {
                 project.write_model(&tables_of, &rows(&theirs)).unwrap();
                 assert!(project.commit("Theirs").unwrap(), "{what}");
             });
-            // Everything Dolt has of a branch: its tables, what is staged, its history and its status.
             let state = |name: &str| {
                 let query = "SELECT CONCAT_WS(' ', DOLT_HASHOF_DB('WORKING'), DOLT_HASHOF_DB('STAGED'), HASHOF('HEAD'), \
                      (SELECT COUNT(*) FROM dolt_log), (SELECT COUNT(*) FROM dolt_status), (SELECT is_merging FROM dolt_merge_status), \
@@ -4617,7 +3878,6 @@ mod tests {
                 let answer = on(&copy, &merge);
                 let Some(names) = case.merged else {
                     let why = answer.unwrap_err();
-                    // By a row both changed, or by what rests on a row that is gone.
                     assert!(why.contains("conflict") || why.contains("constraint violation"), "{what}: {from} into {into}: {why}");
                     assert!((state(&copy), read(&copy)) == before, "{what}: the refused merge of {from} into {into} changed something");
                     continue;
@@ -4634,8 +3894,6 @@ mod tests {
         }
     }
 
-    /// A table box too short for its columns, as an earlier version left it, and the same box as
-    /// an opening fits it: the two differ only by that repair.
     fn short_and_fitted_box() -> (Rows, Rows) {
         let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
         let id = |v: serde_json::Value| v["id"].as_str().unwrap().to_string();
@@ -4653,7 +3911,6 @@ mod tests {
         (short, fitted)
     }
 
-    /// A layout only the repair changes is no difference: it makes no false new version.
     #[test]
     fn a_layout_only_the_repair_changes_makes_no_version() {
         let sandbox = Sandbox::new(None);
@@ -4669,8 +3926,6 @@ mod tests {
         assert_eq!((sandbox.messages(), work(host)), (messages, fitted));
     }
 
-    /// A restore asked for before the project's branch moved is refused and touches nothing, moved
-    /// by hand while it waits or by a switch in flight when it was asked for.
     #[test]
     fn a_restore_from_before_a_switch_is_refused_by_its_reason() {
         let (sandbox, path) = branched();
@@ -4695,8 +3950,6 @@ mod tests {
         assert_eq!(switch_to(&host, &path, "main").map(|_| sandbox.messages()).unwrap(), messages, "the branch left has no new version");
     }
 
-    /// A commit that is no version, a project not open and rows that cannot be written each stop
-    /// it, with no version made; rows that cannot be written stay waiting.
     #[test]
     fn a_restore_is_refused_by_its_reason() {
         use archforge_project::Error;
@@ -4713,9 +3966,6 @@ mod tests {
         assert_eq!(sandbox.messages(), messages);
     }
 
-    /// Work handed over while the work before it is being written still counts as on its way after that, as an undo
-    /// that follows its edit at once. It does until it is written itself, also while the save that wrote the work
-    /// before goes on, which takes nothing more from the queue until it is done.
     #[test]
     fn work_handed_over_during_a_write_goes_on_waiting() {
         let (sandbox, path) = branched();
@@ -4746,7 +3996,6 @@ mod tests {
         assert_eq!((host.writing(&path), work(host), unsaved(host)), (Writing::default(), model("b"), true));
     }
 
-    /// A restore that stops before it tried to write leaves the writer's timer running.
     #[test]
     fn a_restore_that_wrote_nothing_leaves_the_rows_to_the_timer() {
         let (sandbox, path) = branched();
@@ -4767,8 +4016,6 @@ mod tests {
         assert_eq!(work(host), model("c"));
     }
 
-    /// Nothing found stops a restore, anything found goes on, too large to tell goes on, and a side
-    /// that cannot be read is refused.
     #[test]
     fn a_comparison_decides_whether_a_restore_goes_on() {
         let too_large = ClassifyError::Compare(CompareError::TooLarge { work: 2, max: 1 });
@@ -4779,7 +4026,6 @@ mod tests {
         assert_eq!(restored(archforge_project::Saved::NothingNew, true), Restored::Same { kept_work: true });
     }
 
-    /// A project with unsaved work, restored with `faults` waiting; the commits it held before.
     fn restored_with(faults: Vec<Fault>) -> (Sandbox, PathBuf, Vec<String>, Result<Restored, RestoreError>) {
         let (sandbox, path) = branched();
         let host = sandbox.host.clone();
@@ -4791,19 +4037,16 @@ mod tests {
         (sandbox, path, messages, answer)
     }
 
-    /// Asserts that the work is what the working set holds, and whether it is saved.
     #[track_caller]
     fn the_work_is_back(host: &Projects, saved_first: bool) {
         assert_eq!(work(host), model("c"));
         assert_eq!(unsaved(host), !saved_first);
     }
 
-    /// Whether the newest commit is a `Before restoring` version.
     fn before_on_top(messages: &[String]) -> bool {
         messages[0].starts_with("Before restoring ")
     }
 
-    /// Keeping the work fails: nothing moves, and the answer says whether a version exists.
     #[test]
     fn when_the_work_cannot_be_kept_nothing_is_restored() {
         let before = "Before restoring";
@@ -4817,15 +4060,11 @@ mod tests {
             assert_eq!(sandbox.messages().len(), messages.len() + usize::from(lands));
             the_work_is_back(&sandbox.host, lands);
         }
-        // A commit that reported a failure and moved the head has finished.
         let (sandbox, .., answer) = restored_with(vec![Fault::Commit(before, Told::Landed, true)]);
         assert_eq!(answer.unwrap(), Restored::Version { kept_work: true });
         assert_eq!(work(&sandbox.host), model("a"));
     }
 
-    /// A project that is open and asked for once more, by whatever path, answers with what it holds, and with
-    /// nothing that comes in while that is read. It takes over nothing that came in before: the window goes on
-    /// showing the tab it has, so an edit made there is still not written over it.
     #[test]
     fn a_project_asked_for_once_more_takes_nothing_over() {
         let (sandbox, path) = branched();
@@ -4850,8 +4089,6 @@ mod tests {
         assert_eq!((host.flush_for_test(&path), work(host)), (Ok(()), model("c")));
     }
 
-    /// Work that somebody takes back just while it is read is shown, and as unsaved, as no version has it: by an
-    /// opening, by one once more and by a switch.
     #[test]
     fn work_taken_back_while_it_is_read_is_shown_as_unsaved() {
         const BACK: &str = "CALL DOLT_RESET('--hard')";
@@ -4872,7 +4109,6 @@ mod tests {
         assert_eq!((once_more.model.as_deref(), once_more.unsaved), (Some(&model("d")), true), "an opening once more");
         lock(&host.inner.open)[0].run_on_branch("main", "UPDATE er_schema SET name = 'e'").unwrap();
         close(host, &path).unwrap();
-        // Its server only runs while it is open, so this one comes over the command line.
         let dolt = dolt(&host.inner).unwrap();
         let (folder, home) = (path.join(archforge_project::DATABASE), sandbox.base.join("theirs"));
         archforge_project::meanwhile(&path, archforge_project::Moment::ToRead, move || {
@@ -4886,8 +4122,6 @@ mod tests {
         assert!(!unsaved(host), "it is gone there");
     }
 
-    /// What a restore compares, and writes back should it fail, is the work as it was looked at. What comes in
-    /// while that is read is found by its next step, which ends the restore with nothing done.
     #[test]
     fn a_restore_reads_nothing_that_comes_in_meanwhile() {
         let (sandbox, path) = branched();
@@ -4904,16 +4138,11 @@ mod tests {
         assert_eq!(work(host), model("a"));
     }
 
-    /// A restore writes nothing over a change from outside, whenever it comes in: before the version's
-    /// rows the work stays stored, and later its rows wait until that change is taken back.
     #[test]
     fn a_restore_writes_nothing_over_a_change_from_outside() {
         use archforge_project::Moment::{self, RowsWritten, SaveLooked, SaveStaged};
         const ROW: &str = "INSERT INTO model_work VALUES (UNHEX(REPEAT('1', 32)))";
         const GONE: &str = "DELETE FROM model_work WHERE mark = UNHEX(REPEAT('1', 32))";
-        // When it comes in, whether as a version, whether the work is unsaved, and whether the work's rows
-        // then wait: with nothing unsaved the first save of a restore ends before it stages anything. Work that
-        // was unsaved is a version of its own by the time they wait, and the restore says so.
         let cases: [(Option<Moment>, bool, bool, bool); 6] = [
             (None, false, true, false),
             (Some(SaveLooked), false, true, false),
@@ -4958,7 +4187,6 @@ mod tests {
             assert_eq!(host.flush_for_test(&path), Ok(()), "{what}");
             assert_eq!(work(host), kept, "{what}: the work on screen is what the project holds");
         }
-        // The version's rows are refused, as they do not go with what came in. The work was kept by then.
         let (sandbox, path) = branched();
         let host = &sandbox.host;
         host.write(&path, model("c"));
@@ -4973,14 +4201,12 @@ mod tests {
         lock(&host.inner.open)[0].run_on_branch("main", &named("theirs", "c")).unwrap();
         assert_eq!(host.flush_for_test(&path), Ok(()));
         assert_eq!(work(host), model("c"));
-        // It looks before it compares: nothing is said of a version that is the same as the work.
         let (sandbox, path) = branched();
         lock(&sandbox.host.inner.open)[0].run_on_branch("main", ROW).unwrap();
         let answer = restore_of(&sandbox.host, &path, &version(&sandbox.host, 0));
         assert!(matches!(answer, Err(RestoreError::ChangedOutside { kept_work: false })), "{answer:?}");
     }
 
-    /// Writing the rows fails, whether or not they landed: the work's go back and its version stays.
     #[test]
     fn when_the_rows_cannot_be_written_the_work_goes_back() {
         for lands in [false, true] {
@@ -4991,7 +4217,6 @@ mod tests {
         }
     }
 
-    /// When the work's rows cannot go back either, they wait for the next write.
     #[test]
     fn rows_that_cannot_go_back_wait_for_the_next_write() {
         let (sandbox, path, _messages, answer) = restored_with(vec![Fault::Write { lands: true }, Fault::WriteBack]);
@@ -4999,7 +4224,6 @@ mod tests {
         let said = answer.unwrap_err().to_string();
         assert!(said.contains("kept as a version") && said.contains("wait to be written"), "the reason says what exists: {said}");
         let host = &sandbox.host;
-        // Not tried again on a timer: as after any failed write, the next change or flush tries it.
         std::thread::sleep(SETTLE * 3);
         assert_eq!((host.writing(&path).pending, work(host)), (true, model("a")), "still the version's rows");
         assert!(host.writing(&path).error.is_some());
@@ -5007,8 +4231,6 @@ mod tests {
         the_work_is_back(host, true);
     }
 
-    /// The final commit fails: the work goes back and a retry still makes the restore's version, so
-    /// the history cannot be left without it behind an answer of "the same".
     #[test]
     fn a_failed_commit_writes_the_work_back_and_a_retry_makes_the_version() {
         let restoring = "Restored the version";
@@ -5020,14 +4242,11 @@ mod tests {
         let old = version(host, 2);
         assert_eq!(restore_of(host, &path, &old).unwrap(), Restored::Version { kept_work: false });
         assert_eq!((sandbox.messages()[0].as_str(), work(host)), (format!("Restored the version of {SAVED_AT}").as_str(), model("a")));
-        // A commit that reported a failure and moved the head has finished.
         let (sandbox, .., answer) = restored_with(vec![Fault::Commit(restoring, Told::Landed, true)]);
         assert_eq!(answer.unwrap(), Restored::Version { kept_work: true });
         assert_eq!(work(&sandbox.host), model("a"));
     }
 
-    /// A commit whose outcome cannot be read is never written over, and until the project closes
-    /// a retry is refused rather than answering "the same" about a restore that may not exist.
     #[test]
     fn a_commit_that_cannot_be_told_is_not_written_over_and_stops_a_retry() {
         for lands in [false, true] {
@@ -5046,19 +4265,14 @@ mod tests {
         }
     }
 
-    /// The answer to a restore job's `run`, within the time a test waits.
     fn ran(answer: &JobAnswer) -> Result<(), JobFailure> {
         answer.recv_timeout(Duration::from_secs(60)).expect("the job answers")
     }
 
-    /// A job restoring `commit`, within the real limit.
     fn job_of(host: &Projects, path: &Path, commit: &str) -> ReplacementJob {
         host.restore_job_within(path, restoring(commit), RESTORE_LIMIT)
     }
 
-    /// Holds a restore at its start, or after its faulted commit has landed, and takes the same way
-    /// out of the wait as its limit, with no clock to wait for: its answer is unclear. Dropping
-    /// what this gives lets it go on.
     fn started_then_unclear(host: &Projects, run: Box<dyn FnOnce() -> JobAnswer>, after_commit: bool) -> Sender<()> {
         let (running, started) = channel();
         let (finish, hold) = channel::<()>();
@@ -5075,7 +4289,6 @@ mod tests {
         finish
     }
 
-    /// Waits for every thread a job started to have ended, so none outlives its answer.
     fn no_thread_left(host: &Projects) {
         let deadline = Instant::now() + Duration::from_secs(30);
         while lock(&host.inner.closers).iter().any(|c| !c.is_finished()) {
@@ -5084,7 +4297,6 @@ mod tests {
         }
     }
 
-    /// The reply decides; with none the claim does, whether it timed out, was lost or Archforge exits.
     #[test]
     fn a_job_with_no_reply_is_decided_by_its_claim() {
         let (no, past) = (AtomicBool::new(false), Instant::now());
@@ -5092,7 +4304,6 @@ mod tests {
         let (tx, waiting) = channel();
         tx.send(Ok(Restored::Version { kept_work: false })).unwrap();
         assert!(matches!(forwarded(&waiting, &AtomicBool::new(false), far, &no), Ok(())));
-        // Timed out, and Archforge exiting, with the sender still there.
         for (deadline, exiting) in [(past, false), (far, true)] {
             let unclaimed = AtomicBool::new(false);
             assert!(matches!(forwarded(&waiting, &unclaimed, deadline, &AtomicBool::new(exiting)), Err(JobFailure::Failed(_))));
@@ -5104,8 +4315,6 @@ mod tests {
         assert!(matches!(forwarded(&waiting, &AtomicBool::new(true), far, &no), Err(JobFailure::Unclear)), "the reply was lost, started");
     }
 
-    /// Each answer becomes the failure it should; a commit that cannot be told is the only unclear
-    /// one, and only the work having been kept makes a failure one that saved it.
     #[test]
     fn a_restores_answer_becomes_the_jobs() {
         let not_restored = |kept_work, written_back| RestoreError::NotRestored { why: "x".into(), kept_work, written_back };
@@ -5136,13 +4345,10 @@ mod tests {
         }
         assert!(matches!(job_answer(Err(not_restored(true, false))), Err(JobFailure::WorkSaved(_))));
         assert!(matches!(job_answer(Err(not_restored(false, false))), Err(JobFailure::Failed(_))));
-        // Merged for the person, the three reasons stay apart in the log.
         let notes = [RestoreError::BranchChanged, RestoreError::Reopened, RestoreError::NotOpen].map(|e| stop_note(&e));
         assert!(notes[0] != notes[1] && notes[1] != notes[2] && notes[0] != notes[2], "{notes:?}");
     }
 
-    /// In every language each outcome of a restore that could not finish has a sentence of its
-    /// own, with the reason in its place and nothing left to fill in.
     #[test]
     fn each_way_a_restore_stops_has_a_whole_sentence_in_every_language() {
         use archforge_ui_egui::i18n::set_language;
@@ -5161,8 +4367,6 @@ mod tests {
         }
     }
 
-    /// The words are made on the wait's own thread in the language the job was run under, not that
-    /// thread's default.
     #[test]
     fn a_jobs_failure_comes_in_the_interfaces_language() {
         use archforge_ui_egui::i18n::set_language;
@@ -5180,8 +4384,6 @@ mod tests {
         assert_eq!(told, in_german);
     }
 
-    /// A job taken for a branch the project has since left is refused, its generation taken when
-    /// it was asked for; a project closed meanwhile is refused too, and neither leaves a thread.
     #[test]
     fn a_restore_job_from_before_a_switch_or_a_close_is_refused() {
         let (sandbox, path) = branched();
@@ -5200,8 +4402,6 @@ mod tests {
         no_thread_left(host);
     }
 
-    /// Past the limit a job the writer has not reached is a plain failure and never runs late; both
-    /// callbacks return while the writer is busy, and the read-back answers without it.
     #[test]
     fn a_restore_not_started_within_the_limit_never_runs() {
         let (sandbox, path) = branched();
@@ -5217,8 +4417,6 @@ mod tests {
         no_thread_left(host);
     }
 
-    /// A job that has started and passes its limit is unclear; when it finishes late the read-back
-    /// finds its version.
     #[test]
     fn a_restore_started_but_late_is_unclear_and_read_back_when_it_lands() {
         let (sandbox, path) = branched();
@@ -5231,22 +4429,18 @@ mod tests {
         no_thread_left(host);
     }
 
-    /// An earlier restore of a version saved at the same time is still the newest version and has
-    /// the same message: that is no sign this one finished, however far this one got.
     #[test]
     fn a_read_back_is_not_fooled_by_an_earlier_restore_with_the_same_message() {
         let (sandbox, path) = branched();
         let host = sandbox.host.clone();
         let (old, other) = (version(&host, 1), version(&host, 0));
         assert_eq!(restore_of(&host, &path, &old).unwrap(), Restored::Version { kept_work: false });
-        // It reached its commit, which did not land. Only the head can tell the two apart.
         *lock(&host.inner.restore_faults) = vec![Fault::Commit("Restored the version", Told::CannotTell, false)];
         let job = job_of(&host, &path, &other);
         assert!(matches!(ran(&(job.run)()), Err(JobFailure::Unclear)));
         assert_eq!(sandbox.messages()[0], restored_message(SAVED_AT), "the earlier one is still on top");
         assert!((job.read_back)().recv_timeout(Duration::from_secs(60)).unwrap().is_err());
 
-        // Another that has only started, its limit passed, has reached no commit at all.
         let (sandbox, path) = branched();
         let host = sandbox.host.clone();
         let old = version(&host, 1);
@@ -5259,8 +4453,6 @@ mod tests {
         assert_eq!(host.flush_for_test(&path), Ok(()));
     }
 
-    /// A read-back that confirms the restore before the writer has finished saying it cannot tell:
-    /// its mark must not refuse later restores. The test below has the mark come first.
     #[test]
     fn a_read_back_that_confirms_first_stops_the_writers_mark() {
         let (sandbox, path) = branched();
@@ -5275,8 +4467,6 @@ mod tests {
         assert_eq!(restore_of(host, &path, &old).unwrap(), Restored::Same { kept_work: false });
     }
 
-    /// A commit that cannot be told is unclear, and the writer marks it so. Read back afterwards, a
-    /// version found finishes it and lets restores through again; none found keeps them refused.
     #[test]
     fn a_read_back_settles_an_unknown_restore_only_when_it_landed() {
         for lands in [false, true] {
@@ -5287,7 +4477,6 @@ mod tests {
             let job = job_of(host, &path, &old);
             assert!(matches!(ran(&(job.run)()), Err(JobFailure::Unclear)));
             if !lands {
-                // A newer version that is not this restore's says nothing about it.
                 host.write(&path, model("z"));
                 assert_eq!(saved(host, &path), Ok(true));
             }
@@ -5296,7 +4485,6 @@ mod tests {
             let again = restore_of(host, &path, &version(host, usize::from(lands)));
             assert_eq!(matches!(again, Err(RestoreError::OutcomeUnknown)), !lands, "{again:?}");
         }
-        // Read back after the branch moved, it says nothing about the project as it is now.
         let (sandbox, path) = branched();
         let host = &sandbox.host;
         *lock(&host.inner.restore_faults) = vec![Fault::Commit("Restored the version", Told::CannotTell, true)];
@@ -5307,10 +4495,6 @@ mod tests {
         assert!(matches!(restore_of(host, &path, &version(host, 1)), Err(RestoreError::OutcomeUnknown)));
     }
 
-    /// The writer records its baseline while a read-back is under way, the read-back having taken
-    /// the baseline or not yet. An earlier restore with the same message is the newest until then,
-    /// and no commit of this one lands unless asked. Neither is taken for this restore finishing,
-    /// and a baseline read as none says nothing even when the commit has landed since.
     #[test]
     fn a_read_back_is_not_fooled_while_the_writer_records_its_baseline() {
         for (at, lands) in [(ReadingAt::Start, false), (ReadingAt::Baseline, false), (ReadingAt::Baseline, true)] {
@@ -5337,9 +4521,6 @@ mod tests {
         }
     }
 
-    /// A read-back during a switch, which shows its target before the generation moves, cannot
-    /// tell: read from the target, where the same message is the newest, or from the job's branch
-    /// just before the switch, where the restore did land.
     #[test]
     fn a_read_back_during_a_switch_cannot_tell() {
         for (at, lands) in [(ReadingAt::Baseline, false), (ReadingAt::Page, true)] {
@@ -5368,7 +4549,6 @@ mod tests {
         }
     }
 
-    /// A restore that finishes late confirms itself and nothing else: another's mark stays.
     #[test]
     fn a_late_read_back_leaves_another_restores_mark() {
         let (sandbox, path) = branched();
@@ -5384,7 +4564,6 @@ mod tests {
         assert!(matches!(restore_of(host, &path, &old), Err(RestoreError::OutcomeUnknown)));
     }
 
-    /// A read-back from before a close and reopen settles nothing about the project opened since.
     #[test]
     fn a_read_back_from_before_a_reopen_settles_nothing() {
         let (sandbox, path) = branched();
@@ -5402,7 +4581,6 @@ mod tests {
         assert!(matches!(restore_of(host, &path, &old), Err(RestoreError::OutcomeUnknown)));
     }
 
-    /// Asks the writer for a restore of the project at `path`, naming the open instance `instance`.
     fn restore_of_instance(host: &Projects, path: &Path, commit: &str, instance: u64) -> Result<Restored, RestoreError> {
         let (reply, answer) = channel();
         let watch = Arc::new(JobWatch::default());
@@ -5412,13 +4590,10 @@ mod tests {
         answer.recv_timeout(Duration::from_secs(60)).expect("the restore answers")
     }
 
-    /// Both of the routes by which a project closes.
     fn closing_routes() -> [fn(&Projects, &Path) -> Receiver<Result<(), String>>; 2] {
         [|h, p| h.close(p), |h, p| h.close_without_writing(p)]
     }
 
-    /// A branch asked for before a close and reopen makes nothing, by either closing route; one
-    /// asked for from the instance open now is made.
     #[test]
     fn a_branch_job_from_before_a_close_and_reopen_is_refused() {
         for closing in closing_routes() {
@@ -5447,8 +4622,6 @@ mod tests {
         }
     }
 
-    /// A branch from current work asked for before a close and reopen makes nothing and leaves the
-    /// source's unsaved work alone, by either closing route; one asked for now is made.
     #[test]
     fn a_branch_job_from_current_work_from_before_a_reopen_is_refused() {
         for closing in closing_routes() {
@@ -5479,8 +4652,6 @@ mod tests {
         }
     }
 
-    /// A job from before a close and reopen is refused and writes nothing, by either closing route;
-    /// one from the instance open now runs.
     #[test]
     fn a_restore_from_before_a_close_and_reopen_is_refused() {
         for closing in closing_routes() {
@@ -5497,7 +4668,6 @@ mod tests {
         }
     }
 
-    /// Another project's closing leaves this one's instance as it was.
     #[test]
     fn another_projects_close_does_not_refuse_a_restore() {
         let (sandbox, path) = branched();
@@ -5509,25 +4679,20 @@ mod tests {
         assert_eq!(work(host), model("a"));
     }
 
-    /// Asks for a switch in two steps; gives its check's answer and the move.
     fn checked(host: &Projects, path: &Path, name: &str) -> (Result<CheckedBranch, SwitchError>, SwitchMove) {
         let SwitchSteps { check, moving } = host.start_switch(path, branch(name)).unwrap();
         (check.recv_timeout(Duration::from_secs(60)).expect("the check answers"), moving)
     }
 
-    /// The answer of a move, once run.
     fn moved(moving: SwitchMove) -> Result<Switched, SwitchError> {
         moving.run().recv_timeout(Duration::from_secs(60)).expect("the move answers")
     }
 
-    /// Asserts that the project is on `main`, at the generation `before`.
     #[track_caller]
     fn still_on_main(host: &Projects, path: &Path, before: u64) {
         assert_eq!((on(host).as_str(), host.generation_of(path)), ("main", before));
     }
 
-    /// The check does everything but move: what waits is written, the conversations are committed
-    /// and the target's model and unsaved state come back. The move then moves.
     #[test]
     fn a_switch_checks_first_and_moves_only_when_told() {
         let (sandbox, path) = branched();
@@ -5544,7 +4709,6 @@ mod tests {
         assert_eq!(chats.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(false), "the conversations were committed");
         assert!(matches!(moved(moving), Ok(Switched::Moved(_))));
         assert_eq!((on(host).as_str(), host.generation_of(&path)), ("elsewhere", before + 1));
-        // Unsaved work left on a branch is told when coming back to it.
         host.write(&path, model("d"));
         assert_eq!(host.flush_for_test(&path), Ok(()));
         let (back, moving) = checked(host, &path, "main");
@@ -5554,8 +4718,6 @@ mod tests {
         assert_eq!(there.unwrap(), CheckedBranch { rows: Arc::new(model("d")), unsaved: true });
     }
 
-    /// The window shows the rows of the check, so what changes the target between the check and the move is
-    /// a change from outside, though the move reads the target again.
     #[test]
     fn what_changes_the_target_between_the_two_steps_of_a_switch_is_noticed() {
         let (sandbox, path) = branched();
@@ -5573,8 +4735,6 @@ mod tests {
         }
     }
 
-    /// A switch writes nothing to the model of the branch it leaves, so a change from outside there stops it
-    /// only while work waits to be written. Coming back takes over what is there.
     #[test]
     fn a_switch_leaves_a_change_from_outside_where_it_is() {
         let (sandbox, path) = branched();
@@ -5597,8 +4757,6 @@ mod tests {
         assert_eq!(host.flush_for_test(&path), Ok(()));
     }
 
-    /// Work that was stored is not lost with a change of the branch after a save was refused: the window hands it
-    /// over once more, and it waits for what came in to be taken back.
     #[test]
     fn work_handed_over_again_after_a_refused_save_stops_a_switch() {
         let (sandbox, path) = branched();
@@ -5619,10 +4777,6 @@ mod tests {
         assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(rows)) if *rows == model("c")), "the work is there");
     }
 
-    /// Work that could not be written is let go of for a branch that holds it only when a change from outside was
-    /// known before the switch: the person was told then what becomes of the work. Otherwise the switch stops with
-    /// what the write says, before it reads the target. Where nothing is let go of, a target that cannot be read
-    /// says why itself.
     #[test]
     fn a_switch_lets_work_go_only_when_the_change_was_known_before() {
         let (sandbox, path) = branched();
@@ -5632,7 +4786,6 @@ mod tests {
         run("elsewhere", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'main')");
         host.write(&path, model("c"));
         assert_eq!(host.flush_for_test(&path), Ok(()));
-        // Taking the edit back leaves what `same` holds; the switch comes before the timer writes it.
         let undone = |name: &str| {
             let release = hold_the_writer(host, &path);
             host.write(&path, model("b"));
@@ -5648,12 +4801,10 @@ mod tests {
             stays();
         }
         run("main", "UPDATE er_schema SET description = 'By hand' WHERE name = 'c'");
-        // The work before it failed for another reason, so this is still the first word of the change.
         for name in ["elsewhere", "same"] {
             let refused = undone(name);
             assert!(matches!(refused, Err(SwitchError::Unwritten(WriteError::ChangedOutside))), "{name}: {refused:?}");
             stays();
-            // As on a project that nothing has found it in yet.
             lock(&host.inner.writing).get_mut(&path).unwrap().error = None;
         }
         assert!(matches!(undone("elsewhere"), Err(SwitchError::Unwritten(WriteError::ChangedOutside))));
@@ -5664,8 +4815,6 @@ mod tests {
         assert_eq!((on(host), host.writing(&path)), ("same".to_string(), Writing::default()));
     }
 
-    /// The order of a list is work as well, also where UML gives it no meaning: an object's classifiers are shown in
-    /// it. So a branch that has them in the old order does not hold them turned round, and a new branch does.
     #[test]
     fn a_branch_with_another_order_does_not_hold_the_work() {
         let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
@@ -5696,10 +4845,6 @@ mod tests {
         assert!(matches!(switch_to(host, &path, "turned"), Ok(Switched::Moved(rows)) if *rows == turned));
     }
 
-    /// New branch… beside a change from outside takes the work that could not be written: the switch there goes
-    /// through, and the new branch is written as any other. What was changed stays as it is. The work waits
-    /// until then, for any other switch and for a save here, and newer work that comes in before the switch
-    /// stops it, until a new branch takes that too.
     #[test]
     fn a_new_branch_takes_the_work_away_from_a_change_from_outside() {
         let (sandbox, path) = branched();
@@ -5708,7 +4853,6 @@ mod tests {
         let outside = Some(WriteError::ChangedOutside);
         let make = |name: &str| host.create_branch_from_work(&path, branch(name)).recv_timeout(Duration::from_secs(60)).unwrap();
         let stored = || lock(&host.inner.open)[0].first_on_branch("main", "SELECT DOLT_HASHOF_DB('WORKING')").unwrap();
-        // Handed over once more, work that is saved stays saved.
         host.write(&path, model("b"));
         assert_eq!(make("usual"), Ok(BranchCreated::Listed));
         assert!(!unsaved(host));
@@ -5732,7 +4876,6 @@ mod tests {
         assert_eq!(host.writing(&path), Writing { pending: true, error: outside.clone() });
         assert_eq!(make("kept"), Ok(BranchCreated::Listed));
         assert_eq!(host.writing(&path), Writing { pending: true, error: outside });
-        // At the first step already, before the window has gone anywhere, and at the move.
         let refused = |name: &str| {
             let check = checked(host, &path, name).0.unwrap_err();
             for refused in [check, switch_to(host, &path, name).unwrap_err()] {
@@ -5741,8 +4884,6 @@ mod tests {
             }
         };
         refused("elsewhere");
-        // What counts is what a branch holds. Once the new one is gone, another one may get its name without
-        // having the work, and under another name it still has it.
         host.delete_branch(&path, branch("kept")).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         let first = version(host, 1);
         assert_eq!(host.create_branch(&path, branch("kept"), first).recv_timeout(Duration::from_secs(60)).unwrap(), Ok(BranchCreated::Listed));
@@ -5751,11 +4892,9 @@ mod tests {
         host.rename_branch(&path, branch("renamed"), branch("away")).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         host.rename_branch(&path, branch("elsewhere"), branch("renamed")).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         refused("renamed");
-        // The window hands the work over once more as it leaves.
         host.write(&path, model("c"));
         let (check, moving) = checked(host, &path, "away");
         assert_eq!(check.unwrap(), CheckedBranch { rows: Arc::new(model("c")), unsaved: true });
-        // Somebody takes the work back there, before the move and before the next check.
         let on_away = |statement: &str| lock(&host.inner.open)[0].run_on_branch("away", statement).unwrap();
         on_away("UPDATE er_schema SET name = 'By hand' WHERE name = 'c'");
         assert!(matches!(moved(moving), Err(SwitchError::Unwritten(WriteError::ChangedOutside))));
@@ -5778,9 +4917,6 @@ mod tests {
         assert_eq!(stored(), there, "and the branch it left is as it was changed");
     }
 
-    /// Whatever finds a change from outside tells the window, which says it until a write, a save, a restore
-    /// or Don't save goes through again. The work stays on screen, and Close without writing closes the project and
-    /// touches nothing.
     #[test]
     fn the_window_is_told_of_a_change_from_outside_until_it_is_taken_back() {
         let (sandbox, path) = branched();
@@ -5825,7 +4961,6 @@ mod tests {
         assert_eq!(there(host), before, "what was changed is there, and nothing of the last edit");
     }
 
-    /// Nothing Archforge does itself is a change from outside to it, so a new branch starts at the newest version.
     #[test]
     fn nothing_archforge_does_is_a_change_from_outside() {
         let (sandbox, path) = branched();
@@ -5891,8 +5026,6 @@ mod tests {
         fine("a save after that");
     }
 
-    /// The branch the project is on, in any case, is refused before anything is written: what
-    /// waits is still unwritten by the job right behind the check, ahead of any timer.
     #[test]
     fn a_switch_to_the_branch_in_use_is_refused_before_anything_is_written() {
         let (sandbox, path) = branched();
@@ -5909,7 +5042,6 @@ mod tests {
         still_on_main(host, &path, before);
     }
 
-    /// A failed check leaves the project where it was, and the switch can be asked for again.
     #[test]
     fn a_failed_check_leaves_the_project_on_its_branch() {
         use archforge_project::Error;
@@ -5926,8 +5058,6 @@ mod tests {
         assert!(check.is_ok(), "{check:?}");
     }
 
-    /// A second request between the steps is refused for as long as the first holds, and goes
-    /// through once its move has ended or been dropped. Another project's switch is no reason.
     #[test]
     fn a_second_switch_is_refused_while_the_first_is_under_way() {
         let (sandbox, path) = branched();
@@ -5953,8 +5083,6 @@ mod tests {
         assert!(check.is_ok(), "{check:?}");
     }
 
-    /// Between the steps a change of generation, or a close and reopen by either route, refuses the
-    /// move by its reason, and nothing moves.
     #[test]
     fn a_move_from_before_a_change_between_the_steps_is_refused() {
         let (sandbox, path) = branched();
@@ -5976,7 +5104,6 @@ mod tests {
         }
     }
 
-    /// A check asked for before the project closed or its generation moved is refused too.
     #[test]
     fn a_check_from_before_a_change_is_refused_by_its_reason() {
         let (sandbox, path) = branched();
@@ -6010,8 +5137,6 @@ mod tests {
         assert!(matches!(both, Err(SwitchError::Reopened)), "a close is the reason that outlasts the rest: {both:?}");
     }
 
-    /// A switch whose check has answered within the real limit, its move left with `limit`: the
-    /// check does real work on the writer, which a short limit must not bound.
     fn checked_within(host: &Projects, path: &Path, limit: Duration) -> SwitchMove {
         let SwitchSteps { check, mut moving } = host.start_switch(path, branch("elsewhere")).unwrap();
         check.recv_timeout(Duration::from_secs(60)).expect("the check answers").expect("the check passes");
@@ -6019,7 +5144,6 @@ mod tests {
         moving
     }
 
-    /// A check that gets no answer in time says so by its reason, and the project stays.
     #[test]
     fn a_check_with_no_answer_in_time_says_so() {
         let (sandbox, path) = branched();
@@ -6034,8 +5158,6 @@ mod tests {
         still_on_main(host, &path, before);
     }
 
-    /// A move not started when the limit passes never runs: the wait's claim stops the writer, the
-    /// answer is a plain failure in words, and the switch can be asked for again.
     #[test]
     fn a_move_given_up_on_before_it_starts_never_runs() {
         let (sandbox, path) = branched();
@@ -6052,12 +5174,6 @@ mod tests {
         assert!(checked(host, &path, "elsewhere").0.is_ok(), "the claim was released");
     }
 
-    /// A move that started and whose wait ended, as it does at the limit or an exit, cannot be told:
-    /// its answer is unclear, the read-back says it cannot tell until the writer has finished, and
-    /// then finds where it went. The wait is ended by the exit flag once the writer holds the move,
-    /// as a short limit could pass before the writer reached it. The move is held until the test
-    /// lets it go, and the probe of the writer is queued while it is held, so that neither depends
-    /// on how fast a loaded machine runs either thread.
     #[test]
     fn a_move_past_its_wait_is_read_back_only_once_the_writer_has_finished() {
         let (sandbox, path) = branched();
@@ -6067,7 +5183,6 @@ mod tests {
         let (go_on, hold) = channel::<()>();
         *lock(&host.inner.before_move) = Some(Box::new(move || {
             let _ = running.send(());
-            // Until the test lets go, or drops `go_on` as it fails.
             let _ = hold.recv();
         }));
         let ReplacementJob { run, read_back } = moving.into_job();
@@ -6080,8 +5195,6 @@ mod tests {
         let watch = lock(&host.inner.switches).get(&path).and_then(std::sync::Weak::upgrade).expect("still under way");
         let told = host.read_back_switch(&path, branch("elsewhere"), watch).recv_timeout(Duration::from_secs(60));
         assert!(matches!(told, Ok(Err(_))), "an answer, and not while the writer still runs it: {told:?}");
-        // Asked for while the move is held, the probe carries the generation from before it, and
-        // is refused by the generation the move changed: the writer has got past the move.
         let probe = host.on_writer(&path, |_| Ok(()));
         drop(go_on);
         let probe = probe.recv_timeout(Duration::from_secs(60)).expect("the writer finished the move");
@@ -6091,8 +5204,6 @@ mod tests {
         assert_eq!(told, Ok(true), "the read-back finds the move");
     }
 
-    /// A finished move that stayed reads back as not moved; and the branch is read after the job is
-    /// known finished, so one finishing during the read-back is not mistaken for one that stayed.
     #[test]
     fn a_switch_read_back_reads_whether_it_finished_first() {
         let (sandbox, path) = branched();
@@ -6108,7 +5219,6 @@ mod tests {
         assert!(told.is_err(), "unfinished when first looked at: {told:?}");
     }
 
-    /// Each reason is worded through the catalogue and only a switch that happened is no failure.
     #[test]
     fn a_switchs_reasons_are_worded() {
         use archforge_ui_egui::i18n::set_language;
@@ -6142,7 +5252,6 @@ mod tests {
         assert!(matches!(switch_answer(Err(SwitchError::NoAnswer)), Err(JobFailure::Failed(_))));
     }
 
-    /// What the window starts, on the real writer: the check, the move, and refusals in words.
     #[test]
     fn the_windows_switch_forwards_the_check_and_moves() {
         let wait = Duration::from_secs(60);
@@ -6165,8 +5274,6 @@ mod tests {
         assert_eq!(there("scripted").err(), Some(SwitchError::UnderWay.words()));
     }
 
-    /// A close asked for while either step runs on the writer waits for it: the step ends as it
-    /// would have, and only then does the project close.
     #[test]
     fn a_close_during_either_step_waits_for_it() {
         for step in ["check", "move"] {
@@ -6204,8 +5311,6 @@ mod tests {
         }
     }
 
-    /// A switch that stopped before it tried to write leaves the writer's timer running: rows queued
-    /// just ahead of it, so no timer got to them first, are written with no further job.
     #[test]
     fn a_switch_that_wrote_nothing_leaves_the_rows_to_the_timer() {
         let (sandbox, path) = branched();
@@ -6238,8 +5343,6 @@ mod tests {
         assert_eq!(on(host), "main");
     }
 
-    /// A switch whose write failed leaves the writer waiting for the next change, as any failed
-    /// write does (each retry would record its error again), and a later early stop leaves that.
     #[test]
     fn a_switch_whose_write_failed_stops_the_timer() {
         let (sandbox, path) = branched();
@@ -6259,18 +5362,15 @@ mod tests {
         assert_eq!(host.flush_for_test(&path), Ok(()));
     }
 
-    /// Leaves a creation record in the project folder, as a stop would.
     fn stopped_creation(path: &Path, branch: &str, source: &str, start: &str) {
         std::fs::write(path.join(".creating-branch"), format!("archforge branch creation 1\nbranch {branch}\nsource {source}\nstart {start}\n"))
             .unwrap();
     }
 
-    /// Whether the project has a branch of exactly this name.
     fn has_branch(project: &Project, name: &str) -> bool {
         project.branches(50).unwrap().listed.iter().any(|b| b.name == name)
     }
 
-    /// Opening cleans up after a creation that stopped, before the project is used.
     #[test]
     fn opening_cleans_up_a_creation_that_stopped() {
         let (sandbox, path) = branched();
@@ -6283,7 +5383,6 @@ mod tests {
         assert!(!path.join(".creating-branch").exists());
     }
 
-    /// On a real server, with the head and the delete real: only a branch still at its start goes.
     #[test]
     fn recovery_deletes_only_a_branch_still_at_its_start() {
         use archforge_project::CreationRecovery::{Deleted, Finished, NoBranch, NoRecord, Protected};
@@ -6297,27 +5396,23 @@ mod tests {
             stopped_creation(&path, name, source, &start);
             project.recover_creation()
         };
-        // Stopped before the branch was made, and after it, with rows the delete does not warn of.
         assert_eq!(recover("notmade", "main"), NoBranch(branch("notmade")));
         made("halfway");
         on_branch("halfway", "CREATE TABLE unsaved (a INT PRIMARY KEY)");
         assert_eq!(recover("halfway", "main"), Deleted(branch("halfway")));
         assert!(!has_branch(project, "halfway"));
         assert_eq!(project.recover_creation(), NoRecord, "the record went");
-        // Made from a branch that is not merged anywhere, which only a forced delete can remove.
         made("topic");
         on_branch("topic", "CALL DOLT_COMMIT('--allow-empty', '-m', 't', '--author', 'A Person <a@person>')");
         on_branch("topic", "CALL DOLT_BRANCH('fromtopic')");
         stopped_creation(&path, "fromtopic", "topic", &project.head_of("topic").unwrap());
         assert_eq!(project.recover_creation(), Deleted(branch("fromtopic")));
-        // A record that came back: a later Save or the chat commit that finishes a creation.
         for (name, author) in [("saved", "A Person <a@person>"), ("chatted", archforge_project::CHAT_AUTHOR)] {
             made(name);
             on_branch(name, &format!("CALL DOLT_COMMIT('--allow-empty', '-m', 'm', '--author', '{author}')"));
             assert_eq!(recover(name, "main"), Finished(branch(name)));
             assert!(has_branch(project, name));
         }
-        // A name that differs only in case reaches no branch; protected names stay in any case.
         made("cased");
         assert_eq!(recover("CASED", "main"), NoBranch(branch("CASED")));
         assert!(has_branch(project, "cased"));
@@ -6329,13 +5424,10 @@ mod tests {
         assert!(has_branch(project, "opening") && has_branch(project, "main"));
     }
 
-    /// How many rows `table` holds on `branch`.
     fn rows_on(project: &Project, branch: &str, table: &str) -> u64 {
         project.first_on_branch(branch, &format!("SELECT CAST(COUNT(*) AS CHAR) FROM `{table}`")).unwrap().parse().unwrap()
     }
 
-    /// A new branch has no conversations and the version's model, whatever was inherited, and its
-    /// one chat commit is not a version; the branch it came from is untouched.
     #[test]
     fn a_new_branch_starts_at_the_version_with_no_conversations() {
         let (sandbox, path) = branched();
@@ -6353,10 +5445,8 @@ mod tests {
         }
         assert_eq!(project.check_branch(&branch("inherits"), &schema).unwrap(), project.check_branch(&branch("main"), &schema).unwrap());
         assert_eq!((project.head_of("main").unwrap(), rows_on(project, "main", "chat_turn")), (held.clone(), chats), "the source is untouched");
-        // A version with nothing to inherit: the commit is an empty one, and made all the same.
         project.create_branch(&branch("empty"), &old, &schema).unwrap();
         assert_eq!(project.check_branch(&branch("empty"), &schema).unwrap(), model("a"));
-        // The creation commit, which has no model tables: they are prepared on the new branch.
         let first = project.first_on_branch("main", "SELECT CAST(commit_hash AS CHAR) FROM dolt_log WHERE message = 'Create the project'").unwrap();
         project.create_branch(&branch("first"), &first, &schema).unwrap();
         assert!(project.first_on_branch("first", "SELECT CAST(COUNT(*) AS CHAR) FROM `model_tables`").is_ok(), "prepared");
@@ -6366,15 +5456,12 @@ mod tests {
             assert_eq!(&project.first_on_branch(name, &parent).unwrap(), start, "{name}: one commit on its start");
             let email = project.first_on_branch(name, "SELECT CAST(email AS CHAR) FROM dolt_log LIMIT 1").unwrap();
             assert!(!archforge_project::is_version(&email), "{name}: left out of History");
-            // What was removed is in that commit; only the tables prepared on `first` are unsaved.
             let dirty = format!("SELECT CAST(dirty AS CHAR) FROM dolt_branches WHERE name = '{name}'");
             assert_eq!(project.first_on_branch("main", &dirty).unwrap() == "1", name == "first", "{name}");
         }
         assert!(!path.join(".creating-branch").exists());
     }
 
-    /// A stop just before each step, then the real recovery on reopening: the branch goes up to
-    /// the chat commit, and is kept once that is made.
     #[test]
     fn a_creation_that_stops_is_cleaned_up_only_before_its_chat_commit() {
         use archforge_project::CreationStep::{ChatCommit, MakeBranch, PrepareModel, RemoveConversations, RemoveRecord};
@@ -6399,7 +5486,6 @@ mod tests {
             assert_eq!(has_branch(&lock(&host.inner.open)[0], &name(n)), kept, "{step:?}");
             assert!(!path.join(".creating-branch").exists(), "{step:?}");
         }
-        // Finished, and then the record came back: only the record goes.
         let start = lock(&host.inner.open)[0].head_of("main").unwrap();
         lock(&host.inner.open)[0].create_branch(&branch("finished"), &start, &schema(&host.inner).unwrap()).unwrap();
         stopped_creation(&path, "finished", "main", &start);
@@ -6407,8 +5493,6 @@ mod tests {
         assert!(has_branch(&lock(&host.inner.open)[0], "finished"));
     }
 
-    /// A version holding a script is refused by what it holds, before the record or the branch, so
-    /// that nothing that could fire it is ever run. Each is committed at the version.
     #[test]
     fn a_version_with_a_script_is_refused_before_anything_is_written() {
         let (sandbox, path) = branched();
@@ -6432,8 +5516,6 @@ mod tests {
         }
     }
 
-    /// After the chat commit the branch is finished: a record that stays hides it until it is
-    /// cleaned up, here by an opening, which removes the record and leaves the branch.
     #[test]
     fn a_record_that_cannot_be_removed_leaves_a_finished_branch() {
         use archforge_project::CreationStep::RemoveRecord;
@@ -6452,8 +5534,6 @@ mod tests {
         assert!(has_branch(&lock(&host.inner.open)[0], "kept") && !path.join(".creating-branch").exists());
     }
 
-    /// The list leaves out what a good record names, before the cap, so `cut` counts only what
-    /// could be listed; a damaged record says nothing, and the branch in use always shows.
     #[test]
     fn the_list_leaves_out_a_recorded_branch_before_the_cap() {
         let (sandbox, path) = branched();
@@ -6475,7 +5555,6 @@ mod tests {
         std::fs::remove_file(path.join(".creating-branch")).unwrap();
     }
 
-    /// The writer makes the branch, and refuses a job from before a switch or for no open project.
     #[test]
     fn the_writer_makes_a_branch_and_refuses_a_stale_job() {
         let (sandbox, path) = branched();
@@ -6496,11 +5575,6 @@ mod tests {
         assert!(!path.join(".creating-branch").exists());
     }
 
-    /// The window's side: a typed name is stored as the project stores it or refused in the
-    /// dialog's words, translated; a creation from current work and a rename answer as the window
-    /// takes them, as does one at a version, which leaves current work behind; a name taken in
-    /// another case, a record that remains, a project not open and a name outside the safe set each
-    /// by its own kind; the counts are the branch's.
     #[test]
     fn the_window_names_makes_renames_and_counts_branches() {
         let (sandbox, path) = branched();
@@ -6523,7 +5597,6 @@ mod tests {
         assert_eq!((read("main"), read("odd+name").is_err()), (Ok(counts), true));
         assert_eq!(answer(host.create_branch(&path, &typed, None)), Ok(()));
         assert!(has_branch(&lock(&sandbox.host.inner.open)[0], &typed));
-        // At a version, the branch starts there and leaves the unsaved work behind.
         let schema = schema(&sandbox.host.inner).unwrap();
         let (start, saved) = {
             let open = lock(&sandbox.host.inner.open);
@@ -6545,13 +5618,10 @@ mod tests {
         assert_eq!(answer(host.rename_branch(&path, "renamed", "odd+name")), Err(unsafe_name));
         let main = BranchRefused::Failed(RenameJobError::Rename(RenameBranchError::Main).to_string());
         assert_eq!(answer(host.rename_branch(&path, "main", "other")), Err(main));
-        // Of what an earlier new branch left, nobody hears.
         stopped_creation(&path, "held", "main", &start);
         assert_eq!(answer(host.create_branch(&path, "another", None)), Ok(()));
         stopped_creation(&path, "held", "main", &start);
         assert_eq!(answer(host.rename_branch(&path, "renamed", "held")), Ok(()));
-        // A branch whose record stays is made; a writer that stopped without answering, or a rename
-        // whose reply was lost, may have done it.
         let (kept, recorded) = channel::<Result<BranchCreated, CreateBranchError>>();
         kept.send(Ok(BranchCreated::RecordStays { why: "a test".into() })).unwrap();
         assert_eq!(answer(branch_answer(recorded, branch_made, not_made)), Ok(()));
@@ -6562,8 +5632,6 @@ mod tests {
         assert_eq!(not_renamed(unclear), BranchRefused::Unclear("lost".into()));
     }
 
-    /// A rename moves the branch with what it holds, and a branch in use stays current under its
-    /// new name, with what was waiting and no change of generation.
     #[test]
     fn a_rename_takes_what_the_branch_holds_and_the_current_branch_follows() {
         let (sandbox, path) = branched();
@@ -6593,14 +5661,12 @@ mod tests {
         assert_eq!((on(host).as_str(), host.generation_of(&path)), ("again", generation));
         assert_eq!(host.flush_for_test(&path), Ok(()));
         assert_eq!(lock(&host.inner.open)[0].check_branch(&branch("again"), &schema).unwrap(), model("waited"));
-        // The current branch may be held in another case, which `USE` accepts: it follows too.
         let open = lock(&host.inner.open);
         open[0].set_current_branch(branch("AGAIN"));
         assert_eq!(open[0].rename_branch(&branch("again"), &branch("third")), Ok(()));
         assert_eq!(open[0].current_branch().stored(), "third");
     }
 
-    /// Each refusal by its own reason, with nothing renamed.
     #[test]
     fn a_rename_is_refused_by_its_own_reason() {
         use archforge_project::RenameBranchError::{Main, NameTaken, NoSuchBranch};
@@ -6628,8 +5694,6 @@ mod tests {
         assert!(has_branch(project, "elsewhere") && has_branch(project, "renamed"), "only that one was renamed");
     }
 
-    /// Dolt said yes and the check after it broke; the reply lost, landed; lost, not landed: the
-    /// next write and the next switch carry on under the name that is true.
     #[test]
     fn a_rename_whose_outcome_is_known_carries_on_under_the_true_name() {
         for (lands, answered, readable, name) in [(true, true, false, "moved"), (true, false, true, "moved"), (false, false, true, "elsewhere")] {
@@ -6648,9 +5712,6 @@ mod tests {
         }
     }
 
-    /// Neither the reply nor where the branch is can be had: nothing is written to either name and
-    /// a switch is refused, even with nothing waiting, until the same rename, asked again, settles
-    /// it or the project closes. Another branch's unclear rename holds nothing of this one.
     #[test]
     fn a_rename_that_cannot_be_told_holds_the_project_until_it_is_settled() {
         let unclear = |answer: Result<(), RenameBranchError>| assert!(matches!(answer, Err(RenameBranchError::CannotTell(_))), "{answer:?}");
@@ -6689,7 +5750,6 @@ mod tests {
         assert_eq!(open[0].rename_branch(&branch("scripted"), &to), Ok(()), "and a retry does not fail");
     }
 
-    /// The writer's job is refused when it comes from before a switch or a reopen, or finds no project.
     #[test]
     fn a_rename_job_from_before_a_switch_or_a_reopen_is_refused() {
         for closing in closing_routes() {
@@ -6715,8 +5775,6 @@ mod tests {
         }
     }
 
-    /// The counts are the target's, read while another branch is current, and that branch differs
-    /// from it in versions, conversations and unsaved work.
     #[test]
     fn the_counts_are_those_of_the_branch_asked_about() {
         let (sandbox, path) = branched();
@@ -6727,7 +5785,6 @@ mod tests {
         let main = BranchCounts { versions_only_here: 1, conversations: 0, unsaved: false };
         assert_eq!(counts("main"), main, "its second save");
         assert_eq!(counts("elsewhere"), BranchCounts { versions_only_here: 0, conversations: 0, unsaved: false }, "its head is on main too");
-        // Conversations made on the target, whose chat commits are no versions.
         switch_to(host, &path, "elsewhere").unwrap();
         undone_since_the_save(host, &path);
         assert_eq!(host.flush_for_test(&path), Ok(()));
@@ -6739,22 +5796,18 @@ mod tests {
         commit("elsewhere", archforge_project::CHAT_AUTHOR);
         commit("elsewhere", "A Person <a@person>");
         assert_eq!(counts("elsewhere").versions_only_here, base.versions_only_here + 2, "a chat commit is no version");
-        // Another branch holding the first of them, under a name outside the safe set.
         on_it("main", &format!("CALL DOLT_BRANCH('odd+name', '{first}')"));
         assert!(SafeBranch::found("odd+name").is_err());
         assert_eq!(counts("elsewhere").versions_only_here, 1, "only what no other branch has");
-        // Only the model's changes are unsaved: a conversation's are not.
         on_it("elsewhere", "UPDATE chat SET title = 'not committed'");
         assert!(!counts("elsewhere").unsaved);
         on_it("elsewhere", "CREATE TABLE unsaved (a INT PRIMARY KEY)");
         assert!(counts("elsewhere").unsaved);
         assert_eq!(counts("main"), main, "nothing of that is the current branch's");
-        // The other way round: asked from the branch that has the conversations.
         lock(&host.inner.open)[0].set_current_branch(branch("elsewhere"));
         assert_eq!(counts("main"), main);
     }
 
-    /// With no other branch to leave out, its whole line counts, less the commits never shown.
     #[test]
     fn the_counts_of_the_only_branch_need_no_other() {
         let sandbox = Sandbox::new(None);
@@ -6765,9 +5818,6 @@ mod tests {
         assert_eq!(counts, BranchCounts { versions_only_here: 1, conversations: 0, unsaved: false });
     }
 
-    /// Each branch comes with when its own latest version was saved, a later chat commit being no
-    /// version, and the one in use is marked; a name outside the safe set has no versions read, and
-    /// a list cut short says so.
     #[test]
     fn each_branch_is_listed_with_its_latest_version() {
         let (sandbox, path) = branched();
@@ -6792,7 +5842,6 @@ mod tests {
         assert!(hashes.contains(&("main", Some(main_latest.hash.as_str()))) && hashes.contains(&("odd+name", None)), "{hashes:?}");
     }
 
-    /// A chat seeded on `name`, a branch of its own, with the project back on `main`.
     fn chat_on(host: &Projects, path: &Path, name: &str) -> Uuid {
         switch_to(host, path, name).unwrap();
         let (chat, _) = undone_since_the_save(host, path);
@@ -6801,8 +5850,6 @@ mod tests {
         chat
     }
 
-    /// The branch goes and its own conversations are answered; one shared with a branch made
-    /// outside Archforge is not, until the last branch holding it goes.
     #[test]
     fn a_deleted_branch_answers_only_the_conversations_no_other_branch_holds() {
         let (sandbox, path) = branched();
@@ -6813,7 +5860,6 @@ mod tests {
         let delete = |name: &str| lock(&host.inner.open)[0].delete_branch(&branch(name));
         assert_eq!(delete("elsewhere"), Ok(Vec::new()), "the branch made outside still holds it");
         assert!(!has_branch(&lock(&host.inner.open)[0], "elsewhere"));
-        // A name outside the safe set holds it just as well, and the last holder answers it.
         on_main("CALL DOLT_BRANCH('odd+name', 'outside')");
         on_main("CALL DOLT_BRANCH('last', 'outside')");
         assert_eq!(delete("outside"), Ok(Vec::new()));
@@ -6821,7 +5867,6 @@ mod tests {
         assert_eq!(delete("last"), Ok(vec![chat]));
     }
 
-    /// Each refusal by its own reason, in each case, and no delete is asked for.
     #[test]
     fn a_delete_is_refused_by_its_own_reason_and_asks_nothing() {
         use archforge_project::DeleteBranchError::{Current, Held, Main, NoSuchBranch, RecordRemains};
@@ -6855,8 +5900,6 @@ mod tests {
         assert!(!asked.get());
     }
 
-    /// The read decides. Still there is a failure with no ids; gone answers them; and what cannot
-    /// be told answers none, until the same delete asked again says, whichever way it went.
     #[test]
     fn a_delete_is_read_back_and_a_second_try_is_safe() {
         for (lands, then_there) in [(true, false), (false, true)] {
@@ -6881,9 +5924,6 @@ mod tests {
         }
     }
 
-    /// While a delete is unclear nothing may change what its name means, and nothing else is held;
-    /// once it is settled all of that is allowed again. Asked in another case, it reads the branch
-    /// it recorded, so a name that merely differs in case does not read as the branch being gone.
     #[test]
     fn an_unclear_delete_keeps_its_name_from_changing_meaning() {
         use archforge_project::BranchCreationError::NameTaken;
@@ -6908,7 +5948,6 @@ mod tests {
             assert!(matches!(project.delete_branch(&other), Err(DeleteBranchError::CannotTell(_))), "not recorded over it");
             assert!(has_branch(project, "scripted"));
             assert!(project.write_model(&schema, &model("saved on")).is_ok(), "autosave is not held");
-            // Settled, the first delete answers its own ids, and in another case reads what it recorded.
             let variant = project.delete_branch(&branch("ELSEWHERE"));
             if lands {
                 assert_eq!(variant, Ok(vec![chat]));
@@ -6923,8 +5962,6 @@ mod tests {
         }
     }
 
-    /// Asked again once its branch is the one in use, an unclear delete is settled all the same,
-    /// so that the name is free to change again, and it still deletes nothing there.
     #[test]
     fn an_unclear_delete_is_settled_even_on_the_branch_now_in_use() {
         let (sandbox, path) = branched();
@@ -6942,7 +5979,6 @@ mod tests {
         assert_eq!(open[0].rename_branch(&target, &branch("moved")), Ok(()), "settled, so the name may change");
     }
 
-    /// A read on the branch when it goes fails; it does not answer for anything else.
     #[test]
     fn a_read_in_flight_on_a_deleted_branch_only_fails() {
         let (sandbox, _path) = branched();
@@ -6952,10 +5988,6 @@ mod tests {
         assert!(read.is_err(), "{read:?}");
     }
 
-    /// A session of this Archforge's own on the branch, here a read in flight, does not stop a
-    /// rename of another branch or of the one in use, whatever the case it names the branch in: the
-    /// project lets go of it first, and the read fails. Dolt refuses such a rename while the session
-    /// is there.
     #[test]
     fn a_rename_lets_go_of_this_archforges_own_session_on_the_branch() {
         let (sandbox, path) = branched();
@@ -6963,7 +5995,6 @@ mod tests {
         {
             let open = lock(&host.inner.open);
             open[0].run_on_branch("main", "CALL DOLT_BRANCH('Upper')").unwrap();
-            // Held in another case, which Dolt takes as the same branch; and a name made elsewhere.
             for (held, from, to) in [("ELSEWHERE", "elsewhere", "moved"), ("Upper", "Upper", "lower")] {
                 let renamed = || assert_eq!(open[0].rename_branch(&branch(from), &branch(to)), Ok(()));
                 let read = open[0].version_reader().branch_counts_interrupted(&branch(held), renamed);
@@ -6980,8 +6011,6 @@ mod tests {
         assert!(open[0].version_reader().branch_counts(&to).is_ok(), "the next read finds it under its new name");
     }
 
-    /// A rename ends the project's own sessions still on the branch, idle ones too, and only those:
-    /// one that has moved off it goes on.
     #[test]
     fn a_rename_ends_only_the_own_sessions_still_on_the_branch() {
         let (sandbox, _path) = branched();
@@ -6994,10 +6023,6 @@ mod tests {
         assert_eq!(left.active_branch(), Ok(Some("main".into())), "the one that left goes on");
     }
 
-    /// A session the project has closed may stay on the server a while, as Dolt drops it some time
-    /// after the quit; it left the branch first, so it stops no rename. These were the sessions
-    /// behind the refusals on Linux: a rename of another branch, of the branch in use by the host,
-    /// of the branch in use held in another case, and an unclear rename asked again.
     #[test]
     fn a_session_closed_but_not_yet_dropped_stops_no_rename() {
         let (sandbox, path) = branched();
@@ -7022,8 +6047,6 @@ mod tests {
         assert_eq!(on(host), "fourth");
     }
 
-    /// A read asked to start on the branch once the rename has let go of it waits for the rename,
-    /// so it cannot stand in its way, and then finds the branch gone.
     #[test]
     fn a_read_that_starts_on_the_branch_during_a_rename_waits_for_it() {
         let (sandbox, _path) = branched();
@@ -7044,7 +6067,6 @@ mod tests {
                             let _ = held.recv_timeout(Duration::from_secs(30));
                         })
                     }));
-                    // Unheld, the read would be on the branch well within this.
                     assert!(on_it.recv_timeout(Duration::from_secs(1)).is_err(), "the read reached the branch during the rename");
                 },
                 || {},
@@ -7056,9 +6078,6 @@ mod tests {
         assert!(read.is_some_and(|read| read.is_err()), "the read found the branch gone");
     }
 
-    /// A session of this Archforge's own that waited for the rename past its bound and went on to the
-    /// branch is not taken for another program's: the rename fails with Dolt's words. With
-    /// `leaves`, that session leaves again once Dolt has refused, before the refusal is looked at.
     fn own_late_session_is_not_another_program(leaves: bool) {
         let (sandbox, _path) = branched();
         let open = lock(&sandbox.host.inner.open);
@@ -7076,26 +6095,20 @@ mod tests {
         let still = late.into_inner();
         assert_eq!(still.is_none(), leaves);
         assert!(still.is_none_or(|mut s| s.active_branch() == Ok(Some("Upper".into()))));
-        // The next hold starts clear: another program on the branch now is said to be one.
         let _outside = open[0].outside_session_on("Upper").unwrap();
         assert_eq!(open[0].rename_branch(&branch("Upper"), &branch("moved")), Err(RenameBranchError::InUse));
     }
 
-    /// [`own_late_session_is_not_another_program`], the late session still there.
     #[test]
     fn a_rename_never_blames_another_program_for_its_own_session() {
         own_late_session_is_not_another_program(false);
     }
 
-    /// [`own_late_session_is_not_another_program`], the late session gone again before the refusal
-    /// is looked at: that it entered during the hold is what counts.
     #[test]
     fn a_rename_never_blames_another_program_for_its_own_session_gone_since() {
         own_late_session_is_not_another_program(true);
     }
 
-    /// How many times `signals` is told something before its sender goes, for a test of a release:
-    /// the release's thread drops its senders when it ends.
     fn signals_until_gone(signals: &Receiver<()>) -> usize {
         let mut count = 0;
         while signals.recv_timeout(Duration::from_secs(60)).is_ok() {
@@ -7104,9 +6117,6 @@ mod tests {
         count
     }
 
-    /// Letting go of the project's own sessions stops once its budget is spent, however long the
-    /// server or the release's thread takes: the rename fails by that reason, nothing is renamed, a
-    /// request the thread comes to too late is never started, and the session it was to end stays.
     #[test]
     fn a_rename_stops_letting_go_when_its_budget_is_spent() {
         let (sandbox, _path) = branched();
@@ -7124,8 +6134,6 @@ mod tests {
         assert_eq!(idle.active_branch(), Ok(Some("elsewhere".into())), "nothing was ended");
     }
 
-    /// Once the budget is spent after an answer, the release asks nothing more: the rename fails by
-    /// that reason and nothing is renamed.
     #[test]
     fn a_release_asks_nothing_once_its_budget_is_spent() {
         let (sandbox, _path) = branched();
@@ -7140,8 +6148,6 @@ mod tests {
         assert_eq!(signals_until_gone(&receipts), 1, "only the request before the budget ran out was sent");
     }
 
-    /// Another program's session on the branch is left alone: the rename is refused by its own
-    /// reason, not Dolt's words, and the name stays. Once that session leaves, the rename goes ahead.
     #[test]
     fn a_rename_is_refused_while_another_program_is_on_the_branch() {
         let (sandbox, _path) = branched();
@@ -7160,10 +6166,6 @@ mod tests {
         assert!(has_branch(&open[0], "moved") && !has_branch(&open[0], "elsewhere"));
     }
 
-    /// Another program's session on the branch is left alone, as for a rename: the delete is
-    /// refused by its own reason, whether the branch is merged or holds versions no other branch
-    /// has, and whether that session moved to it, in any case, or checked it out. Once those
-    /// sessions leave, every one of them is deleted, unmerged ones too.
     #[test]
     fn a_delete_is_refused_while_another_program_is_on_the_branch() {
         let (sandbox, _path) = branched();
@@ -7193,10 +6195,6 @@ mod tests {
         }
     }
 
-    /// This Archforge's own sessions on the branch never stop a delete, merged or not, whatever case
-    /// they name it in: an idle one and a read in flight are let go of first, and the read fails; one
-    /// closed but not yet dropped by the server has left it already. Dolt's `-d` refuses while one
-    /// is there.
     #[test]
     fn a_delete_lets_go_of_this_archforges_own_sessions_on_the_branch() {
         let (sandbox, _path) = branched();
@@ -7215,9 +6213,6 @@ mod tests {
         }
     }
 
-    /// A session of this Archforge's own that waited for the delete past its bound and went on to the
-    /// branch is not taken for another program's: the delete fails with Dolt's words, and the branch
-    /// and that session stay.
     #[test]
     fn a_delete_never_blames_another_program_for_its_own_session() {
         let (sandbox, _path) = branched();
@@ -7230,8 +6225,6 @@ mod tests {
         assert_eq!(late.into_inner().map(|mut s| s.active_branch()), Some(Ok(Some("elsewhere".into()))));
     }
 
-    /// A session the project closes leaves its branch first and is forgotten, so the project keeps
-    /// no record of every read it made.
     #[test]
     fn closed_sessions_are_forgotten() {
         let (sandbox, _path) = branched();
@@ -7243,8 +6236,6 @@ mod tests {
         assert_eq!(open[0].sessions_known(), before);
     }
 
-    /// Forgetting one project's rows, by Close without writing or by Don't save, leaves alone what
-    /// the writer knows of another's. With nothing left waiting, new rows are written on the timer.
     #[test]
     fn forgetting_one_projects_rows_says_nothing_of_anothers() {
         let sandbox = Sandbox::new(None);
@@ -7274,7 +6265,6 @@ mod tests {
             },
         ];
         for job in forget {
-            // Queued behind a held writer, so that no timer runs between these jobs.
             let release = hold_the_writer(host, &path);
             host.write(&other, model("waits"));
             let done = job();
@@ -7283,7 +6273,6 @@ mod tests {
             done();
             assert!(!not_failed.recv_timeout(Duration::from_secs(60)).unwrap(), "no write was tried, so none failed");
             assert_eq!(host.flush_for_test(&other), Ok(()));
-            // Another project's rows that could not be written: they wait for the next change.
             let release = hold_the_writer(host, &path);
             host.write(&other, broken.clone());
             let (reply, flushed) = channel();
@@ -7294,7 +6283,6 @@ mod tests {
             done();
             assert!(flushed.recv_timeout(Duration::from_secs(60)).unwrap().is_err());
             assert!(still_failed.recv_timeout(Duration::from_secs(60)).unwrap(), "their write failed, and no other was tried");
-            // Those rows forgotten as well, nothing waits; what comes next is written on the timer.
             let (reply, gone) = channel();
             send(Job::Drop(other.clone(), reply));
             gone.recv_timeout(Duration::from_secs(60)).unwrap();
@@ -7308,15 +6296,12 @@ mod tests {
         }
     }
 
-    /// Asks the writer, behind whatever is queued, whether it takes the last write to have failed.
     fn peek_queued(host: &Projects) -> Receiver<bool> {
         let (reply, answer) = channel();
         writer(&host.inner).send(Job::Peek(reply)).unwrap();
         answer
     }
 
-    /// The writer's job is refused from before a reopen, by either closing route, from before a
-    /// switch, by either route that moves the project, and with no project; one asked for now runs.
     #[test]
     fn a_delete_job_from_before_a_switch_or_a_reopen_is_refused() {
         for closing in closing_routes() {
@@ -7330,7 +6315,6 @@ mod tests {
             let (reply, refused) = channel();
             writer(&host.inner).send(Job::DeleteBranch(path.clone(), branch("scripted"), generation_of(&host.inner, &path), stale, reply)).unwrap();
             assert_eq!(answer(refused), Err(DeleteJobError::Reopened));
-            // The switch is queued first and the delete asked for before the writer reaches it.
             let release = hold_the_writer(host, &path);
             let switch = host.switch_branch(&path, branch("elsewhere"));
             let stale = host.delete_branch(&path, branch("scripted"));
@@ -7351,9 +6335,6 @@ mod tests {
         }
     }
 
-    /// A delete whose wait can't start may still run on the writer, so it is unclear, even when
-    /// the writer has answered already; so is one whose writer stops without answering. A wait
-    /// that starts gives the writer's answer as it is.
     #[test]
     fn a_delete_nobody_sees_answered_is_unclear() {
         let spawn = |wait: Box<dyn FnOnce() + Send>| std::thread::Builder::new().spawn(wait).map(drop);
@@ -7372,8 +6353,6 @@ mod tests {
         assert_eq!(answered(Some(Err(DeleteJobError::NotOpen)), true), Err(BranchNotDeleted::Moved), "refused");
     }
 
-    /// The window is told of conversations only for a branch seen gone: not for a job's refusal,
-    /// an unclear delete or a failure, each by its reason; asked again, the delete names them.
     #[test]
     fn the_window_hears_of_conversations_only_for_a_branch_seen_gone() {
         use BranchNotDeleted::{Failed, InUse, Moved, Unclear};
@@ -7408,7 +6387,6 @@ mod tests {
         drop(release);
         assert!(matches!(switch.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(Switched::Moved(_))));
         assert_eq!(answer(stale), Err(Moved), "a switch got there first");
-        // A conversation only on the branch: unclear, the delete names it to nobody; asked again, it does.
         let keys = archforge_secrets::MemoryStore::new();
         let agents = Arc::new(crate::agents::Agents::with(&sandbox.base.join("agents"), Box::new(keys), archforge_agents::HostEnv::default()));
         let chats = crate::chats::Chats::new(host.clone(), agents);
@@ -7424,13 +6402,10 @@ mod tests {
         assert!(!has_branch(&lock(&host.inner.open)[0], "elsewhere"));
     }
 
-    /// Switches to `to` and waits for the answer.
     fn wait_for_switch(host: &Projects, path: &Path, to: &str) -> Result<Switched, SwitchError> {
         host.switch_branch(path, branch(to)).recv_timeout(Duration::from_secs(60)).expect("the switch answers")
     }
 
-    /// What an agent saves lands on the branch in use and only there, and the window can tell which
-    /// that is while a write holds the open projects; a closed project is on none.
     #[test]
     fn a_save_lands_on_the_branch_in_use_and_the_window_can_tell_which() {
         let (sandbox, path) = branched();
@@ -7451,8 +6426,6 @@ mod tests {
         assert_eq!(on(host), None);
     }
 
-    /// Has the project close and open again just before the next job picks it, as a closing does
-    /// it: on the writer's thread the closing's own wait for the writer could not end.
     fn reopened_at_selection(host: &Arc<Projects>, path: &Path) {
         let (late, at) = (host.clone(), path.to_path_buf());
         let reopen = move || {
@@ -7465,8 +6438,6 @@ mod tests {
         lock(&host.inner.restore_faults).push(Fault::AtSelection(Box::new(reopen)));
     }
 
-    /// A close and reopen just before a job picks its project answers `Reopened` and touches
-    /// nothing in the new instance, for every job that names the instance it was asked for under.
     #[test]
     fn a_job_is_refused_when_the_project_reopens_just_before_it_picks_it() {
         let (sandbox, path) = branched();
@@ -7489,14 +6460,11 @@ mod tests {
         assert_eq!(open[0].current_branch().stored(), "main");
     }
 
-    /// Closes the project and opens it again on `stored`, and says what the opening said.
     fn reopened_on(host: &Projects, path: &Path, stored: Option<&str>) -> Opened {
         close(host, path).unwrap();
         wait(&host.open_on(path, stored)).unwrap()
     }
 
-    /// A project opens on the branch it was left on, a name in another case being that branch, and
-    /// on `main` otherwise, by its typed reason: gone, unusable, or refused by an opening's checks.
     #[test]
     fn a_project_reopens_on_the_branch_it_was_left_on_or_says_why_not() {
         use BranchNotice::{CannotOpen, Gone};
@@ -7520,7 +6488,6 @@ mod tests {
         }
     }
 
-    /// A creation record naming the branch the project reopens on leaves it standing.
     #[test]
     fn recovery_keeps_the_branch_the_project_reopens_on() {
         let (sandbox, path) = branched();
@@ -7532,7 +6499,6 @@ mod tests {
             assert_eq!((opened.notice, on(host).as_str()), (None, "elsewhere"), "{stored}");
             assert!(has_branch(&lock(&host.inner.open)[0], "elsewhere") && !path.join(".creating-branch").exists(), "{stored}");
         }
-        // Recovery does its work even when the branch it was told about has gone.
         let start = lock(&host.inner.open)[0].head_of("main").unwrap();
         lock(&host.inner.open)[0].run_on_branch("main", "CALL DOLT_BRANCH('halfway')").unwrap();
         stopped_creation(&path, "halfway", "main", &start);
@@ -7540,8 +6506,6 @@ mod tests {
         assert!(!has_branch(&lock(&host.inner.open)[0], "halfway") && !path.join(".creating-branch").exists());
     }
 
-    /// Runs `f` on the project at `path`, which the host does not hold, through a server of the
-    /// test's own that is stopped before the answer is looked at.
     fn closed<T>(host: &Projects, path: &Path, f: impl FnOnce(&Project) -> Result<T, String>) -> T {
         let dolt = dolt(&host.inner).unwrap();
         let project = Project::open(&dolt, &ServerOptions::new(host.inner.settings.join("servers")), path).unwrap();
@@ -7550,8 +6514,6 @@ mod tests {
         answer.unwrap()
     }
 
-    /// What a refused opening leaves as it was: the working set of `main` and of `kinds` by their
-    /// hashes (rows, fingerprint and settings included), and how many branches there are.
     fn on_disk(host: &Projects, path: &Path) -> Vec<String> {
         closed(host, path, |p| {
             let hash = "SELECT CAST(DOLT_HASHOF_DB('WORKING') AS CHAR)";
@@ -7560,16 +6522,10 @@ mod tests {
         })
     }
 
-    /// The rows of the open project at `path`.
     fn rows_at(host: &Projects, path: &Path) -> Rows {
         lock(&host.inner.open).iter().find(|p| p.path() == path).unwrap().read_model(&schema(&host.inner).unwrap()).unwrap()
     }
 
-    /// Diagrams of kinds no notation knows, on `main` or on the branch the project was left on,
-    /// refuse the opening with their kinds, as the window takes them, before anything is written:
-    /// no recovery, no upgrade of an earlier fingerprint, no tab; another open project reads as
-    /// before. A branch it could not open on is not read, and one whose kinds cannot be read is not
-    /// written.
     #[test]
     fn a_project_holding_diagrams_of_unknown_kinds_is_refused_before_anything_is_written() {
         let (sandbox, path) = branched();
@@ -7604,12 +6560,9 @@ mod tests {
             assert!(path.join(".creating-branch").exists(), "{stored:?}: no recovery");
             assert_eq!(rows_at(host, &other), others, "{stored:?}");
         }
-        // With `main` known again, only the branch it was left on refuses it; not left there, it opens.
         closed(host, &path, |p| p.run_on_branch("main", "UPDATE diagram_diagram SET kind = 'er'"));
         assert_eq!(wait(&host.open_on(&path, Some("kinds"))), refused(&["other.kind"]));
         assert!(wait(&host.open(&path)).is_ok());
-        // Left on a branch whose kinds cannot be read, it opens on `main`, says why, and that branch
-        // (of an earlier fingerprint, which its checks would upgrade) is not written.
         close(host, &path).unwrap();
         closed(host, &path, |p| p.run_on_branch("kinds", "UPDATE diagram_diagram SET kind = REPEAT('x', 262141)"));
         let unread = on_disk(host, &path)[1].clone();
@@ -7624,9 +6577,6 @@ mod tests {
         assert_eq!(on_disk(host, &path)[1], unread, "the branch whose kinds were not read is not written");
     }
 
-    /// The project at `path`, closed, gets the branches `one` and `other` from `main`, which crossed
-    /// over the class Loose, and `bad` with the two merged as `dolt merge` does it, which nobody but
-    /// Archforge finds fault with. Gives what `main` has.
     fn merged_badly(host: &Projects, path: &Path) -> Rows {
         use serde_json::json;
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
@@ -7671,9 +6621,6 @@ mod tests {
         first
     }
 
-    /// A branch that comes from a bad merge is not opened, switched to or branched from: each says why
-    /// and how to take it back, and nothing changes, the project's other branch included. The same
-    /// when it is `main`, which then does not open at all. The commands followed, it opens.
     #[test]
     fn a_bad_merge_is_not_opened_until_it_is_taken_back() {
         let sandbox = Sandbox::new(None);
@@ -7697,7 +6644,6 @@ mod tests {
         let tells = |why: &str, branch: &str| {
             assert!(why.contains("both had changed Loose. The merge may have lost something.") && why.contains(&commands(branch)), "{why}");
         };
-        // Left on it, the project opens on `main` and says why.
         let opened = wait(&host.open_on(&path, Some("bad"))).unwrap();
         match &opened.notice {
             Some(BranchNotice::CannotOpen { name, why }) if name == "bad" => tells(why, "bad"),
@@ -7716,7 +6662,6 @@ mod tests {
         close(host, &path).unwrap();
         assert_eq!(closed(host, &path, look), before, "something changed");
 
-        // `main` moves forward to it: the project does not open, wherever it was left.
         closed(host, &path, |p| p.run_on_branch("main", "CALL DOLT_MERGE('bad')"));
         let before = closed(host, &path, look);
         assert!(before[0].contains(&format!("main {bad}")), "{before:?}");
@@ -7729,8 +6674,6 @@ mod tests {
         }
         assert_eq!(closed(host, &path, look), before, "something changed");
 
-        // Taken back, it opens with what was there. A merge made while it is open is found when it is
-        // asked for once more.
         closed(host, &path, |p| {
             p.run_on_branch("main", &format!("CALL DOLT_BRANCH('kept-{}', '{other}')", &other[..8]))?;
             p.run_on_branch("main", &format!("CALL DOLT_RESET('--hard', '{one}')"))
@@ -7747,7 +6690,6 @@ mod tests {
         assert_eq!(host.writing(&path).error, Some(WriteError::ChangedOutside), "the window hears that something came in");
     }
 
-    /// A model's rows: a project with a package `Sales` and a UML structure diagram of it.
     fn structure_diagram() -> Rows {
         let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
         let sales = s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value["id"].as_str().unwrap().to_string();
@@ -7756,8 +6698,6 @@ mod tests {
         archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()
     }
 
-    /// The default-diagram binding the rows hold for the package `Sales`: the binding's id and the
-    /// id of the diagram it names, as UML's resolver reads it.
     fn sales_binding(rows: &Rows) -> (archforge_mof::Uuid, archforge_mof::Uuid) {
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
         let mut st = archforge_notations::NOTATIONS.store(counted_ids()).unwrap();
@@ -7769,11 +6709,6 @@ mod tests {
         (st.uuid(binding).unwrap(), st.uuid(d).unwrap())
     }
 
-    /// A package's default-diagram binding comes back from Dolt as it was written (Decision 12,
-    /// 396-M2): saved, closed and opened again, Sales's binding keeps its id and names the same
-    /// diagram, in the working set and in the version the save made. Then a second diagram, Detail,
-    /// is chosen as Sales's default and saved: opened again, the binding keeps its id and names
-    /// Detail, the version this save made names Detail, and the version before names the first.
     #[test]
     fn a_saved_default_diagram_binding_keeps_its_id_and_its_diagram_through_dolt() {
         let sandbox = Sandbox::new(None);
@@ -7789,7 +6724,6 @@ mod tests {
         let made = version(host, 0);
         let at = lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &made).unwrap();
         assert_eq!(sales_binding(&at), bound, "the version the save made");
-        // Detail made and chosen on the rows read back, with ids apart from the counted ones.
         let mut n = 0u64;
         let later = Box::new(move || {
             n += 1;
@@ -7823,11 +6757,6 @@ mod tests {
         assert_eq!(sales_binding(&read(1)), bound, "the version before it");
     }
 
-    /// A replaced default comes back from Dolt as it was written (397-K): Sales's default Overview,
-    /// removed with a replacement, Detail there already or a new empty diagram, is saved, closed
-    /// and opened again through the project host, and Sales's binding keeps its id and names the
-    /// replacement. Undone and saved again, it names Overview, back with the same id; the version
-    /// the first save made still names the replacement.
     #[test]
     fn a_replaced_default_diagram_binding_keeps_its_id_and_names_the_replacement_through_dolt() {
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
@@ -7869,9 +6798,6 @@ mod tests {
         }
     }
 
-    /// AR-551: a saved project whose UML diagrams an earlier version stored as `uml.class` is
-    /// refused, naming that kind as stored, before anything is written: no recovery, no upgrade of
-    /// its earlier fingerprint, no tab. Stored as `uml.structure`, the same project opens.
     #[test]
     fn a_project_whose_uml_diagrams_are_stored_as_the_earlier_uml_class_is_refused_and_left_as_it_was() {
         let (sandbox, path) = branched();
@@ -7900,12 +6826,6 @@ mod tests {
         assert!(wait(&host.open(&path)).is_ok(), "stored as uml.structure, it opens");
     }
 
-    /// AR-761: a switch to a branch whose UML diagrams an earlier version stored as `uml.class` is
-    /// refused, naming that kind as stored and in the window's words, before anything is written
-    /// to it: its working set, whose earlier fingerprint the branch's checks would upgrade, and the
-    /// branches stay as they were, the conversations waiting on the branch left stay uncommitted,
-    /// and the project stays where it was. So is one whose kinds cannot be read. Stored as the one
-    /// UML kind, the same branch is switched to.
     #[test]
     fn a_switch_to_a_branch_of_unsupported_kinds_is_refused_before_it_is_written() {
         let (sandbox, path) = branched();
@@ -7933,7 +6853,6 @@ mod tests {
         );
         assert_eq!(stored(), left, "nothing written to the branch, and no branch made or removed");
         unmoved("the move");
-        // The window's first step refuses it the same way, in the person's words.
         let check = host.begin_branch_switch(&path, "kinds".into()).unwrap();
         let words = format!("{} Nothing was changed.", archforge_ui_egui::unsupported_kinds(&["uml.class".into()]));
         assert_eq!(check.read.recv_timeout(Duration::from_secs(60)).unwrap(), Err(words.into()));
@@ -7945,7 +6864,6 @@ mod tests {
             assert_eq!(chats.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(true), "the conversations still waited");
         };
         waited();
-        // A branch whose kinds cannot be read is not written either, by either step.
         let redone = on_writer(&host.inner, &path, move |p| {
             p.set_change_states(&[(turn, archforge_project::ChangeState::Applied)], &now()).map_err(|e| e.to_string())
         });
@@ -7964,16 +6882,11 @@ mod tests {
         assert_eq!(stored(), unread, "the branch whose kinds were not read is not written");
         unmoved("unread kinds");
         waited();
-        // Back to the structure kind and today's fingerprint, as saved, it is switched to.
         run("CALL DOLT_RESET('--hard')");
         assert!(matches!(switch_to(host, &path, "kinds"), Ok(Switched::Moved(_))));
         assert_eq!(on(host), "kinds");
     }
 
-    /// Once the branch it was left on is read, a `main` whose kinds cannot be read keeps the project
-    /// from opening there neither when that branch's kinds are known nor, naming them, when they are
-    /// not; an opening that falls back to that `main`, or needs it, is refused with why, before
-    /// anything is written to it.
     #[test]
     fn a_main_whose_kinds_cannot_be_read_refuses_only_an_opening_that_needs_it() {
         let (sandbox, path) = branched();
@@ -7992,7 +6905,6 @@ mod tests {
         closed(host, &path, |p| p.run_on_branch("kinds", "UPDATE diagram_diagram SET kind = 'other.kind'"));
         let refused = Err(CreateError::UnsupportedKinds { kinds: vec!["other.kind".into()] });
         assert_eq!(wait(&host.open_on(&path, Some("kinds"))), refused);
-        // The branch failing its own checks, the opening would fall back to `main`.
         closed(host, &path, |p| {
             p.run_on_branch("kinds", "UPDATE diagram_diagram SET kind = 'er'")?;
             p.run_on_branch("kinds", "UPDATE settings SET `value` = 'nonsense' WHERE `key` = 'model_schema'")
@@ -8007,9 +6919,6 @@ mod tests {
         }
     }
 
-    /// A stored branch whose lookup fails is not read, and so not opened, though its kinds are not
-    /// known and a later lookup might find it: the opening goes on to `main` with why (AR-751). One
-    /// that is gone opens nowhere; one found is read.
     #[test]
     fn a_stored_branch_whose_lookup_fails_is_left_unread_not_taken_for_none() {
         let (sandbox, path) = branched();
@@ -8033,8 +6942,6 @@ mod tests {
         assert_eq!(found, Some(CreateError::UnsupportedKinds { kinds: vec!["other.kind".into()] }));
     }
 
-    /// The kinds of two branches are given each once, the first branch's first, at most
-    /// [`MOST_UNKNOWN_KINDS`] in all.
     #[test]
     fn the_kinds_of_two_branches_are_given_each_once_up_to_the_most() {
         let names = |range: std::ops::Range<usize>| range.map(|n| format!("k{n:02}")).collect::<Vec<_>>();
@@ -8046,7 +6953,6 @@ mod tests {
         assert_eq!(kinds, names(0..MOST_UNKNOWN_KINDS));
     }
 
-    /// A saved model and unsaved work on the source that differ in the rows and diagrams.
     fn saved_then_work(host: &Projects, path: &Path, saved_rows: Rows, work: Rows) {
         host.write(path, saved_rows);
         assert_eq!(saved(host, path), Ok(true));
@@ -8054,13 +6960,10 @@ mod tests {
         assert_eq!(host.flush_for_test(path), Ok(()));
     }
 
-    /// Makes the branch `name` from the work `project` holds.
     fn made_of(project: &Project, name: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
         project.create_branch_from_work(&branch(name), None, schema)
     }
 
-    /// The unsaved rows reach the new branch, those that were removed and the diagrams too, in
-    /// both directions, and stay unsaved there; the source keeps its work and its head.
     #[test]
     fn a_branch_from_current_work_holds_what_is_unsaved() {
         let (sandbox, path) = branched();
@@ -8087,13 +6990,11 @@ mod tests {
             assert_eq!((&project.read_model(&schema).unwrap(), project.head_of("main").unwrap()), (work, start), "{name}: the source");
             assert!(project.has_unsaved().unwrap(), "{name}: the source keeps its unsaved work");
         }
-        // With nothing unsaved, the new branch has nothing unsaved either.
         assert_eq!(saved(host, &path), Ok(true));
         let open = lock(&host.inner.open);
         assert_eq!(made_of(&open[0], "clean", &schema), Ok(BranchCreated::Listed));
         assert_eq!(listed(&open[0], "clean"), Some(false));
         drop(open);
-        // At the creation commit, which has no model tables to copy to until they are prepared.
         let fresh = Sandbox::new(None);
         let path = fresh.project();
         fresh.host.write(&path, model("first"));
@@ -8103,9 +7004,6 @@ mod tests {
         assert_eq!(open[0].check_branch(&branch("early"), &schema).unwrap(), model("first"));
     }
 
-    /// A stop before or after the copy leaves an unfinished branch for the real recovery, a failed
-    /// step undoes it (by a test hook: the failing statement is not real), and the source's unsaved
-    /// work is as it was each time.
     #[test]
     fn a_branch_from_current_work_that_stops_or_fails_leaves_the_source_as_it_was() {
         use archforge_project::CreationStep::{ChatCommit, CopyWork, RemoveConversations};
@@ -8134,8 +7032,6 @@ mod tests {
         }
     }
 
-    /// So it is in a project that was never saved, whose newest version has no table of the model: whatever step a
-    /// new branch stops or fails at, it goes, and its name can be used again.
     #[test]
     fn a_new_branch_that_stops_or_fails_goes_in_a_project_never_saved() {
         use archforge_project::CreationStep::{ChatCommit, CopyWork, MakeBranch, PrepareModel, RemoveConversations};
@@ -8163,9 +7059,6 @@ mod tests {
         assert_eq!(open[0].check_branch(&branch("draft"), &schema).unwrap(), model("work"));
     }
 
-    /// What an earlier new branch left is cleaned up before the next one is made, by the rule of an opening: a branch
-    /// that is not finished goes, one that is finished stays, and a damaged record is set aside. So is it before a
-    /// branch gets the name that a record has.
     #[test]
     fn what_a_new_branch_left_is_cleaned_up_before_the_next() {
         use archforge_project::CreationStep::{ChatCommit, CopyWork, PrepareModel, RemoveConversations};
@@ -8187,7 +7080,6 @@ mod tests {
             assert_eq!(project.rename_branch(&branch(&format!("next{n}")), &branch(&left)), Ok(()), "{step:?}: by a rename");
             assert!(has_branch(project, &left) && !record.exists(), "{step:?}");
         }
-        // One that is finished, whose record only could not be removed.
         let start = project.head_of("main").unwrap();
         stopped_creation(&path, "left0", "main", &project.first_on_branch("left0", "SELECT HASHOF('HEAD~1')").unwrap());
         assert!(!has_branch(project, "left0"));
@@ -8198,8 +7090,6 @@ mod tests {
         assert!(!record.exists());
     }
 
-    /// Where cleaning up fails too, right after the new branch did, only the reason is what the person reads. The next
-    /// one is refused as long as cleaning up fails, and then made.
     #[cfg(unix)]
     #[test]
     fn a_new_branch_is_refused_only_while_the_last_cannot_be_cleaned_up() {
@@ -8209,7 +7099,6 @@ mod tests {
         let schema = schema(&sandbox.host.inner).unwrap();
         let open = lock(&sandbox.host.inner.open);
         let project = &open[0];
-        // Nothing in the folder can be removed then, so neither can the record.
         let lock_folder = |mode: u32| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
         let failed = project.create_branch_meanwhile(&branch("left"), None, &schema, |step| {
             if step != CopyWork {
@@ -8221,7 +7110,6 @@ mod tests {
         assert!(matches!(&failed, Err(BranchCreationError::NotCleanedUp { step: CopyWork, .. })), "{failed:?}");
         assert_eq!(not_made(CreateBranchError::Creation(failed.unwrap_err())), BranchRefused::Failed("the disk is full".into()));
         assert_eq!(made_of(project, "next", &schema), Err(BranchCreationError::RecordRemains));
-        // Its name is held then, though the list leaves it out, in any case and from either side.
         for (from, to) in [("elsewhere", "LEFT"), ("left", "free")] {
             assert_eq!(project.rename_branch(&branch(from), &branch(to)), Err(RenameBranchError::RecordRemains), "{from} to {to}");
         }
@@ -8230,7 +7118,6 @@ mod tests {
         assert!(!has_branch(project, "left") && has_branch(project, "next"));
     }
 
-    /// No conversation reaches the new branch, and rows of one not yet committed stay on the source.
     #[test]
     fn a_branch_from_current_work_takes_no_conversations() {
         let (sandbox, path) = branched();
@@ -8246,7 +7133,6 @@ mod tests {
         assert_eq!(project.first_on_branch("main", "SELECT CAST(title AS CHAR) FROM chat").unwrap(), "not committed");
         let email = project.first_on_branch("clear", "SELECT CAST(email AS CHAR) FROM dolt_log LIMIT 1").unwrap();
         assert!(!archforge_project::is_version(&email));
-        // The version it starts at is checked for scripts as any version is.
         project.run_on_branch("main", "CALL DOLT_BRANCH('guarded')").unwrap();
         project.run_on_branch("guarded", "CREATE PROCEDURE p() SELECT 1").unwrap();
         project.run_on_branch("guarded", "CALL DOLT_COMMIT('-A', '-m', 'x', '--author', 'A Person <a@person>')").unwrap();
@@ -8256,7 +7142,6 @@ mod tests {
         project.set_current_branch(branch("main"));
     }
 
-    /// The writer writes what waits first, and rows it cannot write refuse the branch and keep waiting.
     #[test]
     fn the_writer_writes_what_waits_before_a_branch_from_current_work() {
         let (sandbox, path) = branched();
@@ -8279,18 +7164,15 @@ mod tests {
         assert!(matches!(answer(asked), Err(CreateBranchError::Unwritten(_))));
         assert!(host.writing(&path).pending, "the rows are still waiting");
         assert!(!has_branch(&lock(&host.inner.open)[0], "refused"));
-        // That write failed, so the timer stops, as after any failed write (a retry would say so).
         lock(&host.inner.writing).get_mut(&path).unwrap().error = None;
         std::thread::sleep(SETTLE * 4);
         assert_eq!(host.writing(&path).error, None, "no timer after a failed write");
-        // A branch from a version does not depend on what waits, which does not reach it.
         let start = lock(&host.inner.open)[0].head_of("main").unwrap();
         assert_eq!(answer(host.create_branch(&path, branch("fromversion"), start)), Ok(BranchCreated::Listed));
         host.write(&path, model("b"));
         assert_eq!(host.flush_for_test(&path), Ok(()));
     }
 
-    /// A failure at any step deletes the branch and then the record, and refusals change nothing.
     #[test]
     fn a_creation_that_fails_leaves_the_project_as_it_was() {
         use archforge_project::BranchCreationError::{Failed, NameTaken, NotACommit};
@@ -8303,14 +7185,12 @@ mod tests {
         let start = project.head_of("main").unwrap();
         let as_it_was =
             |name: &str| !has_branch(project, name) && !path.join(".creating-branch").exists() && project.head_of("main").unwrap() == start;
-        // By a test hook just before each step: the failure path is real, the failing statement is not.
         for (n, step) in [MakeBranch, PrepareModel, RemoveConversations, ChatCommit].into_iter().enumerate() {
             let name = format!("fail{n}");
             let answer = project.create_branch_halted(&branch(&name), Some(&start), &schema, (step, true));
             assert!(matches!(answer, Err(Failed { step: s, .. }) if s == step), "{step:?}: {answer:?}");
             assert!(as_it_was(&name), "{step:?}");
         }
-        // A commit that does not exist, a start that is none, and names taken in any case.
         let unknown = "0123456789abcdefghijklmnopqrstuv";
         assert!(matches!(project.create_branch(&branch("nowhere"), unknown, &schema), Err(Failed { step: CheckVersion, .. })));
         assert!(as_it_was("nowhere"));
@@ -8319,8 +7199,6 @@ mod tests {
         assert_eq!(project.create_branch(&branch("MAIN"), &start, &schema), Err(NameTaken));
     }
 
-    /// The whole of a switch: what waits is written first, the target's rows come back, and the
-    /// connections, ledger and generation move once.
     #[test]
     fn a_switch_writes_what_waits_then_moves_to_the_target() {
         use archforge_project::ChangeState::Undone;
@@ -8332,14 +7210,11 @@ mod tests {
         let moved = switch_to(host, &path, "elsewhere").unwrap();
         assert_eq!(moved, Switched::Moved(Arc::new(model("a"))));
         assert_eq!((on(host).as_str(), host.generation_of(&path)), ("elsewhere", before + 1));
-        // The rows that waited went to the branch left.
         assert_eq!(lock(&host.inner.open)[0].check_branch(&branch("main"), &schema(&host.inner).unwrap()).unwrap(), model("c"));
-        // A later switch back leaves the ledger empty: Don't save moves nothing back.
         switch_to(host, &path, "main").unwrap();
         assert_eq!(after_dont_save(host, &path, chat), Some(Undone), "the ledger started again");
     }
 
-    /// Each way a switch can fail leaves the branch, the generation and the ledger as they were.
     #[test]
     fn a_failed_switch_moves_nothing() {
         use archforge_project::{ChangeState::Applied, Error};
@@ -8352,7 +7227,6 @@ mod tests {
         unmoved();
         assert!(matches!(switch_to(host, &path, "scripted"), Err(SwitchError::Checks(Error::Scripted { what: "triggers", .. }))));
         unmoved();
-        // Rows that cannot be written stop it, and stay waiting.
         let mut broken = model("c");
         broken.tables.iter_mut().find(|t| !t.is_empty()).unwrap()[0].clear();
         host.write(&path, broken);
@@ -8361,13 +7235,11 @@ mod tests {
         assert!(host.writing(&path).pending, "the rows are still waiting");
         host.write(&path, model("b"));
         assert_eq!(host.flush_for_test(&path), Ok(()));
-        // The same case of the same branch is no switch at all.
         assert_eq!(switch_to(host, &path, "MAIN").unwrap(), Switched::AlreadyThere);
         unmoved();
         assert_eq!(after_dont_save(host, &path, chat), Some(Applied), "the ledger still knew the save");
     }
 
-    /// A job asked for between the steps, before the generation moved, is refused; one after is not.
     #[test]
     fn a_job_asked_for_during_a_switch_is_refused_and_a_later_one_is_not() {
         let (sandbox, path) = branched();
@@ -8389,7 +7261,6 @@ mod tests {
         assert_eq!(saved(&host, &path), Ok(true), "a job asked for after the move is accepted");
     }
 
-    /// A switch asked for before another moved the project is refused and moves nothing.
     #[test]
     fn a_switch_from_before_another_is_refused() {
         let (sandbox, path) = branched();
@@ -8402,14 +7273,12 @@ mod tests {
         assert_eq!(on(host), "main");
     }
 
-    /// A lost answer is read back from the branch the connections are on, in any case of its name.
     #[test]
     fn a_lost_switch_answer_is_read_back() {
         let (sandbox, path) = branched();
         let host = &sandbox.host;
         let read = |name: &str| host.read_back_branch(&path, branch(name)).recv_timeout(Duration::from_secs(30)).unwrap();
         assert_eq!(read("elsewhere"), Ok(false));
-        // Conversations that cannot be committed do not stop a switch.
         host.inner.fail_chats.store(true, Ordering::SeqCst);
         assert!(matches!(switch_to(host, &path, "elsewhere"), Ok(Switched::Moved(_))));
         assert_eq!((read("elsewhere"), read("ELSEWHERE"), read("main")), (Ok(true), Ok(true), Ok(false)));
@@ -8417,30 +7286,24 @@ mod tests {
         assert!(read("elsewhere").is_err(), "a project not open cannot be told");
     }
 
-    /// A store that is locked: no key can be read from it.
     struct Locked;
 
     impl archforge_secrets::SecretStore for Locked {
-        /// Refuses every read, as a locked store does.
         fn get(&self, name: &archforge_secrets::SecretName) -> Result<archforge_secrets::Secret, archforge_secrets::SecretError> {
             Err(archforge_secrets::SecretError::Denied { name: name.to_string(), detail: "locked".into() })
         }
-        /// Not used here.
         fn set(&self, _: &archforge_secrets::SecretName, _: &archforge_secrets::Secret) -> Result<(), archforge_secrets::SecretError> {
             Ok(())
         }
-        /// Not used here.
         fn delete(&self, _: &archforge_secrets::SecretName) -> Result<archforge_secrets::Deleted, archforge_secrets::SecretError> {
             Ok(archforge_secrets::Deleted::WasAbsent)
         }
     }
 
-    /// A description whose keys cannot be checked is refused, whether the store or the checker is missing.
     #[test]
     fn a_description_that_cannot_be_checked_for_keys_is_not_saved() {
         let unchecked =
             Err(SaveError::Failed("This description could not be checked against your saved API keys, so nothing was saved.".to_string()));
-        // Keys that cannot be read, and a host told of no one to check them.
         for keys in [Some(Box::new(Locked) as Box<dyn archforge_secrets::SecretStore>), None] {
             let sandbox = Sandbox::new(keys);
             let (host, path) = (&sandbox.host, sandbox.project());
@@ -8448,27 +7311,22 @@ mod tests {
             let before = sandbox.messages();
             assert_eq!(described(host, &path, "Renamed the client"), unchecked);
             assert_eq!(sandbox.messages(), before);
-            // A save without a description needs no check.
             assert_eq!(saved(host, &path), Ok(true));
         }
     }
 
-    /// Holds every key read until released, so a test can act while a key check is under way.
     #[derive(Default)]
     struct KeyGate {
-        /// Whether reads are held, and how many reads have arrived.
         state: Mutex<(bool, usize)>,
         changed: std::sync::Condvar,
     }
 
     impl KeyGate {
-        /// Holds or lets through the reads to come.
         fn hold(&self, held: bool) {
             *lock(&self.state) = (held, 0);
             self.changed.notify_all();
         }
 
-        /// Waits until a read has arrived and is held.
         fn wait_for_a_read(&self) {
             let guard = lock(&self.state);
             let (state, timeout) = self.changed.wait_timeout_while(guard, Duration::from_secs(60), |s| s.1 == 0).unwrap();
@@ -8476,11 +7334,9 @@ mod tests {
         }
     }
 
-    /// A store with no keys whose reads pass through a [`KeyGate`].
     struct Gated(Arc<KeyGate>);
 
     impl archforge_secrets::SecretStore for Gated {
-        /// Waits at the gate, then finds no key.
         fn get(&self, name: &archforge_secrets::SecretName) -> Result<archforge_secrets::Secret, archforge_secrets::SecretError> {
             let mut state = lock(&self.0.state);
             state.1 += 1;
@@ -8488,18 +7344,14 @@ mod tests {
             let _released = self.0.changed.wait_while(state, |s| s.0).unwrap();
             Err(archforge_secrets::SecretError::NotFound { name: name.to_string() })
         }
-        /// Not used here.
         fn set(&self, _: &archforge_secrets::SecretName, _: &archforge_secrets::Secret) -> Result<(), archforge_secrets::SecretError> {
             Ok(())
         }
-        /// Not used here.
         fn delete(&self, _: &archforge_secrets::SecretName) -> Result<archforge_secrets::Deleted, archforge_secrets::SecretError> {
             Ok(archforge_secrets::Deleted::WasAbsent)
         }
     }
 
-    /// Rows handed over during a described save's key check answer "changed" and commit nothing;
-    /// rows for another project do not, as they are not this save's.
     #[test]
     fn rows_handed_over_during_the_key_check_stop_a_described_save() {
         let gate = Arc::new(KeyGate::default());
@@ -8527,12 +7379,10 @@ mod tests {
         assert_eq!(answer(asked), Err(SaveError::Changed));
         assert_eq!(sandbox.messages(), before, "no version of a state nobody reviewed");
 
-        // The edit that stopped it is kept, and the next save carries it.
         assert_eq!(described(host, &path, "Reviewed again"), Ok(true));
         assert_eq!(sandbox.messages()[0], "Reviewed again");
     }
 
-    /// The application's services wire the key check, so a description reaches the writer.
     #[test]
     fn the_native_services_give_the_host_its_key_check() {
         let sandbox = Sandbox::new(Some(Box::new(archforge_secrets::MemoryStore::new())));
@@ -8541,11 +7391,8 @@ mod tests {
         assert!(host.inner.keys.get().is_some(), "a description would be refused in the application");
     }
 
-    /// A project whose class skill has the name of a project skill saves, and its model opens again
-    /// with both skills.
     #[test]
     fn a_project_whose_class_skill_overrides_a_project_skill_saves_and_opens_again() {
-        // The project saved, but its model would not open again.
         let sandbox = Sandbox::named("skills", None);
         let (base, host) = (sandbox.base.clone(), sandbox.host.clone());
         let path = wait(&host.create(&base.join("Documents/Archforge"), "MVPFlowReview")).unwrap().path;
@@ -8569,8 +7416,6 @@ mod tests {
         host.write(&path, rows.clone());
         assert_eq!(saved(&host, &path), Ok(true));
         close(&host, &path).unwrap();
-        // Opened again, its rows make a model as the window makes it, with both skills and the class's
-        // box on its diagram.
         let back = wait(&host.open(&path)).unwrap();
         assert_eq!(back.model.as_deref(), Some(&rows));
         let more = Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [7; 10]));
@@ -8588,7 +7433,6 @@ mod tests {
         remove_settled(&base);
     }
 
-    /// A model that no table can hold: an unlimited natural past what a cell stores.
     fn unbuildable() -> archforge_mof::Frozen {
         let mut st = archforge_notations::NOTATIONS.store(counted_ids()).unwrap();
         let u = st.universe().clone();
@@ -8599,8 +7443,6 @@ mod tests {
         st.freeze()
     }
 
-    /// A model handed over frozen is built into rows by the writer and written as rows are; one
-    /// that cannot be turned into rows fails that write, which says why, and nothing is saved.
     #[test]
     fn the_writer_builds_and_writes_a_frozen_model() {
         let sandbox = Sandbox::new(None);
@@ -8621,15 +7463,12 @@ mod tests {
         assert_eq!(host.writing(&path), Writing::default(), "and clears the failure");
     }
 
-    /// The host writes, saves and reopens models per project, keeps a project whose rows cannot be
-    /// written open, and drops rows for a closed project.
     #[test]
     fn the_host_writes_saves_and_reopens_models_and_drops_rows_for_a_closed_project() {
         let sandbox = Sandbox::named("save", None);
         let (base, host) = (sandbox.base.clone(), sandbox.host.clone());
         let folder = base.join("Documents/Archforge");
         let first = wait(&host.create(&folder, "Commerce platform")).unwrap().path;
-        // Rows written and saved come back on opening, with nothing unsaved.
         let shop = model("shop");
         host.write(&first, model("draft"));
         host.write(&first, shop.clone());
@@ -8637,27 +7476,21 @@ mod tests {
         assert_eq!(saved(&host, &first), Ok(true));
         assert_eq!(host.writing(&first), Writing::default());
         let second = wait(&host.create(&folder, "Library")).unwrap().path;
-        // Each project's rows wait apart: writes to the second never displace the first's.
         let crm = model("crm");
         host.write(&first, crm.clone());
         host.write(&second, model("books"));
         assert_eq!(saved(&host, &second), Ok(true));
-        // Closed and opened again, the first shows its saved rows and the written ones as unsaved.
         close(&host, &first).unwrap();
         let back = wait(&host.open(&first)).unwrap();
         assert_eq!(back.model.as_deref(), Some(&crm), "the newest rows were written before it closed");
         assert!(back.unsaved);
-        // An open project chosen again is read where it is.
         let again = wait(&host.open(&first)).unwrap();
         assert_eq!(again.model.as_deref(), Some(&crm));
         assert_eq!(open_paths(&host).len(), 2);
-        // Rows and a save for a project no longer open are dropped.
         close(&host, &second).unwrap();
         host.write(&second, model("stray"));
         assert!(saved(&host, &second).is_err());
         assert_eq!(saved(&host, &first), Ok(true));
-        // Rows that cannot be written keep their project open, and the closing says why; the
-        // failure is that project's own.
         let third = wait(&host.create(&folder, "Billing")).unwrap().path;
         host.write(&first, Rows::default());
         assert!(saved(&host, &first).is_err());
@@ -8665,10 +7498,8 @@ mod tests {
         assert_eq!(host.writing(&third), Writing::default(), "another project's status is its own");
         assert!(close(&host, &first).is_err());
         assert!(open_paths(&host).contains(&first), "it stays open");
-        // Another project closes meanwhile; its own rows reached it.
         host.write(&third, model("invoices"));
         close(&host, &third).unwrap();
-        // Rows that can be written clear the failure, and it closes.
         host.write(&first, crm.clone());
         assert_eq!(saved(&host, &first), Ok(false), "the same rows again leave nothing to commit");
         assert_eq!(host.writing(&first), Writing::default());

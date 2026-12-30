@@ -1,16 +1,9 @@
-//! A text field's keys on Windows and Linux (AR-451): the control key with H, K, U or W deletes
-//! nothing there, a Mac's control key keeps its text keys, the plain deletions stay, and the
-//! chords still run their actions. Windows and Linux are tested by the shape of their key events
-//! only: the control key sets `ctrl` and `command` together.
-
 use egui::{Key, Modifiers};
 
 use super::*;
 
-/// The control key as Windows and Linux report it.
 const CONTROL: Modifiers = Modifiers::CTRL.plus(Modifiers::COMMAND);
 
-/// A class named `column_1` selected in `theme`, with the keyboard in its Properties name field.
 fn name_field(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, _) = table_harness();
     h.state_mut().state.theme = theme;
@@ -26,12 +19,10 @@ fn name_field(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// The name in the Properties name field: its draft once typed in, the model's before.
 fn name(h: &Harness<'static, Shell>) -> String {
     h.state().panels.name.as_ref().map(|n| n.text.clone()).unwrap_or_else(|| selected_name(h))
 }
 
-/// The name after `chord` is pressed with the cursor at the text's start or end.
 fn after(theme: ThemeKind, at: Key, chord: Key, modifiers: Modifiers) -> String {
     let mut h = name_field(theme);
     key(&mut h, at, Modifiers::NONE);
@@ -40,15 +31,9 @@ fn after(theme: ThemeKind, at: Key, chord: Key, modifiers: Modifiers) -> String 
     name(&h)
 }
 
-/// Each chord with the cursor where its deletion would show, and what a Mac's control key leaves,
-/// alone and with its command key.
 const CHORDS: [(Key, Key, &str, &str); 4] =
     [(Key::Home, Key::K, "", ""), (Key::End, Key::H, "column_", "column_"), (Key::End, Key::U, "", ""), (Key::End, Key::W, "", "column_1")];
 
-/// On Windows and Linux no chord of the control key and H, K, U or W changes a field's text, with
-/// Shift or without; a Mac's control key deletes as its system's text keys do, with its command
-/// key or without, but for ⌃⌘W: ⌘W is Close project's chord, so with Control more it is nobody's
-/// and is taken, deleting nothing and closing nothing.
 #[test]
 fn the_control_chords_delete_nothing_in_a_field_on_windows_and_linux() {
     in_both_appearances(|theme| {
@@ -64,7 +49,6 @@ fn the_control_chords_delete_nothing_in_a_field_on_windows_and_linux() {
     });
 }
 
-/// Backspace, Delete and the control key's word deletion still delete, and typing still types.
 #[test]
 fn the_plain_deletions_stay() {
     in_both_appearances(|theme| {
@@ -81,8 +65,6 @@ fn the_plain_deletions_stay() {
     });
 }
 
-/// The chords still do their actions' work: Ctrl+K opens the search, in whose field it then does
-/// nothing, and Ctrl+Shift+H asks for the versions.
 #[test]
 fn the_chords_still_run_their_actions() {
     in_both_appearances(|theme| {
@@ -110,8 +92,6 @@ fn the_chords_still_run_their_actions() {
     });
 }
 
-/// A Mac's Control with an action's own chord is nobody's chord: with the keyboard in a field it
-/// runs no action and the field deletes nothing on it, though Control and H alone delete there.
 #[test]
 fn a_macs_control_with_an_actions_chord_does_nothing_in_a_field() {
     in_both_appearances(|theme| {

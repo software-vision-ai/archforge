@@ -1,23 +1,3 @@
-//! The Claude Code adapter: headless sessions over stream-json (AR-201, after the AR-196 spike).
-//!
-//! [`ClaudeSession::start`] writes the conversation's tool server configuration, starts
-//! `claude -p --bare` with the stream-json input and output, Archforge's bridge as the only tool
-//! server (or none, without a bridge), every built-in tool removed and anything that would ask
-//! denied; the model is named on
-//! every start because a resume does not keep it. Claude's session id is the conversation's UUID,
-//! and its transcripts stay in the conversation's private settings folder (`CLAUDE_CONFIG_DIR`).
-//!
-//! The key reaches `claude` only as `ANTHROPIC_API_KEY` in its environment. Claude hands its whole
-//! environment to the tool servers it starts, so the generated configuration blanks every secret
-//! variable for the bridge.
-//!
-//! The bridge reads the conversation's own token from the file the application granted it
-//! (`--token-file`). A conversation is read-only unless "Allow changes" is on: its token's role is
-//! read-only, which the control channel enforces, and the bridge runs with `--read-only` as a
-//! second layer. Switching it means shutting the runtime down and starting it again with
-//! [`Start::Resume`] and the other setting, which rewrites the configuration. That a resume picks up
-//! a changed configuration is not yet verified with a real round trip (spike item 5).
-
 mod parse;
 
 use std::collections::VecDeque;
@@ -34,28 +14,18 @@ pub use parse::{ClaudeParser, MAX_INPUT_BYTES, MAX_NAME_BYTES, MAX_SUMMARY_BYTES
 use crate::session::{AgentSession, SessionEvent, TurnOutcome};
 use crate::{AgentError, ConversationFolder, ErrorKind, Exit, Limits, OutputEvent, Runtime, RuntimeKind, RuntimeProcess, SpawnRequest, spawn};
 
-/// The file, in the conversation's folder, that holds the tool server configuration.
 pub const MCP_CONFIG_FILE: &str = "claude-mcp.json";
-/// The name of Archforge's tool server in the configuration, which prefixes its tools.
 pub const SERVER_NAME: &str = "archforge";
-/// The environment variable that carries the key to `claude`.
 pub const KEY_VAR: &str = "ANTHROPIC_API_KEY";
-/// Every secret variable the adapter gives `claude`; each is blanked for the tool server.
 pub const SECRET_VARS: [&str; 1] = [KEY_VAR];
-/// The longest model name accepted, in bytes.
 pub const MAX_MODEL_BYTES: usize = 128;
-/// The most output lines one `next_event` call reads while none means an event.
 const LINES_PER_CALL: u32 = 256;
-/// How long the session waits for the runtime's exit status once its output closed.
 const EXIT_WAIT: Duration = Duration::from_millis(500);
 
-/// Claude's session id: the conversation's UUID, in its canonical lowercase form.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SessionId(String);
 
 impl SessionId {
-    /// A session id, which must be a lowercase UUID (`8-4-4-4-12` hexadecimal digits). A refused id
-    /// is not repeated in the error.
     pub fn new(id: &str) -> Result<SessionId, AgentError> {
         if id.len() != 36 {
             return Err(setting("session id", id, "it is not a lowercase UUID such as 7f3c2a10-0000-4000-8000-0000000000d1"));
@@ -71,27 +41,21 @@ impl SessionId {
         }
     }
 
-    /// The id as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 impl fmt::Display for SessionId {
-    /// Writes the id; an id is never secret.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-/// The model a session asks for: an alias (`sonnet`) or a full name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Model(String);
 
 impl Model {
-    /// A model name: 1 to [`MAX_MODEL_BYTES`] ASCII letters, digits and `-._:[]/@`, not starting
-    /// with `-`, so it can never be read as a flag. A refused name is not repeated in the error, as
-    /// it may be a key pasted into the wrong field.
     pub fn new(name: &str) -> Result<Model, AgentError> {
         if name.is_empty() || name.len() > MAX_MODEL_BYTES {
             return Err(setting("model", name, &format!("a model name is 1 to {MAX_MODEL_BYTES} bytes")));
@@ -102,42 +66,26 @@ impl Model {
         Ok(Model(name.to_owned()))
     }
 
-    /// The name as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Whether a start opens a new conversation or continues a stored one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// A new conversation under the session id (`--session-id`).
     New,
-    /// The stored conversation of the session id (`--resume`).
     Resume,
 }
 
-/// Archforge's tool server as a runtime is to start it:
-/// `archforge-cli mcp --bridge <port> --token-file <file> [--read-only] --origin <label>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bridge {
-    /// The absolute path of `archforge-cli` (`archforge_control::cli_path`).
     pub cli: PathBuf,
-    /// The port the application's control channel listens on.
     pub port: u16,
-    /// The absolute path of the file that holds this conversation's own token
-    /// (`archforge_control::Grant::path`); the bridge reads it for every call.
     pub token_file: PathBuf,
-    /// The label on every change this conversation makes (`--origin`).
     pub origin: String,
-    /// "Allow changes": without it the bridge runs with `--read-only`, a second layer over the
-    /// read-only role of the conversation's token.
     pub allow_changes: bool,
 }
 
-/// The bridge's arguments after `archforge-cli`, every path and label checked: absolute UTF-8
-/// paths, a port of 1 to 65535, an origin label `archforge-cli` takes that does not start with `-`.
-/// Gives the command and its arguments.
 pub(crate) fn bridge_command(bridge: &Bridge) -> Result<(String, Vec<String>), AgentError> {
     let cli = absolute_text("archforge-cli path", &bridge.cli)?;
     let token_file = absolute_text("token file", &bridge.token_file)?;
@@ -157,7 +105,6 @@ pub(crate) fn bridge_command(bridge: &Bridge) -> Result<(String, Vec<String>), A
     Ok((cli, args))
 }
 
-/// `path` as text: refused when it is relative or not UTF-8.
 fn absolute_text(what: &'static str, path: &Path) -> Result<String, AgentError> {
     if !path.is_absolute() {
         return Err(AgentError::InvalidSetting { setting: what, bytes: path.as_os_str().len(), reason: "it is not an absolute path".to_owned() });
@@ -169,9 +116,6 @@ fn absolute_text(what: &'static str, path: &Path) -> Result<String, AgentError> 
     })
 }
 
-/// Everything a Claude session is started with, but the key. Without a bridge the session has no
-/// tool server at all (the configuration names none), as a test message or a conversation without
-/// agent access runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeConfig {
     pub session: SessionId,
@@ -181,7 +125,6 @@ pub struct ClaudeConfig {
     pub limits: Limits,
 }
 
-/// The command line after `claude`, for a tool server configuration at `mcp_config`.
 pub fn command_line(config: &ClaudeConfig, mcp_config: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "-p",
@@ -210,10 +153,6 @@ pub fn command_line(config: &ClaudeConfig, mcp_config: &Path) -> Vec<OsString> {
     args
 }
 
-/// The tool server configuration `claude` reads (`--mcp-config`), as JSON text: Archforge's bridge
-/// alone, read-only unless changes are allowed, with every secret variable blanked, as Claude hands
-/// its whole environment to the servers it starts; `{"mcpServers":{}}` without a bridge. Refused: a
-/// relative or non-UTF-8 path, and an origin label `archforge-cli` would refuse.
 pub fn mcp_config(bridge: Option<&Bridge>) -> Result<String, AgentError> {
     let Some(bridge) = bridge else { return Ok(json!({ "mcpServers": {} }).to_string()) };
     let (cli, args) = bridge_command(bridge)?;
@@ -225,11 +164,6 @@ pub fn mcp_config(bridge: Option<&Bridge>) -> Result<String, AgentError> {
     Ok(config.to_string())
 }
 
-/// Writes the tool server configuration into the conversation's folder, atomically and readable by
-/// this user alone (0600); answers its path. Refused before anything is written: a configuration
-/// that holds the key (pasted into the origin label, say), which would put it on the bridge's
-/// command line. Whatever stands at the file's place from an earlier start, a link among them, is
-/// removed first, so the write never follows a link out of the private folder.
 pub fn write_mcp_config(folder: &ConversationFolder, bridge: Option<&Bridge>, key: &Secret) -> Result<PathBuf, AgentError> {
     let text = mcp_config(bridge)?;
     if !key.expose().is_empty() && text.contains(key.expose()) {
@@ -259,7 +193,6 @@ pub fn write_mcp_config(folder: &ConversationFolder, bridge: Option<&Bridge>, ke
     Ok(path)
 }
 
-/// A running Claude Code session: the runtime process and what its output has said so far.
 #[derive(Debug)]
 pub struct ClaudeSession {
     session: SessionId,
@@ -275,8 +208,6 @@ pub struct ClaudeSession {
 }
 
 impl ClaudeSession {
-    /// Starts `claude` for the conversation in `folder` with `config`, the key going to its
-    /// environment alone. `runtime` must be a Claude runtime from [`crate::find`].
     pub fn start(runtime: &Runtime, folder: &ConversationFolder, config: ClaudeConfig, key: Secret) -> Result<ClaudeSession, AgentError> {
         if runtime.kind() != RuntimeKind::Claude {
             return Err(AgentError::InvalidSetting {
@@ -313,29 +244,22 @@ impl ClaudeSession {
         })
     }
 
-    /// The session id, the conversation's UUID.
     pub fn session_id(&self) -> &SessionId {
         &self.session
     }
 
-    /// How many output lines were skipped so far.
     pub fn skipped(&self) -> u64 {
         self.parser.skipped()
     }
 
-    /// The runtime process, for its id and the end of its error stream.
     pub fn process(&self) -> &RuntimeProcess {
         &self.process
     }
 
-    /// Whether a turn runs.
     pub fn turn_running(&self) -> bool {
         self.turn_open
     }
 
-    /// Queues the events of one output event. A line is scrubbed of the key whole, before it is
-    /// parsed, so no field, cut, log line or kept state can hold any part of a key written in it (a
-    /// key's characters are never escaped in JSON).
     fn take(&mut self, event: OutputEvent) {
         match event {
             OutputEvent::Line(line) => {
@@ -364,7 +288,6 @@ impl ClaudeSession {
         }
     }
 
-    /// The runtime's output closed: an open turn fails, then the session ends.
     fn finish(&mut self) {
         self.ended = true;
         let exit = self.exit_status();
@@ -373,7 +296,6 @@ impl ClaudeSession {
         } else {
             let tail = self.process.stderr_tail();
             Some(if !self.lines_seen && tail.contains("unknown option") {
-                // A runtime too old for a flag stops before its first event (spike, Versions).
                 AgentError::reported(ErrorKind::MissingRuntime, &format!("claude does not know a flag Archforge needs; update it. {}", tail.trim()))
             } else {
                 match exit {
@@ -390,7 +312,6 @@ impl ClaudeSession {
         self.pending.push_back(SessionEvent::Ended { exit, error });
     }
 
-    /// The runtime's exit, waiting a little for it once its output closed.
     fn exit_status(&mut self) -> Option<Exit> {
         let started = Instant::now();
         loop {
@@ -408,7 +329,6 @@ impl ClaudeSession {
 }
 
 impl AgentSession for ClaudeSession {
-    /// Writes the message as one stream-json user line.
     fn send(&mut self, text: &str) -> Result<(), AgentError> {
         if self.ended {
             return Err(AgentError::InputClosed { runtime: RuntimeKind::Claude });
@@ -423,8 +343,6 @@ impl AgentSession for ClaudeSession {
         Ok(())
     }
 
-    /// Sends the `interrupt` control request; when it cannot be sent, or on a second stop of the
-    /// same turn, SIGINT to the runtime alone. Both end the turn and leave the runtime up.
     fn stop(&mut self) -> Result<(), AgentError> {
         if !self.turn_open || self.ended {
             return Ok(());
@@ -446,9 +364,6 @@ impl AgentSession for ClaudeSession {
         }
     }
 
-    /// Reads output lines until one means an event, the timeout passes, or a call's budget of lines
-    /// is spent, so a runtime writing only lines that mean nothing cannot hold the caller. When the
-    /// output closes, the wait for the exit status may add up to half a second.
     fn next_event(&mut self, timeout: Duration) -> Option<SessionEvent> {
         let deadline = Instant::now().checked_add(timeout);
         let mut budget = LINES_PER_CALL;
@@ -474,7 +389,6 @@ impl AgentSession for ClaudeSession {
     }
 }
 
-/// A refused setting, named by its length only: the value is never repeated.
 fn setting(what: &'static str, value: &str, reason: &str) -> AgentError {
     AgentError::InvalidSetting { setting: what, bytes: value.len(), reason: reason.to_owned() }
 }
@@ -483,7 +397,6 @@ fn setting(what: &'static str, value: &str, reason: &str) -> AgentError {
 mod tests {
     use super::*;
 
-    /// Session ids are lowercase UUIDs; model names cannot pass for flags.
     #[test]
     fn ids_and_models_are_checked() {
         assert!(SessionId::new("7f3c2a10-0000-4000-8000-0000000000d1").is_ok());

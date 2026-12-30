@@ -1,7 +1,3 @@
-//! What a new diagram is of is changed by an agent while the dialog is open: removed, it is asked for
-//! anew and never swapped for another (AR-993); renamed or moved, it stays chosen under its new name.
-//! For an outline that asks ([`OUTLINE_APART`]); every other kind takes a new one, as it did.
-
 use super::list::{OF, active, desks, field, list_open, rows, typed};
 use super::*;
 use crate::diagrams::{Of, Step};
@@ -10,12 +6,9 @@ use egui::{Key, Modifiers};
 const CREATE: &str = "workspace.new-diagram.create";
 const LARGE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
-/// The rows [`desks`] offers, from the top: each with what it is called once it is gone. Desk and Billing
-/// are two each, so theirs is all their row says.
 const DESKS: [(usize, &str, &str); 4] =
     [(0, "Sales", "Sales"), (1, "Desk", "Sales › Desk · Class"), (2, "Billing", "Sales › Billing · Class"), (4, "Desk", "Billing › Desk · Class")];
 
-/// The dialog's details with the row `n` of [`desks`] chosen.
 fn chosen(n: usize) -> Harness<'static, Shell> {
     let mut h = desks(APART_THEN_SKETCH, LARGE);
     to_details(&mut h);
@@ -23,13 +16,11 @@ fn chosen(n: usize) -> Harness<'static, Shell> {
     h
 }
 
-/// An agent removes the element the diagram is of. The dialog has not been drawn since.
 fn remove_chosen(h: &mut Harness<'static, Shell>) {
     let of = h.state().diagrams.new.as_ref().unwrap().of.element().expect("an element is chosen").to_string();
     run_in(h, "element.remove", serde_json::json!({ "ids": [of] }));
 }
 
-/// What the dialog says about Create, from what is drawn.
 fn notice(h: &Harness<'static, Shell>) -> Option<String> {
     crate::testing::said(h, "workspace.new-diagram.notice").map(|said| said.0)
 }
@@ -38,13 +29,11 @@ fn removed(called: &str) -> Option<String> {
     Some(format!("{called} was removed. Choose another context."))
 }
 
-/// The packages and the diagrams, and where the session is, which nothing made leaves as it was.
 fn untouched(h: &Harness<'static, Shell>) -> (Vec<String>, Vec<String>, String) {
     let (packages, diagrams) = made(h);
     (packages, diagrams, format!("{:?}", h.state().session.as_ref().unwrap().token()))
 }
 
-/// The diagram that opened, by its name, and what it is of.
 fn opened(h: &Harness<'static, Shell>) -> (String, archforge_mof::Uuid) {
     let store = h.state().session.as_ref().unwrap().doc();
     let open = store.by_uuid(h.state().canvas.active.expect("it opens")).unwrap();
@@ -52,9 +41,6 @@ fn opened(h: &Harness<'static, Shell>) -> (String, archforge_mof::Uuid) {
     (crate::diagrams::diagram_name(store, open), store.uuid(of).unwrap())
 }
 
-/// Whichever element was chosen, whether its name was typed over and whatever the dialog was doing, its
-/// removal leaves the name, says what was removed and chooses nothing. Create, by the button and by
-/// Enter, makes nothing then and gives the keyboard to the field that asks.
 #[test]
 fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,7 +78,6 @@ fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
                     While::ListOpen | While::Filtered => {
                         assert!(list_open(&h), "{at}: the list stays");
                         assert_eq!(listed.len(), if during == While::Filtered { 2 } else { 6 }, "{at}: {listed:?}");
-                        // Sales takes along the two in it, whose rows begin with its name.
                         let left: Vec<String> = listed.into_iter().filter(|row| !row.starts_with(called)).collect();
                         assert_eq!(rows(&h), left, "{at}: narrowed as it was");
                         key(&mut h, Key::Escape, Modifiers::NONE);
@@ -120,9 +105,6 @@ fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
     }
 }
 
-/// The element is removed after the dialog last looked, so the dialog shows it still as the person asks for
-/// Create. By the button and by Enter it learns of that in the frames the tests draw on the way, before
-/// Create; asked for with no frame at all in between, Create itself looks once more.
 #[test]
 fn a_context_removed_right_before_create_makes_nothing() {
     for (n, suggested, called) in DESKS {
@@ -150,9 +132,6 @@ fn a_context_removed_right_before_create_makes_nothing() {
     }
 }
 
-/// While nothing is chosen the list opens with no row marked, so Enter picks none; the arrows go in from
-/// either end. The one picked takes the message away and gives its name, unless a name was typed, and
-/// Create makes the diagram of it, by the button and by Enter, in one undo step.
 #[test]
 fn another_context_chosen_is_what_the_diagram_is_of() {
     for (by_hand, by_enter) in [(false, false), (true, true)] {
@@ -193,8 +172,6 @@ fn another_context_chosen_is_what_the_diagram_is_of() {
     }
 }
 
-/// A second one removed is asked for again, by its own name. One brought back by an undo is not chosen by
-/// that: the dialog asks still, and offers it.
 #[test]
 fn a_second_removal_asks_again_and_an_undo_chooses_nothing() {
     let mut h = chosen(1);
@@ -218,7 +195,6 @@ fn a_second_removal_asks_again_and_an_undo_chooses_nothing() {
     assert_eq!(h.state().diagrams.new.as_ref().unwrap().of.element(), first, "the one brought back");
 }
 
-/// Another kind chosen on the cards picks what it is of anew, as it always does; the same card does not.
 #[test]
 fn the_kind_chosen_again_asks_still_and_another_kind_does_not() {
     let mut h = chosen(1);
@@ -232,8 +208,6 @@ fn the_kind_chosen_again_asks_still_and_another_kind_does_not() {
     assert_eq!(h.state().diagrams.new.as_ref().unwrap().of.element(), owner_named(&h, "Sales"));
 }
 
-/// A name refused for a new package is not what the dialog says once the element chosen after it is
-/// removed: the removal is.
 #[test]
 fn an_earlier_refusal_does_not_come_back() {
     let mut h = desks(APART_THEN_SKETCH, LARGE);
@@ -249,9 +223,6 @@ fn an_earlier_refusal_does_not_come_back() {
     assert_ne!(notice(&h), Some(refused));
 }
 
-/// A refusal is said of the model it was judged against. Once an agent has changed that, or the language is
-/// another, one that is not on screen is not said again, by whichever way what was refused is wanted again: no
-/// package is called Billing by then, and Create makes one.
 #[test]
 fn a_refusal_is_not_said_again_of_another_model() {
     type Step = fn(&mut Harness<'static, Shell>);
@@ -305,8 +276,6 @@ fn a_refusal_is_not_said_again_of_another_model() {
     assert_eq!(said, None, "words of another language");
 }
 
-/// Whatever Create was refused for, the refusal on screen stays there while the same is wanted: an agent's
-/// change beside it, taken back and made again, takes no word of it away.
 #[test]
 fn a_refusal_on_screen_stays_over_a_change_beside_it() {
     for (kinds, typed, why) in [
@@ -341,9 +310,6 @@ fn a_refusal_on_screen_stays_over_a_change_beside_it() {
     }
 }
 
-/// Renamed by an agent, the element stays chosen and the name goes along while it is the one suggested,
-/// whether the list is open or not; one that was typed or emptied stays. One above it renamed changes
-/// its path alone.
 #[test]
 fn a_context_renamed_stays_chosen_and_the_name_suggested_goes_along() {
     for (typed_name, open, name_is) in [(None, false, "Counter"), (None, true, "Counter"), (Some("Goals"), false, "Goals"), (Some(""), false, "")] {
@@ -371,15 +337,11 @@ fn a_context_renamed_stays_chosen_and_the_name_suggested_goes_along() {
     assert_eq!(notice(&h), removed("Shop › Desk · Class"), "called as it was last");
 }
 
-/// Renames the class chosen, as an agent does, which the dialog learns of in its next frame.
 fn rename_chosen(h: &mut Harness<'static, Shell>, to: &str) {
     let class = h.state().diagrams.new.as_ref().unwrap().of.element().unwrap().to_string();
     run_in(h, "sketch.class.rename", serde_json::json!({ "class": class, "name": to }));
 }
 
-/// An agent renames the class while the person is at the name suggested. What they have selected in it stays
-/// selected in the new one, from its start to its end where that was so, and the cursor stays where it is, so
-/// what they type next goes where they meant it to. With the keyboard elsewhere it goes on at the end.
 #[test]
 fn a_rename_leaves_what_is_selected_in_the_name() {
     const NONE: Modifiers = Modifiers::NONE;
@@ -414,7 +376,6 @@ fn a_rename_leaves_what_is_selected_in_the_name() {
             assert_eq!((name(&h).as_str(), field(&h)), (wanted, format!("{to} · Class")), "{what}, in one frame: {in_one_frame}");
         }
     }
-    // The end that moves with Shift is the same one still.
     let mut h = chosen(1);
     focus(&mut h, "workspace.new-diagram.name");
     key(&mut h, Key::Home, SHIFT);
@@ -424,10 +385,6 @@ fn a_rename_leaves_what_is_selected_in_the_name() {
     assert_eq!(name(&h), "Car");
 }
 
-/// While the person is composing a character in the name suggested, an agent's rename does not get in the way.
-/// Called off, however the system says so, nothing was typed, and the name is what the class is called by then,
-/// also for a Create at once and where the class is gone. Confirmed, or called off over all of the name, the
-/// name is what the person made of it.
 #[test]
 fn a_name_being_composed_goes_along_once_that_is_called_off() {
     use egui::{Event, ImeEvent};
@@ -480,8 +437,6 @@ fn a_name_being_composed_goes_along_once_that_is_called_off() {
     assert_eq!((name(&h).as_str(), notice(&h)), ("Counter", removed("Counter")), "called as it was last");
 }
 
-/// A project read anew, as one replaced by what a branch holds, is followed as an agent's change is: an
-/// element that is there no more is asked for.
 #[test]
 fn a_context_missing_from_a_replaced_project_is_asked_for() {
     let mut h = chosen(1);
@@ -492,7 +447,6 @@ fn a_context_missing_from_a_replaced_project_is_asked_for() {
     assert_eq!((name(&h).as_str(), field(&h).as_str(), notice(&h)), ("Desk", "Choose a context", removed("Sales › Desk · Class")));
 }
 
-/// Every kind that does not ask takes a new one for the one removed, as it did, and says nothing.
 #[test]
 fn a_kind_that_does_not_ask_takes_a_new_one() {
     for kinds in [OUTLINE_THEN_SKETCH, SKETCH_THEN_OUTLINE] {
@@ -508,7 +462,6 @@ fn a_kind_that_does_not_ask_takes_a_new_one() {
         let now = (h.state().diagrams.new.as_ref().unwrap().of.clone(), notice(&h), name(&h));
         assert_eq!(now, (Of::New, None, suggested), "{kind}");
         type_name(&mut h, "Goals");
-        // The sketch of these tests makes no package.
         if kind != SKETCH {
             click_id(&mut h, CREATE);
             assert_eq!(made(&h), names(&["Billing", "Goals"], &["Goals"]));

@@ -1,10 +1,5 @@
-//! Leaving current work for a version over UML's model: a notice sits below the path bar, and what
-//! Properties holds (an association's ends, a refused role or description) stops the leaving, or goes
-//! as Cancel when the selection moves on, before a replacement.
-
 use super::*;
 
-/// Runs `test` on an open project, once in each appearance.
 fn in_both(test: impl Fn(Harness<'static, Shell>, std::sync::Arc<SavingHost>)) {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -14,7 +9,6 @@ fn in_both(test: impl Fn(Harness<'static, Shell>, std::sync::Arc<SavingHost>)) {
     }
 }
 
-/// Over a diagram the words stay below its path bar.
 #[test]
 fn a_notice_sits_below_the_path_bar() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -28,13 +22,10 @@ fn a_notice_sits_below_the_path_bar() {
 
 const ID: archforge_mof::Uuid = archforge_mof::Uuid([7; 16]);
 
-/// An association's ends stop leaving only while holding something not yet written: the panel
-/// fills them in for any association, and an open fold holds nothing.
 #[test]
 fn an_end_typed_on_the_selected_association_stops_leaving() {
     use archforge_ui_egui::hold::HoldRefused::Editing;
     use uml_relate::{EndModifiers, EndsEdit};
-    /// An end's modifiers as a plain end has them.
     fn modifiers() -> EndModifiers {
         EndModifiers {
             is_static: false,
@@ -47,7 +38,6 @@ fn an_end_typed_on_the_selected_association_stops_leaving() {
             redefines: vec![],
         }
     }
-    /// The ends as the panel fills them in with nothing typed.
     fn untouched() -> EndsEdit {
         let (none, written) = ([String::new(), String::new()], ["1".to_string(), "*".to_string()]);
         EndsEdit {
@@ -85,8 +75,6 @@ fn an_end_typed_on_the_selected_association_stops_leaving() {
     });
 }
 
-/// A click off an association ends its draft: what reads is written though its field never saw the
-/// click, the rest goes as Cancel, and a replacement without the association has nothing to lose.
 #[test]
 fn a_moved_selection_ends_an_associations_draft_before_a_replacement() {
     in_both(|mut h, _| {
@@ -128,12 +116,9 @@ fn a_moved_selection_ends_an_associations_draft_before_a_replacement() {
     });
 }
 
-/// A role the model refused goes as Cancel when the selection moves on, even once nothing would
-/// refuse it any more; what was tried is forgotten once the model's role changes.
 #[test]
 fn a_refused_role_is_not_written_when_the_selection_moves_on() {
     const ROLE: &str = "workspace.properties.end.1.role";
-    /// What end `i` of `a` is called in the model.
     fn role(h: &Harness<'static, Shell>, a: archforge_mof::Uuid, i: usize) -> String {
         let st = h.state().session.as_ref().unwrap().doc();
         archforge_core::name_of(st, archforge_uml::figures::member_ends(st, st.by_uuid(a).unwrap()).unwrap()[i])
@@ -168,14 +153,12 @@ fn a_refused_role_is_not_written_when_the_selection_moves_on() {
     });
 }
 
-/// A Chat turn running on a project a version can be read from.
 fn turn_running(theme: ThemeKind) -> (Harness<'static, Shell>, archforge_ui_egui::chat_fixture::Rig, std::sync::Arc<SavingHost>) {
     let (mut h, rig, host, _) = chat_and_a_version(theme);
     ask_in_chat(&mut h, "A long question");
     (h, rig, host)
 }
 
-/// That the turn is left running, not stopped, with no question up.
 #[track_caller]
 fn turn_left_alone(h: &Harness<'static, Shell>, rig: &archforge_ui_egui::chat_fixture::Rig, what: &str) {
     assert_eq!(
@@ -185,7 +168,6 @@ fn turn_left_alone(h: &Harness<'static, Shell>, rig: &archforge_ui_egui::chat_fi
     );
 }
 
-/// A text already refused stops the leaving anyway, so Chat isn't asked about.
 #[test]
 fn a_refused_description_stops_leaving_before_the_question() {
     in_both_appearances(|theme| {

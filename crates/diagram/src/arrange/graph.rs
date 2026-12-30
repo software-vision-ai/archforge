@@ -24,9 +24,6 @@ struct GroupPlaces {
     height: f64,
 }
 
-/// The top-left place of each box, by its index in `sizes`, for boxes of `sizes` (width, height)
-/// and lines `lines` between them, read either way round; a line naming a box not there, or a box
-/// and itself, is left out. The arrangement starts at (0, 0), each place on the grid.
 pub fn graph(sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)> {
     let sizes: Vec<(f64, f64)> = sizes.iter().map(|&(w, h)| (non_negative(w), non_negative(h))).collect();
     let near = neighbours(sizes.len(), lines);

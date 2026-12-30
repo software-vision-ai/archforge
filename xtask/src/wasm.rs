@@ -1,16 +1,8 @@
-//! The portable-target check: every crate up to and including the shell builds for
-//! `wasm32-unknown-unknown`. A source scan (a test below, run by the gate's test step) keeps
-//! wall-clock, process, network and environment access out of those crates except in the files
-//! listed as platform seams, each of which guards its platform code with
-//! `cfg(not(target_arch = "wasm32"))`.
-
 use crate::layers::{self, Class};
 use crate::util;
 
 pub const TARGET: &str = "wasm32-unknown-unknown";
 
-/// The crates the portable target must build: every layered or standalone crate below the shell,
-/// and the shell itself.
 pub fn portable_crates() -> Vec<String> {
     let shell_layer = layers::class_of(layers::SHELL).and_then(|c| if let Class::Layer(n) = c { Some(n) } else { None }).unwrap_or(u8::MAX);
     layers::TABLE
@@ -24,8 +16,6 @@ pub fn portable_crates() -> Vec<String> {
         .collect()
 }
 
-/// Checks the portable crates for the web target, with `--locked` like every gate step that
-/// resolves dependencies.
 pub fn run() -> Result<(), String> {
     let mut cmd = util::cargo();
     cmd.args(["check", "--locked", "--target", TARGET]);
@@ -39,10 +29,8 @@ pub fn run() -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Files below the shell that may touch the platform, each behind a target guard.
     pub const PLATFORM_SEAMS: &[&str] = &["crates/engine/src/testing.rs", "crates/ui-egui/src/clock.rs", "crates/uml-ui/src/effective/clock.rs"];
 
-    /// Calls that reach the clock, processes, the network or the environment.
     pub const PLATFORM_CALLS: &[&str] = &["std::fs", "std::process", "std::net", "std::env", "SystemTime", "Instant::now", "std::thread::sleep"];
 
     #[test]
@@ -57,7 +45,6 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(root.join(&file)).unwrap_or_default();
-                // Test modules come last in a file, so the scan stops at the first one.
                 let production = text.split("#[cfg(test)]").next().unwrap_or_default();
                 let seam = PLATFORM_SEAMS.contains(&rel.as_str());
                 for call in PLATFORM_CALLS {
@@ -73,8 +60,6 @@ mod tests {
         assert!(offenders.is_empty(), "platform code outside the seams:\n{}", offenders.join("\n"));
     }
 
-    /// The portable set holds the shell and its interfaces and no host service, which sit above
-    /// the shell.
     #[test]
     fn the_portable_set_ends_with_the_shell() {
         let set = portable_crates();

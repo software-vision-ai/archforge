@@ -16,7 +16,6 @@ archforge-mof.workspace = true
 serde_json.workspace = true
 
 [features]
-# Every UML command checked in tests against a full scan of the link objects' cards (AR-946).
 testing = []
 
 [dev-dependencies]

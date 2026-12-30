@@ -1,12 +1,3 @@
-//! The MOF core: the meta-metamodel a metamodel is described in, the store that holds objects of
-//! any metamodel in one id space, change sets with exact inverses for undo, the semantics the
-//! store enforces on every change (types, multiplicities, containment, opposites, subsets), the
-//! indexes it keeps (who refers to whom, names), the order of lists as two branches may change it
-//! ([`places`]), and the reflective access generic tools use.
-//!
-//! Generated code (one crate per metamodel) brings the typed slabs and the `Reflect` for each
-//! metaclass; this crate knows no metamodel of its own. Pure: it builds for the portable target.
-
 pub mod claims;
 pub mod compare;
 pub mod digest;

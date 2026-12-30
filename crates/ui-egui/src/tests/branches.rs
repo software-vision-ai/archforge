@@ -1,5 +1,3 @@
-//! The Branches section of the Versions panel (`crate::versions`).
-
 use egui_kittest::kittest::Queryable;
 
 use super::*;
@@ -10,8 +8,6 @@ const OTHER: &str = "workspace.versions.branch.row.try-cancellations";
 const MORE: &str = "workspace.versions.branch.more.try-cancellations";
 const MENU: &str = "workspace.versions.branch.menu.try-cancellations.0";
 
-/// `main`, in use and with a version, and when `other`, a branch with unsaved work and a version
-/// of its own; `main` is marked unsaved, which only its session may decide.
 pub(super) fn listed(other: bool) -> Vec<crate::BranchEntry> {
     let (latest, latest_version) = (Some("2026-11-08T14:02:00Z".into()), Some("m1".into()));
     let main = crate::BranchEntry { name: "main".into(), shown: "main".into(), current: true, unsaved: true, latest, latest_version };
@@ -26,7 +22,6 @@ pub(super) fn listed(other: bool) -> Vec<crate::BranchEntry> {
     if other { vec![main, try_it] } else { vec![main] }
 }
 
-/// `listed(true)` with `names`, each another branch with nothing unsaved and no version, in order.
 fn with(names: impl IntoIterator<Item = String>) -> Vec<crate::BranchEntry> {
     let mut all = listed(true);
     all.extend(names.into_iter().map(|n| crate::BranchEntry {
@@ -41,7 +36,6 @@ fn with(names: impl IntoIterator<Item = String>) -> Vec<crate::BranchEntry> {
     all
 }
 
-/// The panel on `main` with its versions read, then the branches answered with `answer`.
 pub(super) fn branches_read(
     theme: ThemeKind,
     answer: Result<Vec<crate::BranchEntry>, String>,
@@ -55,13 +49,10 @@ pub(super) fn branches_read(
     (h, host)
 }
 
-/// When the version saved at `date` was, as a row says it.
 fn when(h: &Harness<'static, Shell>, date: &str) -> String {
     crate::versions::when(date, crate::chat_panel::clock(h.state()))
 }
 
-/// With only `main` the section is folded, and opens by hand until another project shows; with two,
-/// or when the read failed, it is open; a list cut short says so.
 #[test]
 fn branches_fold_with_only_main() {
     in_both_appearances(|theme| {
@@ -85,10 +76,6 @@ fn branches_fold_with_only_main() {
     });
 }
 
-/// A row says its name, Current for the branch in use, unsaved work (the session's, for the branch
-/// in use) and when its latest version was saved; a failed read keeps the rows and says so, Retry
-/// reads again and a row that then holds another branch closes its menu; the mark moves with a
-/// switch before the next read.
 #[test]
 fn a_row_says_what_its_branch_holds() {
     in_both_appearances(|theme| {
@@ -120,8 +107,6 @@ fn a_row_says_what_its_branch_holds() {
     });
 }
 
-/// A click, Enter or the menu's Switch on another branch asks to switch to it; `main` in use has
-/// no menu, and a click on it does nothing; ↑ and ↓ move between rows, out of view too.
 #[test]
 fn a_row_switches_to_its_branch() {
     in_both_appearances(|theme| {
@@ -158,8 +143,6 @@ fn a_row_switches_to_its_branch() {
     });
 }
 
-/// While a row's menu is open the arrows are the menu's, with the row focused too, by the pointer
-/// and by the keys: ↓ and Enter pick its Switch, and the focus stays on the row.
 #[test]
 fn a_row_s_open_menu_keeps_the_arrows() {
     let (row, more) = ("workspace.versions.branch.row.b00", "workspace.versions.branch.more.b00");
@@ -190,7 +173,6 @@ fn a_row_s_open_menu_keeps_the_arrows() {
     });
 }
 
-/// A branch whose name holds a dot has controls of its own, not another branch's.
 #[test]
 fn every_branch_control_has_an_id_of_its_own() {
     in_both_appearances(|theme| {
@@ -201,10 +183,6 @@ fn every_branch_control_has_an_id_of_its_own() {
     });
 }
 
-/// In the shortest window, many branches or many changes leave History's header and first row in
-/// the column and a branch row in reach, by the keys too under a failed read's banner, which scrolls
-/// with the rows; a taller one keeps two History rows, and shows the filter only with a change under
-/// it.
 #[test]
 fn history_keeps_its_room_under_many_branches_or_changes() {
     let in_column = |h: &mut Harness<'static, Shell>, height: f32, row: &str| {
@@ -227,7 +205,6 @@ fn history_keeps_its_room_under_many_branches_or_changes() {
         let (mut h, host) = branches_read(theme, many());
         fail(&mut h, &host);
         assert!(in_column(&mut h, 400.0, "aa"), "{theme:?}: and a failed read");
-        // By the keys alone: from nothing focused, Tab until Retry, then ↓.
         let retry = crate::widgets::egui_id("workspace.versions.branches.retry");
         h.ctx.memory_mut(|m| m.focused().map(|id| m.surrender_focus(id)));
         for _ in 0..80 {
@@ -255,7 +232,6 @@ fn history_keeps_its_room_under_many_branches_or_changes() {
     });
 }
 
-/// A read of the branches on its way is not asked for again, and the one wanted meanwhile follows.
 #[test]
 fn a_branch_read_waits_for_the_one_on_its_way() {
     in_both_appearances(|theme| {
@@ -273,9 +249,6 @@ fn a_branch_read_waits_for_the_one_on_its_way() {
     });
 }
 
-/// In the shortest window, with the branches and the versions both failing to read, folding
-/// Branches and Working changes brings History's error and Retry whole into the column, clear of
-/// everything else, and Tab reaches Retry, which reads the versions again.
 #[test]
 fn history_s_failure_is_in_reach_once_the_sections_above_fold() {
     let (failed, retry) = ("workspace.versions.failed", "workspace.versions.retry");
@@ -310,9 +283,6 @@ fn history_s_failure_is_in_reach_once_the_sections_above_fold() {
     });
 }
 
-/// In the shortest window after a good read, with the branch in use first and the next row out of
-/// view, Tab alone reaches the list on the current row, where Enter switches to nothing, and ↓ and
-/// Enter switch to the next branch.
 #[test]
 fn the_keys_reach_the_list_through_the_current_row() {
     in_both_appearances(|theme| {
@@ -338,12 +308,10 @@ fn the_keys_reach_the_list_through_the_current_row() {
     });
 }
 
-/// The width of `text` where it is drawn starting inside `area`.
 fn drawn_in(h: &Harness<'static, Shell>, area: egui::Rect, text: &str) -> Option<f32> {
     text_boxes(h).into_iter().find(|(t, b)| t == text && area.contains(b.min)).map(|(_, b)| b.width())
 }
 
-/// Opens the chip's list with ⇧⌘H, or ⇧⌘B for the branches, and answers its read: more to come.
 pub(super) fn chip_list(h: &mut Harness<'static, Shell>, host: &SavingHost, branches: bool) {
     key(h, if branches { egui::Key::B } else { egui::Key::H }, egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT));
     let page = crate::VersionsPage { more: true, ..two_versions() };
@@ -351,9 +319,6 @@ pub(super) fn chip_list(h: &mut Harness<'static, Shell>, host: &SavingHost, bran
     h.run_steps(3);
 }
 
-/// With one branch the chip, its list and the status bar never say the word; with two the chip has
-/// the branch's icon and name, its list a branch row first, and the status bar "On {branch}", all
-/// following a switch at once and only of the project shown.
 #[test]
 fn the_chip_and_the_status_bar_name_the_branch_once_there_are_two() {
     let on_branch = |h: &Harness<'static, Shell>| painted(h).iter().any(|t| t.starts_with("On "));
@@ -402,9 +367,6 @@ fn the_chip_and_the_status_bar_name_the_branch_once_there_are_two() {
     });
 }
 
-/// The branch row, or ⇧⌘B, lists the branches with when each was last saved; Enter on another
-/// switches to it as a panel row does and closes the list, on the one in use only closes, and a
-/// refused switch keeps the list and says why; typing narrows the branches.
 #[test]
 fn the_chip_s_list_switches_branch() {
     in_both_appearances(|theme| {
@@ -448,8 +410,6 @@ fn the_chip_s_list_switches_branch() {
     });
 }
 
-/// As the window narrows the branch's name truncates first, then the label goes, then the chip is
-/// one icon, then search hides; each in turn.
 #[test]
 fn the_branch_chip_narrows_in_the_design_s_order() {
     in_both_appearances(|theme| {
@@ -481,9 +441,6 @@ fn the_branch_chip_narrows_in_the_design_s_order() {
     });
 }
 
-/// Chat on a project of two branches (frame V5.5): the history says conversations stay on their
-/// branch; a switch keeps the history open and reads it from the branch arrived on, the old rows
-/// gone, and an empty conversation there says the branch has none until one is made.
 #[test]
 fn chat_shows_only_the_conversations_of_the_branch_shown() {
     const NOTE: &str = "Conversations stay on the branch where they started.";
@@ -510,9 +467,6 @@ fn chat_shows_only_the_conversations_of_the_branch_shown() {
         let hint = "Ask about the model below to start one.";
         assert!(has_id(&h, "workspace.chat.branch-note") && painted_has(&h, NONE) && painted_has(&h, hint), "{theme:?}: {:?}", painted(&h));
         assert!(h.query_by_label(&format!("{NOTE} {NONE} {hint}")).is_some(), "{theme:?}: a status node reads it whole");
-        // The first question. In Light the list read before says none; in Dark none is read yet
-        // and a list read before the conversation was made answers in the frame its creation is
-        // answered. Either list, saying none, is not kept.
         let at = rect_of(&h, "workspace.chat.composer").center();
         click(&mut h, at);
         h.event(egui::Event::Text("First".into()));
@@ -532,8 +486,6 @@ fn chat_shows_only_the_conversations_of_the_branch_shown() {
         click_id(&mut h, "workspace.chat.new");
         h.run_steps(3);
         assert!(!painted_has(&h, NONE) && painted_has(&h, "Ask about Commerce platform"), "{theme:?}: the branch has one now: {:?}", painted(&h));
-        // Its one conversation deleted, the branch has none; brought back from the conversation
-        // view, it has one again.
         click_id(&mut h, "workspace.chat.history");
         h.run_steps(2);
         let row = rect_of(&h, "workspace.chat.history.0").center();
@@ -553,7 +505,6 @@ fn chat_shows_only_the_conversations_of_the_branch_shown() {
 const NEW: &str = "workspace.versions.branches.new";
 const NAME: &str = "branch-ask.name";
 
-/// New branch… from the Branches header over `listed(true)`, with `typed` in its name field.
 pub(super) fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = branches_read(theme, Ok(listed(true)));
     click_id(&mut h, NEW);
@@ -563,18 +514,12 @@ pub(super) fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>,
     (h, host)
 }
 
-/// How many branches the host was asked to make once Create is clicked: one more only when it is on.
 pub(super) fn create(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, "branch-ask.create");
     h.run_steps(2);
     host.branch_makes.lock().unwrap().len()
 }
 
-/// The header's + is offered while only `main` folds the section. The dialog says where the branch
-/// starts, and that unsaved work comes along; a name taken in another case or emptied says why
-/// under the field with Create off. Create asks the host for the name as stored; while it works
-/// nothing closes the dialog; made, the dialog closes, the branches are read again and the switch
-/// to the new branch starts.
 #[test]
 fn new_branch_names_makes_and_switches_to_the_branch() {
     in_both_appearances(|theme| {
@@ -609,9 +554,6 @@ fn new_branch_names_makes_and_switches_to_the_branch() {
     });
 }
 
-/// Enter makes the branch too. Each refusal is said under the field in its own words and the
-/// dialog stays, Create on again; changing the name ends it. A lost answer may have made the
-/// branch. Nothing switches.
 #[test]
 fn a_refused_branch_says_why_and_the_dialog_stays() {
     let cases = [
@@ -624,7 +566,6 @@ fn a_refused_branch_says_why_and_the_dialog_stays() {
     in_both_appearances(|theme| {
         for (i, (answer, words)) in cases.clone().into_iter().enumerate() {
             let (mut h, host) = naming(theme, "Fresh");
-            // Enter keeps the field's keyboard; a click on Create takes it, and a refusal gives it back.
             if i == 0 {
                 key(&mut h, egui::Key::Enter, egui::Modifiers::NONE)
             } else {
@@ -647,7 +588,6 @@ fn a_refused_branch_says_why_and_the_dialog_stays() {
     });
 }
 
-/// Escape alone closes New branch, its field holding the keyboard; with a modifier it does nothing.
 #[test]
 fn new_branch_closes_on_escape_alone() {
     in_both_appearances(|theme| {
@@ -661,8 +601,6 @@ fn new_branch_closes_on_escape_alone() {
     });
 }
 
-/// With the keyboard off the field nothing behind the dialog takes a key; a branch made after the
-/// dialog went with its session switches to nothing; a held project offers no new branch.
 #[test]
 fn new_branch_keeps_the_keys_and_its_answer_to_itself() {
     in_both_appearances(|theme| {
@@ -695,8 +633,6 @@ fn new_branch_keeps_the_keys_and_its_answer_to_itself() {
     });
 }
 
-/// Create keeps the skill text still being typed first, as a switch does, so the branch holds it;
-/// text the store refuses stops it, the reason under the field.
 #[test]
 fn new_branch_keeps_the_skill_text_being_typed_first() {
     in_both_appearances(|theme| {
@@ -705,7 +641,6 @@ fn new_branch_keeps_the_skill_text_being_typed_first() {
             let made = crate::panels::run(h.state_mut(), "skill.add", serde_json::json!({ "name": "DDL", "body": "Old." })).unwrap();
             let skill = made["id"].as_str().and_then(archforge_mof::Uuid::parse).unwrap();
             crate::skill_tab::open(h.state_mut(), skill);
-            // Typed just now, so only a forced keep takes it.
             let doc = h.state_mut().canvas.skills.iter_mut().find(|d| d.skill == skill).unwrap();
             (doc.text, doc.changed_at) = (typed.clone(), f64::MAX);
             click_id(&mut h, NEW);
@@ -721,9 +656,6 @@ fn new_branch_keeps_the_skill_text_being_typed_first() {
 
 const NEW_ROW: &str = "workspace.header.version.new-branch";
 
-/// The Versions menu's New branch… opens the dialog while the host keeps branches, `main` alone
-/// too; off, it says why: behind the dialog while a branch is made, and a held project. The chip's
-/// list ends in New branch…, reached by a click or by ↓ past the last row and Enter; ↑ leaves it.
 #[test]
 fn the_versions_menu_and_the_chip_s_list_open_new_branch() {
     use crate::actions::{NEW_BRANCH, available};
@@ -754,7 +686,6 @@ fn the_versions_menu_and_the_chip_s_list_open_new_branch() {
         assert!(opened(&h), "{theme:?}: a click opens it and the list closes");
         click_id(&mut h, "branch-ask.cancel");
         chip_list(&mut h, &host, false);
-        // Past the last row, however many versions the list has read by now, and more stay there.
         (0..12).for_each(|_| key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         h.run_steps(2);
@@ -778,8 +709,6 @@ fn the_versions_menu_and_the_chip_s_list_open_new_branch() {
     });
 }
 
-/// ↑ from New branch… goes to the list's last row as it is now: a page of history that came while
-/// the row was highlighted moves the last row on, and Enter views that one.
 #[test]
 fn up_from_new_branch_goes_to_the_last_row_read() {
     in_both_appearances(|theme| {
@@ -803,7 +732,6 @@ fn up_from_new_branch_goes_to_the_last_row_read() {
 
 const RENAME: &str = "branch-ask.rename";
 
-/// Rename… from `branch`'s menu, its `at`th entry, with the field's name replaced by `typed`.
 pub(super) fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usize), typed: &str) {
     click_id(h, &format!("workspace.versions.branch.more.{branch}"));
     h.run_steps(1);
@@ -812,7 +740,6 @@ pub(super) fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usi
     retype(h, typed);
 }
 
-/// The dialog's name field holding `typed` in place of what it held.
 fn retype(h: &mut Harness<'static, Shell>, typed: &str) {
     let at = rect_of(h, NAME).center();
     click(h, at);
@@ -821,16 +748,12 @@ fn retype(h: &mut Harness<'static, Shell>, typed: &str) {
     h.run_steps(2);
 }
 
-/// The renames the host was asked for once Rename is clicked, from and to as stored.
 pub(super) fn renamed(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, String)> {
     click_id(h, RENAME);
     h.run_steps(2);
     host.branch_renames.lock().unwrap().iter().map(|r| (r.0.clone(), r.1.clone())).collect()
 }
 
-/// Another branch's menu has Switch, Rename… and Delete…, the branch in use only Rename…, and
-/// `main` no Rename…. The dialog holds the name; unchanged, Rename is off; a name taken says so; Rename asks
-/// the host for the names as stored, and done, the dialog closes and the branches are read again.
 #[test]
 fn a_branch_row_menu_renames_any_branch_but_main() {
     in_both_appearances(|theme| {
@@ -880,9 +803,6 @@ fn a_branch_row_menu_renames_any_branch_but_main() {
     });
 }
 
-/// A refused rename says why in its own words and the dialog stays. A lost answer may have renamed
-/// it, and only asking for the same rename again settles that, though the list now shows the new
-/// name: another name is refused, naming the one to ask for.
 #[test]
 fn a_refused_rename_says_why_and_a_lost_one_can_be_asked_again() {
     let cases = [
@@ -917,9 +837,6 @@ fn a_refused_rename_says_why_and_a_lost_one_can_be_asked_again() {
     });
 }
 
-/// A rename of the branch in use keeps the skill text still being typed first, as a switch does,
-/// and text the store refuses stops it, the reason under the field; another branch's rename leaves
-/// the text where it is.
 #[test]
 fn renaming_the_branch_in_use_keeps_the_text_being_typed_first() {
     in_both_appearances(|theme| {
@@ -932,7 +849,6 @@ fn renaming_the_branch_in_use_keeps_the_text_being_typed_first() {
             let made = crate::panels::run(h.state_mut(), "skill.add", serde_json::json!({ "name": "DDL", "body": "Old." })).unwrap();
             let skill = made["id"].as_str().and_then(archforge_mof::Uuid::parse).unwrap();
             crate::skill_tab::open(h.state_mut(), skill);
-            // Typed just now, so only a forced keep takes it.
             let doc = h.state_mut().canvas.skills.iter_mut().find(|d| d.skill == skill).unwrap();
             (doc.text, doc.changed_at) = (typed.to_string(), f64::MAX);
             h.run_steps(2);
@@ -947,8 +863,6 @@ fn renaming_the_branch_in_use_keeps_the_text_being_typed_first() {
 
 const DELETE: &str = "branch-ask.delete";
 
-/// A screen reader finds each branch dialog as a dialog named by its title, and its buttons by their
-/// words, the one that is off too, which says so (AR-899).
 #[test]
 fn a_branch_dialog_is_said_by_its_title_and_what_is_off_says_so() {
     use crate::testing::{said, unnamed};
@@ -968,7 +882,6 @@ fn a_branch_dialog_is_said_by_its_title_and_what_is_off_says_so() {
     });
 }
 
-/// Delete… from `branch`'s menu, its `at`th entry; gives the count the host was asked for.
 pub(super) fn deleting(
     h: &mut Harness<'static, Shell>,
     host: &SavingHost,
@@ -983,17 +896,12 @@ pub(super) fn deleting(
     counts
 }
 
-/// How many deletes the host was asked for once Delete branch is clicked.
 pub(super) fn deleted(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, DELETE);
     h.run_steps(2);
     host.branch_deletes.lock().unwrap().len()
 }
 
-/// Delete… is on another branch's menu, never on `main` or the branch in use. The dialog names the
-/// branch, what goes with it once counted, that it may remain in the project folder and that there
-/// is no Undo; Delete branch waits for the count. While the host works nothing closes it; deleted,
-/// it closes and the branches are read again.
 #[test]
 fn a_branch_row_menu_deletes_another_branch_after_saying_what_goes() {
     in_both_appearances(|theme| {
@@ -1026,9 +934,6 @@ fn a_branch_row_menu_deletes_another_branch_after_saying_what_goes() {
     });
 }
 
-/// A refused delete says why the branch stays in the dialog, which stays with Delete branch on;
-/// a lost answer may have deleted it, and asking again finds out. A count that can't be read says
-/// so and lets the delete go ahead.
 #[test]
 fn a_refused_delete_says_why_the_branch_stays() {
     let unclear = "Archforge could not tell whether the branch was deleted. Delete it again to find out.";
@@ -1059,9 +964,6 @@ fn a_refused_delete_says_why_the_branch_stays() {
     });
 }
 
-/// Why the project did not open on a branch gives commands that name branches as they were. Once a rename
-/// or a delete is done, or may be, the card and its line in the status bar go, on the project's tab too when
-/// another shows by then; one that did not happen leaves them.
 #[test]
 fn a_branch_renamed_or_deleted_takes_the_commands_that_named_it_away() {
     let unclear = || crate::BranchRefused::Unclear("lost".into());
@@ -1111,8 +1013,6 @@ fn a_branch_renamed_or_deleted_takes_the_commands_that_named_it_away() {
     });
 }
 
-/// With the delete dialog up and the keyboard off it, Delete doesn't reach the explorer's selected
-/// row; with no dialog the same key removes it.
 #[test]
 fn delete_branch_keeps_the_keys_to_itself() {
     in_both_appearances(|theme| {

@@ -1,7 +1,3 @@
-//! A tab that shows Effective contents and goes with its diagram (399-F, Q9): its request is
-//! cancelled through what its diagram's kind answered, which the tab keeps, unless another tab
-//! still shows the same context.
-
 use std::sync::Mutex;
 
 use archforge_mof::{Obj, Store, Uuid};
@@ -11,7 +7,6 @@ use serde_json::json;
 
 use super::*;
 
-/// Effective contents whose requests stay pending, noting each one cancelled.
 struct Pending(Mutex<Vec<u64>>);
 
 impl EffectiveContents for Pending {
@@ -38,9 +33,6 @@ impl EffectiveContents for Pending {
 
 static PENDING: Pending = Pending(Mutex::new(Vec::new()));
 
-/// 399-F (Q9): two tabs show Effective contents of one context, each with its request pending.
-/// The first one's diagram removed, its tab goes and what it kept, its request not cancelled, as
-/// the other tab still shows the context; the other's removed, its request is cancelled.
 #[test]
 fn a_tab_gone_with_its_diagram_cancels_its_request_unless_another_shows_its_context() {
     let (mut h, _, diagram) = diagram_harness();

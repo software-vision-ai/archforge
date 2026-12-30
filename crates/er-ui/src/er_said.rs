@@ -1,55 +1,8 @@
-//! The ER commands' typed refusals in the user's words (AR-438), which ER's own hook says
-//! (`NotationUi::said`, AR-786): only the reasons ER's commands alone give, and only the ER kinds,
-//! by the words the interface uses for them; a kind not listed is left to the engine's English, and
-//! a reason the engine, the diagrams or UML give too is the shell's own (`panels::said`). The
-//! reasons an ER command is not available now are said here too, as are the ER kinds a refusal
-//! names (AR-785). A word none of a choice's words is said under the choice's label. A key's
-//! columns (AR-492): none, a column of another table, one that may be null in a primary key, a key
-//! a foreign key points at, and no primary key; a column twice by its name (AR-544).
-//! Mapping tables (AR-505): a relationship that does not resolve into one, a table that does not
-//! collapse back into a relationship, one that cannot be associative, by the rule it breaks, and
-//! a mapping table a step would break, with why in the same words.
-//! The key a foreign key points at (AR-501): one of another table, one without columns, one it
-//! points at already, and identifying relationships that would run in a cycle. A foreign key's
-//! columns (AR-502): none, too many, not as many as its key's, one twice and types that differ,
-//! also for a foreign key a step would break.
-//! Subtypes (AR-506): a table made its own subtype, one of another schema, one with a supertype
-//! already, a circle, a chain too deep, and a part of a subtype's key changed on its own;
-//! identifying keys in a cycle and a discriminator of another table take the key rules' rows.
-//! A relationship (AR-504): identifying or a key to point at without its foreign key, a foreign key
-//! for many to many, a table with itself without a role, and a role without a letter.
-//! Found inside a step
-//! (AR-493): a key that would break, with why in the same words, and keys built on each other too
-//! deep. A column's generation (AR-494): the rule it breaks, also for a column on
-//! a domain that would break, and a key or identity column asked to be nullable. A column's own
-//! (AR-495): a default or collation its domain gives, an unlink of one that follows no column, and
-//! a place past its table's last; a default none of an enum type's literals is the shell's row. A
-//! column's or a domain's size (AR-496): the rule it breaks, with the type and the size. Checks
-//! (AR-499): a domain's checks too many, one named twice and an item of another shape; an item's
-//! key the list does not take and an empty expression are the shell's rows.
-//! An index's columns (AR-500): none, too many, one twice, an item of another shape, and an index
-//! column with both a column and an expression or with neither.
-//! A removal (AR-508): an element removed where it is edited, and a part of a subtype's key
-//! without its subtype.
-//! What a column is typed by (AR-497): a type name that holds its own size, a domain and an enum
-//! type together, and a type name or a size beside either.
-//!
-//! Domains and enum types (AR-498): a type that columns still take, with the first of them (a list
-//! the engine cut ending in an ellipsis) and their count, and an enum type's literals: none, too
-//! many, one that is no text or no name, or one twice.
-//!
-//! A foreign key's key, actions and relationship (AR-503): set null on a column that may never be
-//! null, a relationship that does not join its two tables, and a column outside the primary key of
-//! one that follows an identifying relationship; a key that is none and one without columns are
-//! said by their own rows, also for a foreign key a step would break.
-
 use archforge_engine::{GenerationRule, MappingRule, NotOneOf, Reason, SizeRule, WordPlace};
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::NotationUi;
 
-/// A kind of ER element as a refusal names it, with its article where the language has one, as
-/// `archforge_er`'s commands type it; none for another kind.
 pub(crate) fn a_kind(kind: &str) -> Option<String> {
     Some(match kind {
         "schema" => tr_ctx("refusal", "a schema"),
@@ -72,23 +25,16 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
     })
 }
 
-/// A key's columns, as a list refused names them.
 const KEY_COLUMN: &str = "key column";
 
-/// An enum type's literals, as a list refused names them.
 const LITERAL: &str = "enum literal";
 
-/// A foreign key's columns, as its rules name them.
 const FOREIGN_KEY_COLUMN: &str = "foreign key column";
 
-/// An index's columns, as a list refused names them.
 const INDEX_COLUMN: &str = "index column";
 
-/// A subtype, as the refusals of a table's supertype name the relationship and the kind.
 const SUBTYPE: &str = "subtype";
 
-/// Why an ER command is not available now, in the user's words, by the reason its availability
-/// check gives; none for another reason.
 pub(crate) fn disabled(reason: &str) -> Option<String> {
     Some(match reason {
         archforge_er::commands::NO_SCHEMAS => tr("There is no schema yet."),
@@ -97,8 +43,6 @@ pub(crate) fn disabled(reason: &str) -> Option<String> {
     })
 }
 
-/// An ER command's refusal in the user's words, a reason it holds (why a key, a column or a literal
-/// would break) said by the notations of `uis`; none for a reason or a kind this doesn't say.
 pub fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {
     Some(match reason {
         Reason::IdEmpty { kind } => fmt(&tr("No id is given. Give the id of {what}."), &[("what", &a_kind(kind)?)]),
@@ -204,7 +148,6 @@ pub fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> 
         Reason::TypeInUse(used) => {
             let n = u64::try_from(used.count).ok()?;
             let template = trn("{n} column takes {name}: {columns}. Retype it first.", "{n} columns take {name}: {columns}. Retype them first.", n);
-            // The engine names the first columns only; a list it cut ends in an ellipsis.
             let cut = if used.count > used.columns.len() { ", …" } else { "" };
             fmt(&template, &[("name", &used.name), ("columns", &format!("{}{cut}", used.columns.join(", ")))])
         }
@@ -220,8 +163,6 @@ pub fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> 
     })
 }
 
-/// The rule a mapping table, or a relationship to become one, breaks, in the user's words (AR-505);
-/// a table with fewer than two foreign keys in its primary key has none or one.
 fn mapping_said(rule: &MappingRule) -> String {
     match rule {
         MappingRule::NotManyToMany => tr("Only a many-to-many relationship becomes a mapping table."),
@@ -246,7 +187,6 @@ fn mapping_said(rule: &MappingRule) -> String {
     }
 }
 
-/// The rule a sequence's numbers break, in the user's words (AR-507).
 fn sequence_said(rule: &archforge_engine::SequenceRule) -> String {
     use archforge_engine::SequenceRule;
     let (min, max) = (i64::MIN.to_string(), i64::MAX.to_string());
@@ -268,8 +208,6 @@ fn sequence_said(rule: &archforge_engine::SequenceRule) -> String {
     }
 }
 
-/// A foreign key's column and the key's column it matches, of different types, in the user's words
-/// (AR-502), a column without a type said to have none; none for two without, which never differ.
 fn types_said(column: &str, target: &str, types: &[Option<Box<str>>; 2]) -> Option<String> {
     let (own, theirs) = (types[0].as_deref().unwrap_or_default(), types[1].as_deref().unwrap_or_default());
     let args = [("column", column), ("type", own), ("target", target), ("target_type", theirs)];
@@ -281,7 +219,6 @@ fn types_said(column: &str, target: &str, types: &[Option<Box<str>>; 2]) -> Opti
     })
 }
 
-/// The rule a column's generation breaks, in the user's words (AR-494).
 fn generation_said(rule: GenerationRule) -> String {
     match rule {
         GenerationRule::ExpressionNeedsComputed => tr("Only a computed column takes an expression."),
@@ -294,8 +231,6 @@ fn generation_said(rule: GenerationRule) -> String {
     }
 }
 
-/// A size that does not fit its type, by the rule it breaks, in the user's words (AR-496); a column
-/// without a type name of its own takes no size at all.
 fn size_said(rule: SizeRule, ty: &str, value: i64) -> String {
     let value = value.to_string();
     let args = [("type", ty), ("value", value.as_str())];
@@ -313,10 +248,6 @@ fn size_said(rule: SizeRule, ty: &str, value: i64) -> String {
     }
 }
 
-/// A word that is none of an ER choice's words, under the label the interface shows the choice by,
-/// with the words it takes: an index column's direction or nulls (AR-491), an empty word (the
-/// commands trim it, so one of only spaces too) said as no choice given; none for a place that is
-/// not ER's.
 fn not_one_of_said(no: &NotOneOf) -> Option<String> {
     let field = match no.what {
         WordPlace::IndexDirection => tr("Direction"),

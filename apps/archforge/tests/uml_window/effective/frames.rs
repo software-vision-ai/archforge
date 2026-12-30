@@ -1,23 +1,11 @@
-//! Measurements, not checks: what a frame of Effective contents costs on a large result, with a
-//! result selected and Properties listing its sources a page and then more at a time, and what one
-//! read of the request costs, which a frame no longer pays once the result is published. Run with
-//! `cargo test -p archforge --test uml_window effective::frames -- --ignored --nocapture`. Of the
-//! two checks here, which the Gate runs, one keeps the first measurement listing every page it
-//! times, and one keeps a frame with nothing changed from growing with the result (AR-910).
-
 use std::time::{Duration, Instant};
 
 use super::*;
 
-/// How many packages Sales merges, each with an Order: Sales's Order has one source more.
 const MERGED: usize = 500;
-/// How many of Invoice's attributes no rule types: Sales's Invoice gives none, Shared's Lib's Money.
 const UNRESOLVED: usize = 1_000;
-/// How many frames each median is of.
 const FRAMES: usize = 120;
 
-/// Sales's own diagram open, Sales merging Shared, whose Invoice gives each of `unresolved`
-/// attributes a type Sales's Invoice gives none, and `merged` packages, each with an Order.
 fn large_of(merged: usize, unresolved: usize) -> Harness<'static, Shell> {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
     let invoice = class_in(&h, "Sales", "Invoice");
@@ -34,15 +22,10 @@ fn large_of(merged: usize, unresolved: usize) -> Harness<'static, Shell> {
     h
 }
 
-/// The large result the measurements time: `MERGED` packages and `UNRESOLVED` attributes.
 fn large() -> Harness<'static, Shell> {
     large_of(MERGED, UNRESOLVED)
 }
 
-/// Lists the sources of the result selected a page at a time, Show more pressed for each page
-/// after the first, and calls `each` with how many pages are listed once each is. Show more is
-/// scrolled into view from where the last frame laid it out: the end of Properties may be the
-/// unresolved checks under it, which can take more than the panel shows.
 fn every_page(h: &mut Harness<'static, Shell>, mut each: impl FnMut(&mut Harness<'static, Shell>, usize)) {
     let total = inspected(h, 1).sources.total;
     let more = format!("{SOURCES}.more");
@@ -60,7 +43,6 @@ fn every_page(h: &mut Harness<'static, Shell>, mut each: impl FnMut(&mut Harness
     }
 }
 
-/// The median, the fastest and the slowest of `n` runs of `f`.
 fn timed(n: usize, mut f: impl FnMut()) -> (Duration, Duration, Duration) {
     let mut took: Vec<Duration> = (0..n)
         .map(|_| {
@@ -73,7 +55,6 @@ fn timed(n: usize, mut f: impl FnMut()) -> (Duration, Duration, Duration) {
     (took[n / 2], took[0], took[n - 1])
 }
 
-/// The median, fastest and slowest of `FRAMES` frames drawn one at a time, after a few unmeasured.
 fn frames(h: &mut Harness<'static, Shell>) -> String {
     for _ in 0..5 {
         h.step();
@@ -82,7 +63,6 @@ fn frames(h: &mut Harness<'static, Shell>) -> String {
     format!("{median:?} ({low:?}..{high:?})")
 }
 
-/// Selects `key` in the scene published to `tab`, as a pick would, or nothing.
 fn pick(h: &mut Harness<'static, Shell>, tab: Uuid, key: Option<Key>) {
     match &mut h.state_mut().canvas.effective.get_mut(&tab).expect("the tab shows Effective contents").showing {
         Showing::Effective { reading: Standing::Published { selected, .. }, .. } => *selected = key,
@@ -125,9 +105,6 @@ fn a_frame_of_a_large_result_with_its_sources_listed() {
     println!("none selected frame {}", frames(&mut h));
 }
 
-/// The measurement above lists every page of sources, which the Gate never runs it to see: on a
-/// result of 101 sources with more unresolved checks under them than Properties shows at once,
-/// Show more lists the second page.
 #[test]
 fn the_measurement_lists_every_page_of_sources() {
     let mut h = large_of(100, 40);
@@ -140,14 +117,12 @@ fn the_measurement_lists_every_page_of_sources() {
     assert_eq!(listed_each, [100, 101]);
 }
 
-/// The scene published, drawn in its place, counting the reads of its cards and lines.
 struct Reads {
     scene: Arc<dyn Arranged>,
     reads: std::sync::atomic::AtomicUsize,
 }
 
 impl Reads {
-    /// Draws one in place of the scene published to the active tab.
     fn counting(h: &mut Harness<'static, Shell>) -> Arc<Reads> {
         let tab = h.state().canvas.active.unwrap();
         match &mut h.state_mut().canvas.effective.get_mut(&tab).expect("the tab shows Effective contents").showing {
@@ -193,8 +168,6 @@ impl Arranged for Reads {
     }
 }
 
-/// How many of the sources Properties lists the last frame laid out, in view or not, and how many
-/// of them show.
 fn rows_laid_out(h: &Harness<'static, Shell>) -> (usize, usize) {
     let registry = archforge_ui_egui::testing::registry(h.state());
     let shown = ids(h);
@@ -203,17 +176,10 @@ fn rows_laid_out(h: &Harness<'static, Shell>) -> (usize, usize) {
     (laid, rows.iter().filter(|id| shown.contains(id)).count())
 }
 
-/// Whether the keyboard is on the control `id`.
 fn keys_on(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.focused()) == Some(archforge_shell_api::widgets::egui_id(id))
 }
 
-/// AR-910: a frame with nothing changed does not grow with the result. Frames over a scene as it
-/// was read read none of its cards or lines again; Properties, listing 100 sources and then 101,
-/// lays out only the rows that show, beyond a few the keyboard comes to next, however many it
-/// lists. A row far out of view that a screen reader gives the keyboard to is brought into view;
-/// Tab goes on to the next row, which keeps the keyboard when Page Down scrolls it out of view, and
-/// Shift+Tab goes back to the row before it.
 #[test]
 fn a_frame_with_nothing_changed_reads_no_line_and_lays_out_the_sources_that_show() {
     let mut h = large_of(100, 40);
@@ -257,8 +223,6 @@ fn a_frame_with_nothing_changed_reads_no_line_and_lays_out_the_sources_that_show
     assert!(keys_on(&h, &far) && ids(&h).contains(&far), "Shift+Tab goes back to row 50, brought into view");
 }
 
-/// What a frame of the same large result costs with Models listing the model's 500 packages and
-/// more beside it, Order picked, and how many of their rows a frame lays out (AR-900).
 #[test]
 #[ignore = "a measurement"]
 fn a_frame_beside_models_listing_a_large_model() {
@@ -277,14 +241,8 @@ fn a_frame_beside_models_listing_a_large_model() {
     println!("frame {median:?} ({low:?}..{high:?}) of {n}");
 }
 
-/// How many classes Sales holds in the scene of [`a_frame_of_5000_cards_and_their_wrapping`]: as
-/// many cards as one view draws.
 const CARDS: usize = 5_000;
 
-/// What a frame of Effective contents costs on a scene of `CARDS` cards, each fourth starting a
-/// chain of three generalizations, and what reading the scene and wrapping it into rows as wide as
-/// the canvas costs, paid once for each width and never in a frame that changes nothing (AR-910),
-/// beside reading its cards and lines alone.
 #[test]
 #[ignore = "a measurement"]
 fn a_frame_of_5000_cards_and_their_wrapping() {

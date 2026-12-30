@@ -1,5 +1,3 @@
-//! Where the application keeps its settings, logs and graphics marker.
-
 use std::path::PathBuf;
 
 pub struct AppDirs {
@@ -7,10 +5,7 @@ pub struct AppDirs {
 }
 
 impl AppDirs {
-    /// The per-user settings directory, or a folder in the temporary directory when the platform
-    /// gives none.
     pub fn discover() -> Self {
-        // The same folder archforge-cli looks in for the control token.
         let settings = archforge_control::settings_folder();
         if let Err(e) = std::fs::create_dir_all(&settings) {
             log::warn!("cannot create the settings directory {}: {e}", settings.display());

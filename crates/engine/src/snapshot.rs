@@ -1,25 +1,17 @@
-//! A document that records by copying: for small models, and for notations written before the
-//! change-recording core. Its delta is the state before and the state after.
-
 use std::ops::{Deref, DerefMut};
 
 use crate::{Document, View};
 
-/// A state that is cheap enough to copy on every edit. It is compared for equality, so it never
-/// holds a NaN.
 pub trait Snapshot: Clone + PartialEq + Send + 'static {
-    /// An estimate of its size in bytes.
     fn weight(&self) -> usize;
 }
 
-/// The delta of a [`Snapshotted`] document: both states, whole.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replace<T> {
     pub before: T,
     pub after: T,
 }
 
-/// A [`Snapshot`] as a [`Document`]: the state, and the copy taken at `begin`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshotted<T> {
     current: T,
@@ -86,7 +78,6 @@ impl<T: Snapshot> Document for Snapshotted<T> {
     }
 }
 
-/// A view of the state is a view of the snapshotted document.
 impl<T: Snapshot, V: View<T>> View<Snapshotted<T>> for V {
     fn retain_valid(&mut self, doc: &Snapshotted<T>) {
         View::<T>::retain_valid(self, &doc.current);

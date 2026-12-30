@@ -1,30 +1,14 @@
-//! Chat's words that are made rather than written: times as the history and the cards say them,
-//! the provider badge, and a tool row's words from what the control channel answered.
-//!
-//! Times use the local UTC offset the host gives ([`Clock`]); the window has no time zone of
-//! its own, so without one a time is said in UTC and marked so. Months are short and translated.
-//! A tool row is worded from its kept facts (the control method, the command, the elements it was
-//! about and those its answer named), so a row read back from the project shows in the language of
-//! the day, as it showed when it ran. The elements it names are counted as the notations handed
-//! count them ([`NotationUi::chat_kind`], [`NotationUi::chat_count`]); the shell counts only its
-//! own: diagrams, skills, and lines and elements.
-
 use crate::ai_agents::Provider;
 use crate::chat_store::{AnchorRole, ToolFacts, ToolStatus};
 use crate::i18n::{fmt, tr, tr_ctx, trn};
 use crate::notation_ui::{ChatKind, NotationUi};
 
-/// The time now and the local offset from UTC, as the host gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
-    /// Seconds since 1970.
     pub now: u64,
-    /// Seconds east of UTC; none when the host could not tell.
     pub offset: Option<i32>,
 }
 
-/// The days since 1970-01-01 as a civil date: year, month 1-12, day 1-31 (Howard Hinnant's days
-/// from civil, inverted).
 pub fn civil(days: i64) -> (i64, u32, u32) {
     let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
@@ -38,13 +22,11 @@ pub fn civil(days: i64) -> (i64, u32, u32) {
     (year, u32::try_from(month).unwrap_or(1), u32::try_from(day).unwrap_or(1))
 }
 
-/// `secs` as local seconds: shifted by the offset, which is clamped to a real zone's range.
 pub(crate) fn local(secs: u64, offset: Option<i32>) -> i64 {
     let secs = i64::try_from(secs).unwrap_or(i64::MAX);
     secs.saturating_add(i64::from(offset.unwrap_or(0).clamp(-14 * 3_600, 14 * 3_600)))
 }
 
-/// A time of day, `14:32`, local; with " UTC" after it when the offset is not known.
 pub fn clock_time(secs: u64, offset: Option<i32>) -> String {
     let t = local(secs, offset).rem_euclid(86_400);
     let hhmm = format!("{:02}:{:02}", t / 3_600, (t % 3_600) / 60);
@@ -54,7 +36,6 @@ pub fn clock_time(secs: u64, offset: Option<i32>) -> String {
     }
 }
 
-/// A month's short name, translated.
 pub fn month(m: u32) -> String {
     match m {
         1 => tr_ctx("month", "Jan"),
@@ -72,8 +53,6 @@ pub fn month(m: u32) -> String {
     }
 }
 
-/// When a conversation was last active, as the history says it: "Today 14:02", "Yesterday",
-/// "3 Nov", and the year too when it is not this one.
 pub fn when(then: u64, clock: Clock) -> String {
     let day = |s: u64| local(s, clock.offset).div_euclid(86_400);
     let (today, that) = (day(clock.now), day(then));
@@ -86,7 +65,6 @@ pub fn when(then: u64, clock: Clock) -> String {
     date_on(that, today)
 }
 
-/// The day `that` as a date, in the language shown, with the year when it is not `today`'s.
 fn date_on(that: i64, today: i64) -> String {
     let (y, m, d) = civil(that);
     let (this_year, _, _) = civil(today);
@@ -97,15 +75,11 @@ fn date_on(that: i64, today: i64) -> String {
     }
 }
 
-/// When a version was saved, as History says it: "8 Nov 15:30", local, with the year when it is
-/// not this one.
 pub fn date_and_time(then: u64, clock: Clock) -> String {
     let day = |s: u64| local(s, clock.offset).div_euclid(86_400);
     fmt(&tr("{date} {time}"), &[("date", &date_on(day(then), day(clock.now))), ("time", &clock_time(then, clock.offset))])
 }
 
-/// The seconds since 1970 of a time as [`rfc3339`] writes it, none for anything else: each
-/// separator in its place, digits elsewhere, and a day the month has.
 pub fn seconds_of(date: &str) -> Option<u64> {
     let canonical = date.len() == 20
         && date.bytes().enumerate().all(|(i, b)| match i {
@@ -139,7 +113,6 @@ pub fn seconds_of(date: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).ok()
 }
 
-/// A time as the project stores times: RFC 3339 in UTC to the second.
 pub fn rfc3339(secs: u64) -> String {
     let s = i64::try_from(secs).unwrap_or(i64::MAX);
     let (y, m, d) = civil(s.div_euclid(86_400));
@@ -147,11 +120,8 @@ pub fn rfc3339(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", t / 3_600, (t % 3_600) / 60, t % 60)
 }
 
-/// The longest model name the badge shows; a longer one is cut.
 const MODEL_CHARS: usize = 40;
 
-/// A model as a person reads it: a Claude model the program named, `claude-sonnet-4-5-20250929`,
-/// as "Sonnet 4.5"; any other name as given, without control characters, cut to 40 characters.
 pub fn named_model(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     let parts: Vec<&str> = lower.strip_prefix("claude-").unwrap_or(&lower).split('-').collect();
@@ -170,9 +140,6 @@ pub fn named_model(name: &str) -> String {
     name.chars().filter(|c| !c.is_control()).take(MODEL_CHARS).collect()
 }
 
-/// The provider badge's words: the agent, then its model, "Claude · Sonnet 4.5" once the program
-/// named the model, "Claude · Sonnet" from the alias asked before; the program's default shows
-/// the agent alone until the program names it.
 pub fn badge(provider: Provider, model: &str, named: Option<&str>) -> String {
     let model = match named {
         Some(n) => named_model(n),
@@ -182,27 +149,16 @@ pub fn badge(provider: Provider, model: &str, named: Option<&str>) -> String {
     fmt(&tr("{agent} · {model}"), &[("agent", provider.name()), ("model", &model)])
 }
 
-/// What a person counts an element as in a tool row's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind<'a> {
-    /// A part of another element, not counted: a diagram's own nodes, lines, labels and styles,
-    /// core's comment, and what a notation says is one.
     Part,
-    /// A diagram.
     Diagram,
-    /// A skill.
     Skill,
-    /// A line: the element of a line, of any notation.
     Line,
-    /// A notation's own kind: the notation's place among those handed, and its key.
     Own(usize, &'static str),
-    /// Anything else, an element, told apart by its table.
     Element(&'a str),
 }
 
-/// The kind a person counts an element of the table `table` (a generated table's name) as: the
-/// shell's own for a diagram, its parts, a skill and core's comment; else as the first of the
-/// notations `uis` that knows the table says ([`NotationUi::chat_kind`]); else an element.
 fn kind_of<'a>(uis: &[&'static dyn NotationUi], table: &'a str) -> Kind<'a> {
     match table {
         "diagram_diagram" => Kind::Diagram,
@@ -223,15 +179,10 @@ fn kind_of<'a>(uis: &[&'static dyn NotationUi], table: &'a str) -> Kind<'a> {
     }
 }
 
-/// Whether an element of the table `table` counts as one a person reads about, as the notations
-/// `uis` count it: a part of another element (a diagram's own nodes, lines, labels and styles,
-/// core's comment, and what a notation says is one) is not one of its own.
 pub(crate) fn counted(uis: &[&'static dyn NotationUi], table: &str) -> bool {
     kind_of(uis, table) != Kind::Part
 }
 
-/// A count of `n` elements of one kind, in the words a person uses: a notation's kind in its own
-/// words ([`NotationUi::chat_count`]), "2 lines" for relationships, "3 elements" for the rest.
 fn kinds(uis: &[&'static dyn NotationUi], kind: Kind<'_>, n: u64) -> String {
     let elements = || trn("{n} element", "{n} elements", n);
     match kind {
@@ -243,9 +194,6 @@ fn kinds(uis: &[&'static dyn NotationUi], kind: Kind<'_>, n: u64) -> String {
     }
 }
 
-/// The elements a row's answer named, summed by kind as the notations `uis` count them, the two
-/// most first; a part of another element is not counted. When the answer named more than are
-/// kept, the count in all.
 fn read_summary(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> Option<String> {
     let mut by: Vec<(Kind<'_>, u64)> = Vec::new();
     let mut kept = 0u64;
@@ -267,7 +215,6 @@ fn read_summary(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> Option<St
     if all > kept {
         return Some(kinds(uis, Kind::Element(""), all));
     }
-    // Most first; among equals, the one the answer named first.
     by.sort_by_key(|k| std::cmp::Reverse(k.1));
     let words: Vec<String> = by.iter().take(2).map(|(k, n)| kinds(uis, *k, *n)).collect();
     match words.as_slice() {
@@ -277,7 +224,6 @@ fn read_summary(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> Option<St
     }
 }
 
-/// What a row's words say it did, from the command it ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
     Read,
@@ -286,10 +232,6 @@ pub enum Verb {
     Removed,
 }
 
-/// The verb of a command: a call that ran and changed nothing read; one that changed the model
-/// added (a command that adds, makes or places), removed (one that removes or deletes) or changed.
-/// A call refused or failed is worded by what it asked: by its command's name, a read when the name
-/// says it reads.
 pub fn verb(command: Option<&str>, changed_model: bool, status: ToolStatus) -> Verb {
     if status == ToolStatus::Done && !changed_model {
         return Verb::Read;
@@ -304,9 +246,6 @@ pub fn verb(command: Option<&str>, changed_model: bool, status: ToolStatus) -> V
     }
 }
 
-/// A row's words: its label ("Read diagram Commerce", "Changed Customer", "Read 8 elements") and
-/// its detail ("2 lines", "description", "refused"), the elements counted as the notations `uis`
-/// count them.
 pub fn tool_words(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> (String, Option<String>) {
     let detail_of = |d: Option<String>| match facts.status {
         ToolStatus::Done => d,
@@ -342,8 +281,6 @@ pub fn tool_words(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> (String
         }
         [] if v == Verb::Read => match read_summary(uis, facts) {
             Some(what) => {
-                // Read with no element it was about: what its answer named is the label, and the
-                // aspect read the detail ("Read 8 elements · descriptions").
                 return (with(&what), detail_of(facts.detail.clone()));
             }
             None => tr("Read the model"),
@@ -358,7 +295,6 @@ pub fn tool_words(uis: &[&'static dyn NotationUi], facts: &ToolFacts) -> (String
     let detail = match v {
         Verb::Read => read_summary(uis, facts).or_else(|| facts.detail.clone()),
         Verb::Changed => facts.detail.clone(),
-        // What was added or removed is named in the label; the parameters say nothing more.
         Verb::Added | Verb::Removed => None,
     };
     (label, detail_of(detail))
@@ -371,16 +307,13 @@ mod tests {
     use crate::tests::SCREENS;
     use archforge_mof::Uuid;
 
-    /// An anchor of the test's own.
     fn at(n: u8, role: AnchorRole, metaclass: &str, name: &str) -> Anchor {
         Anchor { element: Uuid([n; 16]), role, metaclass: metaclass.into(), name: Some(name.into()) }
     }
 
-    /// Times are local, days named, months short and translated, UTC said when the offset is unknown.
     #[test]
     fn dates_and_times_are_local_with_short_translated_months() {
         crate::i18n::set_language("en");
-        // 2026-11-07 14:02:00 UTC.
         let now = 1_794_060_120;
         let clock = Clock { now, offset: Some(3_600) };
         assert_eq!(rfc3339(now), "2026-11-07T14:02:00Z");
@@ -409,7 +342,6 @@ mod tests {
         assert_eq!(when(now - 86_400, clock), "Yesterday");
         assert_eq!(when(now - 4 * 86_400, clock), "3 Nov");
         assert_eq!(when(now - 400 * 86_400, clock), "3 Oct 2025");
-        // Just before local midnight a UTC time of the same day is already tomorrow's.
         let late = Clock { now: now + 9 * 3_600, offset: Some(3_600) };
         assert_eq!(when(now + 9 * 3_600, late), "Today 00:02");
         assert_eq!(when(now, late), "Yesterday");
@@ -419,7 +351,6 @@ mod tests {
         crate::i18n::set_language("en");
     }
 
-    /// The badge names the alias asked for, then the model the program named.
     #[test]
     fn the_badge_names_the_alias_until_the_program_names_the_model() {
         crate::i18n::set_language("en");
@@ -432,7 +363,6 @@ mod tests {
         assert_eq!(named_model(&format!("x\u{7}{}", "y".repeat(80))).chars().count(), MODEL_CHARS);
     }
 
-    /// A tool row's words come from its kept facts: verb, subject, what was read, refused or failed.
     #[test]
     fn a_row_is_worded_from_what_the_channel_answered() {
         let uis = SCREENS.notation_uis();
@@ -482,7 +412,6 @@ mod tests {
         failed.status = ToolStatus::Failed;
         assert_eq!(tool_words(uis, &failed).1.as_deref(), Some("failed"));
         assert_eq!(tool_words(uis, &facts("engine.undo", None, true, Vec::new())).0, "Undid a step");
-        // More named than kept: the count in all.
         let mut many = facts("engine.execute", Some("sketch.class.list"), false, vec![at(1, AnchorRole::Read, "sketch_class", "A")]);
         many.element_count = Some(700);
         assert_eq!(tool_words(uis, &many).0, "Read 700 elements");

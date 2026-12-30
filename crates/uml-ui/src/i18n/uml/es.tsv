@@ -1,4 +1,3 @@
-# UML · Catálogo en español. Columnas: kind, context, key, text (véase i18n/mod.rs). Las filas van junto a las entradas relacionadas.
 # Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.
 str		built-in	integrado
 str		New UML structure diagram	Nuevo diagrama de estructura UML
@@ -1245,7 +1244,6 @@ str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Clase de asociación · {package}
 str		Object · {package}	Objeto · {package}
 str		Link object · {package}	Objeto de enlace · {package}
-# What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	niveles de propiedad o anidamiento
 str		units of work	unidades de trabajo
 str		bytes of the model read	bytes del modelo leído
@@ -1258,15 +1256,12 @@ str		cards in one view	tarjetas en una vista
 str		lines in one view	líneas en una vista
 str		bytes in one view	bytes en una vista
 str		milliseconds of drawing time	milisegundos de tiempo de dibujo
-# How far an effective result is verified, and why the import cycles a package reaches give it none, on the Effective contents canvas.
 str		Type unresolved for {result}: {alternatives}	Tipo sin resolver para {result}: {alternatives}
 str		{type} in {owner}	{type} en {owner}
 str		none in {owner}	ninguno en {owner}
 plural		The import cycles this package reaches leave {n} element, {name}, without one stable answer.	Los ciclos de importación que alcanza este paquete dejan {n} elemento, {name}, sin una respuesta estable.|Los ciclos de importación que alcanza este paquete dejan {n} elementos, {name} el primero, sin una respuesta estable.
-# What one source alone gives a row of a selected effective result whose type no merge rule settles, in Properties.
 str		This source gives {type}	Esta fuente da {type}
 str		This source gives no type	Esta fuente no da ningún tipo
-# Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	model.class	L
 str	access	model.interface	I
 str	access	model.enumeration	U

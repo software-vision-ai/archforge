@@ -2,7 +2,6 @@ use std::cell::RefCell;
 
 use super::*;
 
-/// A stand-in for the application: records each call and answers from `answer`.
 struct Fake {
     calls: RefCell<Vec<(String, Value)>>,
     answer: Result<Value, CallError>,
@@ -33,12 +32,9 @@ fn initialize_answers_the_clients_version_when_spoken_and_the_newest_otherwise()
     assert_eq!(r["result"]["capabilities"], json!({ "tools": { "listChanged": false }, "resources": { "subscribe": false, "listChanged": false } }));
     let r = ask(&fake, json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } }));
     assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
-    // The instructions name the primitive types an agent may make, beside the built-in ones (AR-124).
     let said = r["result"]["instructions"].as_str().unwrap_or_default();
     assert!(said.contains("primitive types, beside the built-in Integer") && said.contains("uml_primitive_type_add"), "{said}");
-    // And the association classes it may draw between two classes (AR-125).
     assert!(said.contains("association classes, an association between two classes") && said.contains("uml_association_class_add"), "{said}");
-    // And the modifiers of attributes and association ends, with the commands that set them (AR-126).
     assert!(
         said.contains("property modifiers on attributes and association ends")
             && said.contains("subsets or redefines")
@@ -47,18 +43,13 @@ fn initialize_answers_the_clients_version_when_spoken_and_the_newest_otherwise()
         "{said}"
     );
     assert_eq!(ask(&fake, json!({ "jsonrpc": "2.0", "id": "p", "method": "ping" }))["result"], json!({}));
-    // A notification is never answered.
     assert!(handle(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &fake, &Catalog::default()).is_none());
     assert_eq!(ask(&fake, json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/list" }))["error"]["code"], -32601);
 }
 
-/// A stand-in that answers as Archforge does with a project open: a schema `s1` with a table `t1`,
-/// skills in effect on either; anything else unknown.
 struct Model {
     open: bool,
     calls: RefCell<Vec<(String, Value)>>,
-    /// Edits the user makes while reads go on: each project read after the first takes one, until
-    /// none are left.
     edits: std::cell::Cell<u32>,
     revision: std::cell::Cell<u64>,
 }
@@ -70,7 +61,6 @@ impl Model {
 }
 
 impl Backend for Model {
-    /// Answers the reads the tests make from a fixed small model, recording every call.
     fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
         self.calls.borrow_mut().push((method.to_string(), params.clone()));
         let refused = |why: &str| Err(CallError::Refused(why.to_string()));
@@ -123,13 +113,11 @@ fn read(backend: &dyn Backend, uri: &str) -> Value {
     ask(backend, json!({ "jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": { "uri": uri } }))
 }
 
-/// The text of a read's one content, as JSON.
 fn content(r: &Value) -> Value {
     assert_eq!(r["result"]["contents"][0]["mimeType"], "application/json", "{r}");
     serde_json::from_str(r["result"]["contents"][0]["text"].as_str().unwrap()).unwrap()
 }
 
-/// The project, the skills and elements read as resources with the revision; what cannot be read is said.
 #[test]
 fn the_model_and_its_skills_read_as_resources_with_the_revision_and_say_what_they_cannot_read() {
     let model = Model::open();
@@ -140,38 +128,29 @@ fn the_model_and_its_skills_read_as_resources_with_the_revision_and_say_what_the
     assert_eq!(templates["result"]["resourceTemplates"].as_array().unwrap().len(), 3);
     assert_eq!(content(&read(&model, "archforge://project"))["revision"], 7);
     assert_eq!(content(&read(&model, "archforge://skills"))["skills"][0]["name"], "DDL");
-    // A schema reads with its tables; a table alone.
     let schema = content(&read(&model, "archforge://element/s1"));
     assert_eq!((schema["kind"].as_str(), schema["revision"].as_i64()), (Some("schema"), Some(7)));
     assert_eq!(schema["schema"]["entities"][0]["attributes"][0]["name"], "id");
     assert_eq!(content(&read(&model, "archforge://element/t1"))["kind"], "table");
-    // A class and an interface, which the class read gives both, each as what it is.
     let class = content(&read(&model, "archforge://element/c1"));
     assert_eq!(class["kind"], "class");
-    // Its attributes with their modifiers, as the class read gives them (AR-126).
     let total = &class["class"]["attributes"][0];
     assert_eq!((total["default"].as_str(), total["derived"].as_bool(), total["unique"].as_bool()), (Some("0"), Some(true), Some(true)));
     let templates = ask(&model, json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/templates/list" }));
     assert!(templates["result"]["resourceTemplates"][0]["description"].as_str().unwrap().contains("modifiers (default, derived, read_only"));
     let interface = content(&read(&model, "archforge://element/i1"));
     assert_eq!((interface["kind"].as_str(), interface["interface"]["name"].as_str()), (Some("interface"), Some("Payable")));
-    // An enumeration, which the class read gives too, as what it is, with its literals.
     let enumeration = content(&read(&model, "archforge://element/e1"));
     assert_eq!((enumeration["kind"].as_str(), enumeration["enumeration"]["literals"][0]["name"].as_str()), (Some("enumeration"), Some("Placed")));
-    // A data type, which the class read gives too, as what it is, with its attributes.
     let data_type = content(&read(&model, "archforge://element/d1"));
     assert_eq!((data_type["kind"].as_str(), data_type["data_type"]["attributes"][0]["name"].as_str()), (Some("data_type"), Some("amount")));
-    // A primitive type, which the class read gives too, as what it is, saying it is the model's own.
     let primitive = content(&read(&model, "archforge://element/p1"));
     assert_eq!((primitive["kind"].as_str(), primitive["primitive_type"]["built_in"].as_bool()), (Some("primitive_type"), Some(false)));
-    // An association class, which the class read gives too, as what it is, with its ends (AR-125).
     let review = content(&read(&model, "archforge://element/r1"));
     assert_eq!((review["kind"].as_str(), review["association_class"]["ends"].as_array().map(Vec::len)), (Some("association_class"), Some(2)));
-    // The skills in effect, for every trigger or for one, as skill.effective gives them.
     let effective = content(&read(&model, "archforge://skills/effective/t1/export"));
     assert_eq!((effective["trigger"].as_str(), effective["skills"][0]["name"].as_str()), (Some("export"), Some("DDL")));
     assert_eq!(content(&read(&model, "archforge://skills/effective/s1"))["trigger"], Value::Null);
-    // Every read only reads: inspections and queries, never a command that changes the model.
     for (method, params) in model.calls.borrow().iter() {
         let command = params["command"].as_str().unwrap_or_default();
         assert!(
@@ -179,7 +158,6 @@ fn the_model_and_its_skills_read_as_resources_with_the_revision_and_say_what_the
             "{method} {params}"
         );
     }
-    // What it cannot read is said, with what it can.
     let unknown = read(&model, "archforge://element/zz");
     assert_eq!(unknown["error"]["code"], -32002, "{unknown}");
     assert!(unknown["error"]["message"].as_str().unwrap().contains("packages and other elements"), "{unknown}");
@@ -189,21 +167,17 @@ fn the_model_and_its_skills_read_as_resources_with_the_revision_and_say_what_the
     assert!(other["error"]["message"].as_str().unwrap().contains("archforge://project"), "{other}");
     assert_eq!(read(&model, "archforge://skills/effective/x")["error"]["code"], -32002);
     assert_eq!(ask(&model, json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {} }))["error"]["code"], -32602);
-    // With no project open, nothing reads.
     let closed = Model { open: false, ..Model::open() };
     assert!(read(&closed, "archforge://skills")["error"]["message"].as_str().unwrap().contains("no project is open"));
 }
 
 #[test]
 fn a_read_that_straddles_an_edit_is_made_again_and_one_that_never_settles_is_refused() {
-    // One edit lands while the table is read: the read is made again, at the revision after it.
     let model = Model::open();
     model.edits.set(1);
     let table = content(&read(&model, "archforge://element/t1"));
     assert_eq!(table["revision"], 8, "the content carries the revision it was read at");
     assert_eq!(model.calls.borrow().iter().filter(|(m, _)| m == "document.inspect").count(), 4);
-    // Edits that never stop: the read is refused rather than labelled with a revision it was not
-    // read at.
     let busy = Model::open();
     busy.edits.set(u32::MAX);
     let refused = read(&busy, "archforge://skills");
@@ -229,9 +203,6 @@ fn only_the_reads_say_they_are_read_only() {
     }
 }
 
-/// The text of `r`, after checking that it is a tool's refusal of an argument: an error result
-/// naming the tool, the argument `key` and the kind of refusal (a word such as "unknown"), without
-/// fixing craft-mcp-server's wording. The key is looked for beside the tool's name, never within it.
 fn refused(r: &Value, tool: &str, key: &str, kind: &str) -> String {
     assert_eq!(r["result"]["isError"], true, "{r}");
     let text = r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
@@ -250,16 +221,13 @@ fn a_tool_calls_its_method_and_refuses_unknown_arguments() {
     assert_eq!(fake.calls.borrow()[0], ("engine.execute".into(), json!({ "command": "er.entity.add", "params": { "name": "A" } })));
     call("call_app", json!({ "method": "ui.inspect" }));
     assert_eq!(fake.calls.borrow()[1], ("ui.inspect".into(), json!({})));
-    // An unknown argument's refusal names the ones the tool takes (CS-3).
     let text = refused(&call("execute_command", json!({ "command": "x", "cmd": "x" })), "execute_command", "cmd", "unknown");
     assert!(text.contains("params"), "{text}");
     refused(&call("describe_command", json!({})), "describe_command", "command", "missing");
-    // A fixed tool's arguments are checked by type too.
     refused(&call("execute_command", json!({ "command": "x", "params": "no" })), "execute_command", "params", "type");
     assert_eq!(fake.calls.borrow().len(), 2, "refused calls reach nothing");
     let r = call("format_disk", json!({}));
     assert_eq!(r["error"]["code"], -32602);
-    // An application that is not running: the agent reads why.
     let down = Fake { calls: RefCell::new(Vec::new()), answer: Err(CallError::Unreachable("no Archforge on port 47000".into())) };
     let r = ask(&down, json!({ "jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": { "name": "inspect_document" } }));
     assert!(r["result"]["isError"].as_bool().unwrap() && r["result"]["content"][0]["text"].as_str().unwrap().contains("not reachable"));
@@ -314,7 +282,6 @@ fn hostile_messages_never_crash_the_server() {
     assert!(!out.is_empty());
 }
 
-/// Two commands as the engine describes them: one that changes the model, one that reads it.
 fn infos() -> Vec<Value> {
     vec![
         json!({ "id": "er.entity.add", "label": "Add entity", "journal": true, "params": [
@@ -327,7 +294,6 @@ fn infos() -> Vec<Value> {
         json!({ "id": "er.foreign-key.list", "label": "List foreign keys", "journal": false, "params": [] }),
         json!({ "id": "view.select", "label": "Select", "journal": true, "undoable": false, "params": [] }),
         json!({ "id": "edit.undo", "label": "Undo", "journal": true, "params": [] }),
-        // Would shadow a general tool, and has a kind this does not know: both left out.
         json!({ "id": "inspect.document", "label": "Shadow", "journal": false, "params": [] }),
         json!({ "id": "er.odd", "label": "Odd", "journal": true, "params": [{ "key": "x", "kind": "colour", "default": null, "range": null, "choices": [], "meaning": "?" }] }),
     ]
@@ -353,7 +319,6 @@ fn every_command_becomes_a_tool_with_a_schema_from_its_documentation() {
     let list_fk = tools.iter().find(|t| t["name"] == "er_foreign_key_list").unwrap();
     assert_eq!(list_fk["annotations"]["readOnlyHint"], true);
     assert!(list_fk["inputSchema"]["properties"].get("coalesce").is_none());
-    // A change of the view alone: neither read-only nor destructive, and said so.
     let select = tools.iter().find(|t| t["name"] == "view_select").unwrap();
     assert_eq!((select["annotations"]["readOnlyHint"].clone(), select["annotations"]["destructiveHint"].clone()), (json!(false), json!(false)));
     assert!(select["description"].as_str().unwrap().contains("not recorded for undo"));
@@ -377,15 +342,12 @@ fn a_command_tool_runs_its_command_and_refuses_what_it_does_not_take() {
         fake.calls.borrow()[0],
         ("engine.execute".into(), json!({ "command": "er.entity.add", "params": { "schema": "s1", "name": "Invoice" } }))
     );
-    // Each refusal is a tool result that names the tool, the argument and what is wrong with it.
     for (args, key, kind) in [
         (json!({ "schema": "s", "colour": "red" }), "colour", "unknown"),
         (json!({ "name": "x" }), "schema", "missing"),
         (json!({ "schema": "s", "width": "wide" }), "width", "type"),
         (json!({ "schema": "s", "kind": "chair" }), "kind", "one of"),
-        // A required key set to null counts as missing, as the engine counts it.
         (json!({ "schema": null }), "schema", "missing"),
-        // A float with a fraction, or past 2^53, is no integer, as the engine reads it.
         (json!({ "schema": "s", "width": 300.5 }), "width", "type"),
         (json!({ "schema": "s", "width": 1e20 }), "width", "type"),
     ] {
@@ -397,15 +359,11 @@ fn a_command_tool_runs_its_command_and_refuses_what_it_does_not_take() {
         }
     }
     assert_eq!(fake.calls.borrow().len(), 1, "refused calls reach nothing");
-    // An integer written as a float without a fraction passes, as the engine takes it, and goes on
-    // as given.
     assert_eq!(call("er_entity_add", json!({ "schema": "s", "width": 300.0 }))["result"]["isError"], false);
     assert_eq!(fake.calls.borrow()[1].1["params"]["width"], json!(300.0));
     assert_eq!(call("er_entity_fly", json!({}))["error"]["code"], -32602);
 }
 
-/// The smallest value a command's parameter documentation allows: its first choice, the low end of
-/// its range as documented, or the plainest value of its kind.
 fn minimal(param: &Value) -> Value {
     if let Some(first) = param["choices"].as_array().and_then(|c| c.first()) {
         return first.clone();
@@ -419,12 +377,9 @@ fn minimal(param: &Value) -> Value {
     }
 }
 
-/// A call built from each command's own documentation, as small as it allows, passes the argument
-/// check: the schema is never stricter than the engine.
 #[test]
 fn a_minimal_call_from_each_commands_documentation_passes_the_check() {
     let mut all = infos();
-    // A required integer whose range starts at a float, and an optional key left out.
     all.push(json!({ "id": "er.entity.resize", "label": "Resize", "journal": true, "params": [
         { "key": "width", "kind": "integer", "default": null, "range": [40.0, 4000.0], "choices": [], "meaning": "its width" },
         { "key": "note", "kind": "string", "optional": true, "default": null, "range": null, "choices": [], "meaning": "a note" },
@@ -437,7 +392,6 @@ fn a_minimal_call_from_each_commands_documentation_passes_the_check() {
         if !catalog.commands.iter().any(|c| c.name == name) {
             continue;
         }
-        // The keys the engine needs: those without a default that are not optional.
         let args: serde_json::Map<String, Value> = info["params"]
             .as_array()
             .unwrap()
@@ -471,7 +425,6 @@ fn the_compact_listing_offers_a_search_and_the_tools_still_answer() {
     assert_eq!(text["commands"][0]["command"], "er.entity.add");
     assert_eq!(text["commands"][0]["annotations"]["destructiveHint"], true);
     assert_eq!(text["more"], 0);
-    // What search finds runs through a listed tool.
     let r = handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "execute_command", "arguments": { "command": "er.entity.add", "params": { "schema": "s" } } } }).to_string().as_bytes(), &fake, &catalog).unwrap();
     assert_eq!(r["result"]["isError"], false);
     let huge = handle(
@@ -504,7 +457,6 @@ fn the_compact_listing_offers_a_search_and_the_tools_still_answer() {
     assert_eq!(r["result"]["isError"], false);
 }
 
-/// A stand-in that answers each method from a script, in turn.
 struct Script(RefCell<Vec<(&'static str, Value, Result<Value, CallError>)>>);
 
 impl Backend for Script {
@@ -540,20 +492,16 @@ fn save_project_follows_its_save_by_the_ticket_until_it_is_done() {
         serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap(),
         json!({ "saved": true, "project": "Shop", "revision": 42 })
     );
-    // A save that fails says why.
     let script = Script(RefCell::new(vec![begun(), saved(Err(CallError::Refused("the save failed: the disk is full".into())))]));
     let r = save(&script);
     assert!(r["isError"].as_bool().unwrap() && r["content"][0]["text"].as_str().unwrap().contains("the disk is full"), "{r}");
-    // Archforge gone while the save runs: started, outcome unknown.
     let script = Script(RefCell::new(vec![begun(), saved(Err(CallError::Unreachable("connection refused".into())))]));
     let text = save(&script)["content"][0]["text"].as_str().unwrap().to_string();
     assert!(text.contains("was started") && text.contains("unknown"), "{text}");
-    // Nothing to save: answered at once.
     let script = Script(RefCell::new(vec![("app.save", json!({}), Ok(json!({ "saving": false, "saved": true, "unsaved": false })))]));
     assert_eq!(serde_json::from_str::<Value>(save(&script)["content"][0]["text"].as_str().unwrap()).unwrap()["saved"], true);
 }
 
-/// The description given to the tool is the one the save is asked with.
 #[test]
 fn save_project_carries_a_description() {
     let call =
@@ -564,7 +512,6 @@ fn save_project_carries_a_description() {
     assert!(script.0.borrow().is_empty(), "the save was asked with the description");
 }
 
-/// A tools/call message.
 fn tool_call(name: &str, args: Value) -> Vec<u8> {
     json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": name, "arguments": args } }).to_string().into_bytes()
 }
@@ -581,8 +528,6 @@ fn a_read_only_session_lists_only_the_reads_and_refuses_every_other_tool_by_name
         for t in &listed {
             assert_eq!(t["annotations"]["readOnlyHint"], true, "compact {compact}: {t}");
         }
-        // The listing is the full one less every tool that does not only read; compact, the reads
-        // stay listed, since a client calls only what it was offered, and search_tools joins them.
         let all = Catalog::new(&infos(), false).list();
         let mut reads: Vec<&str> = all["tools"]
             .as_array()
@@ -600,8 +545,6 @@ fn a_read_only_session_lists_only_the_reads_and_refuses_every_other_tool_by_name
         assert_eq!(names, reads, "compact {compact}");
         assert!(names.contains(&"inspect_document") && !names.contains(&"execute_command") && !names.contains(&"call_app"));
         assert!(names.contains(&"er_foreign_key_list") && !names.contains(&"er_entity_add") && !names.contains(&"view_select"));
-        // Every tool the full server would run that does not only read is refused with the typed
-        // error, naming it, before anything reaches the application; listed or not (compact).
         let mut known: Vec<String> = TOOLS.iter().map(|t| t.name.to_string()).collect();
         known.extend(full.commands.iter().map(|c| c.name.clone()));
         let fake = Fake::ok();
@@ -628,12 +571,10 @@ fn a_read_only_session_lists_only_the_reads_and_refuses_every_other_tool_by_name
             "only reads reached the application: {:?}",
             fake.calls.borrow()
         );
-        // Refused even with arguments that would be right, and whatever call_app is asked to send.
         let r = handle(&tool_call("call_app", json!({ "method": "document.inspect" })), &fake, &catalog).unwrap();
         assert_eq!(r["error"]["code"], READ_ONLY);
         let r = handle(&tool_call("er_entity_add", json!({ "schema": "s1" })), &fake, &catalog).unwrap();
         assert_eq!(r["error"]["code"], READ_ONLY);
-        // An unknown tool is still unknown, not read-only.
         assert_eq!(handle(&tool_call("format_disk", json!({})), &fake, &catalog).unwrap()["error"]["code"], -32602);
     }
 }
@@ -651,31 +592,23 @@ fn a_read_only_search_finds_only_reads_and_runs_them_by_their_tool() {
     let r = handle(&tool_call("er_foreign_key_list", json!({})), &fake, &catalog).unwrap();
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(fake.calls.borrow()[0], ("engine.execute".into(), json!({ "command": "er.foreign-key.list", "params": {} })));
-    // The instructions say the session is read-only and name only what it offers.
     let init = handle(br#"{"jsonrpc":"2.0","id":5,"method":"initialize","params":{}}"#, &fake, &catalog).unwrap();
     let said = init["result"]["instructions"].as_str().unwrap();
     assert!(said.contains("read-only") && !said.contains("execute_command") && !said.contains("batch"), "{said}");
 }
 
-/// Two notation methods that read and one that would change, as the notations' lists give them
-/// (`engine::MethodInfo` as JSON).
 fn method_infos() -> Vec<Value> {
     let param = |key: &str, kind: &str, optional: bool| json!({ "key": key, "kind": kind, "default": null, "optional": optional, "range": null, "choices": [], "meaning": "m" });
     vec![
         json!({ "id": "sketch.job.request", "label": "Start a job", "params": [param("package", "string", false), param("request", "integer", true)], "journal": false, "undoable": false }),
         json!({ "id": "sketch.job.status", "label": "How a job stands", "params": [param("request", "integer", false)], "journal": false, "undoable": false }),
         json!({ "id": "sketch.job.clear", "label": "Clear a job", "params": [], "journal": true, "undoable": false }),
-        // Each named as another tool is: a command's, a general tool's, and an earlier method's.
         json!({ "id": "er.foreign-key.list", "label": "Shadows a command", "params": [], "journal": false, "undoable": false }),
         json!({ "id": "inspect.document", "label": "Shadows a general tool", "params": [], "journal": false, "undoable": false }),
         json!({ "id": "sketch.job.status", "label": "Shadows a method", "params": [], "journal": false, "undoable": false }),
     ]
 }
 
-/// Each notation method that reads is a tool calling its method with the arguments as given,
-/// listed in every mode and read-only, so a read-only session offers and runs it; its schema refuses
-/// what the method does not take; one that would change is left out, and so is one named as
-/// another tool is; call_app names them.
 #[test]
 fn a_notations_methods_are_read_only_tools_that_call_them() {
     for (compact, read_only) in [(false, false), (true, false), (false, true), (true, true)] {

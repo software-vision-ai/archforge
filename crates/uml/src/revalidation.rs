@@ -1,15 +1,3 @@
-//! The merges an edit affects, checked again as the edit is about to be kept (401-16): the
-//! registry's commit check ([`archforge_engine::CommitCheck`]), never run for an undo or a redo.
-//!
-//! An edit affects the merges whose packages hold an object it changed or placed, or one that
-//! refers to one it changed (C6's types, C7's references), and every merge that reaches their
-//! receiving packages through others (R → S → U: a change in U affects S's merge and R's). A model
-//! with no merges does no merge work.
-//!
-//! A merge rule never refuses an edit (owner, 2026-12-03): its findings and status are worked out
-//! from the model when read (`crate::package_relationships::merge_status`), never stored. Only
-//! [`commit_check`]'s two refusals take an edit back.
-
 use std::collections::BTreeSet;
 
 use archforge_engine::{CommandError, Reason};
@@ -18,9 +6,6 @@ use archforge_mof::{Delta, Obj, Op, Store, Value};
 use crate::package_relationships::{UNKEPT, merge_containment, merge_problem, validated};
 use crate::{package, package_merge};
 
-/// What an edit did that the merge rules read, every object live after it: the objects its steps
-/// changed, the objects it put into an owner, and the merges whose packages it set: given a merged
-/// package, or put into a receiving package, as a new merge is too.
 #[derive(Default)]
 struct Edit {
     changed: BTreeSet<Obj>,
@@ -29,8 +14,6 @@ struct Edit {
 }
 
 impl Edit {
-    /// What the steps of `delta` did to `store`, which holds the edit made. A step that destroys an
-    /// object names nothing: the step that took it out of its owner names the owner.
     fn of(store: &Store, delta: &Delta) -> Edit {
         let mut edit = Edit::default();
         for op in &delta.0 {
@@ -47,7 +30,6 @@ impl Edit {
             } else if prop == package::PACKAGE_MERGE {
                 edit.rejoined.insert(target);
             }
-            // The step that put `target` where it is now: its owner and the property holding it.
             if store.container(target).ok().flatten() == Some((obj, prop)) {
                 edit.placed.insert(target);
             }
@@ -59,26 +41,20 @@ impl Edit {
     }
 }
 
-/// The merges `pkg` holds, live, in the order it holds them.
 fn held(store: &Store, pkg: Obj) -> Vec<Obj> {
     let merges = store.list(pkg, package::PACKAGE_MERGE).unwrap_or_default();
     merges.iter().filter_map(Value::as_ref).filter(|m| store.is_alive(*m)).collect()
 }
 
-/// The live merges of `pkg`, each with the package that receives it.
 fn merges_of(store: &Store, pkg: Obj) -> Vec<(Obj, Obj)> {
     let by = store.referrers(pkg).into_iter().filter(|(m, prop)| *prop == package_merge::MERGED_PACKAGE && store.is_alive(*m));
     by.filter_map(|(m, _)| Some((m, store.container(m).ok().flatten()?.0))).collect()
 }
 
-/// `o` and every object above it, its owner first.
 fn upward(store: &Store, o: Obj) -> impl Iterator<Item = Obj> + '_ {
     std::iter::successors(Some(o), |at| store.container(*at).ok().flatten().map(|(owner, _)| owner))
 }
 
-/// The receiving packages of the merges `edit` affects, each once: those of the merges held by, or
-/// merging, a package that holds what it changed or placed, or an element of UML's that refers to
-/// what it changed, then those that reach them through merges. Each package is walked once.
 fn affected(store: &Store, edit: &Edit) -> BTreeSet<Obj> {
     let readers = edit.changed.iter().flat_map(|c| store.referrers(*c)).map(|(r, _)| r);
     let readers = readers.filter(|r| store.is_alive(*r) && store.class_of(*r).is_ok_and(|c| c.metamodel() == crate::INDEX));
@@ -106,9 +82,6 @@ fn affected(store: &Store, edit: &Edit) -> BTreeSet<Obj> {
     receiving
 }
 
-/// A merge the edit left breaking a rule about its two packages alone that the edit broke: one it
-/// set any package of, checked as a merge command checks it, or one between a package above an
-/// object it placed and a package that object holds or is, now either holding the other.
 fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
     for &m in &edit.rejoined {
         if let Some(refused) = crate::figures::ends(store, m).and_then(|ends| merge_problem(store, ends, Some(m), "")) {
@@ -118,7 +91,6 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
     let within = |x: Obj, o: Obj| x == o || store.contains(x, o);
     for &x in &edit.placed {
         for above in upward(store, x).skip(1) {
-            // A merge `above` holds of a package `x` is or holds, or one of `above` by such a package.
             let holding = held(store, above).into_iter().filter_map(|m| crate::figures::ends(store, m)).filter(|&(_, m)| within(x, m));
             let merging = merges_of(store, above).into_iter().map(|(_, r)| (r, above)).filter(|&(r, _)| within(x, r));
             if let Some(refused) = holding.chain(merging).find_map(|ends| merge_containment(store, ends, "")) {
@@ -129,11 +101,6 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
     None
 }
 
-/// The commit check of UML's merges: refuses the edit `delta` made to `store` when it broke a
-/// merge rule about a merge's two packages alone (`new_problem`), or when the merge rules over an
-/// affected receiving package's merges can no longer be checked within their limits
-/// (`validated`); about no parameter, since the edit, not one of its values, is refused. Every
-/// other merge rule broken, and every check that cannot read the model, is answered, never refused.
 pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
     let edit = Edit::of(store, delta);
     let unkeyed = |e: CommandError| CommandError { key: None, ..e };
@@ -141,8 +108,6 @@ pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
         return Err(unkeyed(refused));
     }
     for receiving in affected(store, &edit) {
-        // Only a check past its limits refuses: one that stops on a model it cannot read, as a
-        // damaged project may hold, is the merge's status to answer when read.
         if let Err(e) = validated(store, receiving, UNKEPT, "")
             && matches!(e.reason, Some(Reason::ResourceLimit(_)))
         {

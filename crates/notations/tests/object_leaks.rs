@@ -1,6 +1,3 @@
-//! A comparison of two states tells an object from a stereotype application, the two
-//! InstanceSpecifications a model holds besides literals (AR-950). The model's own reads of the
-//! two are tested beside it, in `crates/uml/tests/object_leaks.rs`.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_mof::rows::{self, Rows};
@@ -29,11 +26,6 @@ fn state(st: &Store) -> Rows {
     rows::snapshot(st, &tables, &junctions).unwrap()
 }
 
-/// Applying «Entity» to Person and adding the object alice : Person are told apart in the list of
-/// changes. Alice goes by her header, `alice : Person`. The application is named by its
-/// stereotype and its element, `«Entity» on Person` (UML §12.3.4), and is never one more unnamed
-/// InstanceSpecification beside alice, which a view words by its class alone and so would read as
-/// an object.
 #[test]
 fn a_comparison_tells_a_stereotype_application_from_an_object() {
     let mut s = NOTATIONS.new_project_session("Shop", ids(0)).unwrap();

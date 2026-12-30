@@ -1,5 +1,3 @@
-// Prints the CGWindowID of the first on-screen, normal-layer window owned by the process id given
-// as the only argument, for `screencapture -l`. Exits 1 when that process has no such window.
 import CoreGraphics
 import Foundation
 

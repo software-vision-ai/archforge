@@ -1,34 +1,20 @@
-//! The diagram rules the MOF core cannot know, checked by the commands before they change anything
-//! and available over a whole store.
-
 use archforge_core::skills::Problem;
 use archforge_engine::Reason;
 use archforge_mof::{Obj, Store, Value};
 
 use crate::{DIAGRAM, EDGE, LABEL, NODE, POINT, STYLE, diagram, diagram_of, edge, label, node, node_tree, point, style};
 
-/// The farthest coordinate from the origin, in the logical unit, either way.
 pub const MAX_COORD: f64 = 1_000_000.0;
-/// A node's smallest and largest width and height.
 pub const MIN_SIZE: f64 = 20.0;
 pub const MAX_SIZE: f64 = 10_000.0;
-/// The widest stroke a style may ask for; 0 is the sheet's.
 pub const MAX_LINE: f64 = 100.0;
-/// The most characters in a diagram's name.
 pub const MAX_NAME: usize = 128;
-/// The most characters in a kind: a diagram kind, a node kind, a label's slot, a sheet style's name.
 pub const MAX_KIND: usize = 64;
-/// The most characters in a note's text.
 pub const MAX_TEXT: usize = 4096;
-/// How deep nodes nest (a diagram's node is at depth 0), how many waypoints an edge takes and how
-/// many labels.
 pub const MAX_DEPTH: usize = 16;
 pub const MAX_WAYPOINTS: usize = 256;
 pub const MAX_LABELS: usize = 16;
 
-/// Why a kind (a diagram kind, a node kind, a label's slot, a sheet style's name) is not acceptable,
-/// displayed as the end of the sentence "the kind ...", and typed for an interface to say: plain
-/// identifiers only, `a-z`, digits, `_`, `-` and `.` between them.
 pub fn kind_problem(kind: &str) -> Option<Problem> {
     if kind.is_empty() {
         return Some(Problem::new(Reason::NotAPlainWord, "is empty"));
@@ -44,8 +30,6 @@ pub fn kind_problem(kind: &str) -> Option<Problem> {
     None
 }
 
-/// Why a name or a note's text is not acceptable, displayed as the end of the sentence "the name
-/// ...", and typed for an interface to say.
 pub fn text_problem(text: &str, max: usize) -> Option<Problem> {
     if text.chars().count() > max {
         return Some(Problem::too_long(max));
@@ -59,13 +43,11 @@ pub fn text_problem(text: &str, max: usize) -> Option<Problem> {
     None
 }
 
-/// Why a colour is not acceptable: `#rrggbb` only.
 pub fn colour_problem(colour: &str) -> Option<String> {
     let hex = colour.strip_prefix('#').filter(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()));
     if hex.is_none() { Some(format!("{colour:?} is not a colour of the form #rrggbb")) } else { None }
 }
 
-/// Why a coordinate is not acceptable.
 pub fn coord_problem(v: f64) -> Option<String> {
     if !v.is_finite() {
         return Some("is not a number".into());
@@ -76,7 +58,6 @@ pub fn coord_problem(v: f64) -> Option<String> {
     None
 }
 
-/// Why a width or height is not acceptable.
 pub fn size_problem(v: f64) -> Option<String> {
     if !v.is_finite() {
         return Some("is not a number".into());
@@ -87,7 +68,6 @@ pub fn size_problem(v: f64) -> Option<String> {
     None
 }
 
-/// A real property's value, or 0.
 pub fn real(store: &Store, obj: Obj, prop: archforge_mof::PropId) -> f64 {
     match store.get(obj, prop) {
         Ok(Value::Real(r)) => r,
@@ -95,13 +75,10 @@ pub fn real(store: &Store, obj: Obj, prop: archforge_mof::PropId) -> f64 {
     }
 }
 
-/// A string property's value, or empty.
 pub fn text(store: &Store, obj: Obj, prop: archforge_mof::PropId) -> String {
     store.get(obj, prop).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// The nesting depth of a node: 0 for a diagram's own node, or None when no diagram is above it
-/// within the bound.
 pub fn depth_of(store: &Store, node: Obj) -> Option<usize> {
     let mut cur = node;
     for depth in 0..=MAX_DEPTH {
@@ -114,7 +91,6 @@ pub fn depth_of(store: &Store, node: Obj) -> Option<usize> {
     None
 }
 
-/// What the rules find wrong in a store, each as a sentence.
 pub fn problems(store: &Store) -> Vec<String> {
     let mut out = Vec::new();
     for o in store.alive() {
@@ -133,10 +109,6 @@ pub fn problems(store: &Store) -> Vec<String> {
             if count > archforge_mof::store::MAX_LIST {
                 out.push(format!("{o} holds more than {} nodes", archforge_mof::store::MAX_LIST));
             }
-            // One type at most (AR-956): no edit lists a diagram twice and no merge of two type
-            // changes goes through, but another tool writing the project could, and its type would then
-            // depend on the order of the kind's types (`types::open_problems` reports it as a project
-            // opens).
             let typed: Vec<String> = store
                 .referrers(o)
                 .into_iter()
@@ -185,9 +157,6 @@ pub fn problems(store: &Store) -> Vec<String> {
                     None => out.push(format!("{o} lacks a {what}")),
                 }
             }
-            // An edge's ends are nodes, but for a note link, which may end on a relationship's
-            // line: from a note, onto a line that shows an element, never onto
-            // itself or another link.
             let end = |prop| store.get(o, prop).ok().and_then(|v| v.as_ref());
             let is_line = |x: Obj| store.class_of(x).ok() == Some(EDGE);
             let shows = |x: Obj, prop| store.get(x, prop).ok().and_then(|v| v.as_ref()).is_some();

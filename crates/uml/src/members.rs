@@ -1,19 +1,3 @@
-//! A class's, an interface's or a data type's members: attributes (visibility, name, type,
-//! multiplicity, static) and operations (visibility, name, parameters, return type, static,
-//! abstract), added, changed, moved and listed; a class made abstract or not. An interface's
-//! members are public, as UML has them; a data type keeps its own as a class does, in
-//! DataType's ownedAttribute and ownedOperation; an enumeration takes neither, its members being its
-//! literals, which are added, renamed and moved here (`uml.literal.*`), their names told apart
-//! within their enumeration whatever the case, and removed through `element.remove`; a primitive
-//! type has no members at all. A type is named by an element's id
-//! (a class of the model, an interface, an enumeration, a data type, a primitive type, or any type
-//! it holds) or by a built-in type's name: Integer, String, Boolean, Real or UnlimitedNatural,
-//! which the project keeps as primitive types in the package Types under the root, made the first time one is
-//! used (owner decision). A built-in type's name always names the one in Types, never a type of the
-//! model's own named alike, and in the package Types those names are kept for the built-in
-//! types (AR-124). A multiplicity is typed (`1`, `0..1`, `*`, `1..*`, `2..5`) and refused with a
-//! reason when it does not read (owner decision).
-
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
@@ -34,21 +18,12 @@ use crate::{
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The built-in types, kept in the package [`TYPES`].
 pub const BUILT_IN: [&str; 5] = ["Integer", "String", "Boolean", "Real", "UnlimitedNatural"];
-/// The package the built-in types are kept in.
 pub const TYPES: &str = "Types";
-/// The most parameters an operation takes.
 pub const MAX_PARAMETERS: usize = 64;
-/// The largest bound a multiplicity names.
 pub const MAX_BOUND: u64 = 1_000_000;
-/// Why a command is not available.
 pub const NO_CLASSES: &str = "There is no class, interface, enumeration, data type or primitive type yet.";
 
-/// The package Types, where the built-in types are kept: the package named exactly [`TYPES`]
-/// directly under the root package, or, in a project without a root package yet, at the model's
-/// top level (the root takes those in when it is made). It is the one place that says which package
-/// it is; no marker is stored. A package named Types anywhere else is an ordinary package.
 pub fn types_package(store: &Store) -> Option<Obj> {
     let level = match crate::commands::root_package(store) {
         Some(root) => crate::commands::subpackages(store, root),
@@ -57,12 +32,7 @@ pub fn types_package(store: &Store) -> Option<Obj> {
     level.into_iter().find(|p| name_of(store, *p) == TYPES)
 }
 
-/// Whether `t` is a built-in type: a primitive type named Integer, String, Boolean, Real or
-/// UnlimitedNatural, exactly, kept in the package Types ([`types_package`]). No primitive type of
-/// the model's own can be one, since those names are kept for the built-in types there
-/// (`reserved_problem`) and a package becomes Types only without them (`types_problem`).
 pub fn is_built_in(store: &Store, t: Obj) -> bool {
-    // The cheap tests first: most elements are no primitive type of a built-in name.
     if store.class_of(t).ok() != Some(PRIMITIVE_TYPE) || !BUILT_IN.contains(&name_of(store, t).as_str()) {
         return false;
     }
@@ -70,13 +40,10 @@ pub fn is_built_in(store: &Store, t: Obj) -> bool {
     home.is_some_and(|p| name_of(store, p) == TYPES && types_package(store) == Some(p))
 }
 
-/// Whether the package `package` holds a built-in type.
 fn holds_built_ins(store: &Store, package: Obj) -> bool {
     crate::commands::primitive_types(store, package).into_iter().any(|t| is_built_in(store, t))
 }
 
-/// The first classifier `package` holds, but for those `going`, whose name is a built-in type's,
-/// whatever the case.
 fn reserved_held(store: &Store, package: Obj, going: &BTreeSet<Obj>) -> Option<Obj> {
     crate::commands::classifiers(store, package)
         .into_iter()
@@ -84,10 +51,6 @@ fn reserved_held(store: &Store, package: Obj, going: &BTreeSet<Obj>) -> Option<O
         .find(|c| BUILT_IN.iter().any(|b| archforge_mof::same_name(b, name_of(store, *c).trim())))
 }
 
-/// Why a classifier named `name` may not sit in `package`, when it may not: in the package Types
-/// ([`types_package`]) the built-in types' names, whatever the case, are kept for them, made there
-/// the first time one is used, so a type of the model's own never stands in for one. The refusal
-/// names the name and what may be done instead, its reason typed ([`Reason::NameReserved`]).
 pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Option<(String, Reason)> {
     if name_of(store, package) != TYPES {
         return None;
@@ -95,8 +58,6 @@ pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Optio
     reserved_in(types_package(store), package, name)
 }
 
-/// [`reserved_problem`] with `types` as the package Types, which a removal under way may make
-/// another package than it is now.
 pub(crate) fn reserved_in(types: Option<Obj>, package: Obj, name: &str) -> Option<(String, Reason)> {
     if types != Some(package) {
         return None;
@@ -108,20 +69,10 @@ pub(crate) fn reserved_in(types: Option<Obj>, package: Obj, name: &str) -> Optio
     Some((said, Reason::NameReserved { name: name.trim().into() }))
 }
 
-/// Why the package `package`, named `name`, may not sit in `parent` (none: the model's top level),
-/// when it may not, so that the package Types stays one and its built-in types stay built-in: the
-/// package Types keeps its name and its place directly under the root while it holds built-in
-/// types; and a package becomes Types there only while there is no package Types, and only when it
-/// holds no classifier with a built-in type's name, which would else turn into a built-in type.
-/// The refusal is about the parameter `key`, names the ids involved in its sentence, and carries
-/// its reason typed ([`Reason::TypesPackageKept`], [`Reason::TypesPackageExists`],
-/// [`Reason::HoldsBuiltInName`]).
 pub(crate) fn types_problem(store: &Store, package: Obj, name: &str, parent: Option<Obj>, key: &str) -> Option<CommandError> {
     types_problem_without(store, &BTreeSet::new(), package, name, parent, key)
 }
 
-/// [`types_problem`] of the model once `going` has gone: a package Types among it no longer is the
-/// package Types, and a classifier among it has no name.
 pub(crate) fn types_problem_without(
     store: &Store,
     going: &BTreeSet<Obj>,
@@ -167,12 +118,6 @@ pub(crate) fn types_problem_without(
     })
 }
 
-/// Why `element` may not be removed, when it may not: a built-in type stays, since the next use of
-/// its name would make it again under a new id; and a package holding one at any depth (the
-/// package Types) stays, since its removal would take the built-in types along or hand them to
-/// another package as types of the model's own. An empty Types, or one holding only the model's
-/// own types, goes as any package. The refusal names the id and what it keeps, its reason typed
-/// ([`Reason::BuiltInKept`], [`Reason::TypesPackageKept`]).
 pub fn removal_problem(store: &Store, element: Obj) -> Option<(String, Reason)> {
     let id = uuid_of(store, element).unwrap_or_default();
     if is_built_in(store, element) {
@@ -189,9 +134,6 @@ pub fn removal_problem(store: &Store, element: Obj) -> Option<(String, Reason)> 
     })
 }
 
-/// Why the built-in type `t` may not be `changed` (renamed, moved), when it is one: it keeps its
-/// name and its package. The refusal names its id and name and what may be changed instead, its
-/// reason typed ([`Reason::BuiltInKept`]).
 pub(crate) fn built_in_problem(store: &Store, t: Obj, changed: &str) -> Option<(String, Reason)> {
     is_built_in(store, t).then(|| {
         let (id, name) = (uuid_of(store, t).unwrap_or_default(), name_of(store, t));
@@ -202,41 +144,26 @@ pub(crate) fn built_in_problem(store: &Store, t: Obj, changed: &str) -> Option<(
     })
 }
 
-/// The most literals an enumeration holds: ER's enum types hold as many
-/// (`archforge_er::rules::MAX_LITERALS`), one rule across the notations, and the card, Properties
-/// and Models stay small enough to build every frame.
 pub const MAX_LITERALS: usize = 256;
-/// Why a command for literals is not available.
 pub const NO_ENUMERATIONS: &str = "There is no enumeration yet.";
-/// Why `uml.class.set` is not available.
 pub const NO_CLASS: &str = "There is no class yet.";
 
-/// The visibilities, in the metamodel's order, as the commands name them.
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
 
-/// Whether a class, an interface, an enumeration, a data type or a primitive type exists, which the
-/// commands for members, relationships and nesting need ([`has_classifier`]).
 pub(crate) fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     has_classifier(f, crate::is_classifier, NO_CLASSES)
 }
 
-/// Whether an enumeration, whose literals the literal commands change, exists.
 fn has_enumerations(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     has_classifier(f, |c| c == ENUMERATION, NO_ENUMERATIONS)
 }
 
-/// Whether a class, which `uml.class.set` changes, exists.
 fn has_class(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     has_classifier(f, |c| c == CLASS, NO_CLASS)
 }
 
-/// The lists a class, an interface, a data type or an association class keeps its attributes and
-/// its operations in; an association class keeps them as the class it is, its ends apart in the
-/// association's own list; an enumeration, though a DataType in UML's metamodel, keeps none here:
-/// its members are its literals.
 pub fn member_lists(store: &Store, c: Obj) -> Option<(archforge_mof::PropId, archforge_mof::PropId)> {
     match store.class_of(c).ok()? {
-        // A stereotype keeps its properties as the class it is (AR-134).
         k if k == CLASS || k == crate::ASSOCIATION_CLASS || k == crate::STEREOTYPE => Some((class::OWNED_ATTRIBUTE, class::OWNED_OPERATION)),
         k if k == INTERFACE => Some((interface::OWNED_ATTRIBUTE, interface::OWNED_OPERATION)),
         k if k == DATA_TYPE => Some((data_type::OWNED_ATTRIBUTE, data_type::OWNED_OPERATION)),
@@ -252,40 +179,30 @@ fn one(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<Obj> {
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x))
 }
 
-/// A class's, an interface's or a data type's attributes: the properties it owns that are no
-/// association's end.
 pub fn attributes(store: &Store, c: Obj) -> Vec<Obj> {
     let Some((attributes, _)) = member_lists(store, c) else { return Vec::new() };
     list(store, c, attributes).into_iter().filter(|a| one(store, *a, property::ASSOCIATION).is_none()).collect()
 }
 
-/// A class's, an interface's or a data type's operations.
 pub fn operations(store: &Store, c: Obj) -> Vec<Obj> {
     member_lists(store, c).map(|(_, operations)| list(store, c, operations)).unwrap_or_default()
 }
 
-/// An operation's parameters, the return one apart: (the ones it takes, its return parameter).
 pub fn parameters(store: &Store, op: Obj) -> (Vec<Obj>, Option<Obj>) {
     let all = list(store, op, operation::OWNED_PARAMETER);
     let is_return = |p: &Obj| matches!(store.get(*p, parameter::DIRECTION), Ok(Value::Enum(3)));
     (all.iter().copied().filter(|p| !is_return(p)).collect(), all.into_iter().find(|p| is_return(p)))
 }
 
-/// Why a typed multiplicity does not read; its text follows "the multiplicity" in a refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiplicityError {
-    /// Not a whole number, a range `lower..upper` or `*`: the text as typed, cut short.
     Malformed(String),
-    /// A bound above [`MAX_BOUND`].
     TooLarge,
-    /// A range that starts at `*`.
     LowerMany,
-    /// A range whose upper bound is below its lower one, the lower bound named.
     Reversed(u64),
 }
 
 impl MultiplicityError {
-    /// The fault as the engine types it, for an interface to say.
     pub fn fault(&self) -> MultiplicityFault {
         match self {
             MultiplicityError::Malformed(_) => MultiplicityFault::Malformed,
@@ -307,9 +224,6 @@ impl std::fmt::Display for MultiplicityError {
     }
 }
 
-/// A multiplicity as typed: none (empty), or the lower bound and the upper one (None: many).
-/// Whitespace around it is dropped; inside it, only digits, one `..` and `*` read (owner decision):
-/// `0`, `2`, `0..1`, `2..5`, `1..*`, and `*` for `0..*`.
 pub fn parse_multiplicity(s: &str) -> Result<Option<(u64, Option<u64>)>, MultiplicityError> {
     let s = s.trim();
     if s.is_empty() {
@@ -323,7 +237,6 @@ pub fn parse_multiplicity(s: &str) -> Result<Option<(u64, Option<u64>)>, Multipl
         if b.is_empty() || !b.bytes().all(|c| c.is_ascii_digit()) {
             return Err(malformed());
         }
-        // Digits that overflow are a bound too large, not a typing error.
         b.parse::<u64>().ok().filter(|n| *n <= MAX_BOUND).map(Some).ok_or(MultiplicityError::TooLarge)
     };
     let (lower, upper) = match s.split_once("..") {
@@ -339,13 +252,10 @@ pub fn parse_multiplicity(s: &str) -> Result<Option<(u64, Option<u64>)>, Multipl
     Ok(Some((lower, upper)))
 }
 
-/// The refusal, under `key`, of a multiplicity that does not read, typed as
-/// [`Reason::MultiplicityUnread`].
 pub(crate) fn unread_multiplicity(key: &str, why: &MultiplicityError) -> CommandError {
     refuse(key, format!("the multiplicity {why}")).because(Reason::MultiplicityUnread(why.fault()))
 }
 
-/// Gives `o` the multiplicity typed as `typed` (refused as `key`), replacing the bounds it had.
 pub(crate) fn set_multiplicity(store: &mut Store, o: Obj, typed: &str, key: &str) -> Result<(), CommandError> {
     let bounds = parse_multiplicity(typed).map_err(|why| unread_multiplicity(key, &why))?;
     for prop in [multiplicity_element::LOWER_VALUE, multiplicity_element::UPPER_VALUE] {
@@ -362,13 +272,7 @@ pub(crate) fn set_multiplicity(store: &mut Store, o: Obj, typed: &str, key: &str
     store.set(o, multiplicity_element::UPPER_VALUE, Value::Ref(u)).map_err(fail)
 }
 
-/// The package Types ([`types_package`]), made directly under the root package when there is
-/// none. What the root holds that a package named so would clash with ([`crate::names::clash`]: a
-/// package named like it in another case, or a profile, which is a package) is refused, naming it,
-/// rather than Types made beside it.
 fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
-    // Making the root takes in a Types an older project kept at the top level, so its types are
-    // used again.
     let root = crate::commands::ensure_root(store)?;
     if let Some(p) = types_package(store) {
         return Ok(p);
@@ -388,9 +292,6 @@ fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
     Ok(p)
 }
 
-/// Why a UML type types nothing here, by its metaclass, as a refusal goes on after what it is: a
-/// stereotype and an extension are applied to elements (AR-134), and an actor stands outside the
-/// system whose elements have types (AR-1071). None for a metaclass that types.
 fn types_nothing(class: ClassId) -> Option<&'static str> {
     match class {
         c if c == crate::STEREOTYPE || c == crate::EXTENSION => Some("it is applied to elements"),
@@ -399,10 +300,6 @@ fn types_nothing(class: ClassId) -> Option<&'static str> {
     }
 }
 
-/// Whether `o` may type an attribute, a parameter, a return value or a qualifier anywhere in the
-/// model, as every list of types offers it and `resolve_type` takes it: what UML makes a type but
-/// a stereotype, an extension and an actor (`types_nothing`), a template parameter's classifier,
-/// which types only its own template's members (AR-130), and UML's own metaclasses (AR-134).
 pub fn is_type(store: &Store, o: Obj) -> bool {
     store.is_alive(o)
         && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(TYPE)) && types_nothing(c).is_none())
@@ -410,11 +307,6 @@ pub fn is_type(store: &Store, o: Obj) -> bool {
         && !crate::profiles::in_library(store, o)
 }
 
-/// The type `value` names: empty for none, an element's id, or a built-in type's name, which is
-/// made in the package Types the first time it is used. Where Types holds a classifier named like
-/// it in another case or of another kind (from an older project), the built-in type is not made
-/// beside it: the refusal names that one and asks for it to be renamed. A template parameter's
-/// classifier types only the members of its template, `within` (AR-130).
 pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Option<Obj>) -> Result<Option<Obj>, CommandError> {
     let value = value.trim();
     if value.is_empty() {
@@ -456,7 +348,6 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
     if let Some(why) = crate::templates::type_scope_problem(store, t, within) {
         return Err(refuse_for(key, why));
     }
-    // UML's own metaclasses and the stereotypes type nothing of the model (AR-134).
     if let Some(refused) = crate::profiles::library_refusal(store, key, t) {
         return Err(refused);
     }
@@ -470,8 +361,6 @@ fn set_type(store: &mut Store, o: Obj, ty: Option<Obj>) -> Result<(), CommandErr
     store.set(o, typed_element::TYPE, ty.map_or(Value::Null, Value::Ref)).map_err(fail)
 }
 
-/// The visibility under `key`, public when none is named: every member has one. An interface's
-/// (`owner`'s) members are all public.
 fn visibility(store: &Store, owner: Obj, p: &Params, key: &str) -> Result<Value, CommandError> {
     let v = match text(p, key) {
         "" => Value::Enum(0),
@@ -487,14 +376,10 @@ fn visibility(store: &Store, owner: Obj, p: &Params, key: &str) -> Result<Value,
     Ok(v)
 }
 
-/// An attribute's name: a name, told apart from its owner's other properties by the shared rule
-/// ([`crate::names`]): its other attributes and, in an association class, its ends' roles, which
-/// share its names in UML; its operations' names are another kind's.
 fn check_name(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     if let Some(p) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
         return Err(refuse("name", format!("the name {p}")).because(p.reason));
     }
-    // A stereotype keeps the names starting base_ for its extensions' ends (AR-134).
     if store.class_of(owner).ok() == Some(crate::STEREOTYPE)
         && name.get(..crate::profiles::BASE.len()).is_some_and(|b| b.eq_ignore_ascii_case(crate::profiles::BASE))
     {
@@ -525,10 +410,6 @@ fn check_name(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Res
     .because(Reason::NameTaken { kind: "association end", name: name_of(store, other) }))
 }
 
-/// The end of association class `owner` whose role is `name`, whatever the case: an attribute of
-/// it may not take that name. None for anything but an association class, and for no name. Every
-/// member end counts, the one a class still owns (a project of an earlier Archforge) too, since
-/// both ends are members of the association in UML.
 pub fn end_role_clash(store: &Store, owner: Obj, name: &str) -> Option<Obj> {
     if name.is_empty() || store.class_of(owner).ok() != Some(crate::ASSOCIATION_CLASS) {
         return None;
@@ -536,8 +417,6 @@ pub fn end_role_clash(store: &Store, owner: Obj, name: &str) -> Option<Obj> {
     crate::figures::member_ends(store, owner)?.into_iter().find(|e| archforge_mof::same_name(&name_of(store, *e), name))
 }
 
-/// The attribute of association class `owner` named `role`, whatever the case: an end of it may not
-/// take that role. None for anything but an association class, and for no role.
 pub fn attribute_clash(store: &Store, owner: Obj, role: &str) -> Option<Obj> {
     if store.class_of(owner).ok() != Some(crate::ASSOCIATION_CLASS) {
         return None;
@@ -545,8 +424,6 @@ pub fn attribute_clash(store: &Store, owner: Obj, role: &str) -> Option<Obj> {
     crate::names::clash(store, owner, PROPERTY, role, None).filter(|p| one(store, *p, property::ASSOCIATION).is_none())
 }
 
-/// An operation's name in `owner`: none of its other operations' whatever the case, by the shared
-/// rule ([`crate::names`]); its attributes' names are another kind's.
 fn check_operation_name(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     let Some(other) = crate::names::clash(store, owner, OPERATION, name, except) else { return Ok(()) };
     let existing = name_of(store, other);
@@ -555,9 +432,6 @@ fn check_operation_name(store: &Store, owner: Obj, name: &str, except: Option<Ob
     Err(refuse("name", message).because(Reason::NameTaken { kind: "operation", name: existing }))
 }
 
-/// Why `c` takes no `members` (attributes or operations): its id, what it is (an enumeration,
-/// whose members are its literals, or a primitive type, which has none), and what keeps them
-/// instead.
 fn no_members(store: &Store, c: Obj, members: &str) -> String {
     let id = uuid_of(store, c).unwrap_or_default();
     let because =
@@ -568,8 +442,6 @@ fn no_members(store: &Store, c: Obj, members: &str) -> String {
     )
 }
 
-/// The class, interface, data type or association class that owns `member` in its list of
-/// attributes or operations.
 fn owner_of(store: &Store, member: Obj) -> Option<Obj> {
     store
         .container(member)
@@ -579,8 +451,6 @@ fn owner_of(store: &Store, member: Obj) -> Option<Obj> {
         .filter(|c| store.class_of(*c).is_ok_and(|k| crate::is_classifier(k) || k == crate::STEREOTYPE))
 }
 
-/// What owns the attributes the id under `key` names: a classifier, or a stereotype, whose
-/// properties are attributes too (AR-134).
 fn attribute_owner(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let id = text(p, key);
     if let Some(s) = Uuid::parse(id).and_then(|u| store.by_uuid(u)).filter(|o| crate::profiles::is_stereotype(store, *o)) {
@@ -589,8 +459,6 @@ fn attribute_owner(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandE
     classifier_of(store, p, key)
 }
 
-/// Why a stereotype's property may not have the type `ty`: it is typed by a primitive type, an
-/// enumeration or a data type of the model (AR-134, F1); none is allowed too.
 fn stereotype_type_problem(store: &Store, owner: Obj, ty: Option<Obj>) -> Option<(String, Reason)> {
     if store.class_of(owner).ok() != Some(crate::STEREOTYPE) {
         return None;
@@ -608,7 +476,6 @@ fn stereotype_type_problem(store: &Store, owner: Obj, ty: Option<Obj>) -> Option
     Some((said, Reason::TypesNoStereotypeProperty { name, kind: crate::commands::what(store, t) }))
 }
 
-/// Where in the list `at` puts a member: -1 or past the end for the end.
 fn place(p: &Params, len: usize) -> u32 {
     match p.integer("at") {
         Some(at) if at >= 0 && (at as usize) < len => at as u32,
@@ -620,9 +487,6 @@ fn select(ctx: &mut C<'_>, o: Obj) {
     ctx.view.selection = vec![o];
 }
 
-/// The modifiers the parameters ask of attribute `a` (none while it is being added) of `c`, named
-/// `name`, typed `ty`, with the bounds `bounds` (none: one): read and checked against the
-/// attribute's shape; a modifier left out keeps what `a` has.
 fn attribute_modifiers(
     store: &Store,
     p: &Params,
@@ -637,14 +501,10 @@ fn attribute_modifiers(
     crate::modifiers::read(store, p, &shape, a)
 }
 
-/// The bounds typed under `multiplicity`, refused when they do not read.
 fn typed_bounds(p: &Params) -> Result<Option<(u64, Option<u64>)>, CommandError> {
     parse_multiplicity(text(p, "multiplicity")).map_err(|why| unread_multiplicity("multiplicity", &why))
 }
 
-/// `uml.attribute.add`: an attribute of a class, an interface, a data type or an association class,
-/// its name free among its attributes, with its modifiers (AR-126). Its classifier's cards grow to
-/// show it ([`crate::figures::grow_cards`]).
 fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     let c = attribute_owner(ctx.doc, p, "class")?;
     let Some((owned, _)) = member_lists(ctx.doc, c) else { return Err(refuse_unseen("class", no_members(ctx.doc, c, "attributes"))) };
@@ -670,12 +530,6 @@ fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// `uml.attribute.set`: an attribute's name, visibility, type, multiplicity, static and modifiers
-/// changed, everything checked before anything changes. A field the call leaves out keeps what the
-/// attribute has, so a rename alone keeps its type, multiplicity and modifiers; clearing is said
-/// explicitly (an empty type, multiplicity or default, an empty list). A type its default does not
-/// fit is refused, naming the default, which is never cleared for it. A card of its classifier made
-/// shorter than its rows grows to show them ([`crate::figures::grow_cards`]).
 fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx.doc, p, "attribute", PROPERTY, "an attribute")?;
     let Some(c) = owner_of(ctx.doc, a).filter(|_| one(ctx.doc, a, property::ASSOCIATION).is_none()) else {
@@ -705,7 +559,6 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
         None => Some(crate::modifiers::bounds(ctx.doc, a)),
     };
     let modifiers = attribute_modifiers(ctx.doc, p, c, Some(a), &name, ty, bounds)?;
-    // A stereotype's property whose values are set keeps a type and bounds they fit (AR-135).
     let shape = bounds.unwrap_or((1, Some(1)));
     if let Some(refused) = crate::applications::reshape_refusal(ctx.doc, a, ty, shape, modifiers.unique) {
         return Err(refused);
@@ -724,8 +577,6 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, a)? }))
 }
 
-/// Moves a member to `at` within its owner's list of members of its kind, attributes (`first`) or
-/// operations.
 fn member_move(ctx: &mut C<'_>, p: &Params, key: &str, class_of: ClassId, first: bool, what: &str) -> R {
     let m = id_of(ctx.doc, p, key, class_of, what)?;
     let lists = owner_of(ctx.doc, m).and_then(|c| Some((c, member_lists(ctx.doc, c)?)));
@@ -744,18 +595,14 @@ fn member_move(ctx: &mut C<'_>, p: &Params, key: &str, class_of: ClassId, first:
     Ok(json!({ "id": uuid_of(ctx.doc, m)? }))
 }
 
-/// `uml.attribute.move`: an attribute to another place among its owner's attributes.
 fn attribute_move(ctx: &mut C<'_>, p: &Params) -> R {
     member_move(ctx, p, "attribute", PROPERTY, true, "an attribute")
 }
 
-/// `uml.operation.move`: an operation to another place among its owner's operations.
 fn operation_move(ctx: &mut C<'_>, p: &Params) -> R {
     member_move(ctx, p, "operation", OPERATION, false, "an operation")
 }
 
-/// Gives an operation the parameters under `parameters` and the return type under `returns`,
-/// replacing the ones it had; a template parameter types them only in its template, `owner`.
 fn set_signature(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(), CommandError> {
     let items = p.get("parameters").and_then(Json::as_array).cloned().unwrap_or_default();
     if items.len() > MAX_PARAMETERS {
@@ -796,8 +643,6 @@ fn set_signature(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(
     Ok(())
 }
 
-/// Gives operation `op` of `owner` what the parameters say. Made leaf only while nothing redefines
-/// it (AR-138), checked before anything changes.
 fn set_operation(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(), CommandError> {
     let name = text(p, "name");
     if let Some(problem) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
@@ -820,8 +665,6 @@ fn set_operation(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(
     set_signature(store, owner, op, p)
 }
 
-/// `uml.operation.add`: an operation of a class, an interface, a data type or an association class,
-/// at the place asked for. Its classifier's cards grow to show it ([`crate::figures::grow_cards`]).
 fn operation_add(ctx: &mut C<'_>, p: &Params) -> R {
     let c = classifier_of(ctx.doc, p, "class")?;
     let Some((_, owned)) = member_lists(ctx.doc, c) else { return Err(refuse_unseen("class", no_members(ctx.doc, c, "operations"))) };
@@ -834,9 +677,6 @@ fn operation_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, op)? }))
 }
 
-/// `uml.operation.set`: an operation's name, visibility, flags (leaf among them, AR-138) and
-/// signature changed. A card of its classifier made shorter than its rows grows to show them
-/// ([`crate::figures::grow_cards`]).
 fn operation_set(ctx: &mut C<'_>, p: &Params) -> R {
     let op = id_of(ctx.doc, p, "operation", OPERATION, "an operation")?;
     let owner = owner_of(ctx.doc, op).unwrap_or(op);
@@ -845,20 +685,14 @@ fn operation_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, op)? }))
 }
 
-/// The enumeration that owns `literal` in its list of literals.
 pub fn literal_owner(store: &Store, literal: Obj) -> Option<Obj> {
     store.container(literal).ok().flatten().map(|(e, _)| e).filter(|e| store.class_of(*e).ok() == Some(ENUMERATION))
 }
 
-/// The literal of `enumeration`, other than `except`, that a literal named `name` would clash
-/// with: literals are told apart within their enumeration whatever the case, so `Paid` and `paid`
-/// clash. The commands and the shell ask this one rule.
 pub fn literal_clash(store: &Store, enumeration: Obj, name: &str, except: Option<Obj>) -> Option<Obj> {
     crate::names::clash(store, enumeration, ENUMERATION_LITERAL, name, except)
 }
 
-/// A literal's name in `enumeration`: a name, none of its other literals' whatever the case. A
-/// clash names the name typed, the literal that has it and what is accepted instead.
 fn check_literal_name(store: &Store, enumeration: Obj, name: &str, except: Option<Obj>) -> Result<(), CommandError> {
     if let Some(p) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
         return Err(refuse("name", format!("the name {p}")).because(p.reason));
@@ -877,7 +711,6 @@ fn check_literal_name(store: &Store, enumeration: Obj, name: &str, except: Optio
     Ok(())
 }
 
-/// The literal under `key` with the enumeration that owns it.
 fn literal_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let l = id_of(store, p, key, ENUMERATION_LITERAL, "a literal")?;
     let e = literal_owner(store, l)
@@ -885,10 +718,6 @@ fn literal_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), Comman
     Ok((l, e))
 }
 
-/// `uml.literal.add`: a literal of an enumeration, its name free among its literals whatever the
-/// case, at the place `at` asks for (from 0 to the count of literals) or, at -1, at the end. A place
-/// past the end is refused, not taken as the end; an enumeration that holds [`MAX_LITERALS`]
-/// already takes no more. Its enumeration's cards grow to show it ([`crate::figures::grow_cards`]).
 fn literal_add(ctx: &mut C<'_>, p: &Params) -> R {
     let e = id_of(ctx.doc, p, "enumeration", ENUMERATION, "an enumeration")?;
     let count = list(ctx.doc, e, enumeration::OWNED_LITERAL).len();
@@ -919,9 +748,6 @@ fn literal_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
 }
 
-/// `uml.literal.rename`: a literal renamed, its new name free among its enumeration's other
-/// literals whatever the case; it keeps its place and its identity. A card of its enumeration made
-/// shorter than its rows grows to show them ([`crate::figures::grow_cards`]).
 fn literal_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let (l, e) = literal_of(ctx.doc, p, "literal")?;
     let name = text(p, "name");
@@ -931,8 +757,6 @@ fn literal_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
 }
 
-/// `uml.literal.move`: a literal to the place `at` among its enumeration's literals, from 0 to
-/// their count less one; a place past the last is refused, not taken as the last.
 fn literal_move(ctx: &mut C<'_>, p: &Params) -> R {
     let (l, e) = literal_of(ctx.doc, p, "literal")?;
     let all = list(ctx.doc, e, enumeration::OWNED_LITERAL);
@@ -953,7 +777,6 @@ fn literal_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
 }
 
-/// `uml.class.set`: a class made abstract or not.
 fn class_set(ctx: &mut C<'_>, p: &Params) -> R {
     let c = id_of(ctx.doc, p, "class", CLASS, "a class")?;
     ctx.doc.set(c, class::IS_ABSTRACT, Value::Bool(p.bool("abstract").unwrap_or(false))).map_err(fail)?;
@@ -964,7 +787,6 @@ fn type_ref(store: &Store, o: Obj) -> Json {
     one(store, o, typed_element::TYPE).map_or(Json::Null, |t| json!({ "id": uuid_of(store, t).unwrap_or_default(), "name": name_of(store, t) }))
 }
 
-/// A member's visibility as the commands name it, public when it has none.
 fn visibility_word(store: &Store, o: Obj) -> &'static str {
     match store.get(o, named_element::VISIBILITY) {
         Ok(Value::Enum(i)) => VISIBILITIES.get(i as usize).copied().unwrap_or("public"),
@@ -972,20 +794,10 @@ fn visibility_word(store: &Store, o: Obj) -> &'static str {
     }
 }
 
-/// The boolean `prop` of `o`, false when unset.
 fn flag(store: &Store, o: Obj, prop: archforge_mof::PropId) -> bool {
     store.get(o, prop).ok().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
-/// A class, an interface, an enumeration, a data type, a primitive type or an association class
-/// with its members, as an agent reads it: an enumeration's are its literals, in their order; a
-/// primitive type has none and says whether it is a built-in type; an association class has its
-/// two ends besides, as `uml.relationship.list` gives an association's. Its `kind` is a word
-/// without spaces (`class`, `interface`, `enumeration`, `data_type`, `primitive_type`,
-/// `association_class`). It, each attribute, operation and literal give their description, or
-/// nothing (AR-186); it says whether it is final, so nothing may specialize it (AR-137), and it,
-/// each attribute and each operation whether it is leaf, so nothing may redefine it (AR-138); it
-/// gives its own visibility, public or private, as the import resolver reads it (AR-607).
 fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let c = classifier_of(store, p, "class")?;
@@ -1034,7 +846,6 @@ fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     {
         fields.insert("built_in".to_string(), Json::Bool(is_built_in(store, c)));
     }
-    // Its owner, a package or the classifier that nests it, and those it nests (AR-132).
     if let Some(fields) = out.as_object_mut() {
         let owner = crate::nesting::owner_of(store, c).map_or(Json::Null, |o| {
             json!({ "id": uuid_of(store, o).unwrap_or_default(), "kind": crate::commands::what(store, o).replace(' ', "_"), "name": name_of(store, o) })
@@ -1046,11 +857,9 @@ fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
             .collect();
         fields.insert("nested".to_string(), Json::Array(nested));
     }
-    // Its template parameters, in their order (AR-130).
     if let Some(fields) = out.as_object_mut() {
         fields.insert("template_parameters".to_string(), crate::templates::parameters_json(store, c));
     }
-    // Its constraints, stored as written and never evaluated (AR-133).
     let rules: Vec<Json> = crate::constraints::constraints_of(store, c).into_iter().map(|k| crate::constraints::constraint_json(store, k)).collect();
     if let Some(fields) = out.as_object_mut() {
         fields.insert("constraints".to_string(), Json::Array(rules));
@@ -1072,7 +881,6 @@ fn class_get(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(out)
 }
 
-/// The types a member may have: the built-in ones (made when first used) and the model's own.
 fn type_list(ctx: &mut C<'_>, _: &Params) -> R {
     let store = &*ctx.doc;
     let held: Vec<Json> = store
@@ -1112,7 +920,6 @@ macro_rules! operation_lines {
     };
 }
 
-/// The members' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

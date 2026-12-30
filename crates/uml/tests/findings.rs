@@ -1,14 +1,3 @@
-//! UML's one findings source (AR-599): a finding's key is its rule and its sources' UUIDs, whatever
-//! their order, repeats or display paths; findings come ordered by owning path, then sources, then
-//! rule; two contributors compose, each key once; a source collects once per history and revision.
-//!
-//! The imports' findings (400-10a2): one per rule, ordered by owning path, then UUID; each read at
-//! the revision asked, a historical session's its own; an import cycle with no stable answer leaves
-//! its candidates `ns.unresolved`, one that settles none; a namespace the work budget does not reach
-//! is unresolved, never clean, and which ones does not depend on the store's order;
-//! `uml.relationship.list` and `uml.package.list` give each its findings from one source that
-//! collects once for a state, a batch's states told apart; a read-only session over an earlier
-//! version lists that version's imports and findings at its own revision (400-16).
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -27,21 +16,17 @@ use archforge_uml::{
 };
 use serde_json::{Value as Json, json};
 
-/// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
     Uuid([n; 16])
 }
 
-/// The revision the tests' findings are read at.
 const HERE: Inspected = Inspected::Working { history: 7, revision: 3 };
 
-/// A finding of `rule` about the sources `subjects`, at the display path `path`, read at [`HERE`].
 fn finding(rule: &'static str, status: FindingStatus, subjects: &[u8], path: &str) -> Finding {
     let subjects = subjects.iter().map(|n| id(*n)).collect();
     Finding { rule, status, subjects, paths: Box::new([Site::Element(path.split("::").collect())]), inspected: HERE }
 }
 
-/// An empty store of the core, the diagrams and UML, its new ids counted.
 fn bare() -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -49,7 +34,6 @@ fn bare() -> Store {
         .and_then(|s| s.with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default())))
         .and_then(archforge_diagram::with_slabs)
         .unwrap();
-    // New ids are counted after a first byte no test's own id has.
     let mut n: u64 = 0;
     let ids = Box::new(move || {
         n += 1;
@@ -60,7 +44,6 @@ fn bare() -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A store holding a package under `[n; 16]` for each of `packages` and a class for each of `classes`.
 fn store(packages: &[u8], classes: &[u8]) -> Store {
     let mut st = bare();
     for (class, n) in packages.iter().map(|n| (PACKAGE, n)).chain(classes.iter().map(|n| (CLASS, n))) {
@@ -69,8 +52,6 @@ fn store(packages: &[u8], classes: &[u8]) -> Store {
     st
 }
 
-/// One finding of `rule` for each live object of `class`, at the path "P<first byte>", read at
-/// `at`, last id first.
 fn each(store: &Store, at: &Inspected, class: archforge_mof::ClassId, rule: &'static str, status: FindingStatus) -> Vec<Finding> {
     let found = store.alive().filter(|o| store.class_of(*o).ok() == Some(class)).map(|o| store.uuid(o).unwrap());
     let read = |f: Finding| Finding { inspected: at.clone(), ..f };
@@ -79,28 +60,22 @@ fn each(store: &Store, at: &Inspected, class: archforge_mof::ClassId, rule: &'st
     out
 }
 
-/// A violation for each package.
 fn packages(store: &Store, at: &Inspected) -> Vec<Finding> {
     each(store, at, PACKAGE, "test.package", FindingStatus::Violation)
 }
 
-/// An unresolved finding for each class.
 fn classes(store: &Store, at: &Inspected) -> Vec<Finding> {
     each(store, at, CLASS, "test.class", FindingStatus::Unresolved)
 }
 
-/// The packages' findings again, as diagnostics under another path: the same keys.
 fn packages_again(store: &Store, at: &Inspected) -> Vec<Finding> {
     let again =
         |f: Finding| Finding { status: FindingStatus::Diagnostic, paths: Box::new([Site::Element(["Elsewhere"].into_iter().collect())]), ..f };
     packages(store, at).into_iter().map(again).collect()
 }
 
-/// The order and the keys: owning path first, then the sources as named, then the rule; a key
-/// takes the rule and the sorted, unique sources, never the paths or the order they were named in.
 #[test]
 fn findings_come_in_a_stable_order_keyed_by_rule_and_sources() {
-    /// Four findings given in no order.
     fn shuffled(_: &Store, _: &Inspected) -> Vec<Finding> {
         vec![
             finding("b.rule", FindingStatus::Violation, &[2], "Sales"),
@@ -119,8 +94,6 @@ fn findings_come_in_a_stable_order_keyed_by_rule_and_sources() {
     assert_ne!(finding("b.rule", FindingStatus::Violation, &[4, 5], "Sales").key(), key, "the rule does");
 }
 
-/// Two contributors' findings come together in the one order, whichever is asked first, and a key
-/// two contributors give is kept once, the earlier contributor's.
 #[test]
 fn two_contributors_compose() {
     let st = store(&[1, 3], &[2]);
@@ -133,17 +106,13 @@ fn two_contributors_compose() {
     assert!(first.len() == 2 && first.iter().all(|f| f.status == FindingStatus::Diagnostic), "the earlier contributor's");
 }
 
-/// How many times [`counted`] was asked.
 static ASKED: AtomicUsize = AtomicUsize::new(0);
 
-/// The packages' findings, counting each time it is asked.
 fn counted(store: &Store, at: &Inspected) -> Vec<Finding> {
     ASKED.fetch_add(1, Ordering::SeqCst);
     packages(store, at)
 }
 
-/// A source asked again at the same history and revision hands back what it collected without
-/// asking its contributors; another revision, or the same number in another history, collects anew.
 #[test]
 fn a_source_collects_once_per_history_and_revision() {
     const COUNTED: &[Contributor] = &[counted];
@@ -162,7 +131,6 @@ fn a_source_collects_once_per_history_and_revision() {
     assert_eq!(source.collected(), 4, "it counts what it collected");
 }
 
-/// The tables and junctions of the core, the diagrams and UML, as a project stores them.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
@@ -170,7 +138,6 @@ fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// A package `[n; 16]` named `name` in `owner`: the project's Model or another package.
 fn package_in(st: &mut Store, owner: Obj, n: u8, name: &str) -> Obj {
     let p = st.create_with_uuid(PACKAGE, id(n)).unwrap();
     st.set(p, named_element::NAME, Value::str(name)).unwrap();
@@ -179,7 +146,6 @@ fn package_in(st: &mut Store, owner: Obj, n: u8, name: &str) -> Obj {
     p
 }
 
-/// A class `[n; 16]` named `name` in `owner`, of the visibility `visibility`.
 fn class_in(st: &mut Store, owner: Obj, n: u8, name: &str, visibility: VisibilityKind) -> Obj {
     let c = st.create_with_uuid(CLASS, id(n)).unwrap();
     st.set(c, named_element::NAME, Value::str(name)).unwrap();
@@ -188,7 +154,6 @@ fn class_in(st: &mut Store, owner: Obj, n: u8, name: &str, visibility: Visibilit
     c
 }
 
-/// A package import `[n; 16]` held by `ns`, of `imported` when given, of the visibility `visibility`.
 fn import(st: &mut Store, n: u8, ns: Obj, imported: Option<Obj>, visibility: VisibilityKind) {
     let i = st.create_with_uuid(PACKAGE_IMPORT, id(n)).unwrap();
     if let Some(imported) = imported {
@@ -198,17 +163,6 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Option<Obj>, visibility: Vis
     st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
 }
 
-/// A project with one finding of each import rule but `ns.unresolved`:
-/// - Sales `10` imports Shared `11` by `30` and Billing `12` by `31`, so Shared::Order `20` and
-///   Billing::Order `22` collide, and its own Money `23` shadows Shared::Money `21`;
-/// - Sales owns Secret `24`, which is protected;
-/// - Reports `13` imports Billing by `33`, protected, and Loose `14`, a package outside the model,
-///   by `38`, and holds an import `34` of nothing and an element import `35` of nothing;
-/// - Billing::Order, a class, imports Shared by `36`;
-/// - an element import `37` of Shared::Order, and a package import `39` of nothing, are held by
-///   nothing;
-/// - Orders `15` imports Shared::Order by the element import `3a` and Billing::Order by `3b`;
-/// - Detached `16`, a package outside the model, imports Shared::Money by the element import `3c`.
 fn imports_project() -> Store {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -247,15 +201,10 @@ fn imports_project() -> Store {
     st
 }
 
-/// What `found` says, each as its rule, status, sources' first bytes and first path.
 fn said(found: &[Finding]) -> Vec<(&'static str, FindingStatus, Vec<u8>, String)> {
     found.iter().map(|f| (f.rule, f.status, f.subjects.iter().map(|u| u.0[0]).collect(), f.paths[0].to_string())).collect()
 }
 
-/// One finding of each import rule, about the import, the namespace or the element it concerns
-/// first, then what it names: the namespace's excluded candidate, the identities that keep it out
-/// and the imports it enters by. They come ordered by the owning path, then by the sources' UUIDs;
-/// a sound import, Sales → Shared, has none of its own.
 #[test]
 fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
     use FindingStatus::{Diagnostic, Violation};
@@ -286,8 +235,6 @@ fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
     assert_eq!(shadowing.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["Sales", "Shared::Money", "Sales::Money", "Sales → Shared"]);
 }
 
-/// A nested class reads by the class that holds it (AR-939), as a source and as an import's end, in an
-/// import that names it and in one it holds.
 #[test]
 fn a_nested_class_reads_by_what_holds_it() {
     let mut st = imports_project();
@@ -306,9 +253,6 @@ fn a_nested_class_reads_by_what_holds_it() {
     assert_eq!(paths(0x42), ["Shared → Shared::Order::Line", "Shared", "Shared::Order::Line"]);
 }
 
-/// A package importing itself is a violation of `ns.import.self`, read from the stored import alone,
-/// whatever its members come to; an element import of its own namespace is no package importing
-/// itself.
 #[test]
 fn a_package_importing_itself_is_reported() {
     let mut st = bare();
@@ -323,10 +267,6 @@ fn a_package_importing_itself_is_reported() {
     assert_eq!(violations, [("ns.import.self", FindingStatus::Violation, vec![0x51, 0x50], "Loop → Loop".into())]);
 }
 
-/// The merges' contributor (401-20): packages nested past the 256 levels the merge rules read, none
-/// receiving a merge, give nothing; the deepest made to receive one gives one unresolved
-/// `merge.general.C5` about its merge, `Receiving → Merged`, read at the revision asked, never
-/// nothing, which would pass for a merge with nothing found.
 #[test]
 fn a_merge_whose_rules_cannot_be_checked_is_unresolved_and_a_package_without_one_gives_nothing() {
     let mut st = bare();
@@ -349,9 +289,6 @@ fn a_merge_whose_rules_cannot_be_checked_is_unresolved_and_a_package_without_one
     assert!(f.paths[0].to_string().ends_with("::L299 → Shared"), "{:?}", f.paths);
 }
 
-/// A and B `41`, `42` import each other, A also C `43` and B also D `44`, each with an Order, `50`
-/// and `51`, C also with a Money `52`, and Sales `45` imports A. With `settled`, D's Order is
-/// called Invoice, and the cycle has one answer.
 fn cycle_project(settled: bool) -> Store {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -366,11 +303,6 @@ fn cycle_project(settled: bool) -> Store {
     st
 }
 
-/// A cycle with no stable answer, where either Order could keep the other out, leaves both Orders
-/// unresolved in A, in B and in Sales below them: one `ns.unresolved` each, about the namespace,
-/// the Order, the cycle's packages, A and B, and the imports the Order may come by, ordered by the
-/// namespace's path, then UUID, and read at the revision asked. Money, settled in every answer,
-/// gives none.
 #[test]
 fn a_cycle_without_one_answer_leaves_each_unsettled_candidate_unresolved() {
     use FindingStatus::Unresolved;
@@ -388,17 +320,14 @@ fn a_cycle_without_one_answer_leaves_each_unsettled_candidate_unresolved() {
     assert_eq!(found[0].json()["status"], "unresolved", "as agents read it");
 }
 
-/// A cycle that settles, with no two members of one name, leaves nothing unresolved.
 #[test]
 fn a_cycle_that_settles_gives_no_unresolved_finding() {
     assert_eq!(collect(&cycle_project(true), &HERE, CONTRIBUTORS), []);
 }
 
-/// Every finding carries the revision it was read at, whichever contributor gave it.
 #[test]
 fn every_finding_carries_the_revision_it_was_read_at() {
     let mut st = imports_project();
-    // A package with a structure diagram and no default binding gives the bindings' finding too.
     let model = st.alive().find(|o| st.class_of(*o).unwrap() == archforge_core::MODEL).unwrap();
     let lone = package_in(&mut st, model, 0x40, "Lone");
     let d = st.create_with_uuid(archforge_diagram::DIAGRAM, id(0x41)).unwrap();
@@ -415,9 +344,6 @@ fn every_finding_carries_the_revision_it_was_read_at() {
     assert_eq!(of_version[0].json()["inspected"], json!({ "commit": "c0ffee" }), "a version by its commit");
 }
 
-/// A namespace whose members the request's work budget does not reach gets one unresolved finding
-/// of each exclusion rule, about it alone, never a clean result; the stored imports are still
-/// checked.
 #[test]
 fn a_namespace_past_the_work_budget_is_unresolved() {
     let st = imports_project();
@@ -437,21 +363,16 @@ fn a_namespace_past_the_work_budget_is_unresolved() {
     assert_eq!(unresolved.json()["status"], "unresolved", "as agents read it");
 }
 
-/// A session over `st`.
 fn over(st: Store) -> Session<Store, ProjectView> {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// The findings `cmd` gives the item under `list` whose id is `[n; 16]`.
 fn listed(s: &mut Session<Store, ProjectView>, cmd: &str, p: Json, list: &str, n: u8) -> Json {
     let out = s.execute(cmd, &p).unwrap().value;
     let item = out[list].as_array().unwrap().iter().find(|r| r["id"] == id(n).to_string()).cloned();
     item.unwrap()["findings"].clone()
 }
 
-/// `uml.relationship.list` gives each relationship UML's findings about it and `uml.package.list`
-/// each package its own, as agents read them: rule, status, sources, paths and the revision the
-/// call read, the session's; an earlier version's read-only session gives its own revision.
 #[test]
 fn the_listings_give_each_its_findings_at_the_revision_read() {
     let st = imports_project();
@@ -495,8 +416,6 @@ fn the_listings_give_each_its_findings_at_the_revision_read() {
     assert_eq!(shared_collections(), collected + 2, "the version's state collected once more");
 }
 
-/// A batch runs its commands on its one revision, so a listing after a change in the same batch
-/// reads the findings of the state the change made, not those kept from before it.
 #[test]
 fn a_listing_in_a_batch_reads_the_state_the_batch_made() {
     let mut s = over(imports_project());
@@ -516,8 +435,6 @@ fn a_listing_in_a_batch_reads_the_state_the_batch_made() {
     assert_eq!(after.iter().filter(|r| *r == "ns.shadowing").count(), 3, "both imported Orders now shadowed too: {after:?}");
 }
 
-/// Three namespaces, Alpha `70`, Beta `71` and Gamma `72`, each importing Lib1 `60` and Lib2 `62`,
-/// whose Orders `61` and `63` collide; made in that order, or the other way round.
 fn three_importers(reversed: bool) -> Store {
     let mut st = bare();
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -539,7 +456,6 @@ fn three_importers(reversed: bool) -> Store {
     st
 }
 
-/// The namespaces a budget with `left` units leaves unresolved, by their first bytes.
 fn unresolved_with(st: &Store, left: u64) -> Vec<u8> {
     let mut budget = Budget::new();
     budget.spend(MAX_WORK - left).unwrap();
@@ -549,8 +465,6 @@ fn unresolved_with(st: &Store, left: u64) -> Vec<u8> {
     out
 }
 
-/// A budget that runs out partway leaves the same namespaces unresolved whatever order the store
-/// holds them in: the last by path, Gamma first, never a namespace before one it reached.
 #[test]
 fn a_budget_running_out_leaves_the_same_namespaces_unresolved_in_any_store_order() {
     let (forward, reversed) = (three_importers(false), three_importers(true));
@@ -567,13 +481,10 @@ fn a_budget_running_out_leaves_the_same_namespaces_unresolved_in_any_store_order
     assert!(unresolved_with(&forward, whole.spent()).is_empty(), "the whole budget reaches every one");
 }
 
-/// Runs `cmd` with `p`, which must succeed, and gives the id it made.
 fn made(s: &mut Session<Store, ProjectView>, cmd: &str, p: Json) -> String {
     s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The package `package` as `uml.package.list` gives it, and the imports `uml.relationship.list`
-/// gives of it: each finding's rule and the revision it was read at, and each import's id.
 fn as_listed(s: &mut Session<Store, ProjectView>, package: &str) -> (Vec<(Json, Json)>, Vec<Json>) {
     let packages = s.execute("uml.package.list", &json!({})).unwrap().value;
     let it = packages["packages"].as_array().unwrap().iter().find(|p| p["id"] == package).unwrap().clone();
@@ -582,11 +493,6 @@ fn as_listed(s: &mut Session<Store, ProjectView>, package: &str) -> (Vec<(Json, 
     (found, related["relationships"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect())
 }
 
-/// Historical isolation on a model made through the commands (400-16): Sales imports Shared and
-/// Billing, each holding an Order, and its listing names the two Orders left out; Billing's import
-/// removed, it names none. A read-only session over the version saved before the removal still
-/// lists both imports and both findings, at its own revision, as does a second one over the same
-/// version at its own, and the working session's listing stays its own.
 #[test]
 fn an_earlier_versions_session_lists_its_own_imports_and_findings_at_its_own_revision() {
     let mut st = bare();
@@ -616,7 +522,6 @@ fn an_earlier_versions_session_lists_its_own_imports_and_findings_at_its_own_rev
         earlier.set_read_only(true).unwrap();
         earlier
     };
-    // Two sessions over the version, each at the same revision of a history of its own.
     for mut earlier in [version(), version()] {
         assert_ne!(revision(&earlier), revision(&s), "a history of its own");
         let distinguishable = (json!("ns.members-distinguishable"), revision(&earlier));

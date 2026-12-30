@@ -1,11 +1,3 @@
-//! The Versions screens of the user manual (AR-347): the chapter's example, Customer saved as
-//! *Added Customer* and its attribute email as *Added email*, then changed, over a host that answers
-//! from those two versions kept in memory. History, Working changes, a version's details and the
-//! two sides are then read and compared by the panel's own steps, as the app does. The wiki's two
-//! versions pages (AR-351) follow the same example in a project of their own, Versions tryout, at
-//! the steps their reader takes: email added since the first version, the version in view, the
-//! rename, the Compare page and the moved box.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -18,7 +10,6 @@ use archforge_ui_egui::chat_words::Clock;
 use archforge_ui_egui::testing;
 use archforge_ui_egui::{BranchEntry, Shell, VersionEntry, VersionRead, VersionReadError, VersionsPage};
 
-/// The screens built here.
 pub(super) const SCREENS: [Screen; 13] = [
     Screen::WorkspaceVersions,
     Screen::WorkspaceVersionList,
@@ -35,21 +26,16 @@ pub(super) const SCREENS: [Screen; 13] = [
     Screen::GuideChangeDiagram,
 ];
 
-/// The wiki's screens among them, drawn in the project Versions tryout.
 pub(super) const GUIDE: [Screen; 5] =
     [Screen::GuideVersionChange, Screen::GuideVersionViewing, Screen::GuideChangeElement, Screen::GuideCompare, Screen::GuideChangeDiagram];
 
-/// The versions kept, newest first, each with its model, and the project's branches, as a project
-/// keeps them: `main` at least.
 struct Kept(Vec<(VersionEntry, Arc<Rows>)>, Vec<BranchEntry>);
 
 impl archforge_ui_egui::ProjectHost for Kept {
-    /// Makes no project: the screens open theirs.
     fn create(&self, _folder: &Path, _name: &str) -> Receiver<Result<archforge_ui_egui::Opened, archforge_ui_egui::CreateError>> {
         channel().1
     }
 
-    /// Every version on the first page, and nothing after it.
     fn versions(&self, _project: &Path, after: Option<String>, _limit: usize) -> Receiver<Result<VersionsPage, String>> {
         let (tx, rx) = channel();
         let versions = if after.is_none() { self.0.iter().map(|(v, _)| v.clone()).collect() } else { Vec::new() };
@@ -57,19 +43,16 @@ impl archforge_ui_egui::ProjectHost for Kept {
         rx
     }
 
-    /// The model kept for `commit`; any other is no version of this branch.
     fn read_version(&self, _project: &Path, commit: String) -> Receiver<VersionRead> {
         let (tx, rx) = channel();
         let _ = tx.send(self.0.iter().find(|(v, _)| v.hash == commit).map(|(_, rows)| rows.clone()).ok_or(VersionReadError::Unavailable));
         rx
     }
 
-    /// The branch marked current, as stored.
     fn current_branch(&self, _project: &Path) -> Option<String> {
         self.1.iter().find(|b| b.current).map(|b| b.name.clone())
     }
 
-    /// The branches kept, all of them.
     fn branches(&self, _project: &Path) -> Receiver<Result<(Vec<BranchEntry>, bool), String>> {
         let (tx, rx) = channel();
         let _ = tx.send(Ok((self.1.clone(), false)));
@@ -77,26 +60,18 @@ impl archforge_ui_egui::ProjectHost for Kept {
     }
 }
 
-/// The model of the session open as rows, as a version keeps it.
 fn rows(shell: &Shell) -> Result<Arc<Rows>, String> {
     let session = shell.session.as_ref().ok_or("the sample needs a session")?;
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     session.doc().freeze().rows(&tables, &junctions).map(Arc::new).map_err(|e| e.to_string())
 }
 
-/// Runs `command` on the session open and gives the id it answers, if any.
 fn run(shell: &mut Shell, command: &str, params: serde_json::Value) -> Result<String, String> {
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
     Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
 }
 
-/// The class diagram Commerce with Customer, saved as *Added Customer*, then with email : String,
-/// saved as *Added email*; then unsaved, email renamed contact, Customer's box moved, or, for the
-/// two sides, only the one of them they show. On the branch Contact details the rename is saved
-/// there, the versions before it shared with `main`. The wiki's tutorial saves Added Customer alone
-/// and adds email since; its Compare page and moved box save the rename as Renamed email first.
-/// Versions is the explorer, the clock Chat's.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     testing::adopt_project(shell);
     let root = run(shell, "uml.model.root", json!({}))?;
@@ -106,7 +81,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let first = rows(shell)?;
     let saved =
         |shell: &mut Shell| shell.session.as_mut().ok_or("the sample needs a session")?.mark_saved().map_err(|e| format!("mark_saved: {e:?}"));
-    // The tutorial's first version holds Customer alone, and email is unsaved since.
     let early = matches!(screen, Screen::GuideVersionChange | Screen::GuideVersionViewing);
     let email = run(shell, "uml.attribute.add", json!({ "class": customer, "name": "email", "type": "String" }))?;
     let second = rows(shell)?;
@@ -117,7 +91,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         run(shell, "uml.attribute.set", json!({ "attribute": email, "name": "contact" }))?;
     }
     let branched = screen == Screen::WorkspaceBranches;
-    // The Before and After page saves the rename as Renamed email before it compares or moves.
     let renamed = matches!(screen, Screen::GuideCompare | Screen::GuideChangeDiagram);
     let third = rows(shell)?;
     if renamed {
@@ -142,8 +115,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     if renamed {
         kept.insert(0, (version("c3", "Renamed email", "2026-11-07T13:20:00Z", Some("c2")), third.clone()));
     }
-    // The current branch holds the unsaved work, if any; main's newest version is the newest kept
-    // so far, as the branch's own comes after.
     let dirty = shell.session.as_ref().is_some_and(|s| s.is_dirty());
     let branch = |name: &str, current, latest: Option<String>| BranchEntry {
         name: name.into(),
@@ -167,8 +138,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// The model open kept as the project's only version, c1, saved on 7 November at 12:40 on `main`,
-/// with Chat's clock, for a screen that shows it (399-J).
 pub(super) fn keep_as_version(shell: &mut Shell) -> Result<(), String> {
     let version = VersionEntry { hash: "c1".into(), date: "2026-11-07T12:40:00Z".into(), ..VersionEntry::default() };
     let latest = Some(version.date.clone());
@@ -179,8 +148,6 @@ pub(super) fn keep_as_version(shell: &mut Shell) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows the version [`keep_as_version`] kept, named by its date as the chip's list names it, and
-/// waits until it shows.
 pub(super) fn view_kept(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     settle(h)?;
     let shell = h.state_mut();
@@ -192,19 +159,12 @@ pub(super) fn view_kept(h: &mut egui_kittest::Harness<'static, Shell>) -> Result
     if h.state().viewing() != Some("c1") { Err("the version did not show".into()) } else { Ok(()) }
 }
 
-/// Whether nothing the screens read, compare or hold the project for is still on its way.
 fn idle(shell: &Shell) -> bool {
-    // Current work alone is compared: a version in view never is.
     (shell.viewing().is_some() || testing::changes_settled(shell)) && !testing::reading_versions(shell) && !shell.is_held()
 }
 
-/// How long a screen may take to settle. The comparing threads run on the clock, not on frames:
-/// a frame costs a tenth of a millisecond here and far more on a loaded machine, so a bound on
-/// frames ran out before a starved thread answered.
 const SETTLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Draws frames until nothing is on its way twice running. A screen that never settles within
-/// [`SETTLE_WITHIN`] fails rather than drawing half read.
 fn settle(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     until_calm(
         || {
@@ -215,9 +175,6 @@ fn settle(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
     )
 }
 
-/// Runs `frame`, which draws one and says whether nothing is on its way, until it says so twice
-/// running, or fails once `within` has passed. After a frame that finds work on its way the thread
-/// sleeps a moment, handing the processor to the threads that do that work.
 fn until_calm(mut frame: impl FnMut() -> bool, within: std::time::Duration) -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut calm = 0;
@@ -235,13 +192,11 @@ fn until_calm(mut frame: impl FnMut() -> bool, within: std::time::Duration) -> R
     }
 }
 
-/// The version listed as `hash`.
 fn listed(shell: &Shell, hash: &str) -> Result<VersionEntry, String> {
     let page = testing::versions_page(shell).ok_or("the versions were not read")?;
     page.versions.iter().find(|v| v.hash == hash).cloned().ok_or_else(|| format!("no version {hash}"))
 }
 
-/// Clicks the middle of the control drawn as `id`, as the pointer does.
 pub(super) fn click(h: &mut egui_kittest::Harness<'static, Shell>, id: &str) -> Result<(), String> {
     let w = h.state().widgets().iter().find(|w| w.id == id).cloned().ok_or_else(|| format!("no control {id} was drawn"))?;
     let at = egui::pos2((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0);
@@ -253,8 +208,6 @@ pub(super) fn click(h: &mut egui_kittest::Harness<'static, Shell>, id: &str) -> 
     Ok(())
 }
 
-/// Takes `screen` from the drawn sample to what it shows, through the steps a person takes, and
-/// waits for what they read.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     settle(h)?;
     let shell = h.state_mut();
@@ -296,15 +249,11 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
         _ => {}
     }
     settle(h)?;
-    // The page starts at Added email against current work: Before is set to Added Customer and
-    // After to Added email from their selects' lists, current work, Renamed email, Added email and
-    // Added Customer in that order.
     if screen == Screen::GuideCompare {
         click(h, "workspace.version-compare.before")?;
         click(h, "workspace.version-compare.list.row.3")?;
         click(h, "workspace.version-compare.after")?;
         click(h, "workspace.version-compare.list.row.2")?;
-        // The pointer leaves the page, so no control shows it hovered.
         h.event(egui::Event::PointerGone);
         h.run();
         settle(h)?;
@@ -317,9 +266,6 @@ mod tests {
     use super::*;
     use archforge_notations::differences::{Area, ChangeKind};
 
-    /// A screen waits for a comparing thread as long as it takes on the clock, however few frames
-    /// that is: one that answers only after 300 ms settles, where a bound of 2,000 frames ran out
-    /// within milliseconds. One that never answers still fails once the time has passed.
     #[test]
     fn a_screen_settles_when_its_reads_answer_however_late() {
         let answers = std::time::Instant::now() + std::time::Duration::from_millis(300);
@@ -336,10 +282,6 @@ mod tests {
         assert!(until_calm(|| false, std::time::Duration::from_millis(50)).is_err(), "a read that never answers fails");
     }
 
-    /// Every Versions screen of the manual builds its versions and reaches what it shows in both
-    /// appearances: what is compared, the list, the details, the version in view, the two sides,
-    /// the question or the branches, so a step that no longer gets there fails here rather than
-    /// when the manual is rendered.
     #[test]
     fn every_versions_screen_reaches_what_it_shows_in_both_appearances() {
         for screen in SCREENS {
@@ -348,8 +290,6 @@ mod tests {
                 let s = h.state();
                 let (changes, page, branches) = (testing::changes(s), testing::versions_page(s), testing::branches(s));
                 let side = |area| testing::opened_change(s).is_some_and(|row| row.area == area);
-                // The Compare page's pair and what it found: Added Customer to Added email adds
-                // Types, String and email.
                 let compared = testing::compare_found(s).is_some_and(|(sides, found)| {
                     let added = found.map(|d| d.iter().filter(|d| d.kind == ChangeKind::Added).count());
                     *sides == (Some("c1".into()), Some("c2".into())) && added == Ok(3)
@@ -369,7 +309,6 @@ mod tests {
                     Screen::GuideVersionViewing => s.viewing() == Some("c1") && page.is_some_and(|p| p.versions.len() == 1),
                     Screen::GuideChangeElement => side(Area::Model) && changes.len() == 1,
                     Screen::GuideCompare => {
-                        // Renamed email is saved: no changes, and the status bar says Saved.
                         compared
                             && changes.is_empty()
                             && s.session.as_ref().is_some_and(|session| !session.is_dirty())
@@ -380,11 +319,8 @@ mod tests {
                     _ => branches.is_some_and(|b| b.len() == 2) && changes.len() == 1,
                 };
                 assert!(shows, "{screen:?} in {theme:?} shows what it is for");
-                // The wiki's pages make a project of their own; the manual's chapter keeps its.
                 let project = if GUIDE.contains(&screen) { "Versions tryout" } else { "Commerce platform" };
                 assert_eq!(s.project.as_ref().map(|p| p.name.as_str()), Some(project), "{screen:?} in {theme:?}");
-                // Their main agrees with History and the status bar: its newest version, and
-                // unsaved work only while there is some.
                 if GUIDE.contains(&screen) {
                     let main = branches.and_then(|b| b.iter().find(|b| b.name == "main").cloned());
                     let newest = page.and_then(|p| p.versions.first()).map(|e| e.date.clone());

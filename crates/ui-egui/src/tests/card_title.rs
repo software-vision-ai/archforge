@@ -1,9 +1,3 @@
-//! An instance's title as its card draws it (AR-942): one line in two inks with one underline
-//! under all of it, its name cut before what it is an instance of, the same from afar, and its
-//! value after it, small and not underlined, the name cut before it (AR-926). Beside it,
-//! the line under a card's header, which a card of no compartment goes without, and a new card's
-//! width, worked out without a font, against the title set in the real one.
-
 use std::sync::Arc;
 
 use archforge_diagram::figure::{Card, CardTitle, Lead, Row, Text, TitleClassifier, Tone};
@@ -13,7 +7,6 @@ use super::*;
 use crate::canvas::{CARD_HEADER, CARD_INSET, CARD_TEXT, DETAIL_ZOOM, paint_card, title_line};
 use crate::ux::{Palette, palette};
 
-/// A classifier by its name, slanted when the name ends in `*`.
 fn classifier(name: &str) -> TitleClassifier {
     TitleClassifier { name: name.trim_end_matches('*').into(), slanted: name.ends_with('*') }
 }
@@ -22,12 +15,10 @@ fn instance(name: &str, classifiers: &[&str]) -> CardTitle {
     CardTitle::Instance { name: name.into(), classifiers: classifiers.iter().map(|c| classifier(c)).collect(), value: None }
 }
 
-/// UML 2.5.1 Fig 9.28's instance: `streetName : String = "S. Crown Street"`.
 fn street() -> CardTitle {
     instance("streetName", &["String"]).with_value(Some("\"S. Crown Street\"".into()))
 }
 
-/// A card under `title` with `compartments`, the eyebrow Object.
 fn card(title: CardTitle, compartments: Vec<Vec<Row>>) -> Card {
     Card {
         eyebrow: Text::Plain("Object".into()),
@@ -44,11 +35,8 @@ fn card(title: CardTitle, compartments: Vec<Vec<Row>>) -> Card {
     }
 }
 
-/// A stretch of a text as drawn: its characters, ink and slant.
 type Stretch = (String, egui::Color32, bool);
 
-/// What a card draws: its texts, each with the box of its line and its stretches, and each one's
-/// size and baseline, its level lines, and its filled rectangles.
 struct Drawn {
     texts: Vec<(egui::Rect, Vec<Stretch>)>,
     set: Vec<(f32, f32)>,
@@ -57,34 +45,26 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// The title: the last text drawn, its line from its first glyph to the end of its last.
     fn title(&self) -> &(egui::Rect, Vec<Stretch>) {
         self.texts.last().unwrap()
     }
-    /// The title's characters, the ellipsis of a cut one among them.
     fn said(&self) -> String {
         self.title().1.iter().map(|s| s.0.as_str()).collect()
     }
-    /// The value after the title, drawn just before it: its text, its line's box, its stretches, and
-    /// its size and baseline; none when none is drawn.
     fn value(&self) -> Option<(String, egui::Rect, &[Stretch], (f32, f32))> {
         let at = self.texts.len().checked_sub(2)?;
         let (line, stretches) = &self.texts[at];
         let text: String = stretches.iter().map(|s| s.0.as_str()).collect();
         text.starts_with("= ").then(|| (text, *line, stretches.as_slice(), self.set[at]))
     }
-    /// The title and its value as one line of text, as [`CardTitle::text`] writes them.
     fn said_whole(&self) -> String {
         self.value().map_or_else(|| self.said(), |(value, ..)| format!("{} {value}", self.said()))
     }
-    /// How wide the title is drawn with its value, from its first glyph to the end of the last.
     fn width_whole(&self) -> f32 {
         self.value().map_or(self.title().0.right(), |v| v.1.right()) - self.title().0.left()
     }
 }
 
-/// Draws `card` at `rect` and zoom `z` in `p`, and gives what it painted. A glyph's stretch is the
-/// section its character falls in, the ellipsis being its neighbour's.
 fn drawn(h: &Harness<'static, Shell>, card: &Card, rect: egui::Rect, z: f32, p: &Palette) -> Drawn {
     let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
         let (p, border) = look_palette(p, Look::default(), card.elsewhere, true, z);
@@ -112,7 +92,6 @@ fn drawn(h: &Harness<'static, Shell>, card: &Card, rect: egui::Rect, z: f32, p: 
                 all.texts.push((line, stretches));
                 all.set.push((sections[0].format.font_id.size, t.pos.y + row.pos.y + row.glyphs[0].pos.y));
             }
-            // Not a dash of its outline.
             egui::Shape::LineSegment { points: [a, b], stroke } if a.y == b.y && (!card.elsewhere || rect.shrink(2.0).y_range().contains(a.y)) => {
                 all.lines.push((a.x, b.x, a.y, stroke.width, stroke.color));
             }
@@ -123,15 +102,12 @@ fn drawn(h: &Harness<'static, Shell>, card: &Card, rect: egui::Rect, z: f32, p: 
     all
 }
 
-/// The box of a card whose title has `room` units between its insets.
 fn boxed(room: f32, z: f32) -> egui::Rect {
     egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(room + 2.0 * CARD_INSET, CARD_HEADER) * z)
 }
 
 const ZOOMS: [f32; 8] = [0.1, 0.33, 0.45, 0.5, 0.6, 1.0, 2.0, 4.0];
 
-/// An instance's title is its name in the text's ink and the rest in the secondary one, an abstract
-/// classifier alone slanted, in all four of its forms and at every zoom, from afar too.
 #[test]
 fn an_instances_title_is_in_two_inks_and_slants_its_abstract_classifiers_alone() {
     in_both_appearances(|theme| {
@@ -152,9 +128,6 @@ fn an_instances_title_is_in_two_inks_and_slants_its_abstract_classifiers_alone()
     });
 }
 
-/// A title too wide for its card gives up its name first, cut to what its classifiers leave; only
-/// where they leave no room for an ellipsis is the whole line cut at its end. It never runs past
-/// its room, but for the ellipsis alone.
 #[test]
 fn a_title_too_wide_is_cut_in_its_name_before_its_classifiers() {
     let h = harness(ThemeKind::Light);
@@ -176,26 +149,20 @@ fn a_title_too_wide_is_cut_in_its_name_before_its_classifiers() {
         assert_eq!(d.said(), said, "{title:?} in {room}");
         assert!(d.title().0.width() <= room.max(20.0), "{said}: {} in {room}", d.title().0);
     }
-    // A card a letter too narrow loses a letter or two, never the whole name.
     for room in 110_u8..=130 {
         let d = drawn(&h, &card(instance("josh", &["Person"]), vec![]), boxed(room.into(), 1.0), 1.0, palette(false));
         assert!(d.said().starts_with('j') && d.said().ends_with(" : Person"), "{} in {room}", d.said());
         assert!(d.title().0.width() <= f32::from(room) + 1.0, "{} in {room}", d.title().0.width());
     }
-    // At any zoom the cut is made by the same rule, from afar too, where the text stops shrinking.
     let rest = " : Person, Employee";
     for z in ZOOMS {
         let d = drawn(&h, &card(instance("theCustomerAccountOfTheYear", &["Person", "Employee"]), vec![]), boxed(294.0, z), z, palette(false));
         let said = d.said();
         assert!(if z < 0.45 { said.ends_with('…') } else { said.ends_with(&format!("…{rest}")) }, "{said} at {z}");
-        // To the pixel its glyphs are set on.
         assert!(d.title().0.width() <= 294.0 * z + 1.0, "{said} at {z}: {}", d.title().0.width());
     }
 }
 
-/// One underline runs under the whole title, from its first glyph to the end of its last, at one
-/// height and one thickness, in the ink of the part over it; whole or cut, at every zoom, and a
-/// point thick at least.
 #[test]
 fn one_underline_runs_under_the_whole_title_in_the_ink_over_it() {
     in_both_appearances(|theme| {
@@ -218,7 +185,6 @@ fn one_underline_runs_under_the_whole_title_in_the_ink_over_it() {
                     assert_eq!((l.2, l.3), (first.2, (0.075 * size).max(1.0)), "{what}: one height, one thickness");
                 }
                 assert!(d.lines.windows(2).all(|l| l[0].1 == l[1].0), "{what}: no gap: {:?}", d.lines);
-                // Its inks are those of the text over it, turning where the name ends.
                 let mut inks: Vec<egui::Color32> = stretches.iter().map(|s| s.1).collect();
                 inks.dedup();
                 assert_eq!(d.lines.iter().map(|l| l.4).collect::<Vec<_>>(), inks, "{what}");
@@ -229,14 +195,12 @@ fn one_underline_runs_under_the_whole_title_in_the_ink_over_it() {
                 }
             }
         }
-        // The turn is under the end of the name, to the pixel.
         let d = drawn(&h, &card(instance("don", &["Person"]), vec![]), boxed(900.0, 1.0), 1.0, p);
         let alone = drawn(&h, &card(instance("don", &[]), vec![]), boxed(900.0, 1.0), 1.0, p);
         assert!((d.lines[0].1 - alone.title().0.right()).abs() <= 1.0, "{:?} {:?}", d.lines, alone.title().0);
     });
 }
 
-/// An element's own name keeps its plain form: no underline, and cut between words as before.
 #[test]
 fn a_named_title_has_no_underline() {
     let h = harness(ThemeKind::Light);
@@ -248,8 +212,6 @@ fn a_named_title_has_no_underline() {
     assert_eq!(d.said(), "Commerce …");
 }
 
-/// The line between a card's header and its rows is drawn where there are rows, or a compartment to
-/// hold them, and never on a card that is its header alone, however tall it was made.
 #[test]
 fn a_card_of_no_compartment_draws_no_line_under_its_header() {
     let h = harness(ThemeKind::Light);
@@ -266,14 +228,12 @@ fn a_card_of_no_compartment_draws_no_line_under_its_header() {
     assert_eq!(levels(vec![vec![]], 120.0), [CARD_HEADER]);
 }
 
-/// `over` laid on `under`, in gamma space as the canvas blends.
 fn blend(over: egui::Color32, under: egui::Color32) -> egui::Color32 {
     let a = f32::from(over.a()) / 255.0;
     let mix = |o: u8, u: u8| (f32::from(o) + f32::from(u) * (1.0 - a)).round() as u8;
     egui::Color32::from_rgb(mix(over.r(), under.r()), mix(over.g(), under.g()), mix(over.b(), under.b()))
 }
 
-/// The contrast between two opaque colours, as WCAG 2 measures it.
 fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
     let luminance = |c: egui::Color32| {
         let linear = |v: u8| {
@@ -286,9 +246,6 @@ fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Every ink of an instance's card, its eyebrow, both inks of its title and its underline, stands
-/// out 4.5 to 1 from the card in both appearances, measured on the colours painted. The card of an
-/// element of another package is dimmed whole, as every card is, and is held to no bar here.
 #[test]
 fn every_ink_of_an_instances_card_stands_out_from_it() {
     in_both_appearances(|theme| {
@@ -307,13 +264,9 @@ fn every_ink_of_an_instances_card_stands_out_from_it() {
     });
 }
 
-/// A new card is as wide as its title needs, worked out without a font ([`CardTitle::width`]): set
-/// in the real one, no title is cut, at every zoom that shows a card's details, and a title in
-/// Latin letters leaves at most a few hundredths of its card empty.
 #[test]
 fn a_new_cards_width_shows_its_title_whole_in_the_real_font() {
     let h = harness(ThemeKind::Light);
-    // The face behind Inter that draws Chinese and Japanese, where the fonts input has it.
     let cjk = std::env::var_os("CRAFT_FONTS_DIR")
         .and_then(|dir| std::fs::read(std::path::Path::new(&dir).join("fonts/noto-sans-cjk-sc/NotoSansCJKsc-Regular.otf")).ok());
     if let Some(face) = &cjk {
@@ -360,13 +313,10 @@ fn a_new_cards_width_shows_its_title_whole_in_the_real_font() {
     assert!(widest < 0.05, "{widest}");
 }
 
-/// The advances a title is measured by without a font are those of the faces it is set in, letter by
-/// letter: never less, and no more but for the slack for the pairs a font sets apart.
 #[test]
 fn a_titles_letters_are_as_wide_as_the_real_fonts() {
     let h = harness(ThemeKind::Light);
     let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
-        // The soft hyphen is drawn as nothing, and Inter has no ŉ of one glyph.
         for c in ('!'..='~').chain('\u{a1}'..='\u{17f}').chain('\u{400}'..='\u{45f}').filter(|c| !matches!(c, '\u{ad}' | 'ŉ')) {
             let value = instance("", &[]).with_value(Some(c.to_string()));
             for title in [instance(&c.to_string(), &[]), instance("", &[&c.to_string()]), value] {
@@ -379,9 +329,6 @@ fn a_titles_letters_are_as_wide_as_the_real_fonts() {
     out.textures_delta.clear();
 }
 
-/// An instance's value follows its title on its line, after a gap: small, regular, in the secondary
-/// ink, not underlined and on the title's baseline (AR-926), at every zoom that shows a
-/// card's details and in both appearances. From afar the title is shown alone.
 #[test]
 fn an_instances_value_follows_its_title_small_in_the_secondary_ink() {
     in_both_appearances(|theme| {
@@ -407,10 +354,6 @@ fn an_instances_value_follows_its_title_small_in_the_secondary_ink() {
     });
 }
 
-/// A title with a value too wide for its card gives up its name first, then its value, cut at its
-/// end; what it is an instance of stays whole while any of the value shows, and where not even the
-/// value's first letter has room, the value is left out and the title cut as it would be alone. It
-/// never runs past its room, but for the ellipsis alone.
 #[test]
 fn a_title_with_a_value_is_cut_in_its_name_before_its_value() {
     let h = harness(ThemeKind::Light);
@@ -442,9 +385,6 @@ fn a_title_with_a_value_is_cut_in_its_name_before_its_value() {
     assert_eq!(seen, ["left out", "name cut", "value cut", "whole"].into(), "every step of the cut seen");
 }
 
-/// A row that keeps no room for a mark starts at the card's inset, where its header's texts do, and
-/// any other past that room, at every zoom that draws rows. The row that counts those that do not
-/// fit starts where the rows above it do.
 #[test]
 fn a_flush_row_starts_at_the_cards_inset() {
     let h = harness(ThemeKind::Light);
@@ -464,9 +404,6 @@ fn a_flush_row_starts_at_the_cards_inset() {
     assert_eq!(starts(vec![Row::plain("age".into()), Row::plain("age".into())], 1.0, 98.0), [at("+ 2 more", CARD_TEXT)]);
 }
 
-/// A card as wide as a row needs, worked out without a font ([`Row::width`]), shows the row whole in
-/// the real one at every zoom that draws rows, whatever its lead, a value's and a linked row's too, as
-/// a link object's card is widened for a value set on it (AR-946).
 #[test]
 fn a_card_as_wide_as_a_rows_width_shows_it_whole_in_the_real_font() {
     let h = harness(ThemeKind::Light);
@@ -493,10 +430,6 @@ fn a_card_as_wide_as_a_rows_width_shows_it_whole_in_the_real_font() {
     }
 }
 
-/// A row with a value too wide for its card keeps both in sight, at every zoom and down to the narrowest
-/// card: the value is cut, inside a word too, filling the card up to its inset, where what is before it
-/// leaves it a few characters; else that is shortened to its start and its end, and a short value stays whole.
-/// A plain row gives up the whole word.
 #[test]
 fn a_row_too_wide_keeps_its_value_in_sight() {
     let h = harness(ThemeKind::Light);
@@ -527,8 +460,6 @@ fn a_row_too_wide_keeps_its_value_in_sight() {
     assert_eq!(said("streetName : String", &crown, false, 260.0, 1.0).0, "streetName : String = …");
 }
 
-/// Two long names that differ only where they would be shortened are shortened before that, so they
-/// never read the same; a name that differs where it is kept is shortened in its middle beside them.
 #[test]
 fn names_alike_are_shortened_where_they_stay_apart() {
     let h = harness(ThemeKind::Light);
@@ -548,16 +479,13 @@ fn names_alike_are_shortened_where_they_stay_apart() {
         }
     }
     assert!(said(&[&billing, other], 260.0, 1.0)[0].starts_with("^Cust"), "with none like it");
-    // Alike in two places at once, no shortening of one tells it from all the others: each has its number.
     let four: Vec<String> = ["Customer", "Supplier"]
         .into_iter()
         .flat_map(|who| ["Billing", "Shipping"].map(|what| format!("{who}Account{what}ContactDetails::age")))
         .collect();
     let four: Vec<&str> = four.iter().map(String::as_str).collect();
-    // So has each of two that start with more marks than a narrow card has room for.
     let dashes = ["One", "Two", "Six"].map(|middle| format!("{0}{middle}{0}", "-".repeat(60)));
     let dashes: Vec<&str> = dashes.iter().map(String::as_str).collect();
-    // A name may say itself what another's number would.
     let aliases: Vec<&str> = four.iter().copied().chain(["1…::age", "2…ge", "1…LongerThanAnyCardIsWideEverywhere::age"]).collect();
     for z in [0.6, 1.0, 2.0] {
         for width in [120.0, 160.0, 200.0, 260.0] {

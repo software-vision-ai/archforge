@@ -1,20 +1,9 @@
-//! The interface's design under the shell's old path: its colours, its type in Inter, its icons
-//! drawn in code and the helpers that draw them come from the shell's interfaces
-//! (`archforge_shell_api::ux`), so a notation's screens draw with them without the shell. What
-//! needs the shell stays here: the app icon built in for the window and the bar's brand mark, and
-//! the design's fonts, installed from the fonts input. `crate::theme` gives the toolkit's own
-//! visuals the same palette.
-
 pub use archforge_shell_api::ux::*;
 
 use egui::FontFamily;
 
-/// The app icon's picture (`assets/app-icon/icon.png`, the beaver's tile filling the square), built
-/// in for the window icon and the bar's brand mark.
 const APP_ICON: &[u8] = include_bytes!("../../../../assets/app-icon/icon.png");
 
-/// The app icon's picture as 8-bit RGBA and its side, read once; none when it cannot be read
-/// (said once in the log).
 fn app_icon_pixels() -> Option<&'static (usize, Vec<u8>)> {
     static PIXELS: std::sync::OnceLock<Option<(usize, Vec<u8>)>> = std::sync::OnceLock::new();
     PIXELS
@@ -28,15 +17,11 @@ fn app_icon_pixels() -> Option<&'static (usize, Vec<u8>)> {
         .as_ref()
 }
 
-/// The app icon averaged down to `side` pixels a side, with straight alpha: for the window icon
-/// and the bar's brand mark. None when the picture cannot be read.
 pub fn app_icon_rgba(side: usize) -> Option<Vec<u8>> {
     let (from, rgba) = app_icon_pixels()?;
     (side >= 1 && side <= *from).then(|| scale_rgba(rgba, *from, side))
 }
 
-/// The app icon as a texture `side` pixels a side, made once per context and size so it is drawn
-/// at the screen's own pixels; none when the picture cannot be read.
 pub(crate) fn app_icon(ctx: &egui::Context, side: usize) -> Option<egui::TextureHandle> {
     let id = crate::widgets::egui_id(&format!("archforge.app-icon.{side}"));
     if let Some(made) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
@@ -50,9 +35,6 @@ pub(crate) fn app_icon(ctx: &egui::Context, side: usize) -> Option<egui::Texture
     made
 }
 
-/// `rgba`, `from` pixels a side, averaged down to `to` pixels a side: each pixel the source pixels
-/// it covers, alpha premultiplied so a clear edge stays clean. The same average as `cargo xtask
-/// resize` (xtask/src/resize.rs), which the packaging sizes come from; keep the two in step.
 pub fn scale_rgba(rgba: &[u8], from: usize, to: usize) -> Vec<u8> {
     let step = from as f32 / to as f32;
     let weights: Vec<Vec<(usize, f32)>> = (0..to)
@@ -98,7 +80,6 @@ pub fn scale_rgba(rgba: &[u8], from: usize, to: usize) -> Vec<u8> {
     out
 }
 
-/// A PNG as an image the toolkit draws.
 fn decode_png(bytes: &[u8]) -> Result<egui::ColorImage, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -116,7 +97,6 @@ fn decode_png(bytes: &[u8]) -> Result<egui::ColorImage, String> {
     Ok(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
 }
 
-/// A face from the optional fonts input: empty unless built with `CRAFT_FONTS_DIR`.
 pub struct Face {
     pub family: &'static str,
     pub style: &'static str,
@@ -125,9 +105,6 @@ pub struct Face {
 
 include!(concat!(env!("OUT_DIR"), "/faces.rs"));
 
-/// Adds the design's two families to `defs`: each is its Inter face from the fonts input, then the
-/// proportional faces for what Inter lacks; without the input, the proportional faces alone. A
-/// face egui could not load is left out and said in the log.
 pub(crate) fn install(defs: &mut egui::FontDefinitions) {
     let proportional = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     for (family, style) in [(regular(), "Regular"), (semibold(), "SemiBold")] {

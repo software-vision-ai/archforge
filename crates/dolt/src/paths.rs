@@ -1,11 +1,7 @@
-//! Path checks: plain text only, and the socket path's length limit.
-
 use std::path::Path;
 
 use crate::Error;
 
-/// The path as text, refused when it is not UTF-8 or holds a control character, so it can go
-/// into the server's configuration and be compared exactly.
 pub(crate) fn text<'a>(what: &'static str, path: &'a Path) -> Result<&'a str, Error> {
     match path.to_str() {
         Some(s) if !s.chars().any(char::is_control) => Ok(s),
@@ -13,10 +9,8 @@ pub(crate) fn text<'a>(what: &'static str, path: &'a Path) -> Result<&'a str, Er
     }
 }
 
-/// The longest socket path the platform takes: `sun_path` less its terminator.
 pub(crate) const SOCKET_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
-/// Refuses a socket path the platform would cut, which dolt skips without failing.
 pub(crate) fn socket_fits(path: &Path) -> Result<(), Error> {
     let len = path.as_os_str().len();
     if len > SOCKET_MAX { Err(Error::SocketPathTooLong { path: path.to_path_buf(), len, max: SOCKET_MAX }) } else { Ok(()) }

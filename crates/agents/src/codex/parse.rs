@@ -1,8 +1,3 @@
-//! What Codex's notifications mean in the neutral session events, and how its failures map to the
-//! neutral categories (the error mapping of `docs/agent-runtimes/README.md`). Every function here
-//! reads one message and keeps nothing. Ids, names, tool input, summaries and error words taken from
-//! Codex are capped; an answer's text and its pieces only by the line limit, as for Claude.
-
 use serde_json::Value;
 
 use super::rpc::checked_id;
@@ -10,21 +5,15 @@ use crate::claude::{MAX_INPUT_BYTES, MAX_NAME_BYTES, MAX_SUMMARY_BYTES};
 use crate::session::{SessionEvent, ToolServer, TurnOutcome};
 use crate::{AgentError, ErrorKind};
 
-/// The most of Codex's own words an error keeps, in bytes.
 const MAX_ERROR_TEXT_BYTES: usize = 1024;
 
-/// How a session signed in, which decides what a refusal of the credentials means: a key that is
-/// refused is invalid, a ChatGPT sign-in that is refused has expired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignedInWith {
-    /// An API key.
     ApiKey,
-    /// A ChatGPT sign-in.
     ChatGpt,
 }
 
 impl SignedInWith {
-    /// The category of a refused credential.
     fn refused(self) -> ErrorKind {
         match self {
             SignedInWith::ApiKey => ErrorKind::InvalidCredential,
@@ -33,14 +22,6 @@ impl SignedInWith {
     }
 }
 
-/// The neutral category of Codex's `codexErrorInfo`: `unauthorized` is a refused credential (see
-/// [`SignedInWith`]); `usageLimitExceeded`, `rateLimitExceeded` and `sessionBudgetExceeded` are
-/// [`ErrorKind::RateLimited`]; `modelNotFound`, `serverOverloaded`, `flexUnavailable` and
-/// `policyCapacityUnavailable` [`ErrorKind::ModelUnavailable`]; the connection failures
-/// (`httpConnectionFailed`, `responseStreamConnectionFailed`, `responseStreamDisconnected`,
-/// `responseTooManyFailedAttempts`) are [`ErrorKind::Network`] unless their HTTP status says a
-/// refused credential (401, 403), a limit (429) or a missing model (404); anything else, a missing
-/// value among them, is [`ErrorKind::Other`].
 pub fn kind_of(info: Option<&Value>, signed_in_with: SignedInWith) -> ErrorKind {
     match info {
         Some(Value::String(name)) => match name.as_str() {
@@ -64,7 +45,6 @@ pub fn kind_of(info: Option<&Value>, signed_in_with: SignedInWith) -> ErrorKind 
     }
 }
 
-/// The name of a `codexErrorInfo` for an error's detail: its text, or its one key; cleaned.
 fn info_name(info: Option<&Value>) -> String {
     let name = match info {
         Some(Value::String(name)) => name.as_str(),
@@ -75,8 +55,6 @@ fn info_name(info: Option<&Value>) -> String {
     if name == "<unnamed>" { "no category".to_owned() } else { name }
 }
 
-/// A `TurnError` (`{message, codexErrorInfo}`) as a failure in its category, with Codex's words cut
-/// short; `None` when it is not an object.
 pub(crate) fn failure(error: &Value, signed_in_with: SignedInWith) -> Option<AgentError> {
     let object = error.as_object()?;
     let info = object.get("codexErrorInfo");
@@ -85,10 +63,6 @@ pub(crate) fn failure(error: &Value, signed_in_with: SignedInWith) -> Option<Age
     Some(AgentError::reported(kind_of(info, signed_in_with), &format!("codex: {} ({})", words, info_name(info))))
 }
 
-/// How a turn ended, from `turn/completed`'s turn: `completed` is completed, `interrupted`
-/// stopped; `failed` fails with the turn's own error, else `last_error` (the last `error`
-/// notification of the turn that Codex did not retry), else it is stopped when a stop was asked
-/// for, else Other; any other status fails as Other.
 pub(crate) fn turn_completed(turn: &Value, last_error: Option<AgentError>, stop_requested: bool, signed_in_with: SignedInWith) -> TurnOutcome {
     match turn.get("status").and_then(Value::as_str) {
         Some("completed") => TurnOutcome::Completed,
@@ -111,17 +85,14 @@ pub(crate) fn turn_completed(turn: &Value, last_error: Option<AgentError>, stop_
     }
 }
 
-/// The thread id a notification names in its `threadId`.
 pub(crate) fn thread_of(params: &Value) -> Option<String> {
     checked_id(params.get("threadId"))
 }
 
-/// The turn id a notification names, in its `turnId` or its `turn.id`.
 pub(crate) fn turn_of(params: &Value) -> Option<String> {
     checked_id(params.get("turnId")).or_else(|| checked_id(params.get("turn").and_then(|t| t.get("id"))))
 }
 
-/// The event `item/started` means: an MCP tool call started; other items mean none.
 pub(crate) fn item_started(params: &Value) -> Option<SessionEvent> {
     let item = params.get("item")?;
     if item.get("type").and_then(Value::as_str) != Some("mcpToolCall") {
@@ -134,8 +105,6 @@ pub(crate) fn item_started(params: &Value) -> Option<SessionEvent> {
     Some(SessionEvent::ToolStarted { id, server, tool, input })
 }
 
-/// What `item/completed` means: a finished agent message (its event and its whole text, for the
-/// conversation's copy) or a finished MCP tool call; other items mean nothing.
 pub(crate) fn item_completed(params: &Value) -> Option<(SessionEvent, Option<String>)> {
     let item = params.get("item")?;
     match item.get("type").and_then(Value::as_str)? {
@@ -158,7 +127,6 @@ pub(crate) fn item_completed(params: &Value) -> Option<(SessionEvent, Option<Str
     }
 }
 
-/// The first text block of an MCP tool result (`{content: [{type: "text", text}]}`), or nothing.
 fn first_text(result: Option<&Value>) -> String {
     result
         .and_then(|r| r.get("content"))
@@ -169,21 +137,16 @@ fn first_text(result: Option<&Value>) -> String {
         .to_owned()
 }
 
-/// The event `item/agentMessage/delta` means: a piece of the answer.
 pub(crate) fn delta(params: &Value) -> Option<SessionEvent> {
     params.get("delta").and_then(Value::as_str).map(|text| SessionEvent::TextDelta { text: text.to_owned() })
 }
 
-/// A tool server's state from `mcpServer/startupStatus/updated`, with the thread it names (none
-/// when Codex names none); `None` when it has no name or state.
 pub(crate) fn server_status(params: &Value) -> Option<(Option<String>, ToolServer)> {
     let name = params.get("name").and_then(Value::as_str)?;
     let status = params.get("status").and_then(Value::as_str)?;
     Some((thread_of(params), ToolServer { name: capped(name, MAX_NAME_BYTES), status: super::rpc::kind_name(status) }))
 }
 
-/// `text` cut to at most `max` bytes at a character boundary, an ellipsis added after a cut (so a
-/// cut text is up to three bytes longer); a cut is logged by its length alone.
 pub(crate) fn capped(text: &str, max: usize) -> String {
     if text.len() > max {
         log::debug!("codex wrote a text of {} bytes; the first {max} are kept", text.len());
@@ -197,8 +160,6 @@ mod tests {
 
     use super::*;
 
-    /// Each documented `codexErrorInfo` lands in its neutral category, the HTTP status deciding only
-    /// inside the connection failures, and `unauthorized` by how the session signed in.
     #[test]
     fn error_infos_map_to_neutral_kinds() {
         let key = SignedInWith::ApiKey;
@@ -226,7 +187,6 @@ mod tests {
         assert_eq!(kind_of(Some(&json!(7)), key), ErrorKind::Other);
     }
 
-    /// A failed turn takes its own error, else the last unretried error, else a stop, else Other.
     #[test]
     fn a_turn_outcome_reads_its_status_and_errors() {
         let key = SignedInWith::ApiKey;
@@ -243,7 +203,6 @@ mod tests {
         assert!(matches!(turn_completed(&json!({"status": "weird"}), None, true, key), TurnOutcome::Failed(e) if e.kind() == ErrorKind::Other));
     }
 
-    /// Ids are taken whole or not at all.
     #[test]
     fn ids_are_taken_whole_or_refused() {
         assert_eq!(checked_id(Some(&json!("019a0000-0000-7000-8000-000000000001"))).as_deref(), Some("019a0000-0000-7000-8000-000000000001"));
@@ -256,7 +215,6 @@ mod tests {
         assert_eq!(turn_of(&json!({"turnId": "t2", "turn": {"id": "t1"}})).as_deref(), Some("t2"));
     }
 
-    /// Tool calls and messages become events with capped texts.
     #[test]
     fn items_become_tool_and_message_events() {
         let started =

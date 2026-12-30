@@ -1,8 +1,3 @@
-//! The server against a real dolt: start, the password, no usage records, a second start, a killed
-//! owner, crash recovery, leftovers, the socket limit, an odd folder name, a lock that names another
-//! program, and a port another program took. These tests need dolt 2.9 or later; without it they
-//! fail and say how to install it.
-//! Measured on macOS; the Linux and Windows runs are still to be done.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -15,10 +10,8 @@ use std::time::{Duration, Instant};
 use archforge_dolt::{Dolt, Error, Home, Server, ServerOptions};
 use mysql::prelude::Queryable;
 
-/// The marker that makes this test binary act as the crash helper.
 const HELPER: &str = "ARCHFORGE_DOLT_TEST_HELPER";
 
-/// One test's folders: a dolt home, records, a short run root, a project folder.
 struct Env {
     base: PathBuf,
     run_root: PathBuf,
@@ -28,14 +21,12 @@ struct Env {
 }
 
 impl Env {
-    /// A test's environment in folders of its own, removed with it.
     fn new(name: &str) -> Env {
         let folders = Folders { base: unique_dir(&format!("af-it-{name}")), run_root: unique_dir(&format!("afr-{name}")) };
         std::fs::create_dir(folders.base.join("data")).unwrap();
         Env::at(folders.base.clone(), folders.run_root.clone(), Some(folders))
     }
 
-    /// The environment in `base` and `run_root`, which `folders`, when given, removes.
     fn at(base: PathBuf, run_root: PathBuf, folders: Option<Folders>) -> Env {
         let home = Home::prepare(&base.join("home")).unwrap();
         let dolt = Dolt::find(&home)
@@ -59,7 +50,6 @@ impl Env {
         Server::start(&self.dolt, &self.data(), &self.opts())
     }
 
-    /// The records and run folders left behind.
     fn leftovers(&self) -> (usize, usize) {
         let count = |d: &Path, f: &dyn Fn(&str) -> bool| {
             std::fs::read_dir(d).map(|e| e.map(Result::unwrap).filter(|x| f(&x.file_name().to_string_lossy())).count()).unwrap_or(0)
@@ -68,7 +58,6 @@ impl Env {
     }
 }
 
-/// A folder in the temporary folder made under a new random name, never one that was there before.
 fn unique_dir(prefix: &str) -> PathBuf {
     loop {
         let mut bytes = [0u8; 4];
@@ -82,16 +71,13 @@ fn unique_dir(prefix: &str) -> PathBuf {
     }
 }
 
-/// A test's own folders, removed when dropped, panics included, with any server left under them.
 struct Folders {
     base: PathBuf,
     run_root: PathBuf,
 }
 
 impl Drop for Folders {
-    /// Kills any server left under the run root and removes both folders.
     fn drop(&mut self) {
-        // A test that failed half way may leave a server under this run root: none survives it.
         let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(&self.run_root).stderr(Stdio::null()).status();
         let _ = std::fs::remove_dir_all(&self.base);
         let _ = std::fs::remove_dir_all(&self.run_root);
@@ -102,7 +88,6 @@ fn alive(pid: u32) -> bool {
     Command::new("/bin/kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
-/// Kills a leftover server when a test fails half way, so no run leaves an orphan.
 struct KillOnDrop(u32);
 
 impl Drop for KillOnDrop {
@@ -124,14 +109,11 @@ fn wait_gone(pid: u32) -> bool {
     false
 }
 
-/// Whether the watchdog of the server `server` runs.
 fn watched(server: u32) -> bool {
     let watchdog = format!("archforge-server-watchdog {server}$");
     Command::new("/usr/bin/pgrep").args(["-f", &watchdog]).stdout(Stdio::null()).status().unwrap().success()
 }
 
-/// Kills the helper as a crash that takes the server's watchdog along (a killed process group,
-/// say), which leaves the server running for the next start to find.
 fn orphan(owner: &mut std::process::Child, server: u32) {
     let watchdog = format!("archforge-server-watchdog {server}$");
     assert!(Command::new("/usr/bin/pkill").args(["-KILL", "-f", &watchdog]).status().unwrap().success(), "the server had a watchdog");
@@ -213,8 +195,6 @@ fn no_usage_events_and_no_version_check_and_the_users_own_dolt_home_is_untouched
     assert_eq!(snapshot(&own), before, "the user's own ~/.dolt changed");
 }
 
-/// Every file under the folder `d`, through its folders, linked ones included: none for a folder
-/// that cannot be opened. An entry that cannot be listed fails the test.
 fn walk(d: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(entries) = std::fs::read_dir(d) {
@@ -236,8 +216,6 @@ fn a_second_start_on_an_open_project_is_refused_and_the_first_keeps_running() {
     first.stop().unwrap();
 }
 
-/// Runs this test binary again as a helper that starts a server for `env` and waits, and returns
-/// it with the server's process id once the server is ready.
 fn helper(env: &Env) -> (std::process::Child, u32) {
     let exe = std::env::current_exe().unwrap();
     let mut child = Command::new(exe)
@@ -251,7 +229,6 @@ fn helper(env: &Env) -> (std::process::Child, u32) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
-            // The test harness prints the test's name on the same line before it.
             if let Some(pid) = line.split_once("READY ").map(|(_, p)| p) {
                 let _ = tx.send(pid.trim().parse::<u32>().unwrap_or(0));
             }
@@ -264,7 +241,6 @@ fn helper(env: &Env) -> (std::process::Child, u32) {
     (child, pid)
 }
 
-/// The crash helper: run only by `helper`, never on its own.
 #[test]
 #[ignore = "run by the crash tests as a separate process"]
 fn crash_helper() {
@@ -292,14 +268,11 @@ fn a_server_left_by_a_crashed_archforge_is_stopped_at_the_next_start() {
     assert_eq!(env.leftovers(), (0, 0));
 }
 
-/// A killed Archforge's server stops at once and politely, with no start-up after the kill, and
-/// its watchdog ends too (AR-424).
 #[test]
 fn a_killed_archforges_server_stops_at_once_with_no_start_up_in_between() {
     let env = Env::new("tied");
     let (mut owner, server) = helper(&env);
     let _guard = KillOnDrop(server);
-    // SIGKILL: no exit path of the owner runs.
     owner.kill().unwrap();
     owner.wait().unwrap();
     assert!(wait_gone(server), "its watchdog stopped it");
@@ -311,8 +284,6 @@ fn a_killed_archforges_server_stops_at_once_with_no_start_up_in_between() {
     assert!(!watched(server), "the watchdog ended too");
 }
 
-/// A server whose Archforge was killed with its watchdog is stopped politely at the next start-up, though its
-/// project is not opened, and its record and run folder go (AR-422).
 #[test]
 fn a_server_a_killed_archforge_left_running_is_stopped_at_start_up_without_opening_its_project() {
     let env = Env::new("orphan");
@@ -325,7 +296,6 @@ fn a_server_a_killed_archforge_left_running_is_stopped_at_start_up_without_openi
     assert!(!env.data().join(".dolt/sql-server.info").exists(), "it stopped politely, removing its lock");
 }
 
-/// A server whose Archforge still runs keeps running through a start-up's sweep, its record kept.
 #[test]
 fn start_up_leaves_a_server_whose_archforge_still_runs_alone() {
     let env = Env::new("owned");
@@ -337,14 +307,11 @@ fn start_up_leaves_a_server_whose_archforge_still_runs_alone() {
     server.stop().unwrap();
 }
 
-/// A recorded server id now held by another program, its Archforge gone, gets no signal; only the
-/// stale record goes.
 #[test]
 fn start_up_never_signals_a_process_that_took_a_recorded_servers_id() {
     let env = Env::new("reused");
     let mut sleeper = Command::new("/bin/sleep").arg("60").spawn().unwrap();
     let _guard = KillOnDrop(sleeper.id());
-    // The record's Archforge is gone: its process id is this test's, but its start time is not.
     let record = serde_json::json!({
         "data_dir": env.data(),
         "server_pid": sleeper.id(),
@@ -420,10 +387,6 @@ fn a_lock_naming_another_program_does_not_stop_a_start_and_that_program_lives_on
     sleeper.wait().unwrap();
 }
 
-/// The dolt of a start that loses its port: a script that says it is `waiting`, runs dolt (the
-/// link `real-dolt`) once the port is `taken`, and ends with dolt's status only once the port is
-/// `released`, all three files beside it. It names every path through its own, never one written
-/// into it, so any folder name works.
 const LOSING_START: &str = r#"#!/bin/sh
 dir=${0%/*}
 : > "$dir/waiting"
@@ -434,14 +397,6 @@ while [ ! -e "$dir/released" ]; do /bin/sleep 0.01; done
 exit "$status"
 "#;
 
-/// Another program on this machine, against the start whose dolt is the script [`LOSING_START`]
-/// at `dir/dolt`: once the script is `waiting`, it listens on the port the start chose, puts dolt
-/// itself at `dir/dolt` for every later start, lets the script run dolt (`taken`), accepts the
-/// connection with which dolt checks whether the port is taken and waits until dolt has closed
-/// it, lets the port go, binds it once more as the start's own check does, and only then lets
-/// the script end (`released`): the start comes to look at a port that a bind finds free, so only
-/// its server's log can make it try again. Returns the port and whether dolt checked it while it
-/// was taken.
 fn take_the_port(run_root: &Path, dir: &Path, dolt: &Path) -> (u16, bool) {
     let until = Instant::now() + Duration::from_secs(30);
     while !dir.join("waiting").exists() {
@@ -464,8 +419,6 @@ fn take_the_port(run_root: &Path, dir: &Path, dolt: &Path) -> (u16, bool) {
         }
     };
     let checked = probe.is_some();
-    // Dolt closes its probe first: this side then closes last, and leaves the port no connection
-    // of its own that waits out its close.
     if let Some(mut probe) = probe {
         probe.set_nonblocking(false).unwrap();
         let mut bytes = [0u8; 64];
@@ -477,8 +430,6 @@ fn take_the_port(run_root: &Path, dir: &Path, dolt: &Path) -> (u16, bool) {
         }
     }
     drop(listener);
-    // The start's own check, the same bind, must find the port free before the script ends. The
-    // listener a bind that works makes goes at once.
     while let Err(e) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
         assert!(Instant::now() < until, "the port {port} stayed taken after it was let go: {e}");
         std::thread::sleep(Duration::from_millis(5));
@@ -487,14 +438,8 @@ fn take_the_port(run_root: &Path, dir: &Path, dolt: &Path) -> (u16, bool) {
     (port, checked)
 }
 
-/// Another program took the port a start chose before the server listened on it, and let it go
-/// again before the start looked: the server said so in its log and stopped, and the start tried
-/// again, on a port it chose anew. The first start's dolt is the script [`LOSING_START`], which
-/// keeps that order (its start sees the server end only once the port is free again); every later
-/// start runs dolt itself, by the same path, so the server that runs is the one its record names.
 #[test]
 fn a_start_whose_port_was_taken_and_let_go_again_is_tried_again() {
-    // An apostrophe and a space in its folders, which the script must take as they are.
     let env = Env::new("port's race");
     let program = env.base.join("dolt");
     std::os::unix::fs::symlink(env.dolt.path(), &program).unwrap();
@@ -512,8 +457,6 @@ fn a_start_whose_port_was_taken_and_let_go_again_is_tried_again() {
     let server = started.unwrap();
     let _guard = KillOnDrop(server.pid());
     assert!(checked, "dolt checked the port {port} while it was taken");
-    // The losing start's script ran to its end, and the server that answers was started after it:
-    // dolt itself at the script's path, not the script. Its port may well be the same number again.
     assert!(["waiting", "taken", "released"].iter().all(|f| env.base.join(f).is_file()), "the losing start ran to its end");
     let line = Command::new("/bin/ps").args(["-ww", "-o", "args=", "-p", &server.pid().to_string()]).output().unwrap();
     let line = String::from_utf8_lossy(&line.stdout);
@@ -524,13 +467,11 @@ fn a_start_whose_port_was_taken_and_let_go_again_is_tried_again() {
     assert_eq!(env.leftovers(), (0, 0));
 }
 
-/// Runs the test's dolt in `dir` with the test's home, failing the test on an error.
 fn dolt_cli(env: &Env, dir: &Path, args: &[&str]) {
     let out = Command::new(env.dolt.path()).args(args).current_dir(dir).env("DOLT_ROOT_PATH", env.home.path()).output().unwrap();
     assert!(out.status.success(), "dolt {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-/// Every file of a folder with its size and modification time, to see whether anything wrote to it.
 fn fingerprint(d: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     let mut v: Vec<_> = walk(d)
         .into_iter()
@@ -555,7 +496,6 @@ fn a_planted_server_setting_never_syncs_with_a_remote_or_runs_events() {
     dolt_cli(&env, &project, &["commit", "-Am", "init"]);
     dolt_cli(&env, &project, &["remote", "add", "origin", &format!("file://{}", remote.display())]);
     dolt_cli(&env, &project, &["push", "origin", "main"]);
-    // What a project folder from elsewhere could carry: replication and scheduled events turned on.
     std::fs::create_dir_all(env.data().join(".dolt")).unwrap();
     std::fs::write(
         env.data().join(".dolt/config.json"),

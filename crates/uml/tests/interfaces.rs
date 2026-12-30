@@ -1,9 +1,3 @@
-//! Interfaces through the engine: added in a package, renamed, moved and removed, each one undo
-//! step; their names told apart from their package's classes and interfaces; attributes and
-//! operations through the member commands, public as UML has them; drawn as a card with the
-//! keyword «interface»; associated and specialized with the classifier rules (an interface
-//! specializes only an interface, a class never one); offered as a type; saved as rows and read
-//! back identical; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -15,7 +9,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -26,7 +19,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -40,7 +32,6 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -48,13 +39,11 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes nothing.
 fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was not refused"));
@@ -62,12 +51,10 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -85,7 +72,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -97,7 +83,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// Interfaces are added, renamed, moved and removed, each one undo step, named apart from their package's classes.
 #[test]
 fn an_interface_is_added_renamed_moved_and_removed_each_one_step_its_name_free_among_classes_and_interfaces() {
     let mut s = session();
@@ -121,7 +106,6 @@ fn an_interface_is_added_renamed_moved_and_removed_each_one_step_its_name_free_a
     assert_eq!(s.execute("uml.class.list", &json!({ "package": sales })).unwrap().value["classes"].as_array().unwrap().len(), 1);
     one_step(&mut s, "uml.interface.rename", json!({ "interface": payable, "name": "Billable" }));
     assert_eq!(archforge_core::name_of(s.doc(), obj(s.doc(), &payable)), "Billable");
-    // A class and an interface share their package's names, whatever the case.
     for (cmd, p, key, why) in [
         ("uml.interface.add", json!({ "package": sales, "name": "order" }), "name", "there is a class named Order already"),
         ("uml.class.add", json!({ "package": sales, "name": "BILLABLE" }), "name", "there is an interface named Billable already"),
@@ -136,14 +120,12 @@ fn an_interface_is_added_renamed_moved_and_removed_each_one_step_its_name_free_a
         let e = refused(&mut s, cmd, p);
         assert!(e.contains(key) && e.contains(why), "{cmd}: {e}");
     }
-    // Moved to a package whose class has its name: refused; to another: one step.
     let clash = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Billable" }));
     assert!(refused(&mut s, "uml.interface.move", json!({ "interface": payable, "package": billing })).contains("class named Billable"));
     run(&mut s, "uml.class.rename", json!({ "class": clash, "name": "Invoice" }));
     one_step(&mut s, "uml.interface.move", json!({ "interface": payable, "package": billing }));
     let st = s.doc();
     assert_eq!(archforge_uml::commands::package_of(st, obj(st, &payable)), Some(obj(st, &billing)));
-    // Removed through element.remove, with its views: one step.
     let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": billing }));
     run(&mut s, "diagram.place", json!({ "diagram": d, "element": payable, "x": 0, "y": 0 }));
     let before = picture(s.doc());
@@ -155,7 +137,6 @@ fn an_interface_is_added_renamed_moved_and_removed_each_one_step_its_name_free_a
     assert_eq!(picture(s.doc()), before);
 }
 
-/// An interface's members are public, go through the member commands and show on its card; it is a type.
 #[test]
 fn an_interface_takes_public_attributes_and_operations_through_the_member_commands_and_shows_them_on_its_card() {
     let mut s = session();
@@ -179,7 +160,6 @@ fn an_interface_takes_public_attributes_and_operations_through_the_member_comman
     assert_eq!((got["kind"].as_str(), got["abstract"].as_bool()), (Some("interface"), Some(false)));
     let ops: Vec<&str> = got["operations"].as_array().unwrap().iter().map(|o| o["name"].as_str().unwrap()).collect();
     assert_eq!(ops, ["refund", "pay"]);
-    // An interface's members are public; its attribute names are its own.
     for (cmd, p, key) in [
         ("uml.attribute.add", json!({ "class": payable, "name": "secret", "visibility": "private" }), "visibility"),
         ("uml.operation.set", json!({ "operation": pay, "name": "pay", "visibility": "protected" }), "visibility"),
@@ -190,7 +170,6 @@ fn an_interface_takes_public_attributes_and_operations_through_the_member_comman
         assert!(e.contains(key), "{cmd}: {e}");
     }
     assert!(refused(&mut s, "uml.attribute.add", json!({ "class": payable, "name": "x", "visibility": "private" })).contains("public"));
-    // Its card: «interface» in the eyebrow, its attributes, then its operations.
     let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": pkg }));
     run(&mut s, "diagram.place", json!({ "diagram": d, "element": payable, "x": 0, "y": 0 }));
     let st = s.doc();
@@ -199,14 +178,12 @@ fn an_interface_takes_public_attributes_and_operations_through_the_member_comman
     let rows: Vec<Vec<&str>> = card.compartments.iter().map(|c| c.iter().map(|r| r.text.as_str()).collect()).collect();
     assert_eq!(rows, [vec!["+ dueOn : Money"], vec!["+ refund() : Boolean", "+ pay(amount : Money) : Boolean"]]);
     assert!(!card.slanted);
-    // On another package's diagram, its package is named beside the keyword.
     let other = run(&mut s, "uml.package.add", json!({ "name": "billing" }));
     let d2 = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": other }));
     run(&mut s, "diagram.place", json!({ "diagram": d2, "element": payable, "x": 0, "y": 0 }));
     let st = s.doc();
     let card = archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(st, &payable), obj(st, &d2)).unwrap();
     assert_eq!(card.eyebrow, archforge_diagram::figure::Text::Said("«interface» · {package}", vec![("package", "sales".into())]));
-    // It is a type a member may have.
     let types = s.execute("uml.type.list", &json!({})).unwrap().value;
     assert!(types["types"].as_array().unwrap().iter().any(|t| t["id"] == payable.as_str()));
     let order = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Order" }));
@@ -215,7 +192,6 @@ fn an_interface_takes_public_attributes_and_operations_through_the_member_comman
     assert_eq!(got["attributes"][0]["type"]["name"], "Payable");
 }
 
-/// Associations join interfaces; generalization follows the classifier rules, refusals change nothing.
 #[test]
 fn interfaces_associate_with_anything_and_specialize_only_interfaces_a_refusal_saying_why_and_changing_nothing() {
     let mut s = session();
@@ -224,15 +200,12 @@ fn interfaces_associate_with_anything_and_specialize_only_interfaces_a_refusal_s
     let refundable = run(&mut s, "uml.interface.add", json!({ "package": pkg, "name": "Refundable" }));
     let order = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Order" }));
     let invoice = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Invoice" }));
-    // Associations and dependencies between interfaces, and with classes.
     one_step(&mut s, "uml.association.add", json!({ "from": payable, "to": refundable, "kind": "directed" }));
     one_step(&mut s, "uml.association.add", json!({ "from": order, "to": payable }));
     one_step(&mut s, "uml.dependency.add", json!({ "client": refundable, "supplier": order }));
-    // An interface specializes an interface.
     let g = one_step(&mut s, "uml.generalization.add", json!({ "specific": refundable, "general": payable }));
     let related = s.execute("uml.relationship.list", &json!({ "class": payable })).unwrap().value;
     assert_eq!(related["relationships"].as_array().unwrap().len(), 3, "{related}");
-    // What would make the model wrong is refused, saying why.
     for (p, why) in [
         (json!({ "specific": payable, "general": order }), "an interface specializes only an interface"),
         (json!({ "specific": order, "general": payable }), "a class cannot specialize an interface"),
@@ -243,17 +216,14 @@ fn interfaces_associate_with_anything_and_specialize_only_interfaces_a_refusal_s
         let e = refused(&mut s, "uml.generalization.add", p.clone());
         assert!(e.contains(why), "{p}: {e}");
     }
-    // A refusal between kinds names the class that breaks the rule, under its own key.
     for (p, key) in [(json!({ "specific": order, "general": payable }), "specific"), (json!({ "specific": payable, "general": order }), "general")] {
         let e = refused(&mut s, "uml.generalization.add", p.clone());
         assert!(e.contains(order.as_str()) && e.contains(&format!("key: Some(\"{key}\")")), "{p}: {e}");
     }
-    // A reconnected end keeps the same rules.
     let e = refused(&mut s, "uml.relationship.reconnect", json!({ "relationship": g, "end": "target", "class": invoice }));
     assert!(e.contains("an interface specializes only an interface"), "{e}");
     let e = refused(&mut s, "uml.relationship.reconnect", json!({ "relationship": g, "end": "source", "class": invoice }));
     assert!(e.contains("a class cannot specialize an interface"), "{e}");
-    // Removing an interface takes the relationships that touch it along, in one step.
     let before = picture(s.doc());
     s.execute("element.remove", &json!({ "ids": [payable] })).unwrap();
     let st = s.doc();
@@ -264,7 +234,6 @@ fn interfaces_associate_with_anything_and_specialize_only_interfaces_a_refusal_s
     assert_eq!(picture(s.doc()), before);
 }
 
-/// Interfaces with their members, relationships and card come back from their rows.
 #[test]
 fn interfaces_with_members_and_relationships_come_back_from_their_rows_identical() {
     let mut s = session();
@@ -295,7 +264,6 @@ fn interfaces_with_members_and_relationships_come_back_from_their_rows_identical
     assert_eq!(card.compartments.iter().map(Vec::len).collect::<Vec<_>>(), [1, 2]);
 }
 
-/// The command sweep, with an interface and its attribute among the ids, breaks nothing.
 #[test]
 fn the_sweep_over_interfaces_breaks_nothing() {
     let mut s = session();

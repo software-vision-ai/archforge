@@ -50,7 +50,6 @@ fn session_shaped(shape: impl FnOnce(&mut Store)) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over what `s` holds after `edit`, as a file edited by hand opens.
 fn reopened(s: &S, edit: impl FnOnce(&mut Store)) -> S {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -160,11 +159,6 @@ fn listed(s: &mut S, cmd: &str, key: &str, p: Json) -> Vec<String> {
     out[key].as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap().to_string()).collect()
 }
 
-/// A link of the association class Job joins don and acme as one undo step, and takes the value of
-/// its attribute salary as another: one InstanceSpecification more, a link and an object both,
-/// holding a slot for each end and one for salary. Listed as a link and as an object, it reads
-/// `: Job` as an object and by its ends as a link. A plain association's link and an object of
-/// Person are no link objects.
 #[test]
 fn a_link_object_holds_its_ends_and_its_attributes_on_one_element() {
     let mut s = session();
@@ -217,10 +211,6 @@ fn edges(s: &S, element: &str) -> Vec<[String; 2]> {
     archforge_diagram::views_of(st, obj(st, element)).1.into_iter().map(|e| [shown(e, edge::SOURCE), shown(e, edge::TARGET)]).collect()
 }
 
-/// A link object on a diagram is its link's line and its card, Link object in its eyebrow and its
-/// package beside it on another package's diagram, its header `: Job`; where the line joins the
-/// objects its ends name, the card's rows are its attributes' slots alone, and off the line its
-/// ends' too. Its line keeps its end handles beside its card.
 #[test]
 fn a_link_object_is_drawn_as_its_line_and_its_card() {
     let mut s = session();
@@ -251,9 +241,6 @@ fn a_link_object_is_drawn_as_its_line_and_its_card() {
     assert_eq!(object, Text::said("Object"), "an object of a class stays an Object");
 }
 
-/// A link's name rule, its header underlined at its line's middle while exactly one end is adorned,
-/// is a link object's too, but its line leaves the name to its card: the line writes it on a
-/// diagram that does not draw its card. A plain link's line writes it itself.
 #[test]
 fn a_link_objects_line_leaves_its_name_to_its_card() {
     let mut s = session();
@@ -272,9 +259,6 @@ fn a_link_objects_line_leaves_its_name_to_its_card() {
     assert_eq!(title(&s, &job), None, "both ends adorned, the line names no link");
 }
 
-/// A link object removed takes its line and its card along, as one undo step, and so does an
-/// object at one of its ends; its card taken off its diagram takes its line along, as an association
-/// class's does, the model keeping it.
 #[test]
 fn removing_a_link_object_removes_its_line_and_its_card() {
     let mut s = session();
@@ -297,10 +281,6 @@ fn removing_a_link_object_removes_its_line_and_its_card() {
     assert!(links::is_link_object(s.doc(), obj(s.doc(), &job)));
 }
 
-/// The ends of an association class drawn with no roles, two of Person, are each said by its type's
-/// name, numbered where they read alike, `Person 1` and `Person 2`, wherever a link object's end is
-/// named: its card's rows, its slots as Models writes them, `uml.slot.list`, a refusal; and
-/// `uml.slot.set` finds an end by that name. Ends of two types need no number (AR-946).
 #[test]
 fn a_link_objects_ends_without_roles_are_named_by_their_types() {
     let mut s = session();
@@ -325,9 +305,6 @@ fn a_link_objects_ends_without_roles_are_named_by_their_types() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &link)), "don —Pair— don", "set by its name");
 }
 
-/// A link with the link object job at an end goes with job, whichever removal takes job: job removed,
-/// or don, at job's end, which takes job along. Each takes the same: job, the link at it and the
-/// links at that, so no link is left half made, an end naming nothing (AR-946).
 #[test]
 fn a_link_at_a_link_object_goes_with_it_whichever_removal_takes_it() {
     let mut s = session();
@@ -347,16 +324,12 @@ fn a_link_at_a_link_object_goes_with_it_whichever_removal_takes_it() {
             assert!(!alive(&s, gone), "{removed} removed: {gone} went too");
         }
         assert!(found(&mut s, "link.end.shape").is_empty(), "{removed} removed: no link left half made");
-        // What stands but don, whom the second removal names.
         left.push(s.doc().alive().filter(|o| *o != don).collect::<Vec<Obj>>());
         s.undo().unwrap();
     }
     assert_eq!(left[0], left[1], "both removals leave the same");
 }
 
-/// A link object's end set on another object moves its line onto that object's card, as one undo
-/// step, and cleared, keeps the line where it is, its card staying; its attributes are set and
-/// cleared as an object's.
 #[test]
 fn an_end_set_on_a_link_object_moves_its_line() {
     let mut s = session();
@@ -375,10 +348,6 @@ fn an_end_set_on_a_link_object_moves_its_line() {
     assert_eq!(features(s.doc(), obj(s.doc(), &job)), std::slice::from_ref(&w.employer));
 }
 
-/// An end of a link object takes one object, whatever the end's multiplicity, which counts the links
-/// at an object: two objects or null are refused, changing nothing, an object and a null, or two
-/// nulls, counted as the two values they are, and one other object is taken, at an end of `0`, whose bound allows no
-/// value, as at one of `2..*`.
 #[test]
 fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
     let mut s = session();
@@ -392,7 +361,6 @@ fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
         let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
         assert!(matches!(refused.reason, Some(Reason::Values(_))), "{values}: {refused}");
     }
-    // Every entry of a list counts, two nulls as two values; only a lone null gives none.
     for values in [json!([w.jim, null]), json!([null, null])] {
         let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
         let two = ValueMisfit::Count { given: 2, lower: 1, upper: Some(1) };
@@ -404,10 +372,6 @@ fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme2");
 }
 
-/// An id given alone keeps the value a slot holds as it is, one rule for a data value (AR-949) and an
-/// object, a link object's end's among them (AR-946): `{"id": don}` at the end don holds changes
-/// nothing, but mends a line a file left at another card; an attribute holding jim keeps him alike;
-/// an id alone of an object the slot does not hold is refused as not held, changing nothing.
 #[test]
 fn an_id_alone_keeps_the_object_a_slot_or_a_link_objects_end_holds() {
     let mut s = session();
@@ -483,8 +447,6 @@ fn ternary_objects(s: &mut S) -> [String; 4] {
     })
 }
 
-/// An association class of three ends, as only a file makes one, is offered no link to draw: the
-/// Link tool draws a link object as a line between two objects.
 #[test]
 fn objects_are_offered_no_link_of_an_association_class_of_three_ends() {
     let mut s = session_shaped(ternary_job);
@@ -494,12 +456,6 @@ fn objects_are_offered_no_link_of_an_association_class_of_three_ends() {
     assert!(links::offers(st, &picked).is_empty());
 }
 
-/// An edit of a link object's end grows only a card whose rows it changed: drawn on diagrams A and B,
-/// its card on B shortened by hand and its line on A left by a merge at jim's card where its end
-/// names don, setting the end to don, by `uml.slot.set` or `uml.link.reconnect`, mends A's line and
-/// keeps B's card at its size, as B's line was right; moving the end onto jim moves both lines, the
-/// cards listing what they did, and B's card keeps its size again. Taking the end away keeps both
-/// lines where they are, so no card lists other rows, and B's keeps its size.
 #[test]
 fn an_end_edit_grows_only_the_cards_whose_rows_it_changed() {
     let mut start = session();
@@ -549,8 +505,6 @@ fn an_end_edit_grows_only_the_cards_whose_rows_it_changed() {
     assert_eq!(size(&s, &card_b), shortened, "B's card lists what it did and keeps its size");
 }
 
-/// `uml.slot.set` refuses an object at a link object's end that the end does not take under `values`,
-/// the input that gave it, and `uml.link.reconnect` under `object`, its own.
 #[test]
 fn an_object_an_end_does_not_take_is_refused_under_the_input_that_gave_it() {
     let mut s = session();
@@ -566,11 +520,6 @@ fn an_object_an_end_does_not_take_is_refused_under_the_input_that_gave_it() {
     }
 }
 
-/// A link object's card, placed as wide as its header, widens to show a value set on it whole,
-/// `salary = 52000`, as it grows taller for it, in the value's undo step, so one undo gives back its
-/// size with the value; a card made wider by hand keeps the room it was given beyond its rows as a
-/// shorter value narrows them; and a row its lines give back, an end
-/// a merge left its line at another card for, never widens it, as it never makes it taller (AR-946).
 #[test]
 fn a_link_objects_card_widens_for_a_value_set_on_it() {
     let mut start = session();
@@ -614,10 +563,6 @@ fn a_link_objects_card_widens_for_a_value_set_on_it() {
     assert_eq!(size(&s).0, f64::from(own).ceil(), "as wide as its own row, not the one given back, {}", rows_width(&s));
 }
 
-/// A link object's end cleared keeps its drawing as an end of any other shape does: its line, its bend
-/// and the note linked to it stay as they were, and its card keeps its size, the line `link.end.line`
-/// at that end; set again, by `uml.slot.set` or `uml.link.reconnect`, the end mends the line in place,
-/// its bend and its note kept, and nothing is found (AR-946).
 #[test]
 fn a_cleared_end_keeps_the_drawing_until_it_is_set_again() {
     let (start, w, d, _, [job, _], [job_line, _], _) = drawn_with_bends_and_a_note();
@@ -642,8 +587,6 @@ fn a_cleared_end_keeps_the_drawing_until_it_is_set_again() {
     }
 }
 
-/// A link object's line taken away by the diagram commands, disconnected or with an end's card
-/// unplaced, leaves its ends to its card, which grows to list them in the same undo step.
 #[test]
 fn a_link_objects_card_grows_when_the_diagram_takes_its_line_away() {
     let mut s = session();
@@ -665,13 +608,6 @@ fn a_link_objects_card_grows_when_the_diagram_takes_its_line_away() {
     assert!(stored(&s) > height && stored(&s) >= asked(&s), "acme unplaced: {} for {}", stored(&s), asked(&s));
 }
 
-/// A link object's card is stored at one size, the one its own rows ask (`figures::fitted_size`),
-/// wherever it is sized (AR-946): placed after a value is set, as wide as that row, not its title;
-/// placed where its line is not drawn, as wide and tall as its end rows; its line then drawn, by
-/// `diagram.connect` or `diagram.connect-all`, shorter and narrower again, as its end rows go;
-/// disconnected or with an end's card unplaced, taller and wider for them, each in one undo step. A
-/// card made larger by hand keeps the room it was given beyond its rows as they come and go, by a line
-/// taken and drawn again and by a value set and cleared, so it is never left under its hand size.
 #[test]
 fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_left() {
     let mut start = session();
@@ -688,13 +624,11 @@ fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_l
         (f64::from(card.rows_width()).ceil(), f64::from(card.height()))
     };
     let place = |s: &mut S| run(s, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0 }));
-    // Placed where its line is drawn: its title is narrower than `salary = 52000`.
     let mut s = reopened(&start, |_| {});
     run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
     let card = place(&mut s);
     assert_eq!(rows(&s, &job, &d), ["salary = 52000"]);
     assert_eq!(size(&s, &card), own(&s), "placed with its line: as wide and tall as its own row");
-    // Placed with no line: it lists its ends, then a line drawn takes them back.
     for cmd in ["diagram.connect", "diagram.connect-all"] {
         let mut s = reopened(&start, |_| {});
         let card = place(&mut s);
@@ -723,7 +657,6 @@ fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_l
         assert_eq!(size(&s, &card), listing, "acme unplaced: as wide and tall as its end rows again");
         s.undo().unwrap();
         assert_eq!(size(&s, &card), drawn);
-        // Made larger by hand: the room it was given beyond its rows kept as its end rows come and go.
         let hand = (drawn.0 + 40.0, drawn.1 + 14.0);
         run(&mut s, "diagram.resize", json!({ "node": card, "width": hand.0, "height": hand.1 }));
         one_step(&mut s, "diagram.disconnect", json!({ "edge": line }));
@@ -733,8 +666,6 @@ fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_l
         run(&mut s, "diagram.unplace", json!({ "nodes": [cards[1]] }));
         assert_eq!(size(&s, &card), (listing.0 + 40.0, listing.1 + 14.0), "by hand: acme unplaced, its end rows and its room");
     }
-    // Made larger by hand, then a value set and cleared: its room kept both ways, the value's row
-    // counted once.
     let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap();
     let salary = json!({ "object": job, "feature": "salary" });
     let mut s = reopened(&start, |_| {});
@@ -755,11 +686,6 @@ fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_l
     assert_eq!(size(&s, &card), hand, "by hand: the value cleared, the size it was made");
 }
 
-/// Every UML command that changes what a link object's card lists sizes the card by its own rows, in
-/// the command's own undo step (AR-946): a name its title or a row says, a role, the type an end with
-/// no role is named by, a literal a value names, a type shown, a value set or cleared, an end's object,
-/// and a line taken with the card it ended at, by `element.remove`.
-/// A command that changes nothing the card lists leaves its size as it is.
 #[test]
 fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     let mut start = session();
@@ -776,7 +702,6 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     let place = run(&mut start, "uml.data-type.add", json!({ "package": w.work, "name": "Place" }));
     let street = run(&mut start, "uml.attribute.add", json!({ "class": place, "name": "street", "type": "String" }));
     run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": "site", "type": place }));
-    // A second Job, whose salary the card tells apart from Job's by their owners' names.
     let hr = run(&mut start, "uml.package.add", json!({ "name": "hr" }));
     let far = run(&mut start, "uml.package.add", json!({ "name": "theDepartmentOfTheLongestNames" }));
     let other_job = run(&mut start, "uml.class.add", json!({ "package": hr, "name": "Job" }));
@@ -858,11 +783,6 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     assert_eq!(size(&s), was, "an object it does not list renamed: its size as it was");
 }
 
-/// A card follows its object becoming a link object, or ceasing to be one, in the command's own undo
-/// step (AR-946): an object's card, at the size an object's card is placed at, given an association
-/// class by `uml.object.set`, takes the size a link object's rows ask; a link object's card, left
-/// shorter than its rows as a file may leave it, its association class taken, follows an object's
-/// rule, grown to its rows, its width kept. Each fails without the fit, and the full scan refuses it.
 #[test]
 fn a_card_follows_its_object_becoming_a_link_object_or_ceasing_to_be_one() {
     enum Then {
@@ -923,10 +843,6 @@ fn a_card_follows_its_object_becoming_a_link_object_or_ceasing_to_be_one() {
     }
 }
 
-/// A link object's card follows a classifier whatever number of classifiers specialize it (AR-946):
-/// of 70 classes specializing Staff, the link object is an instance of the last, so Staff given back
-/// its general, whose attribute a slot the link object kept holds, marks that row inherited again,
-/// `^badge…`, and the card widens for it in the command's own step.
 #[test]
 fn a_link_objects_card_follows_a_classifier_however_many_specialize_it() {
     let mut s = session();
@@ -947,7 +863,6 @@ fn a_link_objects_card_follows_a_classifier_however_many_specialize_it() {
     run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "badgeNumberOfTheLongestKindThereIs", "values": ["7"] }));
     let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
     let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
-    // As a file may leave it: Staff without its general, the slot kept, the card at its rows' size.
     let mut s = reopened(&s, |st| {
         st.destroy(obj(st, &general)).unwrap();
         let (n, l, d) = (obj(st, &card), obj(st, &job), obj(st, &d));
@@ -970,14 +885,9 @@ fn a_link_objects_card_follows_a_classifier_however_many_specialize_it() {
     assert_eq!(size(&s), was, "one undo gives its size back");
 }
 
-/// A link object's card follows the rows another element says for it, in the command's own undo
-/// step (AR-946): the stereotype values its diagram is set to show, a data value one of them holds,
-/// an object a value names by its classifiers' names, and an end's name its sibling end numbers. Each fails without the reach from
-/// that element to the card.
 #[test]
 fn a_link_objects_card_follows_rows_another_element_says() {
     type Made = (S, String, String, String, &'static str, Json);
-    // Its diagram shows the values of a stereotype applied to it, as a file may apply one.
     let shown = || -> Made {
         let mut s = session();
         let w = work(&mut s);
@@ -999,7 +909,6 @@ fn a_link_objects_card_follows_rows_another_element_says() {
         });
         (s, job, d.clone(), card, "uml.stereotype.show-values", json!({ "diagram": d, "show": true }))
     };
-    // A value names an object without a name, `mentor = : Employee`, by its classifier's name.
     let anonymous = || -> Made {
         let mut s = session();
         let w = work(&mut s);
@@ -1014,8 +923,6 @@ fn a_link_objects_card_follows_rows_another_element_says() {
         let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
         (s, job, d, card, "uml.class.rename", json!({ "class": employee, "name": "EmployeeOfTheLongestNameThereIs" }))
     };
-    // An end without a role is named by its type, numbered once its sibling reads alike: the end
-    // cleared has no slot, so only its association reaches the card.
     let numbered = || -> Made {
         let mut s = session();
         let w = work(&mut s);
@@ -1029,7 +936,6 @@ fn a_link_objects_card_follows_rows_another_element_says() {
         let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": link, "x": 0, "y": 0 }));
         (s, link, d, card, "uml.association.set-end", json!({ "association": mentoring, "end": 1, "role": "" }))
     };
-    // A stereotype's value holds a data value, as a file may give it, whose field is renamed.
     let held = || -> Made {
         let mut s = session();
         let w = work(&mut s);
@@ -1079,10 +985,6 @@ fn a_link_objects_card_follows_rows_another_element_says() {
     }
 }
 
-/// Stereotype applications applied to each other, which no command makes but a damaged file may
-/// hold beside one applied to a link object, end the reach of a change to their stereotype: each is
-/// read once. Each link object's card the stereotype is applied to is reached, through any core link
-/// from an application as the card reads it, not one more (AR-946).
 #[test]
 fn applications_applied_to_each_other_end_the_reach_of_a_change() {
     let mut s = session();
@@ -1116,9 +1018,6 @@ fn applications_applied_to_each_other_end_the_reach_of_a_change() {
     assert_eq!(archforge_uml::testing::cards_reached() - was, 2, "the cards of job and other, and not alone's");
 }
 
-/// `uml.link.list` names each end of a link as `uml.slot.list` does, by the name `uml.slot.set` finds
-/// it by: a link object's two ends without a role that read alike `Person 1` and `Person 2`, and a
-/// plain link's ends without a role by their types (AR-946).
 #[test]
 fn uml_link_list_names_each_end_as_uml_slot_list_does() {
     let mut s = session();
@@ -1155,11 +1054,6 @@ fn uml_link_list_names_each_end_as_uml_slot_list_does() {
     assert_eq!(link["ends"][1]["object"]["id"], json!(w.don), "the listed name sets that end");
 }
 
-/// The name `uml.slot.list` gives each feature of a link object is the one `uml.slot.set` and
-/// `uml.slot.clear` find it by, and nothing else (AR-946): an end without a role by its type's name,
-/// an attribute by its own, each exactly first and else whatever the case, ends and attributes alike;
-/// a name two features answer to whatever the case is refused, naming both. Two ends that read alike
-/// are `Company 1` and `Company 2`, and `Company` names neither.
 #[test]
 fn a_link_objects_features_are_found_by_the_names_uml_slot_list_gives_them_alone() {
     let mut start = session();
@@ -1179,7 +1073,6 @@ fn a_link_objects_features_are_found_by_the_names_uml_slot_list_gives_them_alone
     let mut s = reopened(&start, |_| {});
     let names: Vec<String> = listed(&mut s).into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["company", "Person", "Company"]);
-    // Each listed name, given back, finds that feature and no other.
     for (name, id) in listed(&mut s) {
         let mut s = reopened(&start, |_| {});
         one_step(&mut s, "uml.slot.clear", json!({ "object": link, "feature": name }));
@@ -1198,7 +1091,6 @@ fn a_link_objects_features_are_found_by_the_names_uml_slot_list_gives_them_alone
     assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::SharedName, .. })), "{:?}", e.reason);
     assert!(e.message.contains("may have 2 features named COMPANY: company of Hire and the end Company of Hire;"), "{}", e.message);
     refusal(&mut s, "uml.slot.clear", json!({ "object": link, "feature": "COMPANY" }));
-    // A role that reads as the other end's type: the two are numbered, and the name alone is neither.
     let mut s = reopened(&start, |_| {});
     run(&mut s, "uml.slot.clear", json!({ "object": link, "feature": "company" }));
     run(&mut s, "element.remove", json!({ "ids": [attribute] }));
@@ -1215,8 +1107,6 @@ fn a_link_objects_features_are_found_by_the_names_uml_slot_list_gives_them_alone
     assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::NotItsFeature, .. })), "Company names neither end, {:?}", e.reason);
 }
 
-/// A link object's line whose end card is nested in another card goes when that card is unplaced,
-/// and the link object's card, left on the diagram, grows to list its ends.
 #[test]
 fn a_link_objects_card_grows_when_a_card_holding_an_end_is_unplaced() {
     let mut s = session();
@@ -1239,9 +1129,6 @@ fn a_link_objects_card_grows_when_a_card_holding_an_end_is_unplaced() {
     assert!(stored(&s) > height && stored(&s) >= asked(&s), "{} for {}", stored(&s), asked(&s));
 }
 
-/// An end of the association class that the class at the other end owns, as a file may have it, is a
-/// link object's feature as the association class's own ends are: `uml.slot.set` names it by its id and
-/// moves it, and the link object lists its slot.
 #[test]
 fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
     use archforge_uml::{association, class};
@@ -1252,7 +1139,6 @@ fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
         let (job, end, person) = (obj(st, &w.job), obj(st, &w.employer), obj(st, &person));
         st.remove_value(job, association::OWNED_END, &Value::Ref(end)).unwrap();
         st.push(person, class::OWNED_ATTRIBUTE, Value::Ref(end)).unwrap();
-        // memberEnd, which ownedEnd subsets, lost it too.
         st.push(job, association::MEMBER_END, Value::Ref(end)).unwrap();
     });
     let st = s.doc();
@@ -1265,10 +1151,6 @@ fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
     assert!(listed(&mut s, "uml.slot.list", "features", json!({ "object": job })).contains(&w.employer), "listed");
 }
 
-/// A link object whose file holds two slots for one end is refused a new object at that end, as the
-/// end's shape (`link.end.shape`), by uml.slot.set and by uml.link.reconnect alike, even onto the
-/// object there already; its card lists both while its line is drawn, the line showing one,
-/// so that what to clear is in sight; uml.slot.clear takes both, and the end is set again.
 #[test]
 fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     let mut s = session();
@@ -1301,8 +1183,6 @@ fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
 }
 
-/// A link object's end slot that a file gives a second object is left with one alone when the end is
-/// set, by uml.slot.set or uml.link.reconnect, even to the object its first value names already.
 #[test]
 fn a_link_objects_end_slot_with_two_objects_keeps_one_when_set_to_its_first() {
     let mut s = session();
@@ -1330,9 +1210,6 @@ fn a_link_objects_end_slot_with_two_objects_keeps_one_when_set_to_its_first() {
     assert_eq!(named(&s), vec![w.don.clone()], "uml.link.reconnect leaves don alone");
 }
 
-/// A link object's end whose object its line does not show there keeps its row on the card, as a merge
-/// leaves it when one side moved the end and the other drew the line to the old object; the end its
-/// line shows is left to the line.
 #[test]
 fn a_link_objects_end_its_line_shows_another_object_at_stays_on_its_card() {
     let mut s = session();
@@ -1352,8 +1229,6 @@ fn a_link_objects_end_its_line_shows_another_object_at_stays_on_its_card() {
     assert_eq!(rows(&s, &job, &d), ["employee = jim"], "the end the line shows wrongly, on the card");
 }
 
-/// A link object's end slot that a file gives a second object beside the one its line shows keeps its
-/// row on the card, both values in sight, where the line would hide the second (AR-946).
 #[test]
 fn a_link_objects_end_slot_with_a_second_object_keeps_its_row_on_its_card() {
     let mut s = session();
@@ -1371,8 +1246,6 @@ fn a_link_objects_end_slot_with_a_second_object_keeps_its_row_on_its_card() {
     assert!(listed.len() == 1 && listed[0].starts_with("employee = ") && ["don", "jim"].iter().all(|o| listed[0].contains(o)), "{listed:?}");
 }
 
-/// A file's instance that both an association and an association class classify stays a link of
-/// the association, whichever it names first: never a link object.
 #[test]
 fn an_association_before_an_association_class_keeps_a_link_its_own() {
     use archforge_uml::{ASSOCIATION, ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, PACKAGE, PROPERTY};
@@ -1410,9 +1283,6 @@ fn an_association_before_an_association_class_keeps_a_link_its_own() {
     assert!(links::is_link(st, obj(st, &both)) && !links::is_link_object(st, obj(st, &both)));
 }
 
-/// `uml.link.add` tells an agent how to draw what it makes: a diamond with legs for a link of an
-/// association of three ends or more, and for a link object of an association class of as many,
-/// which only a file makes, its card alone.
 #[test]
 fn link_add_says_a_link_object_of_three_ends_is_drawn_as_its_card() {
     let specs = links::specs();
@@ -1421,8 +1291,6 @@ fn link_add_says_a_link_object_of_three_ends_is_drawn_as_its_card() {
     assert!(add.params.contains("a link object of an association class of three ends or more, which only a file makes, is drawn as its card alone"));
 }
 
-/// A link of an association class of three ends, as only a file makes one, is a link object but no
-/// n-ary link: its slots draw no legs, and an end set takes one object in one undo step.
 #[test]
 fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
     let mut s = session_shaped(ternary_job);
@@ -1441,9 +1309,6 @@ fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
     assert!(s.doc().alive().all(|o| s.doc().class_of(o).ok() != Some(archforge_diagram::EDGE)), "no leg anywhere");
 }
 
-/// A row a slot's path takes off a link object's card is never among the rows its line gives back: a
-/// merge that leaves an end its line does not say gives back what that end's row needs, just what the
-/// card grew by, while the path keeps another row off it (AR-951).
 #[test]
 fn a_row_a_path_takes_off_is_never_given_back() {
     let mut s = session();
@@ -1469,12 +1334,6 @@ fn a_row_a_path_takes_off_is_never_given_back() {
     assert!(given_back(&s) > 0.0 && (given_back(&s) - (height(&s) - before)).abs() < 0.01, "{} given back", given_back(&s));
 }
 
-/// Whatever draws a path of a link object's slot, moves it or takes it away, its card keeps the size
-/// its own rows ask, in the command's own undo step (AR-951): `uml.slot.show-path` both ways,
-/// `diagram.disconnect`, the card at its end unplaced, `uml.slot.set` to an object the diagram does
-/// not show and to one it does, `uml.slot.clear`, and `element.remove` of the object its value names. A
-/// card made larger by hand keeps the room it was given beyond its rows. An end of the link is drawn as
-/// no path, nor taken off as one, refused for a reason of its own: its line says it.
 #[test]
 fn a_link_objects_card_follows_its_rows_as_its_paths_come_and_go() {
     let mut start = session();
@@ -1541,17 +1400,12 @@ fn a_link_objects_card_follows_its_rows_as_its_paths_come_and_go() {
     assert_eq!((path(&start), size(&start)), (Some(edge), fitted(&start)), "moved to another object's card, the path's edge and the card stay");
 }
 
-/// The findings of `rule` that `uml.object.findings` lists, each by its subjects.
 fn found(s: &mut S, rule: &str) -> Vec<Vec<String>> {
     let out = s.execute("uml.object.findings", &json!({})).unwrap().value;
     let of_rule = out["findings"].as_array().unwrap().iter().filter(|f| f["rule"] == rule);
     of_rule.map(|f| f["subjects"].as_array().unwrap().iter().map(|u| u.as_str().unwrap().to_string()).collect()).collect()
 }
 
-/// A link object's line that a merge left at jim's card, where its end names don, is `link.end.line`
-/// until the end is set to don, by uml.link.reconnect or uml.slot.set, which moves it back to don's
-/// card in one step; its line on another diagram, at the right cards, keeps its bends, and setting the
-/// end to don again changes nothing.
 #[test]
 fn a_links_line_at_another_card_goes_back_when_its_end_is_set_to_the_object_it_names() {
     let mut start = session();
@@ -1584,13 +1438,6 @@ fn a_links_line_at_another_card_goes_back_when_its_end_is_set_to_the_object_it_n
     }
 }
 
-/// Setting a cleared end of a link object draws what setting it directly draws (AR-946): the end is
-/// set as it is set from the object whose card its line is drawn at. With jim's card on the diagram,
-/// the line moves onto it; with none, the line goes and the card lists the end; set to don, at whose
-/// card the line is drawn, nothing moves. Each by `uml.slot.set` and by `uml.link.reconnect`, against
-/// the same set made directly, the lines, their bends, the card's rows and size and what is found
-/// alike. Set directly to the object it names already, an end keeps a line a merge left at another
-/// card as it is, found as `link.end.line`, and changes nothing.
 #[test]
 fn setting_a_cleared_end_draws_what_setting_it_directly_draws() {
     use archforge_diagram::edge;
@@ -1618,7 +1465,6 @@ fn setting_a_cleared_end_draws_what_setting_it_directly_draws() {
                 }
             }
             one_step(&mut cleared, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
-            // Set directly to don, it changes nothing, so it keeps no undo step.
             run(&mut direct, cmd, p.clone());
             one_step(&mut cleared, cmd, p);
             let alike = |s: &mut S| (drawing(s, &d), rows(s, &job, &d), size(s), found(s, "link.end.line"));
@@ -1648,9 +1494,6 @@ fn setting_a_cleared_end_draws_what_setting_it_directly_draws() {
     assert_eq!((drawing(&s, &d), found(&mut s, "link.end.line")), before, "set directly to don, which it names: nothing changes");
 }
 
-/// A link object's card whose line a merge left between the wrong cards at both ends lists both ends,
-/// drawn taller than its node by what the line gives back; once that line is disconnected, its node
-/// keeps the height the card was drawn at, so the rows still fit (AR-946).
 #[test]
 fn a_link_objects_card_keeps_the_rows_its_stale_line_gave_back_once_the_line_goes() {
     use archforge_diagram::edge;
@@ -1671,8 +1514,6 @@ fn a_link_objects_card_keeps_the_rows_its_stale_line_gave_back_once_the_line_goe
     assert_eq!(height(&s), asks, "the card keeps the height it was drawn at, past the {stored} its node had");
 }
 
-/// The shapes a file may give the end `end` of the link `l` other than one slot of one value naming an
-/// object, each with the edit that makes it, `other` the object a second value or slot names.
 fn misshapen() -> Vec<(links::EndShape, fn(&mut Store, Obj, Obj, Obj))> {
     use links::EndShape::{NoObject, NoSlot, Slots, Values};
     fn held(st: &Store, l: Obj, end: Obj) -> Obj {
@@ -1709,12 +1550,6 @@ fn misshapen() -> Vec<(links::EndShape, fn(&mut Store, Obj, Obj, Obj))> {
     ]
 }
 
-/// Every shape a file may give a link's end other than one slot naming one object, at a link object
-/// and at a plain link drawn with their lines: `link.end.shape` finds it, about the link and the end,
-/// but an end without a slot, not given yet; and every command that reads or writes a link, its slots or its line, run on it, is refused typed
-/// under a parameter or carried out, never a store error. A command that sets the end, by
-/// uml.link.reconnect or a link object's uml.slot.set, leaves it naming the object given, its lines at
-/// that object's card, but where it has several slots, which it refuses as `link.end.shape`.
 #[test]
 fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
     let mut start = session();
@@ -1731,7 +1566,6 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
             let mut s = fresh();
             let held = |s: &S| links::end_object(s.doc(), obj(s.doc(), l), obj(s.doc(), end));
             assert_eq!(held(&s), Err(shape), "{shape:?} at {l}");
-            // An end without a slot is not given yet, which is no finding.
             let expected = if shape == links::EndShape::NoSlot { vec![] } else { vec![vec![l.clone(), end.clone()]] };
             assert_eq!(found(&mut s, "link.end.shape"), expected, "{shape:?} at {l}");
             let sets = [
@@ -1768,9 +1602,7 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
                     Ok(_) => {}
                     Err(EngineError::Failed { error, .. }) => {
                         assert!(error.key.is_some(), "{said}: a store error, {error}");
-                        // A plain link has no slots for uml.slot.set to set.
                         let several = setting && shape == links::EndShape::Slots(2) && (cmd == &"uml.link.reconnect" || l == &job);
-                        // What mends it: a link object's slots cleared, a plain link drawn again.
                         let mend = if l == &job { EndMend::Clear } else { EndMend::Redraw };
                         let typed = matches!(error.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape(m), .. }) if m == mend);
                         assert!(!several || typed, "{said}: refused as link.end.shape, mended by {mend:?}, {error}");
@@ -1783,10 +1615,6 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
     }
 }
 
-/// What the agents' manual, `uml.object.findings`' help and the README say of an end of several
-/// slots is what the commands give (AR-946): `uml.link.reconnect` and `uml.slot.set` refuse it at a link
-/// object as `EndShape(Clear)` and `uml.link.reconnect` at a plain link as `EndShape(Redraw)`, each
-/// named where the finding is described, and none says the commands set it whole.
 #[test]
 fn the_docs_say_the_refusals_an_end_of_several_slots_gets() {
     let mut start = session();
@@ -1821,8 +1649,6 @@ fn the_docs_say_the_refusals_an_end_of_several_slots_gets() {
     assert!(!help.contains("refuse to act on but to set whole"), "the help says the commands set such an end whole");
 }
 
-/// Every line on the diagram `d`, a note's link among them: its id, the ids of the two things it joins
-/// and where its bends are.
 fn drawing(s: &S, d: &str) -> Vec<(String, String, String, Vec<String>)> {
     use archforge_diagram::{diagram, edge, point};
     let st = s.doc();
@@ -1835,10 +1661,6 @@ fn drawing(s: &S, d: &str) -> Vec<(String, String, String, Vec<String>)> {
     lines.map(|e| (id_of(st, e), joins(e, edge::SOURCE), joins(e, edge::TARGET), bends(e))).collect()
 }
 
-/// The work model with a link object, job, and a plain link, knows, both don to acme, each drawn from
-/// don's card to acme's with a bend and a note linked to its line; jim's card beside them: the
-/// session, the model, the diagram, its cards (don's, acme's, jim's), the two links, their lines and
-/// knows's two ends.
 type Drawn = (S, Work, String, Vec<String>, [String; 2], [String; 2], [String; 2]);
 
 fn drawn_with_bends_and_a_note() -> Drawn {
@@ -1858,11 +1680,6 @@ fn drawn_with_bends_and_a_note() -> Drawn {
     (start, w, d, nodes, [job, knows], [job_line, knows_line], [ends[0].clone(), ends[1].clone()])
 }
 
-/// A drawn binary link whose other end a file left of another shape, a link object or a plain link,
-/// takes its end set to another object, by uml.link.reconnect and a link object's uml.slot.set, in one
-/// step: as its one line could join nothing, every drawing of it stays as it was, its bend and the
-/// note linked to it, and the line is `link.end.line` at that end; setting the other end then moves
-/// the line onto both ends' cards, and nothing is found (AR-946).
 #[test]
 fn an_end_set_beside_an_end_of_another_shape_keeps_the_drawing_until_that_end_is_set() {
     let (start, w, d, nodes, [job, knows], [job_line, knows_line], knows_ends) = drawn_with_bends_and_a_note();
@@ -1881,7 +1698,6 @@ fn an_end_set_beside_an_end_of_another_shape_keeps_the_drawing_until_that_end_is
                 assert_eq!(drawing(&s, &d), before, "{said}: every line, bend and note link as it was");
                 let at_this = vec![l.clone(), this.clone(), line.clone(), nodes[0].clone(), w.jim.clone(), w.don.clone()];
                 assert!(found(&mut s, "link.end.line").contains(&at_this), "{said}: its line found at don's card");
-                // Several slots are taken away, or the link drawn again, as link.end.shape says.
                 if let links::EndShape::Slots(_) = shape {
                     continue;
                 }
@@ -1895,10 +1711,6 @@ fn an_end_set_beside_an_end_of_another_shape_keeps_the_drawing_until_that_end_is
     }
 }
 
-/// A link object drawn as its line on one diagram and as its card alone on another, Lone, its first
-/// end left by a file without a slot and its second empty: its first end set, by uml.link.reconnect
-/// or uml.slot.set, keeps every line as it was, as its line can join nothing yet, and grows its card
-/// on Lone, sized while it listed no first end, for the row that end lists now (AR-946).
 #[test]
 fn an_end_set_beside_an_end_of_another_shape_grows_a_card_for_the_row_it_lists() {
     use links::EndShape::{NoSlot, Values};
@@ -1932,10 +1744,6 @@ fn an_end_set_beside_an_end_of_another_shape_grows_a_card_for_the_row_it_lists()
     }
 }
 
-/// A drawn binary link both of whose ends a file left of another shape, two empty slots among them,
-/// takes one end set, then the other, each in one step, onto the objects whose cards its line joins
-/// already: its drawing stays through both, its bend and the note linked to it, and nothing is found
-/// after (AR-946).
 #[test]
 fn a_link_with_both_ends_of_another_shape_keeps_its_drawing_as_each_end_is_set() {
     let (start, w, d, _, [job, knows], _, knows_ends) = drawn_with_bends_and_a_note();
@@ -1959,9 +1767,6 @@ fn a_link_with_both_ends_of_another_shape_keeps_its_drawing_as_each_end_is_set()
     }
 }
 
-/// A link object's end whose one value names a plain link, as a file may give it, names no object: it
-/// is `link.end.shape`, not an object of another type at the end, and the link reads no object there
-/// (AR-946).
 #[test]
 fn a_links_end_naming_a_plain_link_names_no_object() {
     let mut start = session();
@@ -1982,9 +1787,6 @@ fn a_links_end_naming_a_plain_link_names_no_object() {
     assert_eq!(links::link_ends(s.doc(), l).into_iter().find(|(end, _)| *end == employee), Some((employee, None)), "no object at employee");
 }
 
-/// A binary link's line is paired with its ends by side, its first end at the source and its second
-/// at the target, whatever the first holds: with the first end left without a value by a file, the
-/// line at the second end's object is no stale line (AR-946).
 #[test]
 fn a_links_line_keeps_its_second_end_at_the_target_whatever_the_first_holds() {
     let mut start = session();
@@ -2004,11 +1806,6 @@ fn a_links_line_keeps_its_second_end_at_the_target_whatever_the_first_holds() {
     assert_eq!(found(&mut s, "link.end.shape"), [[job.clone(), w.employee.clone()]]);
 }
 
-/// Setting a link's end to the object it names already, with that end's line at another card on one
-/// diagram, moves that end of that line alone: a line elsewhere at the other end keeps its card and its
-/// bend. With the other end left without a value, so no line of the link can be drawn, it changes
-/// nothing, every line kept, and setting that other end then moves both lines onto both ends' cards
-/// (AR-946).
 #[test]
 fn setting_an_end_to_its_own_object_mends_only_that_ends_lines() {
     use archforge_diagram::edge;
@@ -2050,9 +1847,6 @@ fn setting_an_end_to_its_own_object_mends_only_that_ends_lines() {
     }
 }
 
-/// A link's line at an object's card where its end is not given yet, as a merge or a file leaves it, is
-/// `link.end.line` about the link, the end, the line, the card, the end again as what names no object
-/// there, and the object the card shows; the same link undrawn is no finding (AR-946).
 #[test]
 fn a_links_line_at_an_end_not_given_yet_is_found() {
     let mut start = session();
@@ -2078,8 +1872,6 @@ fn a_links_line_at_an_end_not_given_yet_is_found() {
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
 }
 
-/// A link's line drawn to a note at an end not given yet, as a merge may leave it, is `link.end.line`
-/// about the link, the end, the line and the note, which shows nothing (AR-946).
 #[test]
 fn a_links_line_on_a_note_at_an_end_not_given_yet_is_found() {
     let mut start = session();
@@ -2098,9 +1890,6 @@ fn a_links_line_on_a_note_at_an_end_not_given_yet_is_found() {
     assert_eq!(found(&mut s, "link.end.shape"), Vec::<Vec<String>>::new(), "an end not given yet");
 }
 
-/// A link a file gave no slot at all, its line drawn between two cards, is `link.end.line` at each end,
-/// about the link, the end, the line, the card there and the object it shows; the same link undrawn is
-/// no finding (AR-946).
 #[test]
 fn a_link_without_any_slot_is_found_only_where_its_line_is_drawn() {
     let mut start = session();
@@ -2125,9 +1914,6 @@ fn a_link_without_any_slot_is_found_only_where_its_line_is_drawn() {
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
 }
 
-/// A link object's end whose stale line is drawn to the card of the object the end holds, nested in a
-/// package's card, goes to that nested card when the end is set to that object, as it ended at a
-/// nested card before (AR-946).
 #[test]
 fn setting_an_end_to_its_own_object_mends_its_line_onto_a_nested_card() {
     use archforge_diagram::edge;
@@ -2146,10 +1932,6 @@ fn setting_an_end_to_its_own_object_mends_its_line_onto_a_nested_card() {
     assert_eq!(id_of(st, source), don, "back at don's card in the package's");
 }
 
-/// An n-ary link's leg that a merge left starting at another link's diamond, or at a note, though it
-/// ends at the object its end names, is `link.end.line` about the card it starts at, the link itself as
-/// what that side should show, and what the card shows; setting the end to the object it names puts the leg back on its own diamond in one step, its
-/// other legs as they are (AR-946).
 #[test]
 fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     use archforge_diagram::edge;
@@ -2179,7 +1961,6 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     let own: Vec<[String; 2]> = cards.iter().map(|card| [diamonds[0].clone(), card.clone()]).collect();
     assert_eq!(sides(&s), own, "each leg from its own diamond to its object's card");
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new());
-    // At a note, which shows nothing, the leg is found by the note at its start and mended alike.
     let note = run(&mut start, "diagram.note", json!({ "diagram": d, "text": "Ask about teams", "x": 900, "y": 0 }));
     let mut s = reopened(&start, |st| st.set(obj(st, &legs[0]), edge::SOURCE, Value::Ref(obj(st, &note))).unwrap());
     assert_eq!(found(&mut s, "link.end.line"), [vec![one.clone(), ends[0].clone(), legs[0].clone(), note.clone(), one.clone()]]);
@@ -2187,40 +1968,27 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     assert_eq!(sides(&s), own, "back on its own diamond from the note");
 }
 
-/// How a damaged file or a merge may leave a line of a link on its diagram ([`archforge_diagram::drawable`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineShape {
-    /// Between the cards of the objects its ends name, a leg from its own diamond.
     Right,
-    /// A side at nothing, as a store changed in memory may leave it; no file opens so.
     NoSource,
     NoTarget,
-    /// A side at a card of another diagram, which a file may give.
     SourceElsewhere,
     TargetElsewhere,
-    /// A side at another line, which a file may give.
     SourceAtLine,
     TargetAtLine,
     SourceAtNote,
     TargetAtNote,
-    /// Both sides at jim's card, which no end names at either side.
     BothAtJim,
-    /// A leg's start at another link's diamond.
     SourceAtAnotherDiamond,
 }
 
-/// The table's model: job, a link object, and knows, a plain link, both don to acme, and one, a
-/// link of three ends (don, jim, acme), whose diamond and two's stand on one diagram with the cards
-/// of don, acme and jim; job's line, knows's and one's first leg each with a bend and a note linked;
-/// a second note for a side left at a note; jim's card on another diagram.
 struct Table {
     start: S,
     w: Work,
     d: String,
-    /// The cards of don, acme and jim.
     cards: [String; 3],
     away: String,
-    /// One's other two legs.
     legs: [String; 2],
     notes: [String; 2],
     diamonds: [String; 2],
@@ -2280,7 +2048,6 @@ fn table() -> Table {
     }
 }
 
-/// Runs `cmd` as [`one_step`] does where it changes the model, and checks it changed nothing else.
 fn step(s: &mut S, cmd: &str, p: Json) {
     let before = picture(s.doc());
     run(s, cmd, p);
@@ -2293,16 +2060,6 @@ fn step(s: &mut S, cmd: &str, p: Json) {
     }
 }
 
-/// Every way a damaged file or a merge may leave a link's line (none at its source or its target, at
-/// a note at either, both at a card no end names, a leg's start at another link's diamond) crossed with
-/// every shape it may leave either end in, at a link object, a plain link and a link of three ends:
-/// the link object's card leaves an end's row to its line only where the line is drawn between two
-/// cards and shows that end's object there, and is drawn taller by the rows it lists past that;
-/// `link.end.line` finds each side at a card of another object, at any card where the end has no slot,
-/// and at no card whatever the end holds, a leg's start at another card than its own diamond whatever
-/// its slot holds, and `link.end.shape` each end of another shape; and setting
-/// either end to its object, one step, or refused as several slots, keeps every line and note link of
-/// the diagram, the bends of each whose cards stay (AR-946).
 #[test]
 fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
     use archforge_diagram::edge;
@@ -2325,8 +2082,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
         if nary {
             drawn.push(SourceAtAnotherDiamond);
         }
-        // Where the line's sides are, a leg's source at its own diamond and its target at don's card;
-        // a line of another link for a side left at a line.
         let (source, target) = if nary { (&t.diamonds[0], &t.cards[0]) } else { (&t.cards[0], &t.cards[1]) };
         let other_line = if nary { &t.lines[1] } else { &t.legs[1] };
         let here: Vec<&String> = t.cards.iter().chain(&t.notes).chain(&t.diamonds).collect();
@@ -2348,7 +2103,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                 BothAtJim => Some(t.cards[2].clone()),
                 _ => Some(target.clone()),
             };
-            // The card of the diagram at each side, none where the side is at no card of it.
             let (at_source, at_target) = [&raw_source, &raw_target].map(|raw| raw.clone().filter(|r| here.contains(&r))).into();
             let place = |st: &mut Store| {
                 for (side, at) in [(edge::SOURCE, &raw_source), (edge::TARGET, &raw_target)] {
@@ -2368,7 +2122,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                     }
                 };
                 let mut s = reopened(&t.start, shaped);
-                // What the findings report.
                 let mut expected: Vec<(String, String, String)> = Vec::new();
                 let mut judge = |end: usize, card: &Option<String>, wants: Option<&String>, should: String| {
                     let elsewhere = match (card, wants) {
@@ -2387,8 +2140,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                         judge(end, card, held.then_some(&objects[end]), should);
                     }
                 } else if shape_of(0) != Some(EndShape::NoSlot) {
-                    // A leg is its end's slot's whatever the slot holds, judged at its start whatever
-                    // that is, and at its card by the object its end names; an end without a slot has none.
                     let held = shape_of(0).is_none();
                     judge(0, &at_source, Some(link), link.clone());
                     judge(0, &at_target, held.then_some(&objects[0]), if held { objects[0].clone() } else { ends[0].clone() });
@@ -2408,8 +2159,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                     .collect();
                 let shaped_found: Vec<Vec<String>> = found(&mut s, "link.end.shape").into_iter().filter(|f| f[0] == *link).collect();
                 assert_eq!(shaped_found, misshapen, "{said}: link.end.shape");
-                // What the card shows: an end's row is left to the line only where the line is drawn
-                // between two cards and shows that end's object at its side.
                 if link == &t.job {
                     let between = at_source.is_some() && at_target.is_some();
                     let on_line = |end: usize, card: &Option<String>| {
@@ -2425,7 +2174,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                     let back = figures::rows_given_back(s.doc(), obj(s.doc(), link), obj(s.doc(), &t.d));
                     assert_eq!(back > 0.0, listed.contains(&true), "{said}: drawn {back} taller for the rows it lists");
                 }
-                // Setting either end to its object keeps every drawing it can keep.
                 for end in 0..2 {
                     let mut s = reopened(&t.start, shaped);
                     let p = json!({ "link": link, "end": end, "object": objects[end] });
@@ -2449,10 +2197,6 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
     }
 }
 
-/// Setting a link's end to another object moves its line onto that object's card and, at its other
-/// side, onto a card of the object there, nested in a package's card or not; where the diagram shows
-/// no card of that other object, as after a merge that moved the other end, the line keeps that side
-/// where it is, found as `link.end.line`, and is not taken away (AR-946).
 #[test]
 fn setting_an_end_keeps_its_line_at_the_other_ends_card_nested_or_not_on_the_diagram() {
     use archforge_diagram::edge;
@@ -2483,9 +2227,6 @@ fn setting_an_end_keeps_its_line_at_the_other_ends_card_nested_or_not_on_the_dia
     assert_eq!(found(&mut s, "link.end.line"), [at_acme], "found at acme's card");
 }
 
-/// A link's line a merge left at jim's card at an end that names don, on a diagram that shows no card
-/// of don, stays as it is when the end is set to don, which it cannot show there: still found, never
-/// taken away (AR-946).
 #[test]
 fn setting_an_end_to_its_own_object_keeps_a_line_it_cannot_mend() {
     use archforge_diagram::edge;
@@ -2505,10 +2246,6 @@ fn setting_an_end_to_its_own_object_keeps_a_line_it_cannot_mend() {
     assert_eq!(found(&mut s, "link.end.line"), [at_jim]);
 }
 
-/// A link object's card sized while its line said both ends, whose line a merge left at jim's card at
-/// an end that names don, on a diagram that shows no card of don: setting the end to don, by
-/// uml.link.reconnect or uml.slot.set, moves no side of the line, so it changes nothing, the card's
-/// size among it, and leaves no undo step (AR-946).
 #[test]
 fn setting_an_end_to_its_own_object_that_moves_no_line_leaves_the_card_as_it_is() {
     use archforge_diagram::edge;
@@ -2540,10 +2277,6 @@ fn setting_an_end_to_its_own_object_that_moves_no_line_leaves_the_card_as_it_is(
     }
 }
 
-/// A leg of a link of three ends whose slot a merge emptied, or gave a second value, is still its
-/// link's leg, by what the slot is alone: drawn as a leg, selected as its link, moved by its own
-/// handle and not a line's; no new leg is drawn for that slot, as it names no one object; and
-/// uml.link.reconnect sets the end, the same leg moving onto the object's card, in one step (AR-946).
 #[test]
 fn an_nary_links_leg_whose_slot_holds_other_than_one_object_stays_its_leg_and_follows_its_end() {
     use archforge_diagram::edge;
@@ -2589,9 +2322,6 @@ fn an_nary_links_leg_whose_slot_holds_other_than_one_object_stays_its_leg_and_fo
     }
 }
 
-/// A line of `element` on the diagram `d` from the node `source` to `target`, made in the store as a
-/// file or a merge may hold one beside another of the same element on one diagram, which no command
-/// draws.
 fn edge_in(st: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Obj {
     use archforge_diagram::edge;
     let e = st.create(archforge_diagram::EDGE).unwrap();
@@ -2602,8 +2332,6 @@ fn edge_in(st: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Ob
     e
 }
 
-/// A node of `element` on the diagram `d` at `(x, y)`, `width` by `height`, made in the store as a file
-/// or a merge may hold a second beside another of the same element on one diagram.
 fn node_in(st: &mut Store, d: Obj, element: Obj, (x, y, width, height): (f64, f64, f64, f64)) -> Obj {
     use archforge_diagram::node;
     let n = st.create(archforge_diagram::NODE).unwrap();
@@ -2615,7 +2343,6 @@ fn node_in(st: &mut Store, d: Obj, element: Obj, (x, y, width, height): (f64, f6
     n
 }
 
-/// The height the card of a link object `element` is stored at on `d`, and the height it is drawn at.
 fn card_heights(s: &S, element: &str, card: &str, d: &str) -> (f64, f64) {
     let st = s.doc();
     let stored = archforge_diagram::grid::bounds_of(st, obj(st, card)).height;
@@ -2623,13 +2350,6 @@ fn card_heights(s: &S, element: &str, card: &str, d: &str) -> (f64, f64) {
     (stored, figures::card(st, obj(st, element), obj(st, d)).unwrap().drawn_height(stored, back, 1.0))
 }
 
-/// A link object drawn once or twice on one diagram, every line of it left by a merge at jim's card at
-/// an end that names don, so that its card is drawn taller by that end's row: its node holds its own
-/// height alone, never the row its lines give back, whatever edits its card: a line of two taken
-/// away, which leaves the other giving the row back, and a value set, which grows it by that value's
-/// row alone; once the end is mended, by uml.link.reconnect or uml.slot.set, the card is drawn at its
-/// node's height again, and that is the height its rows ask. diagram.get reads its own height, and its
-/// rows as fitting, as the canvas draws them (AR-946).
 #[test]
 fn a_link_objects_card_is_back_at_its_own_height_once_its_lines_are_mended() {
     use archforge_diagram::edge;
@@ -2680,11 +2400,6 @@ fn a_link_objects_card_is_back_at_its_own_height_once_its_lines_are_mended() {
     }
 }
 
-/// A link object drawn twice on one diagram, one line joining the objects its ends name and one a
-/// merge left at jim's card at the end that names don, its card made shorter than its rows by hand:
-/// the stale line taken away, disconnected or with jim's card unplaced, or its end mended, leaves the
-/// card the size it was given, as the row that line gave back is the other line's to say and the
-/// card's own rows are those it had (AR-946).
 #[test]
 fn a_link_objects_card_sized_by_hand_keeps_its_size_when_its_stale_line_goes_or_is_mended() {
     let mut start = session();
@@ -2721,11 +2436,6 @@ fn a_link_objects_card_sized_by_hand_keeps_its_size_when_its_stale_line_goes_or_
     }
 }
 
-/// A link object's card at the most rows a card lists, each an attribute's slot, whose line a merge
-/// left at jim's card at the end that names don: that end's row takes the last attribute's place on
-/// the card at the same height. A value set on that attribute then widens the card for its own rows,
-/// those it lists once the end is mended, the long value among them, never for the end's row
-/// (AR-946).
 #[test]
 fn a_link_objects_card_at_its_most_rows_widens_for_its_own_rows_past_a_stale_ends_row() {
     let mut start = session();
@@ -2756,9 +2466,6 @@ fn a_link_objects_card_at_its_most_rows_widens_for_its_own_rows_past_a_stale_end
     assert_eq!(width, f64::from(mended.rows_width()).ceil(), "as wide as the rows it lists once mended, the long value among them");
 }
 
-/// A link of three ends drawn twice on one diagram, a leg of each left by a merge at jim's card at an
-/// end that names don: taking one diamond's leg away and mending the end leaves every card, the
-/// diamonds and the objects', at the size it had, as no card lists what a leg says (AR-946).
 #[test]
 fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
     use archforge_diagram::edge;
@@ -2799,9 +2506,6 @@ fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
     assert_eq!((sizes(&s), found(&mut s, "link.end.line").len()), (before, 0), "mended");
 }
 
-/// What a command's fit cost, counted on this thread (`archforge_uml::testing`): the link objects'
-/// cards its reach found, the objects the reach read to find them, and the times a link object's card
-/// was sized by its own rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cost {
     cards: usize,
@@ -2809,21 +2513,8 @@ struct Cost {
     sized: usize,
 }
 
-/// What sizing a link object's card costs a command follows what the command changed, never the
-/// model (AR-946), counted as [`Cost`], which no clock sways, so a pass over the model's cards, in the
-/// reach or beside it, fails it: building 1000 link objects drawn as cards through commands, each
-/// costs what the first did; an attribute of a class no card reads, set 100
-/// times beside them, costs what it does in a model with no link object, reaching no card and reading
-/// a handful of objects; a slot of the object at the ends of all 1000, set and cleared 50 times each,
-/// costs what it does on an object at no link, as a slot is no part of what the cards write of it;
-/// and that object renamed reaches each of the 1000 cards, which write its name. The times are
-/// printed beside the counts, for information alone: a slot set or cleared at 1000 drawn link objects
-/// takes longer than at none for the merge check every UML command ends with
-/// (`archforge_uml::revalidation::commit_check`), outside the fit.
 #[test]
 fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
-    // Timed without the full scan the suite checks every other command against, a pass over the
-    // whole model for each (`archforge_uml::testing`); the counts are kept either way.
     archforge_uml::testing::unchecked(|| {
         use archforge_uml::testing::{cards_reached, cards_sized, objects_visited};
         use std::time::{Duration, Instant};
@@ -2840,7 +2531,6 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
         let mut bare = session();
         let bare_package = run(&mut bare, "uml.package.add", json!({ "name": "Books" }));
         let bare_total = ledger(&mut bare, &bare_package);
-        // An object at no link, on a diagram as don is.
         let member = run(&mut bare, "uml.class.add", json!({ "package": bare_package, "name": "Member" }));
         run(&mut bare, "uml.attribute.add", json!({ "class": member, "name": "nick", "type": "String" }));
         let solo = run(&mut bare, "uml.object.add", json!({ "package": bare_package, "name": "solo", "classifiers": [member] }));
@@ -2893,7 +2583,6 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
             "it reaches no card and reads a handful of objects: {:?}",
             costs[99]
         );
-        // A slot made and taken away changes the object itself, never what a value naming it writes.
         let slots = |s: &mut S, object: &str| {
             let (started, mut costs) = (Instant::now(), Vec::new());
             for i in 0..50 {
@@ -2908,15 +2597,12 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
             at_links[0], alone[0]
         );
         assert_eq!(at_links, alone, "a slot of an object at 1000 drawn link objects costs what one at none does");
-        // Its name is what each card writes at its end: every card is reached, and only those.
         let (_, renamed) = cost(&mut s, "uml.object.rename", json!({ "object": w.don, "name": "donald" }));
         println!("uml.object.rename of the object at 1000 drawn link objects costing {renamed:?}");
         assert_eq!(renamed.cards, 1000, "renamed, the object at the ends of 1000 drawn link objects reaches each of their cards");
     });
 }
 
-/// Each line on the diagrams of `st` whose element is an object or a link, by its element's id, that
-/// the notation draws no line for: a line left behind.
 fn stray_lines(st: &Store) -> Vec<String> {
     use archforge_diagram::edge;
     let shows = |e: Obj| st.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref());
@@ -2928,13 +2614,6 @@ fn stray_lines(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// A link object that stops being one leaves no line behind (AR-946): taking its association class
-/// from its classifiers with `uml.object.set`, once its ends are cleared, the one command that makes
-/// a link object an object and no link, takes its lines on every diagram in the same step, so no
-/// diagram keeps a line no notation draws, and keeps its card as the object's; one undo brings them
-/// back. Its association class kept beside another classifier keeps them. `element.remove` of the
-/// association class is refused while it classifies a link, its ends set or cleared, and
-/// `uml.relationship.convert.preview` takes no association class, so neither strands a line.
 #[test]
 fn a_link_object_that_stops_being_one_takes_its_lines_with_it() {
     enum Then {
@@ -2989,12 +2668,6 @@ fn a_link_object_that_stops_being_one_takes_its_lines_with_it() {
     }
 }
 
-/// An end of a link object is named alike wherever a refusal, a finding or a list names it
-/// (AR-946): by its role, or else by its type's name ([`links::end_name`]), never by an empty name.
-/// Taking the association class from an object whose roleless end is still set is refused naming
-/// that end `Person`, in the message and in its typed reason; taking Person from the object that end
-/// names is refused naming `the end Person`; and the slot of that end is said by its link and
-/// `Person` where a refusal names a slot ([`objects::slot_names`]).
 #[test]
 fn a_refusal_names_a_roleless_end_of_a_link_object_by_its_type() {
     let mut s = session();

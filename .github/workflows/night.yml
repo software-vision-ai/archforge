@@ -1,27 +1,7 @@
-# Night run: all the tests of this repository, once a night on main, however long they take. The gate
-# (gate.yml) keeps a pull request's wait short; what it leaves out runs here:
-#
-#   gate      the whole gate once more
-#   long      every test named `long_run_...`, with new seeds every night (.github/night/long.py)
-#   speed     every other test marked `#[ignore]`, in release, against the newest release on the same
-#             machine (.github/night/speed.py): a time in milliseconds holds only on the machine it
-#             was measured on
-#   times     how long each of these jobs took, beside the nights before (.github/night/times.py)
-#
-# The seeds come from the run's number, so no night repeats another's, and running a failed job
-# again takes the same ones. The job's log and summary name its seed.
-#
-# Nothing waits for this run. What it finds becomes a bug of its own. A fault that has its ticket goes
-# into .github/night/known.json, so a red run always means a new one. GitHub starts the run some time
-# after the minute below, later when it is busy, and tells whoever last changed the schedule when
-# it fails. A pull request that touches the run tries it, without the gate, which has a run of its
-# own there. One that only adds a ticket to known.json or takes one out does not.
 name: Night run
 
 on:
   schedule:
-    # Not on the hour, when GitHub is busiest. In the evening, because GitHub may start it many hours
-    # late: the first one came 6 hours and 41 minutes after its time.
     - cron: "23 21 * * *"
       timezone: "Europe/Berlin"
   workflow_dispatch:
@@ -41,7 +21,6 @@ concurrency:
 
 defaults:
   run:
-    # With pipefail, so a build that fails in a pipe fails its step.
     shell: bash
 
 env:
@@ -61,14 +40,14 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/test-machine
       - name: Build, and find every long run
         id: plan
         run: python3 .github/night/long.py plan "$RUNNER_TEMP/tests"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: long-runs
           path: ${{ runner.temp }}/tests
@@ -80,16 +59,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
-      # A fault that one run finds does not stop the others.
       fail-fast: false
       matrix:
         job: ${{ fromJSON(needs.build.outputs.jobs) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/test-machine
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: long-runs
           path: ${{ runner.temp }}/tests
@@ -103,7 +81,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/test-machine
@@ -116,8 +94,6 @@ jobs:
           echo "OLDER=$tag" >>"$GITHUB_ENV"
       - name: Measure
         env:
-          # Both versions are built alike, without the release's slow linking of the whole program:
-          # only the difference between them counts.
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           ARCHFORGE_PICTURES: ${{ runner.temp }}/pictures
@@ -129,13 +105,12 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The run is red for a fault, never for a table that could not be made.
     continue-on-error: true
     permissions:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - env:

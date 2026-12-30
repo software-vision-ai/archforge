@@ -1,10 +1,3 @@
-//! The ER diagram's tools and gestures: the Entity tool places a table named in
-//! place, the Relationship tool draws a relationship with the ends its popover sets, a line dropped
-//! on empty canvas makes a new table there, a table renames in place, a double click on a column
-//! opens its editor, the second adorner adds a column, and a right click opens the entity menu,
-//! which adds a table's related tables, its new column and its collapse to the shared rows; the
-//! Model menu's Entity and Relationship rows arm the two tools.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect};
 
@@ -16,7 +9,6 @@ use archforge_shell_api::i18n::tr;
 use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, ToolUse};
 use archforge_shell_api::state::Panel;
 
-/// The ER diagram kind in the shell.
 pub struct ErKind;
 
 const TOOLS: &[KindTool] = &[
@@ -32,16 +24,13 @@ const TOOLS: &[KindTool] = &[
     },
 ];
 
-/// An ER diagram's rows of the Model menu, as its tools: Entity, then Relationship.
 static MENU_ROWS: &[&[ModelRow]] = &[&[
     ModelRow { key: "model.entity", word: || tr("Entity"), tool: Tool::Place("entity"), choice: None },
     ModelRow { key: "model.relationship", word: || tr("Relationship"), tool: Tool::Connect("relationship"), choice: None },
 ]];
 
-/// The entity menu's first row, in a section of its own: a table's related tables, not built yet.
 const RELATED: MenuRow = MenuRow { key: "related", label: "Show related tables", keys: "R", live: false, first: true, run: |_, _| {} };
 
-/// The entity menu's row that collapses a pure mapping table into the relationship it stands for.
 const COLLAPSE: MenuRow = MenuRow {
     key: "collapse",
     label: "Collapse into a relationship",
@@ -49,7 +38,6 @@ const COLLAPSE: MenuRow = MenuRow {
     live: true,
     first: false,
     run: |cx, menu| {
-        // The command selects the relationship it makes.
         if let Err(e) = archforge_shell_api::panels::run_cx(cx, "er.relationship.collapse", serde_json::json!({ "entity": menu.element.to_string() }))
         {
             cx.canvas.notice = Some(e);
@@ -57,8 +45,6 @@ const COLLAPSE: MenuRow = MenuRow {
     },
 };
 
-/// The entity menu's row that opens a new column's editor, as the second adorner does, with the
-/// keys `mac` spells.
 fn add_column(mac: bool) -> MenuRow {
     MenuRow {
         key: "add-column",
@@ -82,7 +68,6 @@ impl DiagramKind for ErKind {
         TOOLS
     }
 
-    /// Entity and Relationship, one row for each of its tools.
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
         MENU_ROWS
     }
@@ -103,12 +88,9 @@ impl DiagramKind for ErKind {
         tr("New ER diagram")
     }
 
-    /// Two tables, Customer and Order, joined by a relationship with its many end; 148 px wide, so
-    /// the picture shows them whole with a card for each kind beside it.
     fn sketch(&self, paint: &egui::Painter, p: &crate::ux::Palette, r: egui::Rect) {
         use egui::{Stroke, StrokeKind, pos2, vec2};
         let at = |x: f32, y: f32| r.center() + vec2(x - 74.0, y - 50.0);
-        // The sample tables' names, in the user's language, as the rest of the card is.
         for (x, name) in [(0.0, tr("Customer")), (84.0, tr("Order"))] {
             let table = egui::Rect::from_min_size(at(x, 20.0), vec2(64.0, 58.0));
             paint.rect_filled(table, 5.0, p.card);
@@ -149,19 +131,15 @@ impl DiagramKind for ErKind {
         if store.class_of(selected).ok() == Some(archforge_er::SCHEMA) { Some(selected) } else { archforge_er::rules::schema_of(store, selected) }
     }
 
-    /// A schema named `name` for a new ER diagram to be of; a refusal comes back in plain words
-    /// ([`archforge_shell_api::panels::refusal`]).
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String> {
         archforge_shell_api::panels::run_cx(cx, "er.schema.add", serde_json::json!({ "name": name }))
             .map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
-    /// The toggle of the key marks on the tables' columns.
     fn status_marks(&self) -> Option<String> {
         Some(tr("Key status"))
     }
 
-    /// The relationship tool shows the ends it draws, as the cardinality popover sets them.
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {
         if key != "relationship" {
             return false;
@@ -172,7 +150,6 @@ impl DiagramKind for ErKind {
         true
     }
 
-    /// The cardinality popover, ER's one chevron.
     fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, _key: &str) {
         crate::er_connect::popover(cx, ui, p, r, chevron);
     }
@@ -181,27 +158,22 @@ impl DiagramKind for ErKind {
         store.class_of(element).ok() == Some(archforge_er::ENTITY)
     }
 
-    /// The Entity tool: a table placed there, its name open for typing.
     fn place(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, x: f64, y: f64) {
         crate::er_place::place_entity(cx, d, x, y);
     }
 
-    /// The Relationship tool: a relationship between the two tables, with the ends its popover set.
     fn connect(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, from_node: Uuid, to_node: Uuid) {
         crate::er_connect::connect(cx, d, from_node, to_node);
     }
 
-    /// A relationship dropped on empty canvas: a new table there, joined to the first.
     fn connect_to_new(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, from_node: Uuid, x: f64, y: f64) {
         crate::er_place::connect_to_new(cx, d, from_node, x, y);
     }
 
-    /// A table renamed in place on the canvas.
     fn rename(&self, cx: &mut Ctx, element: Uuid, name: &str) -> Result<(), String> {
         archforge_shell_api::panels::run_cx(cx, "er.entity.rename", serde_json::json!({ "entity": element.to_string(), "name": name })).map(|_| ())
     }
 
-    /// A column's editor, or a new column's past the last.
     fn open(&self, cx: &mut Ctx, element: Uuid, row: Option<usize>) {
         let column = row.and_then(|row| {
             let store = cx.session.as_ref()?.doc();
@@ -219,18 +191,14 @@ impl DiagramKind for ErKind {
         cx.requests.push(Request::ShowPanel(Panel::Properties));
     }
 
-    /// A table's second adorner adds a column.
     fn adorner(&self, _store: &Store, _element: Obj) -> Option<(&'static str, &'static str)> {
         Some(("add-column", "Add column"))
     }
 
-    /// A table dragged from Models, placed with its lines to the tables the diagram shows.
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         crate::er_place::place_dropped(cx, d, element, at);
     }
 
-    /// A table's menu: its related tables first, then after Open in Models its new column and,
-    /// for a pure mapping table, its collapse into a relationship. Nothing else of ER takes one.
     fn menu(&self, store: &Store, element: Obj, mac: bool) -> Option<Vec<MenuRow>> {
         if !self.takes_part(store, element) {
             return None;
@@ -242,13 +210,11 @@ impl DiagramKind for ErKind {
         Some(rows)
     }
 
-    /// The relationship being drawn, with the ends its popover set.
     fn live_line(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: View, from_node: Uuid, pointer: Pos2, target: Option<Rect>) {
         crate::er_connect::live_line(cx, paint, p, view, from_node, pointer, target);
     }
 }
 
-/// The entity menu's rows to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Show related tables", "Add column", "Collapse into a relationship"].into_iter()

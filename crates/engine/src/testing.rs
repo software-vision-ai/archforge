@@ -1,11 +1,7 @@
-//! Helpers for the tests of crates that bring commands (the `testing` feature; never shipped).
-
 use serde_json::Value;
 
 use crate::{Document, Session, View};
 
-/// Runs a command, then undoes and redoes it, and says whether each step gave the identical
-/// document: before the command after the undo, and after it after the redo.
 pub fn round_trip<D: Document + Clone + PartialEq + std::fmt::Debug, V: View<D>>(
     session: &mut Session<D, V>,
     id: &str,
@@ -28,10 +24,8 @@ pub fn round_trip<D: Document + Clone + PartialEq + std::fmt::Debug, V: View<D>>
     Ok(())
 }
 
-/// The longest a swept call may take.
 const SLOW: std::time::Duration = std::time::Duration::from_secs(4);
 
-/// The clock the sweep times calls with; the portable target has none, so calls go untimed there.
 #[cfg(not(target_arch = "wasm32"))]
 fn clock() -> Option<std::time::Instant> {
     Some(std::time::Instant::now())
@@ -42,13 +36,6 @@ fn clock() -> Option<std::time::Instant> {
     None
 }
 
-/// The adversarial sweep: every command of the session's registry with hostile parameter sets
-/// (nothing, wrong shapes, unknown keys, each documented key given every wrong type, huge and
-/// odd numbers, long and control-character strings, deep arrays, and each of `ids`, the ids of every
-/// kind the notation has, for every string key). No call may panic (a panic the session contains
-/// still fails the sweep) or take longer than 4 s (timed, not interrupted); every refused call
-/// must leave the document, the view, the counter, the history and the journal as they were. Gives
-/// how many calls were made.
 pub fn sweep<D: Document + Clone + PartialEq + std::fmt::Debug, V: View<D> + std::fmt::Debug>(
     session: &mut Session<D, V>,
     ids: &[&str],
@@ -56,8 +43,6 @@ pub fn sweep<D: Document + Clone + PartialEq + std::fmt::Debug, V: View<D> + std
     sweep_with(session, ids, Clone::clone)
 }
 
-/// [`sweep`] for a document that is not cloned: `picture` gives what a refused call must leave as
-/// it was.
 pub fn sweep_with<D: Document, V: View<D> + std::fmt::Debug, P: PartialEq + std::fmt::Debug>(
     session: &mut Session<D, V>,
     ids: &[&str],
@@ -95,7 +80,6 @@ pub fn sweep_with<D: Document, V: View<D> + std::fmt::Debug, P: PartialEq + std:
         for key in keys {
             for v in odd.iter().chain(ids.iter().map(|i| json!(i)).collect::<Vec<_>>().iter()) {
                 sets.push(json!({ key.as_str(): v }));
-                // Every other key filled with an id too, so a call can get past its first check.
                 let mut all = serde_json::Map::new();
                 for k in keys {
                     all.insert(k.clone(), if k == key { v.clone() } else { json!(ids.first().copied().unwrap_or("x")) });

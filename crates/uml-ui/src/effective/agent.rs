@@ -1,27 +1,3 @@
-//! UML's answers to an agent's calls of its control methods (ADR 0006; the list is
-//! `archforge_uml::methods`), through the shell's agent hook: a request for a package's effective
-//! contents as the project shows them (the version shown, else current work), how it stands, and
-//! its cancel. Each answers at once on the worker the view uses ([`super::worker`]), which it
-//! starts, reads or cancels and never waits for; none changes the model, its revision or its undo
-//! history. The agents' requests are kept apart from the window's ([`Requester::Agent`]), so
-//! neither replaces the other. Each frame the hook looks after a request pending
-//! ([`super::poll`]), so its result is published and its deadline falls due when only an agent
-//! asked and no input comes.
-//!
-//! A request answers pending, ready (from the project's cache at once) or failed. A status or a
-//! cancel of a request the worker no longer holds (never made there, replaced, or dropped with its
-//! session generation) is refused as `expiredResult`. A failure reads with the design's word for
-//! it: `resourceLimit`, `deadlineExceeded`, `cancelled`, `unresolvedNamespaceResolution`,
-//! `invalidStoredModel` (a request on a model invalid as stored, failed at once with nothing run,
-//! as the view's request is: [`super::request`]; or a type reference to no element in what the
-//! result would hold) or `expiredResult` (the project came to show another state than the request
-//! was made for).
-//!
-//! A ready request's members, findings and sources are read a page at a time (398-K2), with the
-//! cursors of `archforge_uml::effective::pages` (398-G), from its result as the project's cache
-//! keeps it (`kept`): never from another result, and refused as `expiredResult` once the project
-//! no longer holds the request, shows another revision or version, or keeps the result no more.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -40,12 +16,8 @@ use super::cache::Published;
 use super::worker::{Failure, Progress, Requester, Worker};
 use crate::uml_state::{uml, uml_mut};
 
-/// What a call answers.
 type Answer = Result<Value, CommandError>;
 
-/// UML's answer to `agent`: a call of one of its methods answered, none for another method; a
-/// frame publishes what finished and checks the deadline of each request pending, if any, and
-/// answers none.
 pub fn answer(cx: &mut Ctx<'_>, egui: &egui::Context, agent: Agent<'_>) -> Option<Answer> {
     let (method, params) = match agent {
         Agent::Frame => {
@@ -70,9 +42,6 @@ pub fn answer(cx: &mut Ctx<'_>, egui: &egui::Context, agent: Agent<'_>) -> Optio
     })
 }
 
-/// `uml.package.effective.request`: the package under `package`, a package of the model shown,
-/// asked for as the project shows it; or, with `request`, that earlier request as it stands, while
-/// the worker holds it for this package as shown now, starting nothing.
 fn request(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value) -> Answer {
     let store = cx.session.as_ref().ok_or_else(no_project)?.doc();
     let word = params.get("package").and_then(Value::as_str).unwrap_or_default();
@@ -95,8 +64,6 @@ fn request(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value) -> Answer {
     state(&uml(cx.notation_states).ok_or_else(no_uml)?.effective, n)
 }
 
-/// `uml.package.effective.cancel`: the request under `request` cancelled while it is pending, its
-/// job's cancel flag set; one already answered stays as it was. Gives how it stands then.
 fn cancel(cx: &mut Ctx<'_>, params: &Value) -> Answer {
     let (_, n) = held(cx, params)?;
     let worker = &mut uml_mut(cx.notation_states).ok_or_else(no_uml)?.effective;
@@ -104,12 +71,6 @@ fn cancel(cx: &mut Ctx<'_>, params: &Value) -> Answer {
     state(worker, n)
 }
 
-/// `uml.package.effective.members`, `.findings` and `.sources`: the page of `list` of the result
-/// of the request under `request` ([`kept`]) at `cursor`, or the first, of at most `page_size`
-/// entries, as `archforge_uml::effective::pages` gives it ([`page_json`]). The sources are those
-/// of the result a sources cursor is of, by its place among the result's keys, each page walked
-/// within the whole work budget: a page a cap cut short with no route found gives no next cursor,
-/// which would only walk to the same cut again.
 fn page(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value, list: List) -> Answer {
     let (n, published) = kept(cx, egui, params)?;
     let store = cx.session.as_ref().ok_or_else(no_project)?.doc();
@@ -135,12 +96,6 @@ fn page(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value, list: List) -> A
     }
 }
 
-/// The request under `request` and its result, for a page: held and ready, resolved for what the
-/// project shows now, and kept by the project's cache as the model is now ([`Worker::kept`]). A
-/// request the project no longer holds, one resolved for another revision or version than it
-/// shows (an edit since included), and one whose result the cache keeps no more (evicted, or left
-/// behind by an Undo and a Redo) are refused as `expiredResult`; one pending has no pages yet, and
-/// one failed none, refused with its failure's reason.
 fn kept(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value) -> Result<(u64, Arc<Published>), CommandError> {
     super::poll(cx, egui);
     let (worker, n) = held(cx, params)?;
@@ -171,9 +126,6 @@ fn kept(cx: &mut Ctx<'_>, egui: &egui::Context, params: &Value) -> Result<(u64, 
     Ok((n, published))
 }
 
-/// A page refused: a size outside 1 to [`PAGE_MAX`] under `page_size`; a cursor that does not
-/// read, or is of another request, revision or result, or points past its list, as
-/// `expiredResult`; and one of another list.
 fn refused(refusal: Refusal) -> CommandError {
     let said = match refusal {
         Refusal::PageSize => return CommandError::about("page_size", format!("a page holds 1 to {PAGE_MAX} entries")),
@@ -189,9 +141,6 @@ fn refused(refusal: Refusal) -> CommandError {
     }
 }
 
-/// The handle of the first page of the sources of each of `keys` in `result`, resolved for request
-/// `n`: a sources cursor at the place among the result's keys of the first key equal to it, where
-/// `pages::sources` looks for it.
 fn sources_handles<'a>(result: &EffectiveResult, n: u64, keys: impl Iterator<Item = &'a LocalKey>) -> HashMap<&'a LocalKey, String> {
     let mut places: HashMap<&LocalKey, Option<u64>> = keys.map(|key| (key, None)).collect();
     for (at, key) in (0u64..).zip(result.keys()) {
@@ -203,9 +152,6 @@ fn sources_handles<'a>(result: &EffectiveResult, n: u64, keys: impl Iterator<Ite
     places.into_iter().filter_map(|(key, at)| Some((key, handle(at?)))).collect()
 }
 
-/// A page as agents read it, in the shape of a merge's findings: the `request`, the `total`,
-/// whether it is `complete`, the page's `offset` and `page_size`, its entries under `name` as
-/// `entry` gives each, and `next_cursor` while entries follow or may follow.
 fn page_json<T>(n: u64, name: &str, page: Page<T>, entry: impl FnMut(T) -> Value) -> Value {
     let mut out = json!({ "request": n, "total": page.total, "complete": page.complete, "offset": page.offset, "page_size": page.size });
     out[name] = page.entries.into_iter().map(entry).collect();
@@ -215,9 +161,6 @@ fn page_json<T>(n: u64, name: &str, page: Page<T>, entry: impl FnMut(T) -> Value
     out
 }
 
-/// A member as agents read it: its `names`, `metatype`, owning `path`, `origins` (`local`,
-/// `imported`, `merged`), the ids of its authored `sources` and, as `pages.sources`, the handle of
-/// the first page of its sources.
 fn member_json(store: &Store, record: &Record, sources: Option<&String>) -> Value {
     let o = record.origins;
     let origins = [(o.local, "local"), (o.imported, "imported"), (o.merged, "merged")].into_iter().filter_map(|(is, word)| is.then_some(word));
@@ -231,9 +174,6 @@ fn member_json(store: &Store, record: &Record, sources: Option<&String>) -> Valu
     })
 }
 
-/// One route of a source as agents read it: the source's id, its `package`'s, its `path`, the
-/// revision it was `inspected` at, as a finding gives it, and its `route`, the ids of the imports
-/// and merges from the receiving package to its package, in order.
 fn source_json(route: &SourceRoute<'_>) -> Value {
     let s = route.source;
     let inspected = match &s.inspected {
@@ -243,13 +183,10 @@ fn source_json(route: &SourceRoute<'_>) -> Value {
     json!({ "source": s.source.to_string(), "package": s.package.to_string(), "path": s.path.to_string(), "inspected": inspected, "route": ids(&route.route) })
 }
 
-/// `ids` as agents read them.
 fn ids(ids: &[Uuid]) -> Vec<String> {
     ids.iter().map(ToString::to_string).collect()
 }
 
-/// The worker and the request under `request`, while the worker holds it; refused as
-/// `expiredResult` when it does not.
 fn held<'a>(cx: &'a Ctx<'_>, params: &Value) -> Result<(&'a Worker, u64), CommandError> {
     let n = params.get("request").and_then(Value::as_u64).unwrap_or_default();
     let worker = &uml(cx.notation_states).ok_or_else(no_uml)?.effective;
@@ -262,19 +199,14 @@ fn held<'a>(cx: &'a Ctx<'_>, params: &Value) -> Result<(&'a Worker, u64), Comman
     Ok((worker, n))
 }
 
-/// The refusal when UML's state is not among the shell's.
 fn no_uml() -> CommandError {
     CommandError::new("UML's screens are not in this window, so no package's effective contents can be asked for")
 }
 
-/// The refusal when no project is open.
 fn no_project() -> CommandError {
     CommandError::new("no project is open in Archforge; open one first")
 }
 
-/// How request `n` stands on `worker`: its number and context, and `pending`; `ready` with the
-/// receiving package's path, the result's status, its counts and the handles of its first pages of
-/// members and findings; or `failed` with the reason's word, when it has one, and why.
 fn state(worker: &Worker, n: u64) -> Answer {
     let context = worker.context(n).ok_or_else(|| CommandError::new(format!("request {n} is not held")))?;
     let mut out = json!({ "request": n, "context": context_json(context) });
@@ -303,8 +235,6 @@ fn state(worker: &Worker, n: u64) -> Answer {
     Ok(out)
 }
 
-/// A request's context as agents read it: the project's and the package's ids, and the working
-/// revision (`history`, `revision`) or the version shown (`version`, its commit).
 fn context_json(context: &ResultContext) -> Value {
     let mut out = json!({ "project": context.project.to_string(), "package": context.package.to_string() });
     match &context.inspected {
@@ -314,8 +244,6 @@ fn context_json(context: &ResultContext) -> Value {
     out
 }
 
-/// The typed reason of `failure`, when the design has a word for it, and why it gave no result, in
-/// a sentence.
 fn failed(failure: &Failure) -> (Option<Reason>, String) {
     let limit = |l: &LimitReached| {
         let LimitReached { resource, attempted, cap } = *l;

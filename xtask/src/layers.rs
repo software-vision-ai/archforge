@@ -1,103 +1,43 @@
-//! The layer check.
-//!
-//! Reads `cargo metadata`, strips the application prefix from each package name, classifies the
-//! remainder through `TABLE`, walks normal, build and development edges between workspace crates,
-//! checks toolkit crates against their minimum layer, refuses process and network crates as
-//! dependencies of the interface's crates (the shell, its interfaces and the notations' screens)
-//! and scans their sources for process and network code (`shell_io`), reports every violation and
-//! prints the table. Applications under `apps/` and the task runner are exempt from the layers. The
-//! notation rules (`notation_rules`), which hold for every crate, the applications included, run
-//! with it.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
 use crate::util;
 
-/// The application prefix of every package name.
 pub const PREFIX: &str = "archforge-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
-    /// A numbered layer; edges point strictly down.
     Layer(u8),
-    /// No workspace dependencies; publishable alone.
     Standalone,
-    /// Applications and the task runner.
     Exempt,
 }
 
-/// Every library crate, by short name. Every library crate of the workspace has a row.
 pub const TABLE: &[(&str, Class)] = &[
-    // The rules for names that become file names: pure, shared by the shell and the host.
     ("names", Class::Standalone),
-    // The command engine: knows no notation, builds for the portable target.
     ("engine", Class::Layer(3)),
-    // The MOF core: the meta-metamodel, the object store and change sets; pure, portable. The
-    // shared core metamodel comes at 5, the diagrams at 6, the notations at 7.
     ("mof", Class::Layer(4)),
-    // The shared core metamodel (comments, tags, folders, trace links), generated from our XMI.
     ("core", Class::Layer(5)),
-    // The diagram metamodel for every notation (diagrams, nodes, edges, labels, styles), generated
-    // from our XMI, with the generic diagram commands, the spatial index and the project's view,
-    // which asks each notation about its own diagrams and elements; knows no notation. Diagrams are
-    // members of the core's Model, so it sits above the core.
     ("diagram", Class::Layer(6)),
-    // The notations' model crates, on `notation_rules::MODEL_LAYER` (ADR 0002): each has its
-    // screens crate on layer 10, and only archforge-notations, that screens crate and the app link
-    // it, in production or in tests (`notation_rules`, rules 1 and 4; ADR 0004).
-    // UML: its metamodel generated from OMG's XMI, its commands on the MOF core, its class diagrams
-    // in the project's view.
     ("uml", Class::Layer(7)),
-    // The ER notation: its metamodel generated from our XMI, its commands on the MOF core.
     ("er", Class::Layer(7)),
-    // The notations a project holds, composed into one store, one command table and one set of
-    // tables: the one crate above the notations that names them all, the model registry (ADR 0003).
     ("notations", Class::Layer(8)),
-    // The interface's layers, 9 to 11, which hold no process or network code (`shell_io`). The
-    // shell's interfaces: what a notation's screens implement and may use from the shell (ADR
-    // 0003); a shared crate, which links no notation crate and names no notation command
-    // (`notation_rules`, rules 3 and 5; ADR 0004).
     ("shell-api", Class::Layer(9)),
-    // Layer 10 is the notations' screens crates' (ADR 0002), `notation_rules::SCREENS_LAYER`, each
-    // above the shell's interfaces: ER's and UML's, each of which depends on its notation's model,
-    // the shell's interfaces and the crates below them; only the app links one (`notation_rules`,
-    // rule 2; ADR 0004).
     ("er-ui", Class::Layer(10)),
     ("uml-ui", Class::Layer(10)),
-    // The shell: a shared crate, which links no notation crate, in production or in tests, and
-    // names no notation command; its tests use the fake notation (`notation_rules`, rules 3 and 5;
-    // ADR 0004, ADR 0005).
     ("ui-egui", Class::Layer(11)),
-    // Host services, for the desktop only: the application uses them and they sit above the shell,
-    // so the shell never depends on them and the portable-target check, which builds the layers
-    // below the shell, leaves them out.
     ("dolt", Class::Layer(12)),
-    // The project store, a host service too, and a shared crate like the shell: it links no
-    // notation crate and names no notation command; its tests use the fake notation
-    // (`notation_rules`, rules 3 and 5; ADR 0005).
     ("project", Class::Layer(13)),
-    // Agent access: the control channel's token, loopback server and client, and the MCP server
-    // bridged to it. Host services like the two above, never built for the portable target.
     ("control", Class::Layer(12)),
-    // API keys in the system's credential store, never in a file. A host service like the ones
-    // above, never built for the portable target.
     ("secrets", Class::Layer(12)),
-    // The agent runtimes a person installs: found, version-checked, run and supervised as child
-    // processes with keys from `secrets`. A host service, never built for the portable target.
     ("agents", Class::Layer(13)),
     ("mcp", Class::Layer(13)),
 ];
 
-/// The shell crate: the highest crate the portable-target check builds, and the top of the
-/// interface's layers.
 pub const SHELL: &str = "ui-egui";
 
-/// The shell's interfaces crate: the bottom of the interface's layers.
 pub const SHELL_API: &str = "shell-api";
 
-/// Toolkit crates (exact names or prefixes ending in `*`) and the minimum layer that may use them.
 pub const TOOLKIT: &[&str] = &["egui", "egui-*", "egui_*", "eframe", "winit", "wgpu", "wgpu-*"];
 pub const TOOLKIT_MIN_LAYER: u8 = 9;
 
@@ -113,20 +53,15 @@ fn layer(c: Class) -> Option<u8> {
     }
 }
 
-/// The interface's layers: from the shell's interfaces up to the shell. A crate on them holds no
-/// process or network code; the host does that through `Services`. Read from `TABLE`; when either
-/// end is missing there, every layer counts, so the check refuses more, never less.
 pub fn interface_layers() -> std::ops::RangeInclusive<u8> {
     let at = |name: &str| class_of(name).and_then(layer);
     at(SHELL_API).unwrap_or(0)..=at(SHELL).unwrap_or(u8::MAX)
 }
 
-/// Whether a crate of class `class` sits on the interface's layers.
 pub fn is_interface(class: Class) -> bool {
     matches!(class, Class::Layer(n) if interface_layers().contains(&n))
 }
 
-/// The library crates on the interface's layers, by short name, as `TABLE` lists them.
 pub fn interface_crates() -> Vec<&'static str> {
     TABLE.iter().filter(|(_, class)| is_interface(*class)).map(|(name, _)| *name).collect()
 }
@@ -138,8 +73,6 @@ fn is_toolkit(name: &str) -> bool {
     })
 }
 
-/// One package as the check sees it: its short name, its class, its dependencies of every kind
-/// (each its short name and kind) and its folder from the workspace root.
 pub struct Package {
     pub short: String,
     pub class: Option<Class>,
@@ -147,7 +80,6 @@ pub struct Package {
     pub dir: std::path::PathBuf,
 }
 
-/// Violations for the given packages (pure, so it is unit-tested without cargo).
 pub fn violations(packages: &[Package]) -> Vec<String> {
     let mut out = Vec::new();
     let workspace: BTreeMap<&str, Option<Class>> = packages.iter().map(|p| (p.short.as_str(), p.class)).collect();
@@ -161,7 +93,6 @@ pub fn violations(packages: &[Package]) -> Vec<String> {
         }
         let here = layer(class).unwrap_or(0);
         for (dep, kind) in &p.deps {
-            // A crate's dev edge to itself only switches on a feature for its own tests.
             if *dep == p.short && kind == "dev" {
                 continue;
             }
@@ -190,7 +121,6 @@ pub fn violations(packages: &[Package]) -> Vec<String> {
     out
 }
 
-/// Reads the workspace through `cargo metadata`.
 pub fn packages() -> Result<Vec<Package>, String> {
     let out = util::cargo().args(["metadata", "--format-version", "1", "--no-deps"]).output().map_err(|e| format!("cargo metadata: {e}"))?;
     if !out.status.success() {
@@ -223,8 +153,6 @@ pub fn packages() -> Result<Vec<Package>, String> {
     Ok(result)
 }
 
-/// The process and network uses in the sources of every crate on the interface's layers, each
-/// crate's `src` under `crates`, each finding named with its crate.
 pub fn interface_findings(crates: &std::path::Path) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for name in interface_crates() {
@@ -233,8 +161,6 @@ pub fn interface_findings(crates: &std::path::Path) -> Result<Vec<String>, Strin
     Ok(out)
 }
 
-/// Every finding of the check over `packages` in the workspace at `root`: the layers', the
-/// interface's process and network code, and the notation rules' (`notation_rules`).
 pub fn findings(root: &std::path::Path, packages: &[Package]) -> Result<Vec<String>, String> {
     let mut v = violations(packages);
     v.extend(interface_findings(&root.join("crates"))?);
@@ -265,7 +191,6 @@ pub fn run() -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// A package of the given class: the tests describe their own layers, not the repository's table.
     fn pkg(short: &str, class: Option<Class>, deps: &[(&str, &str)]) -> Package {
         Package { short: short.into(), class, deps: deps.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(), dir: short.into() }
     }
@@ -286,8 +211,6 @@ mod tests {
         assert!(v.contains("stray is missing"), "{v}");
     }
 
-    /// A process or network crate is refused as a dependency of any kind of every crate on the
-    /// interface's layers (the shell, its interfaces, a notation's screens); a host service may use one.
     #[test]
     fn no_interface_crate_may_depend_on_a_process_or_network_crate() {
         let packages = vec![pkg(SHELL, class_of(SHELL), &[("egui", "normal"), ("tokio", "normal"), ("socket2", "dev")])];
@@ -302,8 +225,6 @@ mod tests {
         assert_eq!(violations(&host), Vec::<String>::new(), "a host service may");
     }
 
-    /// The host services that start programs or open sockets sit above the shell, so neither the
-    /// shell nor its interfaces can depend on any of them.
     #[test]
     fn the_interface_may_not_depend_on_a_host_service() {
         for host in ["control", "secrets", "agents", "mcp", "dolt", "project"] {
@@ -314,8 +235,6 @@ mod tests {
         }
     }
 
-    /// The interface's layers run from the shell's interfaces (9) to the shell (11), with the
-    /// notations' screens between; the notations sit below them and every host service above.
     #[test]
     fn the_interface_layers_run_from_the_shell_interfaces_to_the_shell() {
         assert_eq!(interface_layers(), 9..=11);
@@ -338,8 +257,6 @@ mod tests {
         assert_eq!(violations(&packages), Vec::<String>::new());
     }
 
-    /// The source scan reads every crate on the interface's layers, the shell's interfaces and the
-    /// notations' screens as well as the shell, and names the crate of each finding.
     #[test]
     fn the_source_scan_reads_every_interface_crate() {
         let tree = util::Scratch::new("interface-scan").unwrap();
@@ -361,8 +278,6 @@ mod tests {
         );
     }
 
-    /// The shell, its interfaces and the notations' screens have their rows on the layers the
-    /// tickets give them; the layer check itself fails on any library crate without a row.
     #[test]
     fn every_library_crate_of_the_repository_is_in_the_table() {
         assert_eq!(class_of(SHELL), Some(Class::Layer(11)));

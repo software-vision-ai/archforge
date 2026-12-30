@@ -1,6 +1,3 @@
-//! The Model menu on a class diagram: each of UML's rows is off where its tool cannot be used, and
-//! every row of the longest menu can be reached in the lowest window and a lower one.
-
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::state::Explorer;
 use archforge_ui_egui::actions::{available, run};
@@ -12,7 +9,6 @@ const BOTH: [ThemeKind; 2] = [ThemeKind::Light, ThemeKind::Dark];
 
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
-/// A project showing an empty class diagram, with the in-window bar.
 fn uml_sized(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     let mut h = workspace_harness(theme, size);
     h.state_mut().in_window_menu = true;
@@ -25,14 +21,11 @@ fn uml_sized(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     h
 }
 
-/// A version's details to open over the canvas.
 fn open_details(s: &mut Shell) {
     s.services.projects = Some(std::sync::Arc::new(FakeHost::default()));
     archforge_ui_egui::testing::open_version_details(s, version_row("c1", None, (None, false), "2026-11-06T15:05:00Z"));
 }
 
-/// Each thing that keeps the tools from the canvas turns every row off, stops a row already chosen,
-/// and is named; details and a changed element cover the canvas only under Versions.
 #[test]
 fn every_row_is_off_where_its_tool_cannot_be_used() {
     type Setup = fn(&mut Shell);
@@ -66,9 +59,6 @@ fn every_row_is_off_where_its_tool_cannot_be_used() {
     }
 }
 
-/// In the lowest window, and in a lower one where it does not fit, every row of the class
-/// diagram's whole menu can be reached: the arrow keys bring each into sight, inside the window
-/// and a line of text high, and Enter picks the last.
 #[test]
 fn every_row_of_the_longest_menu_can_be_reached() {
     for (theme, height) in BOTH.into_iter().flat_map(|theme| [(theme, 400.0), (theme, 300.0)]) {

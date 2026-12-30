@@ -1,24 +1,3 @@
-//! The OpenAI Codex adapter: `codex app-server` sessions and sign-in over JSON-RPC (AR-202, after
-//! the AR-196 spike in `docs/agent-runtimes/README.md`).
-//!
-//! - [`CodexSession`] drives one conversation: it starts `codex app-server` in the conversation's
-//!   private folder, with Archforge's bridge as its only tool server, makes the handshake (signing in
-//!   with the API key when the conversation uses one), and runs its turns on ephemeral threads: a
-//!   thread serves turn after turn until a timeout abandons it, and the next turn starts another.
-//!   Its text messages are kept in the conversation's copy ([`history`]), so a resumed conversation
-//!   starts a new thread and hands it the copy.
-//! - [`CodexAccount`] is a short-lived app-server for Settings: the account, ChatGPT sign-in in the
-//!   browser or with a device code, an API key's check, sign-out, and the models.
-//!
-//! Where the sign-in lives (owner decisions): an API key goes to Codex over its standard input in
-//! `account/login/start`, with `cli_auth_credentials_store="ephemeral"`, so it is never written to a
-//! file, the keychain or the command line, and every process signs in again. A ChatGPT sign-in is
-//! kept in Codex's own files (`"file"`) inside Archforge's private `CODEX_HOME` ([`CodexHome`], a
-//! 0700 folder in the workspace), on every system (AR-236): Codex runs with a private `HOME` and an
-//! emptied environment, where macOS finds no default keychain and the Secret Service's session bus
-//! address is not passed on. Every process of a person shares that `CODEX_HOME`, as it holds the
-//! sign-in; each conversation keeps its own home, working and temporary folders.
-
 pub mod account;
 pub mod history;
 pub mod parse;
@@ -44,35 +23,18 @@ use crate::session::{AgentSession, SessionEvent, Skipped, ToolServer, TurnOutcom
 use crate::{AgentError, ConversationFolder, ErrorKind, Exit, Limits, Runtime, RuntimeKind, SpawnRequest, Workspace, spawn};
 use rpc::{Conn, Incoming, LINES_PER_CALL};
 
-/// The folder in the workspace that is Archforge's private `CODEX_HOME`.
 pub const HOME_FOLDER: &str = "codex-home";
-/// The name of Archforge's tool server in Codex's configuration.
 pub const SERVER_NAME: &str = "archforge";
-/// The label of the API key in errors (the key never enters the environment).
 pub const KEY_LABEL: &str = "OPENAI_API_KEY";
-/// The shortest request timeout accepted.
 pub const MIN_REQUEST_TIMEOUT: Duration = Duration::from_millis(10);
-/// The longest request timeout accepted.
 pub const MAX_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
-/// The default request timeout.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// The shortest line limit a session accepts: the longest message in a `turn/start` or an injected
-/// item, written as JSON, must fit one line.
 pub const MIN_SESSION_LINE_BYTES: usize = 8 * 1024 * 1024;
-/// The longest instructions given to a thread, in bytes.
 pub const MAX_INSTRUCTIONS_BYTES: usize = 64 * 1024;
-/// How many request timeouts a timed-out `thread/start` or `turn/start` is remembered, so a late
-/// answer's thread is still released.
 pub const LATE_FACTOR: u32 = 10;
-/// The most timed-out `thread/start` requests, and the most threads left by a timed-out
-/// `turn/start`, remembered at once; past it the oldest is released or forgotten (logged).
 pub const MAX_LATE: usize = 16;
-/// The most tool server states held while the thread they may name is not answered yet.
 pub const MAX_HELD_STATUSES: usize = 64;
-/// The most bytes of held tool server states.
 pub const MAX_HELD_BYTES: usize = 1024 * 1024;
-/// The features `codex app-server` is started without (the spike's list): Archforge's bridge is the
-/// model's only tool.
 const DISABLED: [&str; 14] = [
     "shell_tool",
     "unified_exec",
@@ -90,17 +52,13 @@ const DISABLED: [&str; 14] = [
     "sleep_tool",
 ];
 
-/// Where Codex keeps a sign-in (`cli_auth_credentials_store`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CredentialStore {
-    /// In the process's memory only: for an API key, which every process is given again.
     Ephemeral,
-    /// Codex's own files in Archforge's private `CODEX_HOME` (mode 0700): for a ChatGPT sign-in.
     File,
 }
 
 impl CredentialStore {
-    /// The value Codex takes.
     pub fn as_str(self) -> &'static str {
         match self {
             CredentialStore::Ephemeral => "ephemeral",
@@ -109,18 +67,13 @@ impl CredentialStore {
     }
 }
 
-/// How a session signs in.
 #[derive(Debug)]
 pub enum Auth {
-    /// With an API key, sent in `account/login/start` during the handshake; the ephemeral store.
     ApiKey(Secret),
-    /// With the ChatGPT sign-in already kept in Codex's own files in the private `CODEX_HOME`.
     ChatGpt,
 }
 
 impl Auth {
-    /// The credential store the session's Codex is started with: the ephemeral store for an API key,
-    /// Codex's own files for a ChatGPT sign-in, whatever secure store Archforge itself has.
     pub fn store(&self) -> CredentialStore {
         match self {
             Auth::ApiKey(_) => CredentialStore::Ephemeral,
@@ -128,7 +81,6 @@ impl Auth {
         }
     }
 
-    /// How the session is signed in, which decides what a refused credential means.
     pub fn signed_in_with(&self) -> SignedInWith {
         match self {
             Auth::ApiKey(_) => SignedInWith::ApiKey,
@@ -137,55 +89,33 @@ impl Auth {
     }
 }
 
-/// Archforge's private `CODEX_HOME`: `codex-home` in the workspace, a real folder of this user
-/// with mode 0700, shared by every Codex process of the person, as it holds the ChatGPT sign-in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexHome {
     path: PathBuf,
 }
 
 impl CodexHome {
-    /// The folder in `workspace`, made with mode 0700 when missing and checked when present (a link,
-    /// another user's folder or one others may enter is refused, never changed).
     pub fn open(workspace: &Workspace) -> Result<CodexHome, AgentError> {
         let path = workspace.root().join(HOME_FOLDER);
         crate::folder::ensure_private(&path, crate::sys::current_uid())?;
         Ok(CodexHome { path })
     }
 
-    /// The folder.
     pub fn path(&self) -> &Path {
         &self.path
     }
 }
 
-/// Everything a Codex session is started with, but the sign-in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexConfig {
-    /// [`Start::New`] for a new conversation (its folder must hold no copy yet), [`Start::Resume`]
-    /// to continue the copy in its folder.
     pub start: Start,
-    /// The model to ask for; Codex's default when `None`.
     pub model: Option<Model>,
-    /// Archforge's tool server; none when the conversation has no agent access (or for a test
-    /// message): Codex then starts with no tool server at all.
     pub bridge: Option<Bridge>,
-    /// The thread's developer instructions, at most [`MAX_INSTRUCTIONS_BYTES`].
     pub instructions: Option<String>,
-    /// The caps on the process's input and output; `max_line_bytes` at least
-    /// [`MIN_SESSION_LINE_BYTES`].
     pub limits: Limits,
-    /// How long each request may wait for its answer, [`MIN_REQUEST_TIMEOUT`] to
-    /// [`MAX_REQUEST_TIMEOUT`].
     pub request_timeout: Duration,
 }
 
-/// The command line after `codex`: `app-server --strict-config`, the credential store, no history
-/// file, no analytics, no web search, the spike's features switched off, and (for a session with
-/// agent access) the bridge as the tool server `archforge` through `-c mcp_servers.archforge.*`: its
-/// command, its arguments (`mcp --bridge <port> --token-file <file> [--read-only] --origin
-/// <label>`) and the spike's timeouts. Refused: a relative or non-UTF-8 path, a port of 0, an origin
-/// label `archforge-cli` would refuse, and a control character in any value.
 pub fn command_line(store: CredentialStore, bridge: Option<&Bridge>) -> Result<Vec<OsString>, AgentError> {
     let mut args: Vec<String> = vec!["app-server".into(), "--strict-config".into()];
     for value in [
@@ -210,7 +140,6 @@ pub fn command_line(store: CredentialStore, bridge: Option<&Bridge>) -> Result<V
     Ok(args.into_iter().map(OsString::from).collect())
 }
 
-/// The `-c` values that give Codex Archforge's tool server.
 fn bridge_overrides(bridge: &Bridge) -> Result<Vec<String>, AgentError> {
     let (cli, bridge_args) = crate::claude::bridge_command(bridge)?;
     let mut quoted = Vec::new();
@@ -225,22 +154,17 @@ fn bridge_overrides(bridge: &Bridge) -> Result<Vec<String>, AgentError> {
     ])
 }
 
-/// `text` as a TOML basic string; a control character is refused (TOML would need it escaped and
-/// none belongs in a path, a label or a name).
 fn toml_string(what: &'static str, text: &str) -> Result<String, AgentError> {
     if text.chars().any(char::is_control) {
         return Err(setting(what, text, "it holds a control character"));
     }
-    // With no control character left, JSON's escaping (of `"` and `\` alone) is TOML's.
     serde_json::to_string(text).map_err(|e| setting(what, text, &e.to_string()))
 }
 
-/// A refused setting, named by its length only: the value is never repeated.
 fn setting(what: &'static str, value: &str, reason: &str) -> AgentError {
     AgentError::InvalidSetting { setting: what, bytes: value.len(), reason: reason.to_owned() }
 }
 
-/// Refuses a request timeout outside [`MIN_REQUEST_TIMEOUT`] to [`MAX_REQUEST_TIMEOUT`].
 pub(crate) fn timeout_check(timeout: Duration) -> Result<(), AgentError> {
     if timeout < MIN_REQUEST_TIMEOUT || timeout > MAX_REQUEST_TIMEOUT {
         return Err(AgentError::InvalidLimit {
@@ -252,8 +176,6 @@ pub(crate) fn timeout_check(timeout: Duration) -> Result<(), AgentError> {
     Ok(())
 }
 
-/// Refuses an API key that holds anything but printable ASCII other than `"` and `\`, so it goes
-/// into its JSON line exactly as it is, with no escaping and no copy; the key is never repeated.
 pub(crate) fn checked_api_key(key: &Secret) -> Result<(), AgentError> {
     let fits = key.expose().bytes().all(|b| (0x21..=0x7e).contains(&b) && b != b'"' && b != b'\\');
     if fits {
@@ -267,21 +189,17 @@ pub(crate) fn checked_api_key(key: &Secret) -> Result<(), AgentError> {
     }
 }
 
-/// The API key's `account/login/start` line for request `id`, in a buffer of its final size that is
-/// overwritten when dropped. The key must have passed [`checked_api_key`].
 pub(crate) fn api_key_line(id: u64, key: &Secret) -> Zeroizing<String> {
     let mut line = Zeroizing::new(String::with_capacity(account::key_line_len(id, key.expose())));
     account::write_key_line(&mut line, id, key.expose());
     line
 }
 
-/// The handshake's `initialize`.
 pub(crate) mod initialize {
     use serde_json::{Value, json};
 
     use crate::{AgentError, ErrorKind, Fit, RuntimeKind, Version};
 
-    /// `initialize`'s parameters: Archforge's name and version, no experimental API.
     pub(crate) fn params() -> Value {
         json!({
             "clientInfo": { "name": "archforge", "title": "Archforge", "version": env!("CARGO_PKG_VERSION") },
@@ -289,10 +207,6 @@ pub(crate) mod initialize {
         })
     }
 
-    /// Checks `initialize`'s answer: its `userAgent` (`archforge/<codex version> …`) must be text;
-    /// the version it names must be in Codex's accepted range (a version newer than the tested one
-    /// is logged, one outside the range refused as a missing runtime). A version that cannot be
-    /// read is logged; `find` checked the program's own version already.
     pub(crate) fn check(answer: &Value) -> Result<(), AgentError> {
         let agent = answer.get("userAgent").and_then(Value::as_str).ok_or_else(|| AgentError::Unreadable {
             runtime: RuntimeKind::Codex,
@@ -319,7 +233,6 @@ pub(crate) mod initialize {
     }
 }
 
-/// A request waiting for its answer, and what its answer or its timeout means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Call {
     Initialize,
@@ -333,7 +246,6 @@ enum Call {
 }
 
 impl Call {
-    /// The method the request was.
     fn method(&self) -> &'static str {
         match self {
             Call::Initialize => "initialize",
@@ -347,7 +259,6 @@ impl Call {
     }
 }
 
-/// A request in flight with its deadline.
 #[derive(Debug)]
 struct Pending {
     call: Call,
@@ -355,7 +266,6 @@ struct Pending {
     deadline: Instant,
 }
 
-/// The handshake's progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Handshake {
     Initializing,
@@ -363,47 +273,29 @@ enum Handshake {
     Done,
 }
 
-/// The thread turns run on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ThreadState {
-    /// None yet, or the last one was released.
     None,
-    /// `thread/start` is in flight.
     Starting,
-    /// Answered: the copy is being handed over, from message `next` on, in batches.
     Injecting { id: String, model: String, next: usize },
-    /// Ready for turns.
     Ready { id: String },
 }
 
-/// The stop request of the open turn: at most one a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stop {
     None,
-    /// Asked for while the turn has no id yet; sent once it is named.
-    Wanted {
-        at: Instant,
-    },
-    /// `turn/interrupt` is in flight.
+    Wanted { at: Instant },
     Sent,
-    /// Refused or timed out: the turn has until `deadline` to end before the session is ended.
-    Failed {
-        deadline: Instant,
-    },
+    Failed { deadline: Instant },
 }
 
-/// The open turn.
 struct Turn {
-    /// The turn's number among this session's turns, which its stop request is tied to.
     number: u64,
     text: String,
-    /// The thread `turn/start` went to, once sent.
     thread: Option<String>,
     sent: bool,
     accepted: bool,
-    /// When Codex accepted the turn.
     accepted_at: Option<Instant>,
-    /// Codex's id for the turn, once it named it.
     id: Option<String>,
     stop: Stop,
     last_error: Option<AgentError>,
@@ -411,7 +303,6 @@ struct Turn {
 }
 
 impl fmt::Debug for Turn {
-    /// Writes the state and the message's length, never the message.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Turn")
             .field("number", &self.number)
@@ -425,8 +316,6 @@ impl fmt::Debug for Turn {
 }
 
 impl Turn {
-    /// When a stop that waits for this turn's name gives up: one request timeout after the later of
-    /// the stop and the turn's acceptance; `None` unless the turn is accepted and unnamed.
     fn unnamed_stop_due(&self, timeout: Duration) -> Option<Instant> {
         match (self.stop, self.accepted_at, &self.id) {
             (Stop::Wanted { at }, Some(accepted), None) => at.max(accepted).checked_add(timeout),
@@ -435,15 +324,12 @@ impl Turn {
     }
 }
 
-/// A `thread/start` that timed out: a late answer's thread is released until `forget_at`.
 #[derive(Debug)]
 struct LateStart {
     request: u64,
     forget_at: Instant,
 }
 
-/// A thread left by a `turn/start` that timed out: kept until a late turn on it is interrupted,
-/// released when the request is forgotten at `forget_at`.
 #[derive(Debug)]
 struct Retired {
     thread: String,
@@ -451,7 +337,6 @@ struct Retired {
     forget_at: Instant,
 }
 
-/// A running Codex conversation.
 pub struct CodexSession {
     conn: Conn,
     copy_path: PathBuf,
@@ -472,9 +357,7 @@ pub struct CodexSession {
     held: Vec<(Option<String>, ToolServer)>,
     held_bytes: usize,
     servers: Vec<ToolServer>,
-    /// The model the ready thread runs, as Codex named it.
     thread_model: String,
-    /// Why the last save of the copy failed, until one succeeds.
     unsaved: Option<AgentError>,
     turn: Option<Turn>,
     turns: u64,
@@ -484,7 +367,6 @@ pub struct CodexSession {
 }
 
 impl fmt::Debug for CodexSession {
-    /// Writes the process and the state by counts and kinds, never a message, a key or a line.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CodexSession")
             .field("conn", &self.conn)
@@ -501,15 +383,6 @@ impl fmt::Debug for CodexSession {
 }
 
 impl CodexSession {
-    /// Starts `codex app-server` for the conversation in `folder` with Archforge's private
-    /// `CODEX_HOME` (`home`) and `config`, signing in with `auth`, and sends `initialize`; it does
-    /// not wait for anything. The rest of the handshake (`initialized`, then `account/login/start`
-    /// with the key when `auth` is an API key) follows in [`AgentSession::next_event`]; the first
-    /// thread starts with the first turn.
-    ///
-    /// [`Start::New`] refuses a folder that already holds a conversation copy (every new
-    /// conversation gets a fresh folder); [`Start::Resume`] reads the copy there, setting a damaged
-    /// one aside ([`CodexSession::damaged_copy`]).
     pub fn start(
         runtime: &Runtime,
         folder: &ConversationFolder,
@@ -569,7 +442,6 @@ impl CodexSession {
         let signed_in_with = auth.signed_in_with();
         let (input_secrets, key) = match auth {
             Auth::ApiKey(key) => {
-                // One copy scrubs the process's error tail; the other is sent once and dropped.
                 let scrub = Secret::new(key.expose().to_owned()).map_err(|e| AgentError::InvalidSetting {
                     setting: "Codex API key",
                     bytes: 0,
@@ -619,44 +491,30 @@ impl CodexSession {
         Ok(session)
     }
 
-    /// Where a damaged copy found at the start was set aside; the conversation then went on without
-    /// its earlier messages.
     pub fn damaged_copy(&self) -> Option<&Path> {
         self.damaged_copy.as_deref()
     }
 
-    /// Why the last save of the conversation's copy failed, while no later save has succeeded:
-    /// the copy on disk is behind the conversation then, and a resume would miss its newest
-    /// messages.
     pub fn copy_error(&self) -> Option<&AgentError> {
         self.unsaved.as_ref()
     }
 
-    /// The conversation's messages as the copy holds them.
     pub fn history(&self) -> &History {
         &self.history
     }
 
-    /// How many output lines were not understood so far.
     pub fn skipped(&self) -> u64 {
         self.skipped
     }
 
-    /// Whether a turn is open (send is refused until it ends).
     pub fn turn_running(&self) -> bool {
         self.turn.is_some()
     }
 
-    /// The runtime process, for its id and the end of its error stream.
     pub fn process(&self) -> &crate::RuntimeProcess {
         self.conn.process()
     }
 
-    /// Sets the request timeout for every deadline counted from now on (requests sent later, the
-    /// late answers and stops they lead to), and for a stop already waiting for an unnamed turn,
-    /// whose due time is counted from the timeout at each poll; a request already sent keeps its
-    /// deadline. For tests, which bound only the step under test, so a loaded machine cannot time
-    /// out the others. A timeout out of range is refused.
     #[cfg(feature = "testing")]
     pub fn set_request_timeout(&mut self, timeout: Duration) -> Result<(), AgentError> {
         timeout_check(timeout)?;
@@ -664,22 +522,18 @@ impl CodexSession {
         Ok(())
     }
 
-    /// Sends request `call` with `params` and remembers it with its deadline.
     fn request(&mut self, call: Call, params: Option<Value>) -> Result<u64, AgentError> {
         let id = self.conn.request(call.method(), params)?;
         self.pending(id, call);
         Ok(id)
     }
 
-    /// Remembers request `id` as `call`, due one request timeout from now.
     fn pending(&mut self, id: u64, call: Call) {
         let sent = Instant::now();
         let deadline = sent.checked_add(self.request_timeout).unwrap_or(sent);
         self.calls.insert(id, Pending { call, sent, deadline });
     }
 
-    /// Ends the session for `reason`: an open turn fails with it at once, and Codex is ended within
-    /// a bound ([`rpc::Conn::fail`]), its end carrying the reason.
     fn fail(&mut self, reason: AgentError) {
         if let Some(turn) = self.turn.take() {
             self.settle_history(&turn);
@@ -688,8 +542,6 @@ impl CodexSession {
         self.conn.fail(reason);
     }
 
-    /// Keeps or restores the open turn's question as it ends, and saves the copy: a turn that was
-    /// sent keeps it (Codex may have it), one never sent is restored.
     fn settle_history(&mut self, turn: &Turn) {
         if turn.sent || turn.accepted {
             self.history.keep();
@@ -700,9 +552,6 @@ impl CodexSession {
         }
     }
 
-    /// Saves the copy. A failure is logged (the folder and the purpose, never the content) and kept
-    /// for [`CodexSession::copy_error`] until a later save, at the next turn's acceptance or end,
-    /// succeeds.
     fn save(&mut self) {
         match self.history.save(&self.copy_path) {
             Ok(()) => self.unsaved = None,
@@ -713,7 +562,6 @@ impl CodexSession {
         }
     }
 
-    /// Ends the open turn with `outcome`.
     fn close_turn(&mut self, outcome: TurnOutcome) {
         if let Some(turn) = self.turn.take() {
             self.settle_history(&turn);
@@ -721,9 +569,6 @@ impl CodexSession {
         }
     }
 
-    /// Moves the open turn on as far as it can go now: once the handshake is done, a thread is
-    /// started when there is none, and the turn sent once one is ready. A request that cannot be
-    /// sent is the error.
     fn advance(&mut self) -> Result<(), AgentError> {
         let waiting = self.turn.as_ref().is_some_and(|t| !t.sent);
         if !waiting || self.handshake != Handshake::Done {
@@ -762,17 +607,12 @@ impl CodexSession {
         }
     }
 
-    /// [`CodexSession::advance`] where nobody waits for its result: a failure fails the open turn,
-    /// restoring the copy when it was never sent.
     fn advance_or_fail_turn(&mut self) {
         if let Err(e) = self.advance() {
             self.close_turn(TurnOutcome::Failed(e));
         }
     }
 
-    /// The thread could not be started or prepared: it is forgotten with the tool server states
-    /// held for it, and the turn waiting for it fails (its question was never sent, so the copy is
-    /// restored).
     fn thread_failed(&mut self, error: AgentError) {
         self.thread = ThreadState::None;
         self.held.clear();
@@ -780,8 +620,6 @@ impl CodexSession {
         self.close_turn(TurnOutcome::Failed(error));
     }
 
-    /// The thread is ready: its tool servers are reported with [`SessionEvent::Started`] and the
-    /// waiting turn is sent.
     fn thread_ready(&mut self, id: String, model: String) {
         self.thread = ThreadState::Ready { id: id.clone() };
         self.thread_model = model.clone();
@@ -789,9 +627,6 @@ impl CodexSession {
         self.advance_or_fail_turn();
     }
 
-    /// Sends the next batch of the copy to thread `id` with `thread/inject_items`, from message
-    /// `next`: as many messages as fit one line of half the line limit, at least one. When every
-    /// message was sent, the thread is ready.
     fn inject(&mut self, id: String, model: String, next: usize) {
         let messages = self.history.before_turn();
         if next >= messages.len() {
@@ -826,7 +661,6 @@ impl CodexSession {
         }
     }
 
-    /// Releases thread `id` with `thread/unsubscribe` (a failure to send is logged).
     fn unsubscribe(&mut self, id: &str) {
         if !self.conn.is_open() {
             return;
@@ -836,8 +670,6 @@ impl CodexSession {
         }
     }
 
-    /// Sends the open turn's one stop request, `turn/interrupt`, tied to the turn's number. A
-    /// request that cannot be sent counts as refused.
     fn send_interrupt(&mut self) {
         let Some(turn) = self.turn.as_ref() else { return };
         let (Some(thread), Some(turn_id)) = (turn.thread.clone(), turn.id.clone()) else { return };
@@ -854,13 +686,10 @@ impl CodexSession {
         }
     }
 
-    /// Whether `turn` is the open turn's number.
     fn is_current(&self, turn: u64) -> bool {
         self.turn.as_ref().is_some_and(|t| t.number == turn)
     }
 
-    /// Handles everything due by `now`: requests past their deadline, a refused stop whose grace
-    /// ran out, a stop waiting for an unnamed turn, and late requests to forget.
     fn tick(&mut self, now: Instant) {
         let due: Vec<u64> = self.calls.iter().filter(|(_, p)| p.deadline <= now).map(|(id, _)| *id).collect();
         for id in due {
@@ -878,8 +707,6 @@ impl CodexSession {
                     return;
                 }
                 Stop::Wanted { .. } if unnamed_due.is_some_and(|due| due <= now) => {
-                    // The turn never got a name to stop it by: its thread is released, which ends
-                    // it, and the next turn starts a new one.
                     log::warn!("codex never named the turn being stopped; its thread is released");
                     if let ThreadState::Ready { id } = self.thread.clone() {
                         self.unsubscribe(&id);
@@ -900,7 +727,6 @@ impl CodexSession {
         }
     }
 
-    /// The next moment [`CodexSession::tick`] has work, if any.
     fn next_timer(&self) -> Option<Instant> {
         let calls = self.calls.values().map(|p| p.deadline);
         let stop = self.turn.as_ref().and_then(|t| match t.stop {
@@ -913,7 +739,6 @@ impl CodexSession {
         calls.chain(stop).chain(late).chain(retired).min()
     }
 
-    /// What a request's timeout means.
     fn timed_out(&mut self, id: u64, pending: Pending) {
         let error = AgentError::TimedOut {
             runtime: RuntimeKind::Codex,
@@ -938,8 +763,6 @@ impl CodexSession {
                 if !self.is_current(turn) {
                     return;
                 }
-                // Codex may have the turn: its question stays in the copy, and its thread is kept
-                // only to stop a turn that starts late.
                 if self.retired.len() >= MAX_LATE
                     && let Some(oldest) = self.retired.pop_front()
                 {
@@ -963,7 +786,6 @@ impl CodexSession {
         }
     }
 
-    /// What one incoming message means.
     fn take(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Response { id, result } => self.answer(id, result),
@@ -977,7 +799,6 @@ impl CodexSession {
         }
     }
 
-    /// Codex has ended: an open turn fails with the end's reason, then [`SessionEvent::Ended`].
     fn finish(&mut self, exit: Option<Exit>, error: Option<AgentError>) {
         self.ended = true;
         self.calls.clear();
@@ -989,7 +810,6 @@ impl CodexSession {
         self.events.push_back(SessionEvent::Ended { exit, error });
     }
 
-    /// What the answer to request `id` means.
     fn answer(&mut self, id: u64, result: Result<Value, RpcError>) {
         let Some(pending) = self.calls.remove(&id) else {
             self.late_answer(id, result);
@@ -1104,24 +924,19 @@ impl CodexSession {
         }
     }
 
-    /// The handshake's `initialize` was answered: `initialized` goes out, then the key's sign-in
-    /// when the session uses one.
     fn initialized(&mut self) {
         if let Err(e) = self.conn.notify("initialized") {
             self.fail(e);
             return;
         }
         match self.key.take() {
-            Some(key) => {
-                // The key is sent in this one line and then dropped, which overwrites it.
-                match self.conn.request_secret(|id| api_key_line(id, &key)) {
-                    Ok(id) => {
-                        self.pending(id, Call::Login);
-                        self.handshake = Handshake::SigningIn;
-                    }
-                    Err(e) => self.fail(e),
+            Some(key) => match self.conn.request_secret(|id| api_key_line(id, &key)) {
+                Ok(id) => {
+                    self.pending(id, Call::Login);
+                    self.handshake = Handshake::SigningIn;
                 }
-            }
+                Err(e) => self.fail(e),
+            },
             None => {
                 self.handshake = Handshake::Done;
                 self.advance_or_fail_turn();
@@ -1129,9 +944,6 @@ impl CodexSession {
         }
     }
 
-    /// An answer to a request no longer waited for: the thread a late `thread/start` names is
-    /// released; a late `turn/start` on a retired thread gets its turn stopped, then the thread is
-    /// released (at once when the answer names no turn).
     fn late_answer(&mut self, id: u64, result: Result<Value, RpcError>) {
         if let Some(at) = self.late_starts.iter().position(|l| l.request == id) {
             self.late_starts.remove(at);
@@ -1158,8 +970,6 @@ impl CodexSession {
         log::debug!("codex answered request {id} after it was given up; the answer is dropped");
     }
 
-    /// Stops the late turn `turn_id` on the retired thread at `at`, which leaves the list, so it is
-    /// stopped once; the thread is released when the stop is answered or times out.
     fn interrupt_retired(&mut self, at: usize, turn_id: &str) {
         let Some(retired) = self.retired.remove(at) else { return };
         let thread = retired.thread;
@@ -1168,7 +978,6 @@ impl CodexSession {
         }
     }
 
-    /// Whether a notification for `thread` (and `turn`, where it names one) belongs to the open turn.
     fn for_open_turn(&self, thread: Option<&str>, turn: Option<&str>) -> bool {
         let Some(open) = &self.turn else { return false };
         let thread_matches = open.thread.as_deref().is_some_and(|t| Some(t) == thread);
@@ -1179,7 +988,6 @@ impl CodexSession {
         open.sent && thread_matches && turn_matches
     }
 
-    /// What a notification means.
     fn notification(&mut self, method: &str, params: &Value) {
         let thread = parse::thread_of(params);
         let turn_id = parse::turn_of(params);
@@ -1307,10 +1115,6 @@ impl CodexSession {
         }
     }
 
-    /// A tool server's state: held while `thread/start` is not answered yet (at most
-    /// [`MAX_HELD_STATUSES`] and [`MAX_HELD_BYTES`], the rest dropped and logged), then delivered only
-    /// when it names the answered thread; reported with [`SessionEvent::Started`] again once the
-    /// thread is ready.
     fn server_status(&mut self, params: &Value) {
         let Some((named, server)) = parse::server_status(params) else {
             self.skipped = self.skipped.saturating_add(1);
@@ -1338,9 +1142,6 @@ impl CodexSession {
         }
     }
 
-    /// Answers a request of Codex's own: approvals and elicitations are declined (Archforge's bridge
-    /// is the only tool and runs read-only unless the person allowed changes), a permission request
-    /// gets an empty grant, and anything else a JSON-RPC error.
     fn server_request(&mut self, id: &Value, method: &str) {
         let answered = match method {
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => self.conn.respond(id, json!({ "decision": "decline" })),
@@ -1357,8 +1158,6 @@ impl CodexSession {
     }
 }
 
-/// Replaces the state of the server with `server`'s name, or adds it (at most
-/// [`MAX_HELD_STATUSES`] servers).
 fn update_server(servers: &mut Vec<ToolServer>, server: ToolServer) {
     if let Some(known) = servers.iter_mut().find(|s| s.name == server.name) {
         known.status = server.status;
@@ -1369,23 +1168,16 @@ fn update_server(servers: &mut Vec<ToolServer>, server: ToolServer) {
     }
 }
 
-/// One request timeout from now.
 fn deadline_after(timeout: Duration) -> Instant {
     let now = Instant::now();
     now.checked_add(timeout).unwrap_or(now)
 }
 
-/// [`LATE_FACTOR`] request timeouts from now.
 fn late_deadline(timeout: Duration) -> Instant {
     deadline_after(timeout.saturating_mul(LATE_FACTOR))
 }
 
 impl AgentSession for CodexSession {
-    /// Opens a turn with the person's message: the copy's snapshot is taken and the question added,
-    /// then `turn/start` goes out at once when the thread is ready, or after the handshake and the
-    /// thread's start (`thread/start`, then the copy in `thread/inject_items` batches) otherwise.
-    /// Refused while a turn is open, once Codex has ended, and for an empty message or one past
-    /// [`history::MAX_MESSAGE_BYTES`]. A request that cannot be sent restores the copy.
     fn send(&mut self, text: &str) -> Result<(), AgentError> {
         if self.ended || !self.conn.is_open() {
             return Err(AgentError::InputClosed { runtime: RuntimeKind::Codex });
@@ -1418,13 +1210,6 @@ impl AgentSession for CodexSession {
         Ok(())
     }
 
-    /// Asks Codex to stop the open turn with one `turn/interrupt`, tied to the turn's number; a
-    /// second stop of the same turn does nothing more. A turn not sent yet ends at once as stopped;
-    /// one Codex has not named yet is stopped as soon as it is named, or, when it stays unnamed for a
-    /// request timeout after being accepted, its thread is released. When Codex refuses the stop or
-    /// does not answer in time, the turn gets one more request timeout to end (send stays refused);
-    /// then the session is ended, naming [`Start::Resume`]. A stop answer for a turn that is no
-    /// longer open is ignored.
     fn stop(&mut self) -> Result<(), AgentError> {
         if self.ended {
             return Ok(());
@@ -1443,13 +1228,6 @@ impl AgentSession for CodexSession {
         Ok(())
     }
 
-    /// The next event, never waiting past `timeout` (an exit wait is at most the smaller of half a
-    /// second and the time left) and reading at most `rpc::LINES_PER_CALL` lines: with a zero
-    /// timeout every line already there is read within that budget, without waiting, so an event
-    /// behind lines that mean nothing still comes. Requests past their timeout are handled on the
-    /// way. Once Codex has ended it is collected here without waiting. The one thing a timeout does
-    /// not cut short: when a turn is accepted or ends, the conversation's copy is written within the
-    /// call (one file of at most [`history::LARGEST_COPY_BYTES`], synchronised with its folder).
     fn next_event(&mut self, timeout: Duration) -> Option<SessionEvent> {
         let deadline = rpc::deadline_in(timeout);
         let mut budget = LINES_PER_CALL;
@@ -1479,15 +1257,12 @@ impl AgentSession for CodexSession {
         }
     }
 
-    /// Ends Codex as [`crate::RuntimeProcess::shutdown`] does, waiting up to twice `grace`; an open
-    /// turn then fails and [`SessionEvent::Ended`] follows from [`AgentSession::next_event`].
     fn shutdown(&mut self, grace: Duration) -> Result<Exit, AgentError> {
         self.conn.shutdown(grace)
     }
 }
 
 impl Drop for CodexSession {
-    /// Collects Codex if it has ended; otherwise the process's drop kills its group and collects it.
     fn drop(&mut self) {
         self.conn.reap();
     }
@@ -1497,8 +1272,6 @@ impl Drop for CodexSession {
 mod tests {
     use super::*;
 
-    /// The command line carries the store, the switches and the bridge, read-only unless changes
-    /// are allowed, and refuses values TOML would need escaped.
     #[test]
     fn the_command_line_carries_the_store_and_the_bridge() {
         let bridge = Bridge {
@@ -1541,7 +1314,6 @@ mod tests {
         assert_eq!(toml_string("x", "a\"b\\c").unwrap(), "\"a\\\"b\\\\c\"");
     }
 
-    /// Request timeouts out of range and keys JSON would escape are refused, never repeated.
     #[test]
     fn timeouts_and_keys_are_checked() {
         assert!(timeout_check(DEFAULT_REQUEST_TIMEOUT).is_ok());
@@ -1554,7 +1326,6 @@ mod tests {
         }
     }
 
-    /// The handshake's version check accepts the tested and newer versions and refuses others.
     #[test]
     fn the_handshake_version_is_checked() {
         let agent = |v: &str| json!({ "userAgent": format!("archforge/{v} (Mac OS 27.2.0; arm64) unknown (archforge; 0.13.0)") });
@@ -1566,7 +1337,6 @@ mod tests {
         assert!(matches!(initialize::check(&json!({})), Err(AgentError::Unreadable { .. })));
     }
 
-    /// `Debug` of a session's sign-in never shows the key.
     #[test]
     fn debug_never_shows_the_key() {
         let auth = Auth::ApiKey(Secret::new("sk-SECRET-KEY-123".into()).unwrap());

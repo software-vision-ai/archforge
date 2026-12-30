@@ -1,11 +1,3 @@
-//! ER's and UML's own models in a project's Dolt database, saved, closed and opened again: the
-//! fingerprint of their tables, a project of ER alone taking UML, and each notation's own elements
-//! (nested classifiers, profiles, stereotype applications, names shared across kinds, schemas,
-//! domain checks, parameters and handed-up classes named alike, note links, templates and their
-//! bindings, default diagrams, use case diagrams, a package move) come back as made. The project
-//! store's own behaviour is tested on the fake notation in
-//! archforge-project's tests; these check what only the real notations hold, so they live in the
-//! app, the one crate that holds both (ADR 0005). Needs dolt 2.9 or later, as the project tests do.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -40,12 +32,9 @@ mod random;
 #[path = "saved_model/way_back.rs"]
 mod way_back;
 
-/// A folder of its own in the temporary directory, removed when dropped, so on every path. It is
-/// made with `create_dir`, which fails for a name already there: no two runs ever share one.
 struct Folder(PathBuf);
 
 impl Folder {
-    /// Makes a folder whose name starts with `prefix`, under the first number still free.
     fn new(prefix: &str) -> Folder {
         for n in 0..100_000 {
             let path = std::env::temp_dir().join(format!("{prefix}-{n}"));
@@ -62,14 +51,12 @@ impl Folder {
 impl std::ops::Deref for Folder {
     type Target = Path;
 
-    /// The folder's path.
     fn deref(&self) -> &Path {
         &self.0
     }
 }
 
 impl Drop for Folder {
-    /// Removes the folder and what it holds.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -82,7 +69,6 @@ struct Env {
 }
 
 impl Env {
-    /// Folders of its own for the test called `name`, and the dolt the tests run against.
     fn new(name: &str) -> Env {
         let base = Folder::new(&format!("af-pm-{name}"));
         let run_root = Folder::new(&format!("afm-{name}"));
@@ -91,7 +77,6 @@ impl Env {
         Env { base, run_root, dolt }
     }
 
-    /// Server options that keep everything in this test's folders.
     fn opts(&self) -> ServerOptions {
         ServerOptions {
             run_root: Some(self.run_root.0.clone()),
@@ -102,19 +87,15 @@ impl Env {
 }
 
 impl Drop for Env {
-    /// Stops what still runs from the run root; the folders go once the fields are dropped.
     fn drop(&mut self) {
-        // With the slash, so that the first of ten folders does not stand for the tenth as well.
         let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(self.run_root.0.join("")).stderr(Stdio::null()).status();
     }
 }
 
-/// The number a random test is given in the environment, as its first seed or its rounds.
 fn given(name: &str) -> Option<u64> {
     std::env::var(name).ok().and_then(|v| v.parse().ok())
 }
 
-/// Ids in creation order after `start`, each a version 7 id of one fixed time.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -125,22 +106,17 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// The model tables of the app's notations, ER's and UML's with the core's and the diagrams'.
 fn schema() -> ModelSchema {
     let universe = archforge_notations::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     ModelSchema::new(&universe, tables, junctions, &archforge_notations::NOTATIONS.claims(), &archforge_notations::NOTATIONS.list_rules()).unwrap()
 }
 
-/// Runs the command `cmd` with `p` on `s`, failing the test on a refusal, and gives the id it
-/// answers, empty when it answers none.
 fn run(s: &mut Session, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value.get("id").and_then(Json::as_str).unwrap_or_default().to_string()
 }
 
-/// The ER test model: a schema of two tables, a relationship with its foreign key, an enum, a
-/// diagram of the schema showing the first table, and a skill on the schema.
 fn model() -> Session {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", ids(0)).unwrap();
     let shop = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
@@ -163,31 +139,25 @@ fn model() -> Session {
     s
 }
 
-/// The rows `st` writes to the tables of `schema`.
 fn rows_of(st: &Store, schema: &ModelSchema) -> rows::Rows {
     rows::snapshot(st, schema.tables(), &schema.junctions()).unwrap()
 }
 
-/// Goes to `branch` to write over what it holds now, whatever that is.
 fn goes_to(project: &Project, branch: SafeBranch) {
     project.set_current_branch(branch);
     project.go_by_what_is_there().unwrap();
 }
 
-/// A connection to the project's working set.
 fn working(project: &Project) -> mysql::Conn {
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c
 }
 
-/// The hash of the project's last commit.
 fn head_of(project: &Project) -> String {
     working(project).query_first("SELECT HASHOF('HEAD')").unwrap().unwrap()
 }
 
-/// What reading a version must leave alone: the working set's hash, the head, how many commits
-/// and how many branches there are.
 fn untouched(project: &Project) -> (String, String, i64, i64) {
     let mut c = working(project);
     let unsaved: String = c.query_first("SELECT DOLT_HASHOF_DB('WORKING')").unwrap().unwrap();
@@ -196,9 +166,6 @@ fn untouched(project: &Project) -> (String, String, i64, i64) {
     (unsaved, head_of(project), commits, branches)
 }
 
-/// What a refused merge must leave alone on `branch`: every table as it is worked on and as it is
-/// staged, those that hold the model together among them, the head and its history, and no merge, no
-/// conflict and no broken reference left behind.
 fn state_of(project: &Project, branch: &str) -> Vec<String> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
@@ -210,16 +177,10 @@ fn state_of(project: &Project, branch: &str) -> Vec<String> {
     state
 }
 
-/// The fingerprint of the app's model tables, ER's and UML's with the core's and the diagrams',
-/// is the one this build saves under, and no earlier one.
 #[test]
 fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
-    // When the tables change, this fingerprint goes to EARLIER_MODELS and this line takes the new
-    // one: projects of this build must stay upgradable by the next.
     assert_eq!(schema().fingerprint(), CURRENT, "the model's tables changed: add {CURRENT} to EARLIER_MODELS, then update CURRENT");
     assert!(!EARLIER_MODELS.contains(&CURRENT));
-    // The tables of the last Archforge whose projects held no table of the elements, and of the one
-    // whose elements did not say their places there: none of those is brought up to date.
     for refused in ["3afa5109a47ff478", "d2f460821439eac9"] {
         assert!(!EARLIER_MODELS.contains(&refused));
     }
@@ -227,12 +188,8 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
 
 const CURRENT: &str = "ec10a90c07449e4e";
 
-/// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
 
-/// A project saved by the Archforge of ER alone opens in this one, brought up to date with its ER
-/// model as it was; a UML package and class with a trace link to an ER table, saved beside it,
-/// come back side by side.
 #[test]
 fn er_and_uml_live_in_one_project_and_a_project_of_er_alone_takes_uml() {
     assert!(EARLIER_MODELS.contains(&ER_ALONE));
@@ -240,7 +197,6 @@ fn er_and_uml_live_in_one_project_and_a_project_of_er_alone_takes_uml() {
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Shop", "test", &timestamp(1_761_670_800)).unwrap();
     project.prepare_model(&schema).unwrap();
-    // As the Archforge of ER alone left it: an ER model, and that Archforge's fingerprint.
     let s = model();
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
     project.commit("Saved").unwrap();
@@ -251,14 +207,11 @@ fn er_and_uml_live_in_one_project_and_a_project_of_er_alone_takes_uml() {
     let path = project.path().to_path_buf();
     drop(c);
     project.close().unwrap();
-    // Opened by this Archforge: brought up to date, and its ER model reads back as it was.
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
     let mut st = archforge_notations::NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut st, &project.read_model(&schema).unwrap(), schema.tables(), &schema.junctions()).unwrap();
     assert_eq!(rows_of(&st, &schema), rows_of(s.doc(), &schema));
-    // A UML package with a class beside the ER schema, in a folder of the same Model, with a
-    // trace link from the class to an ER table.
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let table = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_er::ENTITY)).unwrap();
     let folder = st.create(archforge_core::FOLDER).unwrap();
@@ -285,9 +238,6 @@ fn er_and_uml_live_in_one_project_and_a_project_of_er_alone_takes_uml() {
     project.close().unwrap();
 }
 
-/// Classifiers nested in a class (AR-132), and one moved from a package into it, are saved in the
-/// project's existing tables and come back nested, in their order, with the type they give, after
-/// the project is closed and opened again: no table or column is added for them.
 #[test]
 fn nested_classifiers_are_saved_and_opened_again_nested() {
     let env = Env::new("nested");
@@ -321,9 +271,6 @@ fn nested_classifiers_are_saved_and_opened_again_nested() {
     again.close().unwrap();
 }
 
-/// AR-134: profiles, their stereotypes with extensions and properties, a profile applied to a
-/// package and the hidden UML library of metaclasses are saved, closed and opened again, the
-/// project's tables unchanged and its check on open passing; the reopened model holds them as made.
 #[test]
 fn profiles_and_the_uml_library_are_saved_and_the_project_opens_again() {
     let env = Env::new("profiles");
@@ -351,9 +298,6 @@ fn profiles_and_the_uml_library_are_saved_and_the_project_opens_again() {
     assert!(archforge_uml::profiles::library(st).is_some(), "the library comes back");
 }
 
-/// AR-135: stereotype applications with their values set and left to their defaults, and a class
-/// diagram showing the values, are saved, closed and opened again through a real dolt, the
-/// project's tables unchanged and its check on open passing; the reopened model holds them as made.
 #[test]
 fn stereotype_applications_and_their_values_are_saved_and_opened_again() {
     let env = Env::new("applications");
@@ -396,10 +340,6 @@ fn stereotype_applications_and_their_values_are_saved_and_opened_again() {
     assert!(archforge_uml::applications::values_shown(st, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap()), "the diagram's choice comes back");
 }
 
-/// AR-962: objects made by the object commands, named, anonymous, classified by one classifier, by
-/// two and by none, one moved and one reclassified, are saved, closed and opened again through a
-/// real dolt with no table changed, the project's check on open passing; each comes back with its
-/// package, name and classifiers in order, and an object sharing a class's name still opens.
 #[test]
 fn objects_are_saved_and_opened_again_with_their_names_and_classifiers() {
     let env = Env::new("objects");
@@ -443,9 +383,6 @@ fn objects_are_saved_and_opened_again_with_their_names_and_classifiers() {
     assert_eq!(read(&archive), objects(&[(&bare, "", &[])]), "the moved object back in Archive, unclassified");
 }
 
-/// AR-1071: actors, one renamed and one sharing a class's name, are saved and opened again through a real
-/// dolt with no table changed; each comes back in its package, in order, with its id and its name, and an
-/// agent then reads, renames and removes the same ones.
 #[test]
 fn actors_are_saved_and_opened_again_with_their_ids_and_names() {
     let env = Env::new("actors");
@@ -475,9 +412,6 @@ fn actors_are_saved_and_opened_again_with_their_ids_and_names() {
     assert_eq!(listed(&mut back), [actor(&member, "Member", &library), actor(&clerk, "Clerk", &desk)]);
 }
 
-/// AR-1072: an actor renamed, described in several lines and moved to another package is all of that when
-/// the project is saved and opened again through a real dolt, with no table changed; so it is once an agent has
-/// moved it on, and once its description is taken away, each saved and opened again.
 #[test]
 fn an_actor_moved_and_described_is_there_when_the_project_is_opened_again() {
     let env = Env::new("actor-moves");
@@ -510,9 +444,6 @@ fn an_actor_moved_and_described_is_there_when_the_project_is_opened_again() {
     assert_eq!(read(&mut back), [&member, "Member", "", &shop]);
 }
 
-/// AR-1073: the figures of an actor on two use case diagrams, one moved, resized and coloured and linked to a
-/// note, are saved and opened again through a real dolt with no table changed: each on its diagram, of the one
-/// actor, with its place, size and colours, and the note linked to it still.
 #[test]
 fn an_actors_figures_are_saved_and_opened_again_where_they_stand() {
     let env = Env::new("actor-figures");
@@ -545,10 +476,6 @@ fn an_actors_figures_are_saved_and_opened_again_where_they_stand() {
     assert_eq!(actors["actors"].as_array().unwrap().len(), 1, "one actor");
 }
 
-/// AR-964: links made by the link commands, of a binary association, of a 3-ary one and from an
-/// object to itself, one reconnected, are saved, closed and opened again through a real dolt with
-/// no table changed; each comes back in its package, in order, with its association and the object
-/// at each end in the ends' order, and none comes back as an object.
 #[test]
 fn links_are_saved_and_opened_again_with_their_ends() {
     let env = Env::new("links");
@@ -595,8 +522,6 @@ fn links_are_saved_and_opened_again_with_their_ends() {
     assert_eq!(archforge_uml::links::links(st, at(&family)).len(), 3);
 }
 
-/// AR-965: the links drawn on a diagram come back from a real dolt as they were drawn, the bends of
-/// their lines, an end's moved name, and a 3-ary one's diamond and legs with them.
 #[test]
 fn a_diagrams_links_are_saved_and_opened_again_with_their_routes_and_moved_names() {
     let env = Env::new("drawn-links");
@@ -654,8 +579,6 @@ fn a_diagrams_links_are_saved_and_opened_again_with_their_routes_and_moved_names
     assert_eq!(drawn(&back), before);
 }
 
-/// AR-938: between two versions saved through a real dolt, a link reconnected is one difference and a
-/// link added another, each named by its objects and ends.
 #[test]
 fn a_comparison_of_two_saved_versions_lists_each_link_once() {
     use archforge_notations::differences::{ChangeKind, classified};
@@ -686,14 +609,11 @@ fn a_comparison_of_two_saved_versions_lists_each_link_once() {
     project.close().unwrap();
 }
 
-/// A model of `objects` objects of five classes and `links` links between them, every association's ends
-/// `*`; and the objects' ids.
 fn linked(objects: usize, links: usize) -> (Session, Vec<String>) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Scale", ids(0)).unwrap();
     let world = run(&mut s, "uml.package.add", json!({ "name": "World" }));
     let names = ["Customer", "Order", "Product", "Invoice", "Address"];
     let classes: Vec<String> = names.iter().map(|n| run(&mut s, "uml.class.add", json!({ "package": world, "name": n }))).collect();
-    // Binary associations between neighbouring classes.
     let associations: Vec<(String, usize, usize)> = (0..names.len())
         .map(|i| {
             let (from, to) = (i, (i + 1) % names.len());
@@ -722,9 +642,6 @@ fn linked(objects: usize, links: usize) -> (Session, Vec<String>) {
     (s, all)
 }
 
-/// AR-964, a probe: 500 objects and 1,000 links between them, made by the link commands, saved,
-/// written and committed through a real dolt in at most half a second. Run it in release:
-/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
@@ -747,12 +664,6 @@ fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
     assert!(saved <= std::time::Duration::from_millis(500), "saving took {saved:?}, over half a second");
 }
 
-/// AR-1064, a probe: a project of 5,000 objects and 10,000 links opens with 1,500 versions behind it in at
-/// most 1.5 times what it takes with one. Opening is what the app does for the rows on the screen: the
-/// project prepared, its history judged and the model read. What was judged good is remembered, as it is
-/// from a project's second opening on. The two projects are opened in turn, 15 times each, so that a slow
-/// minute of the machine meets both. Run it in release:
-/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture opening_with_1500`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn opening_with_1500_versions_takes_no_longer_than_with_one() {
@@ -776,7 +687,6 @@ fn opening_with_1500_versions_takes_no_longer_than_with_one() {
     };
     let projects = [project("One", 1), project("Many", VERSIONS)];
     let mut times = [Vec::new(), Vec::new()];
-    // The first opening of each judges its whole history, and is not timed.
     for turn in 0..=15 {
         for (project, times) in projects.iter().zip(&mut times) {
             let started = std::time::Instant::now();
@@ -804,9 +714,6 @@ fn opening_with_1500_versions_takes_no_longer_than_with_one() {
     assert!(many <= one * 1.5, "with {VERSIONS} versions opening takes {many:.1} ms, over 1.5 times the {one:.1} ms with one");
 }
 
-/// AR-956: class, package and object diagrams are saved through a real dolt with no table or column
-/// added, the model's fingerprint and every diagram's kind as they were, their types in core tags;
-/// closed and opened again, each reports the type it had.
 #[test]
 fn diagram_types_are_saved_in_core_tags_and_opened_again() {
     let env = Env::new("diagram-types");
@@ -844,9 +751,6 @@ fn diagram_types_are_saved_in_core_tags_and_opened_again() {
     assert_eq!(heads(&mut back), made, "each diagram's kind and type come back");
 }
 
-/// Makes the branch `branch` from main's head, opens `base` there with ids from `from`, as another
-/// person's Archforge would, makes the change `edit` and saves it on that branch. The project is
-/// left on main.
 fn edit_on_branch(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::Rows, from: u64, edit: impl FnOnce(&mut Session)) {
     working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
     let mut s = archforge_notations::NOTATIONS.session_from_rows(base, ids(from)).unwrap();
@@ -857,13 +761,10 @@ fn edit_on_branch(project: &Project, schema: &ModelSchema, branch: &str, base: &
     project.set_current_branch(SafeBranch::default());
 }
 
-/// Merges `branch` into main as Dolt merges, row by row; Dolt's refusal when rows conflict.
 fn merge(project: &Project, branch: &str) -> Result<(), String> {
     project.run_on_branch("main", &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merge {branch}', '{branch}')"))
 }
 
-/// Merges `branch` into main, which refuses it and is left as it was, its tables as Dolt has them and
-/// the model as it reads back: Dolt's words.
 fn refused(project: &Project, schema: &ModelSchema, branch: &str) -> String {
     let as_it_is = || (state_of(project, "main"), project.read_model(schema).unwrap());
     let before = as_it_is();
@@ -872,7 +773,6 @@ fn refused(project: &Project, schema: &ModelSchema, branch: &str) -> String {
     refused
 }
 
-/// The type tags of `st`, each by its name with the names of the diagrams it lists, sorted.
 fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = st
         .alive()
@@ -888,11 +788,6 @@ fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
     out
 }
 
-/// AR-991: two branches each add a use case diagram to the same package, one with a note, and a
-/// third adds a class to it. Every two of them merge in both directions with one result: what both
-/// added is there, the diagrams in one order, each with its kind, name, package and note. The
-/// project opens without a finding, since a use case diagram is no package's default and writes no
-/// record of one; two first structure diagrams would leave one (`merging.rs`).
 #[test]
 fn use_case_diagrams_two_branches_add_merge_cleanly() {
     let env = Env::new("use-cases-merged");
@@ -915,8 +810,6 @@ fn use_case_diagrams_two_branches_add_merge_cleanly() {
     edit_on_branch(&project, &schema, "order", &base, 1 << 42, |s| {
         run(s, "uml.class.add", json!({ "package": shop, "name": "Order" }));
     });
-    // Each diagram of the merged model, in the order of the Model's members: its name, its kind, the
-    // name of what it is of and how many shapes it holds.
     let drawn = |opened: &Session| -> Vec<(String, String, String, usize)> {
         let st = opened.doc();
         let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
@@ -952,8 +845,6 @@ fn use_case_diagrams_two_branches_add_merge_cleanly() {
     project.close().unwrap();
 }
 
-/// AR-991: a use case diagram with a note is saved through a real dolt with no table or column
-/// added, and opened again under its id, with its kind, its name, its package and its note.
 #[test]
 fn a_use_case_diagram_is_saved_and_opened_again() {
     let env = Env::new("use-case-diagram");
@@ -973,11 +864,6 @@ fn a_use_case_diagram_is_saved_and_opened_again() {
     assert_eq!(read(&mut back), made);
 }
 
-/// AR-956: two branches retype one object diagram, to class on one and to package on the other,
-/// each in a tag the other leaves alone. A diagram's one type is claimed, so Dolt refuses the second
-/// merge and changes nothing: neither change is lost unseen. Rows that hold both types all the same
-/// open: the diagram is listed under both type tags and reported; it reads as the first of its
-/// kind's types listed, class, until its type is set again.
 #[test]
 fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     let env = Env::new("retypes-merged");
@@ -989,8 +875,6 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     let mut typed = |name: &str, ty: &str| {
         run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name, "type": ty }))
     };
-    // Each type has its tag in the base, so each branch lists the diagram in a tag the other leaves
-    // alone and no list conflicts.
     let orders = typed("Orders", "object");
     typed("Stock", "object");
     let layers = typed("Layers", "package");
@@ -1008,7 +892,6 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     let mut merged = project.read_model(&schema).unwrap();
     assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
     refused(&project, &schema, "to-package");
-    // The rows such a merge gave before: the diagram in the package tag's list too.
     let listed = schema.junctions().iter().position(|j| j.name == "core_tag_element").unwrap();
     let entry = |id: &str| rows::Cell::Id(Uuid::parse(id).unwrap());
     let package = merged.junctions[listed].iter().find(|(_, _, d)| *d == entry(&layers)).unwrap().0;
@@ -1035,12 +918,6 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     assert_eq!(read(&mut opened.session), json!("package"));
 }
 
-/// AR-956: a type tag's id is fixed by its type, so the tag two branches each make first is one
-/// row. Both branches giving the untyped Orders the object type merge without a conflict into one
-/// object tag listing it, and the project opens; with an id of its own on each branch, the Model's
-/// two tags clashed. A third branch making the same tag for another diagram adds to the tag's list,
-/// and both diagrams are in it. A fourth giving Orders another type is refused and changes nothing,
-/// so neither type is lost unseen.
 #[test]
 fn the_type_tag_two_branches_make_first_is_one_tag_once_merged() {
     let env = Env::new("tags-merged");
@@ -1077,10 +954,6 @@ fn the_type_tag_two_branches_make_first_is_one_tag_once_merged() {
     }
 }
 
-/// AR-952: two branches give one object's attribute different values, and Dolt merges them row by
-/// row. A slot and its value are edited in place, so two values written over one, and null set over a
-/// value the other branch changes, stop on a conflict, as do two slots each branch makes for an
-/// attribute that had none. A refused merge changes nothing, so no branch's value is lost unseen.
 #[test]
 fn two_branches_values_of_one_attribute_never_merge_unseen() {
     let env = Env::new("slots-merged");
@@ -1125,10 +998,6 @@ fn two_branches_values_of_one_attribute_never_merge_unseen() {
     assert_eq!(values, [json!(["31"]), json!(["180"])]);
 }
 
-/// AR-953: a diagram's choice to show a value's type is one tag under an id of its own, so it comes
-/// back as a project is saved and opened again, and two branches that each make it merge into one
-/// tag. A branch that makes the tag of another value merges too, and both types show. One that cleared
-/// a value whose type main shows stops on the tag's entry: the value it names would be gone.
 #[test]
 fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     let env = Env::new("slot-types");
@@ -1185,8 +1054,6 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     project.close().unwrap();
 }
 
-/// AR-953: two branches that each hide the type of another value merge, and both stay hidden. In
-/// one list, hiding the first moved the second into its place, and the merge brought it back.
 #[test]
 fn types_hidden_on_two_branches_stay_hidden_once_merged() {
     let env = Env::new("slot-types-hidden");
@@ -1223,10 +1090,6 @@ fn types_hidden_on_two_branches_stay_hidden_once_merged() {
     assert_eq!(rows, json!(["age = 1", "height = 1", "salary : Integer = 1"]));
 }
 
-/// A type tag lists several diagrams, and Dolt merges the list row by row. Where one branch takes the
-/// first off it and the other adds one, and where both add the same one beside, the merge itself gives
-/// the right entries: opening mends nothing, so the project opens with nothing unsaved and each
-/// diagram's type as chosen.
 #[test]
 fn a_type_tag_two_branches_changed_needs_no_mending_as_the_project_opens() {
     let env = Env::new("type-tag-mended");
@@ -1279,9 +1142,6 @@ fn a_type_tag_two_branches_changed_needs_no_mending_as_the_project_opens() {
     }
 }
 
-/// A list without order holds its entries as they were added, and the project has them by their ids. So a
-/// tag whose entries were added in another order than their ids reads back as it was written, and nothing
-/// is unsaved once it is saved, opened again and written as it was opened.
 #[test]
 fn entries_added_in_another_order_than_their_ids_leave_nothing_unsaved() {
     let env = Env::new("set-order");
@@ -1314,8 +1174,6 @@ fn entries_added_in_another_order_than_their_ids_leave_nothing_unsaved() {
     project.close().unwrap();
 }
 
-/// Saved, closed and opened again through the project, the rows come back and a session is made
-/// of them, or the reason it is not.
 fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: &Store, message: &str) -> Result<Session, String> {
     let project = Project::open(&env.dolt, &env.opts(), path).unwrap();
     project.prepare_model(schema).unwrap();
@@ -1331,11 +1189,6 @@ fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: 
     archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 44)).map_err(String::from)
 }
 
-/// AR-208: a project whose names differ only in case across kinds (an attribute and an operation,
-/// a package and a class in one package) saved, but its check as it opened refused it, so it never
-/// opened again. As UML has it, elements of different kinds share names: such a project opens, one
-/// that opened before still does, and so does one saved in that state before the fix; two
-/// elements of one kind named alike still never open.
 #[test]
 fn names_shared_across_kinds_are_saved_and_the_project_opens_again() {
     let env = Env::new("names");
@@ -1343,10 +1196,8 @@ fn names_shared_across_kinds_are_saved_and_the_project_opens_again() {
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Names", "test", &timestamp(1_761_670_800)).unwrap();
     let path = project.path().to_path_buf();
     project.close().unwrap();
-    // A project that opened before opens still.
     let mut s = model();
     save_and_reopen(&env, &schema, &path, s.doc(), "As before").expect("a project that opened before opens");
-    // Made by the commands, as the bug was found.
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total" }));
@@ -1358,8 +1209,6 @@ fn names_shared_across_kinds_are_saved_and_the_project_opens_again() {
     run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Billing" }));
     let back = save_and_reopen(&env, &schema, &path, s.doc(), "Names shared across kinds").expect("names of different kinds open");
     assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema));
-    // Saved before the fix, written straight into the store as no command would now: a data
-    // type's attribute and operation named alike, and a package beside a classifier of its name.
     let mut st = archforge_notations::NOTATIONS.store(ids(1 << 42)).unwrap();
     rows::restore(&mut st, &rows_of(s.doc(), &schema), schema.tables(), &schema.junctions()).unwrap();
     let sales = st.by_uuid(Uuid::parse(&sales).unwrap()).unwrap();
@@ -1374,16 +1223,11 @@ fn names_shared_across_kinds_are_saved_and_the_project_opens_again() {
     named(&mut st, money, archforge_uml::data_type::OWNED_OPERATION, archforge_uml::OPERATION, "AMOUNT");
     named(&mut st, sales, archforge_uml::package::PACKAGED_ELEMENT, archforge_uml::PACKAGE, "money");
     save_and_reopen(&env, &schema, &path, &st, "Saved in the old state").expect("a project saved before the fix opens");
-    // Two classifiers of one name never open.
     named(&mut st, sales, archforge_uml::package::PACKAGED_ELEMENT, archforge_uml::ENUMERATION, "ORDER");
     let e = save_and_reopen(&env, &schema, &path, &st, "Two of one kind").err().expect("two classifiers of one name are refused");
     assert!(e.contains("DuplicateName"), "{e}");
 }
 
-/// AR-209: two ER schemas whose names differed only in case were added, or renamed into, and the
-/// project saved, but its check as it opened refused it, so it never opened again. SQL names a
-/// schema once in a database: the commands refuse the second, whatever the case, and a project of
-/// distinct names, with a table and a column named like their schema, opens again.
 #[test]
 fn schemas_named_alike_are_refused_and_distinct_ones_are_saved_and_open_again() {
     let env = Env::new("schemas");
@@ -1391,7 +1235,6 @@ fn schemas_named_alike_are_refused_and_distinct_ones_are_saved_and_open_again() 
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Schemas", "test", &timestamp(1_761_670_800)).unwrap();
     let path = project.path().to_path_buf();
     project.close().unwrap();
-    // As the bug was found: a second schema named like the first ("shop"), added or renamed into.
     let mut s = model();
     let added = s.execute("er.schema.add", &json!({ "name": "Shop" })).map(|_| ());
     save_and_reopen(&env, &schema, &path, s.doc(), "A second shop").expect("the project opens again after er.schema.add");
@@ -1402,8 +1245,6 @@ fn schemas_named_alike_are_refused_and_distinct_ones_are_saved_and_open_again() 
     save_and_reopen(&env, &schema, &path, s.doc(), "Renamed onto shop").expect("the project opens again after er.schema.rename");
     let e = renamed.expect_err("a schema renamed onto shop is refused");
     assert!(e.to_string().contains("there is a schema named shop already"), "{e}");
-    // Distinct names, a schema's own name in another case, and a table and a column named like
-    // their schema save and open again.
     run(&mut s, "er.schema.rename", json!({ "schema": billing, "name": "Billing" }));
     let table = run(&mut s, "er.entity.add", json!({ "schema": billing, "name": "billing" }));
     run(&mut s, "er.attribute.add", json!({ "entity": table, "name": "Billing", "type": "TEXT" }));
@@ -1411,7 +1252,6 @@ fn schemas_named_alike_are_refused_and_distinct_ones_are_saved_and_open_again() 
     assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema));
 }
 
-/// A saved project a command is tried on that would make a second of what may exist once (AR-1000).
 struct Once<'a> {
     env: &'a Env,
     schema: &'a ModelSchema,
@@ -1419,7 +1259,6 @@ struct Once<'a> {
 }
 
 impl<'a> Once<'a> {
-    /// A saved project of its own, named `name`.
     fn new(env: &'a Env, schema: &'a ModelSchema, name: &str) -> Once<'a> {
         let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
         let path = project.path().to_path_buf();
@@ -1427,8 +1266,6 @@ impl<'a> Once<'a> {
         Once { env, schema, path }
     }
 
-    /// Runs `cmd` with `p` on `s`, saves whatever it left and opens it again, then holds it to the
-    /// refusal. `s` has a change to save before it.
     fn refused(&self, s: &mut Session, cmd: &str, p: Json, words: &str) {
         let done = s.execute(cmd, &p).map(|_| ());
         save_and_reopen(self.env, self.schema, &self.path, s.doc(), cmd).unwrap_or_else(|e| panic!("the project does not open after {cmd} {p}: {e}"));
@@ -1437,7 +1274,6 @@ impl<'a> Once<'a> {
     }
 }
 
-/// A UML project with the package Sales and the class Order in it: the session and both ids.
 fn sales() -> (Session, String, String) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
@@ -1445,8 +1281,6 @@ fn sales() -> (Session, String, String) {
     (s, sales, order)
 }
 
-/// AR-1000: an operation given the parameters É and é was made and saved, but its project was
-/// refused as it opened, which ignores the case of every letter and not only of A to Z.
 #[test]
 fn parameters_named_alike_in_any_letter_are_refused_and_the_project_opens_again() {
     let (env, schema) = (Env::new("parameters"), schema());
@@ -1458,9 +1292,6 @@ fn parameters_named_alike_in_any_letter_are_refused_and_the_project_opens_again(
     once.refused(&mut s, "uml.operation.set", json!({ "operation": pay, "name": "pay", "parameters": twice }), "two parameters are named é");
 }
 
-/// AR-1000: the first use of a built-in type made the package Types beside a profile named types,
-/// which is a package too, and the project was refused as it opened. Once the profile is renamed
-/// the type is made.
 #[test]
 fn a_built_in_type_is_refused_beside_a_profile_named_types_and_the_project_opens_again() {
     let (env, schema) = (Env::new("types-profile"), schema());
@@ -1477,8 +1308,6 @@ fn a_built_in_type_is_refused_beside_a_profile_named_types_and_the_project_opens
     save_and_reopen(&env, &schema, &once.path, s.doc(), "Typed").expect("the project opens with the type made");
 }
 
-/// AR-1000: `diagram.connect` with no element joined a note a second time to what it is linked to,
-/// from either end, which a diagram holds once and `diagram.link-note` refuses.
 #[test]
 fn a_note_connected_twice_to_one_element_is_refused_and_saved_linked_once() {
     let (env, schema) = (Env::new("note-links"), schema());
@@ -1496,15 +1325,11 @@ fn a_note_connected_twice_to_one_element_is_refused_and_saved_linked_once() {
     assert_eq!(links, 1, "the note is linked once");
 }
 
-/// `s` saved after one more change, a rename of the class `class`, and opened again.
 fn save_after(once: &Once<'_>, s: &mut Session, class: &str) -> Session {
     run(s, "uml.class.rename", json!({ "class": class, "name": "Last" }));
     save_and_reopen(once.env, once.schema, &once.path, s.doc(), "Last").unwrap()
 }
 
-/// AR-1000: packages removed together handed up to one package what each held, two classes named
-/// alike among it, as each was held only against what the package above it had; the project was
-/// refused as it opened. So it was of packages beside each other and of one inside the other.
 #[test]
 fn packages_removed_together_never_hand_up_two_of_one_name() {
     let (env, schema) = (Env::new("handed-up"), schema());
@@ -1527,10 +1352,8 @@ fn packages_removed_together_never_hand_up_two_of_one_name() {
         json!({ "ids": [billing, audit] }),
         "Sales would take a class named Étage and a class named étage at once",
     );
-    // What an inner package holds is held against the package it ends up in, not the one that goes.
     run(&mut s, "uml.class.rename", json!({ "class": other, "name": "ORDER" }));
     once.refused(&mut s, "element.remove", json!({ "ids": [audit, billing] }), "Sales has a class named Order already");
-    // Named apart, both go and what they held is in Sales.
     run(&mut s, "uml.class.rename", json!({ "class": other, "name": "Report" }));
     run(&mut s, "element.remove", json!({ "ids": [audit, billing] }));
     let back = save_and_reopen(&env, &schema, &once.path, s.doc(), "Removed").expect("the project opens without them");
@@ -1538,8 +1361,6 @@ fn packages_removed_together_never_hand_up_two_of_one_name() {
     assert_eq!(archforge_uml::commands::classes(back.doc(), home).len(), 3, "Order, Étage and Report");
 }
 
-/// AR-1001: a model may nest 256 levels deep. Each command that adds an element deeper, or moves one
-/// whose contents would lie deeper, was let through, and the project was refused as it opened.
 #[test]
 fn a_model_nested_too_deep_is_refused_and_the_project_opens_again() {
     let (env, schema) = (Env::new("nested"), schema());
@@ -1553,11 +1374,9 @@ fn a_model_nested_too_deep_is_refused_and_the_project_opens_again() {
         }
         made
     };
-    // The project's root and the model in it are above the first.
     let deep = chain(&mut s, "P", 255);
     let (last, above) = (&deep[254], &deep[253]);
     let words = "an element would lie more than 256 levels deep, and the project would not open again";
-    // Nothing goes into the deepest package, whatever it is, on its own or in one batch.
     once.refused(&mut s, "uml.package.add", json!({ "parent": last, "name": "Deeper" }), words);
     run(&mut s, "uml.package.rename", json!({ "package": last, "name": "Last" }));
     once.refused(&mut s, "uml.class.add", json!({ "package": last, "name": "Deeper" }), words);
@@ -1567,30 +1386,22 @@ fn a_model_nested_too_deep_is_refused_and_the_project_opens_again() {
         b.execute("uml.package.add", &json!({ "parent": last, "name": "Deeper" })).map(|_| ())
     });
     assert!(batch.is_err_and(|e| e.to_string().contains(words)), "a batch is held to the same");
-    // A class goes in where there is a level left, and takes nothing itself.
     let order = run(&mut s, "uml.class.add", json!({ "package": above, "name": "Order" }));
     once.refused(&mut s, "uml.nested.add", json!({ "owner": order, "kind": "class", "name": "Line" }), words);
     run(&mut s, "uml.class.rename", json!({ "class": order, "name": "Invoice" }));
     once.refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total" }), words);
-    // An attribute on the last level takes no multiplicity, which would lie in it.
     let invoice = run(&mut s, "uml.class.add", json!({ "package": deep[252], "name": "Order" }));
     let total = run(&mut s, "uml.attribute.add", json!({ "class": invoice, "name": "total" }));
     once.refused(&mut s, "uml.attribute.set", json!({ "attribute": total, "multiplicity": "0..5" }), words);
-    // What is moved is held to the limit with all it holds: a package of three levels, and a class
-    // with a member.
     let moved = chain(&mut s, "M", 3);
     once.refused(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[252] }), words);
     let line = run(&mut s, "uml.class.add", json!({ "package": moved[0], "name": "Line" }));
     run(&mut s, "uml.attribute.add", json!({ "class": line, "name": "count" }));
     once.refused(&mut s, "uml.classifier.set-owner", json!({ "classifier": line, "owner": order }), words);
-    // One level up there is room for all three.
     run(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[251] }));
     save_and_reopen(&env, &schema, &once.path, s.doc(), "Moved").expect("a model of 256 levels opens");
 }
 
-/// AR-209, found beside it: a domain given two checks whose names differed only in case saved, but
-/// the check as it opened refused it. As SQL names a domain's constraints once, the commands refuse
-/// them, and a domain whose checks are named apart opens again.
 #[test]
 fn a_domain_with_two_checks_named_alike_is_refused_and_one_named_apart_opens_again() {
     let env = Env::new("domain-checks");
@@ -1615,10 +1426,6 @@ fn a_domain_with_two_checks_named_alike_is_refused_and_one_named_apart_opens_aga
     assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema), "the checks named apart come back");
 }
 
-/// A template's parameters (AR-130), with their kinds, constraint, default and order, and a member
-/// typed by one, are saved in the project's existing tables and come back as written after the
-/// project is closed and opened again: no table or column is added for them, and the signature's
-/// parameter list is read back once, not twice.
 #[test]
 fn template_parameters_are_saved_and_opened_again() {
     let env = Env::new("templates");
@@ -1657,9 +1464,6 @@ fn template_parameters_are_saved_and_opened_again() {
     again.close().unwrap();
 }
 
-/// A template binding (AR-131), its substitutions and its line with its label, are saved in the
-/// project's existing tables and come back as written after the project is closed and opened
-/// again: no table or column is added for them, and the binding reads the same.
 #[test]
 fn template_bindings_are_saved_and_opened_again() {
     let env = Env::new("bindings");
@@ -1699,8 +1503,6 @@ fn template_bindings_are_saved_and_opened_again() {
     again.close().unwrap();
 }
 
-/// AR-586: a version opened to be looked at reports the default-diagram problems stored in that
-/// revision, not those of the work, and opens as it was saved; reading it changes nothing.
 #[test]
 fn a_version_reports_the_binding_problems_it_was_saved_with() {
     let env = Env::new("defaults");
@@ -1711,7 +1513,6 @@ fn a_version_reports_the_binding_problems_it_was_saved_with() {
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
     let sound = rows_of(s.doc(), &schema);
-    // A second binding of Sales, as no command makes one: two defaults.
     let mut st = archforge_notations::NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut st, &sound, schema.tables(), &schema.junctions()).unwrap();
     let [binding] = archforge_diagram::defaults::bindings(&st)[..] else { panic!("Sales's diagram is bound") };
@@ -1745,10 +1546,6 @@ fn a_version_reports_the_binding_problems_it_was_saved_with() {
     project.close().unwrap();
 }
 
-/// A version saved before Orders moved, read through Dolt, keeps Orders in Sales with its one
-/// appearance, while the work has moved it into Billing and placed it on Billing's diagram;
-/// compared, the two show the move in the model and the placement in the diagrams. Reading
-/// changes nothing (Decision 26, AR-573).
 #[test]
 fn a_version_from_before_a_package_move_keeps_its_owner_and_appearances() {
     let env = Env::new("moved");
@@ -1774,7 +1571,6 @@ fn a_version_from_before_a_package_move_keeps_its_owner_and_appearances() {
 
     let before = untouched(&project);
     let (then, now) = (project.read_model_at(&schema, &version).unwrap(), project.read_model(&schema).unwrap());
-    // Its owner, and each appearance as its node and the diagram holding it, in id order.
     let read = |rows: &rows::Rows| {
         let mut st = archforge_notations::NOTATIONS.store(ids(1 << 40)).unwrap();
         rows::restore(&mut st, rows, schema.tables(), &schema.junctions()).unwrap();
@@ -1798,10 +1594,6 @@ fn a_version_from_before_a_package_move_keeps_its_owner_and_appearances() {
     project.close().unwrap();
 }
 
-/// Every column that holds an element's id, a list's owner and entries among them, refers to the
-/// table of the elements, in every table of the app's notations: told by the tables' own
-/// description of what they store, with no exception. That each of these is a foreign key in the
-/// database is the project store's own (archforge-project's tests).
 #[test]
 fn every_reference_to_an_element_is_held() {
     let schema = schema();
@@ -1810,7 +1602,6 @@ fn every_reference_to_an_element_is_held() {
         expected.extend(t.columns.iter().filter(|c| c.prop.is_some() && c.sql.starts_with("BINARY(16)")).map(|c| (t.name, c.name)));
     }
     let single = expected.len();
-    // A list of parts has no table: each part's own row says where it is, and names its owner.
     let universe = archforge_notations::NOTATIONS.universe().unwrap();
     for j in schema.junctions().iter().filter(|j| !universe.prop(j.prop).unwrap().is_composite) {
         expected.insert((j.name, "owner"));
@@ -1823,7 +1614,6 @@ fn every_reference_to_an_element_is_held() {
     assert_eq!(schema.references().collect::<BTreeSet<_>>(), expected);
 }
 
-/// The values of `kind` a project keeps, the hard ones first.
 fn values_of(kind: &DataKind) -> Vec<Value> {
     let text = |t: &str| Value::Str(t.into());
     match kind {
@@ -1839,11 +1629,6 @@ fn values_of(kind: &DataKind) -> Vec<Value> {
     }
 }
 
-/// An object of every class, and in it a value of every single property and two in every list, each another
-/// object where it is one. Whether it means anything together is not asked: this is what a project can keep. It
-/// keeps an element in one list of parts, so what would stand in a second one is left out. A list that no command
-/// writes has no rule, which a test must not write; here it is given the one it has all the same. The ids count
-/// down, so that no list has its entries in the order of their ids, in which one without an order is read back.
 fn full() -> Store {
     let mut left = 1 << 40;
     let down = move || {
@@ -1867,7 +1652,6 @@ fn full() -> Store {
             if twice || prop.opposite.is_some_and(of_parts) && st.container(o).unwrap().is_some() {
                 continue;
             }
-            // One that has a value to begin with gets another.
             let mut given = 0;
             for Table { class, .. } in tables.iter().chain(&tables) {
                 let value = match prop.ty {
@@ -1879,13 +1663,11 @@ fn full() -> Store {
                     _ if !universe.conforms(*class, prop.ty) => continue,
                     _ => Value::Ref(st.create(*class).unwrap()),
                 };
-                // One that does not go there leaves everything as it was.
                 given += usize::from(if prop.is_many() { st.push(o, at, value).is_ok() } else { st.set(o, at, value).is_ok() });
                 if given == if prop.is_many() { 2 } else { 1 } {
                     break;
                 }
             }
-            // An extension has its one own end in a column, so none goes to the list of those.
             let none = t.class == archforge_uml::EXTENSION && at == archforge_uml::association::NAVIGABLE_OWNED_END;
             assert!(none || given > 0, "{} {}", t.name, universe.prop_name(at));
         }
@@ -1893,8 +1675,6 @@ fn full() -> Store {
     st
 }
 
-/// A model is the same once it was written and read back, whatever it holds: values of every kind, and lists in
-/// their order. So the comparison that tells whether a branch has the work that waits takes no work for other work.
 #[test]
 fn a_model_with_every_value_and_list_is_the_same_once_it_is_read_back() {
     let env = Env::new("same");
@@ -1909,7 +1689,6 @@ fn a_model_with_every_value_and_list_is_the_same_once_it_is_read_back() {
     project.close().unwrap();
 }
 
-/// A project of its own named `name`, `base` saved in it as its first version.
 fn project_of(env: &Env, schema: &ModelSchema, name: &str, base: &rows::Rows) -> Project {
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
     project.prepare_model(schema).unwrap();
@@ -1918,15 +1697,10 @@ fn project_of(env: &Env, schema: &ModelSchema, name: &str, base: &rows::Rows) ->
     project
 }
 
-/// The elements the merge tests change, by the names they go by here.
 type Named = BTreeMap<&'static str, String>;
 
-/// A change a branch makes: a command and what it takes.
 type Edit = (&'static str, Json);
 
-/// The model two branches of the merge tests start from: packages with classes, an object with a
-/// value, diagrams with and without a type (every type has a diagram of its own beside), a note, a
-/// profile, a template, and a schema of tables.
 fn workshop() -> (Session, Named) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Workshop", ids(0)).unwrap();
     let mut o = Named::new();
@@ -1944,7 +1718,6 @@ fn workshop() -> (Session, Named) {
     for name in ["age", "height"] {
         run(&mut s, "uml.attribute.add", json!({ "class": o["A"], "name": name, "type": "Integer" }));
     }
-    // A template of two parameters, by the names T and V.
     o.insert("Pair", run(&mut s, "uml.class.add", json!({ "package": o["R"], "name": "Pair" })));
     for name in ["T", "V"] {
         o.insert(name, run(&mut s, "uml.template-parameter.add", json!({ "classifier": o["Pair"], "name": name, "kind": "class" })));
@@ -1976,13 +1749,10 @@ fn workshop() -> (Session, Named) {
     (s, o)
 }
 
-/// Makes `edits` on `s`.
 fn make(s: &mut Session, edits: &[Edit]) {
     edits.iter().for_each(|edit| _ = made(s, edit));
 }
 
-/// Makes the edit, a package command and a reconnect with the revision it is made at: the id it
-/// answers, empty when it answers none.
 fn made(s: &mut Session, (command, p): &Edit) -> String {
     let mut p = p.clone();
     if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
@@ -1991,9 +1761,6 @@ fn made(s: &mut Session, (command, p): &Edit) -> String {
     run(s, command, p)
 }
 
-/// The tables that stop a merge of `from` into `into`: those whose rows conflict, and those the
-/// merge would leave with a reference to no element. None when it goes through. The branches stay as
-/// they are.
 fn stops(project: &Project, into: &str, from: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{into}`")).unwrap();
@@ -2005,7 +1772,6 @@ fn stops(project: &Project, into: &str, from: &str) -> (BTreeSet<String>, BTreeS
     (conflicts, missing)
 }
 
-/// What is claimed on `branch`, each claim with the element that has it.
 fn claims_on(project: &Project, branch: &str) -> BTreeMap<Vec<u8>, Uuid> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
@@ -2013,7 +1779,6 @@ fn claims_on(project: &Project, branch: &str) -> BTreeMap<Vec<u8>, Uuid> {
     rows.into_iter().map(|(claim, part)| (claim, Uuid(part.try_into().unwrap()))).collect()
 }
 
-/// The model's rows on `branch`.
 fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows {
     project.set_current_branch(SafeBranch::found(branch).unwrap());
     let rows = project.read_model(schema).unwrap();
@@ -2021,19 +1786,14 @@ fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows 
     rows
 }
 
-/// What Archforge says of the merges `branch` comes from, before it reads it.
 fn judged(project: &Project, schema: &ModelSchema, branch: &str) -> Result<archforge_project::Looked, archforge_project::Error> {
     project.check_history(&SafeBranch::found(branch).unwrap(), schema)
 }
 
-/// Whether what Dolt said of a merge, `why`, is that the two do not go together. Any other error says
-/// nothing of them.
 fn refuses(why: &str) -> bool {
     why.contains("conflict") || why.contains("constraint violation")
 }
 
-/// Merges `from` into a copy of `into`, so both branches stay as they are: the merged rows, or
-/// Dolt's refusal, which changed nothing, or Archforge's, which changes nothing either.
 fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
     let copy = format!("{into}-takes-{from}");
     project.run_on_branch(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
@@ -2057,10 +1817,6 @@ fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Re
     }
 }
 
-/// Pairs of branches that Dolt merged into a project Archforge did not open, or with something
-/// missing: one takes away what the other refers to. Each is refused in both directions because a
-/// reference would name no element, and no list both branches wrote to stops it: without the
-/// references it would go through. (A diagram's other type is its claim's to refuse as well.)
 #[test]
 fn a_merge_that_would_leave_a_reference_to_no_element_is_refused() {
     let env = Env::new("merge-missing");
@@ -2110,11 +1866,6 @@ fn a_merge_that_would_leave_a_reference_to_no_element_is_refused() {
     project.close().unwrap();
 }
 
-/// Pairs of branches that each make one of what may exist once. The claim stops the merge in both
-/// directions: the two rows of one claim conflict, and no list both branches wrote to does, so
-/// without the claim they would merge. A template's parameters and the columns of a key, which a
-/// table takes over with its supertype, are decided as a whole, so two changes of them conflict there
-/// as well.
 #[test]
 fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
     let env = Env::new("merge-twice");
@@ -2147,7 +1898,6 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
     let bind = ("uml.template-binding.add", json!({ "bound": o["A"], "template": o["Template"], "arguments": { "T": o["B"] } }));
     let line = ("diagram.connect", json!({ "diagram": o["Objects"], "source": o["seen A"], "target": o["seen B"], "element": o["knows"] }));
     let twice = |edit: Edit| [edit.clone(), edit];
-    // What there would be two of, the table of the first branch's, and what each branch does.
     let pairs: Vec<(&str, &str, [Edit; 2])> = vec![
         ("a name renamed to and added", "uml_class", [rename("A", "New"), class("New")]),
         ("a name renamed to and added in another case", "uml_class", [rename("A", "New"), class("NEW")]),
@@ -2183,7 +1933,6 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
         for ((branch, edit), from) in branches.iter().zip(edits).zip([from, from + (1 << 10)]) {
             edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
         }
-        // The claim itself, as each branch stored it: one row, another element in it.
         let [ours, theirs] = [&branches[0], &branches[1]].map(|branch| claims_on(&project, branch));
         let mut rivals = ours.iter().filter(|(claim, part)| theirs.get(*claim).is_some_and(|other| other != *part));
         let first = rows_on(&project, &schema, &branches[0]);
@@ -2193,8 +1942,6 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
         for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
             let (conflicts, _) = stops(&project, into, from);
             assert!(conflicts.contains("model_claim"), "{what}: {from} into {into}: {conflicts:?}");
-            // A template's parameters and a primary key's columns are decided as a whole: the mark of the
-            // list conflicts beside the claim, and what the two have at one position of it.
             let beside: &[&str] = match *what {
                 "a template parameter's name added" => &["model_order", "uml_redefinable_template_signature_parameter"],
                 "a table's supertype" => &["er_primary_key_column", "model_order"],
@@ -2209,9 +1956,6 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
     project.close().unwrap();
 }
 
-/// What may exist twice is not claimed: two diagrams of one name, elements of different kinds of
-/// one name, one name in two packages or two templates' parameters, a parameter and a class of one
-/// name, an element on two diagrams, and one element's relationships to two others.
 #[test]
 fn what_two_branches_may_both_make_is_claimed_by_neither() {
     let env = Env::new("merge-both");
@@ -2244,7 +1988,6 @@ fn what_two_branches_may_both_make_is_claimed_by_neither() {
     project.close().unwrap();
 }
 
-/// Merges `one` and `other` in both directions, each clean with one result, which opens.
 fn merged_alike(project: &Project, schema: &ModelSchema, one: &str, other: &str) -> Session {
     let [rows, mirrored] = [(one, other), (other, one)].map(|(into, from)| merged(project, schema, into, from).unwrap());
     assert!(rows == mirrored, "both directions give the same rows");
@@ -2253,8 +1996,6 @@ fn merged_alike(project: &Project, schema: &ModelSchema, one: &str, other: &str)
     opened.session
 }
 
-/// A diagram removed, saved, brought back by undo and saved again is the same diagram: another
-/// branch that gave it its first type, or another one, merges with it, and it keeps the type.
 #[test]
 fn a_diagram_whose_removal_was_undone_merges_with_the_type_another_branch_gave_it() {
     let env = Env::new("undone-removal");
@@ -2281,8 +2022,6 @@ fn a_diagram_whose_removal_was_undone_merges_with_the_type_another_branch_gave_i
     project.close().unwrap();
 }
 
-/// One branch swaps the names of two classes, the other gives a third class of the package another
-/// name: nothing is claimed twice, whichever way they merge.
 #[test]
 fn swapped_names_merge_with_a_third_ones_new_name() {
     let env = Env::new("swapped");
@@ -2300,19 +2039,11 @@ fn swapped_names_merge_with_a_third_ones_new_name() {
     project.close().unwrap();
 }
 
-/// Of two branches, one gives an element another owner and the other a name, another owner of its
-/// own or, where its owner follows what it joins, something else to join. Neither meets the other in
-/// a list or in what is claimed, so the element's own row, which both changed, refuses it. An element
-/// without a name is no exception, though it claims none until the other branch names it, and
-/// neither is a name that is free in the new owner: a named class moved and renamed is refused alike.
 #[test]
 fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused() {
     let env = Env::new("owner-apart");
     let schema = schema();
     let (mut s, mut o) = workshop();
-    // A package in Q whose elements go up to Q with it, a package of a class and its dependency, and
-    // in Q an object and a class named X. What is moved is the last of its package, so that no other
-    // element takes the place it leaves.
     o.insert("Sub", run(&mut s, "uml.package.add", json!({ "parent": o["Q"], "name": "Sub" })));
     o.insert("inner class", run(&mut s, "uml.class.add", json!({ "package": o["Sub"], "name": "Inner" })));
     let clients = run(&mut s, "uml.package.add", json!({ "name": "Clients" }));
@@ -2365,8 +2096,6 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
             edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
         }
         for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
-            // Where the owner is gone, the row that still names it says so as well.
-            // Two moves of what may hold others change who owns whom as well.
             let (part, (mut conflicts, missing)) = (BTreeSet::from(["model_part".to_string()]), stops(&project, into, from));
             if what.starts_with("an association class") && what.ends_with("the same to another package") {
                 assert!(conflicts.remove("model_order"), "{what}: {from} into {into}");
@@ -2376,7 +2105,6 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
             merged(&project, &schema, into, from).expect_err(what);
         }
     }
-    // Anything else the other branch changes of the element merges, and so does the same move.
     let label = ("uml.relationship.rename", json!({ "relationship": o["needs"], "name": "uses" }));
     let classified = ("uml.object.set", json!({ "object": o["object"], "classifiers": [o["B"]] }));
     let valued = ("uml.slot.set", json!({ "object": o["object"], "feature": "age", "values": ["43"] }));
@@ -2397,9 +2125,6 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
     project.close().unwrap();
 }
 
-/// An actor moved on one branch meets the other branch as a class does (AR-1072): named, moved elsewhere or its
-/// name taken there by an actor, the merge is refused whichever way it goes; described, moved alike or beside a
-/// class of its name, it is one actor in its new package.
 #[test]
 fn an_actor_one_branch_moved_merges_or_is_refused_as_a_class_is() {
     let env = Env::new("actor-merges");
@@ -2445,13 +2170,6 @@ fn an_actor_one_branch_moved_merges_or_is_refused_as_a_class_is() {
     project.close().unwrap();
 }
 
-/// A rename that changes only the case of a name meets a move as any rename does: an element's own
-/// row holds its name as spelled, while what it claims ignores case. So a package types holding a
-/// primitive type of the model's own named Integer, taken to the top level on one branch and named
-/// Types on the other, never merges into a package Types whose Integer would be taken for the
-/// built-in one; nor does a class or a primitive type moved and renamed in case. A change of case
-/// beside another change of the element merges, and so does one of a name nothing claims, a
-/// dependency's, beside a move.
 #[test]
 fn a_rename_that_changes_only_the_case_meets_a_move() {
     let env = Env::new("case");
@@ -2476,7 +2194,6 @@ fn a_rename_that_changes_only_the_case_meets_a_move() {
     let primitive_named = |name: &str| ("uml.primitive-type.rename", json!({ "primitive_type": o["Integer"], "name": name }));
     let class = |to: &str| ("uml.class.move", json!({ "class": o["Order"], "package": o[to] }));
     let class_named = |name: &str| ("uml.class.rename", json!({ "class": o["Order"], "name": name }));
-    // What rests on the package, and the row it rests by, meet as well.
     let pairs: Vec<(&str, Edit, Edit, &[&str])> = vec![
         (
             "a package types holding Integer: to the top level / named Types",

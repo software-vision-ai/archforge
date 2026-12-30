@@ -1,42 +1,3 @@
-//! Merged results in an effective result (AR-651, design "Expected-result acceptance examples"):
-//! P2 merges P1, P2's A holding a and b with their provenance, P1's A keeping a, an importer of P1
-//! seeing the original and an importer of P2 P2's result, what the merge alone brings included,
-//! admitted by the import rules (a collision excluded, a private copy not passed on, a result public
-//! when one of its sources is); an element import of P2's A seeing that result too, paging the
-//! import and then the merge, under its alias, passed on only when public, colliding as an authored
-//! A does, and one record with a package import's, while P2's rule, which its merges do not make,
-//! is imported as itself, and so is an A only another package's merges make (AR-873); what a
-//! package both merges and imports its own; R with S and T in every insertion order; the merge
-//! diamond's shared element one record with a contribution by each route, its sources paging those
-//! routes, and one contribution for an importer of the diamond; a merged interface's operation
-//! merged and a merged dependency left out; a receiving ElementImport kept, its target not merged;
-//! the paths those of the store resolved after a live rename; an element and a merged copy of it,
-//! and two packages' results of one first source, colliding; an unsettled merged result named by
-//! its package; an unmerged result of a merging package carried by its import; a merge of nothing
-//! bringing nothing; a merged nested package one record; an element import of a merging package
-//! importing the package; results sharing a source never mixing their routes; a cancel during the
-//! merge part stopping the request.
-//!
-//! Types and status (AR-653, design "Optional types and merge result precision"): the type-case
-//! table case by case, each with its status, again beside a known violation, which dominates; a
-//! dangling type failing the result, merged or not, never absent or Not fully verified, while a
-//! package holding a merging package as one record holds none of its results; a record no merge
-//! makes typed as authored, or where T4 points it among the merges' results; an importer typed and
-//! checked as the merging package's results are; a record the merges make and an import share
-//! having the merges' type and key, whichever came first, a member they copy too, and an alias of a
-//! receiving package's own element its merges' type (AR-873); the findings of merges whose only
-//! result is an association, and their dangling type failing the result, the receiving package
-//! owning a merged association or not; a unit spent for each association end read; a type two
-//! packages' merges make pointing to its record's own key; two packages' copies of one element
-//! never joined in an importer; an imported class nesting an association with a dangling end type
-//! resolving, since the relationships read are never what a record nests, and one whose live end
-//! is at no one record, or with an end of no type, left out, failing nothing; an imported
-//! association class with a dangling end type, held as an element whatever its ends, failing.
-//!
-//! Merge contexts (AR-874): one element's results of two packages' merges that an alias admits in
-//! one result, one record under both names whose conflicting type is unresolved with a finding, in
-//! either order, the generator's shrunk model among them.
-
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -58,17 +19,14 @@ use archforge_uml::{
     named_element, namespace, package, package_import, package_merge, packageable_element, typed_element,
 };
 
-/// The site of an element at `path`, its names joined by `::` as agents read them.
 fn site(path: &str) -> Site {
     Site::Element(path.split("::").collect())
 }
 
-/// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
     Uuid([n; 16])
 }
 
-/// An empty store of the core, the diagrams and UML.
 fn store() -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -79,7 +37,6 @@ fn store() -> Store {
     Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
 }
 
-/// An element `[n; 16]` of `kind` named `name`, public, held by `owner` under `prop` when given.
 fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj, archforge_mof::PropId)>) -> Obj {
     let e = st.create_with_uuid(kind, id(n)).unwrap();
     st.set(e, named_element::NAME, Value::str(name)).unwrap();
@@ -92,7 +49,6 @@ fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj,
     e
 }
 
-/// A class `[n; 16]` named `name` in `package`, with the attributes `attributes`.
 fn class_in(st: &mut Store, n: u8, name: &str, package: Obj, attributes: &[(u8, &str)]) -> Obj {
     let c = element(st, CLASS, n, name, Some((package, package::PACKAGED_ELEMENT)));
     for &(a, attribute) in attributes {
@@ -101,14 +57,12 @@ fn class_in(st: &mut Store, n: u8, name: &str, package: Obj, attributes: &[(u8, 
     c
 }
 
-/// A merge `[n; 16]` of `merged` received by `receiving`.
 fn merge(st: &mut Store, n: u8, receiving: Obj, merged: Obj) {
     let m = st.create_with_uuid(PACKAGE_MERGE, id(n)).unwrap();
     st.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).unwrap();
     st.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
 }
 
-/// A public package import `[n; 16]` of `imported` held by `ns`.
 fn import(st: &mut Store, n: u8, ns: Obj, imported: Obj) {
     let i = st.create_with_uuid(PACKAGE_IMPORT, id(n)).unwrap();
     st.set(i, package_import::IMPORTED_PACKAGE, Value::Ref(imported)).unwrap();
@@ -116,7 +70,6 @@ fn import(st: &mut Store, n: u8, ns: Obj, imported: Obj) {
     st.push(ns, namespace::PACKAGE_IMPORT, Value::Ref(i)).unwrap();
 }
 
-/// A public element import `[n; 16]` of `element` held by `ns`.
 fn element_import(st: &mut Store, n: u8, ns: Obj, element: Obj) -> Obj {
     let i = st.create_with_uuid(ELEMENT_IMPORT, id(n)).unwrap();
     st.set(i, element_import::IMPORTED_ELEMENT, Value::Ref(element)).unwrap();
@@ -125,46 +78,37 @@ fn element_import(st: &mut Store, n: u8, ns: Obj, element: Obj) -> Obj {
     i
 }
 
-/// The context of the package `[n; 16]` in project 1 at revision 1 of history 1.
 fn at(n: u8) -> ResultContext {
     ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: id(n) }
 }
 
-/// The result of the package `[n; 16]` of `st` with an unlimited budget.
 fn of(st: &Store, n: u8) -> EffectiveResult {
     resolve(st, &at(n), &Limits::DESIGN, &mut Budget::new()).unwrap()
 }
 
-/// The routes the sources of the record `record` of `result` page.
 fn routes(result: &EffectiveResult, record: &Record) -> Vec<Vec<Uuid>> {
     let paged = pages::sources(result, 7, &record.key, None, 100, &mut Budget::new()).unwrap();
     assert!(paged.complete);
     paged.entries.iter().map(|r| r.route.clone()).collect()
 }
 
-/// The names of `records`, each record's joined by `/`.
 fn names(records: &[Record]) -> Vec<String> {
     records.iter().map(|r| r.names.join("/")).collect()
 }
 
-/// Each record's names, path, origins and sources.
 fn records(records: &[Record]) -> Vec<(String, String, Origins, Vec<Uuid>)> {
     records.iter().map(|r| (r.names.join("/"), r.path.to_string(), r.origins, r.key.sources().to_vec())).collect()
 }
 
-/// Each contribution to the record `record` of `result`: its source, package, route and path.
 fn sources(result: &EffectiveResult, record: &Record) -> Vec<(Uuid, Uuid, Option<Uuid>, String)> {
     let of = result.provenance.contributions.iter().filter(|c| c.result == record.key);
     of.map(|c| (c.source.source, c.source.package, c.source.route, c.source.path.to_string())).collect()
 }
 
-/// The origins `local`, `imported` and `merged`.
 fn origins(local: bool, imported: bool, merged: bool) -> Origins {
     Origins { local, imported, merged }
 }
 
-/// P1::A has a, P2::A has b and P2 merges P1 (30); P1 also holds C, which P2 lacks, and a private
-/// D. P3 imports P1 (31) and P4 imports P2 (32).
 fn p1_p2_p3() -> Store {
     let mut st = store();
     let [p1, p2, p3, p4] = [(1, "P1"), (2, "P2"), (3, "P3"), (4, "P4")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
@@ -179,10 +123,6 @@ fn p1_p2_p3() -> Store {
     st
 }
 
-/// P2's A is one record of both A's, local and merged, with a and b, each with its provenance, and
-/// C, which the merge alone brings, merged; P1's A keeps a alone; an importer of P1 sees the
-/// original, and an importer of P2 sees P2's result, C included, at P2's path, its merged sources
-/// entering by the import and then the merge. The private D is merged into P2 but not passed on.
 #[test]
 fn p2_merges_p1_and_each_importer_sees_its_own_a() {
     let st = p1_p2_p3();
@@ -226,9 +166,6 @@ fn p2_merges_p1_and_each_importer_sees_its_own_a() {
     assert_eq!(routes(&p4, &p4.elements[0]), [vec![id(32), id(30)]], "C by the import, then the merge");
 }
 
-/// The import rules admit what a merge brings as they admit what a package owns: P5 imports P2,
-/// whose merge brings C, and Q, which owns another C; the two cannot be told apart, so both are
-/// excluded, a finding for each naming both, and no records.
 #[test]
 fn what_a_merge_brings_is_admitted_by_the_import_rules() {
     let mut st = p1_p2_p3();
@@ -243,9 +180,6 @@ fn what_a_merge_brings_is_admitted_by_the_import_rules() {
     assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
 }
 
-/// R element-imports P2's A (40): it sees P2's result, as an importer of P2 does, one record of both
-/// A's with a and b, imported and merged, at P2's path, each source by the import and P1's then by
-/// the merge, and nothing else the merge brings (AR-873).
 #[test]
 fn an_element_import_of_p2s_a_sees_p2s_result() {
     let mut st = p1_p2_p3();
@@ -263,9 +197,6 @@ fn an_element_import_of_p2s_a_sees_p2s_result() {
     );
 }
 
-/// R element-imports P2's A as Base (40), publicly, and X imports R (41): Base is P2's result under
-/// its alias for both, X's routes by its import and then R's element import. Y element-imports
-/// P2's A privately (42) and Z imports Y (43): Y sees it, Z nothing of it.
 #[test]
 fn an_element_import_of_p2s_a_keeps_its_alias_and_passes_on_only_when_public() {
     let mut st = p1_p2_p3();
@@ -286,8 +217,6 @@ fn an_element_import_of_p2s_a_keeps_its_alias_and_passes_on_only_when_public() {
     assert_eq!(names(&of(&st, 8).elements), Vec::<String>::new());
 }
 
-/// R element-imports P2's A (40) and imports Q (41), which holds another A: the two cannot be told
-/// apart, so R excludes both, as it would two authored A's, a finding for each naming both.
 #[test]
 fn an_element_import_of_p2s_a_collides_as_an_authored_one_does() {
     let mut st = p1_p2_p3();
@@ -302,9 +231,6 @@ fn an_element_import_of_p2s_a_collides_as_an_authored_one_does() {
     assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
 }
 
-/// R imports H (41), which element-imports P2's A (40), and P4 (42), which imports P2 (32): A
-/// reaches R by an element import and by a package import, and is one record of P2's result, each
-/// source by each of R's imports, paging each true route, then the merge for P1's A.
 #[test]
 fn an_element_import_and_a_package_import_of_p2s_a_are_one_record() {
     let mut st = p1_p2_p3();
@@ -322,8 +248,6 @@ fn an_element_import_and_a_package_import_of_p2s_a_are_one_record() {
     assert_eq!(routes(&result, a), [merged([41, 40]), merged([42, 32]), through([41, 40]), through([42, 32])]);
 }
 
-/// R element-imports P2's constraint Rule (40), which P2 owns as a rule, not a packaged element,
-/// so P2's merges make no result of it: R imports Rule itself, at P2's path, by the import alone.
 #[test]
 fn an_element_import_of_what_a_merging_package_does_not_merge_imports_it_itself() {
     let mut st = p1_p2_p3();
@@ -336,9 +260,6 @@ fn an_element_import_of_what_a_merging_package_does_not_merge_imports_it_itself(
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(40)]]);
 }
 
-/// R element-imports P2's A as Base (40), and P2 merges nothing; R also imports P3 (41), which
-/// merges P2 (30) into its own A. Base is P2's A itself, its edge ending at A, never at P3, and
-/// P3's A is another record, by the import and then the merge for P2's A.
 #[test]
 fn an_element_import_ends_at_the_element_when_another_packages_merges_make_it() {
     let mut st = store();
@@ -360,13 +281,10 @@ fn an_element_import_ends_at_the_element_when_another_packages_merges_make_it() 
     assert_eq!(routes(&result, &result.elements[1]), [vec![id(41), id(35)], vec![id(41)]]);
 }
 
-/// The object `[n; 16]`.
 fn obj(st: &Store, n: u8) -> Obj {
     st.by_uuid(id(n)).unwrap()
 }
 
-/// R::A has r, S::A s and T::A t, and R merges S (50) and T (51): the result has one A with r, s
-/// and t, the same whatever order the elements and merges are created and stored in.
 #[test]
 fn r_with_s_and_t_in_every_insertion_order() {
     let build = |order: &[usize; 3], merges_reversed: bool| {
@@ -398,9 +316,6 @@ fn r_with_s_and_t_in_every_insertion_order() {
     }
 }
 
-/// The diamond: R merges S (50) and T (51), which both merge U (52, 53); S::A has s, T::A t and
-/// U::A u. R's A is one record with s, t and u, u once with a contribution by each route, and u's
-/// sources page the diamond's two routes, reading just the merge edges that carry it.
 #[test]
 fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     let mut st = store();
@@ -420,28 +335,17 @@ fn a_diamond_counts_its_shared_element_once_with_both_routes() {
     assert_eq!(sources(&result, shared), [(id(41), id(4), Some(id(50)), "U::A::u".into()), (id(41), id(4), Some(id(51)), "U::A::u".into())]);
     assert_eq!(routes(&result, shared), [vec![id(50), id(52)], vec![id(51), id(53)]]);
     assert!(result.provenance.routes.iter().all(|edge| edge.kind == RouteKind::Merge));
-    // Resolving charges the list of R's four merge edges once, with the rest of the work, and the
-    // three references to A's sources, their attributes', read for its relationships, and checks
-    // R's merges, every rule over the contribution graph: what the rules spend beyond the graph
-    // comes on top of the 64 units resolving spent before they were checked (398-E1, 398-F), and
-    // the nine elements it reads by their UUIDs, a unit each: R, A's first source to enter it, the
-    // first source of each of the merges' four results the walk reaches last, and A's three
-    // sources for its relationships. The keys, made once each, spend nothing more.
     let mut built = Budget::new();
     resolve(&st, &at(1), &Limits::DESIGN, &mut built).unwrap();
     let (mut graph, mut rules) = (Budget::new(), Budget::new());
     received(&st, r, &at(1).inspected, &mut graph).unwrap();
     check(&st, r, &mut Evaluation::new(Checking::StoredModel, at(1).inspected, &mut rules)).unwrap();
     assert_eq!(built.spent(), 64 + 9 - graph.spent() + rules.spent());
-    // A carried by R's merges' one shared list of the four merge edges: four read, then two counted
-    // (52, 53) and two walked.
     let mut budget = Budget::new();
     pages::sources(&result, 7, &shared.key, None, 100, &mut budget).unwrap();
     assert_eq!(budget.spent(), 8);
 }
 
-/// R imports Q::X by an element import (60) and merges P (61), which holds Y: X stays an imported
-/// record, not merged, by its import's route, and Y a merged one.
 #[test]
 fn a_receiving_element_import_is_kept_and_its_target_not_merged() {
     let mut st = store();
@@ -459,8 +363,6 @@ fn a_receiving_element_import_is_kept_and_its_target_not_merged() {
     assert_eq!(routes(&result, &result.elements[0]), [vec![id(60)]]);
 }
 
-/// The paths are those of the store resolved: P1 renamed in the live model leaves the result of a
-/// snapshot taken before with P1's paths, while the live model's has the new name.
 #[test]
 fn the_paths_are_those_of_the_store_resolved_after_a_live_rename() {
     let snapshot = p1_p2_p3();
@@ -473,10 +375,6 @@ fn the_paths_are_those_of_the_store_resolved_after_a_live_rename() {
     assert_eq!(of(&snapshot, 2), before);
 }
 
-/// R imports P2 (40) and H (41); P2 merges P1 (42) and H (43), which holds Z; H imports P1 (44);
-/// P1 holds A. A reaches R as P1's A by H and as P2's own copy of it by P2, and Z as H's and as
-/// P2's copy: two elements of one name each, so R excludes all four, each finding naming the
-/// source and, for P2's copy, P2.
 #[test]
 fn an_element_and_a_merged_copy_of_it_are_two_elements() {
     let mut st = store();
@@ -495,9 +393,6 @@ fn an_element_and_a_merged_copy_of_it_are_two_elements() {
     assert_eq!(found, [a, a, z, z]);
 }
 
-/// R imports P2 (40) and P3 (41); P2 merges P1 (30), P3 merges P1 (31) and P5 (32), and neither
-/// owns an A: each makes an A of its own from P1's, two elements of one name, so R excludes both,
-/// each finding naming P1's A and both packages, and has no record of either.
 #[test]
 fn two_packages_results_of_one_first_source_collide() {
     let mut st = store();
@@ -513,13 +408,9 @@ fn two_packages_results_of_one_first_source_collide() {
     assert_eq!((names(&result.elements), names(&result.members)), (Vec::<String>::new(), Vec::<String>::new()));
     let found: Vec<_> = result.findings.iter().map(|f| (f.rule, f.names(id(10)), f.names(id(3)), f.names(id(4)))).collect();
     assert_eq!(found, [("ns.members-distinguishable", true, true, true); 2]);
-    // R, P1's A, P2 that makes this A, P3 that makes the other, and the import it enters by.
     assert_eq!(*result.findings[0].subjects, [id(1), id(10), id(3), id(4), id(40)]);
 }
 
-/// R owns nothing and merges P (30), whose 25 classes named A it matches in the merge part, a unit
-/// for each pair compared: the merge part reads past a cancel check, and a cancelled request stops
-/// there as cancelled.
 #[test]
 fn a_cancel_during_the_merge_part_stops_the_request() {
     let mut st = store();
@@ -536,8 +427,6 @@ fn a_cancel_during_the_merge_part_stops_the_request() {
     assert_eq!(stopped, Err(ResolveError::Stopped(Stopped::Cancelled)));
 }
 
-/// R merges P (30) and imports it (31): what the merge brings is R's own, so P's A is R's merged
-/// record by the merge alone, and the import, which never adds what a package owns, adds nothing.
 #[test]
 fn what_a_package_merges_and_imports_is_its_own() {
     let mut st = store();
@@ -552,8 +441,6 @@ fn what_a_package_merges_and_imports_is_its_own() {
     assert_eq!(routes(&result, a), [vec![id(30)]]);
 }
 
-/// X imports the diamond's R (54): u reaches X by one import, so it has one contribution, by that
-/// import, however many merges it came by into R, and pages both routes on from it.
 #[test]
 fn an_importer_of_a_diamond_has_one_contribution_for_its_shared_element() {
     let mut st = store();
@@ -571,9 +458,6 @@ fn an_importer_of_a_diamond_has_one_contribution_for_its_shared_element() {
     assert_eq!(routes(&result, shared), [vec![id(54), id(50), id(52)], vec![id(54), id(51), id(53)]]);
 }
 
-/// R merges P (30), whose Billing has an operation pay and which holds a dependency between its
-/// two classes: pay is merged into R, under Billing, while the dependency is left to the
-/// relationship step, as R's own would be.
 #[test]
 fn a_merged_element_brings_its_members_and_no_relationship() {
     let mut st = store();
@@ -591,9 +475,6 @@ fn a_merged_element_brings_its_members_and_no_relationship() {
     assert_eq!(records(&result.members), [("pay".into(), "R::Billing".into(), origins(false, false, true), vec![id(11)])]);
 }
 
-/// P2 merges P1 (30) and P5 (35), and P4 imports it (32): a merged result is public when one of its
-/// sources is (T5), so P2's private A, matched by P1's public A, and E, public in P1 and private in
-/// P5, are both P2's public members for P4.
 #[test]
 fn a_merged_result_is_public_when_one_of_its_sources_is() {
     let mut st = p1_p2_p3();
@@ -612,8 +493,6 @@ fn a_merged_result_is_public_when_one_of_its_sources_is() {
     assert_eq!(seen, ["A", "C", "E"]);
 }
 
-/// A stored merge of nothing (30) brings nothing: R's result is the one it has without it, its own
-/// A and a local, with no route.
 #[test]
 fn a_merge_of_nothing_brings_nothing() {
     let build = |with_merge: bool| {
@@ -632,8 +511,6 @@ fn a_merge_of_nothing_brings_nothing() {
     assert!(merged.provenance.routes.is_empty());
 }
 
-/// R merges P (30), which holds the package Nested with C: Nested is one merged record, with its
-/// contribution, and its contents stay its own, as an own nested package's do (398-D1).
 #[test]
 fn a_merged_nested_package_is_one_record_as_an_own_one_is() {
     let mut st = store();
@@ -655,8 +532,6 @@ fn a_merged_nested_package_is_one_record_as_an_own_one_is() {
     assert!(result.members.is_empty());
 }
 
-/// R element-imports P (40), a package Root holds that merges Q (41): P is imported as itself, at
-/// its owner Root's path, never as a result of its own merges.
 #[test]
 fn an_element_import_of_a_merging_package_imports_the_package() {
     let mut st = store();
@@ -670,9 +545,6 @@ fn an_element_import_of_a_merging_package_imports_the_package() {
     assert_eq!(sources(&result, &result.elements[0]), [(id(4), id(4), Some(id(40)), "Root::P".into())]);
 }
 
-/// R imports H (40), which imports P2 (41) and P3 (42); both merge P1 (30, 31), whose A each
-/// matches with an A of its own: two results sharing P1's A, both named A, so H cannot tell them
-/// apart and passes neither on, and R has no record of either.
 #[test]
 fn two_results_sharing_a_source_cannot_both_reach_one_package() {
     let mut st = store();
@@ -690,9 +562,6 @@ fn two_results_sharing_a_source_cannot_both_reach_one_package() {
     assert_eq!(found, [("ns.members-distinguishable", true, true); 2]);
 }
 
-/// R element-imports P1's A as Base (40) and imports P2 (41), which merges P1 (30): Base and P2's A
-/// are two records sharing P1's A, told apart by their names, and each pages only its own routes,
-/// Base its element import, P2's A the import and then the merge.
 #[test]
 fn two_records_sharing_a_source_each_page_their_own_routes() {
     let mut st = p1_p2_p3();
@@ -711,9 +580,6 @@ fn two_records_sharing_a_source_each_page_their_own_routes() {
     assert_eq!(routes(&result, merged), [vec![id(41), id(30)], vec![id(41)]]);
 }
 
-/// R imports P2 (40), which merges P1 (30) and owns B, which no merge matches: B is P2's own
-/// result, carried by the import alone, so its page reads that one edge, never every edge of the
-/// result.
 #[test]
 fn an_unmerged_result_of_a_merging_package_is_carried_by_its_import() {
     let mut st = store();
@@ -730,9 +596,6 @@ fn an_unmerged_result_of_a_merging_package_is_carried_by_its_import() {
     assert_eq!(budget.spent(), 1, "the import read; it ends at P2 at once");
 }
 
-/// A imports Shared (20), which holds an Order, and B (21); B imports A (22) and D (23), which
-/// merges E (30) and makes an Order of its own from E's: the cycle has no stable answer, so D's
-/// Order is unresolved in A, its finding naming E's Order and D, which makes it.
 #[test]
 fn an_unsettled_merged_result_names_the_package_that_makes_it() {
     let mut st = store();
@@ -748,11 +611,6 @@ fn an_unsettled_merged_result_names_the_package_that_makes_it() {
     assert_eq!(in_a, [("ns.unresolved", true)]);
 }
 
-/// R (1) merges P (2) by 30; each holds a class A, R's 10 and P's 20, and a class Amount, R's 15 and
-/// P's 25. Lib (3), outside the merge, holds the classes Money (31), Gold (32) and Silver (33), both
-/// specializing Base (34), and the interfaces Port (35) and Plug (36); Ghost (37) is gone, its
-/// references left. Each of `typed` is `(n, holder, name, type)`, type 0 for none: an instance value
-/// of the package `holder` below 10, else an attribute of the class `holder`.
 fn typed(typed: &[(u8, u8, &str, u8)]) -> Store {
     let mut st = store();
     let [r, p, lib] = [(1, "R"), (2, "P"), (3, "Lib")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
@@ -784,34 +642,22 @@ fn typed(typed: &[(u8, u8, &str, u8)]) -> Store {
     st
 }
 
-/// The type of the record of `result` made of the sources `sources`, an element or a member.
 fn type_of(result: &EffectiveResult, sources: &[u8]) -> Option<ResultType> {
     let sources: Vec<Uuid> = sources.iter().map(|&n| id(n)).collect();
     let mut records = result.elements.iter().chain(&result.members);
     records.find(|r| r.key.sources() == sources).unwrap_or_else(|| panic!("a record of {sources:?}")).ty.clone()
 }
 
-/// Each finding of `result` by its rule and status.
 fn found(result: &EffectiveResult) -> Vec<(&'static str, FindingStatus)> {
     result.findings.iter().map(|f| (f.rule, f.status)).collect()
 }
 
-/// An unresolved type of the sources `[n; 16]`, each with the type `[t; 16]`, none for 0.
 fn unresolved(alternatives: &[(u8, u8)]) -> ResultType {
     ResultType::Unresolved(alternatives.iter().map(|&(n, t)| (id(n), (t != 0).then(|| id(t)))).collect())
 }
 
-/// A known violation of C6: R's and P's A each with an attribute clash, of the interfaces Port and
-/// Plug, which do not conform.
 const CLASH: [(u8, u8, &str, u8); 2] = [(12, 10, "clash", 35), (22, 20, "clash", 36)];
 
-/// The design's type cases, each a record of R's result with its type, the result's status and
-/// findings: an unmatched untyped attribute and untyped exact copies absent; a match with both
-/// types absent absent, with one absent unresolved with each source's type, Not fully verified;
-/// the same type itself, and types with one result that result, the record the result holds;
-/// different classes with a common supertype unresolved with both, never Base, Not fully verified;
-/// unrelated classes and other nonconforming types a known violation, unresolved too, since no rule
-/// gives them a type. Beside a known violation each keeps its type, and the violation dominates.
 #[test]
 fn each_type_case_gives_its_type_and_the_status_a_known_violation_dominates() {
     let (none, unsure) = ([], [("merge.general.C6", FindingStatus::Unresolved), ("merge.general.C5", FindingStatus::Unresolved)]);
@@ -862,10 +708,6 @@ fn each_type_case_gives_its_type_and_the_status_a_known_violation_dominates() {
     }
 }
 
-/// A type reference to no element fails the result as the integrity error about the element that
-/// holds it, never an absent type or Not fully verified: R's merged attribute gone, of Ghost, beside
-/// a known violation too, and Money's own attribute lost in Lib, which merges nothing. X, which
-/// element-imports R, holds R as one record and none of its results, so it resolves.
 #[test]
 fn a_dangling_type_fails_the_result_that_holds_it() {
     let dangling = |n: u8, path: &str| {
@@ -886,11 +728,6 @@ fn a_dangling_type_fails_the_result_that_holds_it() {
     assert_eq!((names(&x.elements), x.header.status, x.findings), (vec!["R".to_string()], Status::NoViolations, vec![]));
 }
 
-/// A record no merge makes has its authored type: Lib's Money's attribute rate of Gold, as itself,
-/// and note untyped, absent, in a result with no violations. P's interface Gate, which R's merge
-/// copies, keeps its attributes under it: total, of P's Amount, has R's Amount result, where T4
-/// points it; price, of Lib's Money, outside the merges, has Money itself, where T4 points it too;
-/// and hook, of Hook nested in Gate, which T4 points nowhere yet, is unresolved.
 #[test]
 fn a_record_no_merge_makes_has_its_authored_type() {
     let mut st = typed(&[(41, 31, "rate", 32), (42, 31, "note", 0)]);
@@ -912,11 +749,6 @@ fn a_record_no_merge_makes_has_its_authored_type() {
     assert_eq!((type_of(&r, &[45]), r.header.status), (Some(unresolved(&[(45, 44)])), Status::NoViolations));
 }
 
-/// Q imports R (50), whose merge leaves A's attribute half unresolved, and Z (51), whose Amount
-/// collides with R's Amount result: Q holds R's A with half's unresolved type and is Not fully
-/// verified by R's merge's findings, the collision a diagnostic. A's fee keeps R's Amount result as
-/// its type, a result Q holds no record of. The result's account holds half's alternatives and the
-/// key of fee's type, which no record shares.
 #[test]
 fn an_importer_holds_the_merges_types_and_their_findings() {
     let mut st = typed(&[(11, 10, "half", 31), (21, 20, "half", 0), (13, 10, "fee", 15), (23, 20, "fee", 25)]);
@@ -939,11 +771,6 @@ fn an_importer_holds_the_merges_types_and_their_findings() {
     assert_eq!(q.accounted_bytes() - bare.accounted_bytes(), 2 * size_of::<(Uuid, Option<Uuid>)>() + amount.accounted_bytes());
 }
 
-/// Each source of an unresolved type gives its own as an alternative, the receiving source first,
-/// by the display path of the classifier that owns it, as the result read it from its snapshot:
-/// Lib's Money in R's A and none in P's A, so an untyped source reads apart from a typed one. A record whose type is absent, as bare
-/// both untyped, and one that is no typed element, the class A, have no alternatives; nor has one
-/// typed alike, cost of Money twice. Q, which imports R, reads half's the same.
 #[test]
 fn an_unresolved_type_gives_each_sources_alternative_by_the_results_paths() {
     let mut st =
@@ -953,7 +780,6 @@ fn an_unresolved_type_gives_each_sources_alternative_by_the_results_paths() {
         result.elements.iter().chain(&result.members).find(|r| r.key.sources() == sources).unwrap().clone()
     };
     let r = of(&st, 1);
-    // Each source's path and its type's, as agents read them.
     let read = |found: Option<Vec<(&Path, Option<&Path>)>>| {
         found.map(|each| each.iter().map(|(s, t)| (s.to_string(), t.map(ToString::to_string))).collect::<Vec<_>>())
     };
@@ -969,13 +795,6 @@ fn an_unresolved_type_gives_each_sources_alternative_by_the_results_paths() {
     assert_eq!(read(q.alternatives(&record(&q, &[11, 21]))), half, "read by an importer");
 }
 
-/// Resolving spends what the merges' check spends, two units for each source an unresolved
-/// violation's type reads, the source and its type, and two for each finding it takes, one as it
-/// is taken and one for the status, then a unit for each element the unresolved types name and
-/// each holder read up its display path, a source's own read to its owner: A's odd, of the
-/// unrelated Money and Gold, two sources and two findings, spends eight more than odd of Money
-/// twice beyond what their checks do, and fourteen for the paths of R::A, P::A (each from its odd),
-/// Lib::Money and Lib::Gold.
 #[test]
 fn types_and_findings_spend_from_the_request() {
     let spent = |typed_as: &[(u8, u8, &str, u8)]| {
@@ -991,9 +810,6 @@ fn types_and_findings_spend_from_the_request() {
     assert_eq!(odd - same, odd_check - same_check + 2 * 2 + 2 * 2 + paths);
 }
 
-/// R merges P (30) and imports S (31), which merges P too (32) and owns Extra; P holds a class with
-/// no name, which the package rule C1 refuses: R holds results of both packages' merges, and the
-/// finding both checks make about that class is R's once, beside each merge's own C5.
 #[test]
 fn a_finding_two_packages_merges_make_is_the_results_once() {
     let mut st = store();
@@ -1011,12 +827,6 @@ fn a_finding_two_packages_merges_make_is_the_results_once() {
     assert_eq!(result.header.status, Status::Violations);
 }
 
-/// R merges P (30) and element-imports P's Solo (40) as Alias: the merge's copy of Solo and the
-/// imported Solo share Solo's key, so they are one record, as are their attributes value, of P's
-/// Amount, and next, of Solo. The record is the merge's result, whatever order the two arrive in,
-/// so value has the merge's type, R's Amount result, never the authored P::Amount, and next has
-/// Solo's result, the record, by the very key the record holds, the merge's. The result's account
-/// is the same without next's type: the key it points to is counted once.
 #[test]
 fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     let mut st = typed(&[]);
@@ -1042,12 +852,6 @@ fn a_record_the_merge_and_an_import_share_has_the_merges_type() {
     assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
 }
 
-/// R merges P (30) and owns Own, which nothing matches, so R's merges make a result of Own alone,
-/// as they do of each of R's own elements, whose attribute value, of P's Amount, has R's Amount
-/// result. Q imports R (50) and S (52), which element-imports Own as Mine (51): Q meets Own as R's
-/// result and as the authored element, under one key, so one record, Mine and Own. It is R's
-/// result, though no source of it comes by a merge, so value has R's Amount result, in either
-/// order of the imports, never the authored P::Amount.
 #[test]
 fn a_record_a_receiving_packages_own_result_joins_has_the_merges_type() {
     let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
@@ -1073,9 +877,6 @@ fn a_record_a_receiving_packages_own_result_joins_has_the_merges_type() {
     }
 }
 
-/// Q imports R (50) and element-imports R's Own as Mine (51), which R's merges make a result of
-/// alone: the alias enters by R's merges (AR-873), so Mine is R's result and value has R's Amount
-/// result, never the authored P::Amount.
 #[test]
 fn an_alias_of_a_receiving_packages_own_element_has_the_merges_type() {
     let mut st = typed(&[]);
@@ -1094,10 +895,6 @@ fn an_alias_of_a_receiving_packages_own_element_has_the_merges_type() {
     assert_eq!(type_of(&q, &[17]), Some(ResultType::Resolved(Target::Result(amount))));
 }
 
-/// An association the result reads with an end whose type is no element fails it as the integrity
-/// error about that end, never read as an end with no type (398-F): Lib's own link, between Money
-/// and Gone, and Y's tie, which touches Lib's Money. Lib's loose, whose other end has no type,
-/// relates nothing to draw and fails nothing.
 #[test]
 fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
     let with = |holder: (u8, &str), (n, name): (u8, &str), other: Option<u8>| {
@@ -1126,11 +923,6 @@ fn an_association_with_a_dangling_end_type_fails_the_result_that_reads_it() {
     assert_eq!((loose.header.status, loose.findings), (Status::NoViolations, vec![]));
 }
 
-/// P's interface Gate, which R's merge (30) makes a result of, holds total, of P's Amount, which
-/// the merge copies with no match of its own. Q imports R (50) and S (52), which element-imports
-/// Gate as Door (51): Q meets Gate as R's result and as the authored element, one record, and
-/// total under both, one record too. It is held in R's result, so total has R's Amount result, where
-/// T4 points it, in either order of the imports, never the authored P::Amount.
 #[test]
 fn a_copied_member_the_merge_and_an_import_share_has_the_merges_type() {
     let amount = ResultType::Resolved(Target::Result(Arc::new(LocalKey::new(Role::Element, CLASS, None, [id(15), id(25)]))));
@@ -1155,10 +947,6 @@ fn a_copied_member_the_merge_and_an_import_share_has_the_merges_type() {
     }
 }
 
-/// R (1) merges P (2) by 30 and each owns only an association link between Lib's Money and an
-/// interface, R's of Port and P's of Plug: the merges' one result is that association, a generic
-/// member of R, so the findings of R's merges (T1 and C5 unresolved) are R's, and R is Not fully
-/// verified.
 #[test]
 fn a_merge_whose_only_result_is_an_association_gives_its_findings() {
     let mut st = store();
@@ -1185,9 +973,6 @@ fn a_merge_whose_only_result_is_an_association_gives_its_findings() {
     assert_eq!((result.findings, result.header.status), (expected, Status::NotFullyVerified));
 }
 
-/// Reading an association's ends spends a unit of the request's budget for each end, typed or
-/// not, each time they are read: for a dangling type and for the ends the relationship joins. Lib's
-/// own n-ary association of four untyped ends spends four more than one of two.
 #[test]
 fn an_associations_ends_spend_from_the_request_each() {
     let spent = |ends: u8| {
@@ -1204,10 +989,6 @@ fn an_associations_ends_spend_from_the_request_each() {
     assert_eq!(spent(4) - spent(2), 2 * 2);
 }
 
-/// R (1) merges P (2) by 30 and each owns only an association link from Lib's Money, R's to Port
-/// and P's to Gone, which is gone: the merges' one result is that association, read from R's link,
-/// whose ends are typed, so the dangling type is on the merged source alone. R's merges found it,
-/// and R holds their result, so R fails as their integrity error, never giving a result.
 #[test]
 fn a_merge_whose_only_result_is_an_association_fails_on_its_dangling_type() {
     let mut st = store();
@@ -1233,10 +1014,6 @@ fn a_merge_whose_only_result_is_an_association_fails_on_its_dangling_type() {
     assert_eq!(resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(expected)));
 }
 
-/// R (1) and S (5) each merge P (2), whose B (26) nothing matches, so each makes a result of B alone
-/// under one key. R element-imports S's Owner (51), whose attribute b is typed by P's B: b has S's
-/// result of B, which is R's B record, by the very key that record holds, so the result's account
-/// is the same without b's type.
 #[test]
 fn a_type_two_packages_merges_make_points_to_the_records_own_key() {
     let mut st = typed(&[]);
@@ -1258,10 +1035,6 @@ fn a_type_two_packages_merges_make_points_to_the_records_own_key() {
     assert_eq!(bare.accounted_bytes(), result.accounted_bytes());
 }
 
-/// R (1) merges P (2) by 30 and owns nothing; P owns an association link from Lib's Money. The
-/// merges' result of link is R's own, a generic member of R though no end touches a record of it,
-/// so its ends are read: to Plug it is R's member, and to Gone, which is gone, it fails R as the
-/// integrity error about P's end.
 #[test]
 fn a_merged_association_the_receiving_package_does_not_own_is_its_own_and_read() {
     let with = |gone: bool| {
@@ -1286,11 +1059,6 @@ fn a_merged_association_the_receiving_package_does_not_own_is_its_own_and_read()
     assert_eq!(with(true), Err(ResolveError::DanglingType(Box::new([found]))));
 }
 
-/// R (1) and S (5) each merge P (2), whose Owner (41) holds value, of P's B (26), which R matches
-/// with its own B (16) and S with its own (17): R's and S's copies of Owner share one key, but value
-/// has a different type in each. Q imports R (50) and S (52) and cannot tell R's Owner from S's, nor
-/// R's B from S's, so it excludes all four, each a finding: no record of Owner or value is made of
-/// both packages' merges.
 #[test]
 fn two_packages_copies_of_one_element_never_join_in_an_importer() {
     let mut st = store();
@@ -1318,10 +1086,6 @@ fn two_packages_copies_of_one_element_never_join_in_an_importer() {
     assert_eq!(found, expected);
 }
 
-/// R (1) merges P (2) by 30. R's link and P's link, from Lib's Money, are one result, R's end to a
-/// gone class and P's to Port; P's tie, from Money to another gone class, is another. R holds both
-/// results and fails with every dangling type its merges' check found, R's end and P's, never only
-/// those of the first association read.
 #[test]
 fn merged_associations_fail_with_every_dangling_type_their_check_found() {
     let mut st = store();
@@ -1350,10 +1114,6 @@ fn merged_associations_fail_with_every_dangling_type_their_check_found() {
     assert_eq!(resolve(&st, &at(1), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(expected)));
 }
 
-/// Lib (3) holds Money (31) and Holder (90), which nests the association nest (91) from Money to
-/// Gone (57), which is gone. Y (6) element-imports Holder (95): the relationships Y reads are those
-/// at Holder or held by it as a relationship, never what it nests, so Y holds Holder, reads no nest
-/// and resolves. Lib, whose Money nest's end is typed by, reads nest and fails on its dangling type.
 #[test]
 fn an_imported_class_nesting_an_association_with_a_dangling_end_type_resolves() {
     let mut st = store();
@@ -1381,10 +1141,6 @@ fn an_imported_class_nesting_an_association_with_a_dangling_end_type_resolves() 
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }
 
-/// Lib (6) holds tie, from P1's A to Gone (57), which is gone. R (5) element-imports P1's A as Base
-/// (40) and imports P2 (41), so A is a source of two records: tie's live end is at no one record,
-/// R leaves tie out, as it does one whose ends are all live, and resolves. Q (7) imports P2 (42)
-/// alone, so A is a source of P2's one A result: tie touches it, and Q fails on its dangling type.
 #[test]
 fn an_association_at_no_one_record_fails_nothing() {
     let mut st = p1_p2_p3();
@@ -1413,10 +1169,6 @@ fn an_association_at_no_one_record_fails_nothing() {
     assert_eq!(resolve(&st, &at(7), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }
 
-/// Lib (3) holds Money (31) and tri, from Money to Gone (57), which is gone, with a third end of no
-/// type. Y (6) element-imports Money (95): tri touches Money but, with an end of no type, relates
-/// nothing to draw, so Y leaves it out, as it would were Gone live, and resolves. Lib owns tri, so it
-/// keeps it as a generic member and fails on its dangling type.
 #[test]
 fn an_association_left_out_for_an_untyped_end_fails_nothing() {
     let mut st = store();
@@ -1445,9 +1197,6 @@ fn an_association_left_out_for_an_untyped_end_fails_nothing() {
     assert_eq!(resolve(&st, &at(3), &Limits::DESIGN, &mut Budget::new()), Err(ResolveError::DanglingType(Box::new([found]))));
 }
 
-/// Lib (3) holds Money (31) and the association class Link (60), from Money to Gone (57), which is
-/// gone. Y (6) element-imports Link (95): Y holds Link as an element whatever its ends touch, and
-/// none touches a record of Y, so Y fails on its dangling type as Lib, which owns Link, does.
 #[test]
 fn an_imported_association_class_with_a_dangling_end_type_fails() {
     let mut st = store();
@@ -1473,12 +1222,6 @@ fn an_imported_association_class_with_a_dangling_end_type_fails() {
     }
 }
 
-/// The generator's model (AR-874, seed 2160, shrunk): R (1) merges P (2) by 30 and owns B (10),
-/// whose attribute next (12) is of R's Owner (11). S (5) merges R by 53, owns an Owner (18) of its
-/// own, and element-imports R's B as Other (51). S holds B as its own merges' copy, whose next is
-/// of S's Owner result, and as R's result, whose next is of R's Owner: one key, two merge contexts.
-/// S holds one record of B under both names, and next is unresolved with its own type and a
-/// finding naming it and both packages, never the type of whichever context came first.
 #[test]
 fn an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved() {
     let mut st = store();
@@ -1505,13 +1248,6 @@ fn an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved() {
     assert_eq!(result.header.status, Status::NotFullyVerified);
 }
 
-/// The reviewer's model (AR-874, "Alias Coalescing"): R (1) merges P (2) by 30 and owns Owner (41),
-/// whose attribute value (42) is of R's Amount. S (5) merges R by 53 and owns an Amount (18) of its
-/// own, so S's merges make Owner a result whose value is of S's Amount result. Q (4) imports S (52)
-/// and element-imports R's Owner as Other (51): the two names tell the two copies apart, so Q
-/// admits both, and both have Owner's key. Q holds them as one record under both names, and value,
-/// whose two copies have different types, is unresolved with its source's type, in either order of
-/// Q's imports, never whichever copy came first.
 #[test]
 fn two_merges_copies_an_alias_admits_join_with_their_conflicting_type_unresolved() {
     for alias_first in [true, false] {

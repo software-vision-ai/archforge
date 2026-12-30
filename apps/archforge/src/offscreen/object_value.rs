@@ -1,7 +1,3 @@
-//! An object's own value (AR-926): UML 2.5.1's Figure 9.28 and objects with a value of each kind on
-//! the object diagram of the package Places, [`sample`], and a value refused in Properties, typed
-//! there as a person types it ([`reach`]).
-
 use serde_json::json;
 
 use super::{Screen, sample_open, sample_run, versions};
@@ -9,17 +5,12 @@ use archforge_ui_egui::Shell;
 use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_uml_ui::snapshot::uml_objects::VALUE_ID;
 
-/// The screens built here.
 pub(super) const SCREENS: [Screen; 3] = [Screen::WorkspaceObjectValue, Screen::WorkspaceObjectValues, Screen::WorkspaceObjectValueRefused];
 
-/// An object's name, its classifier, its value, and its card's place and width; a width of 0 lets
-/// the card fit its title and value.
 type Object = (&'static str, &'static str, &'static str, [i32; 3]);
 
-/// streetName : String = "S. Crown Street", UML 2.5.1's Figure 9.28.
 const FIGURE: Object = ("streetName", "String", "S. Crown Street", [60, 60, 0]);
 
-/// The objects `screen` shows on Places's object diagram, and the zoom it is shown at.
 fn parts(screen: Screen) -> (&'static [Object], f32) {
     match screen {
         Screen::WorkspaceObjectValue => (&[FIGURE], 2.0),
@@ -37,10 +28,6 @@ fn parts(screen: Screen) -> (&'static [Object], f32) {
     }
 }
 
-/// The package Places with the enumeration Colour and the class Address, whose attributes bring
-/// the built-in types the objects are of into the model, and the objects of `screen` ([`parts`]),
-/// each placed on Places's object diagram after its value is set, so a card of width 0 fits both.
-/// The refused screen selects streetNumber with Models and Properties open.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let places = sample_run(shell, "uml.package.add", json!({ "name": "Places" }))?;
     let colour = sample_run(shell, "uml.enumeration.add", json!({ "package": places, "name": "Colour" }))?;
@@ -91,8 +78,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     sample_open(shell, &diagram, zoom, egui::Vec2::ZERO)
 }
 
-/// Takes the drawn sample to what `screen` shows: `three hundred` typed over streetNumber's value
-/// and entered, refused under the field, which keeps it.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     if screen != Screen::WorkspaceObjectValueRefused {
         return Ok(());

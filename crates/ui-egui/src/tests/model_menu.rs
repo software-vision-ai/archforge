@@ -1,6 +1,3 @@
-//! The Model menu: its rows are what the open diagram's tools make, each arms that tool and no
-//! other, and all of them answer to the one rule of when a tool can be picked.
-
 use super::*;
 use crate::actions::{available, label, run};
 use crate::canvas::Tool;
@@ -9,17 +6,11 @@ use crate::model_menu::sections as model_sections;
 const BOTH: [ThemeKind; 2] = [ThemeKind::Light, ThemeKind::Dark];
 const SHARED: [&str; 2] = ["model.note", "model.link"];
 
-/// Opens the Model menu and gives the actions of the rows it draws.
 fn drawn_rows(h: &mut Harness<'static, Shell>) -> Vec<String> {
     click_menu(h, "strip.menu.model");
     menu_ids(h).iter().filter_map(|i| i.strip_prefix("strip.menu.row.")).map(String::from).collect()
 }
 
-/// The menu builds from what the open diagram's kind answers, a kind it never names included: the
-/// sketch kind's sections in its order, then the shared ones, drawn so; the table of actions finds
-/// its rows among the shell's kinds, on while its diagram shows, with its labels, arming its
-/// tools; another kind's rows (the second sketch's, which the shell holds beside it) are off there,
-/// and a project that cannot change turns its rows off as it does every other kind's.
 #[test]
 fn the_menu_builds_from_the_open_kinds_answer() {
     let own = ["model.sketch-class", "model.sketch-inherit"];

@@ -1,9 +1,3 @@
-//! A table's check constraints in Properties (from the design's
-//! panel state "Editing a check constraint"): the Checks section lists them with a `CK` badge, the
-//! name (or the generated one) and the expression; `+` starts one, a click on a row opens the
-//! editor in its place (name, the expression in a multiline field; remove, cancel and apply as
-//! icons). Apply is one command, `er.check.add` or `er.check.set`; the bin runs `er.check.remove`.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -15,7 +9,6 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{FIELD, PAD, control_cx, escape_gives_up, icon_button_cx, run_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
-/// A check being edited: the check, or none for one about to be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckEdit {
     pub target: Option<Uuid>,
@@ -23,11 +16,9 @@ pub struct CheckEdit {
     pub name: String,
     pub expression: String,
     pub refused: Option<String>,
-    /// True until the name field has taken the keyboard once.
     pub opened: bool,
 }
 
-/// One check as the panel lists it.
 pub struct CheckRow {
     pub id: Uuid,
     pub name: String,
@@ -35,7 +26,6 @@ pub struct CheckRow {
     pub expression: String,
 }
 
-/// The checks of a table, in order.
 pub fn rows(store: &Store, e: Obj) -> Vec<CheckRow> {
     archforge_er::rules::checks_of(store, e)
         .into_iter()
@@ -50,7 +40,6 @@ pub fn rows(store: &Store, e: Obj) -> Vec<CheckRow> {
         .collect()
 }
 
-/// Opens the editor on a check, or on one to add to `entity`.
 pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&CheckRow>) {
     if let Some(er) = er_mut(cx.notation_states) {
         er.check = Some(match target {
@@ -61,7 +50,6 @@ pub fn open(cx: &mut Ctx, entity: Uuid, target: Option<&CheckRow>) {
     cx.panels.menu = None;
 }
 
-/// The Checks section with its rows and the editor; gives the y under it.
 pub(crate) fn checks_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, entity: Obj, entity_id: Uuid) -> f32 {
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -101,7 +89,6 @@ pub(crate) fn checks_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
     y
 }
 
-/// A two-letter badge at `at`.
 pub(crate) fn badge(paint: &egui::Painter, at: egui::Pos2, text: &str, tint: ux::Colour, ink: ux::Colour) {
     let br = Rect::from_min_size(at, vec2(26.0, 16.0));
     paint.rect_filled(br, 4.0, tint);
@@ -109,7 +96,6 @@ pub(crate) fn badge(paint: &egui::Painter, at: egui::Pos2, text: &str, tint: ux:
     paint.galley(br.center() - g.size() / 2.0, g, ink.into());
 }
 
-/// A label over a filled multiline field of `height`; gives whether it has the keyboard.
 pub(crate) fn text_area(
     cx: &mut Ctx,
     ui: &mut egui::Ui,
@@ -142,7 +128,6 @@ pub(crate) fn text_area(
     }
 }
 
-/// The check editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
     let own = cx.registry.drawn();
     let paint = ui.painter().clone();
@@ -224,14 +209,12 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     card.bottom() + 8.0
 }
 
-/// Shows `why` on the open check editor's card, which stays open with what was typed.
 fn refuse(cx: &mut Ctx, why: String) {
     if let Some(c) = er_mut(cx.notation_states).and_then(|er| er.check.as_mut()) {
         c.refused = Some(why);
     }
 }
 
-/// Writes the check through its command; the table stays selected.
 fn commit(cx: &mut Ctx, edit: &CheckEdit) {
     let name = edit.name.trim().to_string();
     let expression = edit.expression.trim().to_string();
@@ -254,7 +237,6 @@ fn commit(cx: &mut Ctx, edit: &CheckEdit) {
     }
 }
 
-/// Every hover text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add check constraint"].into_iter()

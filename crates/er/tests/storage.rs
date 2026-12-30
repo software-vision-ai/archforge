@@ -1,6 +1,3 @@
-//! A project's model as rows of the generated tables and back: a model with every
-//! element kind, its diagram and a skill comes back from its rows identical, object for object and
-//! value for value; damaged rows are refused and leave the store as it was.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::collections::BTreeMap;
@@ -22,7 +19,6 @@ fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// Ids from another range, for the store a project is read into.
 fn other_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n: u64 = 1 << 40;
     Box::new(move || {
@@ -46,8 +42,6 @@ fn run(s: &mut Session, cmd: &str, p: Json) -> String {
     out.value.get("id").and_then(Json::as_str).unwrap_or_default().to_string()
 }
 
-/// Every object by its id: its class's name, its container's id and property, and every stored
-/// value with references as ids. Two stores with the same picture hold the same model.
 type Picture = BTreeMap<Uuid, (String, Option<(Uuid, String)>, Vec<(String, Vec<String>)>)>;
 
 fn picture(st: &Store) -> Picture {
@@ -76,8 +70,6 @@ fn picture(st: &Store) -> Picture {
         .collect()
 }
 
-/// A project with a schema of every element kind, a second schema reached across, a diagram of
-/// the first, a skill and a description.
 fn rich_session() -> Session {
     let mut s = session_alone("Commerce platform", ids()).unwrap();
     let shop = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
@@ -132,9 +124,7 @@ fn a_model_with_every_element_kind_comes_back_from_its_rows_identical() {
     rows::restore(&mut back, &saved, &tables, &junctions).unwrap();
     assert_eq!(picture(&back), picture(s.doc()));
     assert!(back.validate_all().is_empty(), "{:?}", back.validate_all());
-    // The rows read back are the rows written.
     assert_eq!(rows::snapshot(&back, &tables, &junctions).unwrap(), saved);
-    // A session over the store read back works as one made in place.
     let mut reopened = Session::with_view(registry().unwrap(), back, 1, Options::default(), archforge_diagram::ProjectView::new(ALONE));
     let shop = reopened.doc().alive().find(|o| rules::name_of(reopened.doc(), *o) == "shop").unwrap();
     let shop = reopened.doc().uuid(shop).unwrap().to_string();
@@ -142,11 +132,6 @@ fn a_model_with_every_element_kind_comes_back_from_its_rows_identical() {
     assert!(rules::problems(reopened.doc()).is_empty(), "{:?}", rules::problems(reopened.doc()));
 }
 
-/// The constraint a column's flag made stands for that column alone. Given other columns it goes on
-/// under a new id, which the command gives: with its description, in its place among the table's
-/// constraints, and with everything that referred to it. Undo gives the rows it had, redo the new
-/// ones. Another name, another setting and the same column keep the id, and the flag gives the first
-/// id again.
 #[test]
 fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
     let mut s = session_alone("Shop", ids()).unwrap();
@@ -165,7 +150,6 @@ fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
     run(&mut s, "er.unique.add", json!({ "entity": customer, "columns": [number], "name": "uq_last" }));
     run(&mut s, "er.foreign-key.add", json!({ "entity": order, "key": first }));
     run(&mut s, "element.describe", json!({ "element": first, "text": "One account for each address." }));
-    // What the shared core puts around it, where another element comes before and after it.
     let (tables, junctions) = (tables(), junctions());
     let mut st =
         rows::restore_into_empty(store(other_ids()).unwrap(), &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
@@ -201,8 +185,6 @@ fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
     let now = picture(s.doc());
     let (first_id, own_id) = (Uuid::parse(&first).unwrap(), Uuid::parse(&own).unwrap());
     assert!(!now.contains_key(&first_id), "the constraint is there once");
-    // Beside the constraint itself and the foreign key, which has another column, all is as before with
-    // the new id in place of the old one.
     let renamed = |values: &Vec<(String, Vec<String>)>| -> Vec<(String, Vec<String>)> {
         values.iter().map(|(p, vs)| (p.clone(), vs.iter().map(|v| v.replace(&first, &own)).collect())).collect()
     };
@@ -228,7 +210,6 @@ fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
     s.redo().unwrap();
     assert_eq!(rows_of(&s), changed);
 
-    // It is a constraint of its own now, whatever its columns, and the flag gives the first one again.
     assert_eq!(set(&mut s, &own, json!([number, email]), "uq_email", true), own);
     let flag = |s: &mut Session, on: bool| {
         run(s, "er.attribute.set-flags", json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": on }));
@@ -242,15 +223,12 @@ fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
     assert!(rules::problems(s.doc()).is_empty(), "{:?}", rules::problems(s.doc()));
 }
 
-/// Rows built on another thread from a copy are the rows of the moment of the copy: edits after it,
-/// one of them taken back, never reach them.
 #[test]
 fn a_frozen_copy_gives_the_rows_of_its_moment_on_another_thread() {
     let mut s = rich_session();
     let (tables, junctions) = (tables(), junctions());
     let before = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let frozen = s.doc().freeze();
-    // Edits after the copy: a rename, a new element, a removal, and one taken back.
     let shop = s.doc().alive().find(|o| rules::name_of(s.doc(), *o) == "shop").unwrap();
     let shop = s.doc().uuid(shop).unwrap().to_string();
     let vip = s.doc().alive().find(|o| rules::name_of(s.doc(), *o) == "Vip").unwrap();
@@ -264,11 +242,9 @@ fn a_frozen_copy_gives_the_rows_of_its_moment_on_another_thread() {
     assert_ne!(after, before, "the edits changed the model");
     let built = std::thread::spawn(move || frozen.rows(&tables, &junctions)).join().unwrap().unwrap();
     assert_eq!(built, before, "the rows are of the moment of the copy");
-    // A copy taken now gives the rows of now.
     assert_eq!(s.doc().freeze().rows(&self::tables(), &self::junctions()).unwrap(), after);
 }
 
-/// A copy refuses objects with no table in the same words as the store it was taken from.
 #[test]
 fn a_frozen_copy_refuses_what_a_snapshot_refuses() {
     let s = rich_session();
@@ -293,18 +269,15 @@ fn damaged_rows_are_refused_whole_and_change_nothing() {
     let saved = rows::snapshot(s.doc(), &tables(), &junctions()).unwrap();
     let er_entity = tables().iter().position(|t| t.name == "er_entity").unwrap();
     let er_attribute = tables().iter().position(|t| t.name == "er_attribute").unwrap();
-    // An id there twice.
     let mut twice = saved.clone();
     let first = twice.tables[er_entity][0].clone();
     twice.tables[er_entity].push(first);
     assert!(refused(&twice).contains("twice"));
-    // A reference to no object.
     let mut dangling = saved.clone();
     let row = &mut dangling.tables[er_attribute][0];
     let domain_col = archforge_er::TABLES.iter().find(|t| t.name == "er_attribute").unwrap().columns.iter().position(|c| c.name == "domain").unwrap();
     row[domain_col] = Cell::Id(Uuid::parse("00000000-0000-7000-8000-000000000001").unwrap());
     assert!(refused(&dangling).contains("not in the project"));
-    // A value of the wrong kind, a short row, a list with a gap, and rows for other tables.
     let mut wrong = saved.clone();
     let name_col = archforge_er::TABLES.iter().find(|t| t.name == "er_entity").unwrap().columns.iter().position(|c| c.name == "name").unwrap();
     wrong.tables[er_entity][0][name_col] = Cell::Int(7);
@@ -321,7 +294,6 @@ fn damaged_rows_are_refused_whole_and_change_nothing() {
     assert!(refused(&other).contains("do not match"));
 }
 
-/// Nodes nested in a chain `n` deep under the diagram's first node, or in a loop of their own.
 fn nested(n: u64, looped: bool) -> Rows {
     let s = rich_session();
     let mut saved = rows::snapshot(s.doc(), &tables(), &junctions()).unwrap();
@@ -357,13 +329,11 @@ fn a_nesting_too_deep_or_in_a_loop_is_refused_before_anything_is_built() {
     assert!(refused(&nested(100_000, false)).contains("nests deeper"));
     assert!(refused(&nested(40, true)).contains("nests deeper"));
     assert!(started.elapsed() < std::time::Duration::from_secs(20), "the refusal took {:?}", started.elapsed());
-    // A nesting within the limit is not refused for its depth.
     let mut back = store(other_ids()).unwrap();
     let within = rows::restore(&mut back, &nested(40, false), &tables(), &junctions());
     assert!(within.as_ref().err().is_none_or(|e| !e.to_string().contains("nests deeper")), "{within:?}");
 }
 
-/// `n` nodes all in the diagram's first node's list of children.
 fn wide(n: u64) -> Rows {
     let mut saved = nested(0, false);
     let nodes = tables().iter().position(|t| t.name == "diagram_node").unwrap();
@@ -386,21 +356,16 @@ fn wide(n: u64) -> Rows {
 
 #[test]
 fn a_long_list_is_built_in_linear_time_and_a_value_twice_in_it_is_refused() {
-    // No stored property of these metamodels has a stored opposite or subsets another, so adding
-    // to a list never searches another list: building is linear.
     let st = store(other_ids()).unwrap();
     for t in archforge_er::storage().0 {
         let info = st.universe().info(t.class).unwrap();
         assert!(info.subsetted.is_empty(), "{} has stored subsets", t.name);
         assert!(info.stored.iter().all(|p| st.universe().prop(*p).unwrap().opposite.is_none()), "{} has a stored opposite", t.name);
     }
-    // A list as long as one reading can build (the store's step cap bounds a reading): searching
-    // the list for each value would take billions of comparisons.
     let rows = wide(80_000);
     let started = std::time::Instant::now();
     let mut back = store(other_ids()).unwrap();
     rows::restore(&mut back, &rows, &tables(), &junctions()).unwrap();
-    // Linear, it takes a fraction of a second; searching the list for each value takes seconds.
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "building took {:?}", started.elapsed());
     let mut twice = wide(3);
     let children = junctions().iter().position(|j| j.name == "diagram_node_child").unwrap();
@@ -411,8 +376,6 @@ fn a_long_list_is_built_in_linear_time_and_a_value_twice_in_it_is_refused() {
 
 #[test]
 fn an_object_in_two_containers_is_refused_before_anything_is_built() {
-    // A deep chain hidden behind a shallow listing of the same nodes: the store would keep the
-    // deep one.
     let mut saved = nested(100_000, false);
     let children = junctions().iter().position(|j| j.name == "diagram_node_child").unwrap();
     let chain: Vec<_> = saved.junctions[children].iter().rev().take(100_000).map(|(_, _, c)| c.clone()).collect();
@@ -429,8 +392,6 @@ fn an_object_in_two_containers_is_refused_before_anything_is_built() {
 
 #[test]
 fn a_part_listed_twice_by_one_owner_is_refused() {
-    // The Model lists its members and its comments in two lists; a part in both would be moved
-    // from one to the other while the model is built, and come back changed.
     let mut saved = rows::snapshot(rich_session().doc(), &tables(), &junctions()).unwrap();
     let members = junctions().iter().position(|j| j.name == "core_model_member").unwrap();
     let comments = junctions().iter().position(|j| j.name == "core_model_owned_comment").unwrap();

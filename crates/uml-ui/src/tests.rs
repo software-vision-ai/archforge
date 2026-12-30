@@ -1,13 +1,3 @@
-//! UML's screens tested without the shell (ADR 0005, "Tests follow the plugin"): what UML's own
-//! code draws or decides, driven through UML's interfaces over the shell's interfaces' test
-//! context (`archforge_shell_api::testing`). A test opens a project's session in a context given
-//! UML alone, runs commands through the narrow context as the shell's panels do, and asks UML's
-//! hooks or draws UML's Properties body in a harness, as the shell draws it under the heading of
-//! the element selected.
-//!
-//! What the shell does around UML's screens (its canvas, Models, menus, Chat, the Properties
-//! panel's scroll and keys) is tested with the whole window in the app.
-
 use archforge_mof::{ClassId, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::set_language;
@@ -25,20 +15,16 @@ mod removal;
 mod slot_paths;
 mod slots;
 
-/// UML alone, as a test context is given it.
 static UIS: &[&dyn NotationUi] = &[&UmlUi];
 
-/// The width of the Properties panel, as the shell first gives it.
 const PANEL_WIDTH: f32 = 280.0;
 
-/// The two appearances a screen is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Appearance {
     Light,
     Dark,
 }
 
-/// Ids for a test's model: version 7 from a counter, no clock.
 fn test_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n: u64 = 0;
     Box::new(move || {
@@ -49,8 +35,6 @@ fn test_ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A test context given UML, in English, with a new project's session open, as the shell opens
-/// one.
 fn context() -> TestContext {
     set_language("en");
     let mut tc = TestContext::new(UIS).unwrap();
@@ -58,56 +42,41 @@ fn context() -> TestContext {
     tc
 }
 
-/// Runs the command `cmd` through the narrow context, as the shell's panels do: a refusal is said
-/// as the panel says it.
 fn run(tc: &mut TestContext, cmd: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
     tc.cx(|cx: &mut Ctx| archforge_shell_api::panels::run_cx(cx, cmd, params))
 }
 
-/// What the delete dialog says goes with the element `id`, before it is removed.
 fn goes_with(session: &mut archforge_notations::Session, id: Uuid) -> Vec<String> {
     let obj = session.doc().by_uuid(id).unwrap();
     archforge_shell_api::explorer::Delete::of(UIS, session, &[obj], Vec::new()).unwrap().consequences
 }
 
-/// The id of the live element of `class` named `name`.
 fn named(tc: &TestContext, class: ClassId, name: &str) -> Uuid {
     let st = tc.session.as_ref().unwrap().doc();
     let o = st.alive().find(|o| st.class_of(*o).ok() == Some(class) && archforge_core::name_of(st, *o) == name).expect(name);
     st.uuid(o).unwrap()
 }
 
-/// The session's revision.
 fn revision(tc: &TestContext) -> u64 {
     tc.session.as_ref().unwrap().revision()
 }
 
-/// UML's own state in the context.
 fn uml(tc: &TestContext) -> &UmlState {
     crate::uml_state::uml(&tc.notation_states).expect("the context's notations hold UML")
 }
 
-/// UML's own state in the context, to change.
 fn uml_mut(tc: &mut TestContext) -> &mut UmlState {
     crate::uml_state::uml_mut(&mut tc.notation_states).expect("the context's notations hold UML")
 }
 
-/// Opens the diagram `d` through the narrow context, as the shell's canvas opens one.
 fn open(tc: &mut TestContext, d: Uuid) {
     tc.cx(|cx| archforge_shell_api::canvas::open_cx(cx, d));
 }
 
-/// Selects the element `id`, as a click on it in Models or on the canvas selects it.
 fn select(tc: &mut TestContext, id: &str) {
     tc.session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
 }
 
-/// UML's Properties for the element selected in `tc`, drawn in a harness of `size` in English and
-/// the appearance `theme`, as the shell draws it: each frame UML is told of the selection, then
-/// draws its own panel in place of the selection's when it has one, else the body of the element
-/// selected, what was open for another closed first, in a column of the panel's width at the window's
-/// right, from its top. The shell's heading, description and scroll around the body are not drawn:
-/// the harness is tall enough for the whole body.
 fn properties(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
     let mut h = testing::harness(tc, "en", theme == Appearance::Dark, size, |cx, ui, p| {
         let full = ui.max_rect();
@@ -135,27 +104,22 @@ fn properties(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'
     h
 }
 
-/// The automation ids of the controls the last frame drew, in the order drawn.
 fn ids(h: &Harness<'static, TestContext>) -> Vec<String> {
     h.state().registry.entries().iter().map(|e| e.id.clone()).collect()
 }
 
-/// Where the last frame drew the control `id`.
 fn rect_of(h: &Harness<'static, TestContext>, id: &str) -> egui::Rect {
     let e = h.state().registry.entries().iter().find(|e| e.id == id).unwrap_or_else(|| panic!("no control {id}"));
     egui::Rect::from_min_max(egui::pos2(e.rect[0], e.rect[1]), egui::pos2(e.rect[2], e.rect[3]))
 }
 
-/// A press and release of `key` with `modifiers`, and the frames they start.
 fn key(h: &mut Harness<'static, TestContext>, key: egui::Key, modifiers: egui::Modifiers) {
     h.key_down_modifiers(modifiers, key);
     h.key_up_modifiers(modifiers, key);
     h.run();
 }
 
-/// Every text the last frame painted, with the box its galley took, in the order painted.
 fn text_boxes(h: &Harness<'static, TestContext>) -> Vec<(String, egui::Rect)> {
-    /// The texts of the shape `s` and of the shapes it holds.
     fn walk(s: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
         match s {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), egui::Rect::from_min_size(t.pos, t.galley.size()))),
@@ -168,12 +132,10 @@ fn text_boxes(h: &Harness<'static, TestContext>) -> Vec<(String, egui::Rect)> {
     out
 }
 
-/// Every text the last frame painted, in the order painted.
 fn painted(h: &Harness<'static, TestContext>) -> Vec<String> {
     text_boxes(h).into_iter().map(|(t, _)| t).collect()
 }
 
-/// Clicks the field `id`, selects what it holds and types `text` over it.
 fn retype(h: &mut Harness<'static, TestContext>, id: &str, text: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -187,7 +149,6 @@ fn retype(h: &mut Harness<'static, TestContext>, id: &str, text: &str) {
     }
 }
 
-/// Picks the type labelled `label` from the open editor's type select `id`.
 fn pick_type(h: &mut Harness<'static, TestContext>, id: &str, label: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
@@ -196,7 +157,6 @@ fn pick_type(h: &mut Harness<'static, TestContext>, id: &str, label: &str) {
     click(h, at);
 }
 
-/// Selects the live element of `class` named `name`, and gives its id.
 fn select_named(h: &mut Harness<'static, TestContext>, class: ClassId, name: &str) -> Uuid {
     let id = named(h.state(), class, name);
     select(h.state_mut(), &id.to_string());
@@ -204,18 +164,14 @@ fn select_named(h: &mut Harness<'static, TestContext>, class: ClassId, name: &st
     id
 }
 
-/// A new project's session in a test context given UML, its Properties drawn in a harness of
-/// `size` in the appearance `theme`.
 fn project_harness(theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
     properties(context(), theme, size)
 }
 
-/// The sample class model open, with the node of each class on its diagram by name.
 fn related_sample() -> (Harness<'static, TestContext>, std::collections::BTreeMap<String, String>) {
     related_sample_in(Appearance::Light, egui::vec2(1600.0, 1000.0))
 }
 
-/// [`related_sample`] in `theme` in a window of `size`.
 fn related_sample_in(theme: Appearance, size: egui::Vec2) -> (Harness<'static, TestContext>, std::collections::BTreeMap<String, String>) {
     let mut h = project_harness(theme, size);
     h.state_mut().cx(crate::uml_ui::open_sample).unwrap();
@@ -235,8 +191,6 @@ fn related_sample_in(theme: Appearance, size: egui::Vec2) -> (Harness<'static, T
     (h, nodes)
 }
 
-/// The sample class model in `theme` with two enumerations, OrderStatus and ClosingStatus, placed in
-/// its empty bottom row: the harness, every card's node by name, and the enumerations' nodes.
 fn enumeration_sample(theme: Appearance) -> (Harness<'static, TestContext>, std::collections::BTreeMap<String, String>, [String; 2]) {
     let (mut h, nodes) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
     let d = h.state().canvas.active.unwrap().to_string();
@@ -259,21 +213,17 @@ fn enumeration_sample(theme: Appearance) -> (Harness<'static, TestContext>, std:
     (h, nodes, enumerations)
 }
 
-/// The id of the literal of `enumeration` named `name`.
 fn literal_named(h: &Harness<'static, TestContext>, enumeration: archforge_mof::Uuid, name: &str) -> archforge_mof::Uuid {
     let st = h.state().session.as_ref().unwrap().doc();
     let l = archforge_uml::commands::literals(st, st.by_uuid(enumeration).unwrap()).into_iter().find(|l| archforge_core::name_of(st, *l) == name);
     st.uuid(l.expect(name)).unwrap()
 }
 
-/// The names of the enumeration `enumeration`'s literals, in their order.
 fn literal_names(h: &Harness<'static, TestContext>, enumeration: archforge_mof::Uuid) -> Vec<String> {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_uml::commands::literals(st, st.by_uuid(enumeration).unwrap()).into_iter().map(|l| archforge_core::name_of(st, l)).collect()
 }
 
-/// [`enumeration_sample`] with OrderStatus holding `literals` and selected: the harness, every
-/// card's node by name, OrderStatus and its node.
 fn literal_sample(
     theme: Appearance,
     literals: &[&str],
@@ -288,7 +238,6 @@ fn literal_sample(
     (h, nodes, status, status_node)
 }
 
-/// The multiplicity of each end of `a` in the model, and as its line writes it at each end.
 fn end_multiplicities(h: &Harness<'static, TestContext>, a: archforge_mof::Uuid) -> ([String; 2], [String; 2]) {
     let st = h.state().session.as_ref().unwrap().doc();
     let a = st.by_uuid(a).unwrap();
@@ -297,8 +246,6 @@ fn end_multiplicities(h: &Harness<'static, TestContext>, a: archforge_mof::Uuid)
     (model, line.ends.map(|e| e.text.unwrap_or_default()))
 }
 
-/// The sample class model in `theme` and a window of `size`, its association "paid by" (Order to
-/// Payment) selected and its Properties shown; its id.
 fn paid_by(theme: Appearance, size: egui::Vec2) -> (Harness<'static, TestContext>, archforge_mof::Uuid) {
     let (mut h, _) = related_sample_in(theme, size);
     let paid = {
@@ -312,21 +259,16 @@ fn paid_by(theme: Appearance, size: egui::Vec2) -> (Harness<'static, TestContext
     (h, paid)
 }
 
-/// The multiplicity field of end `i` as typed.
 fn typed_multiplicity(h: &Harness<'static, TestContext>, i: usize) -> String {
     uml(h.state()).ends.as_ref().unwrap().multiplicity[i].clone()
 }
 
-/// The qualifier box's rows the association's line draws at its two ends.
 fn qualifier_rows(h: &Harness<'static, TestContext>, a: &str) -> [Vec<String>; 2] {
     let st = h.state().session.as_ref().unwrap().doc();
     let l = archforge_uml::figures::line(st, st.by_uuid(archforge_mof::Uuid::parse(a).unwrap()).unwrap()).unwrap();
     [l.ends[0].qualifiers.clone(), l.ends[1].qualifiers.clone()]
 }
 
-/// Order and OrderLine joined by `contains`, its OrderLine end `line` at 0..1, on two class
-/// diagrams of the package Shop, the first open and the association selected with Properties
-/// shown (AR-127). Gives the ids by name: Order, OrderLine, contains, diagram, second.
 fn qualifiers_sample(theme: Appearance) -> (Harness<'static, TestContext>, std::collections::BTreeMap<&'static str, String>) {
     let mut h = project_harness(theme, egui::vec2(1600.0, 1500.0));
     let mut ids = std::collections::BTreeMap::new();
@@ -361,14 +303,10 @@ fn qualifiers_sample(theme: Appearance) -> (Harness<'static, TestContext>, std::
     (h, ids)
 }
 
-/// The sample class model's Recommendations diagram (AR-128): Customer and Product side by side,
-/// Catalog under them; `drawn`, the n-ary association recommends between them. In `theme`, in a
-/// window tall enough for an end's editor. Gives the ids by name, as `put_recommends` does.
 fn nary_sample(theme: Appearance, drawn: bool) -> (Harness<'static, TestContext>, std::collections::BTreeMap<&'static str, String>) {
     nary_sample_in(theme, drawn, egui::vec2(1600.0, 1200.0))
 }
 
-/// [`nary_sample`] in a window of `size`.
 fn nary_sample_in(
     theme: Appearance,
     drawn: bool,
@@ -382,7 +320,6 @@ fn nary_sample_in(
     (h, ids)
 }
 
-/// The n-ary associations of the model, each with its ends as `role : Class [multiplicity]`.
 fn naries(h: &Harness<'static, TestContext>) -> Vec<(archforge_mof::Obj, Vec<String>)> {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive()
@@ -400,7 +337,6 @@ fn naries(h: &Harness<'static, TestContext>) -> Vec<(archforge_mof::Obj, Vec<Str
         .collect()
 }
 
-/// The legs of n-ary association ends on diagram `d` (the active one when none is given).
 fn legs_on(h: &Harness<'static, TestContext>, d: Option<&str>) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     let d = match d {
@@ -420,7 +356,6 @@ fn legs_on(h: &Harness<'static, TestContext>, d: Option<&str>) -> usize {
         .count()
 }
 
-/// The diamonds on the active diagram.
 fn diamonds_here(h: &Harness<'static, TestContext>) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     let d = st.by_uuid(h.state().canvas.active.unwrap()).unwrap();
@@ -432,8 +367,6 @@ fn diamonds_here(h: &Harness<'static, TestContext>) -> usize {
         .count()
 }
 
-/// A package's own UML structure diagram, made as a workflow makes one (AR-581): by `diagram.add`,
-/// named like the package and its default from the start, the selection left as it was.
 fn own_diagram(s: &mut archforge_notations::Session, package: archforge_mof::Uuid) -> archforge_mof::Uuid {
     let st = s.doc();
     let name = archforge_core::name_of(st, st.by_uuid(package).unwrap());
@@ -444,11 +377,6 @@ fn own_diagram(s: &mut archforge_notations::Session, package: archforge_mof::Uui
     d
 }
 
-/// A relationship rule broken is said in the chosen language in the canvas's words, never in the
-/// engine's English: a generalization's kinds, a final general one by its name, a repeat and a
-/// cycle, a realization's ends, an association's and an n-ary one's end at an enumeration or a
-/// primitive type, an association class's end at an interface and at itself, and a role another
-/// end has (AR-436).
 #[test]
 fn a_relationship_rule_broken_is_said_in_the_chosen_language() {
     use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
@@ -499,9 +427,6 @@ fn a_relationship_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A package import is worded by its visibility in the chosen language (AR-593): by the literal a
-/// comparison holds, a private one as a package access and a public one as a package import,
-/// and no other class's or property's literal; in a refusal, with its article.
 #[test]
 fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     use archforge_uml::{PACKAGE_IMPORT, VisibilityKind, named_element, package_import};
@@ -521,10 +446,6 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     set_language("en");
 }
 
-/// The reuse chooser's rows of unnamed imports, of unnamed merges, and of unnamed dependencies, whose ids end in the
-/// same eight characters show as many more as tell them apart, the whole id where only its first
-/// differs, so no two rows, tooltips or accessible names read the same; one whose last eight are
-/// its own, and a named one, keep theirs; in English and German.
 #[test]
 fn unnamed_reuse_rows_whose_ids_end_alike_show_enough_of_each_id_to_tell_them_apart() {
     use crate::uml_relate::Relate;
@@ -548,7 +469,6 @@ fn unnamed_reuse_rows_whose_ids_end_alike_show_enough_of_each_id_to_tell_them_ap
             (Relate::PackageMerge, merge, ["receiving_package", "merged_package"]),
             (Relate::Dependency, dependency, ["client", "supplier"]),
         ] {
-            // The last a named one, which ends as the third does but tells itself apart by its name.
             let candidates: Vec<serde_json::Value> = ids
                 .iter()
                 .enumerate()
@@ -572,10 +492,6 @@ fn unnamed_reuse_rows_whose_ids_end_alike_show_enough_of_each_id_to_tell_them_ap
     set_language("en");
 }
 
-/// A template binding rule broken is said in the chosen language in the canvas's words, never in
-/// the engine's English: an enumeration binding, a class with no parameter as the template, a data
-/// type binding a class template, a template binding itself, a second binding and a cycle; on the
-/// canvas in the same words (AR-436).
 #[test]
 fn a_binding_rule_broken_is_said_in_the_chosen_language() {
     use archforge_shell_api::i18n::tr;
@@ -610,10 +526,6 @@ fn a_binding_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A binding argument rule broken is said in the chosen language in the binding editor's words,
-/// never in the engine's English: an argument that does not fit, one missing and two missing, both
-/// named with their kinds; and, as said, a constrained parameter's misfit and a built-in type's
-/// name taken (AR-442).
 #[test]
 fn an_argument_rule_broken_is_said_in_the_chosen_language() {
     use archforge_engine::{Parameter, Reason};
@@ -651,19 +563,12 @@ fn an_argument_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// What UML's commands refuse that a screen shows as it is given is said in every language, never in
-/// the engine's English and never with an id (AR-1052): something else that has the name of the package
-/// Types where Archforge would make it (found by AR-998), what the package Types keeps, a multiplicity
-/// that does not read, two parameters of one name, an extension's name, a stereotype's property typed by
-/// a class, and more literals, qualifiers or classifiers than there may be.
 #[test]
 fn what_a_command_refuses_is_said_in_every_language() {
     use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
     use serde_json::json;
     type Case = (&'static str, serde_json::Value, &'static str, Vec<(&'static str, String)>);
     let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
-    // Each case with the English its row is keyed by and the parts of it; "a class" and "a profile" are
-    // said in the language too.
     let in_every_language = |tc: &mut TestContext, cases: Vec<Case>| {
         for language in ["en", "de", "es", "fr", "ja", "pt-PT", "zh-Hans"] {
             set_language(language);
@@ -775,11 +680,6 @@ fn what_a_command_refuses_is_said_in_every_language() {
     );
 }
 
-/// A generalization set's grouping rule, an association end's aggregation rule and an n-ary
-/// association's count of ends broken are said in the chosen language, never in the engine's
-/// English: a set of no member, of too many, of generalizations to different classes, an end
-/// aggregating beside one that does, a composition's whole allowing more than one or made
-/// navigable, an n-ary end aggregating, and too few or too many ends (AR-442).
 #[test]
 fn a_set_or_an_association_end_rule_broken_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -825,7 +725,6 @@ fn a_set_or_an_association_end_rule_broken_is_said_in_the_chosen_language() {
     ] {
         assert_eq!(refused(tc, cmd, p), said, "in German");
     }
-    // A set's most members, said with the plural form its count takes: one and many differ.
     let most = |max: usize| archforge_shell_api::panels::said(UIS, &Reason::TooMany { kind: "generalization", max });
     let form = |n| trn("A set groups at most {n} generalization.", "A set groups at most {n} generalizations.", n);
     assert_eq!((most(256), most(1)), (Some(form(256)), Some(form(1))));
@@ -833,11 +732,6 @@ fn a_set_or_an_association_end_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A package merge refused by a merge rule is said in the chosen language, naming the packages by
-/// their paths: a cycle of merges it would close, by its route, saying how many packages a route
-/// cut short leaves out, and a merged package that holds the receiving one or that the receiving
-/// one holds, each the right way round; another merge rule is left to the engine's sentence
-/// (AR-610).
 #[test]
 fn a_merge_violation_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -876,7 +770,6 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
         let route = route.iter().map(|p| (*p).into()).collect();
         Reason::MergeViolation(Box::new(archforge_engine::MergeViolation { rule, route, omitted }))
     };
-    // A route cut short says how many packages it leaves out before the receiving package.
     let cut = |omitted| archforge_shell_api::panels::said(UIS, &violation("merge.general.C1", &["A", "B", "A"], omitted));
     let said = |more: &str| {
         format!(
@@ -892,10 +785,6 @@ fn a_merge_violation_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A package merge's finding is said in the chosen language by its rule's clause and its sources
-/// (401-20): broken, not checkable, or told; a rule the merge rules do not hold, by its id. Each
-/// source's path joins its names by ` › ` as every path in the window does, so a name holding `::`
-/// stays whole, and a merge's two ends by ` → `.
 #[test]
 fn a_merge_finding_is_said_by_its_rules_clause_in_the_chosen_language() {
     use archforge_uml::findings::Site;
@@ -932,9 +821,6 @@ fn a_merge_finding_is_said_by_its_rules_clause_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A merge's validation is clean only without violations (401-20): every other status, a refused
-/// read among them, has the warning mark before its words, so they never rest on colour alone; a
-/// status the listing does not give, or a merge it does not name, says nothing.
 #[test]
 fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
     use crate::uml_merges::{Validation, status_said};
@@ -954,8 +840,6 @@ fn only_a_merge_without_violations_is_said_without_a_warning_mark() {
     assert_eq!([read(None, 0), read(Some("retired"), 0)].map(clean), [None, None], "nothing said");
 }
 
-/// A page of `total` findings from `offset`, `size` of them, as `uml.package-merge.findings` answers,
-/// its next cursor the offset after it while findings follow, or always with `endless`.
 fn findings_page(total: u64, offset: u64, size: u64, endless: bool) -> serde_json::Value {
     let findings: Vec<_> = (offset..(offset + size).min(total))
         .map(|i| serde_json::json!({ "rule": "merge.property.C1", "status": "violation", "subjects": [], "paths": [format!("p{i}")], "path_names": [[[format!("p{i}")]]] }))
@@ -967,8 +851,6 @@ fn findings_page(total: u64, offset: u64, size: u64, endless: bool) -> serde_jso
     page
 }
 
-/// A merge's Properties read every page of its findings, however many (401-20): 2,500 findings,
-/// 25 pages, all listed, none omitted, each page asked for by the cursor the one before gave.
 #[test]
 fn a_merge_with_thousands_of_findings_lists_every_page() {
     let mut asked = Vec::new();
@@ -983,10 +865,6 @@ fn a_merge_with_thousands_of_findings_lists_every_page() {
     assert_eq!(asked[..2], [serde_json::Value::Null, serde_json::json!("100")]);
 }
 
-/// A cursor that never ends, as no page should give, is followed one page past those its total
-/// fills, then stopped (401-20): what was read is listed, and the status says the list is partial
-/// with how many findings it leaves out, never silently, under the warning mark. In English and
-/// German.
 #[test]
 fn a_cursor_that_never_ends_is_stopped_and_the_list_is_said_partial() {
     use crate::uml_merges::{Validation, status_said};
@@ -1012,10 +890,6 @@ fn a_cursor_that_never_ends_is_stopped_and_the_list_is_said_partial() {
     set_language("en");
 }
 
-/// AR-632: a model whose stored merges break a merge rule about their two packages alone is invalid
-/// as stored, in the chosen language: what was found, a cycle of merges or a merge of nested
-/// packages, and each such merge on itself, by its route or its two packages and the way to resolve
-/// it. A model whose merges break none is not.
 #[test]
 fn the_merges_of_a_model_invalid_as_stored_are_said_in_the_chosen_language() {
     use serde_json::json;
@@ -1031,7 +905,6 @@ fn the_merges_of_a_model_invalid_as_stored_are_said_in_the_chosen_language() {
     let notations = &archforge_notations::NOTATIONS;
     let (tables, junctions) = notations.storage();
     let rows = archforge_mof::rows::snapshot(doc, &tables, &junctions).unwrap();
-    // The model with stored merges no edit makes, each `(receiving, merged)`, given back with them.
     let stored = |merges: &[(&str, &str)]| {
         let later = std::sync::atomic::AtomicU64::new(1);
         let ids = move || Uuid::v7(1_761_670_900_000 + later.fetch_add(1, std::sync::atomic::Ordering::Relaxed), [9; 10]);
@@ -1073,9 +946,6 @@ fn the_merges_of_a_model_invalid_as_stored_are_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A merge check that reached its depth or work limit is said in the chosen language with the cap,
-/// and that trying again reaches it as well (AR-627); a limit no sentence names is left to the
-/// engine's sentence.
 #[test]
 fn a_merge_check_that_reached_its_limits_is_said_with_the_cap() {
     use archforge_engine::{Reason, ResourceLimit};
@@ -1096,9 +966,6 @@ fn a_merge_check_that_reached_its_limits_is_said_with_the_cap() {
     set_language("en");
 }
 
-/// A package import's end that is no package of the model is said by which end it is and what it
-/// is, in the chosen language (400-14); an end with no direction, or a kind no catalogue names, is
-/// left to the engine's sentence.
 #[test]
 fn a_package_imports_wrong_end_is_said_by_the_end() {
     use archforge_engine::{End, Reason};
@@ -1115,9 +982,6 @@ fn a_package_imports_wrong_end_is_said_by_the_end() {
     set_language("en");
 }
 
-/// A conversion's refusals are said in the chosen language (AR-708): a merge's end that is no
-/// package of the model by which end it is, the kind the relationship is already by that kind, and
-/// an import's visibility not given; a kind no sentence names is left to the engine's sentence.
 #[test]
 fn a_conversion_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{End, Reason};
@@ -1152,9 +1016,6 @@ fn a_conversion_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A conversion refused over its lines is said in the chosen language (AR-709): a label of a text
-/// slot neither kind has, by the slot and the diagram, and a relationship shown as more than one
-/// line, by the diagram and the lines.
 #[test]
 fn a_conversion_refused_over_its_lines_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1176,12 +1037,6 @@ fn a_conversion_refused_over_its_lines_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A conversion refused over the model's references to it is said in the chosen language
-/// (AR-710): a reference the new kind cannot fill, by the referrer and the field; a stereotype that
-/// does not extend the new kind; and one the relationship chosen in its place carries with other
-/// values. And over the relationship to reuse in its place (AR-711): several, none chosen. And a
-/// conversion applied (AR-712): no longer the one reviewed; and its token applied already, none a
-/// preview gave, or one the session cannot vouch for (AR-713).
 #[test]
 fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1223,9 +1078,6 @@ fn a_conversion_refused_over_its_references_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A profile's and a stereotype's own rules, refused by the engine, are said in the chosen language:
-/// a profile applied twice or not applied, the metaclasses a stereotype may not extend, an
-/// extension end, a property whose values are set, and a full profile (AR-445).
 #[test]
 fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1248,7 +1100,6 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, "uml.profile.apply", json!({ "package": commerce, "profile": persistence })), already);
     let not_applied = filled(tr("{package} does not apply {profile}."), &pair("Tools"));
     assert_eq!(refused(tc, "uml.profile.unapply", json!({ "package": tools, "profile": persistence })), not_applied);
-    // The metaclasses a stereotype may not extend, with the ones it may.
     let offered = "Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization, Package".to_string();
     let extends = |names: serde_json::Value| json!({ "stereotype": entity, "extends": names });
     let named = |name: &str| [("name", name.to_string()), ("metaclasses", offered.clone())];
@@ -1260,7 +1111,6 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(["Class", "Class"]))), twice);
     let most = fmt(&tr("A stereotype extends at most {max} metaclasses."), &[("max", "9")]);
     assert_eq!(refused(tc, "uml.stereotype.set", extends(json!(vec!["Class"; 10]))), most);
-    // An extension's end, and a property whose values are set on one element, then on two.
     let base = {
         let st = tc.session.as_ref().unwrap().doc();
         let stereotype = st.by_uuid(archforge_mof::Uuid::parse(&entity).unwrap()).unwrap();
@@ -1276,15 +1126,12 @@ fn a_profile_rule_refused_is_said_in_the_chosen_language() {
         assert!(set.starts_with(&format!("table hat Werte an {n} Element")), "{set}");
         assert_eq!(refused(tc, "element.remove", json!({ "ids": [table] })), set);
     }
-    // A full profile, which takes 256 stereotypes to reach, is said from its reason.
     let full = archforge_shell_api::panels::said(UIS, &Reason::TooMany { kind: "stereotype", max: 256 });
     assert_eq!(full, Some(fmt(&tr("A profile holds at most {max} stereotypes."), &[("max", "256")])));
     assert_eq!(full.as_deref(), Some("Ein Profil fasst höchstens 256 Stereotypen."));
     set_language("en");
 }
 
-/// A property that objects set, refused for removal, is said from its reason in the chosen
-/// language: the objects named, one or two, or counted, then to clear the values first (AR-952).
 #[test]
 fn a_property_objects_set_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1303,9 +1150,6 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A classifier that objects stay classified by, refused for removal, is said from its reason in
-/// the chosen language: the objects named, one or two, or counted, then to remove them or change
-/// their classifiers first (AR-948, AR-940).
 #[test]
 fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1330,8 +1174,6 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// An instance no package holds, given where an object is taken, is said from its reason in the
-/// chosen language as no object, never as a stereotype application (AR-948).
 #[test]
 fn an_instance_no_package_holds_is_said_as_no_object_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1343,9 +1185,6 @@ fn an_instance_no_package_holds_is_said_as_no_object_in_the_chosen_language() {
     set_language("en");
 }
 
-/// An element given as an object's classifier that classifies no object is said from its reason in
-/// the chosen language: a stereotype as applied instead, an association as classifying links, and
-/// any other by its kind (AR-962, AR-964); an object named as taken is said as an object.
 #[test]
 fn what_classifies_no_object_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1373,10 +1212,6 @@ fn what_classifies_no_object_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// What links stand in the way of is said from its reason in the chosen language, never as
-/// objects to change in the file: an association that classifies links, and an end a link has an
-/// object at, each followed by removing them first, as a link is removed (AR-964); a link named by
-/// its text (AR-940).
 #[test]
 fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1401,9 +1236,6 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A link refused is said from its reason in the chosen language: another number of objects than
-/// its association has ends, an object of another classifier at an end, and an element that is no
-/// object (AR-964).
 #[test]
 fn a_link_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{EndMisfit, Reason};
@@ -1421,11 +1253,6 @@ fn a_link_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A slot refused is said from its reason in the chosen language: a feature its object's classifiers do
-/// not have, a name several share, several slots for one feature, none to clear, no value a path could
-/// be drawn for (AR-951), and values a slot does not take, none given or null beside another (AR-952),
-/// or naming no object, several, no object at all or one of another class where its values are objects,
-/// and an object a slot names given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{EndMend, Reason, SlotNames, SlotRule, ValueMisfit, Values};
@@ -1475,8 +1302,6 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A stereotype's property made unique while elements set it to one value twice is said from its own
-/// reason in the chosen language as a repeat, the elements counted (AR-948).
 #[test]
 fn values_repeated_under_unique_are_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1489,9 +1314,6 @@ fn values_repeated_under_unique_are_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A literal that values objects set name, refused for removal, is said from its reason in the
-/// chosen language with the property and the literal: the objects named, one or two, or counted,
-/// then to clear the values first (AR-952).
 #[test]
 fn a_literal_objects_set_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, ObjectsName, Reason};
@@ -1512,9 +1334,6 @@ fn a_literal_objects_set_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// What literals set, refused as what objects set is, is said from its reason in the chosen
-/// language as the literals', never as objects': a property they set and a literal their values name,
-/// the literals named, one or two, or counted, then where to change them (AR-948).
 #[test]
 fn what_literals_set_is_said_as_the_literals_in_the_chosen_language() {
     use archforge_engine::{Instance, ObjectsName, Reason};
@@ -1537,9 +1356,6 @@ fn what_literals_set_is_said_as_the_literals_in_the_chosen_language() {
     set_language("en");
 }
 
-/// An element that takes no stereotype, and a stereotype that may not be applied to one, refused by
-/// the engine, are said in the chosen language, in the picker's own words where it has them
-/// (AR-446).
 #[test]
 fn an_application_refused_is_said_in_the_chosen_language() {
     use archforge_engine::Reason;
@@ -1574,7 +1390,6 @@ fn an_application_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, &order, &bare), fmt(&tr("«{stereotype}» extends no metaclass yet."), &[("stereotype", "Bare")]));
     let out = tr("Its profile {profile} is not applied to {package} or a package around it.");
     assert_eq!(refused(tc, &order, &tracked), fmt(&out, &[("profile", "Logging"), ("package", "Commerce")]));
-    // What takes none: a profile's own element, a literal and an application.
     let own = fmt(&tr("{name} belongs to a profile, which defines stereotypes and takes none."), &[("name", "Entity")]);
     assert_eq!(refused(tc, &entity, &entity), own);
     let offered = "Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization, Package";
@@ -1582,7 +1397,6 @@ fn an_application_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, &open, &entity), none);
     let application = tr("A stereotype application takes no stereotype. Stereotypes apply to the model's elements.");
     assert_eq!(refused(tc, &instance, &entity), application);
-    // The model itself, and an element that carries the most, are said from their reasons.
     let outside = archforge_shell_api::panels::said(UIS, &Reason::NotInModel);
     assert_eq!(outside, Some(tr("This is no element of the model, so no stereotype applies to it.")));
     let most = archforge_shell_api::panels::said(UIS, &Reason::TooMany { kind: "applied stereotype", max: 32 });
@@ -1591,9 +1405,6 @@ fn an_application_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// Values that do not fit their stereotype property, a property reshaped so the values set would
-/// not fit, and a literal a value names removed, refused by the engine, are said in the chosen
-/// language, the values in their field's own words (AR-458).
 #[test]
 fn a_value_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{Accepted, Reason, ValueMisfit, Values};
@@ -1642,7 +1453,6 @@ fn a_value_refused_is_said_in_the_chosen_language() {
     assert_eq!(refused(tc, cmd, p), unread);
     let (cmd, p) = set("phase", json!(["x"]));
     assert_eq!(refused(tc, cmd, p), "x ist kein Wert von phase. Die Aufzählung Phase hat noch keine Literale.");
-    // A whole number past what its type keeps names the limit, as a value and as a default (AR-944).
     let (cmd, p) = set("rows", json!(["9223372036854775808"]));
     let past = fmt(&tr("{value} is larger than the largest Integer, {n}."), &[("value", "9223372036854775808"), ("n", "9223372036854775807")]);
     assert_eq!(past, "9223372036854775808 ist größer als der größte Integer, 9223372036854775807.");
@@ -1652,7 +1462,6 @@ fn a_value_refused_is_said_in_the_chosen_language() {
     assert_eq!(below, "-9223372036854775809 ist kleiner als der kleinste Integer, -9223372036854775808.");
     let unlimited = refused(tc, "uml.attribute.add", default("UnlimitedNatural", "9223372036854775808"));
     assert_eq!(unlimited, "9223372036854775808 ist größer als der größte UnlimitedNatural, 9223372036854775807. * steht für keine Grenze.");
-    // What each type reads, said from its reason.
     let types = [
         (Accepted::Integer, tr("A whole number, such as 42 or -7.")),
         (Accepted::Real, tr("A number, such as 2.5 or -1e3.")),
@@ -1672,7 +1481,6 @@ fn a_value_refused_is_said_in_the_chosen_language() {
         Some(fmt(&tr("{name} holds at most {n} values."), &[("name", "tags"), ("n", "256")])),
         ""
     );
-    // A property reshaped so the values set would not fit, and a literal a value names.
     for (property, values) in [("tags", json!(["a", "b"])), ("state", json!(["open"]))] {
         let (cmd, p) = set(property, values);
         run(tc, cmd, p).unwrap();
@@ -1692,10 +1500,6 @@ fn a_value_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// The applications' parameters refused by the engine are said in the chosen language: an id
-/// missing, as what the parameter takes, or of no element, an element of the wrong kind, a template parameter's classifier, a
-/// stereotype not applied, a property it lacks, with or without others, and values that are no list
-/// of texts or too many; so is an element gone (AR-473).
 #[test]
 fn an_application_parameter_refused_is_said_in_the_chosen_language() {
     use archforge_shell_api::i18n::{fmt, tr};
@@ -1731,7 +1535,6 @@ fn an_application_parameter_refused_is_said_in_the_chosen_language() {
     let (cmd, p) = apply(&t, &entity);
     let parameter = fmt(&tr("{name} is a template parameter of {template} and types only its members."), &[("name", "T"), ("template", "Order")]);
     assert_eq!(refused(tc, cmd, p), parameter);
-    // Values set where the stereotype is not applied, on a property it lacks, and values no list.
     let set = |element: &str, stereotype: &str, property: &str, values: serde_json::Value| {
         ("uml.stereotype.set-value", json!({ "element": element, "stereotype": stereotype, "property": property, "values": values }))
     };
@@ -1758,15 +1561,11 @@ fn an_application_parameter_refused_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
-/// A package moved back by Properties into a package whose diagram shows it already keeps that one
-/// card, and the move is not refused (AR-561); moved where it is not shown, it is not placed there,
-/// nor is a diagram made for its new owner (AR-568).
 #[test]
 fn a_package_moved_back_where_it_is_shown_keeps_its_one_card() {
     for theme in [Appearance::Light, Appearance::Dark] {
         let mut h = project_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // Sales on the root's diagram, then moved into Billing: the move keeps its card there (AR-567).
         let (top, sales, billing, card) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value).to_string();
@@ -1779,7 +1578,6 @@ fn a_package_moved_back_where_it_is_shown_keeps_its_one_card() {
             (top, sales, billing, card)
         };
         h.run();
-        // Where Sales is shown: the uuids of the diagrams of its cards, and of the cards.
         let shown = |h: &Harness<'static, TestContext>| {
             let st = h.state().session.as_ref().unwrap().doc();
             let nodes = archforge_diagram::views_of(st, st.by_uuid(sales).unwrap()).2;
@@ -1801,17 +1599,14 @@ fn a_package_moved_back_where_it_is_shown_keeps_its_one_card() {
             let at = rect_of(h, &format!("workspace.properties.package.parent.{to}")).center();
             click(h, at);
         };
-        // Back into the root by Properties: moved, not refused, its one card kept.
         pick(&mut h, "0");
         assert_eq!(h.state().panels.notice, None, "{theme:?}: not refused");
         assert_eq!(parent(&h).as_deref(), Some("Commerce platform"), "{theme:?}: back in the root");
         assert_eq!(shown(&h), vec![(top, card)], "{theme:?}: the one card it had");
-        // One step: Undo takes Sales back into Billing, its card kept; Redo moves it again.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!((parent(&h).as_deref(), shown(&h)), (Some("Billing"), vec![(top, card)]), "{theme:?}: undone");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert_eq!(parent(&h).as_deref(), Some("Commerce platform"), "{theme:?}: redone");
-        // Into Billing, which has no diagram: moved, its one card kept, and Billing still has none.
         pick(&mut h, "1");
         assert_eq!(h.state().panels.notice, None, "{theme:?}: not refused");
         assert_eq!(parent(&h).as_deref(), Some("Billing"), "{theme:?}: in Billing");
@@ -1822,9 +1617,6 @@ fn a_package_moved_back_where_it_is_shown_keeps_its_one_card() {
     }
 }
 
-/// A package's parent menu longer than the window keeps within it: the wheel scrolls it to its last
-/// choice, which a click picks; from the keyboard the arrows bring a choice out of sight into view,
-/// and Enter picks it.
 #[test]
 fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
     let mut h = project_harness(Appearance::Light, egui::vec2(1600.0, 700.0));
@@ -1843,7 +1635,6 @@ fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
     let window = h.ctx.content_rect();
     let choices =
         |h: &Harness<'static, TestContext>| ids(h).into_iter().filter(|i| i.starts_with("workspace.properties.package.parent.")).collect::<Vec<_>>();
-    // The root and the forty packages: 41 choices, not all in sight at once.
     let last = "workspace.properties.package.parent.40".to_string();
     assert!(!choices(&h).contains(&last), "the last choice starts out of sight");
     let first = rect_of(&h, "workspace.properties.package.parent.0");
@@ -1869,7 +1660,6 @@ fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
     let st = h.state().session.as_ref().unwrap().doc();
     let parent = archforge_uml::commands::package_of(st, st.by_uuid(mover).unwrap()).map(|p| archforge_core::name_of(st, p));
     assert_eq!(parent.as_deref(), Some("Package 39"), "the last choice, picked");
-    // From the keyboard: the arrow keys reach a choice out of sight, scrolled into view; Enter picks it.
     h.run();
     let at = rect_of(&h, "workspace.properties.package.parent").center();
     click(&mut h, at);
@@ -1877,7 +1667,6 @@ fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     }
     assert!(choices(&h).contains(&last), "the last choice brought into sight");
-    // The last choice is Package 39 (the root comes first); one row up is Package 38.
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     let st = h.state().session.as_ref().unwrap().doc();
@@ -1885,8 +1674,6 @@ fn a_parent_package_menu_longer_than_the_window_scrolls_to_its_last_choice() {
     assert_eq!(parent.as_deref(), Some("Package 38"), "picked from the keyboard");
 }
 
-/// Sales with its own diagram, named like it and its default, then a second, Sales overview, and
-/// Billing with its own: the harness with Sales selected, and the ids of Sales and its two diagrams.
 fn sales_with_two_diagrams(theme: Appearance, size: egui::Vec2) -> (Harness<'static, TestContext>, Uuid, [Uuid; 2]) {
     let mut h = project_harness(theme, size);
     let id = |v: serde_json::Value| Uuid::parse(v["id"].as_str().unwrap()).unwrap();
@@ -1905,7 +1692,6 @@ fn sales_with_two_diagrams(theme: Appearance, size: egui::Vec2) -> (Harness<'sta
     (h, sales, diagrams)
 }
 
-/// The default diagram of the package `p` as its binding names it; none without one.
 fn bound_default(h: &Harness<'static, TestContext>, p: Uuid) -> Option<Uuid> {
     let st = h.state().session.as_ref().unwrap().doc();
     match archforge_uml::defaults::resolve(st, st.by_uuid(p).unwrap()) {
@@ -1914,13 +1700,6 @@ fn bound_default(h: &Harness<'static, TestContext>, p: Uuid) -> Option<Uuid> {
     }
 }
 
-/// A package's Default diagram sits below Parent package and names the diagram its binding names:
-/// a second diagram made for the package leaves it as it was. Its menu lists the package's own UML
-/// structure diagrams alone, by name with the path of the package that owns them; the keys open
-/// it, move and pick. Picking another runs `uml.package.default.set`, one undo step, which Undo
-/// takes back; the default picked again writes nothing. Its accessible name gives the diagram and
-/// the package (AR-584). Its list is built only while the menu is open. In light and dark, and in a
-/// narrow window.
 #[test]
 fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo_step() {
     use egui_kittest::kittest::Queryable;
@@ -1939,10 +1718,8 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
         assert!(rect_of(&h, field).top() > parent.bottom(), "{theme:?} {size:?}: below Parent package");
         assert_eq!(bound_default(&h, sales), Some(first), "{theme:?}: the second diagram changed nothing");
         assert!(h.query_by_label("Default diagram of Sales: Sales").is_some(), "{theme:?}: the diagram and the package");
-        // The menu's list is built only while it is open: the field alone, over frames, builds none.
         h.run_steps(3);
         assert_eq!(built(), 0, "{theme:?}: no list while the menu is closed");
-        // From the keys: Enter on the field opens its menu, the arrows move, Enter picks.
         h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(field)));
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1966,13 +1743,11 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Set default diagram"), "{theme:?}");
         let after = revision(h.state());
         assert_ne!(after, before, "{theme:?}: written");
-        // The default picked again writes nothing.
         for id in [field.to_string(), format!("{field}.1")] {
             let at = rect_of(&h, &id).center();
             click(&mut h, at);
         }
         assert_eq!((revision(h.state()), bound_default(&h, sales)), (after, Some(second)), "{theme:?}: nothing written");
-        // One undo step: Undo takes the first back.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(first)), "{theme:?}: undone");
@@ -1980,10 +1755,6 @@ fn a_package_s_default_diagram_is_chosen_in_properties_from_the_keys_in_one_undo
     }
 }
 
-/// A choice of default diagram refused, as a model that cannot be changed refuses it, shows under
-/// the field in the user's words and is the field's description; nothing is written. A choice
-/// written takes it away. While a version shows, the menu does not open, its list is not built,
-/// and nothing is written (AR-584).
 #[test]
 fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_chosen() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1997,7 +1768,6 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
     };
     h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
     let before = revision(h.state());
-    // The default picked again asks nothing of the model, so nothing refuses it.
     for id in [field.to_string(), format!("{field}.0")] {
         let at = rect_of(&h, &id).center();
         click(&mut h, at);
@@ -2012,12 +1782,10 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
     let node = h.get_by_label("Default diagram of Sales: Sales");
     let said = (node.accesskit_node().description(), node.accesskit_node().data().invalid());
     assert_eq!(said, (Some(why.clone()), Some(egui::accesskit::Invalid::True)));
-    // A choice written takes the refusal away.
     h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
     pick(&mut h);
     assert_eq!((bound_default(&h, sales), uml(h.state()).default_refused.clone()), (Some(second), None));
     assert!(!ids(&h).contains(&format!("{field}.refusal")));
-    // A version showing: the field is there, but its menu does not open and nothing is written.
     h.state_mut().looking_only = true;
     let before = revision(h.state());
     let built = crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get);
@@ -2030,10 +1798,6 @@ fn a_refused_default_diagram_shows_under_its_field_and_a_version_lets_none_be_ch
     assert_eq!((revision(h.state()), bound_default(&h, sales)), (before, Some(second)));
 }
 
-/// A package whose binding names another package's diagram, with none of its own (AR-584): its
-/// Default diagram is disabled, says why in its description, opens no menu on a click, and no list
-/// of choices is built for it, the field's check stopping at whether any exists. Under it, New
-/// diagram is its one fix, with no Choose… (396-K).
 #[test]
 fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
@@ -2047,7 +1811,6 @@ fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
         own_diagram(s, lost);
         (lost, id(s.execute("uml.package.add", &serde_json::json!({ "name": "Stray" })).unwrap().value))
     };
-    // As no command leaves it: a binding of Stray naming Lost's diagram, the project opened from it.
     let rows = {
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
         let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
@@ -2078,9 +1841,6 @@ fn a_package_with_nothing_to_choose_shows_its_default_diagram_disabled() {
     assert_eq!(crate::uml_panel::DEFAULT_CHOICES_BUILT.with(std::cell::Cell::get), 0, "no list of choices built");
 }
 
-/// Lost, whose binding is gone (Missing), Twice, bound twice to its own diagram (Duplicate), and
-/// Stray, with no diagram of its own, bound to Lost's (WrongOwner), as no command leaves them (396-K):
-/// the context opened from them, and their ids.
 fn unsound_defaults() -> (TestContext, [Uuid; 3]) {
     use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
     let mut tc = context();
@@ -2120,8 +1880,6 @@ fn unsound_defaults() -> (TestContext, [Uuid; 3]) {
     (tc, packages)
 }
 
-/// What UML finds in the context's model at its session's revision, by the element each sits on,
-/// as the shell reads it for the canvas's badges and Properties' Problems.
 fn uml_problems(tc: &TestContext) -> std::collections::BTreeMap<archforge_mof::Obj, Vec<String>> {
     let s = tc.session.as_ref().unwrap();
     let mut out = Vec::new();
@@ -2133,11 +1891,6 @@ fn uml_problems(tc: &TestContext) -> std::collections::BTreeMap<archforge_mof::O
     map
 }
 
-/// A missing default, a duplicate one and one of another package's are each a problem on their
-/// package, naming it in the words its Diagram preview uses, listed under Problems in its
-/// Properties (396-K). What UML found is kept for the state it was asked at: asked at that
-/// revision again, with the store unchanged, it is not collected again; at the next it is found
-/// again. In light and dark.
 #[test]
 fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -2151,7 +1904,6 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
         let mut on_sorted = on.clone();
         on_sorted.sort();
         assert_eq!(on_sorted, expected, "{theme:?}: one on each package");
-        // Lost mended: found again at the next revision, and kept for it.
         let at = tc.session.as_ref().unwrap().token();
         let lost_diagram = {
             let st = tc.session.as_ref().unwrap().doc();
@@ -2164,7 +1916,6 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
         assert_eq!(uml_problems(&tc).len(), 2, "{theme:?}: found again at the next");
         assert_eq!(uml_problems(&tc).len(), 2, "{theme:?}: the same asked again");
         assert_eq!(archforge_uml::findings::shared_collections(), collected + 1, "{theme:?}: collected once for that state");
-        // Properties lists each package's own under Problems.
         for (package, words) in [(twice, &said[1]), (stray, &said[2])] {
             let mut tc = unsound_defaults().0;
             tc.problems = uml_problems(&tc);
@@ -2179,9 +1930,6 @@ fn a_missing_or_unsound_default_is_a_problem_in_properties_kept_for_its_revision
     }
 }
 
-/// A binding that names no owner, which no session holds since opening refuses it, is a finding of
-/// the model but no problem the interface shows: it would sit on the binding, which nothing selects
-/// or mends (396-K).
 #[test]
 fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
@@ -2191,7 +1939,6 @@ fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(binding)).unwrap();
     let found = archforge_uml::defaults::findings(&st, &archforge_uml::effective::Inspected::Working { history: 1, revision: 1 });
     assert_eq!(found.iter().map(|f| f.subjects.to_vec()).collect::<Vec<_>>(), [vec![st.uuid(binding).unwrap()]], "the model's finding");
-    // A revision no session has: nothing kept for it.
     let mut out = Vec::new();
     UmlUi.problems(UIS, &st, archforge_engine::Revision { history: u64::MAX, revision: 7 }, &mut out);
     assert_eq!(out, [], "no problem on the binding");
@@ -2199,11 +1946,6 @@ fn a_binding_with_no_owner_is_found_but_shown_on_nothing() {
     assert!(archforge_notations::NOTATIONS.session_from_rows(&rows, test_ids()).is_err(), "no session holds one");
 }
 
-/// A model with a finding of every import rule but the two a namespace past a limit gets (400-10a2):
-/// Sales imports Shared and, privately, Billing, each with an Order, and owns a Money that Shared's
-/// hides and Secret, protected; Reports imports Billing, protected, and Loose, outside the model,
-/// and holds an element import of nothing; Loop imports itself; A and B import each other, A also
-/// C and B also D, each with an Order. The store, and its objects by name.
 fn imports_model() -> (archforge_mof::Store, std::collections::BTreeMap<&'static str, archforge_mof::Obj>) {
     use archforge_mof::Value;
     use archforge_uml::{VisibilityKind, element_import, named_element, namespace, package, package_import, packageable_element};
@@ -2254,10 +1996,6 @@ fn imports_model() -> (archforge_mof::Store, std::collections::BTreeMap<&'static
     (st, by)
 }
 
-/// Every import rule's finding is a problem in its words, on the element it concerns first: a
-/// stored import's on the import, whose line the canvas badges, a packaged element's visibility on
-/// the element, and an imported member a namespace leaves out or cannot settle on the namespace,
-/// each source named by its path joined by ` › `; in English and in German (400-10b).
 #[test]
 fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
     let (st, by) = imports_model();
@@ -2335,10 +2073,6 @@ fn each_import_rule_is_a_problem_in_its_words_on_the_element_it_concerns() {
     set_language("en");
 }
 
-/// A namespace whose imported members cannot be checked gets each exclusion rule's unresolved
-/// finding about it alone, said as not checked, never as a member left out; a rule no words are
-/// given for, such as one a later version retired, shows nothing (400-10b), while a merge's is said
-/// by its clause (401-20).
 #[test]
 fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_nothing() {
     use archforge_uml::findings::{Finding, FindingStatus};
@@ -2362,11 +2096,6 @@ fn an_unchecked_namespace_is_said_as_not_checked_and_an_unworded_rule_shows_noth
     assert_eq!(said("merge.general.C1", FindingStatus::Violation).as_deref(), Some("Package merge rule UML 2.5.1 §12.2.3.3 C1 is broken: Sales"));
 }
 
-/// Each fix of a missing or unsound default changes the model only when chosen (396-K): frames go
-/// by without a write. Choose… opens the Default diagram menu, where a pick makes the default; New
-/// diagram makes a UML structure diagram for the package named like it and its default, one undo
-/// step that Undo takes back, and opens no tab. A package with none of its own has no Choose…. In
-/// light and dark.
 #[test]
 fn each_fix_of_an_unsound_default_changes_the_model_only_when_chosen() {
     let field = crate::uml_panel::DEFAULT_DIAGRAM_ID;
@@ -2383,7 +2112,6 @@ fn each_fix_of_an_unsound_default_changes_the_model_only_when_chosen() {
             );
             assert_eq!(ids(&h).contains(&format!("{field}.choose")), i < 2, "{theme:?} {name}: Choose… with one of its own to choose");
             assert!(rect_of(&h, &format!("{field}.new")).top() >= rect_of(&h, field).bottom(), "{theme:?} {name}: New diagram under it");
-            // Nothing is mended without a choice.
             let before = revision(h.state());
             h.run_steps(3);
             assert_eq!((revision(h.state()), bound_default(&h, package)), (before, None), "{theme:?} {name}: nothing written");
@@ -2418,9 +2146,6 @@ fn each_fix_of_an_unsound_default_changes_the_model_only_when_chosen() {
     }
 }
 
-/// While a version shows, a package's Default diagram is disabled and says why, on hover and in its
-/// description, in the shell's words; it offers no fix, opens no menu and nothing is written, sound
-/// or not (396-K).
 #[test]
 fn a_version_shows_the_default_diagram_read_only_and_mends_nothing() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -2443,11 +2168,6 @@ fn a_version_shows_the_default_diagram_read_only_and_mends_nothing() {
     assert_eq!((revision(h.state()), bound_default(&h, lost)), (before, None), "nothing written");
 }
 
-/// Properties lists an enumeration's literals under `Literals · n`, each with its pencil: `+` and
-/// the pencil open the literal editor (Name; Remove, Move up and Move down on the left, Cancel and
-/// Apply on the right), Apply or Enter writes one undo step and grows the card to show a literal
-/// added, Cancel or Escape discards, a clashing name is refused in the editor and changes nothing.
-/// In light and dark.
 #[test]
 fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() {
     use crate::uml_panel::MemberKind;
@@ -2460,7 +2180,6 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
             let id = format!("workspace.properties.literal.{}.edit", literal_named(&h, status, name));
             assert!(found.contains(&id), "{id}");
         }
-        // + opens the editor: its name alone, the name taking the keys; Enter writes it.
         let at = rect_of(&h, "workspace.properties.literals.add").center();
         click(&mut h, at);
         let edit = uml(h.state()).member.clone().expect("the editor");
@@ -2476,12 +2195,10 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
         assert!(uml(h.state()).member.is_none(), "{:?}", uml(h.state()).member);
         assert_eq!(literal_names(&h, status), ["Placed", "Paid", "Shipped", "Cancelled"]);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add literal"), "one undo step");
-        // Its card grew to show it, in the same step.
         let st = h.state().session.as_ref().unwrap().doc();
         let height = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&node).unwrap()).unwrap()).height;
         assert!(height >= crate::uml_ui::literals_height(4), "{height}");
         assert!(painted(&h).iter().any(|t| t == "Cancelled") && painted(&h).iter().any(|t| t == "Literals · 4"));
-        // The pencil opens the editor in the row's place; a name another has is refused, nothing written.
         let paid = literal_named(&h, status, "Paid");
         let at = rect_of(&h, &format!("workspace.properties.literal.{paid}.edit")).center();
         click(&mut h, at);
@@ -2490,7 +2207,6 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
         for id in ["remove", "up", "down", "cancel", "apply"] {
             assert!(found.iter().any(|i| *i == format!("workspace.properties.member.{id}")), "{id}");
         }
-        // Remove and the moves on the left, Cancel and Apply on the right.
         let (remove, cancel, apply) = (
             rect_of(&h, "workspace.properties.member.remove"),
             rect_of(&h, "workspace.properties.member.cancel"),
@@ -2509,14 +2225,12 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
         assert_eq!(refused, "There is a literal named Shipped already.");
         assert!(painted(&h).contains(&refused), "said in the editor");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing written");
-        // Apply renames it: the same literal, one undo step.
         uml_mut(h.state_mut()).member.as_mut().unwrap().name = "Settled".into();
         let at = rect_of(&h, "workspace.properties.member.apply").center();
         click(&mut h, at);
         assert_eq!(literal_names(&h, status), ["Placed", "Settled", "Shipped", "Cancelled"]);
         assert_eq!(literal_named(&h, status, "Settled"), paid);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Rename literal"));
-        // Move up and Move down, each one step, the editor staying open on it.
         let shipped = literal_named(&h, status, "Shipped");
         let at = rect_of(&h, &format!("workspace.properties.literal.{shipped}.edit")).center();
         click(&mut h, at);
@@ -2530,7 +2244,6 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
         click(&mut h, at);
         assert_eq!(literal_names(&h, status), ["Placed", "Settled", "Cancelled", "Shipped"]);
         assert_eq!(literal_named(&h, status, "Shipped"), shipped, "it keeps its identity");
-        // Cancel and Escape discard what was typed.
         uml_mut(h.state_mut()).member.as_mut().unwrap().name = "Lost".into();
         let at = rect_of(&h, "workspace.properties.member.cancel").center();
         click(&mut h, at);
@@ -2541,7 +2254,6 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(uml(h.state()).member.is_none());
         assert_eq!(literal_names(&h, status), ["Placed", "Settled", "Cancelled", "Shipped"]);
-        // Remove takes it away, one step; undo brings it back in its place.
         let at = rect_of(&h, &format!("workspace.properties.literal.{shipped}.edit")).center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.properties.member.remove").center();
@@ -2553,8 +2265,6 @@ fn an_enumeration_s_literals_are_added_edited_moved_and_removed_in_properties() 
     }
 }
 
-/// An end's Multiplicity takes a preset or typing, each written as one undo step that its line
-/// follows; its menu offers none to many once, as `*`, which `0..*` typed reads as and ticks.
 #[test]
 fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_line_following_and_kept_on_reopen() {
     let size = egui::vec2(1600.0, 1000.0);
@@ -2570,7 +2280,6 @@ fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_lin
     let (mut h, paid) = paid_by(Appearance::Light, size);
     let s = |a: [&str; 2]| a.map(String::from);
     assert_eq!(end_multiplicities(&h, paid), (s(["1", "0..1"]), s(["1", "0..1"])));
-    // The chevron opens the presets, the hint and Clear; a pick writes at once, one undo step.
     let at = rect_of(&h, "workspace.properties.end.0.multiplicity.menu").center();
     click(&mut h, at);
     assert_eq!(h.state().panels.menu, Some(crate::uml_state::menus::END_MULTIPLICITY.at(0)));
@@ -2591,12 +2300,10 @@ fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_lin
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert_eq!((end_multiplicities(&h, paid).0, typed_multiplicity(&h, 0)), (s(["1..*", "0..1"]), "1..*".to_string()));
-    // Typed on the other end and Enter: written there, the first end keeping its own.
     retype(&mut h, "workspace.properties.end.1.multiplicity", "2..5");
     assert_eq!(end_multiplicities(&h, paid).0[1], "0..1", "typing writes nothing until it is committed");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(end_multiplicities(&h, paid), (s(["1..*", "2..5"]), s(["1..*", "2..5"])));
-    // A reversed range is refused under the field and stays there to correct; nothing is written.
     let before = revision(h.state());
     retype(&mut h, "workspace.properties.end.1.multiplicity", "5..2");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -2604,12 +2311,10 @@ fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_lin
     assert_eq!(typed_multiplicity(&h, 1), "5..2");
     assert_eq!(end_multiplicities(&h, paid), (s(["1..*", "2..5"]), s(["1..*", "2..5"])));
     assert_eq!(revision(h.state()), before);
-    // Escape brings the written value back and the reason goes.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(typed_multiplicity(&h, 1), "2..5");
     assert!(!painted(&h).iter().any(|t| t == "The upper bound must be at least 5."));
     assert_eq!(revision(h.state()), before);
-    // Each malformed text is refused with its reason, never coerced.
     for (bad, why) in [
         ("-1", "Type a whole number, a range such as 2..5, or *."),
         ("1...*", "Type a whole number, a range such as 2..5, or *."),
@@ -2622,14 +2327,12 @@ fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_lin
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     }
     assert_eq!(revision(h.state()), before);
-    // Saved and opened again, as the project's rows: the ends keep their multiplicities.
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let rows = archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
     let back = archforge_notations::NOTATIONS.session_from_rows(&rows, Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
     let st = back.doc();
     let ends = archforge_uml::figures::member_ends(st, st.by_uuid(paid).unwrap()).unwrap();
     assert_eq!(ends.map(|e| archforge_uml::figures::multiplicity(st, e)), s(["1..*", "2..5"]));
-    // Clear takes it away, as empty text does; each one undo step.
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu.clear").center();
@@ -2644,14 +2347,10 @@ fn an_association_end_multiplicity_is_picked_or_typed_one_undo_step_each_its_lin
     assert!(painted(&h).iter().any(|t| t == "—"), "an empty field shows the placeholder");
 }
 
-/// An association end's multiplicity presets open from the field with Alt+Down at the current one,
-/// follow the arrows and pick with Enter; Escape closes the menu before it cancels what was typed,
-/// leaving the field writes it, and the menu offers none to many once, as `*`.
 #[test]
 fn an_end_multiplicity_menu_follows_the_keys_and_escape_closes_it_before_it_cancels_the_edit() {
     let (mut h, paid) = paid_by(Appearance::Dark, egui::vec2(1600.0, 1000.0));
     let open = |h: &Harness<'static, TestContext>| h.state().panels.menu == Some(crate::uml_state::menus::END_MULTIPLICITY.at(1));
-    // Alt+Down in the field opens the presets at the current one; the arrows move; Enter picks.
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity").center();
     click(&mut h, at);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
@@ -2664,7 +2363,6 @@ fn an_end_multiplicity_menu_follows_the_keys_and_escape_closes_it_before_it_canc
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(!open(&h));
     assert_eq!(end_multiplicities(&h, paid).0[1], "1");
-    // Typed but not committed: Escape closes the menu first, then brings the written value back.
     let before = revision(h.state());
     retype(&mut h, "workspace.properties.end.1.multiplicity", "3");
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
@@ -2675,13 +2373,11 @@ fn an_end_multiplicity_menu_follows_the_keys_and_escape_closes_it_before_it_canc
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(typed_multiplicity(&h, 1), "1");
     assert_eq!(revision(h.state()), before, "nothing was written");
-    // Leaving the field writes what was typed: `0..*` reads as `*`.
     retype(&mut h, "workspace.properties.end.1.multiplicity", "0..*");
     let at = rect_of(&h, "workspace.properties.end.1.role").center();
     click(&mut h, at);
     assert_eq!(end_multiplicities(&h, paid).0[1], "*");
     assert_eq!(typed_multiplicity(&h, 1), "*");
-    // Its menu offers none to many once, as `*`, and ticks it (AR-191).
     {
         use egui_kittest::kittest::{NodeT, Queryable};
         let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu").center();
@@ -2694,21 +2390,16 @@ fn an_end_multiplicity_menu_follows_the_keys_and_escape_closes_it_before_it_canc
         assert_eq!(ticked, 1, "the `*` row is ticked");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     }
-    // The keys reach the end chosen: the Order end kept its own.
     assert_eq!(end_multiplicities(&h, paid).0[0], "1");
 }
 
-/// A refused multiplicity's reason stays while its text stays unwritten, through writes to another
-/// field of the end, and goes once the field holds what the model has; a refusal reads in full.
 #[test]
 fn a_multiplicity_refusal_stays_until_its_own_field_is_written_and_reads_in_full() {
     let (mut h, paid) = paid_by(Appearance::Light, egui::vec2(1600.0, 1000.0));
     let refused = |h: &Harness<'static, TestContext>, i: usize| uml(h.state()).ends.as_ref().unwrap().refused[i].clone();
-    // Writing another field of the end keeps the reason while the refused text stays.
     retype(&mut h, "workspace.properties.end.1.multiplicity", "abc");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(refused(&h, 1).is_some());
-    // Out of the field first, so the Navigable click writes on its own.
     let at = rect_of(&h, "workspace.properties.relationship.from").center();
     click(&mut h, at);
     assert!(refused(&h, 1).is_some());
@@ -2723,14 +2414,11 @@ fn a_multiplicity_refusal_stays_until_its_own_field_is_written_and_reads_in_full
     assert_eq!(end_multiplicities(&h, paid).0[1], "0..1");
     assert_eq!(typed_multiplicity(&h, 1), "abc");
     assert!(refused(&h, 1).is_some(), "the field still holds text that was never written");
-    // Picking the value the model has already takes the reason away, though nothing is written.
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu.0").center();
     click(&mut h, at);
     assert_eq!((typed_multiplicity(&h, 1), refused(&h, 1)), ("0..1".to_string(), None));
-    // A composition's whole allows one at most: the model's refusal on Enter keeps the keyboard
-    // in the field and shows its whole reason under it.
     let at = rect_of(&h, "workspace.properties.end.1.aggregation").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.1.aggregation.2").center();
@@ -2742,7 +2430,6 @@ fn a_multiplicity_refusal_stays_until_its_own_field_is_written_and_reads_in_full
     assert_eq!(end_multiplicities(&h, paid).0[0], "1");
     let id = archforge_shell_api::widgets::egui_id("workspace.properties.end.0.multiplicity");
     assert!(h.ctx.memory(|m| m.has_focus(id)), "the field keeps the keyboard");
-    /// The galleys of the shape `s` and of the shapes it holds.
     fn galleys(s: &egui::Shape, out: &mut Vec<std::sync::Arc<egui::Galley>>) {
         match s {
             egui::Shape::Text(t) => out.push(t.galley.clone()),
@@ -2760,14 +2447,10 @@ fn a_multiplicity_refusal_stays_until_its_own_field_is_written_and_reads_in_full
     assert_eq!((typed_multiplicity(&h, 0), refused(&h, 0)), ("1".to_string(), None));
 }
 
-/// A multiplicity typed over the written one stays a draft while the chevron's menu is open:
-/// nothing is written and the field keeps the keyboard; Escape closes the menu, then brings the
-/// written one back; a preset picked after typing is written as one step, which one undo takes back.
 #[test]
 fn the_chevron_keeps_a_typed_multiplicity_a_draft_so_a_pick_is_one_step_and_escape_still_cancels() {
     let (mut h, paid) = paid_by(Appearance::Light, egui::vec2(1600.0, 1000.0));
     let id = archforge_shell_api::widgets::egui_id("workspace.properties.end.0.multiplicity");
-    // Typed over the written 1, then the chevron: nothing is written and the field keeps the keyboard.
     let before = revision(h.state());
     retype(&mut h, "workspace.properties.end.0.multiplicity", "3");
     let at = rect_of(&h, "workspace.properties.end.0.multiplicity.menu").center();
@@ -2776,11 +2459,9 @@ fn the_chevron_keeps_a_typed_multiplicity_a_draft_so_a_pick_is_one_step_and_esca
     assert_eq!((end_multiplicities(&h, paid).0[0].as_str(), typed_multiplicity(&h, 0)), ("1", "3".to_string()));
     assert_eq!(revision(h.state()), before);
     assert!(h.ctx.memory(|m| m.has_focus(id)));
-    // Escape closes the menu, then brings the 1 back; still nothing written.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!((typed_multiplicity(&h, 0), revision(h.state())), ("1".to_string(), before));
-    // Typed, then a preset picked: the preset is written as one step, which one undo takes back.
     retype(&mut h, "workspace.properties.end.0.multiplicity", "3");
     let at = rect_of(&h, "workspace.properties.end.0.multiplicity.menu").center();
     click(&mut h, at);
@@ -2792,14 +2473,11 @@ fn the_chevron_keeps_a_typed_multiplicity_a_draft_so_a_pick_is_one_step_and_esca
     assert_eq!(end_multiplicities(&h, paid).0[0], "1", "one undo goes back past the pick to the 1, not to a 3");
 }
 
-/// Leaving a multiplicity field closes its menu; its rows, its ticked preset, the row the arrows
-/// reach and its refusal reach assistive technology.
 #[test]
 fn leaving_a_multiplicity_closes_its_menu_and_its_rows_and_refusal_reach_assistive_technology() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let (mut h, paid) = paid_by(Appearance::Light, egui::vec2(1600.0, 1000.0));
     let open = |h: &Harness<'static, TestContext>| h.state().panels.menu == Some(crate::uml_state::menus::END_MULTIPLICITY.at(1));
-    // The menu's rows and the chevron carry their words.
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity.menu").center();
     click(&mut h, at);
     assert!(open(&h));
@@ -2808,16 +2486,12 @@ fn leaving_a_multiplicity_closes_its_menu_and_its_rows_and_refusal_reach_assisti
     for word in ["0..1", "1", "*", "1..*", "Clear"] {
         assert!(!h.query_all_by_label(word).collect::<Vec<_>>().is_empty(), "{word} has an accessible name");
     }
-    // The ticked row is selected; the open field is expanded, the row the keys reach its active
-    // descendant, so a screen reader follows the arrows.
     let field_node = |h: &Harness<'static, TestContext>| h.get_by_label("End at Payment · Multiplicity").accesskit_node().data().clone();
     assert_eq!(h.get_by_label("0..1").accesskit_node().data().is_selected(), Some(true));
     assert_eq!(h.get_by_label("1..*").accesskit_node().data().is_selected(), Some(false));
     assert_eq!(field_node(&h).is_expanded(), Some(true));
     let row = |k: &str| archforge_shell_api::widgets::egui_id(&format!("workspace.properties.end.1.multiplicity.menu.{k}")).accesskit_id();
     assert_eq!(field_node(&h).active_descendant(), Some(row("0")));
-    // Tab out of the field with the menu open and a row reached: the menu closes, and Enter
-    // afterwards picks nothing.
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     assert_eq!(h.state().panels.highlight, Some(2), "from the current 0..1 down to *");
@@ -2830,14 +2504,12 @@ fn leaving_a_multiplicity_closes_its_menu_and_its_rows_and_refusal_reach_assisti
     assert!(!open(&h), "leaving the field closes its menu");
     assert_eq!((field_node(&h).is_expanded(), field_node(&h).active_descendant()), (Some(false), None));
     assert_eq!(end_multiplicities(&h, paid).0[1], "0..1", "nothing was picked");
-    // Tab reached the chevron, whose Enter opens the menu again; Escape closes it.
     let chevron = archforge_shell_api::widgets::egui_id("workspace.properties.end.1.multiplicity.menu");
     assert!(h.ctx.memory(|m| m.has_focus(chevron)));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(open(&h));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(!open(&h));
-    // Typing with the menu open takes over from the row reached: Enter writes the typing.
     let at = rect_of(&h, "workspace.properties.end.1.multiplicity").center();
     click(&mut h, at);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::ALT);
@@ -2848,7 +2520,6 @@ fn leaving_a_multiplicity_closes_its_menu_and_its_rows_and_refusal_reach_assisti
     assert_eq!(h.state().panels.highlight, None);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(end_multiplicities(&h, paid).0[1], "2..*");
-    // A refusal is the field's description, and the field says it is invalid.
     retype(&mut h, "workspace.properties.end.1.multiplicity", "5..2");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     let field = h.get_by_label("End at Payment · Multiplicity");
@@ -2859,8 +2530,6 @@ fn leaving_a_multiplicity_closes_its_menu_and_its_rows_and_refusal_reach_assisti
     assert_eq!((field.accesskit_node().description(), field.accesskit_node().data().invalid()), (None, None));
 }
 
-/// A new association's ends have no multiplicity in the model or on its line, and each end's field
-/// shows the placeholder, never a value.
 #[test]
 fn a_new_association_shows_both_ends_without_a_multiplicity() {
     let (mut h, _) = related_sample();
@@ -2880,9 +2549,6 @@ fn a_new_association_shows_both_ends_without_a_multiplicity() {
     assert_eq!(painted(&h).iter().filter(|t| *t == "—").count(), 2, "each end shows the placeholder, never a value");
 }
 
-/// A second qualifier named like the end's first, whatever the case, is refused in place (design
-/// frame A6): the reason under the fields, the editor open, the model and its history unchanged;
-/// corrected, it is written. In light and dark.
 #[test]
 fn a_duplicate_qualifier_name_is_refused_in_place_and_nothing_is_written() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -2908,7 +2574,6 @@ fn a_duplicate_qualifier_name_is_refused_in_place_and_nothing_is_written() {
         assert_eq!(edit.refused.as_deref(), Some("This end already has a qualifier named lineNo. Pick another name."));
         assert!(painted(&h).iter().any(|t| t == "This end already has a qualifier named lineNo. Pick another name."), "said in place");
         assert_eq!((qualifier_rows(&h, &a), h.state().session.as_ref().unwrap().undo_label().map(str::to_string)), before, "nothing written");
-        // Typing again takes the reason away; another name is written.
         let at = rect_of(&h, "workspace.properties.end.0.qualifier.1.name").center();
         click(&mut h, at);
         key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
@@ -2921,9 +2586,6 @@ fn a_duplicate_qualifier_name_is_refused_in_place_and_nothing_is_written() {
     }
 }
 
-/// An end's editor writes its role, multiplicity, navigability, ordering and uniqueness as one
-/// undo step; a role another end has, whatever the case, is refused in place, the editor open and
-/// nothing written. In light and dark.
 #[test]
 fn an_n_ary_end_s_editor_applies_as_one_step_and_refuses_a_duplicate_role_in_place() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -2958,7 +2620,6 @@ fn an_n_ary_end_s_editor_applies_as_one_step_and_refuses_a_duplicate_role_in_pla
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(naries(&h)[0].1[2], "catalog : Catalog [1]", "{theme:?}: one step");
         h.run();
-        // A duplicate role, refused in place.
         let before = revision(h.state());
         let at = rect_of(&h, "workspace.properties.end.1.edit").center();
         click(&mut h, at);
@@ -2974,10 +2635,6 @@ fn an_n_ary_end_s_editor_applies_as_one_step_and_refuses_a_duplicate_role_in_pla
     }
 }
 
-/// The bin of one of four ends removes it at once, one undo step said by a toast; of three it asks
-/// (A5), Keep 3 ends focused: Keep and Escape change nothing, Make it binary turns it into a plain
-/// association between the two classes left, its diamond giving way to a line, one undo step. In
-/// light and dark.
 #[test]
 fn removing_an_end_of_four_is_one_step_and_one_of_three_asks_to_keep_or_make_it_binary() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -2998,7 +2655,6 @@ fn removing_an_end_of_four_is_one_step_and_one_of_three_asks_to_keep_or_make_it_
         assert_eq!(naries(&h)[0].1.len(), 3, "{theme:?}: removed at once");
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("End customer2 removed"));
         assert_eq!(legs_on(&h, None), 3);
-        // One of three asks.
         let before = revision(h.state());
         let ask = |h: &mut Harness<'static, TestContext>| {
             let at = rect_of(h, "workspace.properties.end.2.edit").center();
@@ -3039,7 +2695,6 @@ fn removing_an_end_of_four_is_one_step_and_one_of_three_asks_to_keep_or_make_it_
     }
 }
 
-/// A binary association keeps its two ends' sections, and its Delete still removes it.
 #[test]
 fn a_binary_association_keeps_its_ends_sections_beside_n_ary_ones() {
     let (mut h, _) = nary_sample(Appearance::Light, true);
@@ -3056,9 +2711,6 @@ fn a_binary_association_keeps_its_ends_sections_beside_n_ary_ones() {
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.end.0.aggregation"), "aggregation offered");
 }
 
-/// An association end's part of Properties has a Stereotypes section of its own, beside the
-/// association's, its ids its own: its picker applies a stereotype extending Property to that end
-/// alone, one undo step (AR-135).
 #[test]
 fn an_association_end_takes_stereotypes_in_its_part_of_properties() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -3089,9 +2741,6 @@ fn an_association_end_takes_stereotypes_in_its_part_of_properties() {
     }
 }
 
-/// A UML card's menu as UML answers it: its new row after Open in Models, named as its second
-/// adorner names it (a class's attribute, an enumeration's literal), in the platform's keys; a
-/// primitive type's adds none.
 #[test]
 fn a_uml_cards_menu_adds_the_row_its_adorner_names() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -3106,10 +2755,6 @@ fn a_uml_cards_menu_adds_the_row_its_adorner_names() {
     assert!(rows(primitive, false).is_empty(), "a primitive type's menu adds nothing");
 }
 
-/// UML starts an n-ary association's leg at its diamond's outline rather than where the route
-/// meets the diamond's node, and leaves a class card's line where its route meets the card, without
-/// asking where the card is (AR-788). ER's default is held by
-/// `the_canvas_starts_n_ary_legs_where_umls_kind_says`. In light and dark.
 #[test]
 fn umls_legs_start_at_the_diamond() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -3117,8 +2762,6 @@ fn umls_legs_start_at_the_diamond() {
         let st = h.state().session.as_ref().unwrap().doc();
         let node = |k: &str| st.by_uuid(archforge_mof::Uuid::parse(&ids[k]).unwrap()).unwrap();
         let (diamond, customer) = (node("diamond"), node("customer"));
-        // A route leaving the node's left side at a quarter of its height: the diamond's outline is
-        // further in, halfway between the side and the middle.
         let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(40.0, 40.0));
         let (tip, next) = (egui::pos2(100.0, 110.0), egui::pos2(60.0, 110.0));
         let at = crate::uml_nary::leg_start(st, diamond, || rect, tip, next);
@@ -3128,9 +2771,6 @@ fn umls_legs_start_at_the_diamond() {
     }
 }
 
-/// A package's Diagram preview draws each card of the diagram it shows where that diagram's index
-/// holds it, measured as the index is built and not again (AR-946): drawn a frame, the preview of a
-/// diagram of three classes measures their cards as often as building the diagram's index alone does.
 #[test]
 fn a_package_preview_measures_its_diagrams_cards_only_as_their_index_is_built() {
     let mut tc = context();
@@ -3157,11 +2797,6 @@ fn a_package_preview_measures_its_diagrams_cards_only_as_their_index_is_built() 
     assert_eq!(shown.cards.len(), 3, "each card shown");
 }
 
-/// A package's Diagram preview gives way to its name only while another figure lies wholly inside
-/// it (AR-571): a figure partly over it, one around the card, one with no area and the package's own
-/// card leave it; of several, one inside is enough; a package lying inside it, with a class inside
-/// that package's own preview, collapses both previews, and the inner package's alone where the
-/// outer's does not enclose it.
 #[test]
 fn a_package_preview_is_enclosed_only_by_a_figure_lying_wholly_inside_it() {
     use crate::uml_package::preview_enclosed;
@@ -3185,7 +2820,6 @@ fn a_package_preview_is_enclosed_only_by_a_figure_lying_wholly_inside_it() {
     assert!(!preview_enclosed(area, [at(300.0, 250.0, 0.0, 40.0), at(300.0, 250.0, 40.0, 0.0)]), "a figure with no area");
     assert!(!preview_enclosed(area, [at(300.0, 250.0, f32::NAN, 40.0)]), "nor one not laid out");
     assert!(preview_enclosed(area, [card, at(150.0, 220.0, 120.0, 80.0), inside]), "one of several inside is enough");
-    // Nested: Inner inside the card's preview, a class inside Inner's own preview.
     let inner = at(230.0, 190.0, 240.0, 148.0);
     let class = at(260.0, 220.0, 100.0, 60.0);
     assert!(preview_enclosed(area, [card, inner, class]), "the outer preview, enclosing Inner");
@@ -3195,9 +2829,6 @@ fn a_package_preview_is_enclosed_only_by_a_figure_lying_wholly_inside_it() {
     assert!(preview_enclosed(beside.shrink(10.0), [card, beside, at(430.0, 220.0, 100.0, 60.0)]), "and Inner's gives way");
 }
 
-/// A dependency's end is named in Properties by its kind (AR-702, R1): Package for a package, the
-/// classifier's own kind for each classifier, and Element for an end of any other metaclass, which
-/// the model refuses to make but a damaged file could hold.
 #[test]
 fn a_dependency_end_is_named_by_its_kind_and_any_other_as_an_element() {
     use serde_json::json;
@@ -3212,8 +2843,6 @@ fn a_dependency_end_is_named_by_its_kind_and_any_other_as_an_element() {
     assert_eq!([kind(&sales), kind(&order), kind(&tier), kind(&total)], ["Package", "Class", "Enumeration", "Element"]);
 }
 
-/// A commit check for the test alone: it keeps no change that leaves a dependency on an element
-/// named Class 1 or Package 1, the names a new supplier takes first.
 fn no_new_supplier(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Result<(), archforge_engine::CommandError> {
     let on_new = |d: archforge_mof::Obj| {
         archforge_uml::figures::ends(st, d).is_some_and(|(_, s)| ["Class 1", "Package 1"].contains(&archforge_core::name_of(st, s).as_str()))
@@ -3222,9 +2851,6 @@ fn no_new_supplier(st: &archforge_mof::Store, _: &archforge_mof::Delta) -> Resul
     if refused { Err(archforge_engine::CommandError::new("no new supplier is kept")) } else { Ok(()) }
 }
 
-/// A new supplier whose step a commit check refuses, a class or a package with its own diagram
-/// and binding made before the dependency, leaves nothing made: the model, its history and the
-/// selection as they were, the refusal said at the canvas's top.
 #[test]
 fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
     use archforge_notations::NOTATIONS;
@@ -3259,16 +2885,6 @@ fn a_new_supplier_whose_step_is_refused_leaves_nothing_made() {
     }
 }
 
-/// The conversion review (402-N2) says what the preview lists as it lists it: each diagram with
-/// its owning path, read from the model when the diagram is there and from the preview when not,
-/// which lines it shows and what becomes of them, its lines before and after, each label removed
-/// by its text or, with none, its slot, and the note links moved and removed; that no diagram
-/// shows it; only the comments moved from the original, each reference redirected or already
-/// held by the survivor, named or by its id, and each stereotype carried or joined; and a
-/// survivor's values against those requested, each change or each value kept, and what an
-/// import's visibility does onward, a merge reused having none; what a dependency does, and what
-/// the relationship converted stops doing (402-N5), a loss it has no words for as the preview says
-/// it.
 #[test]
 fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     use crate::uml_convert::{appearances, effects, references, values};
@@ -3336,8 +2952,6 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
         ["The members of Shared become available in Sales."],
         "a new import: nothing reused"
     );
-    // What the relationship stops doing as it is (402-N5), after what the new one does, a loss the
-    // review has no words for as the preview says it, and with a survivor, before its values.
     let losses = json!([{ "loss": "mergeContribution" }, { "loss": "retired.loss", "said": "Something else stops." }]);
     let lost =
         ["Sales no longer takes in the contents of Shared through this merge; no member of either package is deleted.", "Something else stops."];
@@ -3361,10 +2975,6 @@ fn the_conversion_review_words_diagrams_references_and_a_survivor_s_values() {
     assert_eq!(values(&other), ["count: 2 · requested conversion: none"], "a value of no text as the preview writes it");
 }
 
-/// The conversion review says what the merge rules found as the preview gives it (AR-871): its
-/// status with the total of its findings, then each finding of the page by its rule, its status
-/// and its paths, each joined as every path in the window is, in English and in German; nothing for
-/// no violations or a dependency's validation.
 #[test]
 fn the_conversion_review_says_what_the_merge_rules_found() {
     use crate::uml_convert::effects;
@@ -3412,9 +3022,6 @@ fn the_conversion_review_says_what_the_merge_rules_found() {
     set_language("en");
 }
 
-/// A preview's refusal drops the survivor chosen only for a survivor gone or reconnected, or a final
-/// visibility with no survivor to take it (402-N2): never for another refusal under the survivor,
-/// such as its stereotypes disagreeing, nor under another parameter, nor for another error.
 #[test]
 fn only_a_stale_survivor_or_final_visibility_is_dropped() {
     use archforge_engine::{CommandError, EngineError, Reason};
@@ -3432,8 +3039,6 @@ fn only_a_stale_survivor_or_final_visibility_is_dropped() {
     assert!(!crate::uml_convert::stale(&EngineError::ReadOnly), "another error");
 }
 
-/// Each of the conversion review's menus, the survivor's and the final visibility's among them
-/// (402-N2), closes with the review when a version is shown, nothing written.
 #[test]
 fn every_menu_of_the_conversion_review_closes_with_it() {
     use crate::uml_state::menus;
@@ -3461,10 +3066,6 @@ fn every_menu_of_the_conversion_review_closes_with_it() {
     }
 }
 
-/// The conversion review (402-N1) says each field the preview removes in words, a name expression
-/// without its element's id, a field or a visibility it has no words for as the preview says it,
-/// or that none is removed; and while a version shows, Change kind is
-/// off and an open review closes with its menu, in light and dark, nothing written.
 #[test]
 fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows() {
     use serde_json::json;
@@ -3476,8 +3077,6 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
     ] });
     assert_eq!(crate::uml_convert::removed(&removed), ["Name: Pricing lookup", "Name expression", "Visibility: Private"]);
     assert_eq!(crate::uml_convert::removed(&json!({ "removed": [] })), ["Nothing is removed."]);
-    // What the preview says that the review has no words for is shown as it says it, never as
-    // another field or another visibility.
     let unknown = json!({ "removed": [
         { "field": "visibility", "value": "public" },
         { "field": "visibility", "value": "protected" },
@@ -3495,7 +3094,6 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
         let shared = id("uml.package.add", json!({ "name": "Shared" }));
         let d = Uuid::parse(&id("uml.dependency.add", json!({ "client": sales, "supplier": shared }))).unwrap();
         let before = revision(&tc);
-        // The review is drawn until the test leaves the entry alone, to see that it opens nothing.
         let reviewed = std::rc::Rc::new(std::cell::Cell::new(true));
         let drawn = std::rc::Rc::clone(&reviewed);
         let mut h = testing::harness(tc, "en", dark, egui::vec2(1000.0, 800.0), move |cx, ui, p| {
@@ -3524,16 +3122,13 @@ fn the_conversion_review_words_removed_fields_and_closes_while_a_version_shows()
     }
 }
 
-/// The project every worker test's results are of.
 const WORKER_PROJECT: Uuid = Uuid([7; 16]);
 
-/// The context of package `package` at working revision `revision` of the worker tests' project.
 fn worker_at(package: u8, revision: u64) -> archforge_uml::effective::ResultContext {
     use archforge_uml::effective::{Inspected, ResultContext};
     ResultContext { project: WORKER_PROJECT, inspected: Inspected::Working { history: 1, revision }, package: Uuid([package; 16]) }
 }
 
-/// An empty result of `context` and its empty scene, as a resolver given a test's job answers.
 fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{Completeness, EffectiveResult, Header, Provenance, Status};
     let header = Header { context, completeness: Completeness::Whole, status: Status::NotChecked, path: ["Shop"].into_iter().collect() };
@@ -3549,8 +3144,6 @@ fn worker_result(context: archforge_uml::effective::ResultContext) -> crate::eff
     Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
-/// A worker that answers `resolve`, its lane run only when the test runs it on the jobs given,
-/// and a store to copy.
 fn manual_worker(
     resolve: impl Fn(&crate::effective::worker::Job, &std::sync::atomic::AtomicBool) -> crate::effective::worker::Answer + Send + Sync + 'static,
 ) -> (crate::effective::worker::Worker, std::sync::Arc<craft_host::ManualJobs>, archforge_notations::Session) {
@@ -3560,8 +3153,6 @@ fn manual_worker(
     (worker, jobs, archforge_notations::NOTATIONS.new_project_session("Shop", test_ids()).unwrap())
 }
 
-/// Runs one frame of `egui` at input time `time`, with no input events, calling `f`; gives the
-/// delay after which the frame asked to be repainted.
 fn worker_frame(egui: &egui::Context, time: f64, mut f: impl FnMut(&egui::Context)) -> std::time::Duration {
     let out = egui.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| f(ui.ctx()));
     let delay = out.viewport_output.get(&egui::ViewportId::ROOT).unwrap().repaint_delay;
@@ -3569,9 +3160,6 @@ fn worker_frame(egui: &egui::Context, time: f64, mut f: impl FnMut(&egui::Contex
     delay
 }
 
-/// The effective-result worker (398-I) publishes a result only for the request still wanted: a
-/// job that finished for a request since replaced is not published for the newer one, which stays
-/// pending until its own job answers.
 #[test]
 fn the_effective_worker_publishes_a_result_only_for_the_request_still_wanted() {
     use crate::effective::worker::Progress;
@@ -3589,14 +3177,12 @@ fn the_effective_worker_publishes_a_result_only_for_the_request_still_wanted() {
     let Progress::Ready(published) = w.progress(second) else { panic!("{:?}", w.progress(second)) };
     assert_eq!(published.result.header.context, worker_at(2, 1));
     assert_eq!(w.pending(Requester::View), None);
-    // An answer for an earlier request of the same context is not the later request's either.
     let earlier = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
     jobs.run_all();
     w.request(&egui, Requester::View, worker_at(2, 1), session.doc(), Limits::DESIGN);
     let later = w.request(&egui, Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
     w.poll(&egui, WORKER_PROJECT, &worker_at(1, 1).inspected);
     assert_eq!((w.progress(earlier), w.progress(later)), (Progress::Unknown, Progress::Pending));
-    // An answer filed for a request cancelled since is dropped, not kept.
     jobs.run_all();
     let n = w.request(&egui, Requester::View, worker_at(3, 1), session.doc(), Limits::DESIGN);
     jobs.run_all();
@@ -3605,8 +3191,6 @@ fn the_effective_worker_publishes_a_result_only_for_the_request_still_wanted() {
     assert_eq!(w.counts(), craft_host::queue::QueueCounts::default(), "nothing left");
 }
 
-/// The worker never publishes a result for a revision the project no longer shows, nor one whose
-/// context is not its request's: the first fails as expired, the second as unavailable.
 #[test]
 fn the_effective_worker_publishes_no_result_of_another_revision_or_context() {
     use crate::effective::worker::{Failure, Progress};
@@ -3631,8 +3215,6 @@ fn the_effective_worker_publishes_no_result_of_another_revision_or_context() {
     }
 }
 
-/// A newer request replaces the one waiting and is never queued behind it: at most one job waits,
-/// only the newest runs, and the context still pending asked again is that request.
 #[test]
 fn an_effective_request_pending_is_replaced_never_queued() {
     use crate::effective::worker::Progress;
@@ -3663,9 +3245,6 @@ fn an_effective_request_pending_is_replaced_never_queued() {
     }
 }
 
-/// An agent's request and the window's are kept apart: a newer request of the window's replaces
-/// only its own, each requester has one job, the one asked first runs first, and each answer is
-/// its own requester's, so a window asking again never keeps an agent's request waiting behind it.
 #[test]
 fn an_agents_request_and_the_windows_each_run_and_neither_replaces_the_other() {
     use crate::effective::worker::Progress;
@@ -3689,10 +3268,6 @@ fn an_agents_request_and_the_windows_each_run_and_neither_replaces_the_other() {
     assert!(matches!(w.progress(agent), Progress::Ready(_)), "the agent's answer stays its own");
 }
 
-/// The window and an agent asking for the same result are answered by one resolve: the second
-/// asked has a job of its own, which the first one's result, drawn in time, answers in its place,
-/// dropping it. Each keeps its own request, so cancelling either leaves the other's job to answer
-/// it.
 #[test]
 fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_resolve() {
     use crate::effective::worker::{Failure, Progress};
@@ -3727,8 +3302,6 @@ fn the_windows_and_an_agents_requests_for_the_same_result_are_answered_by_one_re
     }
 }
 
-/// The window and an agent asking alike share one copy of the model, and a scene stopped at one
-/// request's deadline answers only that one: the other's own job, over the same copy, answers it.
 #[test]
 fn requests_asked_alike_share_the_model_copy_and_a_scene_out_of_time_answers_only_its_own() {
     use crate::effective::worker::Progress;
@@ -3737,7 +3310,6 @@ fn requests_asked_alike_share_the_model_copy_and_a_scene_out_of_time_answers_onl
     use std::sync::{Arc, Mutex};
     let copies = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&copies);
-    // The first job's scene runs out of its request's time; the second's is drawn.
     let (mut w, jobs, session) = manual_worker(move |job, _| {
         let mut seen = seen.lock().unwrap();
         seen.push(Arc::clone(&job.frozen));
@@ -3761,8 +3333,6 @@ fn requests_asked_alike_share_the_model_copy_and_a_scene_out_of_time_answers_onl
     assert!(copies.len() == 2 && Arc::ptr_eq(&copies[0], &copies[1]), "one copy for the two asked alike");
 }
 
-/// Each of two requests asked alike fails only at its own deadline: the agent's, asked first, is
-/// past its deadline while the window's, asked later, still waits, its job still queued.
 #[test]
 fn requests_asked_alike_each_fail_at_their_own_deadline() {
     use crate::effective::worker::{Failure, Progress};
@@ -3781,8 +3351,6 @@ fn requests_asked_alike_each_fail_at_their_own_deadline() {
     assert_eq!(w.progress(view), Progress::Failed(&Failure::DeadlineExceeded), "the window's deadline");
 }
 
-/// The context still pending, asked again in another language, is a new request whose job is in
-/// that language (398-M), not the one pending, whose scene would say the words of the other.
 #[test]
 fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
     use crate::effective::worker::Progress;
@@ -3805,8 +3373,6 @@ fn an_effective_request_pending_asked_in_another_language_is_a_new_request() {
     assert_eq!(*languages.lock().unwrap(), ["de"], "only the German job ran");
 }
 
-/// The same context asked under other limits is a new request, never the one pending nor the
-/// result kept: a scene refused under a one-card cap is arranged again when the cap is raised.
 #[test]
 fn an_effective_request_under_other_limits_is_neither_the_pending_nor_the_kept() {
     use crate::effective::worker::Progress;
@@ -3832,9 +3398,6 @@ fn an_effective_request_under_other_limits_is_neither_the_pending_nor_the_kept()
     assert_eq!(*caps.lock().unwrap(), [Limits::DESIGN.canvas_cards, 1], "each job ran under its own caps");
 }
 
-/// A published result's bytes, which the cache's ceiling counts, are its result's and its scene's,
-/// counted on the worker's thread as it answers: publishing on the interface thread takes the
-/// worker's count and walks neither, so an answer counted as 7 bytes is published and kept as 7.
 #[test]
 fn a_published_results_bytes_are_the_workers_count() {
     use crate::effective::cache::Resolved;
@@ -3854,10 +3417,6 @@ fn a_published_results_bytes_are_the_workers_count() {
     assert_eq!(w.cache().kept().1, 7, "the cache's account");
 }
 
-/// The deadline is measured from egui's input time, with no input events: while the request is
-/// pending each frame asks to be repainted by the time it falls due, and at the deadline the
-/// request fails as `DeadlineExceeded`. Asking again is a new request, and retries keep at most one
-/// job waiting.
 #[test]
 fn the_effective_deadline_fails_a_pending_request_by_input_time() {
     use crate::effective::worker::{Failure, Progress};
@@ -3865,7 +3424,6 @@ fn the_effective_deadline_fails_a_pending_request_by_input_time() {
     let (mut w, _jobs, session) = manual_worker(|job, _| worker_result(job.context.clone()));
     let egui = egui::Context::default();
     let inspected = worker_at(1, 1).inspected;
-    // A new context asks for frames of its own at first; the test starts once it no longer does.
     let settled = (0..10).map(|i| worker_frame(&egui, f64::from(i), |_| {})).any(|d| d == std::time::Duration::MAX);
     assert!(settled, "the context settles");
     let mut start = 100.0;
@@ -3886,25 +3444,18 @@ fn the_effective_deadline_fails_a_pending_request_by_input_time() {
     }
 }
 
-/// What a test's resolver holds while anything holds it: `held`, which it lets go of when the
-/// resolver is dropped, and only then raises `signal`, so a wait for the resolver to be let go of
-/// is woken after it has been, never in between.
 struct Held {
     held: Option<std::sync::Arc<()>>,
     signal: std::sync::Arc<craft_testkit::deadline::Signal>,
 }
 
 impl Drop for Held {
-    /// Lets go of `held`, then raises the signal.
     fn drop(&mut self) {
         self.held.take();
         self.signal.raise();
     }
 }
 
-/// A resolver spinning until its cancel flag is set, on a real thread, raising `signal` as it
-/// starts and as it ends; `ended` is set when it has seen the flag. The handle given holds one
-/// count for the test, and the resolver another until it is dropped (`Held`).
 fn spinning_worker(
     signal: &std::sync::Arc<craft_testkit::deadline::Signal>,
     ended: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -3927,8 +3478,6 @@ fn spinning_worker(
     (worker, handle)
 }
 
-/// Cancelling a pending request sets its job's cancel flag, which the job sees on its thread, and
-/// fails it as cancelled; a request not pending is not cancelled.
 #[test]
 fn cancelling_an_effective_request_stops_its_job() {
     use crate::effective::worker::{Failure, Progress};
@@ -3949,8 +3498,6 @@ fn cancelling_an_effective_request_stops_its_job() {
     assert!(!w.cancel(n), "answered, no longer pending");
 }
 
-/// Closing the project drops its worker, which cancels the job that runs: the job ends on its
-/// thread and nothing holds the resolver after.
 #[test]
 fn closing_the_project_leaves_no_effective_job() {
     use archforge_uml::limits::Limits;
@@ -3963,25 +3510,19 @@ fn closing_the_project_leaves_no_effective_job() {
     state.effective.request(&egui::Context::default(), Requester::View, worker_at(1, 1), session.doc(), Limits::DESIGN);
     craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to run", &signal, || state.effective.counts().running == 1);
     drop(state);
-    // The resolver raises the signal as it returns, before its job lets go of it: the wait reads
-    // that it has been let go of from `Held`, which raises the signal only after.
     craft_testkit::deadline::wait_until(std::time::Duration::from_secs(30), "the job to end", &signal, || {
         ended.load(Ordering::SeqCst) && Arc::strong_count(&handle) == 1
     });
 }
 
-/// A thread refused fails the request at once, so does one refused later for its lane, and a model
-/// past the snapshot records fails it before any copy or job.
 #[test]
 fn an_effective_request_with_no_thread_or_past_the_snapshot_records_fails() {
     use crate::effective::worker::{Failure, Progress, Worker};
     use archforge_uml::limits::{Limits, Resource};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    /// Jobs whose threads are always refused.
     struct Refusing(Arc<AtomicBool>);
     impl craft_host::Jobs for Refusing {
-        /// Drops `job` unrun and notes the refusal.
         fn spawn(&self, _: &str, _: Box<dyn FnOnce() + Send>) {
             self.0.store(true, Ordering::Relaxed);
         }
@@ -4006,9 +3547,6 @@ fn an_effective_request_with_no_thread_or_past_the_snapshot_records_fails() {
     assert_eq!(w.counts(), craft_host::queue::QueueCounts::default(), "no job");
 }
 
-/// A request through the narrow context is keyed by what the project shows, its working revision
-/// or the version shown by its commit, and UML's own worker resolves the package over the copy on
-/// its thread; a version shown since the request expires it.
 #[test]
 fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
     use crate::effective::worker::{Failure, Progress};
@@ -4039,11 +3577,6 @@ fn an_effective_request_resolves_the_package_as_the_project_shows_it() {
     assert_eq!(uml(&tc).effective.progress(shown), Progress::Failed(&Failure::Expired));
 }
 
-/// UML's worker arranges the temporary scene with the result (398-M): Sales's classes Order and
-/// Invoice are published as two placed cards and the association as a line between them, while the
-/// authored diagram's nodes, its line's waypoints and the revision stay as they were. Asked again
-/// in another language, the result is arranged again, in that language's words, not read from the
-/// cache.
 #[test]
 fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it_was() {
     use crate::effective::worker::Progress;
@@ -4092,11 +3625,6 @@ fn the_effective_worker_arranges_the_scene_and_leaves_the_authored_diagram_as_it
     assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "asked in German, the result is arranged again");
 }
 
-/// The request's deadline is one more limit of its scene (398-M): a request whose deadline passes
-/// while UML's worker draws its scene still publishes the records it resolved, ready, its members
-/// paged, and its scene is `CanvasLimit` naming the deadline, never a request failed for it. Asked
-/// again, the scene is drawn again rather than read from the cache, its time having run out on the
-/// machine's load, while the first request's records stay paged.
 #[test]
 fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_limit() {
     use crate::effective::worker::{Progress, resolve_frozen};
@@ -4112,8 +3640,6 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     let egui = egui::Context::default();
     let project = Uuid::parse(agent_request(&mut tc, &egui, sales)["context"]["project"].as_str().unwrap()).unwrap();
     let context = ResultContext { project, inspected: Inspected::from(tc.session.as_ref().unwrap().token()), package: sales };
-    // A nanosecond: past before the job's drawing starts, and still ahead at the input time, which
-    // stands still without frames.
     let late = Limits { deadline: std::time::Duration::from_nanos(1), ..Limits::DESIGN };
     let doc = tc.session.as_ref().unwrap().doc();
     let n = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, Requester::Agent, context.clone(), doc, late);
@@ -4124,7 +3650,6 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
     let Progress::Ready(published) = uml(&tc).effective.progress(n) else { panic!("{:?}", uml(&tc).effective.progress(n)) };
     assert!(matches!(published.scene, Scene::CanvasLimit { resource: Resource::Deadline, .. }), "{:?}", published.scene);
-    // Asked again, its scene is drawn again, not read from the cache, while its records stay paged.
     let doc = tc.session.as_ref().unwrap().doc();
     let again = crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().effective.request(&egui, Requester::Agent, context, doc, late);
     assert_eq!(uml(&tc).effective.progress(again), Progress::Pending, "a job, not the cache");
@@ -4132,10 +3657,6 @@ fn a_deadline_passed_while_drawing_keeps_the_records_and_names_it_as_the_scenes_
     assert_eq!(page["members"].as_array().map(Vec::len), Some(1), "{page}");
 }
 
-/// A deep merge lattice, resolved and arranged by UML's worker: Sales merges A1 and B1, both
-/// merging M1, which merges A2 and B2, and so on to M`levels`, which merges `orders` packages each
-/// holding an Order. Sales's Order has those `orders` sources, each coming by 2^`levels` routes.
-/// Gives the published result and the key of Order's card.
 fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effective::cache::Published>, archforge_shell_api::effective::Key) {
     use archforge_shell_api::effective::Arranged;
     use serde_json::json;
@@ -4165,7 +3686,6 @@ fn merge_lattice(levels: usize, orders: usize) -> (std::sync::Arc<crate::effecti
     (published, key)
 }
 
-/// The result of `package` as the project shows it, resolved and arranged by UML's worker.
 fn arranged(tc: &mut TestContext, package: Uuid) -> std::sync::Arc<crate::effective::cache::Published> {
     use crate::effective::worker::Progress;
     let signal = std::sync::Arc::new(craft_testkit::deadline::Signal::new());
@@ -4181,10 +3701,6 @@ fn arranged(tc: &mut TestContext, package: Uuid) -> std::sync::Arc<crate::effect
     std::sync::Arc::clone(published)
 }
 
-/// Each kind of relationship a result draws as a line is said by its own words, as the authored
-/// canvas and Properties name the kind of the one it comes from: an association, an association
-/// class, a generalization, a dependency, an interface realization, a public and a private package
-/// import, and a package merge. A kind with no words would be said by its ends alone.
 #[test]
 fn each_kind_of_result_line_is_said_by_its_words() {
     use archforge_shell_api::effective::Arranged;
@@ -4235,13 +3751,6 @@ fn each_kind_of_result_line_is_said_by_its_words() {
     assert_eq!(said, want, "each line's kind, from and to");
 }
 
-/// Release only (AR-878): how long Properties takes to read Order's sources in a deep merge
-/// lattice of 101 sources, each coming by 2, 8 and 128 routes: once when the result is picked (its
-/// first hundred sources) and once on Show more (two hundreds), and how long every page of its
-/// routes takes asked alone, as an agent asks for them. Each is timed 9 times, alternating, and
-/// given as its median and range, with the pages and the work units the first and the last of them
-/// spend asked alone. Picking and Show more each take less than a frame at 60 Hz. Run with
-/// `cargo test -p archforge-uml-ui --release --lib -- --ignored --nocapture deep_merge_lattice`.
 #[test]
 #[ignore = "run with --release for the numbers"]
 fn reading_a_deep_merge_lattices_sources() {
@@ -4291,13 +3800,11 @@ fn reading_a_deep_merge_lattices_sources() {
     }
 }
 
-/// The cache key of package `package` at working revision 1 of the worker tests' project.
 fn cache_key(package: u8) -> crate::effective::cache::Key {
     use archforge_uml::effective::keys::RESOLVER_VERSION;
     crate::effective::cache::Key { context: worker_at(package, 1), resolver: RESOLVER_VERSION, schema: Box::new(["s1".into()]) }
 }
 
-/// A result published for `key`, its receiving package's display path `path_bytes` long.
 fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sync::Arc<crate::effective::cache::Published> {
     let resolved = worker_result(key.context.clone()).unwrap();
     let mut result = resolved.result;
@@ -4306,9 +3813,6 @@ fn cache_entry(key: &crate::effective::cache::Key, path_bytes: usize) -> std::sy
     std::sync::Arc::new(crate::effective::cache::Published::new(resolved, "en", archforge_uml::limits::Limits::DESIGN))
 }
 
-/// The effective cache (398-J) keeps four results: a fifth drops the least recently used, a result
-/// read counting as used, and one kept again under its key replaces itself. A key of another
-/// resolver or schema reads nothing.
 #[test]
 fn the_effective_cache_keeps_four_results_and_drops_the_least_recently_used() {
     use crate::effective::cache::{Cache, Key, MAX_ENTRIES};
@@ -4328,8 +3832,6 @@ fn the_effective_cache_keeps_four_results_and_drops_the_least_recently_used() {
     }
 }
 
-/// The byte ceiling drops the least recently used results while fewer than four are kept, and a
-/// result over the ceiling on its own is not kept and drops nothing.
 #[test]
 fn the_effective_cache_byte_ceiling_drops_the_least_recently_used() {
     use crate::effective::cache::{Cache, MAX_BYTES};
@@ -4349,7 +3851,6 @@ fn the_effective_cache_byte_ceiling_drops_the_least_recently_used() {
     assert_eq!(cache.kept().0, 3, "and nothing dropped for it");
 }
 
-/// The test context's session with a worker whose lane the test runs, in UML's state.
 fn cached_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid) {
     let mut tc = context();
     let sales = Uuid::parse(run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Sales" })).unwrap()["id"].as_str().unwrap()).unwrap();
@@ -4358,8 +3859,6 @@ fn cached_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uui
     (tc, jobs, sales)
 }
 
-/// Asks for `package` as the project shows it and, when that starts a job, runs it and publishes
-/// its answer: gives whether the request was answered from the cache, ready at once with no job.
 fn ask_cached(tc: &mut TestContext, jobs: &craft_host::ManualJobs, egui: &egui::Context, package: Uuid) -> bool {
     use crate::effective::worker::Progress;
     let n = tc.cx(|cx| crate::effective::request(cx, egui, Requester::View, package)).unwrap();
@@ -4370,9 +3869,6 @@ fn ask_cached(tc: &mut TestContext, jobs: &craft_host::ManualJobs, egui: &egui::
     hit
 }
 
-/// A request whose result the cache holds is ready at once and starts no job; Edit, Undo and Redo
-/// each miss, even when Undo brings an earlier revision number back, and so do an Undo and a Redo
-/// made while nothing asked, which leave the same revision number as before.
 #[test]
 fn edit_undo_and_redo_each_miss_the_effective_cache() {
     let (mut tc, jobs, sales) = cached_context();
@@ -4398,9 +3894,6 @@ fn edit_undo_and_redo_each_miss_the_effective_cache() {
     assert!(!ask_cached(&mut tc, &jobs, &egui, sales), "an Undo and a Redo unseen miss");
 }
 
-/// A version's result is read again for the same commit, after the working revision changed and
-/// was asked for between; another commit misses; and versions asked for leave current work's
-/// result kept.
 #[test]
 fn a_version_reopened_hits_the_effective_cache_and_another_commit_misses() {
     let (mut tc, jobs, sales) = cached_context();
@@ -4418,9 +3911,6 @@ fn a_version_reopened_hits_the_effective_cache_and_another_commit_misses() {
     assert!(ask_cached(&mut tc, &jobs, &egui, sales), "current work unchanged since, its result kept through the versions");
 }
 
-/// Parking the project cancels the effective request pending and keeps the results; a new session
-/// generation drops both; and the worker with its results goes to UML's state in the next view of
-/// the project, so the project has one.
 #[test]
 fn parking_keeps_the_effective_cache_and_a_new_session_generation_clears_it() {
     use crate::effective::worker::{Failure, Progress};
@@ -4451,7 +3941,6 @@ fn parking_keeps_the_effective_cache_and_a_new_session_generation_clears_it() {
     );
 }
 
-/// UML's control method `method` answered with `params` through UML's agent hook at `egui`.
 fn agent(
     tc: &mut TestContext,
     egui: &egui::Context,
@@ -4462,21 +3951,14 @@ fn agent(
     tc.cx(|cx| UmlUi.agent(cx, egui, Agent::Call { method, params: &params })).expect("UML answers its own methods")
 }
 
-/// `package`'s effective contents asked for by an agent, as the project shows them.
 fn agent_request(tc: &mut TestContext, egui: &egui::Context, package: Uuid) -> serde_json::Value {
     agent(tc, egui, archforge_uml::methods::EFFECTIVE_REQUEST, serde_json::json!({ "package": package.to_string() })).unwrap()
 }
 
-/// How request `n` stands, or its refusal.
 fn agent_status(tc: &mut TestContext, egui: &egui::Context, n: &serde_json::Value) -> Result<serde_json::Value, archforge_engine::CommandError> {
     agent(tc, egui, archforge_uml::methods::EFFECTIVE_STATUS, serde_json::json!({ "request": n }))
 }
 
-/// An agent's request for a package's effective contents (398-K1) is pending, never an empty
-/// success, until its job is published; then ready, with what it was resolved from, the receiving
-/// package's path, its counts and the handles of its first pages. Asked again by its number it is
-/// answered as it stands with no new job; a number the worker does not hold is expiredResult. An
-/// id that is not a package's, a class's included, is refused under `package`.
 #[test]
 fn an_agents_effective_request_is_pending_until_it_is_ready() {
     use archforge_uml::effective::pages::{List, ResultCursor};
@@ -4524,8 +4006,6 @@ fn an_agents_effective_request_is_pending_until_it_is_ready() {
     assert_eq!(jobs.run_all(), 0, "nothing started for them");
 }
 
-/// An agent's cancel stops a request pending and changes no model, revision or undo history: the
-/// request reads failed with cancelled, its job dropped, and a second cancel leaves it so.
 #[test]
 fn an_agents_cancel_changes_no_revision_or_undo_history() {
     let (mut tc, _jobs, sales) = cached_context();
@@ -4545,8 +4025,6 @@ fn an_agents_cancel_changes_no_revision_or_undo_history() {
     assert_eq!(agent_status(&mut tc, &egui, &n).unwrap(), cancelled);
 }
 
-/// A status or a cancel of a request the project no longer holds, replaced by another or dropped
-/// with its session generation, is refused as expiredResult.
 #[test]
 fn an_agents_status_of_a_request_no_longer_held_is_expired() {
     let (mut tc, _jobs, sales) = cached_context();
@@ -4564,8 +4042,6 @@ fn an_agents_status_of_a_request_no_longer_held_is_expired() {
     }
 }
 
-/// While a version shows, an agent's request is answered about that version, by its commit; when
-/// current work shows again before it is ready, it reads failed with expiredResult.
 #[test]
 fn an_agents_request_while_a_version_shows_is_about_that_version() {
     let (mut tc, jobs, sales) = cached_context();
@@ -4585,9 +4061,6 @@ fn an_agents_request_while_a_version_shows_is_about_that_version() {
     assert_eq!((&failed["state"], &failed["reason"]), (&serde_json::json!("failed"), &serde_json::json!("expiredResult")));
 }
 
-/// A failed request reads with the design's word for why: a limit reached, an import cycle with no
-/// stable answer, a cancel the resolver read, a type reference to no element; and with no call, the frames UML's hook is handed
-/// fail one still pending at its deadline, by input time, as deadlineExceeded.
 #[test]
 fn an_agents_failed_request_reads_with_the_designs_word() {
     use crate::effective::worker::Failure;
@@ -4623,9 +4096,6 @@ fn an_agents_failed_request_reads_with_the_designs_word() {
     assert_eq!(agent_status(&mut tc, &egui, &n).unwrap()["reason"], "deadlineExceeded");
 }
 
-/// The cached context's project opened again on its model with Shared, Sales merging it, and the
-/// merge back, which no edit makes, stored as a project from an earlier version or edited by hand
-/// may hold it: a session marked an invalid stored model. With Sales's id and the merge back's.
 fn invalid_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid, Uuid) {
     use archforge_mof::{Value, rows};
     let (mut tc, jobs, sales) = cached_context();
@@ -4636,7 +4106,6 @@ fn invalid_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uu
     run(&mut tc, "uml.package-merge.add", merge).unwrap();
     let notations = &archforge_notations::NOTATIONS;
     let (tables, junctions) = notations.storage();
-    // Ids of moments after the first session's, so neither the store nor the session reuses one.
     let later = |at: u64| -> Box<dyn FnMut() -> Uuid + Send> {
         let mut n = 0;
         Box::new(move || {
@@ -4656,12 +4125,6 @@ fn invalid_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uu
     (tc, jobs, sales, back)
 }
 
-/// 398-N (AR-676): while the session is an invalid stored model that still breaks its rules, a
-/// request for a package's effective contents, the view's through the narrow context and an
-/// agent's alike, fails at once as invalidStoredModel, naming what the model breaks, runs nothing
-/// and drops the request pending; its status says so, and it has no pages. The model is checked
-/// once for each state shown. Removing the merge back, the correction the model allows, lets the
-/// next request run, and an Undo of it refuses again.
 #[test]
 fn an_invalid_stored_model_refuses_effective_requests_until_it_is_corrected() {
     use crate::effective::worker::{Failure, Progress};
@@ -4698,17 +4161,12 @@ fn an_invalid_stored_model_refuses_effective_requests_until_it_is_corrected() {
     assert_eq!(agent_status(&mut tc, &egui, &asked["request"]).unwrap()["state"], "ready");
 }
 
-/// A UUID ordered as `n`.
 fn ordered(n: u64) -> Uuid {
     let mut bytes = [0u8; 16];
     bytes[8..].copy_from_slice(&n.to_be_bytes());
     Uuid(bytes)
 }
 
-/// A result of `context` to page: Order with 101 attributes, `m0` to `m100`, held in reverse, the
-/// source of each `ordered(1000 + i)`; findings about `B`, `A` and `A`; `m0`'s source in Lib
-/// (`ordered(2)`), reached by the import `ordered(50)` and by `ordered(51)` to Mid (`ordered(3)`),
-/// which imports Lib by `ordered(52)`; and `m1`'s at the end of 300 merges, past the depth cap.
 fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effective::worker::Answer {
     use archforge_uml::effective::{
         Completeness, Contribution, EffectiveResult, Header, LocalKey, Origins, Provenance, Record, Role, RouteEdge, RouteKind, SourceRef, Status,
@@ -4760,8 +4218,6 @@ fn paged_result(context: archforge_uml::effective::ResultContext) -> crate::effe
     Ok(crate::effective::cache::Resolved::new(result, archforge_uml::effective::scene::Scene::Arranged(Default::default())))
 }
 
-/// The cached context with a worker that answers [`paged_result`], its jobs run when the test runs
-/// them.
 fn paged_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid) {
     let (mut tc, _, sales) = cached_context();
     let (worker, jobs, _) = manual_worker(|job, _| paged_result(job.context.clone()));
@@ -4769,7 +4225,6 @@ fn paged_context() -> (TestContext, std::sync::Arc<craft_host::ManualJobs>, Uuid
     (tc, jobs, sales)
 }
 
-/// The result request `n` published.
 fn published(tc: &TestContext, n: &serde_json::Value) -> archforge_uml::effective::EffectiveResult {
     match uml(tc).effective.progress(n.as_u64().unwrap()) {
         crate::effective::worker::Progress::Ready(published) => archforge_uml::effective::EffectiveResult::clone(&published.result),
@@ -4777,11 +4232,6 @@ fn published(tc: &TestContext, n: &serde_json::Value) -> archforge_uml::effectiv
     }
 }
 
-/// An agent's pages of a ready request's members, findings and sources (398-K2) are 398-G's pages
-/// of the result it published, as agents read them: a page before it is ready is refused; a job
-/// finished is published by the page itself; the status's handles start the pages; next_cursor
-/// continues them; a member's handle pages its sources; a size outside 1 to 100 is refused; and
-/// reading them changes no revision or undo history.
 #[test]
 fn an_agents_pages_are_the_results_pages() {
     use archforge_uml::effective::pages;
@@ -4857,9 +4307,6 @@ fn an_agents_pages_are_the_results_pages() {
     assert_eq!(history(&tc), before, "nothing changed");
 }
 
-/// UML's resolver gives an agent's pages the model's own ids (398-K2): Sales holds Order with
-/// `total` and imports Shared, which holds Item with `sku`; each member's sources are the id its
-/// attribute was added with, never one made up, and `sku`'s one route enters by the import.
 #[test]
 fn an_agents_pages_give_the_models_own_ids() {
     use archforge_uml::methods::{EFFECTIVE_MEMBERS, EFFECTIVE_SOURCES};
@@ -4904,9 +4351,6 @@ fn an_agents_pages_give_the_models_own_ids() {
     assert_eq!(routes, [json!([[total, sales, []]]), json!([[sku, shared, [import["id"]]]])], "the own source, and the imported one by the import");
 }
 
-/// A result past its byte cap is no result (398-H): UML's resolver under a cap of one accounted byte,
-/// standing in for 64 MiB, answers the agent's request failed as resourceLimit, naming the result's
-/// accounted bytes, never ready.
 #[test]
 fn an_agents_request_past_the_result_byte_cap_fails() {
     use archforge_uml::limits::{Budget, Limits};
@@ -4930,12 +4374,6 @@ fn an_agents_request_past_the_result_byte_cap_fails() {
     assert!(failed.to_string().contains("accounted bytes of the effective result, past its cap of 1"), "{failed}");
 }
 
-/// A page of a result the project no longer keeps for what it shows is refused as expiredResult,
-/// never answered from another result (398-K2): a request replaced by a later one; a cursor of
-/// another package's request, and an earlier request's for the same package, asked again from the
-/// cache; a request replaced whose result four more then evicted; a request resolved before an
-/// edit; one whose working revision an Undo and a Redo brought back, its result dropped; and one
-/// resolved for a version no longer shown. Asked again, the request pages.
 #[test]
 fn an_agents_page_of_a_result_the_project_no_longer_keeps_is_expired() {
     use archforge_uml::methods::EFFECTIVE_MEMBERS;
@@ -4994,9 +4432,6 @@ fn an_agents_page_of_a_result_the_project_no_longer_keeps_is_expired() {
     expired(members(&mut tc, &n, &Value::Null), "the version no longer shown");
 }
 
-/// A page of a failed request is refused with its failure's reason; a cursor that does not read is
-/// refused as expiredResult, and one of another list naming the cursor, with no reason: a findings
-/// cursor given for members, a members cursor for findings and for sources.
 #[test]
 fn an_agents_page_of_a_failed_request_or_with_another_lists_cursor_is_refused() {
     use archforge_uml::methods::{EFFECTIVE_CANCEL, EFFECTIVE_FINDINGS, EFFECTIVE_MEMBERS, EFFECTIVE_SOURCES};
@@ -5022,11 +4457,6 @@ fn an_agents_page_of_a_failed_request_or_with_another_lists_cursor_is_refused() 
     }
 }
 
-/// Effective resolution end to end (AR-678): an agent's request (the MCP and control path) and the
-/// in-process query agree. Sales imports Billing, which imports Sales back, and merges Core; the
-/// agent's request is resolved by UML's own worker over its copy, and the context the agent is told
-/// it is about, queried in process over the live model, gives the same result, counts and pages of
-/// members. Neither changes the model, the revision or the undo history.
 #[test]
 fn an_agents_result_is_the_in_process_query_of_the_context_it_names() {
     use archforge_uml::effective::{Inspected, ResultContext, pages, resolve};
@@ -5086,10 +4516,6 @@ fn an_agents_result_is_the_in_process_query_of_the_context_it_names() {
     assert_eq!(history(&tc), before, "nothing authored changed");
 }
 
-/// A version's result is never served for current work (AR-678): with a version's result kept and
-/// current work at the revision it was at, a request for current work, from the view or an agent,
-/// is pending until a job for current work answers, the agent's, which answers the view asking
-/// alike too, and what is published is about the working revision.
 #[test]
 fn a_versions_result_is_never_served_for_current_work() {
     use crate::effective::worker::Progress;
@@ -5112,8 +4538,6 @@ fn a_versions_result_is_never_served_for_current_work() {
     assert_eq!((&ready["state"], ready["context"].get("version")), (&serde_json::json!("ready"), None), "{ready}");
 }
 
-/// A request cancelled, or failed at its deadline, asked again is retried (AR-678): a new request
-/// whose own job resolves it, published for its context.
 #[test]
 fn a_request_cancelled_or_past_its_deadline_asked_again_resolves() {
     use crate::effective::worker::{Failure, Progress};
@@ -5139,10 +4563,6 @@ fn a_request_cancelled_or_past_its_deadline_asked_again_resolves() {
     assert_eq!(published.result.header.context, worker_at(1, 1));
 }
 
-/// 399-C2: the words over an Effective contents result's card that say where it comes from agree
-/// with one another in every language: each result of several origins reads as the words of its
-/// single origins joined by `+`, so French's Local is the "Local" of "Local + Importé", never the
-/// metamodel's feminine "Locale". A result of no origin has none.
 #[test]
 fn the_origin_words_agree_in_every_language() {
     use archforge_uml::effective::Origins;
@@ -5166,10 +4586,6 @@ fn the_origin_words_agree_in_every_language() {
     set_language("en");
 }
 
-/// Properties sends an attribute's default only when it was edited (AR-937): retyped with the
-/// default left as shown, a String's `Don "x"` stays `Don "x"`, never the `\"` it is shown with, and
-/// a String of the most characters with a quote, longer as shown, still fits; a default typed is
-/// sent as typed.
 #[test]
 fn properties_leaves_an_unedited_default_out() {
     use crate::uml_panel::{MemberEdit, MemberKind, command_of, edit_of, modifier_refusal};
@@ -5196,10 +4612,6 @@ fn properties_leaves_an_unedited_default_out() {
     assert_eq!(command_of(&typed).1["default"], "Don \\\"y\\\"", "sent as typed");
 }
 
-/// The types the shell offers for a UML structure diagram, on New diagram's type step, in the
-/// Diagrams explorer and in Properties, are UML's own, in its order with its default first, so the
-/// shell never offers one `diagram.add` refuses, nor leaves one out (AR-957). Each has its own
-/// words in every language.
 #[test]
 fn a_structure_diagrams_types_are_umls_own() {
     use archforge_diagram::Notation as _;
@@ -5217,8 +4629,6 @@ fn a_structure_diagrams_types_are_umls_own() {
     set_language("en");
 }
 
-/// Each type's toolbar with its More leaves no tool of a UML structure diagram out of reach, and
-/// every row More may show draws what it makes beside its word (AR-961, AR-945).
 #[test]
 fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
     use archforge_shell_api::kinds::{DiagramKind as _, more_rows};
@@ -5249,15 +4659,6 @@ fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
     ctx.end_pass().textures_delta.clear();
 }
 
-// Objects in Models and Properties (AR-969).
-
-/// A context whose root package holds the package Snapshots, with the classes Person (name :
-/// String, age : Integer) and Employee, Employee specializing Person in the generalization set
-/// kind, then the objects don : Person, : Person, jim : Person, Employee, `:` and bare, in that
-/// order; and the package Crowd with `crowd` objects p00 : Person, p01 : Person and on. The profile
-/// Persistence, applied to Snapshots, puts «Entity» on Person with its table set, so the model holds
-/// a stereotype application with a slot of its own. With `slots`, the project reopened with don's
-/// slots name = "Don" and age = 30. Gives the context and the ids by name.
 fn objects_model(crowd: usize, slots: bool) -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
     let mut tc = context();
     let mut ids = std::collections::BTreeMap::new();
@@ -5337,16 +4738,12 @@ fn objects_model(crowd: usize, slots: bool) -> (TestContext, std::collections::B
     (tc, ids)
 }
 
-/// The rows Models gives for the package `package` with the filter `filter` and the rows `open`
-/// opened.
 fn package_tree(tc: &TestContext, package: Uuid, filter: &str, open: &[Uuid]) -> Vec<archforge_shell_api::notation_ui::Row> {
     let st = tc.session.as_ref().unwrap().doc();
     let expanded: std::collections::BTreeSet<Uuid> = open.iter().copied().collect();
     UmlUi.tree(st, st.by_uuid(package).unwrap(), &archforge_shell_api::notation_ui::Tree::new(st, filter, &expanded))
 }
 
-/// Folded, a package and a profile each have their own row alone, the same but for being open, whatever they
-/// hold, though none of that is built then.
 #[test]
 fn a_folded_package_says_the_same_of_itself_as_an_open_one() {
     let (mut tc, ids) = objects_model(2, true);
@@ -5372,13 +4769,10 @@ fn a_folded_package_says_the_same_of_itself_as_an_open_one() {
     }
 }
 
-/// The labels of `rows` of `kind`, in their order.
 fn labels_of(rows: &[archforge_shell_api::notation_ui::Row], kind: &str) -> Vec<String> {
     rows.iter().filter(|r| r.kind == kind).map(|r| r.label.clone()).collect()
 }
 
-/// 64 objects in a package are 64 object rows, one under the package each, though the model also
-/// holds a stereotype application, an instance specification with a slot, which is never a row.
 #[test]
 fn sixty_four_objects_in_a_package_are_sixty_four_rows_and_a_stereotype_application_none() {
     let (tc, ids) = objects_model(64, false);
@@ -5393,14 +4787,10 @@ fn sixty_four_objects_in_a_package_are_sixty_four_rows_and_a_stereotype_applicat
     assert_eq!(instances, 64 + 5 + 1, "the model holds the application besides the objects");
     let everywhere = package_tree(&tc, ids["Snapshots"], "", &[ids["Snapshots"], ids["Person"]]);
     assert_eq!(labels_of(&everywhere, "object").len(), 5, "Snapshots lists its own five objects and no application");
-    // Folded, the package opens onto them.
     let st = tc.session.as_ref().unwrap().doc();
     assert!(UmlUi.has_children(st, st.by_uuid(ids["Crowd"]).unwrap()));
 }
 
-/// An object's row says its header: its name then its classifiers, `don : Person`, `jim : Person,
-/// Employee`; anonymous, `: Person`; anonymous and unclassified, `:`; named and unclassified, its
-/// name alone. Its row comes after its package's classifiers and generalization sets.
 #[test]
 fn an_object_row_says_its_header_after_its_packages_classifiers_and_sets() {
     let (tc, ids) = objects_model(0, false);
@@ -5412,8 +4802,6 @@ fn an_object_row_says_its_header_after_its_packages_classifiers_and_sets() {
     assert!(kinds[first_object..].iter().all(|k| *k == "object"), "the objects come last: {kinds:?}");
 }
 
-/// An object with slots opens onto them, one row each under it, its feature then its values as a
-/// card writes them, `name = "Don"`; folded, it builds none. An object without slots does not open.
 #[test]
 fn an_open_object_lists_its_slots_under_it() {
     let (tc, ids) = objects_model(0, true);
@@ -5430,14 +4818,10 @@ fn an_open_object_lists_its_slots_under_it() {
     let st = tc.session.as_ref().unwrap().doc();
     let don = st.by_uuid(ids["don"]).unwrap();
     assert!(UmlUi.has_children(st, don) && UmlUi.foldable(st, st.by_uuid(ids["Snapshots"]).unwrap()).contains(&don));
-    // A slot sits under its object, in its package.
     let slot = archforge_uml::objects::slots(st, don)[0];
     assert_eq!(UmlUi.parents(st, slot), vec![don, st.by_uuid(ids["Snapshots"]).unwrap(), archforge_uml::commands::root_package(st).unwrap()]);
 }
 
-/// The filter matches an object's whole row, so `p42` finds `p42 : Person` and the package path
-/// above it, and nothing else; a slot's text finds its object's row too. Revealing an object opens
-/// its package path, and `+` beside it adds into its package.
 #[test]
 fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let (tc, ids) = objects_model(60, true);
@@ -5457,9 +4841,6 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
-/// The search lists each object by its header, as its row says it, `don : Person`, `: Person`,
-/// `:` and `bare`, with the object's icon, its kind then its package, `Object · Snapshots`; a
-/// stereotype application, an instance specification too, never (AR-936).
 #[test]
 fn the_search_lists_each_object_by_its_header_and_never_an_application() {
     let (tc, ids) = objects_model(2, false);
@@ -5482,9 +4863,6 @@ fn the_search_lists_each_object_by_its_header_and_never_an_application() {
     assert_eq!(listed, 5 + 2, "every object is listed, the application never");
 }
 
-/// New ▸ Object on a package, and `+` with something of the package selected, each add an
-/// anonymous, unclassified object there as one undo step, its name opened for typing in Models;
-/// renamed in place, it takes the name, and an empty one keeps it anonymous.
 #[test]
 fn new_object_adds_an_anonymous_unclassified_object_named_in_place() {
     use archforge_shell_api::cx::Request;
@@ -5501,7 +4879,6 @@ fn new_object_adds_an_anonymous_unclassified_object_named_in_place() {
     assert!(archforge_uml::objects::is_object(st, o) && archforge_uml::objects::header(st, o) == ":", "anonymous and unclassified");
     assert_eq!(UmlUi.rename(st, o), Some(("uml.object.rename", "object")), "renamed in place by its own command");
     assert!(tc.requests.iter().any(|r| matches!(r, Request::NameInModels(id, name) if *id == made && name.is_empty())), "{:?}", tc.requests);
-    // `+` beside an object adds another into the same package.
     let added = tc.cx(|cx| UmlUi.add(cx, "object", Some(o))).unwrap().unwrap();
     let st = tc.session.as_ref().unwrap().doc();
     assert_eq!(archforge_uml::commands::package_of(st, st.by_uuid(added.id).unwrap()), Some(crowd));
@@ -5510,10 +4887,6 @@ fn new_object_adds_an_anonymous_unclassified_object_named_in_place() {
     assert!(tc.cx(|cx| !archforge_shell_api::panels::refuse_empty_name_cx(cx, "uml.object.rename", "")), "an empty name is an anonymous one");
 }
 
-/// An object's Properties: its kind line names its package, its title is its header, and its name
-/// field holds its own name; renamed there, emptied to anonymous, given a classifier from the
-/// model's and one taken away, and moved to another package, each one undo step. A slot's Properties
-/// are its object's. In light and dark.
 #[test]
 fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -5543,7 +4916,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
             h.state_mut().session.as_mut().unwrap().redo().unwrap();
             h.run();
         };
-        // Renamed, then emptied: anonymous.
         retype(&mut h, "workspace.properties.name", "donald");
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         one_step(&mut h, "don : Person", "donald : Person");
@@ -5551,7 +4923,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(h.state().panels.notice, None, "{theme:?}: an empty name is no refusal");
         one_step(&mut h, "donald : Person", ": Person");
-        // A classifier added from the model's, after those it has.
         let at = rect_of(&h, crate::uml_objects::CLASSIFIER_ADD_ID).center();
         click(&mut h, at);
         let choices: Vec<String> = h
@@ -5562,8 +4933,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
             .filter(|e| e.id.starts_with(&format!("{}.", crate::uml_objects::CLASSIFIER_ADD_ID)))
             .map(|e| e.id.clone())
             .collect();
-        // The model's classifiers it does not have, the built-in types the model uses among them,
-        // never a stereotype or UML's own metaclass Class.
         let offered: Vec<String> = {
             let st = h.state().session.as_ref().unwrap().doc();
             crate::uml_objects::classifier_choices(st, st.by_uuid(ids["don"]).unwrap()).into_iter().map(|(_, l, _)| l).collect()
@@ -5574,11 +4943,9 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
         let employee = rect_of(&h, &format!("{}.{at}", crate::uml_objects::CLASSIFIER_ADD_ID)).center();
         click(&mut h, employee);
         one_step(&mut h, ": Person", ": Person, Employee");
-        // Person taken away from its row.
         let remove = rect_of(&h, &format!("{}.{}.remove", crate::uml_objects::CLASSIFIER_ROW_ID, ids["Person"])).center();
         click(&mut h, remove);
         one_step(&mut h, ": Person, Employee", ": Employee");
-        // Moved to Crowd.
         let at = rect_of(&h, crate::uml_objects::PACKAGE_ID).center();
         click(&mut h, at);
         let crowd = text_boxes(&h).into_iter().find(|(t, _)| t.ends_with("Crowd")).unwrap().1.center();
@@ -5589,7 +4956,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
         assert_eq!(archforge_uml::commands::package_of(st, don), st.by_uuid(ids["Crowd"]), "{theme:?}: moved");
         assert_eq!(revision(h.state()), before + 1, "{theme:?}: in one step");
         assert_eq!(UmlUi.words(st, don).unwrap().kind, "Object · in package Crowd · model");
-        // A slot shows its object's panel.
         let slot = archforge_uml::objects::slots(st, don)[0];
         let slot_id = st.uuid(slot).unwrap();
         assert_eq!(UmlUi.heading(st, slot).as_deref(), Some("Object"));
@@ -5597,7 +4963,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
         select(h.state_mut(), &slot_id.to_string());
         h.run();
         assert!(self::ids(&h).contains(&crate::uml_objects::PACKAGE_ID.to_string()), "{theme:?}: its object's panel");
-        // An unclassified object says how to classify it.
         select(h.state_mut(), &ids["nothing"].to_string());
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Classifiers · 0"), "{theme:?}");
@@ -5605,11 +4970,6 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
     }
 }
 
-/// An object's Value (AR-926), between its Classifiers and its Slots: typed and entered it is the
-/// object's specification, one undo step, read back into the field; a value none of its classifiers
-/// reads is refused under the field, which keeps the text, and nothing changes; emptied, it is
-/// cleared; Escape gives the typing up; and a value typed and left by moving the selection is
-/// written. In light and dark.
 #[test]
 fn an_objects_value_is_typed_in_its_properties_and_refused_under_its_field() {
     for theme in [Appearance::Light, Appearance::Dark] {
@@ -5662,8 +5022,6 @@ fn an_objects_value_is_typed_in_its_properties_and_refused_under_its_field() {
     }
 }
 
-/// Deleting an object says what goes with it, its slots counted, `2 slots go with it.`; an
-/// anonymous one is named by its header; a slot is not deleted on its own, and Models says why.
 #[test]
 fn deleting_an_object_says_its_slots_go_with_it() {
     let (mut tc, ids) = objects_model(0, true);
@@ -5685,9 +5043,6 @@ fn deleting_an_object_says_its_slots_go_with_it() {
     set_language("en");
 }
 
-/// Deleting an object says the links at it go with it, counted, a link from it to itself once, `2
-/// links go with it.`; a link is no instance of its association (AR-964). Deleting a link says
-/// nothing more, its slots going with it unsaid, and nothing keeps it (AR-968).
 #[test]
 fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     let (mut tc, ids) = links_model();
@@ -5707,9 +5062,6 @@ fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     set_language("en");
 }
 
-/// A value that names an object reads by that object in Models, where its text finds it, in its own
-/// Properties and on the card: by its name, or its header when it has none, and by its new name once
-/// it is renamed (AR-955).
 #[test]
 fn a_value_naming_an_object_reads_by_that_object_everywhere() {
     let (mut tc, ids) = objects_model(0, false);
@@ -5740,9 +5092,6 @@ fn a_value_naming_an_object_reads_by_that_object_everywhere() {
     }
 }
 
-/// Deleting an object says the values that name it, which go with it, counted and named by their
-/// slots; deleting a package says those naming the objects it takes along, and a package that hands
-/// its objects up says none (AR-955).
 #[test]
 fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     let (mut tc, ids) = objects_model(1, false);
@@ -5777,7 +5126,6 @@ fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     assert_eq!(goes_with(&mut beside, ids["Crowd"]), ["2 values go with it: : Person.friends, don.friends."]);
 }
 
-/// Two objects without a name whose slots lose a value are said by their headers, never by an id.
 #[test]
 fn deleting_an_object_names_the_slots_of_objects_without_a_name_by_their_headers() {
     let (mut tc, ids) = objects_model(1, false);
@@ -5792,14 +5140,6 @@ fn deleting_an_object_names_the_slots_of_objects_without_a_name_by_their_headers
     assert_eq!(goes_with(s, ids["jim"]), ["2 values go with it: : Person.boss, : Person.boss."]);
 }
 
-// Links in Models (AR-968).
-
-/// [`objects_model`] with two objects in Crowd, then the class Dog and the object rex : Dog in
-/// Snapshots; the association parenthood from Person, role father, to Person, role son; the 3-ary
-/// association walk among Person, Person and Dog; and the links don —father/son— jim, don
-/// —father/son— don and walk(don, jim, rex) in Snapshots, and p00 —father/son— p01 in Crowd. Gives
-/// the context and the ids by name, each link's by its ends, `don-jim`, `don-don`, `walk` and
-/// `p00-p01`.
 fn links_model() -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
     let (mut tc, mut ids) = objects_model(2, false);
     let s = tc.session.as_mut().unwrap();
@@ -5829,12 +5169,6 @@ fn links_model() -> (TestContext, std::collections::BTreeMap<String, Uuid>) {
     (tc, ids)
 }
 
-/// A package's links are rows of the package after its objects, in its order, each by its ends:
-/// `don —father/son— jim`, a link to itself naming its object twice, and a 3-ary one its
-/// association's name with its objects, `walk(don, jim, rex)`; each with the link's icon, opening
-/// onto nothing and dragged nowhere. A link sits in its own package's rows alone, and a package
-/// holding only links opens onto them. The stereotype application on Person, an instance
-/// specification too, is never a row.
 #[test]
 fn links_are_rows_of_their_package_after_its_objects_each_by_its_ends() {
     let (mut tc, ids) = links_model();
@@ -5849,8 +5183,6 @@ fn links_are_rows_of_their_package_after_its_objects_each_by_its_ends() {
     assert_eq!(links.iter().map(|r| r.id).collect::<Vec<_>>(), [ids["don-jim"], ids["don-don"], ids["walk"]], "in the package's order");
     let crowd = package_tree(&tc, ids["Crowd"], "", &[ids["Crowd"]]);
     assert_eq!(labels_of(&crowd, "link"), ["p00 —father/son— p01"], "Crowd lists its own link alone");
-    // No row for the application: every row's element is a package, a classifier, a member, a
-    // set, an object or a link.
     let st = tc.session.as_ref().unwrap().doc();
     let instances = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).count();
     assert_eq!(instances, 6 + 2 + 4 + 1, "the model holds the application besides the objects and links");
@@ -5858,7 +5190,6 @@ fn links_are_rows_of_their_package_after_its_objects_each_by_its_ends() {
     let all = package_tree(&tc, root, "", &[root, ids["Snapshots"], ids["Crowd"]]);
     let instance_rows = all.iter().filter(|r| st.class_of(r.obj).ok() == Some(archforge_uml::INSTANCE_SPECIFICATION)).count();
     assert_eq!(instance_rows, 6 + 2 + 4, "a row for each object and link, none for the application");
-    // A package holding only a link opens onto it.
     let only = run(&mut tc, "uml.package.add", serde_json::json!({ "name": "Only links" })).unwrap()["id"].as_str().unwrap().to_string();
     let ends = [ids["p00"].to_string(), ids["p01"].to_string()];
     run(&mut tc, "uml.link.add", serde_json::json!({ "association": ids["parenthood"].to_string(), "ends": ends, "package": only })).unwrap();
@@ -5870,9 +5201,6 @@ fn links_are_rows_of_their_package_after_its_objects_each_by_its_ends() {
     assert_eq!(labels_of(&package_tree(&tc, only, "", &[only]), "link"), ["p00 —father/son— p01"]);
 }
 
-/// The filter matches a link's whole row: a role finds every link that plays it, with the package
-/// path above each, and a link's own text finds it alone. Revealing a link opens its package path,
-/// and `+` beside it adds into its package.
 #[test]
 fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let (tc, ids) = links_model();
@@ -5905,9 +5233,6 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
 }
 
-/// A link selected is named by its ends, under its kind line, `Link of parenthood · in package
-/// Snapshots · model`, and a sentence that asks about it says the same; it has no name, so it never
-/// renames in place.
 #[test]
 fn a_link_selected_is_named_by_its_ends_and_never_renames() {
     let (tc, ids) = links_model();
@@ -5927,7 +5252,6 @@ fn a_link_selected_is_named_by_its_ends_and_never_renames() {
     set_language("en");
 }
 
-/// Adding a link adds its row, as one undo step: undone, the row goes, and redone, it comes back.
 #[test]
 fn undoing_a_link_add_takes_its_row_away_and_redo_brings_it_back() {
     let (mut tc, ids) = links_model();
@@ -5942,10 +5266,6 @@ fn undoing_a_link_add_takes_its_row_away_and_redo_brings_it_back() {
     assert_eq!(links(&tc), all);
 }
 
-/// The search lists each link by its ends, as its row says it, `don —father/son— jim` and
-/// `walk(don, jim, rex)`, with the link's icon, its kind then its package, `Link · Snapshots`; the
-/// stereotype application never. Chosen, a link brings into view the object its first end names,
-/// on a diagram that shows that object (AR-934).
 #[test]
 fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
     let (tc, ids) = links_model();
@@ -5968,8 +5288,6 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
     assert_eq!(listed, 6 + 2 + 4, "every object and link is listed, the application never");
 }
 
-/// A link whose first end a merge emptied, chosen in the search, brings into view the object the
-/// next end names, so that it is still found on a diagram (AR-946).
 #[test]
 fn a_link_whose_first_end_names_no_object_shows_its_next_ends_object() {
     let (mut tc, ids) = links_model();
@@ -5984,11 +5302,6 @@ fn a_link_whose_first_end_names_no_object_shows_its_next_ends_object() {
     assert_eq!(UmlUi.shown(st, st.by_uuid(link).unwrap()), st.by_uuid(ids["jim"]), "jim, at its second end");
 }
 
-// A classifier's instances in its Properties (AR-970).
-
-/// The Instances section of the selected classifier alone, drawn as its Properties draw it, at the
-/// window's right from the top: a class's whole panel says Models ▸ New inside, which the harness's
-/// faces cannot draw. The offscreen screens draw the whole panel.
 fn instances_alone(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
     let mut h = testing::harness(tc, "en", theme == Appearance::Dark, size, |cx, ui, p| {
         let full = ui.max_rect();
@@ -6004,7 +5317,6 @@ fn instances_alone(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harn
     h
 }
 
-/// The rows of a classifier's Instances the last frame drew, by the objects' ids, top to bottom.
 fn instance_rows(h: &Harness<'static, TestContext>) -> Vec<Uuid> {
     let stem = format!("{}.", crate::uml_objects::INSTANCE_ROW_ID);
     let mut rows: Vec<(f32, Uuid)> =
@@ -6013,10 +5325,6 @@ fn instance_rows(h: &Harness<'static, TestContext>) -> Vec<Uuid> {
     rows.into_iter().map(|(_, id)| id).collect()
 }
 
-/// Person's Instances read `Instances · 5`: the objects it classifies itself, jim among them as a
-/// Person and an Employee, by package in Models' order, then in each package's order, each row its
-/// header; those of Crowd, another package than Person's, say `Crowd` after it on their row. A
-/// click on a row selects the object and opens its package's rows in Models. In light and dark.
 #[test]
 fn a_classifiers_instances_list_its_objects_and_a_click_selects_one() {
     use archforge_shell_api::cx::Request;
@@ -6047,12 +5355,8 @@ fn a_classifiers_instances_list_its_objects_and_a_click_selects_one() {
     }
 }
 
-/// An object of another package whose header is wider than most of the row, but fits beside its
-/// short package's name, shows whole, never cut short, `Crowd` after it on its row: the header is
-/// cut only where the path needs the room.
 #[test]
 fn a_long_header_beside_a_short_package_shows_whole() {
-    /// The galleys painted whose text starts with `stem`: their box and whether they were cut.
     fn cut(h: &Harness<'static, TestContext>, stem: &str) -> Vec<(egui::Rect, bool)> {
         fn walk(s: &egui::Shape, stem: &str, out: &mut Vec<(egui::Rect, bool)>) {
             match s {
@@ -6086,9 +5390,6 @@ fn a_long_header_beside_a_short_package_shows_whole() {
     assert!(crowd.is_some_and(|(_, r)| r.left() > at.right()), "Crowd after it on its row");
 }
 
-/// A classifier's Instances follow its objects: Employee's lists jim; jim reclassified as Person
-/// alone, it lists none and says so; undone, jim again; an object of Employee added in Crowd, two.
-/// An association class and a nested class list theirs as any classifier does.
 #[test]
 fn a_classifiers_instances_grow_and_shrink_with_its_objects_and_undo() {
     let (tc, ids) = objects_model(0, false);
@@ -6114,7 +5415,6 @@ fn a_classifiers_instances_grow_and_shrink_with_its_objects_and_undo() {
     select(h.state_mut(), &ids["Employee"].to_string());
     h.run();
     assert!(shows(&h, "Instances · 2") && instance_rows(&h) == [ids["jim"], kim], "{:?}", painted(&h));
-    // An association class and a nested class, each with an object.
     let snapshots = ids["Snapshots"].to_string();
     let line = execute(&mut h, "uml.association-class.add", serde_json::json!({ "from": person, "to": employee, "name": "Line" })).unwrap();
     let nested = execute(&mut h, "uml.nested.add", serde_json::json!({ "owner": person, "name": "Address" })).unwrap();
@@ -6127,8 +5427,6 @@ fn a_classifiers_instances_grow_and_shrink_with_its_objects_and_undo() {
     }
 }
 
-/// A classifier no object instantiates says so on a muted line under `Instances · 0`, and the body
-/// reaches that line, though it holds no control, so Properties scrolls down to it.
 #[test]
 fn no_instance_is_said_on_a_line_the_body_reaches() {
     let (mut tc, ids) = objects_model(0, false);
@@ -6140,7 +5438,6 @@ fn no_instance_is_said_on_a_line_the_body_reaches() {
     assert!(h.state().registry.reach() >= said.bottom(), "the body reaches {said:?}: {}", h.state().registry.reach());
 }
 
-/// An association class's Properties end with its Instances, as a class's do.
 #[test]
 fn an_association_classs_properties_end_with_its_instances() {
     let (mut tc, ids) = objects_model(0, false);
@@ -6157,8 +5454,6 @@ fn an_association_classs_properties_end_with_its_instances() {
     assert!(instances > operations, "after its members");
 }
 
-/// Sixty of Person's objects are sixty rows under `Instances · 60`, each a row's height below the
-/// last, every one drawn so Properties scrolls to the last as it does for any long section.
 #[test]
 fn sixty_instances_are_sixty_rows_one_under_another() {
     let (tc, ids) = objects_model(57, false);
@@ -6173,11 +5468,6 @@ fn sixty_instances_are_sixty_rows_one_under_another() {
     assert!(tops.windows(2).all(|w| (w[1] - w[0] - archforge_shell_api::panels::ROW).abs() < 0.5), "{tops:?}");
 }
 
-/// Release only (AR-969): how long Models takes to build the rows of one open package holding 500
-/// objects, each `pNNN : Person`, against one holding 500 classes, in the same model. Each is timed
-/// 9 times, alternating, and given as its median and range; the objects' rows take at most twice
-/// the classes'. Run with `cargo test -p archforge-uml-ui --release --lib -- --ignored --nocapture
-/// models_rows_of_500`.
 #[test]
 #[ignore = "run with --release for the numbers"]
 fn models_rows_of_500_objects_against_500_classes() {
@@ -6209,11 +5499,6 @@ fn models_rows_of_500_objects_against_500_classes() {
     assert!(o <= 2.0 * c, "500 objects' rows take {o:.3} ms, more than twice 500 classes' {c:.3} ms");
 }
 
-/// Release only (AR-968): how long Models takes to build the rows of one open package holding 1,000
-/// links, each `pNN —father/son— pMM` between Crowd's 50 objects, against one holding 1,000
-/// classes, in the same model. Each is timed 9 times, alternating, and given as its median and
-/// range; the links' rows take at most twice the classes'. Run with `cargo test -p
-/// archforge-uml-ui --release --lib -- --ignored --nocapture models_rows_of_1000`.
 #[test]
 #[ignore = "run with --release for the numbers"]
 fn models_rows_of_1000_links_against_1000_classes() {

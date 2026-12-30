@@ -1,12 +1,6 @@
-//! A tool picked in the toolbar or the Model menu gives the canvas the keys, as a press on the
-//! canvas does: Escape puts it down at once, with nothing clicked on the canvas before and after a
-//! Models row had the keys, so the next click on the canvas places nothing.
-
 use super::*;
 use crate::canvas::Tool;
 
-/// The toolbar's tools on the sketch's diagram, the shared ones and the kind's, with what each
-/// arms.
 const TOOLS: [(&str, Tool); 6] = [
     ("select", Tool::Select),
     ("pan", Tool::Pan),
@@ -16,8 +10,6 @@ const TOOLS: [(&str, Tool); 6] = [
     ("inherit", Tool::Connect("inherit")),
 ];
 
-/// The Model menu's rows on the sketch's diagram, the kind's and the shared ones, with what each
-/// arms.
 const ROWS: [(&str, Tool); 4] = [
     ("model.sketch-class", Tool::Place("class")),
     ("model.sketch-inherit", Tool::Connect("inherit")),
@@ -25,28 +17,19 @@ const ROWS: [(&str, Tool); 4] = [
     ("model.link", Tool::Link),
 ];
 
-/// How a tool is picked.
 #[derive(Clone, Copy, Debug)]
 enum Pick {
-    /// A click on its toolbar button, `workspace.tools.<key>`.
     Toolbar,
-    /// A click on its row of the in-window Model menu, `strip.menu.row.<key>`.
     MenuBar,
-    /// Its row run as the native menu runs it, with no press in the window.
     NativeMenu,
 }
 
-/// What a put-down tool must leave as it was: the model's revision, its elements alive, whether
-/// undo and redo can run, and the nodes the canvas draws.
 fn model_and_history(h: &Harness<'static, Shell>) -> (u64, usize, bool, bool, usize) {
     let s = h.state().session.as_ref().unwrap();
     let nodes = ids(h).iter().filter(|i| i.starts_with("workspace.canvas.node.")).count();
     (s.revision(), s.doc().alive().count(), s.can_undo(), s.can_redo(), nodes)
 }
 
-/// Picks the tool `key_` the way `pick` says on a fresh sketch diagram (after a click on a Models
-/// row, with `row_first`), presses Escape and clicks the canvas's empty corner: the tool is down,
-/// nothing is placed or opened, and the model and its history are as they were.
 fn put_down_by_escape(pick: Pick, key_: &str, armed: Tool, row_first: bool) {
     let (mut h, ..) = sketch_harness();
     h.state_mut().in_window_menu = matches!(pick, Pick::MenuBar);
@@ -90,8 +73,6 @@ fn put_down_by_escape(pick: Pick, key_: &str, armed: Tool, row_first: bool) {
     assert!(sketch_calls().is_empty(), "{pick:?} {key_}: the kind was asked to place or connect nothing: {:?}", sketch_calls());
 }
 
-/// Every tool of the toolbar, picked on a diagram whose canvas was never clicked, is put down by
-/// the next Escape, and the click after it places nothing.
 #[test]
 fn escape_puts_a_tool_picked_in_the_toolbar_down_at_once() {
     for (key_, armed) in TOOLS {
@@ -99,8 +80,6 @@ fn escape_puts_a_tool_picked_in_the_toolbar_down_at_once() {
     }
 }
 
-/// The same after a Models row had the keys: the toolbar's press takes them from Models and gives
-/// them to the canvas.
 #[test]
 fn escape_puts_a_toolbar_tool_down_after_a_models_row_had_the_keys() {
     for (key_, armed) in TOOLS {
@@ -108,10 +87,6 @@ fn escape_puts_a_toolbar_tool_down_after_a_models_row_had_the_keys() {
     }
 }
 
-/// Every row of the Model menu, in the window's menu bar or as the native menu runs it, on a
-/// diagram whose canvas was never clicked and after a Models row had the keys, arms a tool the next
-/// Escape puts down, and the click after it places nothing. The native menu presses nothing in the
-/// window, so only the pick itself takes the keys from Models.
 #[test]
 fn escape_puts_a_tool_picked_in_the_model_menu_down_at_once() {
     for pick in [Pick::MenuBar, Pick::NativeMenu] {

@@ -1,30 +1,23 @@
-//! Shared helpers: the workspace root, running tools, a small TOML reader, file walking.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The workspace root: the parent of this crate's manifest directory, wherever the target
-/// directory is.
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The cargo that runs this task runner.
 pub fn cargo() -> Command {
     let mut c = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string()));
     c.current_dir(root());
     c
 }
 
-/// Runs a command, inheriting the terminal; Err when it fails or cannot start.
 pub fn run(mut cmd: Command) -> Result<(), String> {
     let shown = format!("{cmd:?}");
     let status = cmd.status().map_err(|e| format!("{shown}: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{shown} exited with {status}")) }
 }
 
-/// One table of a TOML file: its name, whether it is an array entry, and its key-value pairs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Table {
     pub name: String,
@@ -32,8 +25,6 @@ pub struct Table {
     pub values: BTreeMap<String, String>,
 }
 
-/// Reads the subset of TOML these files use: comments, `[table]`, `[[array]]` and
-/// `key = value` with string, number or boolean values. Anything else is an error naming the line.
 pub fn toml(text: &str) -> Result<Vec<Table>, String> {
     let mut tables = vec![Table::default()];
     for (n, raw) in text.lines().enumerate() {
@@ -74,9 +65,6 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
-/// Every regular file under `dir`, sorted, as paths relative to the workspace root. Symbolic links
-/// are not followed, so a link cycle cannot make the walk endless. A folder's listing that fails
-/// part way is an error, so no check passes on the files listed before it alone.
 pub fn walk(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -97,19 +85,10 @@ pub fn walk(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-/// Every regular file under `dir`, sorted, as paths under `dir`, for a check that must read every
-/// file in its scope. Unlike [`walk`], nothing in scope is passed over: a folder that cannot be
-/// opened, a listing that fails part way and an entry whose kind cannot be read are each an error
-/// naming its path. A folder whose name `skip` lists is left out before it is opened, so one that
-/// cannot be opened is no error. A symbolic link is skipped and never followed, so a link cycle
-/// cannot make the walk endless, and so is any other entry that is neither a folder nor a regular
-/// file.
 pub fn walk_strict(dir: &Path, skip: &[&str]) -> Result<Vec<PathBuf>, String> {
     walk_strict_with(dir, skip, |d| std::fs::read_dir(d), std::fs::DirEntry::file_type)
 }
 
-/// [`walk_strict`] with the folder listing (`open`) and an entry's kind (`kind_of`) given, so a test
-/// can make either fail on a filesystem that never would.
 fn walk_strict_with(
     dir: &Path,
     skip: &[&str],
@@ -137,8 +116,6 @@ fn walk_strict_with(
     Ok(out)
 }
 
-/// A new, empty folder of a test's own under the temp dir, removed with everything in it when
-/// dropped, a panic included; folders it locked are opened again first, so they can be removed.
 #[cfg(test)]
 pub struct Scratch {
     pub path: PathBuf,
@@ -147,8 +124,6 @@ pub struct Scratch {
 
 #[cfg(test)]
 impl Scratch {
-    /// Creates the folder, named with `name`, the process id, the time and an attempt; never adopts
-    /// one that already exists.
     pub fn new(name: &str) -> Result<Scratch, String> {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
         for attempt in 0..16u32 {
@@ -162,7 +137,6 @@ impl Scratch {
         Err(format!("no free temporary folder for {name}"))
     }
 
-    /// Writes `text` to `rel` under the folder, making the folders on the way.
     pub fn file(&self, rel: &str, text: &str) -> std::io::Result<()> {
         let path = self.path.join(rel);
         if let Some(parent) = path.parent() {
@@ -171,8 +145,6 @@ impl Scratch {
         std::fs::write(path, text)
     }
 
-    /// Takes every permission from the folder `rel`, so this user cannot open it; false when it
-    /// still opens (as root, say), where a test of an unreadable folder shows nothing.
     #[cfg(unix)]
     pub fn lock(&self, rel: &str) -> std::io::Result<bool> {
         use std::os::unix::fs::PermissionsExt;
@@ -185,7 +157,6 @@ impl Scratch {
 
 #[cfg(test)]
 impl Drop for Scratch {
-    /// Opens the locked folders again and removes the whole folder.
     fn drop(&mut self) {
         #[cfg(unix)]
         for path in self.locked.borrow().iter() {
@@ -209,7 +180,6 @@ mod tests {
         assert!(toml("nonsense").is_err());
     }
 
-    /// A tree of two folders deep with a file at each level: `x.rs`, `a/y.rs`, `a/b/z.rs`.
     fn tree(name: &str) -> Scratch {
         let s = Scratch::new(name).unwrap();
         for rel in ["x.rs", "a/y.rs", "a/b/z.rs"] {
@@ -218,8 +188,6 @@ mod tests {
         s
     }
 
-    /// A folder in scope that cannot be opened stops the strict walk with an error naming it, never
-    /// a list of the files found elsewhere (CodeRabbit on #572).
     #[test]
     fn a_folder_the_strict_walk_cannot_open_is_an_error_naming_it() {
         let s = tree("unopened");
@@ -230,8 +198,6 @@ mod tests {
         assert_eq!(walk_strict(&s.path, &[]), Ok(vec![s.path.join("a/b/z.rs"), s.path.join("a/y.rs"), s.path.join("x.rs")]));
     }
 
-    /// An entry whose kind cannot be read stops the strict walk with an error naming it, never a
-    /// silent skip (CodeRabbit on #572).
     #[test]
     fn an_entry_whose_kind_the_strict_walk_cannot_read_is_an_error_naming_it() {
         let s = tree("unknown-kind");
@@ -240,8 +206,6 @@ mod tests {
         assert_eq!(walked, Err(format!("{}: what this entry is cannot be read, so it is not checked: no kind", s.path.join("a/y.rs").display())));
     }
 
-    /// A skipped folder is left out before it is opened, so one that cannot be opened is no error;
-    /// only a folder of that name is skipped.
     #[test]
     fn a_folder_the_strict_walk_skips_is_never_opened() {
         let s = tree("skipped");
@@ -254,7 +218,6 @@ mod tests {
         assert!(walk_strict_with(&s.path, &["c"], open, std::fs::DirEntry::file_type).is_err(), "the folder is opened when not skipped");
     }
 
-    /// A symbolic link, to a file, to a folder or to nothing, is skipped and never followed.
     #[cfg(unix)]
     #[test]
     fn the_strict_walk_skips_links() {

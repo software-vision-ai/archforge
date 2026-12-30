@@ -1,6 +1,4 @@
 #!/bin/sh
-# FreeBSD: a tarball built inside a FreeBSD 14 virtual machine, with a content check.
-# usage: package.sh <version>
 . "$(dirname "$0")/../common.sh"
 
 version=${1:?usage: package.sh <version>}

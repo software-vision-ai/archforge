@@ -1,11 +1,3 @@
-//! A short-lived `codex app-server` for Settings: what account Codex is signed in with, signing in
-//! with an API key or ChatGPT (in the browser or with a device code), signing out, and the models
-//! offered. It runs in a scratch folder of its own (`codex-<pid>-<n>` in the workspace, removed when
-//! it is dropped) with Archforge's private `CODEX_HOME`, where the ChatGPT sign-in is kept.
-//!
-//! Every call blocks its caller up to the smaller of its `timeout` and the request timeout for each
-//! request it makes, so it belongs on a worker thread; no call waits past its caller's deadline.
-
 use std::collections::VecDeque;
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -18,36 +10,21 @@ use super::{CodexHome, CredentialStore, checked_api_key, initialize, timeout_che
 use crate::folder::ScratchFolder;
 use crate::{AgentError, ErrorKind, Exit, Limits, Runtime, RuntimeKind, SpawnRequest, Workspace, spawn};
 
-/// The most events an account process keeps for [`CodexAccount::next_event`]; past it the oldest go
-/// (logged).
 const MAX_QUEUED_EVENTS: usize = 256;
-/// The longest sign-in address taken from Codex, in bytes.
 pub const MAX_URL_BYTES: usize = 8 * 1024;
-/// The longest device code taken from Codex, in bytes.
 pub const MAX_USER_CODE_BYTES: usize = 32;
-/// The longest model list cursor passed back to Codex, in bytes.
 pub const MAX_CURSOR_BYTES: usize = 64 * 1024;
-/// The most model list pages read for one [`CodexAccount::models`].
 pub const MAX_MODEL_PAGES: usize = 64;
-/// The most models one [`CodexAccount::models`] answers.
 pub const MAX_MODELS: usize = 4096;
-/// The longest email, plan or model text kept, in bytes.
 const MAX_TEXT_BYTES: usize = 320;
-/// The most sign-ins whose start timed out that are remembered, to cancel one that starts late.
 const MAX_LATE_LOGINS: usize = 16;
-/// The error text Codex 0.166.0 gives a sign-in cancelled with `account/login/cancel`.
 pub const LOGIN_NOT_COMPLETED: &str = "Login was not completed";
-/// The error text Codex 0.166.0 gives a browser sign-in cancelled with `account/login/cancel`: its
-/// login server's error, prefixed (`codex-rs/app-server` and `codex-rs/login/src/server.rs`).
 pub const BROWSER_LOGIN_NOT_COMPLETED: &str = "Login server error: Login was not completed";
 
-/// The id Codex gives a sign-in in progress: a UUID, checked before it is ever sent back.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct LoginId(String);
 
 impl LoginId {
-    /// `raw` when it is a UUID (`8-4-4-4-12` hexadecimal digits, either case), as Codex makes its
-    /// login ids; anything else is `None`. The value is kept exactly as given, never cut.
     pub fn checked(raw: &str) -> Option<LoginId> {
         let groups: Vec<&str> = raw.split('-').collect();
         let lengths = [8, 4, 4, 4, 12];
@@ -57,21 +34,17 @@ impl LoginId {
         shaped.then(|| LoginId(raw.to_owned()))
     }
 
-    /// The id as Codex gave it.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 impl fmt::Debug for LoginId {
-    /// Writes the id's length only.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "LoginId({} bytes)", self.0.len())
     }
 }
 
-/// A ChatGPT sign-in in the browser: open `auth_url`; Codex receives the answer on its local port
-/// and reports the end with [`AccountEvent::LoginCompleted`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct BrowserLogin {
     pub login_id: LoginId,
@@ -79,14 +52,11 @@ pub struct BrowserLogin {
 }
 
 impl fmt::Debug for BrowserLogin {
-    /// Writes lengths only: the address carries the sign-in's state.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BrowserLogin").field("login_id", &self.login_id).field("auth_url_bytes", &self.auth_url.len()).finish()
     }
 }
 
-/// A ChatGPT sign-in with a device code: show `verification_url` and `user_code`; Codex reports the
-/// end with [`AccountEvent::LoginCompleted`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceLogin {
     pub login_id: LoginId,
@@ -95,7 +65,6 @@ pub struct DeviceLogin {
 }
 
 impl fmt::Debug for DeviceLogin {
-    /// Writes lengths only: the code signs the person in.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DeviceLogin")
             .field("login_id", &self.login_id)
@@ -105,19 +74,14 @@ impl fmt::Debug for DeviceLogin {
     }
 }
 
-/// What Codex is signed in with.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Account {
-    /// An API key.
     ApiKey,
-    /// A ChatGPT account, its email and plan as Codex says them (cut short).
     ChatGpt { email: Option<String>, plan: Option<String> },
-    /// Another kind Archforge does not offer; `kind` is its name, cleaned.
     Other { kind: String },
 }
 
 impl fmt::Debug for Account {
-    /// Writes the kind and plan; the email by its length only.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Account::ApiKey => f.write_str("ApiKey"),
@@ -129,64 +93,41 @@ impl fmt::Debug for Account {
     }
 }
 
-/// The answer to `account/read`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountState {
-    /// `None` when signed out.
     pub account: Option<Account>,
-    /// Whether the model provider needs an OpenAI sign-in at all.
     pub requires_openai_auth: bool,
 }
 
-/// How a sign-in ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoginOutcome {
-    /// Signed in.
     SignedIn,
-    /// Cancelled with [`CodexAccount::cancel_login`] (Codex says [`LOGIN_NOT_COMPLETED`] for a device
-    /// code, [`BROWSER_LOGIN_NOT_COMPLETED`] for the browser).
     Cancelled,
-    /// Failed; `detail` is Codex's words, cut short, for the log.
     Failed { detail: String },
 }
 
-/// What `account/login/cancel` found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CancelStatus {
-    /// The sign-in was cancelled.
     Canceled,
-    /// No sign-in with that id was running.
     NotFound,
 }
 
-/// A model Codex offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelInfo {
-    /// The id to ask for.
     pub id: String,
-    /// The name to show.
     pub display_name: String,
-    /// Whether Codex hides it from its own picker.
     pub hidden: bool,
-    /// Whether it is Codex's default.
     pub is_default: bool,
 }
 
-/// What an account process reports between calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountEvent {
-    /// A sign-in ended (`account/login/completed`); `login_id` is `None` for an API key's.
     LoginCompleted { login_id: Option<LoginId>, outcome: LoginOutcome },
-    /// The account changed (`account/updated`): `auth_mode` is how Codex is now signed in (`apikey`,
-    /// `chatgpt`, …, cleaned), `None` when signed out.
     AccountUpdated { auth_mode: Option<String> },
-    /// The process ended; `error` says why when the end was not asked for with `shutdown`.
     Ended { exit: Option<Exit>, error: Option<AgentError> },
 }
 
-/// A running account process.
 pub struct CodexAccount {
-    // Declared first, so the process is ended before its folder is removed.
     conn: Conn,
     store: CredentialStore,
     request_timeout: Duration,
@@ -194,13 +135,11 @@ pub struct CodexAccount {
     late_logins: VecDeque<u64>,
     skipped: u64,
     ended: bool,
-    /// Why the process ended, for every call after the end.
     end_reason: Option<AgentError>,
     scratch: ScratchFolder,
 }
 
 impl fmt::Debug for CodexAccount {
-    /// Writes the process and counts, never a line or a value Codex sent.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CodexAccount")
             .field("conn", &self.conn)
@@ -213,12 +152,6 @@ impl fmt::Debug for CodexAccount {
 }
 
 impl CodexAccount {
-    /// Starts `codex app-server` with `store` and Archforge's private `CODEX_HOME` in a new scratch
-    /// folder of `workspace`, and makes the handshake: one request (`initialize`, waited for up to
-    /// the smaller of `timeout` and `request_timeout`, counted from the call with the folder and the
-    /// start), then the `initialized` notification. A Codex whose handshake names a version outside
-    /// the accepted range is refused; a newer one than tested is logged. Any failure ends the
-    /// process (it is dropped) and removes the folder.
     pub fn start(
         runtime: &Runtime,
         workspace: &Workspace,
@@ -240,7 +173,6 @@ impl CodexAccount {
         }
         timeout_check(request_timeout)?;
         limits.check()?;
-        // The setup below counts against the caller's time too.
         let deadline = deadline_in(timeout.min(request_timeout));
         let scratch = workspace.scratch("codex")?;
         let folder = scratch
@@ -266,36 +198,24 @@ impl CodexAccount {
         Ok(account)
     }
 
-    /// The scratch folder the process runs in.
     pub fn folder(&self) -> Option<&crate::ConversationFolder> {
         self.scratch.folder()
     }
 
-    /// How many output lines were not understood so far.
     pub fn skipped(&self) -> u64 {
         self.skipped
     }
 
-    /// The runtime process, for its id and the end of its error stream.
     pub fn process(&self) -> &crate::RuntimeProcess {
         self.conn.process()
     }
 
-    /// `account/read`, one request: what Codex is signed in with. `refresh` asks Codex to refresh a
-    /// ChatGPT sign-in first, which goes on the network. `requiresOpenaiAuth` must be a boolean, else
-    /// the answer is unreadable; a missing or null `account` means signed out. An expired ChatGPT
-    /// sign-in is [`ErrorKind::SignInExpired`] (only Codex's exact refresh sentences, code -32603).
     pub fn read(&mut self, refresh: bool, timeout: Duration) -> Result<AccountState, AgentError> {
         let deadline = self.deadline(timeout);
         let answer = self.call("account/read", Some(json!({ "refreshToken": refresh })), deadline, None)?;
         account_state(&answer)
     }
 
-    /// `account/login/start` with an API key, one request: the key goes to Codex in that request
-    /// alone, over its standard input, in a buffer overwritten once written; it is never written to a
-    /// file, the keychain or the command line. Only for an account process with the ephemeral store
-    /// (owner decision), refused otherwise; a key with characters JSON would have to escape is
-    /// refused before anything is sent. A refusal by Codex is [`ErrorKind::InvalidCredential`].
     pub fn login_api_key(&mut self, key: &archforge_secrets::Secret, timeout: Duration) -> Result<(), AgentError> {
         if self.store != CredentialStore::Ephemeral {
             return Err(AgentError::InvalidSetting {
@@ -306,7 +226,6 @@ impl CodexAccount {
         }
         checked_api_key(key)?;
         let deadline = self.deadline(timeout);
-        // Scrubbed from everything Codex writes from now on, as Codex may echo what it was sent.
         let scrub = archforge_secrets::Secret::new(key.expose().to_owned()).map_err(|e| AgentError::InvalidSetting {
             setting: "Codex API key",
             bytes: 0,
@@ -324,13 +243,6 @@ impl CodexAccount {
         }
     }
 
-    /// A ChatGPT sign-in in the browser: `account/login/start` with `chatgpt`. Its address must be an
-    /// `https` address of printable characters with a host and no user part, at most
-    /// [`MAX_URL_BYTES`]; its login id a UUID. When Codex's answer fails that check, the sign-in is
-    /// cancelled with a second request, `account/login/cancel`, but only when the login id Codex gave
-    /// passes [`LoginId::checked`] (it is sent back exactly as given, never a cut or shown form), and
-    /// the call fails. So it makes one request, or two when Archforge refuses the answer. Refused for
-    /// the ephemeral store, where a sign-in would end with the process.
     pub fn login_chatgpt(&mut self, timeout: Duration) -> Result<BrowserLogin, AgentError> {
         self.check_chatgpt_store()?;
         let deadline = self.deadline(timeout);
@@ -347,10 +259,6 @@ impl CodexAccount {
         self.refused_login(checked, raw_id, deadline)
     }
 
-    /// A ChatGPT sign-in with a device code: `account/login/start` with `chatgptDeviceCode`. Its
-    /// address is checked as [`CodexAccount::login_chatgpt`] checks it, its code must be 1 to
-    /// [`MAX_USER_CODE_BYTES`] ASCII letters, digits and hyphens, its login id a UUID; a refused
-    /// answer is cancelled the same way. One request, or two when Archforge refuses the answer.
     pub fn login_device_code(&mut self, timeout: Duration) -> Result<DeviceLogin, AgentError> {
         self.check_chatgpt_store()?;
         let deadline = self.deadline(timeout);
@@ -373,8 +281,6 @@ impl CodexAccount {
         self.refused_login(checked, raw_id, deadline)
     }
 
-    /// `account/login/cancel`, one request: stops the sign-in `login_id`. Its end then comes as
-    /// [`AccountEvent::LoginCompleted`] with [`LoginOutcome::Cancelled`].
     pub fn cancel_login(&mut self, login_id: &LoginId, timeout: Duration) -> Result<CancelStatus, AgentError> {
         let deadline = self.deadline(timeout);
         let answer = self.call("account/login/cancel", Some(json!({ "loginId": login_id.as_str() })), deadline, None)?;
@@ -385,19 +291,11 @@ impl CodexAccount {
         }
     }
 
-    /// `account/logout`, one request: asks Codex to sign out of the ChatGPT sign-in it keeps in its
-    /// own files in the private `CODEX_HOME`; what it removes there is Codex's own doing.
     pub fn logout(&mut self, timeout: Duration) -> Result<(), AgentError> {
         let deadline = self.deadline(timeout);
         self.call("account/logout", None, deadline, None).map(drop)
     }
 
-    /// The models Codex offers, from `model/list` page by page: one request a page, each within the
-    /// request timeout, all within `timeout`, at most [`MAX_MODEL_PAGES`] pages and [`MAX_MODELS`]
-    /// models. A missing or null `nextCursor` ends the list; any other cursor is passed back exactly
-    /// as given. An empty, non-text, repeated or oversized (past [`MAX_CURSOR_BYTES`]) cursor, too
-    /// many pages or models, or a page that cannot be read fails the whole call: never a quiet
-    /// partial list.
     pub fn models(&mut self, timeout: Duration) -> Result<Vec<ModelInfo>, AgentError> {
         let deadline = self.deadline_total(timeout);
         let mut models = Vec::new();
@@ -433,10 +331,6 @@ impl CodexAccount {
         Err(unreadable("model/list", "it has more pages than Archforge reads"))
     }
 
-    /// The next event, reading at most `LINES_PER_CALL` lines and never waiting past `timeout`:
-    /// with a zero timeout every line already there is read (within that budget) without waiting, so
-    /// an event behind lines that mean nothing still comes. `None` when nothing came in time, and for
-    /// every call after [`AccountEvent::Ended`].
     pub fn next_event(&mut self, timeout: Duration) -> Option<AccountEvent> {
         let deadline = deadline_in(timeout);
         let mut budget = LINES_PER_CALL;
@@ -453,23 +347,18 @@ impl CodexAccount {
         }
     }
 
-    /// Ends the process as [`crate::RuntimeProcess::shutdown`] does: its input is closed, then it is
-    /// terminated, then killed, each step given at most `grace`, so up to twice `grace`.
     pub fn shutdown(&mut self, grace: Duration) -> Result<Exit, AgentError> {
         self.conn.shutdown(grace)
     }
 
-    /// The deadline of one request made now: the smaller of `timeout` and the request timeout.
     fn deadline(&self, timeout: Duration) -> Instant {
         deadline_in(timeout.min(self.request_timeout))
     }
 
-    /// The deadline of a call made of several requests: `timeout` from now.
     fn deadline_total(&self, timeout: Duration) -> Instant {
         deadline_in(timeout)
     }
 
-    /// A ChatGPT sign-in needs a store that outlives the process.
     fn check_chatgpt_store(&self) -> Result<(), AgentError> {
         if self.store == CredentialStore::Ephemeral {
             return Err(AgentError::InvalidSetting {
@@ -481,9 +370,6 @@ impl CodexAccount {
         Ok(())
     }
 
-    /// The end of a sign-in start: `checked` when Archforge took Codex's answer; otherwise the
-    /// sign-in Codex started is cancelled (a second request, waited for until `deadline`) when its
-    /// raw id passed the check, and the call fails as unreadable.
     fn refused_login<T>(&mut self, checked: Result<T, &'static str>, raw_id: Option<LoginId>, deadline: Instant) -> Result<T, AgentError> {
         let why = match checked {
             Ok(login) => return Ok(login),
@@ -501,14 +387,10 @@ impl CodexAccount {
         Err(unreadable("account/login/start", why))
     }
 
-    /// Sends one request and waits for its answer until `deadline`.
     fn call(&mut self, method: &'static str, params: Option<Value>, deadline: Instant, refused: Option<ErrorKind>) -> Result<Value, AgentError> {
         self.call_with(method, params, deadline, refused, false)
     }
 
-    /// [`CodexAccount::call`]; with `late_login`, a ChatGPT sign-in start that times out is
-    /// remembered, so a sign-in Codex starts late is cancelled. Once Codex is ending, the call
-    /// sends nothing and fails with the end's reason (read until `deadline`).
     fn call_with(
         &mut self,
         method: &'static str,
@@ -524,8 +406,6 @@ impl CodexAccount {
         self.wait(id, method, deadline, refused, late_login)
     }
 
-    /// The error of a call made once Codex is ending: the end's reason, read (keeping the events
-    /// read meanwhile) until the end comes or `deadline` passes; the input closed otherwise.
     fn closed(&mut self, deadline: Instant) -> AgentError {
         while !self.ended {
             let mut budget = LINES_PER_CALL;
@@ -538,10 +418,6 @@ impl CodexAccount {
         self.end_reason.clone().unwrap_or(AgentError::InputClosed { runtime: RuntimeKind::Codex })
     }
 
-    /// Reads until the answer to request `id` comes, keeping every event read meanwhile, and never
-    /// past `deadline`. A refusal is the request's error (`refused` names its category, if any);
-    /// when Codex ends first, the call fails with the end's reason (the exit code or signal and the
-    /// error stream's tail), and the end stays queued for [`CodexAccount::next_event`].
     fn wait(&mut self, id: u64, method: &'static str, deadline: Instant, refused: Option<ErrorKind>, late_login: bool) -> Result<Value, AgentError> {
         let started = Instant::now();
         loop {
@@ -571,7 +447,6 @@ impl CodexAccount {
         }
     }
 
-    /// Keeps what one incoming message means: an event, a skipped line, a late answer.
     fn take(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Notification { method, params } => self.notification(&method, &params),
@@ -591,8 +466,6 @@ impl CodexAccount {
         }
     }
 
-    /// An answer to a request no call waits for any more: a sign-in that started after its call
-    /// timed out is cancelled when its id passes the check; anything else is logged.
     fn late_answer(&mut self, id: u64, result: Result<Value, RpcError>) {
         let Some(at) = self.late_logins.iter().position(|late| *late == id) else {
             log::debug!("codex answered request {id} after its call gave up; the answer is dropped");
@@ -610,14 +483,12 @@ impl CodexAccount {
         }
     }
 
-    /// Codex has ended: the end is kept as the reason of every later call and queued as an event.
     fn end(&mut self, exit: Option<Exit>, error: Option<AgentError>) {
         self.ended = true;
         self.end_reason = Some(error.clone().unwrap_or_else(|| AgentError::reported(ErrorKind::Other, "codex ended before it answered")));
         self.push(AccountEvent::Ended { exit, error });
     }
 
-    /// Remembers a sign-in start that timed out, so one that starts late is cancelled.
     fn remember_late_login(&mut self, id: u64) {
         if self.late_logins.len() >= MAX_LATE_LOGINS {
             self.late_logins.pop_front();
@@ -625,7 +496,6 @@ impl CodexAccount {
         self.late_logins.push_back(id);
     }
 
-    /// Keeps what a notification means as an event.
     fn notification(&mut self, method: &str, params: &Value) {
         match method {
             "account/login/completed" => {
@@ -651,7 +521,6 @@ impl CodexAccount {
         }
     }
 
-    /// Queues an event, dropping the oldest past [`MAX_QUEUED_EVENTS`].
     fn push(&mut self, event: AccountEvent) {
         if self.events.len() >= MAX_QUEUED_EVENTS {
             log::warn!("the account process's events are not read; the oldest was dropped");
@@ -662,14 +531,11 @@ impl CodexAccount {
 }
 
 impl Drop for CodexAccount {
-    /// Ends the process (its own drop kills its group and collects it) before the scratch folder
-    /// goes with the fields that follow.
     fn drop(&mut self) {
         self.conn.reap();
     }
 }
 
-/// `text` cut to at most `max` bytes at a character boundary, with an ellipsis after the cut.
 fn cut(text: &str, max: usize) -> String {
     if text.len() > max {
         log::debug!("codex wrote a text of {} bytes to the account process; the first {max} are kept", text.len());
@@ -677,13 +543,10 @@ fn cut(text: &str, max: usize) -> String {
     crate::error::capped_to(text.to_owned(), max)
 }
 
-/// An unreadable answer to `request`.
 fn unreadable(request: &'static str, reason: &str) -> AgentError {
     AgentError::Unreadable { runtime: RuntimeKind::Codex, request, reason: reason.to_owned() }
 }
 
-/// The answer to `account/read`: `requiresOpenaiAuth` must be a boolean; `account` missing or null
-/// is signed out, an object is read by its `type`, anything else is unreadable.
 pub(crate) fn account_state(answer: &Value) -> Result<AccountState, AgentError> {
     let requires_openai_auth = answer
         .get("requiresOpenaiAuth")
@@ -705,7 +568,6 @@ pub(crate) fn account_state(answer: &Value) -> Result<AccountState, AgentError> 
     Ok(AccountState { account, requires_openai_auth })
 }
 
-/// One model of `model/list`: its `id` (checked as an id), its name to show and two flags.
 fn model_info(model: &Value) -> Result<ModelInfo, AgentError> {
     let id = super::rpc::checked_id(model.get("id")).ok_or_else(|| unreadable("model/list", "a model's id is not readable"))?;
     let display_name = model.get("displayName").and_then(Value::as_str).map_or_else(|| id.clone(), |n| cut(n, MAX_TEXT_BYTES));
@@ -714,8 +576,6 @@ fn model_info(model: &Value) -> Result<ModelInfo, AgentError> {
     Ok(ModelInfo { id, display_name, hidden, is_default })
 }
 
-/// A sign-in address from Codex, taken only when it is an `https` address of printable ASCII (no
-/// spaces), at most [`MAX_URL_BYTES`], with a host and without a user part.
 fn checked_url(value: Option<&Value>) -> Result<String, &'static str> {
     let url = value.and_then(Value::as_str).ok_or("it has no address")?;
     if url.len() > MAX_URL_BYTES || !url.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
@@ -729,13 +589,10 @@ fn checked_url(value: Option<&Value>) -> Result<String, &'static str> {
     Ok(url.to_owned())
 }
 
-/// The API key's request line: `account/login/start` with the key, built in one buffer of its final
-/// size (no growth leaves a copy behind), overwritten when dropped.
 pub(crate) fn key_line_len(id: u64, key: &str) -> usize {
     format!("{{\"id\":{id},\"method\":\"account/login/start\",\"params\":{{\"apiKey\":\"\",\"type\":\"apiKey\"}}}}").len().saturating_add(key.len())
 }
 
-/// Writes the API key's request line into `line`, which has room for it.
 pub(crate) fn write_key_line(line: &mut Zeroizing<String>, id: u64, key: &str) {
     line.push_str(&format!("{{\"id\":{id},\"method\":\"account/login/start\",\"params\":{{\"apiKey\":\""));
     line.push_str(key);
@@ -746,7 +603,6 @@ pub(crate) fn write_key_line(line: &mut Zeroizing<String>, id: u64, key: &str) {
 mod tests {
     use super::*;
 
-    /// `requiresOpenaiAuth` must be a boolean; a missing or null account is signed out.
     #[test]
     fn account_read_requires_the_boolean_and_reads_a_missing_account_as_signed_out() {
         let read = |v: Value| account_state(&v);
@@ -772,7 +628,6 @@ mod tests {
         );
     }
 
-    /// Login ids are UUIDs, kept exactly as given.
     #[test]
     fn login_ids_are_uuids() {
         assert_eq!(LoginId::checked("019a0000-0000-7000-8000-00000000c002").unwrap().as_str(), "019a0000-0000-7000-8000-00000000c002");
@@ -789,7 +644,6 @@ mod tests {
         }
     }
 
-    /// Only https addresses of printable characters with a host pass.
     #[test]
     fn sign_in_addresses_are_checked() {
         assert!(checked_url(Some(&json!("https://auth.openai.com/oauth/authorize?x=1"))).is_ok());
@@ -808,7 +662,6 @@ mod tests {
         assert!(checked_url(None).is_err());
     }
 
-    /// The key's line is built at its final size and is valid JSON holding the key.
     #[test]
     fn the_key_line_is_built_at_its_final_size() {
         let key = "sk-test-0123456789";
@@ -821,8 +674,6 @@ mod tests {
         assert_eq!(value, json!({"id": 42, "method": "account/login/start", "params": {"apiKey": key, "type": "apiKey"}}));
     }
 
-    /// `Debug` of everything that carries a sign-in address, a device code or an email shows
-    /// lengths only.
     #[test]
     fn debug_output_never_shows_sign_in_values() {
         let login_id = LoginId::checked("019a0000-0000-7000-8000-00000000c001").unwrap();

@@ -131,7 +131,6 @@ fn a_diagram_too_large_to_show_whole_says_why() {
         let said = "This diagram is too large to show whole even at 1 %, so what is nearest its middle is shown.";
         assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}");
         assert!(rect_of(&h, "workspace.canvas.notice").width() > 0.0, "{theme:?}: drawn");
-        // One of the notes in sight, not the empty space between them (AR-762).
         let c = &h.state().canvas;
         let seen = [0.0, 400_000.0].map(|x| (0.0..=c.size.x).contains(&(c.pan.x + x * c.zoom)));
         assert!(seen.contains(&true), "{theme:?}: {:?}", (c.pan, c.zoom));

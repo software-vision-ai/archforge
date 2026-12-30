@@ -1,11 +1,3 @@
-//! A package merge's Properties (401-20): its receiving and its merged package, each by its kind
-//! and owning path, read only; Change kind under them, which opens the conversion review (402-N5);
-//! its validation, the status the merge's status read answers with the count of its findings in
-//! words; why that read was refused, when it was; and every finding of the merge, listed through
-//! `uml.package-merge.findings`' pages, each selecting its source when clicked. A merge rule never
-//! stops an edit (owner, 2026-12-03): the panel lists violations and disables nothing. Both reads
-//! are kept for one state of the model, so a frame reads neither again.
-
 use std::sync::Arc;
 
 use archforge_engine::Revision;
@@ -22,25 +14,16 @@ use archforge_shell_api::i18n::{tr, trn};
 use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{PAD, path_field_cx, problems_list_cx, run_cx};
 
-/// The stem of a package merge's automation ids in Properties: `.receiving`, `.merged`,
-/// `.change-kind`, `.status`, `.refusal` and `.findings` (its rows `.findings.<i>`).
 pub const ID: &str = "workspace.properties.package-merge";
 
-/// The findings a merge's Properties ask for in one page of `uml.package-merge.findings`, the most
-/// a page holds.
 const PAGE: u64 = 100;
 
-/// What a merge's Properties read of it, kept for the state it was read in: the merge, the
-/// project's revision, the store's change count and the language its refusal is said in.
 #[derive(Debug, Clone)]
 pub struct MergeRead {
     pub at: (Uuid, Revision, u64, &'static str),
     pub read: Arc<Result<Validation, String>>,
 }
 
-/// A merge's validation as its reads answer it: its status as agents read it, none when the
-/// listing names no such merge, the total of its findings, the findings listed and how many of
-/// the total its pages never gave, none unless a page's cursor went on past them ([`pages`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validation {
     pub status: Option<String>,
@@ -49,8 +32,6 @@ pub struct Validation {
     pub omitted: u64,
 }
 
-/// One finding as `uml.package-merge.findings` lists it: its rule, its status, the source it
-/// concerns first and where its sources read, name by name ([`sites`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
     pub rule: String,
@@ -59,13 +40,10 @@ pub struct Listed {
     pub paths: Vec<Site>,
 }
 
-/// The merge `o`'s panel at `y`: its two packages, Change kind, its validation, a refused read and
-/// its findings.
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    // A merge missing an end, as a damaged file could hold, shows none, and nothing reads it.
     let Some((receiving, merged)) = archforge_uml::figures::ends(store, o) else { return };
     let Ok(receiving_id) = store.uuid(receiving) else { return };
     let ends = [receiving, merged].map(|e| (crate::uml_relate::end_kind(store, e), crate::uml_relate::end_parts(store, e)));
@@ -97,9 +75,6 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
 }
 
-/// The findings of UML's one source at the revision shown that name the merge `id` (`o`), in the
-/// words the Problems section says them with: what a merge whose read was refused still shows, its
-/// unresolved C5 among them, which says its rules could not be checked.
 fn unread(cx: &Ctx, o: Obj, id: Uuid) -> Vec<(Option<Uuid>, String)> {
     let Some(session) = cx.session.as_ref() else { return Vec::new() };
     let store = session.doc();
@@ -107,8 +82,6 @@ fn unread(cx: &Ctx, o: Obj, id: Uuid) -> Vec<(Option<Uuid>, String)> {
     found.iter().filter(|f| f.names(id)).filter_map(|f| Some((f.subjects.first().copied(), crate::uml_findings::said(store, f, o)?))).collect()
 }
 
-/// The validation of the merge `id`, received by the package `receiving`, kept for the state
-/// of the model shown and the language, or read now and kept in place of the last ([`read`]).
 fn validation(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Arc<Result<Validation, String>> {
     let Some(session) = cx.session.as_ref() else { return Arc::new(Err(String::new())) };
     let at = (id, session.token(), session.doc().changes(), archforge_shell_api::i18n::language());
@@ -122,10 +95,6 @@ fn validation(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Arc<Result<Validation,
     read
 }
 
-/// The merge `id`'s validation as agents read it: its status from `uml.relationship.list` over its
-/// receiving package `receiving`, the merge's status read, and every finding from the pages of
-/// `uml.package-merge.findings` ([`pages`]). A read refused, as one past the merge rules' limits or
-/// over a damaged model is, gives the refusal in the user's words.
 fn read(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Result<Validation, String> {
     let listed = run_cx(cx, "uml.relationship.list", json!({ "package": receiving.to_string() }))?;
     let merge = listed["relationships"].as_array().into_iter().flatten().find(|m| m["id"] == id.to_string());
@@ -136,11 +105,6 @@ fn read(cx: &mut Ctx, id: Uuid, receiving: Uuid) -> Result<Validation, String> {
     Ok(Validation { status, total, findings, omitted })
 }
 
-/// Every finding of the pages `page` answers, each asked for by the cursor the page before gave,
-/// none for the first, until a page gives no next cursor: their total from the first page, the
-/// findings, and how many of the total were never given. A cursor that goes on past the pages its
-/// total fills, as no page should give, is followed for one page more, then the rest is counted
-/// as omitted, never left out unsaid.
 pub(crate) fn pages(mut page: impl FnMut(Json) -> Result<Json, String>) -> Result<(u64, Vec<Listed>, u64), String> {
     let first = page(Json::Null)?;
     let total = first["total"].as_u64().unwrap_or_default();
@@ -159,16 +123,12 @@ pub(crate) fn pages(mut page: impl FnMut(Json) -> Result<Json, String>) -> Resul
     }
 }
 
-/// A finding of a page as [`Listed`] keeps it.
 fn listed_of(f: &Json) -> Listed {
     let text = |key: &str| f[key].as_str().unwrap_or_default().to_string();
     let first = f["subjects"][0].as_str().and_then(Uuid::parse);
     Listed { rule: text("rule"), status: text("status"), first, paths: sites(f) }
 }
 
-/// Where the sources of the finding `f` read, from its `path_names` as agents read it: each
-/// source's paths, an element's one or an import's or a merge's two ends, each a list of names, kept
-/// apart so the window joins them its own way.
 pub(crate) fn sites(f: &Json) -> Vec<Site> {
     let path = |names: &Json| names.as_array().map(|names| names.iter().filter_map(Json::as_str).collect::<Path>());
     let site = |paths: &Json| -> Option<Site> {
@@ -183,9 +143,6 @@ pub(crate) fn sites(f: &Json) -> Vec<Site> {
     f["path_names"].as_array().into_iter().flatten().filter_map(site).collect()
 }
 
-/// The merge's validation in the user's words, under its label at `y`, a warning mark before any
-/// but none found, so the words never rest on colour alone; nothing for a merge the listing does
-/// not name. Gives the y under it.
 fn status(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (left, width): (f32, f32), y: f32, read: &Result<Validation, String>) -> f32 {
     let Some((said, clean)) = status_said(read) else { return y };
     let paint = ui.painter().clone();
@@ -201,11 +158,6 @@ fn status(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, (left, width): (f32, f32), y
     row.bottom() + 14.0
 }
 
-/// What the validation `read` says and whether it found nothing: no violations; not fully verified
-/// or violations with the count of its findings; violations without any, which only a rule about
-/// its two packages alone gives (a cycle of merges, or a package holding the other); or not
-/// checked, its read refused. Then, when its pages left findings out, that the list is partial and
-/// how many. None for a status the listing does not give.
 pub(crate) fn status_said(read: &Result<Validation, String>) -> Option<(String, bool)> {
     let Ok(v) = read else { return Some((tr("Not checked"), false)) };
     let (said, clean) = counted(v)?;
@@ -216,8 +168,6 @@ pub(crate) fn status_said(read: &Result<Validation, String>) -> Option<(String, 
     Some((format!("{said} {partial}"), false))
 }
 
-/// The status of the validation `v` with the count of its findings, as [`status_said`] says it,
-/// and whether it found nothing.
 fn counted(v: &Validation) -> Option<(String, bool)> {
     let n = v.total;
     Some(match v.status.as_deref()? {

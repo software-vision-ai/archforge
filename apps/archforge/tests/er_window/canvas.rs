@@ -1,14 +1,7 @@
-//! ER's window tests of the canvas: the Entity and Relationship tools, a line dropped on empty
-//! canvas, the cardinality popover and the mapping table offer, a table's menu and its double clicks,
-//! tables placed from Models and grown with their columns, the Diagrams explorer's ER diagrams, the
-//! problem badges, and Generate.
-
 use super::*;
 
-/// A table box saved too short for its columns opens grown to show them, with no undo step.
 #[test]
 fn a_table_box_saved_too_short_for_its_columns_opens_grown_without_an_undo_step() {
-    // A project written by an earlier version: Account holds two columns in a box that shows none.
     let rows = {
         let (mut h, host) = saving_harness(Some(commerce()), None);
         let s = h.state_mut().session.as_mut().unwrap();
@@ -37,8 +30,6 @@ fn a_table_box_saved_too_short_for_its_columns_opens_grown_without_an_undo_step(
     assert!(host.written.lock().unwrap().is_empty());
 }
 
-/// A connection dropped on empty canvas makes a new table there, joined to the table it came from, in
-/// one step.
 #[test]
 fn a_connection_dropped_on_empty_canvas_makes_a_new_table_joined_to_it_in_one_step() {
     let (mut h, _customer, _order) = two_tables_harness();
@@ -51,7 +42,6 @@ fn a_connection_dropped_on_empty_canvas_makes_a_new_table_joined_to_it_in_one_st
     let before = (tables(&h), relationships(&h).len(), node_ids(&h).len());
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
-    // From the connect handle to a spot well below the tables, where nothing is drawn.
     let from = rect_of(&h, "workspace.canvas.adorn.connect").center();
     let empty = rect_of(&h, &customer_node).center() + egui::vec2(0.0, 320.0);
     drag(&mut h, from, empty);
@@ -69,7 +59,6 @@ fn a_connection_dropped_on_empty_canvas_makes_a_new_table_joined_to_it_in_one_st
     let to = st.get(rel, archforge_er::relationship::TO).unwrap().as_ref().unwrap();
     assert_eq!(st.uuid(to).unwrap(), rename.element, "the line joins the new table");
     assert!(!er_connect::has_foreign_key(st, rel), "the new table's relationship starts with its foreign key off");
-    // One undo takes the table, its node and its line away together.
     let undo = h.state().session.as_ref().unwrap().undo_label();
     assert_eq!(undo, Some("Add table"));
     h.state_mut().canvas.rename = None;
@@ -78,11 +67,9 @@ fn a_connection_dropped_on_empty_canvas_makes_a_new_table_joined_to_it_in_one_st
     assert_eq!((tables(&h), relationships(&h).len(), node_ids(&h).len()), before);
 }
 
-/// A line drawn to a table without columns starts with its foreign key off.
 #[test]
 fn a_line_to_a_table_without_columns_starts_with_its_foreign_key_off() {
     let (mut h, customer, _order) = two_tables_harness();
-    // A third table with no columns at all, beside the other two.
     let empty = {
         let s = h.state_mut().session.as_mut().unwrap();
         let st = s.doc();
@@ -124,8 +111,6 @@ fn a_line_to_a_table_without_columns_starts_with_its_foreign_key_off() {
     assert_eq!((columns_of(&h, &customer), columns_of(&h, &empty)), before, "and no column is made on either table");
 }
 
-/// A new diagram whose new schema is refused says why in plain words, as Properties says a
-/// refusal: no command id, no engine wording. In light and dark (AR-427).
 #[test]
 fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -156,7 +141,6 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
     }
 }
 
-/// The Diagrams explorer creates an ER diagram through the New diagram dialog and opens it in a tab.
 #[test]
 fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_tab() {
     let (mut h, _customer) = table_harness();
@@ -164,7 +148,6 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     click(&mut h, at);
     assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.diagrams.row.")), "no diagram yet");
     assert!(!ids(&h).iter().any(|i| i == "workspace.canvas"), "the canvas is plain without a diagram");
-    // The + opens the dialog with the schema's name and the schema chosen.
     let at = rect_of(&h, "workspace.diagrams.add").center();
     click(&mut h, at);
     let edit = h.state().diagrams.new.clone().expect("the dialog opened");
@@ -194,7 +177,6 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     ] {
         assert!(found.contains(&id), "{id} in {found:?}");
     }
-    // Closing the tab empties the centre; the row opens it again.
     let at = rect_of(&h, &format!("workspace.tabs.{diagram}.close")).center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.active, None);
@@ -203,7 +185,6 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     let at = rect_of(&h, &format!("workspace.diagrams.row.{diagram}")).center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.active, Some(diagram));
-    // The filter narrows the rows.
     h.state_mut().diagrams.filter = "zzz".into();
     h.run();
     assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.diagrams.row.")));
@@ -211,7 +192,6 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     h.run();
     assert!(ids(&h).iter().any(|i| i == &format!("workspace.diagrams.row.{diagram}")));
     h.state_mut().diagrams.filter.clear();
-    // A second diagram of a new schema: the schema is made with the diagram's name.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.new-diagram.continue").center();
@@ -231,7 +211,6 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     assert_eq!(selected_name(&h), "Billing");
 }
 
-/// The canvas draws an ER diagram's tables and line, and the pointer selects, pans and zooms.
 #[test]
 fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     let (mut h, customer, diagram) = diagram_harness();
@@ -240,7 +219,6 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     assert_eq!(nodes.len(), 2, "both tables are drawn: {found:?}");
     assert_eq!(found.iter().filter(|i| i.starts_with("workspace.canvas.edge.")).count(), 1, "the relationship is drawn");
     assert_eq!(selected_name(&h), "Shop schema", "opening selects the diagram");
-    // The node at the left is Customer: a click selects the table behind it.
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
@@ -248,11 +226,9 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     let st = h.state().session.as_ref().unwrap().doc();
     let customer_obj = st.by_uuid(archforge_mof::Uuid::parse(&customer).unwrap()).unwrap();
     assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![customer_obj]);
-    // A click on the empty canvas selects the diagram again.
     let canvas = rect_of(&h, "workspace.canvas");
     click(&mut h, canvas.left_top() + egui::vec2(20.0, 20.0));
     assert_eq!(selected_name(&h), "Shop schema");
-    // The pan tool drags the view.
     let at = rect_of(&h, "workspace.tools.pan").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Pan);
@@ -261,7 +237,6 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     drag(&mut h, from, from + egui::vec2(50.0, 20.0));
     let after = h.state().canvas.pan;
     assert!((after - before - egui::vec2(50.0, 20.0)).length() < 1.0, "{before:?} -> {after:?}");
-    // The zoom buttons and Whole diagram.
     let fitted = h.state().canvas.zoom;
     let at = rect_of(&h, "workspace.zoom.in").center();
     click(&mut h, at);
@@ -273,7 +248,6 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     let at = rect_of(&h, "workspace.minimap.fit").center();
     click(&mut h, at);
     assert!((h.state().canvas.zoom - fitted).abs() < 0.001);
-    // The toggles.
     let at = rect_of(&h, "workspace.tools.grid").center();
     click(&mut h, at);
     assert!(!h.state().canvas.grid);
@@ -287,18 +261,11 @@ fn the_canvas_draws_the_diagram_and_the_pointer_selects_pans_and_zooms() {
     let at = rect_of(&h, "workspace.minimap.toggle").center();
     click(&mut h, at);
     assert!(h.state().canvas.minimap_open);
-    // Properties shows the diagram with its schema when the diagram is selected.
     click(&mut h, canvas.left_top() + egui::vec2(20.0, 20.0));
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.schema"));
     let _ = diagram;
 }
 
-/// AR-907, in light and dark: in a window of 1024 × 768 with Models and Properties both open, the
-/// canvas at its least width, every action of an ER diagram's toolbar is in reach of the mouse.
-/// Select, Pan, Entity and Relationship with its chevron are drawn on the bar inside the canvas;
-/// Note, Link note, Key status, Grid and Arrange diagram are behind More at the bar's end, drawn
-/// inside the canvas once it opens, and each does there what it does on the bar, the pick closing
-/// what More opened.
 #[test]
 fn at_the_canvas_least_width_every_er_toolbar_action_is_in_reach() {
     use archforge_shell_api::canvas::Tool;
@@ -346,16 +313,12 @@ fn at_the_canvas_least_width_every_er_toolbar_action_is_in_reach() {
     });
 }
 
-/// A table's menu removes it from the diagram and keeps it in the model; the delete dialog deletes it
-/// from the model.
 #[test]
 fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_model() {
     let (mut h, customer, _diagram) = diagram_harness();
     let nodes = node_ids(&h);
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let order_node = nodes.iter().find(|n| **n != customer_node).unwrap().clone();
-    // The add-column adorner opens the column editor for the selected table, and Properties shows
-    // it in place of the panel that showed.
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
     h.state_mut().state.panel = archforge_shell_api::state::Panel::Skills;
@@ -364,7 +327,6 @@ fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_mode
     click(&mut h, at);
     assert!(er_of(h.state()).column.as_ref().is_some_and(|c| c.target.is_none() && c.entity.to_string() == customer));
     assert_eq!(h.state().state.panel, archforge_shell_api::state::Panel::Properties);
-    // A right click opens the menu; Remove from this diagram keeps the table in the model.
     let at = rect_of(&h, &order_node).center();
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -378,7 +340,6 @@ fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_mode
     assert_eq!(node_ids(&h).len(), 1, "the node went; notice {:?}, active {:?}, ids {:?}", h.state().canvas.notice, h.state().canvas.active, ids(&h));
     let st = h.state().session.as_ref().unwrap().doc();
     assert!(st.alive().any(|o| archforge_core::name_of(st, o) == "Order"), "the table stays");
-    // Shift+Delete on the selected Customer asks; Delete confirms and the table goes with its node.
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
     key(&mut h, egui::Key::Delete, egui::Modifiers::SHIFT);
@@ -395,10 +356,6 @@ fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_mode
     assert!(!st.alive().any(|o| archforge_core::name_of(st, o) == "Customer"));
 }
 
-/// A table's menu as ER answers it: Show related tables first, in a section of its own and off,
-/// then after Open in Models Add column and, on a pure mapping table alone, Collapse into a
-/// relationship; Add column opens the table's new column in Properties and Collapse brings the
-/// line back. Its keys are the platform's (⌘↩ on the Mac), and nothing but a table takes ER's menu.
 #[test]
 fn a_tables_menu_adds_its_own_rows_and_runs_them() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -434,7 +391,6 @@ fn a_tables_menu_adds_its_own_rows_and_runs_them() {
             let e = st.alive().find(|o| archforge_core::name_of(st, *o) == element || st.uuid(*o).is_ok_and(|u| u.to_string() == element)).unwrap();
             format!("workspace.canvas.node.{}", st.uuid(archforge_diagram::views_of(st, e).2[0]).unwrap())
         };
-        // ER answers for its tables alone, in the platform's keys.
         {
             let st = h.state().session.as_ref().unwrap().doc();
             let order = st.alive().find(|o| archforge_core::name_of(st, *o) == "Order").unwrap();
@@ -445,18 +401,15 @@ fn a_tables_menu_adds_its_own_rows_and_runs_them() {
             assert_eq!((keys(true), keys(false)), (vec!["R", "⌘↩"], vec!["R", "Ctrl Enter"]), "{theme:?}");
             assert!(er_kind::ErKind.menu(st, column, false).is_none(), "{theme:?}: a column takes no menu");
         }
-        // Order: no collapse, as it is no mapping table.
         let at = rect_of(&h, &node_of(&h, "Order")).center();
         right_click(&mut h, at);
         let rows = |h: &Harness<'static, Shell>| menu_drawn(h).into_iter().map(|(key, gap)| format!("{key} {gap}")).collect::<Vec<_>>();
         assert_eq!(rows(&h), ["related 0", "open 1", "add-column 0", "generate 0", "remove 1", "delete 0"], "{theme:?}");
         let texts = painted(&h);
         assert!(["Show related tables", "R", "Add column", "Ctrl Enter"].iter().all(|t| texts.iter().any(|p| p == t)), "{theme:?}: {texts:?}");
-        // Show related tables is off: its click runs nothing and falls to the canvas, which closes the menu.
         let at = rect_of(&h, "workspace.canvas.menu.related").center();
         click(&mut h, at);
         assert!(h.state().canvas.menu.is_none() && er_of(h.state()).column.is_none(), "{theme:?}: Show related tables is off");
-        // Add column shows Properties in place of the panel that showed.
         h.state_mut().state.panel = archforge_shell_api::state::Panel::Skills;
         h.run();
         let at = rect_of(&h, &node_of(&h, "Order")).center();
@@ -474,7 +427,6 @@ fn a_tables_menu_adds_its_own_rows_and_runs_them() {
             er_of(h.state()).column
         );
         assert_eq!(h.state().state.panel, archforge_shell_api::state::Panel::Properties, "{theme:?}");
-        // The mapping table: Collapse after Add column, and its click brings the line back.
         er_of_mut(h.state_mut()).column = None;
         h.run();
         let at = rect_of(&h, &node_of(&h, &mapping)).center();
@@ -493,12 +445,10 @@ fn a_tables_menu_adds_its_own_rows_and_runs_them() {
     }
 }
 
-/// A table added in Models is placed on the open diagram, and its box grows with its columns.
 #[test]
 fn a_table_added_in_models_is_placed_on_the_open_diagram_and_grows_with_its_columns() {
     let (mut h, _customer, _diagram) = diagram_harness();
     let before = node_ids(&h).len();
-    // Select the schema in Models and add a table: it lands on the diagram.
     let schema_row = ids(&h).into_iter().find(|i| i.starts_with("workspace.explorer.row.")).unwrap();
     let at = rect_of(&h, &schema_row).center();
     click(&mut h, at);
@@ -506,7 +456,6 @@ fn a_table_added_in_models_is_placed_on_the_open_diagram_and_grows_with_its_colu
     h.run();
     assert_eq!(node_ids(&h).len(), before + 1, "placed on the open diagram");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-    // Its node starts at the empty height and grows with the first column.
     let new_node = node_ids(&h).into_iter().max_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap();
     let id = new_node.trim_start_matches("workspace.canvas.node.").to_string();
     assert!((node_bounds(&h, &id).height - er_place::ENTITY_EMPTY_HEIGHT).abs() < 0.01);
@@ -519,22 +468,18 @@ fn a_table_added_in_models_is_placed_on_the_open_diagram_and_grows_with_its_colu
         h.state().explorer.notice,
         h.state().session.as_ref().unwrap().undo_label()
     );
-    // Growth and the column were one step.
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("edit.undo", &serde_json::Value::Null).unwrap();
     h.run();
     assert!((node_bounds(&h, &id).height - er_place::ENTITY_EMPTY_HEIGHT).abs() < 0.01);
 }
 
-/// A double click on a table's header renames it in place and one on a column opens its editor; a
-/// refused name stays open with its refusal.
 #[test]
 fn double_clicks_rename_and_open_columns_and_a_refused_name_stays_open() {
     let (mut h, customer, _diagram) = diagram_harness();
     let nodes = node_ids(&h);
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let rect = rect_of(&h, &customer_node);
-    // A double click on the header opens the name; "Order" is taken, so the rename is refused and stays open.
     let at = rect.left_top() + egui::vec2(60.0, 30.0);
     double_click(&mut h, at);
     assert!(h.state().canvas.rename.as_ref().is_some_and(|r| r.text == "Customer"), "{:?}", h.state().canvas.rename);
@@ -545,13 +490,11 @@ fn double_clicks_rename_and_open_columns_and_a_refused_name_stays_open() {
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(h.state().canvas.rename.is_none());
     assert_eq!(selected_name(&h), "Customer");
-    // A double click on the second column row opens that column's editor.
     let at = rect.left_top() + egui::vec2(100.0, 77.0 + 20.0 + 6.0);
     double_click(&mut h, at);
     let edit = er_of(h.state()).column.clone().expect("the column editor opened");
     assert_eq!(edit.entity.to_string(), customer);
     assert_eq!(edit.name, "email", "the second row is the email column");
-    // With the Entity tool, a click on a node selects it instead of placing one.
     let n = node_ids(&h).len();
     let at = rect_of(&h, "workspace.tools.entity").center();
     click(&mut h, at);
@@ -560,9 +503,6 @@ fn double_clicks_rename_and_open_columns_and_a_refused_name_stays_open() {
     click(&mut h, at);
     assert_eq!(node_ids(&h).len(), n);
     assert_eq!(selected_name(&h), "Order");
-    // The dialog's third button removes from the diagram only. Time passes first, so the next
-    // click on Order is not read as a double click on the one before; the column editor, which
-    // would keep the keyboard, is closed.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     for _ in 0..45 {
         h.step();
@@ -580,8 +520,6 @@ fn double_clicks_rename_and_open_columns_and_a_refused_name_stays_open() {
     assert!(st.alive().any(|o| archforge_core::name_of(st, o) == "Order"), "the table stays in the model");
 }
 
-/// The Relationship tool draws a line between two tables with its foreign key as one step, and
-/// Delete removes it with a toast that offers Undo.
 #[test]
 fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delete_offers_undo() {
     let (mut h, customer, _order) = two_tables_harness();
@@ -591,7 +529,6 @@ fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delet
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Connect("relationship"));
-    // Drag from Customer to Order: one to many, Customer has a primary key, so the key comes along.
     let (from, to) = (rect_of(&h, &customer_node).center(), rect_of(&h, &order_node).center());
     drag(&mut h, from, to);
     let rels = relationships(&h);
@@ -604,7 +541,6 @@ fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delet
     assert!(ids(&h).iter().any(|i| i.starts_with("workspace.canvas.edge.")), "the edge is drawn");
     assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![rel], "the relationship is selected");
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.name"), "Properties shows its name field");
-    // The line, its edge and its label were one step.
     let s = h.state_mut().session.as_mut().unwrap();
     assert_eq!(s.undo_label(), Some("Add relationship"));
     s.execute("edit.undo", &serde_json::Value::Null).unwrap();
@@ -613,7 +549,6 @@ fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delet
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("edit.redo", &serde_json::Value::Null).unwrap();
     h.run();
-    // Escape returns to Select; a click on the edge selects the relationship; Delete removes it with a toast.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     let edge = ids(&h).into_iter().find(|i| i.starts_with("workspace.canvas.edge.")).unwrap();
     let at = rect_of(&h, &edge).center();
@@ -634,7 +569,6 @@ fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delet
     assert_eq!(relationships(&h).len(), 1, "Undo brings it back");
     assert_eq!(keys_and_columns(&h), with_line, "with its key and column");
     assert!(h.state().canvas.toast.is_none());
-    // A step after the removal takes the toast with it: Undo never undoes something else.
     let edge = ids(&h).into_iter().find(|i| i.starts_with("workspace.canvas.edge.")).unwrap();
     let at = rect_of(&h, &edge).center();
     click(&mut h, at);
@@ -646,8 +580,6 @@ fn the_relationship_tool_draws_a_line_with_its_foreign_key_as_one_step_and_delet
     assert!(!ids(&h).iter().any(|i| i == "workspace.toast.undo"));
 }
 
-/// A mapping table refused for its name says why in plain words on the offer, never with the
-/// command's id or the parameter it is about. In light and dark (AR-428).
 #[test]
 fn a_mapping_table_refused_for_its_name_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -674,7 +606,6 @@ fn a_mapping_table_refused_for_its_name_says_why_in_plain_words() {
     }
 }
 
-/// ER's cardinality popover sets a new line's ends, and a many-to-many line offers its mapping table.
 #[test]
 fn the_cardinality_popover_sets_the_ends_and_a_many_to_many_line_offers_its_mapping_table() {
     let (mut h, _customer, _order) = two_tables_harness();
@@ -698,7 +629,6 @@ fn the_cardinality_popover_sets_the_ends_and_a_many_to_many_line_offers_its_mapp
     click(&mut h, at);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(h.state().canvas.popover.is_none(), "Escape closes the popover");
-    // The pick stays: the connect adorner of the selected Customer draws a many-to-many line.
     h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Select;
     let at = rect_of(&h, &customer_node).center();
     click(&mut h, at);
@@ -720,11 +650,9 @@ fn the_cardinality_popover_sets_the_ends_and_a_many_to_many_line_offers_its_mapp
     assert!(st.alive().any(|o| archforge_core::name_of(st, o) == "CustomerOrder"), "the mapping table exists");
 }
 
-/// The rules' problems badge the canvas, and the Note tool places a note typed in place.
 #[test]
 fn problems_badge_the_canvas_and_a_note_is_placed_and_typed_in_place() {
     let (mut h, _customer, _diagram) = diagram_harness();
-    // Order's primary key goes: its node gets a badge; the schema's Properties lists and selects.
     {
         let s = h.state_mut().session.as_mut().unwrap();
         let (order, schema) = {
@@ -742,7 +670,6 @@ fn problems_badge_the_canvas_and_a_note_is_placed_and_typed_in_place() {
     let at = rect_of(&h, "workspace.properties.problem.0").center();
     click(&mut h, at);
     assert_eq!(selected_name(&h), "Order", "the problem row selects its table");
-    // The Note tool places a note and opens its text; typing and Cmd+Enter set it.
     let at = rect_of(&h, "workspace.tools.note").center();
     click(&mut h, at);
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Note);
@@ -765,7 +692,6 @@ fn problems_badge_the_canvas_and_a_note_is_placed_and_typed_in_place() {
         })
         .unwrap();
     assert_eq!(st.get(note, archforge_diagram::node::TEXT).unwrap().as_str(), Some("Product.sku is unique per supplier"));
-    // Removing a column with its key says so in a toast.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     let st = h.state().session.as_ref().unwrap().doc();
     let customer_id = st
@@ -790,7 +716,6 @@ fn problems_badge_the_canvas_and_a_note_is_placed_and_typed_in_place() {
     assert!(toast.text.starts_with("customer_id removed · "), "{}", toast.text);
 }
 
-/// A table of another schema dragged from Models onto the diagram lands with its line, once.
 #[test]
 fn a_table_of_another_schema_dragged_from_the_explorer_lands_with_its_line_once() {
     let (mut h, _, order) = two_tables_harness();
@@ -816,7 +741,6 @@ fn a_table_of_another_schema_dragged_from_the_explorer_lands_with_its_line_once(
         (st.list(diagram, archforge_diagram::diagram::NODE).unwrap().len(), st.list(diagram, archforge_diagram::diagram::EDGE).unwrap().len())
     };
     assert_eq!(shown(&h), (2, 0));
-    // The new schema starts folded; Expand all opens it.
     let fold_all = rect_of(&h, "workspace.explorer.fold-all").center();
     click(&mut h, fold_all);
     h.run();
@@ -827,7 +751,6 @@ fn a_table_of_another_schema_dragged_from_the_explorer_lands_with_its_line_once(
     assert_eq!(shown(&h), (3, 1), "the table and its relationship to Order, drawn together");
     assert_eq!(selected_name(&h), "Account");
     assert!(ids(&h).iter().any(|i| i.starts_with("workspace.canvas.node.")));
-    // One undo takes both; a second drop of the same table is said and changes nothing.
     {
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("edit.undo", &serde_json::Value::Null).unwrap();
@@ -847,11 +770,9 @@ fn a_table_of_another_schema_dragged_from_the_explorer_lands_with_its_line_once(
     assert_eq!(shown(&h), (2, 0));
 }
 
-/// The key columns a new line adds grow the child table's box to show them, in the same step.
 #[test]
 fn key_columns_a_line_adds_grow_the_table_to_show_them_in_the_same_step() {
     let (mut h, _customer, order) = two_tables_harness();
-    // Order's box just fits its one column.
     let order_node = {
         let st = h.state().session.as_ref().unwrap().doc();
         let e = st.by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap();
@@ -887,7 +808,6 @@ fn key_columns_a_line_adds_grow_the_table_to_show_them_in_the_same_step() {
     assert_eq!(node_bounds(&h, &order_node).height, snug, "one undo takes the line and the growth back");
 }
 
-/// A table box shorter than its columns shows those that fit and counts the rest.
 #[test]
 fn a_table_box_shorter_than_its_columns_shows_those_that_fit_and_counts_the_rest() {
     let (mut h, customer, diagram) = diagram_harness();
@@ -902,15 +822,12 @@ fn a_table_box_shorter_than_its_columns_shows_those_that_fit_and_counts_the_rest
     let rows: Vec<String> =
         archforge_diagram::Notation::card(&archforge_er::ErNotation, st, e, d).unwrap().compartments[0].iter().map(|r| r.text.clone()).collect();
     assert_eq!(rows.len(), 5);
-    // Its box, 166 tall, holds four rows' places: three columns, then the two past it said in one.
-    // A column is painted in the Models tree and, when it shows, in its box too.
     let texts = painted(&h);
     let times = |row: &String| texts.iter().filter(|t| *t == row).count();
     assert_eq!(rows.iter().map(times).collect::<Vec<_>>(), [2, 2, 2, 1, 1], "{texts:?}");
     assert!(texts.iter().any(|t| t == "+ 2 more columns"), "{texts:?}");
 }
 
-/// Generate scrolls its body in a short window and keeps its footer clear of it.
 #[test]
 fn generate_scrolls_its_body_in_a_short_window_and_keeps_its_footer_clear() {
     let (mut h, _customer, _diagram) = diagram_harness();
@@ -919,14 +836,12 @@ fn generate_scrolls_its_body_in_a_short_window_and_keeps_its_footer_clear() {
         st.uuid(st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_er::SCHEMA)).unwrap()).unwrap()
     };
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [schema.to_string()] })).unwrap();
-    // The smallest window the app allows.
     h.set_size(egui::vec2(800.0, 400.0));
     h.state_mut().open_generate();
     h.run();
     let foot = rect_of(&h, "generate.close").top() - 20.0;
     let request = |h: &Harness<'static, Shell>| ids(h).iter().any(|i| i == "generate.request").then(|| rect_of(h, "generate.request"));
     assert!(request(&h).is_none_or(|r| r.bottom() > foot), "the request does not fit above the footer before scrolling");
-    // The wheel over the body brings the request into view above the footer.
     let over = rect_of(&h, "generate.output.ddl").center();
     h.event(egui::Event::PointerMoved(over));
     for _ in 0..6 {
@@ -944,7 +859,6 @@ fn generate_scrolls_its_body_in_a_short_window_and_keeps_its_footer_clear() {
     assert_eq!(rect_of(&h, "generate.close").top() - 20.0, foot, "the footer stays put");
 }
 
-/// Generate hands a schema and its export skills to an agent as a request the user can copy.
 #[test]
 fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can_copy() {
     let (mut h, _customer, _diagram) = diagram_harness();
@@ -955,7 +869,6 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     let run = |h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value| {
         h.state_mut().session.as_mut().unwrap().execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     };
-    // With nothing selected it is from the open diagram.
     h.state_mut().open_generate();
     h.run();
     assert!(painted(&h).iter().any(|t| t == "Diagram · Shop schema"), "{:?}", painted(&h));
@@ -965,7 +878,6 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     }
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(h.state().generate.is_none());
-    // A project's export skill and a schema's of the same name with its dialect: the schema's wins.
     run(&mut h, "skill.add", serde_json::json!({ "name": "DDL conventions", "body": "Plain CREATE TABLE.", "triggers": ["export"] }));
     run(
         &mut h,
@@ -981,13 +893,11 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     assert!(texts.iter().any(|t| t == "DDL conventions · on this element · MySQL"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "DDL conventions · from the project · overridden"), "{texts:?}");
     assert!(texts.iter().any(|t| t.starts_with("Agent access is off")), "the harness did not turn agent access on: {texts:?}");
-    // The request names the resources to read and the revision it is of.
     let revision = h.state().session.as_ref().unwrap().revision();
     let request = texts.iter().find(|t| t.starts_with("Generate SQL DDL (MySQL)")).expect("the request").clone();
     assert!(request.contains(&format!("archforge://element/{schema}")), "{request}");
     assert!(request.contains(&format!("archforge://skills/effective/{schema}/export")), "{request}");
     assert!(request.contains(&format!("model revision {revision}")), "{request}");
-    // Copied, it says so; a change after copying says to copy again.
     let at = rect_of(&h, "generate.copy").center();
     click(&mut h, at);
     assert_eq!(h.state().generate.as_ref().unwrap().copied, Some(revision));
@@ -996,13 +906,11 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     h.run();
     assert!(painted(&h).iter().any(|t| t.starts_with("The model changed after the request was copied")));
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add entity"), "the dialog itself changes nothing");
-    // Behind the dialog the workspace's keys rest: Delete removes nothing and undo undoes nothing.
     h.state_mut().canvas.focused = true;
     let revision = h.state().session.as_ref().unwrap().revision();
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
     assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing behind the dialog changed");
-    // Documentation takes no dialect.
     let at = rect_of(&h, "generate.output.documentation").center();
     click(&mut h, at);
     assert!(!ids(&h).iter().any(|i| i == "generate.dialect"));
@@ -1010,7 +918,6 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     let at = rect_of(&h, "generate.close").center();
     click(&mut h, at);
     assert!(h.state().generate.is_none());
-    // On every platform: its keys open it, and so does a table's menu.
     key(&mut h, egui::Key::G, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
     assert!(h.state().generate.is_some(), "Ctrl or Cmd with Shift and G");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -1029,7 +936,6 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     assert!(h.state().generate.is_some(), "from the table's menu");
     assert!(painted(&h).iter().any(|t| t == "Table · Customer"), "{:?}", painted(&h));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // With nothing to be from, there is no request to copy.
     run(&mut h, "view.select", serde_json::json!({ "ids": [] }));
     h.state_mut().canvas.active = None;
     h.state_mut().open_generate();
@@ -1041,9 +947,6 @@ fn generate_hands_a_schema_and_its_export_skills_to_an_agent_as_a_request_it_can
     assert_eq!(h.state().generate.as_ref().unwrap().copied, None);
 }
 
-/// An ER table shown on two diagrams: deleted from Models, the dialog says it disappears from both
-/// (AR-187). A bare table shown there is asked about too, one shown nowhere goes at once, and the
-/// schema the two diagrams belong to, shown on neither, disappears from none. In light and dark.
 #[test]
 fn deleting_a_table_shown_on_two_diagrams_from_models_says_two() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1071,7 +974,6 @@ fn deleting_a_table_shown_on_two_diagrams_from_models_says_two() {
         select_named(&mut h, archforge_er::ENTITY, "Bare");
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         assert_eq!(asked_diagrams(&mut h), (2, two), "a table with nothing else going");
-        // The schema's own diagrams go with it, but it is shown on neither.
         select_named(&mut h, archforge_er::SCHEMA, "Shop");
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         assert_eq!(asked_diagrams(&mut h), (0, Vec::new()), "the schema");
@@ -1084,9 +986,6 @@ fn deleting_a_table_shown_on_two_diagrams_from_models_says_two() {
     }
 }
 
-/// Escape on the canvas closes ER's mapping table offer, open over an ER diagram (AR-789); the
-/// offer reads Escape itself too, so this holds the outcome whichever of the two ends it. In light
-/// and dark.
 #[test]
 fn escape_on_the_canvas_closes_ers_mapping_offer() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1104,10 +1003,6 @@ fn escape_on_the_canvas_closes_ers_mapping_offer() {
     }
 }
 
-/// A problem badge that offers a way out acts on a click as its notation says (AR-789): the badge
-/// of a many-to-many line drawn from Customer to Order says the way out on hover and opens ER's
-/// mapping table offer named after both; Order's badge, for its missing primary key, opens nothing.
-/// In light and dark.
 #[test]
 fn a_many_to_many_badge_opens_the_mapping_offer_and_another_badge_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1135,7 +1030,6 @@ fn a_many_to_many_badge_opens_the_mapping_offer_and_another_badge_nothing() {
         };
         h.run();
         let badge = |what: archforge_mof::Uuid| format!("workspace.canvas.problem.{what}");
-        // The line's badge says the way out while the pointer rests on it.
         let hint = "Many to many · add a mapping table";
         let before = painted(&h).iter().filter(|t| *t == hint).count();
         h.event(egui::Event::PointerMoved(rect_of(&h, &badge(edge)).center()));
@@ -1152,8 +1046,6 @@ fn a_many_to_many_badge_opens_the_mapping_offer_and_another_badge_nothing() {
     }
 }
 
-/// The Entity tool places a table where the canvas is clicked, its name typed in place, as one undo
-/// step.
 #[test]
 fn the_entity_tool_places_a_table_named_in_place_as_one_undo_step() {
     let (mut h, _customer, _diagram) = diagram_harness();
@@ -1170,13 +1062,11 @@ fn the_entity_tool_places_a_table_named_in_place_as_one_undo_step() {
     assert_eq!(rename.text, "Entity");
     assert_eq!(selected_name(&h), "Entity");
     assert!(ids(&h).iter().any(|i| i == "workspace.canvas.rename"));
-    // Typing replaces the selected default; Enter commits the rename.
     h.event(egui::Event::Text("Payment".into()));
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(h.state().canvas.rename.is_none(), "{:?}", h.state().canvas.rename);
     assert_eq!(selected_name(&h), "Payment");
-    // Add and place were one step: one undo removes the node and the table together.
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("edit.undo", &serde_json::Value::Null).unwrap();
     s.execute("edit.undo", &serde_json::Value::Null).unwrap();
@@ -1184,20 +1074,16 @@ fn the_entity_tool_places_a_table_named_in_place_as_one_undo_step() {
     assert_eq!(node_ids(&h).len(), before);
     let st = h.state().session.as_ref().unwrap().doc();
     assert!(!st.alive().any(|o| archforge_core::name_of(st, o) == "Entity"), "the table went with the node");
-    // Escape returns to Select.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(h.state().canvas.tool, archforge_ui_egui::canvas::Tool::Select);
 }
 
-/// A selected note's handle, dragged onto a table or onto a relationship's line, links the note to
-/// it, and Delete on a selected link removes the link alone.
 #[test]
 fn a_selected_notes_handle_links_it_to_a_table_or_a_relationships_line_and_delete_removes_a_link() {
     let (mut h, _customer, _order) = two_tables_harness();
     let nodes = node_ids(&h);
     let customer_node = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
     let order_node = nodes.iter().find(|n| **n != customer_node).unwrap().clone();
-    // A relationship between the two, and a note below them.
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
     let (from, to) = (rect_of(&h, &customer_node).center(), rect_of(&h, &order_node).center());
@@ -1223,12 +1109,10 @@ fn a_selected_notes_handle_links_it_to_a_table_or_a_relationships_line_and_delet
             .map(|o| st.class_of(st.get(o, archforge_diagram::edge::TARGET).unwrap().as_ref().unwrap()).unwrap())
             .collect::<Vec<_>>()
     };
-    // Its handle dragged onto Order links it to the table.
     let handle = rect_of(&h, "workspace.canvas.adorn.link").center();
     let onto = rect_of(&h, &order_node).center();
     drag(&mut h, handle, onto);
     assert_eq!(links(&h), [archforge_diagram::NODE], "{:?}", h.state().canvas.notice);
-    // Selected again, dragged onto the middle of the relationship's line: linked to the line.
     {
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("view.select", &serde_json::json!({ "ids": [note] })).unwrap();
@@ -1240,15 +1124,11 @@ fn a_selected_notes_handle_links_it_to_a_table_or_a_relationships_line_and_delet
     let kinds = links(&h);
     assert_eq!(kinds.len(), 2, "{:?}", h.state().canvas.notice);
     assert!(kinds.contains(&archforge_diagram::EDGE), "one link ends on the relationship's line");
-    // The link is selected after drawing; Delete removes it alone.
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
     assert_eq!(links(&h), [archforge_diagram::NODE]);
     assert_eq!(relationships(&h).len(), 1, "the relationship stays");
 }
 
-/// Delete takes every relationship selected on the open diagram, each with the foreign key and the column
-/// that only it brought, in one undo step; one an agent selected with them that only another diagram shows
-/// stays, whether it is selected by itself or by its line.
 #[test]
 fn delete_takes_the_relationships_selected_on_the_open_diagram() {
     for (by_its_line, other_first) in [(false, true), (true, true), (false, false)] {
@@ -1298,8 +1178,6 @@ fn delete_takes_the_relationships_selected_on_the_open_diagram() {
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("2 elements removed"), "{at}");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(there(&h), (names, keys, columns), "{at}: one Undo brings both back");
-        // The words agree with their number, not with the one relationship. The tests have no font for Japanese
-        // and Chinese, whose words have no number.
         let said =
             [("de", "2 Elemente entfernt"), ("es", "2 elementos eliminados"), ("fr", "2 éléments supprimés"), ("pt-PT", "2 elementos removidos")];
         for (language, text) in said {
@@ -1314,14 +1192,11 @@ fn delete_takes_the_relationships_selected_on_the_open_diagram() {
     }
 }
 
-/// A relationship's cardinality text dragged aside keeps its new place as a label of the line, and
-/// a double click on it puts it back where the line places it.
 #[test]
 fn a_cardinality_text_is_dragged_aside_and_a_double_click_puts_it_back() {
     let (mut h, _d, e, ..) = related_tables((500.0, 100.0));
     let labels = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().doc().list(e, archforge_diagram::edge::LABEL).unwrap().len();
     let first = h.state().canvas.ends.iter().find(|t| t.end == 1).cloned().expect("the line's texts are drawn");
-    // Between the tables, clear of both.
     let to = first.rect.center() + egui::vec2(-40.0, 60.0);
     drag(&mut h, first.rect.center(), to);
     assert_eq!(labels(&h), 1, "the place is kept");
@@ -1334,8 +1209,6 @@ fn a_cardinality_text_is_dragged_aside_and_a_double_click_puts_it_back() {
     assert_eq!(labels(&h), 0, "back beside the line");
 }
 
-/// With a schema selected, Models' `+` offers a table first and adds one; Delete asks before the
-/// schema goes with what it holds.
 #[test]
 fn with_a_schema_selected_the_plus_adds_a_table_and_delete_asks_before_the_schema_goes() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
@@ -1343,7 +1216,6 @@ fn with_a_schema_selected_the_plus_adds_a_table_and_delete_asks_before_the_schem
     h.run();
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(h.state().explorer.rename.is_none());
-    // The new schema is selected: + offers a table first.
     archforge_ui_egui::explorer::add(h.state_mut(), "table");
     h.run();
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -1354,7 +1226,6 @@ fn with_a_schema_selected_the_plus_adds_a_table_and_delete_asks_before_the_schem
     );
     assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Schema 1", "Table 1"]);
     assert_eq!(rows[1].depth, 1);
-    // A column under the table.
     archforge_ui_egui::explorer::add(h.state_mut(), "column");
     h.run();
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -1365,7 +1236,6 @@ fn with_a_schema_selected_the_plus_adds_a_table_and_delete_asks_before_the_schem
     );
     assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Schema 1", "Table 1", "column_1"]);
     assert_eq!(rows[2].detail.as_deref(), Some("TEXT"));
-    // Select the schema by its row and press Delete: it holds a table, so the dialog asks.
     let schema_row = format!("workspace.explorer.row.{}", rows[0].id);
     let at = rect_of(&h, &schema_row).center();
     click(&mut h, at);

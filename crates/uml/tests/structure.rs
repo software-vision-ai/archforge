@@ -1,9 +1,3 @@
-//! A fresh project's UML structure diagram holding packages and classifiers side by side (AR-394,
-//! AR-556): each box shows its element by the element's own id, and placing owns nothing, changes no
-//! element and leaves the diagram's kind and notation as they were; a dependency between a class
-//! and a package is dashed with an open arrow at its supplier, whichever end is the package; every
-//! step is undone and redone exactly; and the agent's commands, `diagram.add` among them, leave the
-//! store the Package and classifier tools' undo steps leave.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{EndMark, Text, Tone};
@@ -16,8 +10,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A fresh project: a store of the core, the diagrams and UML holding only its Model, its new ids
-/// counted on from 1, so two sessions given the same commands mint the same ids.
 fn session() -> S {
     let mut n = 0u64;
     let ids = Box::new(move || {
@@ -40,14 +32,11 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd` and gives the id it made.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The rows of the whole project, the model and its diagrams, as a save writes them, beside the
-/// tables and junctions they fill, in the same order.
 fn saved(s: &S) -> (archforge_mof::rows::Rows, Vec<Table>, Vec<Junction>) {
     let tables: Vec<Table> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<Junction> =
@@ -55,14 +44,10 @@ fn saved(s: &S) -> (archforge_mof::rows::Rows, Vec<Table>, Vec<Junction>) {
     (archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap(), tables, junctions)
 }
 
-/// The rows of the whole project.
 fn snapshot(s: &S) -> String {
     format!("{:?}", saved(s).0)
 }
 
-/// The rows of the model alone, those of the diagrams' own tables and junctions left out, a
-/// package's default-diagram binding kept, as a comparison reads the model: what placing must not
-/// change.
 fn model(s: &S) -> String {
     let (rows, tables, junctions) = saved(s);
     let of_model =
@@ -72,19 +57,15 @@ fn model(s: &S) -> String {
     format!("{kept:?} {lists:?}")
 }
 
-/// The object of the id `id`.
 fn obj(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The id of what `prop` of `o` refers to.
 fn referred(s: &S, o: Obj, prop: archforge_mof::PropId) -> String {
     let to = s.doc().get(o, prop).unwrap().as_ref().unwrap();
     s.doc().uuid(to).unwrap().to_string()
 }
 
-/// A package Sales holding a child package Orders, a class Order, an interface Payable and an
-/// enumeration Status, and Sales's structure diagram, nothing on it yet.
 struct Fresh {
     s: S,
     sales: String,
@@ -95,7 +76,6 @@ struct Fresh {
     d: String,
 }
 
-/// A fresh project holding [`Fresh`]'s packages, classifiers and diagram.
 fn fresh() -> Fresh {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
@@ -107,17 +87,12 @@ fn fresh() -> Fresh {
     Fresh { s, sales, orders, order, payable, status, d }
 }
 
-/// A child package and three kinds of classifier placed on one structure diagram: each box is on it,
-/// with no other, and names its element by that element's own id, no element is copied, moved or changed, the
-/// diagram stays a UML structure diagram of Sales, each package's default diagram its own (Orders
-/// has one already), and each card is drawn in its own kind's notation.
 #[test]
 fn a_child_package_and_classifiers_placed_together_keep_their_ids_owners_and_notation() {
     let Fresh { mut s, sales, orders, order, payable, status, d } = fresh();
     let elements = [&orders, &order, &payable, &status];
     let owner = |s: &S, id: &str| s.doc().container(obj(s, id)).unwrap().map(|(up, prop)| (s.doc().uuid(up).unwrap(), prop));
     let owners: Vec<_> = elements.iter().map(|e| owner(&s, e)).collect();
-    // Orders has a structure diagram of its own already, its default.
     let own = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": orders, "name": "Orders" }));
     let before = model(&s);
     let nodes: Vec<String> =
@@ -153,9 +128,6 @@ fn a_child_package_and_classifiers_placed_together_keep_their_ids_owners_and_not
     );
 }
 
-/// A class depending on a package and a package depending on a class: each line is dashed and
-/// styled, with an open arrow at its supplier's end and none at its client's, and draws that
-/// dependency on Sales's diagram from the client's box to the supplier's.
 #[test]
 fn a_dependency_between_a_class_and_a_package_is_dashed_with_an_open_arrow_at_its_supplier() {
     let Fresh { mut s, orders, order, d, .. } = fresh();
@@ -175,11 +147,6 @@ fn a_dependency_between_a_class_and_a_package_is_dashed_with_an_open_arrow_at_it
     }
 }
 
-/// Every step of building the mixed diagram (the packages, the class, interface and enumeration,
-/// their boxes, and a dependency each way between the class and the package with its line) is one
-/// undo step that takes the project back to the rows it had and one redo step that brings back the
-/// rows it made; undone one by one, each earlier state comes back down to the fresh project, and
-/// redone one by one, each later state up to the whole diagram, past which nothing is redone.
 #[test]
 fn every_step_of_a_mixed_diagram_undoes_and_redoes_exactly() {
     let mut s = session();
@@ -226,12 +193,8 @@ fn every_step_of_a_mixed_diagram_undoes_and_redoes_exactly() {
     assert_eq!(states.last(), Some(&snapshot(&s)), "the whole diagram, as it was");
 }
 
-/// What a run reports: the ids of the package's box, the package's own diagram and the class's
-/// box, and the project's rows once the package, its box and its diagram are made.
 type Reported = ([String; 3], String);
 
-/// What the Package tool and the classifier tool run on a structure diagram (`uml_ui::place_package`
-/// and `place`), each one undo step: the new element, its box, and for a package its own diagram.
 fn as_the_tools_do(s: &mut S, sales: &str, d: &str) -> Reported {
     let id = |v: &Json, at: usize| v[at]["id"].as_str().unwrap_or_default().to_string();
     let (w, h) = PACKAGE_SIZE;
@@ -257,8 +220,6 @@ fn as_the_tools_do(s: &mut S, sales: &str, d: &str) -> Reported {
     ([id(&package.value, 1), id(&package.value, 2), id(&class.value, 1)], made)
 }
 
-/// The same package, class, boxes and package diagram made by an agent, one command at a time on
-/// its own behalf, as the control channel's `engine.execute` runs them.
 fn as_an_agent_does(s: &mut S, sales: &str, d: &str) -> Reported {
     let agent = |s: &mut S, cmd: &str, p: Json| {
         let out = s.execute_from(cmd, &p, Some("Agent")).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
@@ -275,12 +236,6 @@ fn as_an_agent_does(s: &mut S, sales: &str, d: &str) -> Reported {
     ([package_box, own, class_box], made)
 }
 
-/// An agent's `diagram.add` and placements leave the store the tools leave, row for row, and report
-/// the same ids: the same package and class, their boxes on Sales's diagram, each reported as it is
-/// made, and the package's own structure diagram, its default by its binding, either way. The
-/// class's step undone (the tools' one, the agent's two) leaves on both paths the rows they had
-/// once the package, its box and its diagram were made; the rest (the tools' one, the agent's
-/// three) the same fresh project.
 #[test]
 fn an_agents_diagram_add_and_placing_give_the_store_the_tools_give() {
     let (Fresh { s: mut tools, sales, d, .. }, mut agent) = (fresh(), fresh().s);
@@ -307,7 +262,6 @@ fn an_agents_diagram_add_and_placing_give_the_store_the_tools_give() {
         assert_eq!(archforge_uml::defaults::resolve(st, p), Ok(archforge_uml::defaults::DefaultDiagram::Bound(made)), "its default, bound");
         assert_eq!((st.get(made, diagram::KIND).unwrap().as_str(), referred(s, made, diagram::ELEMENT)), (Some(STRUCTURE_DIAGRAM), package.clone()));
     }
-    // The class's step undone on each path: the package, its box, its diagram and its binding stay.
     tools.undo().unwrap();
     for _ in 0..2 {
         agent.undo().unwrap();

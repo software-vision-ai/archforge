@@ -1,10 +1,3 @@
-//! A slot drawn as a path (AR-951): `: Window` whose size is `medium : Area` drawn as a path, beside
-//! a link of frames between the same two objects, which writes its name for the path; the path
-//! selected with its Properties; the object selected, its slot editor ticking Show as path on this
-//! diagram; and the same with a dash for panes, one of whose two values is drawn as a path. Without
-//! the link they are UML 2.5.1's Figures 9.31, the size a row of the card, and 9.32, the size a path
-//! (AR-960).
-
 use serde_json::json;
 
 use super::{Screen, sample_open, sample_run};
@@ -21,10 +14,6 @@ pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceSlotPathMixed,
 ];
 
-/// The package Shapes with Window, whose size is an Area, and Area, the association frames between
-/// them naming neither end, the objects `: Window` and `medium : Area` on its object diagram, the
-/// Window's size set to medium and drawn as a path, and a link of frames between the two. The
-/// figures have no frames and no link, and Figure 9.31 lists the size on the card.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let package = sample_run(shell, "uml.package.add", json!({ "name": "Shapes" }))?;
     let window = sample_run(shell, "uml.class.add", json!({ "package": package, "name": "Window" }))?;
@@ -95,8 +84,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the card `node` the height of the card `other`, as Figure 9.32 draws `: Window` and
-/// `medium : Area`.
 fn make_as_high_as(shell: &mut Shell, node: &str, other: &str) -> Result<(), String> {
     let st = shell.session.as_ref().ok_or("the sample needs a session")?.doc();
     let card = st.by_uuid(archforge_mof::Uuid::parse(other).ok_or("the other card's id")?).ok_or("the other card")?;

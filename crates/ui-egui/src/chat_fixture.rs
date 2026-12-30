@@ -1,9 +1,3 @@
-//! The Chat panel's states as the tests and the offscreen screens build them, behind the `testing`
-//! feature: a sample model open (its caller's notation opens it), the fake agents host,
-//! conversations kept in memory, and a fixed clock, so a state is reached through the panel's own
-//! steps (a question asked and kept, the agent's events taken) rather than by setting its fields.
-//! It names no notation.
-
 use std::sync::Arc;
 
 use archforge_shell_api::cx::Ctx;
@@ -15,26 +9,17 @@ use crate::chat::ChatEvent;
 use crate::chat_store::fake::Memory;
 use crate::chat_words::Clock;
 
-/// 2026-11-07 13:26 UTC: 14:26 where the screens are set, an hour east of UTC.
 pub const NOW: u64 = 1_794_057_960;
-/// The screens' local offset from UTC.
 pub const OFFSET: i32 = 3_600;
-/// The model the program names once it answers.
 pub const NAMED: &str = "claude-sonnet-4-5-20250929";
-/// A Claude key, as the fake store keeps it.
 pub const KEY: &str = "sk-ant-api03-fixture-key-0000-4F2a";
 
-/// What a Chat state is built over: the fake agents host and the conversations kept in memory.
 pub struct Rig {
     pub agents: Arc<Fake>,
     pub store: Arc<Memory>,
-    /// The fixed clock's time, which a test may move on.
     pub now: Arc<std::sync::atomic::AtomicU64>,
 }
 
-/// Sets `shell` up for Chat: the fake host with both programs found (Claude's key saved when
-/// `ready`), conversations in memory, the fixed clock, Claude's Sonnet as the default, and the
-/// Chat panel shown.
 pub fn rig(shell: &mut Shell, ready: bool) -> Rig {
     let fake = Fake::default();
     let key = if ready { crate::ai_agents::Key::Saved { last4: "4F2a".into() } } else { crate::ai_agents::Key::Absent };
@@ -59,8 +44,6 @@ pub fn rig(shell: &mut Shell, ready: bool) -> Rig {
     Rig { agents, store, now }
 }
 
-/// Runs what a frame runs for Chat, without a window: the host's answers and events, the panel's
-/// steps; enough times for an answer to lead to the next step.
 pub fn settle(shell: &mut Shell) {
     let ctx = egui::Context::default();
     for _ in 0..6 {
@@ -72,27 +55,21 @@ pub fn settle(shell: &mut Shell) {
     }
 }
 
-/// Asks `text` as the person does: typed into the composer and sent, then settled.
 pub fn ask(shell: &mut Shell, text: &str) {
     shell.chat_panel.draft = text.to_string();
     crate::chat_panel::send(shell);
     settle(shell);
 }
 
-/// The conversation shown's id as the host knows it.
 pub fn key(shell: &Shell) -> String {
     shell.chat_panel.chat.as_ref().map(|c| c.key.clone()).unwrap_or_default()
 }
 
-/// The host says `event` of the conversation shown, and the panel takes it in.
 pub fn emit(rig: &Rig, shell: &mut Shell, event: ChatEvent) {
     rig.agents.emit(&key(shell), event);
     settle(shell);
 }
 
-/// Sends a control request on behalf of the conversation shown, as its agent's bridge does with
-/// the token its switch gave it (read-only unless it allows changes), and answers it as the window
-/// does.
 pub fn call(shell: &mut Shell, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
     let origin = shell.chat_panel.chat.as_ref().and_then(|c| c.origin.clone());
     let conversation = shell.chat_panel.chat.as_ref().map(|c| c.key.clone());
@@ -115,15 +92,12 @@ pub fn call(shell: &mut Shell, method: &str, params: serde_json::Value) -> Resul
     answer
 }
 
-/// The id of the sample's element named `name` of class `class`.
 pub fn element(shell: &Shell, class: archforge_mof::ClassId, name: &str) -> Option<archforge_mof::Uuid> {
     let st = shell.session.as_ref()?.doc();
     let o = st.alive().find(|o| st.class_of(*o).ok() == Some(class) && archforge_core::name_of(st, *o) == name)?;
     st.uuid(o).ok()
 }
 
-/// The history of page 07's frames B7 to B7c: five conversations kept, newest first, the first
-/// opened and the history shown. Gives their ids in the list's order.
 pub fn history(shell: &mut Shell, rig: &Rig) -> Result<Vec<archforge_mof::Uuid>, String> {
     use crate::chat_store::{Row, fake::Kept};
     let titles = [
@@ -150,8 +124,6 @@ pub fn history(shell: &mut Shell, rig: &Rig) -> Result<Vec<archforge_mof::Uuid>,
     Ok(ids)
 }
 
-/// A sample model open, by `open` through the narrow context, with the element `select` names (its
-/// class and its name) selected when the sample has it, and the Chat panel over it, ready or not.
 pub fn sample<T>(
     shell: &mut Shell,
     ready: bool,

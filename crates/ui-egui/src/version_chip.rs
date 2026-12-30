@@ -1,7 +1,3 @@
-//! The version chip in the project bar and its list (`docs/design/versioning.md`, section 2): what
-//! the project shows, the versions to view and the steps between them, both over one history that
-//! reads on a `PAGE` at a time.
-
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -17,66 +13,44 @@ use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 use crate::{BranchEntry, Shell, VersionEntry, VersionsPage};
 
-/// The versions one read brings, for the list and the steps alike.
 const PAGE: usize = 50;
-/// The rows the list shows before it scrolls; a row; the list; its filter field.
 const MOST_ROWS: usize = 10;
 const ROW: f32 = 30.0;
 const WIDTH: f32 = 360.0;
 const FIELD: f32 = 28.0;
-/// New branch… at the list's foot, with the line above it.
 const NEW_ROW: f32 = ROW + 6.0;
 const ID: &str = "workspace.header.version";
-/// The chip at its narrowest: one icon.
 pub(crate) const NARROWEST: f32 = 32.0;
-/// Between the chip and search.
 const SEARCH_GAP: f32 = 12.0;
-/// What a branch's name adds beside its width, the separator and gaps; the least of it shown before the label goes.
 const BRANCH_GAP: f32 = 16.0;
 const NAME_MIN: f32 = 40.0;
 
-/// The list's state between frames.
 #[derive(Default)]
 pub struct List {
     project: Option<PathBuf>,
     highlight: usize,
     filter: String,
     scroll: TreeScroll,
-    /// It lists the branches in place of the versions.
     pub(crate) branches: bool,
-    /// The keys are on New branch… under the rows, in place of a row.
     on_new: bool,
-    /// The version last picked, and how the chip says it.
     pub(crate) shown: Option<(String, String)>,
     pub(crate) steps: Steps,
 }
 
-/// What the list and the steps between versions have read, for which project, and a step waiting
-/// for it.
 #[derive(Default)]
 pub struct Steps {
     project: Option<PathBuf>,
     pub(crate) history: Vec<VersionEntry>,
-    /// Whether older versions follow what is read.
     more: bool,
-    /// The one read under way: the newest page, or the page after `history`.
     pub(crate) reading: Option<Receiver<Result<VersionsPage, String>>>,
-    /// The last read failed; what was read before it stays.
     failed: bool,
-    /// The step to take when the read arrives.
     pub(crate) waiting: Option<Waiting>,
 }
 
-/// A step waiting for a read: older when true, and the version it goes from, none for current work.
-/// Once the person has moved from there, it is no longer the step they asked for, even if they
-/// come back: any move to a version ends it ([`Shell::move_to_version`]).
 type Waiting = (bool, Option<String>);
 
-/// A row of the list: what picking it does; its name; the words beside it.
 type Row = (Pick, String, String);
 
-/// What a row of the list does: back to current work, view a version, list the branches, switch
-/// to the branch stored by that name, none for the one in use, or open New branch….
 #[derive(Clone)]
 enum Pick {
     Work,
@@ -86,20 +60,15 @@ enum Pick {
     NewBranch,
 }
 
-/// Whether a dialog or question is open over the window.
 pub(crate) fn dialog_open(shell: &Shell) -> bool {
     let dialog = shell.ask.is_some() || shell.about.is_some() || shell.generate.is_some() || shell.new_project.is_some() || shell.settings.is_some();
     dialog || shell.explorer.delete.is_some() || shell.chat_panel.ask.is_some() || shell.diagrams.dialog_open() || shell.versions.dialog.is_some()
 }
 
-/// Whether the list can be asked for: a model shows, and no hold or dialog is up, a notation's
-/// included.
 pub(crate) fn available(shell: &Shell) -> bool {
     shell.session.is_some() && shell.project.is_some() && !shell.is_held() && !dialog_open(shell) && !shell.notation_states.dialog_open()
 }
 
-/// Opens the list when it can be asked for: over what is read, which a save, a restore or a branch
-/// switch clears, reading only when nothing is. A list already open stays as it is.
 pub(crate) fn open(shell: &mut Shell) {
     if available(shell) && shell.version_list.project.is_none() {
         let path = shell.project.as_ref().map(|p| p.path.clone());
@@ -112,7 +81,6 @@ pub(crate) fn open(shell: &mut Shell) {
     }
 }
 
-/// Once a frame: a list whose project is no longer shown, or that a hold or dialog now bars, closes.
 pub(crate) fn keep_valid(shell: &mut Shell) {
     let path = shell.project.as_ref().map(|o| o.path.clone());
     let steps = &shell.version_list.steps;
@@ -128,22 +96,17 @@ pub(crate) fn keep_valid(shell: &mut Shell) {
     }
 }
 
-/// Closes the list; what it read goes with it.
 pub(crate) fn close(shell: &mut Shell) {
     let steps = std::mem::take(&mut shell.version_list.steps);
     shell.version_list = List { shown: shell.version_list.shown.take(), steps, ..List::default() };
 }
 
-/// A save finished: a version may have been made, so what the list and the steps read is old.
 pub(crate) fn saved(shell: &mut Shell) {
     close(shell);
     shell.version_list.steps = Steps::default();
     end_failure_said(shell);
 }
 
-/// The project's branches as last read and the one in use as stored, once there are two or more:
-/// a one-branch project never sees the word. The list is read a frame behind, so only of the
-/// project shown.
 fn branches(shell: &Shell) -> Option<(String, &[BranchEntry])> {
     let path = &shell.project.as_ref()?.path;
     let about = shell.versions.about.as_ref().is_some_and(|(about, _)| about == path);
@@ -151,14 +114,12 @@ fn branches(shell: &Shell) -> Option<(String, &[BranchEntry])> {
     Some((shell.services.projects.as_ref()?.current_branch(path)?, listed))
 }
 
-/// The name of the branch in use as shown, once there are two or more.
 pub(crate) fn branch_name(shell: &Shell) -> Option<String> {
     let (now, listed) = branches(shell)?;
     let named = listed.iter().find(|b| b.name.eq_ignore_ascii_case(&now)).map(|b| b.shown.clone());
     named.or_else(|| shell.services.projects.as_ref().map(|host| host.branch_shown(&now)))
 }
 
-/// ⇧⌘B: the list, showing the branches.
 pub(crate) fn open_branches(shell: &mut Shell) {
     open(shell);
     if shell.version_list.project.is_some() {
@@ -166,24 +127,19 @@ pub(crate) fn open_branches(shell: &mut Shell) {
     }
 }
 
-/// The list shows the branches, from the first, unfiltered.
 fn show_branches(shell: &mut Shell) {
     let l = &mut shell.version_list;
     (l.branches, l.highlight, l.on_new, l.filter, l.scroll) = (true, 0, false, String::new(), TreeScroll::default());
 }
 
-/// ⌥⌘← (Ctrl Alt ←): the next older version.
 pub(crate) fn older(shell: &mut Shell) {
     ask_step(shell, true);
 }
 
-/// ⌥⌘→ (Ctrl Alt →): the next newer version.
 pub(crate) fn newer(shell: &mut Shell) {
     ask_step(shell, false);
 }
 
-/// Takes the step now if what it goes to is read, otherwise when that arrives, by the one read
-/// there is: the latest press while it is on its way is the step taken, and starts no other.
 fn ask_step(shell: &mut Shell, older: bool) {
     let steps = &shell.version_list.steps;
     let (first, reading) = (steps.history.is_empty(), steps.reading.is_some());
@@ -200,7 +156,6 @@ fn ask_step(shell: &mut Shell, older: bool) {
     }
 }
 
-/// Asks the host for the newest versions, in place of all that is read.
 fn read_steps(shell: &mut Shell, waiting: Option<Waiting>) {
     if let (Some(host), Some(path)) = (shell.services.projects.clone(), shell.project.as_ref().map(|p| p.path.clone())) {
         let reading = Some(host.versions(&path, None, PAGE));
@@ -209,7 +164,6 @@ fn read_steps(shell: &mut Shell, waiting: Option<Waiting>) {
     }
 }
 
-/// Asks the host for the page after what is read.
 fn read_on(shell: &mut Shell, waiting: Option<Waiting>) {
     let steps = &mut shell.version_list.steps;
     if let (Some(host), Some(path), Some(after)) =
@@ -221,13 +175,10 @@ fn read_on(shell: &mut Shell, waiting: Option<Waiting>) {
     }
 }
 
-/// What a failed read is told as: of the newest versions, when `first`, or of the next ones.
 pub(crate) fn failure_words(first: bool) -> String {
     if first { tr("The versions couldn't be read.") } else { tr("The next versions couldn't be read.") }
 }
 
-/// Ends what a failed step said, if that still stands and nothing has been said since: what is
-/// read is about to change.
 fn end_failure_said(shell: &mut Shell) {
     let canvas = &shell.canvas;
     if canvas.notice == canvas.refused_step && canvas.notice.as_ref().is_some_and(|said| [true, false].map(failure_words).contains(said)) {
@@ -235,16 +186,11 @@ fn end_failure_said(shell: &mut Shell) {
     }
 }
 
-/// Takes the answer to the read, and goes on with the step that waited for it, as long as the
-/// person is still where they asked it from: reading on while what it goes to is further still,
-/// or saying so in the toast when the read failed. A failed read keeps what was read and marks
-/// the list.
 fn take_steps(shell: &mut Shell) {
     let steps = &mut shell.version_list.steps;
     match steps.reading.as_ref().map(Receiver::try_recv) {
         None | Some(Err(TryRecvError::Empty)) => return,
         Some(Ok(Ok(page))) => {
-            // An empty page ends the list whatever it says, so reading on always stops.
             steps.more = page.more && !page.versions.is_empty();
             steps.history.extend(page.versions);
         }
@@ -265,17 +211,12 @@ fn take_steps(shell: &mut Shell) {
     }
 }
 
-/// Whether what a step goes to lies in pages not read yet: older than all that is read, or either
-/// way from a version not read itself, such as one reached from further down History.
 fn beyond_read(shell: &Shell, older: bool) -> bool {
     let steps = &shell.version_list.steps;
     let from_unread = shell.stepping_from().is_some_and(|commit| !steps.history.iter().any(|v| v.hash == commit));
     steps.more && (older || from_unread) && target(shell, older).is_none()
 }
 
-/// The version a step goes to, past any known not to show, and the first of those it passed: from
-/// a version, or one on its way, the one beside it; from current work, going older, the latest when
-/// work is unsaved and otherwise the one before it, the first that differs.
 fn target(shell: &Shell, older: bool) -> Option<(&VersionEntry, Option<&VersionEntry>)> {
     let history = &shell.version_list.steps.history;
     let mut to = match shell.stepping_from() {
@@ -297,8 +238,6 @@ fn target(shell: &Shell, older: bool) -> Option<(&VersionEntry, Option<&VersionE
     }
 }
 
-/// Goes one version older or newer, saying so when it passes one that can't be shown; at the end
-/// of the history, nowhere.
 fn step(shell: &mut Shell, older: bool) {
     let clock = crate::chat_panel::clock(shell);
     let Some((version, passed)) = target(shell, older) else { return };
@@ -310,11 +249,6 @@ fn step(shell: &mut Shell, older: bool) {
     }
 }
 
-/// Shows the version `hash`, read `label`, from current work or from the version in view, staying
-/// on the diagram in view there; gives whether the version is on its way. A refusal is said as
-/// the toast above the toolbar; one that goes through ends what was said before it and any step
-/// still waiting for a read. A refusal leaves what the chip says of the version in view as it was.
-/// Chat's question counts as not on its way.
 pub(crate) fn view(shell: &mut Shell, hash: String, label: String) -> bool {
     let done = shell.move_to_version(&hash, Some(label));
     let words = done.err().and_then(|why| refused_words(shell, why));
@@ -322,7 +256,6 @@ pub(crate) fn view(shell: &mut Shell, hash: String, label: String) -> bool {
     done.is_ok()
 }
 
-/// What a person is told when a version cannot be shown; nothing for Chat, whose question says it.
 pub(crate) fn refused_words(shell: &Shell, why: HoldRefused) -> Option<String> {
     Some(match why {
         HoldRefused::ChatRunning => return None,
@@ -334,7 +267,6 @@ pub(crate) fn refused_words(shell: &Shell, why: HoldRefused) -> Option<String> {
     })
 }
 
-/// A stored time, RFC 3339 in UTC, as the list says it, `8 Nov 14:02`, local; else as it is.
 pub(crate) fn when(date: &str, clock: Clock) -> String {
     let parts: Vec<i64> = date.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
     let [y, m, d, hh, mm, ss] = parts[..] else { return date.to_string() };
@@ -346,9 +278,6 @@ pub(crate) fn when(date: &str, clock: Clock) -> String {
     fmt(&tr("{day} {month} {time}"), &[("day", &day.to_string()), ("month", &month(month_at)), ("time", &clock_time(secs, clock.offset))])
 }
 
-/// The branch in use when there are two or more, which lists the branches, Current work, then the
-/// versions read, newest first, the latest reading as current work if nothing is unsaved; or the
-/// branches. Those the filter holds, by what a row says, whatever its capitals and accents.
 fn rows(shell: &Shell) -> Vec<Row> {
     let (clock, unsaved) = (crate::chat_panel::clock(shell), shell.shown_unsaved());
     let mut out = Vec::new();
@@ -378,11 +307,9 @@ fn rows(shell: &Shell) -> Vec<Row> {
     out
 }
 
-/// Runs a row and closes the list, or lists the branches.
 fn pick(shell: &mut Shell, (pick, label, _): Row) {
     match pick {
         Pick::Version(hash) => {
-            // The list stays on a refusal, as the row can be tried again.
             if view(shell, hash, label) {
                 close(shell);
             }
@@ -392,7 +319,6 @@ fn pick(shell: &mut Shell, (pick, label, _): Row) {
             shell.back_to_current_work();
         }
         Pick::Branches => show_branches(shell),
-        // A switch as a branch row in the Versions panel asks for it, and the same of a refusal.
         Pick::Branch(Some(name)) if !crate::versions::switch_to(shell, name.clone()) => {}
         Pick::Branch(_) => close(shell),
         Pick::NewBranch => {
@@ -404,13 +330,11 @@ fn pick(shell: &mut Shell, (pick, label, _): Row) {
     }
 }
 
-/// The date of the version in view, when it is the one it was picked with.
 pub(crate) fn shown(shell: &Shell) -> Option<&String> {
     let (commit, date) = shell.version_list.shown.as_ref()?;
     (shell.version_in_view() == Some(commit.as_str())).then_some(date)
 }
 
-/// What the banner and the status bar say while a version shows.
 pub(crate) fn read_only_words(shell: &Shell) -> String {
     match shown(shell) {
         Some(date) => fmt(&tr("Viewing the version of {date} · Read only"), &[("date", date)]),
@@ -418,7 +342,6 @@ pub(crate) fn read_only_words(shell: &Shell) -> String {
     }
 }
 
-/// `words` after the name of the branch in use, once there are two or more.
 fn on_branch(shell: &Shell, words: String) -> String {
     match branch_name(shell) {
         Some(branch) => fmt(&tr("{branch} · {status}"), &[("branch", &branch), ("status", &words)]),
@@ -426,8 +349,6 @@ fn on_branch(shell: &Shell, words: String) -> String {
     }
 }
 
-/// What the chip says, whole, with the branch, and on its face; a date only for the version it
-/// was picked with.
 fn chip_words(shell: &Shell) -> (String, String) {
     let (whole, face) = match (shell.version_in_view(), shown(shell)) {
         (Some(_), Some(date)) => (fmt(&tr("Viewing the version of {date}"), &[("date", date)]), date.clone()),
@@ -438,9 +359,6 @@ fn chip_words(shell: &Shell) -> (String, String) {
     (on_branch(shell, whole), face)
 }
 
-/// The chip left of search and its list; gives where search starts. Before search goes, the
-/// branch's name truncates, then the label goes, then it is one icon; without room for search as
-/// well it sits against Help.
 pub(crate) fn bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, mid: f32, start: f32, end: f32) -> f32 {
     let width = match (shell.version_in_view(), shell.shown_unsaved()) {
         (Some(_), _) => 282.0,
@@ -448,9 +366,7 @@ pub(crate) fn bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, mid: f32, start
         (None, false) => 135.0,
     };
     let (whole, room) = (width, end - start - SEARCH_GAP - SEARCH_MIN);
-    // The name's width cut at a word within `limit`, which it can pass by a fraction; drawn with a point more, as is.
     let fit = |n: &str, limit: f32| ux::galley(ui.painter(), n, types::SMALL, p.text, Some(limit)).size().x.min(limit);
-    // With no label: the icon, the name, the dot and the chevron.
     let bare = 31.0 + if shell.shown_unsaved() { 41.0 } else { 29.0 };
     let (width, branch, label) = match branch_name(shell) {
         Some(n) if room >= whole + BRANCH_GAP + NAME_MIN => {
@@ -479,12 +395,10 @@ pub(crate) fn bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, mid: f32, start
     search
 }
 
-/// Opens the list, or closes it when it is open.
 fn toggle_list(shell: &mut Shell) {
     if shell.version_list.project.is_some() { close(shell) } else { open(shell) }
 }
 
-/// The clock, or the branch icon once there are two or more branches, centred on `at`.
 fn chip_icon(shell: &Shell, paint: &egui::Painter, p: &Palette, at: egui::Pos2) {
     match branch_name(shell) {
         Some(_) => ux::icon_in(paint, Rect::from_center_size(at, Vec2::splat(14.0)), &icons::BRANCH, p.text_secondary),
@@ -492,8 +406,6 @@ fn chip_icon(shell: &Shell, paint: &egui::Painter, p: &Palette, at: egui::Pos2) 
     }
 }
 
-/// The chip at its narrowest: its icon, untinted even while viewing, and a dot for unsaved work;
-/// the whole label in its tooltip and accessible name, and a click opens the list.
 fn icon_chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 8.0, p.surface);
@@ -510,8 +422,6 @@ fn icon_chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The chip: the branch's name in `branch`'s width, what shows unless `label` is off, a dot for
-/// unsaved work. Viewing, the steps and the way back.
 fn chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, branch: Option<(String, f32)>, label: bool) {
     let ((whole, text), viewing, mid, paint) = (chip_words(shell), shell.version_in_view().is_some(), r.center().y, ui.painter().clone());
     paint.rect_filled(r, 8.0, if viewing { p.accent_tint } else { p.surface });
@@ -543,8 +453,6 @@ fn chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, branch: Option<(
     }
 }
 
-/// The chip while a version shows: the branch's name, the steps round its date, which opens the
-/// list, and the way back.
 fn viewing_chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, mut r: Rect, (label, date): (&str, &str), branch: Option<(String, f32)>) {
     let (mid, paint) = (r.center().y, ui.painter().clone());
     if let Some((branch, shown)) = branch {
@@ -571,9 +479,6 @@ fn viewing_chip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, mut r: Rect, (lab
     }
 }
 
-/// ‹ or ›: muted, unavailable to a screen reader and doing nothing at the end of the history. While
-/// that end is not known it stays live: before the first read has answered, with nothing read, and
-/// with older pages to read, which a failed read leaves to be read again.
 fn step_button(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, mid: f32, older: bool) {
     let (key, icon, name, none) = if older {
         ("older", &icons::CHEVRON_LEFT, tr("Older version"), tr("No older version"))
@@ -599,11 +504,6 @@ fn step_button(shell: &mut Shell, ui: &egui::Ui, p: &Palette, x: f32, mid: f32, 
     }
 }
 
-/// Moves the highlight by the keys, past the last row to New branch… when `new` offers it, runs
-/// Enter and closes on Esc; true when the list is gone. The arrows and Esc act pressed alone: with a
-/// modifier they are the filter field's, as Shift with ↓ selects to its end (`actions::take_alone`).
-/// Enter keeps Shift and Alt on purpose: the field would end its input on them too and drop the
-/// keyboard. With Control or the command key no key acts.
 fn keys(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], new: bool) -> bool {
     let press = |key| ui.input_mut(|i| crate::actions::take_alone(i, key));
     let enter = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
@@ -616,7 +516,6 @@ fn keys(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], new: bool) -> bool {
     let l = &mut shell.version_list;
     l.on_new &= new;
     if l.on_new {
-        // Back to the last row as the list now holds it: a page may have come while on the row.
         l.on_new = !up;
         if up {
             l.highlight = last;
@@ -636,8 +535,6 @@ fn keys(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], new: bool) -> bool {
     }
 }
 
-/// The field that narrows the list as it is typed. It keeps the keyboard while the list is open,
-/// so no key meant for it reaches the window behind.
 fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(field, 14.0, p.page);
@@ -665,7 +562,6 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     let _ = resp.accessible_name(words);
 }
 
-/// Under the rows: what could not be read, the newest versions or the next ones, and Retry for it.
 fn failure_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let first = shell.version_list.steps.history.is_empty();
     let words = failure_words(first);
@@ -679,13 +575,10 @@ fn failure_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
 }
 
-/// The row New branch… makes.
 fn new_row() -> Row {
     (Pick::NewBranch, tr("New branch…"), String::new())
 }
 
-/// New branch… under the rows and what fails or is cut under them, set apart by a line, at the
-/// foot of the list `r`, highlighted under the keys or the pointer; true when clicked.
 fn new_branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> bool {
     let at = Rect::from_min_size(pos2(r.left() + 6.0, r.bottom() - 6.0 - ROW), vec2(WIDTH - 12.0, ROW));
     ui.painter().rect_filled(Rect::from_min_max(pos2(r.left() + 1.0, at.top() - 4.0), pos2(r.right() - 1.0, at.top() - 3.0)), 0.0, p.border);
@@ -700,17 +593,13 @@ fn new_branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> boo
     resp.clicked()
 }
 
-/// The list under the chip: the filter, the rows the wheel and the keys move through, reading on
-/// as the end comes into view, and what could not be read.
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, chip: Rect) {
     let rows = rows(shell);
     let new = crate::branch_ask::offered(shell);
     if keys(shell, ui, &rows, new) {
         return;
     }
-    // What failed or is still to read is of the versions, not shown while the branches are.
     let failed = shell.version_list.steps.failed && !shell.version_list.branches;
-    // A branch list cut short says so under its rows, as the Versions panel does.
     let cut = (shell.version_list.branches && shell.versions.branches_cut).then(|| branches(shell).map_or(0, |(_, l)| l.len()).to_string());
     let under = if failed || cut.is_some() { ROW } else { 0.0 };
     let footer = under + if new { NEW_ROW } else { 0.0 };
@@ -727,7 +616,6 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, chip: Rect) {
         filter_field(shell, ui, p, Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(WIDTH - 12.0, FIELD)));
         let first = r.top() + 6.0 + FIELD + 6.0;
         let bottom = r.bottom() - 8.0 - footer;
-        // The highlight's place stands for its row: scroll_tree follows a row when its id changes.
         let follow = highlight.map(|n| (n, archforge_mof::Uuid((n as u128).to_be_bytes())));
         let tree = Rect::from_min_max(pos2(r.left(), first), pos2(r.right() - 1.0, bottom + 8.0));
         let offset = scroll_tree(ui, p, tree, first, rows.len(), ROW, 0.0, true, follow, &mut shell.version_list.scroll);

@@ -9,7 +9,6 @@ repository.workspace = true
 publish = false
 
 [features]
-# Lets the tests change a session's request timeout between steps; never shipped.
 testing = []
 
 [dependencies]

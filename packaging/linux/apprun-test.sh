@@ -1,5 +1,4 @@
 #!/bin/sh
-# Smoke test for AppRun: a stand-in binary must receive every argument unchanged.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)

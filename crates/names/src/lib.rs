@@ -1,43 +1,26 @@
-//! The rules for a name that becomes a file name, such as a project's: one set, used by the
-//! interface to explain a name as it is typed and by the host to refuse one, so the two never
-//! disagree. Pure: no file system, no toolkit.
-
-/// A project folder's extension.
 pub const EXTENSION: &str = "archforge";
 
-/// The longest name in bytes: with `.archforge` after it, it still fits the 255-byte file name
-/// every common file system allows.
 pub const MAX_BYTES: usize = 245;
 
-/// The characters a file name cannot hold on some platform.
 pub const FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
-/// The names Windows keeps for devices, in any case and with any extension.
 const RESERVED: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
     "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// Why a name cannot be a file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    /// No name yet: nothing to explain, only nothing to create.
     Empty,
     ControlCharacter,
     Forbidden(char),
-    TooLong {
-        max_bytes: usize,
-    },
-    /// A space at the start or the end.
+    TooLong { max_bytes: usize },
     EdgeSpace,
     LeadingDot,
     TrailingDot,
-    /// A name Windows keeps for a device.
     Reserved,
 }
 
-/// What is wrong with `name`, the first rule it breaks, or `None` when it can be a file name on
-/// every platform.
 pub fn problem(name: &str) -> Option<Problem> {
     if name.is_empty() {
         return Some(Problem::Empty);
@@ -96,7 +79,6 @@ mod tests {
         }
         assert_eq!(problem(&"x".repeat(MAX_BYTES)), None);
         assert_eq!(problem(&"x".repeat(MAX_BYTES + 1)), Some(Problem::TooLong { max_bytes: MAX_BYTES }));
-        // The limit counts bytes: 62 four-byte emoji are 248 bytes.
         assert_eq!(problem(&"😀".repeat(62)), Some(Problem::TooLong { max_bytes: MAX_BYTES }));
         assert!(format!("{}.archforge", "x".repeat(MAX_BYTES)).len() <= 255);
     }

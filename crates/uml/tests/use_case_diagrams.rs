@@ -1,6 +1,3 @@
-//! UML use case diagrams through the engine (AR-991): what one may be of (AR-992), that it shows actors
-//! alone (AR-1073) and draws no line, that it is never a package's default diagram, that it keeps its own name
-//! when what it is of is renamed, and which go when an element is removed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{DIAGRAM, Notation, ProjectView};
@@ -14,19 +11,16 @@ use std::collections::BTreeSet;
 
 type S = Session<Store, ProjectView>;
 
-/// A session over a store holding only the project's Model, its new ids counted on from 0.
 fn session() -> S {
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     over(st)
 }
 
-/// A session over `st`.
 fn over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// An empty store, its new ids counted on from `n`.
 fn store(mut n: u64) -> Store {
     let ids = Box::new(move || {
         n += 1;
@@ -46,8 +40,6 @@ fn store(mut n: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A new element of `class` named `name` in the list `prop` of `owner`, none for a kind no command
-/// makes yet.
 fn put(st: &mut Store, owner: Obj, prop: PropId, class: ClassId, name: &str) -> Obj {
     let o = st.create(class).unwrap();
     if !name.is_empty() {
@@ -57,22 +49,18 @@ fn put(st: &mut Store, owner: Obj, prop: PropId, class: ClassId, name: &str) -> 
     o
 }
 
-/// The id `cmd` answers with.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// A diagram of `kind` of the package `of`, named `name`.
 fn diagram(s: &mut S, kind: &str, of: &str, name: &str) -> String {
     run(s, "diagram.add", json!({ "kind": kind, "element": of, "name": name }))
 }
 
-/// The element `id` names.
 fn at(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The tables and the junctions of the core, of diagrams and of UML.
 fn schema() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(u::TABLES).copied().collect(),
@@ -80,24 +68,19 @@ fn schema() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// The model as rows.
 fn saved(st: &Store) -> rows::Rows {
     let (tables, junctions) = schema();
     rows::snapshot(st, &tables, &junctions).unwrap()
 }
 
-/// What the model holds that a refusal must leave alone: its rows, its revision and its last undo
-/// step.
 fn state(s: &S) -> (rows::Rows, u64, Option<String>) {
     (saved(s.doc()), s.revision(), s.undo_label().map(str::to_string))
 }
 
-/// Why `cmd` is refused, with nothing changed.
 fn refused(s: &mut S, cmd: &str, p: Json) -> Option<Reason> {
     refused_saying(s, cmd, p).0
 }
 
-/// Why `cmd` is refused, typed and in words, with nothing changed.
 fn refused_saying(s: &mut S, cmd: &str, p: Json) -> (Option<Reason>, String) {
     let before = state(s);
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is not refused") };
@@ -105,8 +88,6 @@ fn refused_saying(s: &mut S, cmd: &str, p: Json) -> (Option<Reason>, String) {
     (error.reason, error.message)
 }
 
-/// UML registers the use case diagram after the structure diagram, without types: a type named for
-/// one is refused.
 #[test]
 fn uml_draws_use_case_diagrams_which_have_no_types() {
     assert_eq!(UmlNotation.kinds(), [STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM]);
@@ -125,14 +106,9 @@ fn uml_draws_use_case_diagrams_which_have_no_types() {
     assert_eq!((read["kind"].as_str(), read["element"].as_str()), (Some(USE_CASE_DIAGRAM), Some(sales.as_str())), "{read}");
 }
 
-/// The kinds of element a use case diagram may be of (AR-992).
 const CONTEXTS: [ClassId; 10] =
     [u::PACKAGE, u::MODEL, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE, u::COMPONENT, u::USE_CASE, u::ACTIVITY, u::INTERACTION, u::STATE_MACHINE];
 
-/// A project another tool made, with what Archforge cannot create yet: under the root an element of
-/// every kind a use case diagram may be of, named after its metaclass; a class, an interface, a use
-/// case and an activity inside the component; a class nested in the class, an interaction and a state
-/// machine it owns, and a use case the class owns whose subject is the component. An actor besides.
 fn prepared() -> Store {
     let mut st = store(1 << 32);
     st.create(archforge_core::MODEL).unwrap();
@@ -156,9 +132,6 @@ fn prepared() -> Store {
     st
 }
 
-/// The diagram command takes an element of each kind, wherever the model holds it, one undo step that
-/// Undo takes back and Redo brings again; saved and read again, the diagram is of the same element. No
-/// element's owner and no use case's subjects change.
 #[test]
 fn a_use_case_diagram_is_of_a_package_or_a_classifier_wherever_it_is() {
     let mut s = over(prepared());
@@ -195,9 +168,6 @@ fn a_use_case_diagram_is_of_a_package_or_a_classifier_wherever_it_is() {
     }
 }
 
-/// For every element of a project with a use case diagram of each element that can have one, a removal
-/// takes the element's own and those of what it takes along at any depth. A package inside another hands
-/// its own up, so none goes with it. Undo brings every one back, of the same element.
 #[test]
 fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
     let mut s = over(prepared());
@@ -218,7 +188,6 @@ fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
             diagram(&mut s, USE_CASE_DIAGRAM, of, "More goals");
         }
     }
-    // A structure diagram of a package is no use case diagram, whatever becomes of it.
     for of in [&outer, &root] {
         diagram(&mut s, STRUCTURE_DIAGRAM, of, "Structure");
     }
@@ -238,7 +207,6 @@ fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
         st.alive().filter(|o| contexts::is_use_case_diagram(st, *o)).map(|d| st.uuid(d).unwrap()).collect()
     };
     assert_eq!(of_use_cases.len(), top.len() + 1, "two of them of Desk, and no structure diagram among them");
-    // What goes with `ids` removed together; none where the model keeps one of them.
     let mut took = |ids: &[Uuid]| -> Option<BTreeSet<Uuid>> {
         let ids_said: Vec<String> = ids.iter().map(Uuid::to_string).collect();
         s.execute("element.remove", &json!({ "ids": ids_said })).ok()?;
@@ -257,8 +225,6 @@ fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
             None => stays.push(id),
         }
     }
-    // Two together, in either order: what goes is what goes with each, but a nested package's own goes
-    // up past the other.
     let mut shared = 0;
     for (i, (a, with_a)) in goes.iter().enumerate() {
         for (b, with_b) in &goes[i + 1..] {
@@ -282,9 +248,6 @@ fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
     assert!(goes.iter().any(|(o, gone)| o.to_string() == outer && gone.is_empty()), "a nested package hands its own up");
 }
 
-/// Everything else is refused, with nothing changed and a reason to read: it says what the element is
-/// and what a diagram may be of. So are the hidden UML library and its metaclasses, a template's
-/// parameter and what stands for it, which are classes too, and nothing at all.
 #[test]
 fn a_use_case_diagram_is_of_nothing_else() {
     let mut s = over(prepared());
@@ -295,7 +258,6 @@ fn a_use_case_diagram_is_of_nothing_else() {
     let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
     let stereotype = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
     let parameter = run(&mut s, "uml.template-parameter.add", json!({ "classifier": order, "name": "T" }));
-    // An attribute of a built-in type brings that type into the model.
     let total = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
     let st = s.doc();
     let id = |o: Obj| st.uuid(o).unwrap().to_string();
@@ -337,10 +299,6 @@ fn a_use_case_diagram_is_of_nothing_else() {
     assert_eq!(taken.iter().copied().collect::<BTreeSet<_>>(), CONTEXTS.into_iter().collect(), "{taken:?}");
 }
 
-/// The list goes as Models does, a package's own packages before its other elements and each element
-/// before what it holds, and an element leads to the nearest one a diagram may be of: a member to its
-/// class, a template parameter to its template, a component and the class in it each to itself; what no
-/// element of the model holds leads to none.
 #[test]
 fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     let mut s = session();
@@ -372,10 +330,6 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     }
 }
 
-/// A use case diagram shows actors alone and draws no line: a class, a package and an object placed
-/// on it and a relationship drawn between two of its notes, of every kind of line UML has, are each
-/// refused, saying the diagram does not show them, with nothing changed. A note is added, moved and
-/// taken back.
 #[test]
 fn a_use_case_diagram_shows_actors_and_notes_alone() {
     let mut s = session();
@@ -415,8 +369,6 @@ fn a_use_case_diagram_shows_actors_and_notes_alone() {
     assert_eq!(nodes(&mut s), 1, "and brought back");
 }
 
-/// A use case diagram is never a package's default: made first it binds nothing, and the first UML
-/// structure diagram made after it is the default; a package that has a default keeps it.
 #[test]
 fn a_use_case_diagram_is_never_a_default() {
     let mut s = session();
@@ -424,7 +376,6 @@ fn a_use_case_diagram_is_never_a_default() {
     let goals = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Sales");
     let bindings = |s: &S| archforge_diagram::defaults::bindings(s.doc()).len();
     assert_eq!((bindings(&s), resolve(s.doc(), at(&s, &sales))), (0, Ok(DefaultDiagram::NoDiagramYet)), "no default yet, and no binding written");
-    // Chosen on the revision read, so that its kind alone is what refuses it.
     let choose = |s: &S, d: &str| {
         let read = json!({ "history": s.token().history, "revision": s.token().revision });
         json!({ "package": sales, "diagram": d, "expected_revision": read })
@@ -442,8 +393,6 @@ fn a_use_case_diagram_is_never_a_default() {
     assert_eq!((bindings(&s), resolve(s.doc(), at(&s, &sales))), (1, Ok(DefaultDiagram::Bound(at(&s, &classes)))), "and stays");
 }
 
-/// A package renamed takes the structure diagram named like it along and leaves the use case
-/// diagram's own name, in one undo step.
 #[test]
 fn a_use_case_diagram_keeps_its_name_when_its_package_is_renamed() {
     let mut s = session();
@@ -468,9 +417,6 @@ fn a_use_case_diagram_keeps_its_name_when_its_package_is_renamed() {
     assert_eq!(names(&s), pair("Sales", "Sales"));
 }
 
-/// Removing a package hands its use case diagrams up to the package around it, or to the first above
-/// that stays, one step that Undo takes back. The structure diagram's rule on defaults is not theirs:
-/// a package without a structure diagram takes them, and has no default after.
 #[test]
 fn a_use_case_diagram_moves_up_when_its_package_is_removed() {
     let mut s = session();
@@ -489,11 +435,9 @@ fn a_use_case_diagram_moves_up_when_its_package_is_removed() {
     }
 }
 
-/// Whole numbers that look random and are the same each time (splitmix64).
 struct Numbers(u64);
 
 impl Numbers {
-    /// The next of them under `n`.
     fn under(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -502,7 +446,6 @@ impl Numbers {
     }
 }
 
-/// How far the point `p` is from the line from `a` to `b`.
 fn apart(p: (f64, f64), [a, b]: [(f64, f64); 2]) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length = dx * dx + dy * dy;
@@ -510,11 +453,6 @@ fn apart(p: (f64, f64), [a, b]: [(f64, f64); 2]) -> f64 {
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
 }
 
-/// Wherever two actors, a class and a note stand, of any size and name, a link between the note and one of the
-/// others is taken at each of its points, or something that is drawn over it there: an outline that holds the
-/// point, or a line nearer to it. It is the same line whichever end it starts at, ends on the outline of each, and
-/// runs through neither where they stand apart; to the class, which fills its node, it runs as between two
-/// rectangles (AR-1073, `case:link-picked-along-its-whole-length`, `case:link-of-cards-unchanged`).
 #[test]
 fn a_notes_link_is_taken_wherever_it_is_drawn() {
     use archforge_diagram::grid::{Outline, exit_point};
@@ -557,7 +495,6 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
             st.set(actor, u::named_element::NAME, Value::str(&name.join(["", " "][numbers.under(2) as usize]))).unwrap();
         }
         for n in nodes {
-            // Whole units mostly, and among them nodes on one level.
             let part = if numbers.under(4) == 0 { numbers.under(8) as f64 / 8.0 } else { 0.0 };
             let size = |numbers: &mut Numbers| 20.0 + [numbers.under(30), numbers.under(200), numbers.under(500)][numbers.under(3) as usize] as f64;
             let at = [(node::X, numbers.under(600) as f64 - 300.0 + part), (node::Y, numbers.under(600) as f64 - 300.0)];
@@ -615,8 +552,6 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
     assert!(beside > 1000 && through > 100, "links seen whole: {beside}, up to a name from below: {through}");
 }
 
-/// An actor without a name, which no command makes, is its figure alone: a note's link from below ends at its
-/// feet, and not at a name that nobody sees.
 #[test]
 fn an_actor_without_a_name_is_outlined_by_its_figure() {
     use archforge_diagram::Rect;

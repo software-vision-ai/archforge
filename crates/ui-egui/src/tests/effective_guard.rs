@@ -1,6 +1,3 @@
-//! A tab that shows Effective contents (399-B): the canvas's one door to the engine refuses a
-//! command that changes anything, whatever gesture asked, and still lets a query read.
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::effective::{Aside, EffectiveContents, EffectiveView, Fit, Reading, Showing, Standing};
@@ -8,7 +5,6 @@ use serde_json::json;
 
 use super::*;
 
-/// Effective contents that never resolve: the tab only needs to show them.
 struct Unresolved;
 
 impl EffectiveContents for Unresolved {
@@ -31,8 +27,6 @@ impl EffectiveContents for Unresolved {
     }
 }
 
-/// 399-B: while the active tab shows Effective contents, a canvas command that would move a node is
-/// refused in one sentence before the engine sees it, the revision unchanged; a query still reads.
 #[test]
 fn the_canvas_runs_no_change_while_effective_contents_show() {
     let (mut h, _, diagram) = diagram_harness();

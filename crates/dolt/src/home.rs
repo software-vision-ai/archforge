@@ -1,27 +1,17 @@
-//! Archforge's own dolt home: the folder dolt keeps its global configuration and usage records in
-//! (`DOLT_ROOT_PATH`). It is private to this user, and usage metrics and the online version check
-//! are off before dolt ever runs; every call also turns off dolt's detached event flush, a process
-//! that would outlive the call and write here. The user's own `~/.dolt` is never read or written.
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::{Error, paths};
 
-/// The global settings Archforge requires of dolt.
 const REQUIRED: &[(&str, &str)] = &[("metrics.disabled", "true"), ("versioncheck.disabled", "true")];
-/// The most of dolt's global configuration file read.
 const CONFIG_CAP: u64 = 64 * 1024;
 
-/// A dolt home that passed its checks.
 #[derive(Debug, Clone)]
 pub struct Home {
     path: PathBuf,
 }
 
 impl Home {
-    /// Creates the home if it is missing, checks that it is a private folder of this user, and
-    /// writes the required global settings.
     pub fn prepare(path: &Path) -> Result<Home, Error> {
         paths::text("dolt home", path)?;
         private_folder(path).map_err(|why| Error::HomeUnsafe { path: path.to_path_buf(), why })?;
@@ -65,7 +55,6 @@ impl Home {
     }
 }
 
-/// Makes `path` a folder only this user can use, or says why it is not one.
 pub(crate) fn private_folder(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_private(path).map_err(|e| format!("it cannot be created: {e}"))?,
@@ -106,13 +95,11 @@ fn check_owner_and_mode(path: &Path, meta: &std::fs::Metadata) -> Result<(), Str
     Ok(())
 }
 
-/// Windows: std cannot read a folder's owner; the home sits in the user's own profile.
 #[cfg(not(unix))]
 fn check_owner_and_mode(_path: &Path, _meta: &std::fs::Metadata) -> Result<(), String> {
     Ok(())
 }
 
-/// This user's id, read from a folder made for the purpose inside `dir` and removed again.
 #[cfg(unix)]
 pub(crate) fn current_uid(dir: &Path) -> std::io::Result<u32> {
     use std::os::unix::fs::MetadataExt;
@@ -138,11 +125,9 @@ fn restrict_file(_file: &Path) -> Result<(), Error> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A folder made under a new random name for one test, removed when dropped, panics included.
     pub struct Scratch(pub PathBuf);
 
     impl Scratch {
-        /// Makes the folder; a name that is taken already is never reused.
         pub fn new(name: &str) -> Scratch {
             loop {
                 let p = std::env::temp_dir().join(format!("af-test-{name}-{}", crate::secret::random_name(10).unwrap()));
@@ -156,13 +141,11 @@ pub(crate) mod tests {
     }
 
     impl Drop for Scratch {
-        /// Removes the folder with what is in it.
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    /// A fresh folder for one test, removed by the caller.
     pub fn scratch(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("af-test-{name}-{}-{}", std::process::id(), crate::secret::random_name(6).unwrap()));
         std::fs::create_dir_all(&p).unwrap();
@@ -177,7 +160,6 @@ pub(crate) mod tests {
         let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&text).unwrap();
         assert_eq!(map["metrics.disabled"], "true");
         assert_eq!(map["versioncheck.disabled"], "true");
-        // Settings of its own survive; a damaged file is refused, not overwritten.
         std::fs::write(home.path().join(".dolt/config_global.json"), r#"{"user.name":"A"}"#).unwrap();
         Home::prepare(home.path()).unwrap();
         let text = std::fs::read_to_string(home.path().join(".dolt/config_global.json")).unwrap();

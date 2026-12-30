@@ -1,6 +1,3 @@
-//! A slot drawn as a path in the shell (AR-951): its Properties, its check in the slot editor, and
-//! Delete on it.
-
 use std::collections::BTreeMap;
 
 use archforge_mof::{Obj, Uuid};
@@ -15,8 +12,6 @@ use crate::uml_slots::SLOT_ID;
 
 type Ids = BTreeMap<&'static str, Uuid>;
 
-/// UML 2.5.1's Figure 9.32: in Shapes, Window, whose size is an Area, `: Window` and `medium : Area`
-/// on the diagram Shapes, open, the Window's size set to medium.
 fn window() -> (TestContext, Ids) {
     let mut tc = context();
     let mut made = Ids::new();
@@ -46,7 +41,6 @@ fn show_path(tc: &mut TestContext, made: &Ids, show: bool) -> Json {
     run(tc, "uml.slot.show-path", params).unwrap()
 }
 
-/// The value of the Window's size, which the path is drawn for.
 fn value(tc: &TestContext, made: &Ids) -> Obj {
     let st = tc.session.as_ref().unwrap().doc();
     let s = archforge_uml::objects::slots(st, st.by_uuid(made["window"]).unwrap())[0];
@@ -69,14 +63,11 @@ fn select_path(tc: &mut TestContext, made: &Ids) {
     select(tc, &id.to_string());
 }
 
-/// What is selected, by its ids.
 fn selected(tc: &TestContext) -> Vec<Uuid> {
     let session = tc.session.as_ref().unwrap();
     session.view().selection.iter().map(|o| session.doc().uuid(*o).unwrap()).collect()
 }
 
-/// A slot whose attribute shares its name with another of the object's is named in Properties and in
-/// the toast as its card's row and its path name it, `Framed::size`, whether the path is drawn or not.
 #[test]
 fn a_shared_name_is_told_apart_in_properties_and_the_toast() {
     let (mut tc, made) = window();
@@ -109,9 +100,6 @@ fn a_shared_name_is_told_apart_in_properties_and_the_toast() {
     assert_eq!(toast, "Slot Framed::size of : Pane taken off the diagram; its value stays");
 }
 
-/// The path selected says what it is, `Slot size of : Window`, under `Slot as a path · to medium :
-/// Area · this diagram`, its panel the Slot's, never a value's generic one: the object holding the
-/// slot, the object its value names and the check that draws it as a path, each a row of its own.
 #[test]
 fn a_path_selected_says_what_it_is() {
     let (mut tc, made) = window();
@@ -132,8 +120,6 @@ fn a_path_selected_says_what_it_is() {
     assert_eq!(ids(&h), [OBJECT_ID, VALUE_ID, SHOWN_ID]);
 }
 
-/// Unticked in the path's Properties, the slot is listed on the card again, in one step, its value
-/// kept, and its object selected; the object's slot editor ticks it on again.
 #[test]
 fn the_check_switches_between_the_path_and_the_row() {
     let (mut tc, made) = window();
@@ -155,7 +141,6 @@ fn the_check_switches_between_the_path_and_the_row() {
     assert_eq!((paths(h.state(), &made), revision(h.state())), (1, was + 2), "drawn as a path again");
 }
 
-/// The slot editor offers the check only for a slot naming an object the open diagram shows.
 #[test]
 fn the_slot_editor_offers_the_path_only_where_one_can_be_drawn() {
     let (mut tc, made) = window();
@@ -173,9 +158,6 @@ fn the_slot_editor_offers_the_path_only_where_one_can_be_drawn() {
     assert!(!ids(&h).contains(&check), "medium is off it");
 }
 
-/// Delete on a selected path takes it off the diagram, Shift held or not, as one undo step, and the
-/// value stays, nothing selected for the next press; with no path selected, a value the diagram does not
-/// draw among them, UML leaves Delete to the shell.
 #[test]
 fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
     for shift in [false, true] {
@@ -201,8 +183,6 @@ fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
     }
 }
 
-/// Delete with several paths selected takes every one of them off the open diagram in one undo step,
-/// their values kept, and leaves another element selected beside them as it is.
 #[test]
 fn delete_takes_every_selected_path_off_in_one_step() {
     let (mut tc, made) = window();
@@ -238,8 +218,6 @@ fn delete_takes_every_selected_path_off_in_one_step() {
     assert_eq!(drawn(&tc).0, [1, 1], "one undo brings both back");
 }
 
-/// Of two values that say the same, as an attribute that is not unique may hold, the first one's
-/// remove takes that one away and keeps the second, with its id and its path.
 #[test]
 fn removing_the_first_of_two_alike_keeps_the_seconds_path() {
     let (mut tc, made) = window();
@@ -266,9 +244,6 @@ fn removing_the_first_of_two_alike_keeps_the_seconds_path() {
     assert_eq!(held(h.state()), [second], "the second stays, with its path");
 }
 
-/// A value the open diagram does not draw as a path is no path there: taken off, its Properties say
-/// `Slot · model`, as with no diagram said, never `this diagram`, and offer the check that draws it
-/// while the diagram shows both objects, and not once it does not.
 #[test]
 fn a_value_the_open_diagram_does_not_draw_is_not_said_to_be_a_path_there() {
     let (mut tc, made) = window();
@@ -294,8 +269,6 @@ fn a_value_the_open_diagram_does_not_draw_is_not_said_to_be_a_path_there() {
     assert_eq!(ids(&h), [OBJECT_ID, VALUE_ID], "no check where it cannot be drawn");
 }
 
-/// The Window's panes, of many Areas, set to medium and to `small`, placed under medium, and each
-/// drawn as a path: the attribute's id.
 fn two_panes(tc: &mut TestContext, made: &Ids) -> String {
     let (shapes, area, d) = (made["Shapes"].to_string(), made["Area"].to_string(), made["diagram"].to_string());
     let small = run(tc, "uml.object.add", json!({ "package": shapes, "name": "small", "classifiers": [area] })).unwrap();
@@ -309,7 +282,6 @@ fn two_panes(tc: &mut TestContext, made: &Ids) -> String {
     panes
 }
 
-/// The values of the Window's panes, each with its edges on the diagram and their bends.
 fn panes_drawn(tc: &TestContext, made: &Ids) -> Vec<(Obj, Vec<(Obj, usize)>)> {
     let st = tc.session.as_ref().unwrap().doc();
     let o = st.by_uuid(made["window"]).unwrap();
@@ -319,9 +291,6 @@ fn panes_drawn(tc: &TestContext, made: &Ids) -> Vec<(Obj, Vec<(Obj, usize)>)> {
     line.values.iter().map(|v| (*v, archforge_diagram::commands::edges_showing(st, d, *v).into_iter().map(|e| (e, bends(e))).collect())).collect()
 }
 
-/// Of two values drawn as paths, one taken off leaves the slot editor's check with a dash, neither
-/// ticked nor empty; a click draws the one taken off, in one step, and keeps the other's path with
-/// its id, and the check is ticked.
 #[test]
 fn some_values_drawn_show_a_dash_and_a_click_draws_the_rest() {
     let (mut tc, made) = window();
@@ -344,10 +313,6 @@ fn some_values_drawn_show_a_dash_and_a_click_draws_the_rest() {
     assert_eq!(toggled(&h), Some(egui::accesskit::Toggled::True), "both drawn");
 }
 
-/// The check in one path's Properties is a check box ticked while the open diagram draws that value
-/// as a path. Unticked, it takes that value's path alone off the diagram, in one step, the other
-/// value's path kept with its id and its bends; ticked again with the value selected, it draws that
-/// value alone, the other path still as it was.
 #[test]
 fn the_check_of_one_path_draws_or_takes_off_its_value_alone() {
     let (mut tc, made) = window();

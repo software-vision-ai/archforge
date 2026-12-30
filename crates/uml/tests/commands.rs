@@ -1,7 +1,3 @@
-//! UML's commands through the engine over the shared core, the diagrams and UML:
-//! packages and classes added, renamed, listed and refused by key; a UML structure diagram of a package
-//! showing its own classes; removing a package takes its classes and their views; every command
-//! undoes and redoes; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{DiagramView, ProjectView};
@@ -17,7 +13,6 @@ fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     ids_from(0)
 }
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids_from(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -28,7 +23,6 @@ fn ids_from(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML, with the project's Model.
 fn store() -> Store {
     let mut st = empty_store(ids());
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -36,7 +30,6 @@ fn store() -> Store {
     st
 }
 
-/// A store over the core, the diagrams and UML, holding nothing, whose new ids come from `ids`.
 fn empty_store(ids: Box<dyn FnMut() -> Uuid + Send>) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -50,7 +43,6 @@ fn empty_store(ids: Box<dyn FnMut() -> Uuid + Send>) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A session over [`store`] with UML's commands.
 fn session() -> S {
     Session::with_view(registry().unwrap(), store(), 1, Options::default(), ProjectView::new(ALONE))
 }
@@ -67,7 +59,6 @@ fn refused_key(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The typed reason `cmd` is refused with, if it has one.
 fn reason(s: &mut S, cmd: &str, p: Json) -> Option<Reason> {
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is refused") };
     error.reason
@@ -77,7 +68,6 @@ fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -109,11 +99,9 @@ fn packages_and_classes_are_added_renamed_listed_and_refused_by_key() {
     let names: Vec<&str> = listed["classes"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Purchase", "Customer", "Invoice"]);
     let packages = s.execute("uml.package.list", &json!({})).unwrap().value;
-    // A package added with no parent goes into the model's root package, named after the project.
     assert_eq!(packages["packages"][0]["name"], "Shop");
     assert_eq!(packages["packages"][1]["name"], "selling");
     assert_eq!(packages["packages"][1]["classes"], 3);
-    // Refusals name their key and change nothing.
     for (cmd, p, key) in [
         ("uml.package.add", json!({ "name": "" }), "name"),
         ("uml.package.add", json!({ "name": "Selling" }), "name"),
@@ -146,16 +134,12 @@ fn a_class_diagram_shows_its_packages_classes_and_removing_the_package_takes_the
         (size["nodes"][0]["width"].as_f64(), size["nodes"][0]["height"].as_f64()),
         (Some(archforge_uml::CLASS_SIZE.0), Some(archforge_uml::CLASS_SIZE.1))
     );
-    // Another package's class is welcome, drawn as an outsider.
     run(&mut s, "diagram.place", json!({ "diagram": d, "element": invoice, "x": 300, "y": 0 }));
     let st = s.doc();
     assert!(archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(st, &invoice), obj(st, &d)).unwrap().elsewhere);
-    // A card: the class's name, its attributes and its operations.
     let st = s.doc();
     let card = archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(st, &order), obj(st, &d)).unwrap();
     assert_eq!((&*card.title.text(), card.compartments.len()), ("Order", 2));
-    // Called directly, a removal naming something UML does not remove yet changes nothing, not
-    // even what comes before it in the list.
     let mut st = store();
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let pkg = st.create(PACKAGE).unwrap();
@@ -163,8 +147,6 @@ fn a_class_diagram_shows_its_packages_classes_and_removing_the_package_takes_the
     let before = picture(&st);
     assert!(archforge_uml::commands::remove_elements(&mut st, &[pkg, model]).is_err());
     assert_eq!(picture(&st), before, "nothing went");
-    // Every package sits in the model's root, so the package goes and its class and its diagram
-    // move up into the root, in one undo step; the root's default takes the diagram in (AR-673).
     let root_id = s.doc().uuid(archforge_uml::commands::root_package(s.doc()).unwrap()).unwrap().to_string();
     run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": root_id, "name": "Model" }));
     let before = picture(s.doc());
@@ -177,7 +159,6 @@ fn a_class_diagram_shows_its_packages_classes_and_removing_the_package_takes_the
     let diagram = obj(st, &d);
     assert_eq!(st.get(diagram, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(root));
     assert_eq!(st.alive().filter(|o| st.class_of(*o).ok() == Some(PACKAGE)).count(), 2, "billing and the root are left");
-    // The root itself stays.
     let root_id = st.uuid(root).unwrap().to_string();
     assert!(s.execute("element.remove", &json!({ "ids": [root_id] })).is_err());
     s.undo().unwrap();
@@ -185,10 +166,6 @@ fn a_class_diagram_shows_its_packages_classes_and_removing_the_package_takes_the
     s.redo().unwrap();
 }
 
-/// What UML does not remove yet is refused with its reason typed beside the unchanged English,
-/// naming the element by its name or, without one, its id: an association's end, with a role and
-/// without; and, called directly, the model, of a kind UML does not remove, and a classifier
-/// template parameter that is no template's (AR-530).
 #[test]
 fn what_uml_does_not_remove_yet_is_refused_typed_by_its_name_or_its_id() {
     let mut s = session();
@@ -253,28 +230,24 @@ fn one_root_package_named_after_the_project_holds_what_has_no_other_home() {
     assert_eq!(archforge_core::name_of(st, root), "Shop");
     assert_eq!(archforge_uml::commands::packages(st), vec![root], "the root alone is at the top level");
     assert_eq!(archforge_uml::commands::subpackages(st, root), vec![obj(st, &first)]);
-    // Asking again makes no second root, whoever asks.
     let again = run(&mut s, "uml.model.root", json!({}));
     run(&mut s, "uml.package.add", json!({ "name": "billing" }));
     let st = s.doc();
     assert_eq!(obj(st, &again), root);
     assert_eq!(archforge_uml::commands::packages(st), vec![root]);
     assert_eq!(st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_core::TAG)).count(), 1);
-    // The root stays where it is; a package moved to nothing goes back into it.
     let root_id = st.uuid(root).unwrap().to_string();
     assert!(refused_key(&mut s, "uml.package.move", json!({ "package": root_id, "to": first })).contains("package"));
     let inner = run(&mut s, "uml.package.add", json!({ "name": "inner", "parent": first }));
     run(&mut s, "uml.package.move", json!({ "package": inner, "to": "" }));
     let st = s.doc();
     assert!(archforge_uml::commands::subpackages(st, root).contains(&obj(st, &inner)));
-    // Undoing the first package takes the root with it: one step.
     while s.undo().is_ok() {}
     assert!(archforge_uml::commands::root_package(s.doc()).is_none());
 }
 
 #[test]
 fn an_older_model_s_top_level_packages_go_into_the_root_and_one_named_after_the_project_becomes_it() {
-    // Two top-level packages, as projects had them before the root.
     let mut st = store();
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let mut top = Vec::new();
@@ -288,14 +261,12 @@ fn an_older_model_s_top_level_packages_go_into_the_root_and_one_named_after_the_
     assert_eq!(archforge_core::name_of(&st, root), "Shop");
     assert_eq!(archforge_uml::commands::packages(&st), vec![root]);
     assert_eq!(archforge_uml::commands::subpackages(&st, root), top, "both, in their order");
-    // One already named after the project is the root, and keeps what it holds.
     let mut st = store();
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let shop = st.create(PACKAGE).unwrap();
     st.set(shop, archforge_uml::named_element::NAME, Value::str("Shop")).unwrap();
     st.push(model, archforge_core::model::MEMBER, Value::Ref(shop)).unwrap();
     assert_eq!(archforge_uml::commands::ensure_root(&mut st).unwrap(), shop);
-    // A profile is a package too: a root is never made beside one named after the project (AR-1000).
     let mut st = store();
     let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
     let profile = st.create(archforge_uml::PROFILE).unwrap();
@@ -305,18 +276,14 @@ fn an_older_model_s_top_level_packages_go_into_the_root_and_one_named_after_the_
     assert!(e.message.contains("the model holds a profile named shop"), "{}", e.message);
 }
 
-/// The description of the element `id`, as Properties and the reads give it.
 fn description(s: &S, id: &str) -> String {
     archforge_uml::descriptions::description_of(s.doc(), obj(s.doc(), id))
 }
 
-/// How many Comments the model holds.
 fn comments(st: &Store) -> usize {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::COMMENT)).count()
 }
 
-/// `element.describe` of `id` with `text` as one undo step: undone the model is as it was, redone
-/// as the command made it.
 fn describe_one_step(s: &mut S, id: &str, text: &str) {
     let before = picture(s.doc());
     run(s, "element.describe", json!({ "element": id, "text": text }));
@@ -328,9 +295,6 @@ fn describe_one_step(s: &mut S, id: &str, text: &str) {
     assert_eq!(picture(s.doc()), after, "redo of describing {id} with {text:?}");
 }
 
-/// A package with a class, an interface, an enumeration with a literal, a data type, a primitive
-/// type, an attribute, an operation, an association, a generalization, a dependency, a realization
-/// and an association class: (package, every element's id).
 fn described_sample(s: &mut S) -> (String, Vec<String>) {
     let pkg = run(s, "uml.package.add", json!({ "name": "sales" }));
     let order = run(s, "uml.class.add", json!({ "package": pkg, "name": "Order" }));
@@ -351,9 +315,6 @@ fn described_sample(s: &mut S) -> (String, Vec<String>) {
     (pkg.clone(), vec![pkg, order, priced, status, open, money, sku, total, pay, places, is_a, uses, realizes, line])
 }
 
-/// Every element Properties describes takes a description kept as a Comment it owns (AR-186):
-/// described, changed and cleared, each one undo step that undoes and redoes; one Comment per
-/// element, gone when cleared; the reads give it back.
 #[test]
 fn a_uml_element_is_described_changed_and_cleared_as_its_own_comment_each_one_undo_step() {
     let mut s = session();
@@ -371,7 +332,6 @@ fn a_uml_element_is_described_changed_and_cleared_as_its_own_comment_each_one_un
         assert_eq!(st_comments_of(&s, id), 1, "changed in place, never a second comment");
     }
     assert_eq!(comments(s.doc()), all.len());
-    // The reads give the descriptions back, for the agents.
     let order = &all[1];
     let class = s.execute("uml.class.get", &json!({ "class": order })).unwrap().value;
     assert_eq!(class["description"], "What it is,\nin two lines.");
@@ -384,7 +344,6 @@ fn a_uml_element_is_described_changed_and_cleared_as_its_own_comment_each_one_un
     assert_eq!(listed["description"], "What it is,\nin two lines.");
     let relations = s.execute("uml.relationship.list", &json!({ "class": order })).unwrap().value;
     assert!(relations["relationships"].as_array().unwrap().iter().all(|r| r["description"] == "What it is,\nin two lines."), "{relations}");
-    // Cleared: the comment goes, as one undo step; clearing again changes nothing.
     for id in &all {
         describe_one_step(&mut s, id, "");
         assert_eq!(description(&s, id), "");
@@ -396,13 +355,10 @@ fn a_uml_element_is_described_changed_and_cleared_as_its_own_comment_each_one_un
     assert_eq!(picture(s.doc()), before);
 }
 
-/// How many Comments the element `id` owns.
 fn st_comments_of(s: &S, id: &str) -> usize {
     s.doc().list(obj(s.doc(), id), archforge_uml::element::OWNED_COMMENT).unwrap().len()
 }
 
-/// A description that is no description, and an element that takes none, are refused naming the
-/// value and what is accepted, and change nothing.
 #[test]
 fn a_description_that_does_not_fit_is_refused_naming_the_value_and_the_accepted_form() {
     let mut s = session();
@@ -422,8 +378,6 @@ fn a_description_that_does_not_fit_is_refused_naming_the_value_and_the_accepted_
     }
     let at_most = "y".repeat(archforge_uml::descriptions::MAX_DESCRIPTION);
     run(&mut s, "element.describe", json!({ "element": order, "text": at_most }));
-    // A comment, a parameter and an association's end take none (an end goes with its
-    // association, and Properties never shows one); the refusal names the id and the kinds that do.
     let c = archforge_uml::descriptions::description_comment(s.doc(), obj(s.doc(), &order)).unwrap();
     let comment = s.doc().uuid(c).unwrap().to_string();
     let op = run(&mut s, "uml.operation.add", json!({ "class": order, "name": "refund", "parameters": [{ "name": "amount", "type": "Real" }] }));
@@ -440,8 +394,6 @@ fn a_description_that_does_not_fit_is_refused_naming_the_value_and_the_accepted_
     }
 }
 
-/// Adds to `owner`, in `st`, a Comment with `body` annotating `about`, as a model read from a file
-/// may hold it; gives the Comment.
 fn add_comment(st: &mut Store, owner: Obj, body: &str, about: &[Obj]) -> Obj {
     let c = st.create(archforge_uml::COMMENT).unwrap();
     st.set(c, archforge_uml::comment::BODY, Value::str(body)).unwrap();
@@ -452,9 +404,6 @@ fn add_comment(st: &mut Store, owner: Obj, body: &str, about: &[Obj]) -> Obj {
     c
 }
 
-/// A model from a file whose element owns two Comments of a description's shape: the first is the
-/// description; setting changes it and removes the other, clearing removes both, each one undo
-/// step, so one description is left, or none.
 #[test]
 fn two_comments_of_a_descriptions_shape_leave_one_when_set_and_none_when_cleared() {
     let mut s = session();
@@ -479,9 +428,6 @@ fn two_comments_of_a_descriptions_shape_leave_one_when_set_and_none_when_cleared
     assert!(!st.is_alive(first) && !st.is_alive(second) && st.is_alive(other));
 }
 
-/// An element owning 64 comments or more, as only a file holds them, is neither described nor
-/// cleared: its description could sit past the comments looked through. The refusal says so and
-/// changes nothing.
 #[test]
 fn an_element_owning_the_most_comments_is_neither_described_nor_cleared() {
     let mut s = session();
@@ -498,7 +444,6 @@ fn an_element_owning_the_most_comments_is_neither_described_nor_cleared() {
         assert!(e.contains(&order) && e.contains("64 or more comments") && e.contains("file"), "{e}");
         assert_eq!(reason(&mut s, "element.describe", json!({ "element": order, "text": text })), Some(Reason::TooManyComments { max: 64 }));
     }
-    // One fewer, and it is described again.
     let mut st = copy(s.doc());
     let o = obj(&st, &order);
     let last = st.list(o, archforge_uml::element::OWNED_COMMENT).unwrap().last().unwrap().as_ref().unwrap();
@@ -508,8 +453,6 @@ fn an_element_owning_the_most_comments_is_neither_described_nor_cleared() {
     assert_eq!(description(&s, &order), "New.");
 }
 
-/// A built-in type takes a description as the model's own types do; an association's end reads
-/// none, even with a Comment of a description's shape from a file, as describing refuses it.
 #[test]
 fn a_built_in_type_is_described_and_an_end_reads_none() {
     let mut s = session();
@@ -531,15 +474,12 @@ fn a_built_in_type_is_described_and_an_end_reads_none() {
     assert!(archforge_uml::descriptions::description_comment(&st, end).is_none());
 }
 
-/// The storage's tables and junctions: the core's, the diagrams' and UML's.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     (tables, junctions)
 }
 
-/// `st` saved as rows and read back into a new store, as a project is saved and reopened; each
-/// copy mints its new ids from a range of its own.
 fn copy(st: &Store) -> Store {
     static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let (tables, junctions) = tables();
@@ -551,16 +491,12 @@ fn copy(st: &Store) -> Store {
     back
 }
 
-/// Rows in which an attribute names its class, whose list lacks it, put the attribute in the class as
-/// they are read, so its level counts too: at the deepest a project may have it opens, and one deeper
-/// it is refused, as its next save could not be opened again (AR-1011).
 #[test]
 fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
     use archforge_uml::class::OWNED_ATTRIBUTE;
     let (tables, junctions) = tables();
     let deepest = archforge_mof::rows::MAX_NESTING;
     for (packages, opens) in [(deepest - 1, true), (deepest, false)] {
-        // The outermost package is at level 0, so the class is at `packages` and its attribute below it.
         let mut st = empty_store(ids_from(1));
         let mut inner = st.create(PACKAGE).unwrap();
         for _ in 1..packages {
@@ -587,15 +523,11 @@ fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
     }
 }
 
-/// Rows that put one attribute in two places are refused, by its own row or by an owner's list and
-/// its row, in two owners or twice in one: both places would keep it, and the next save could not be
-/// opened again (AR-1011).
 #[test]
 fn an_attribute_put_in_two_places_is_refused() {
     use archforge_mof::rows::{Cell, restore_into_empty, snapshot};
     use archforge_uml::{ASSOCIATION_CLASS, CLASS, INTERFACE, association, class, interface};
     let (tables, junctions) = tables();
-    // Its owner lists it as an attribute; its row names the other owner, or the same one as its association.
     for (kind, other, other_list) in [(CLASS, Some(INTERFACE), interface::OWNED_ATTRIBUTE), (ASSOCIATION_CLASS, None, association::OWNED_END)] {
         let mut st = empty_store(ids_from(1));
         let package = st.create(PACKAGE).unwrap();
@@ -628,7 +560,6 @@ fn an_attribute_put_in_two_places_is_refused() {
     }
 }
 
-/// Saved as rows and read back, the descriptions are there, identical.
 #[test]
 fn descriptions_are_saved_and_read_back() {
     let mut s = session();
@@ -643,9 +574,6 @@ fn descriptions_are_saved_and_read_back() {
     }
 }
 
-/// Removing an element takes its description Comment along, and what it holds takes theirs; a
-/// nested package's description goes with it while its class, handed up, keeps its own. Undo
-/// brings them back.
 #[test]
 fn removing_an_element_takes_its_description_along() {
     let mut s = session();
@@ -658,17 +586,13 @@ fn removing_an_element_takes_its_description_along() {
     let (order, total) = (all[1].clone(), all[7].clone());
     let before = picture(s.doc());
     let held = comments(s.doc());
-    // The attribute alone: its comment goes, the class keeps its own.
     run(&mut s, "element.remove", json!({ "ids": [total] }));
     assert_eq!(comments(s.doc()), held - 1);
     assert_eq!(description(&s, &order), "Described.");
-    // The class: its comment, its operation's and those of the relationships that went with it.
     run(&mut s, "element.remove", json!({ "ids": [order] }));
     let st = s.doc();
     let orphans = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::COMMENT)).filter(|c| st.container(*c).unwrap().is_none()).count();
     assert_eq!(orphans, 0, "no comment is left without its element");
-    // A nested package: its comment goes, what it hands up keeps its own; twice, the package
-    // inner within sales, then sales within the root.
     for (package, held) in [(&inner, &kept), (&pkg, &all[2])] {
         let had = comments(s.doc());
         run(&mut s, "element.remove", json!({ "ids": [package] }));
@@ -687,9 +611,6 @@ fn removing_an_element_takes_its_description_along() {
     assert_eq!(picture(s.doc()), before, "undone, every description is back");
 }
 
-/// A note on a diagram is the diagram's own node, never a Comment, so it is never taken for a
-/// description; and a Comment an element owns that is about something else, or about nothing, is
-/// never its description: describing makes its own beside it, changing and clearing leave it be.
 #[test]
 fn a_note_or_another_comment_is_never_taken_for_the_description() {
     let mut s = session();
@@ -700,10 +621,7 @@ fn a_note_or_another_comment_is_never_taken_for_the_description() {
     run(&mut s, "diagram.note", json!({ "diagram": d, "text": "Ships in May." }));
     assert_eq!(comments(s.doc()), 0, "a note is no comment");
     assert_eq!(description(&s, &order), "", "nor a description");
-    // Two other comments the class owns, ahead of any description: one about another element,
-    // one about nothing.
     let mut st = copy(s.doc());
-    // Handles are the copy's own: one of the session's could name another element in it.
     let (o, status) = (obj(&st, &order), obj(&st, &all[3]));
     let about_other = st.create(archforge_uml::COMMENT).unwrap();
     st.set(about_other, archforge_uml::comment::BODY, Value::str("See Status.")).unwrap();
@@ -730,8 +648,6 @@ fn a_note_or_another_comment_is_never_taken_for_the_description() {
     assert_eq!(st.list(obj(st, &order), archforge_uml::element::OWNED_COMMENT).unwrap().len(), 2);
 }
 
-/// The command sweep, with described elements and a description comment among the ids, breaks
-/// nothing.
 #[test]
 fn the_sweep_over_descriptions_breaks_nothing() {
     let mut s = session();

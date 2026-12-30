@@ -1,4 +1,3 @@
-//! The engine against a toy notation: a list of named items, and a view that selects one.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::sync::Arc;
@@ -13,11 +12,9 @@ use serde_json::{Value, json};
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Items(Vec<String>);
 
-/// The toy records by copying: the engine's own change-recording document is the MOF store.
 type Doc = Snapshotted<Items>;
 
 impl Snapshot for Items {
-    /// Panics on an item named `boom-weight`, to prove a notation's panic changes nothing.
     #[allow(clippy::panic)]
     fn weight(&self) -> usize {
         if self.0.iter().any(|s| s == "boom-weight") {
@@ -31,7 +28,6 @@ impl Snapshot for Items {
 struct Selection(Option<usize>);
 
 impl View<Items> for Selection {
-    /// Panics on an item named `boom-view`, likewise.
     #[allow(clippy::panic)]
     fn retain_valid(&mut self, doc: &Items) {
         if doc.0.iter().any(|s| s == "boom-view") {
@@ -88,7 +84,6 @@ fn select(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, Comman
     Ok(Value::Null)
 }
 
-/// How many items there are; given an `expected_revision`, only on that revision.
 fn count(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, CommandError> {
     expected_revision_if_given(ctx, p)?;
     Ok(json!(ctx.doc.0.len()))
@@ -109,7 +104,6 @@ fn sneak(ctx: &mut Ctx<'_, Doc, Selection>, _: &Params) -> Result<Value, Command
     Ok(Value::Null)
 }
 
-/// Adds an item named after a fresh id from the counter, failing afterwards when asked to.
 fn tag(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, CommandError> {
     let n = ctx.fresh().ok_or_else(|| CommandError::new("no ids left"))?;
     ctx.doc.0.push(format!("t{n}"));
@@ -119,13 +113,11 @@ fn tag(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, CommandEr
     Ok(json!({ "id": format!("t{n}") }))
 }
 
-/// Takes an id and changes nothing: refused.
 fn burn(ctx: &mut Ctx<'_, Doc, Selection>, _: &Params) -> Result<Value, CommandError> {
     ctx.fresh();
     Ok(Value::Null)
 }
 
-/// Renames an item to a fresh id's name when `text` is empty, else to `text`.
 fn label(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, CommandError> {
     let i = index(ctx, p, "index")?;
     let text = p.str("text").unwrap_or_default();
@@ -133,7 +125,6 @@ fn label(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, Command
     Ok(Value::Null)
 }
 
-/// Renames an item, only on the revision its caller read.
 fn guarded(ctx: &mut Ctx<'_, Doc, Selection>, p: &Params) -> Result<Value, CommandError> {
     expected_revision(ctx, p)?;
     rename(ctx, p)
@@ -195,17 +186,14 @@ fn names(s: &S) -> Vec<&str> {
     s.doc().0.iter().map(String::as_str).collect()
 }
 
-/// The items now, owned, to compare with a delta's states.
 fn items(s: &S) -> Vec<String> {
     s.doc().0.clone()
 }
 
-/// The items before and after each of a group's step deltas, in order.
 fn steps_of(deltas: Option<Vec<Replace<Items>>>) -> Option<Vec<(Vec<String>, Vec<String>)>> {
     deltas.map(|ds| ds.into_iter().map(|d| (d.before.0, d.after.0)).collect())
 }
 
-/// Everything a refused call must leave as it was.
 fn state(s: &S) -> (Doc, Selection, bool, bool, bool, usize) {
     (s.doc().clone(), s.view().clone(), s.can_undo(), s.can_redo(), s.is_dirty(), s.journal().count())
 }
@@ -224,8 +212,6 @@ fn the_registry_refuses_duplicate_and_malformed_ids_and_undocumented_parameters(
     assert!(Registry::new(vec![cmd!("item.x", "X", &["Item"], None, "n: integer", always, count)]).is_err(), "no meaning");
 }
 
-/// What a query is has one answer: neither journaled nor undoable and run by its own handler, so
-/// undo and redo, which are neither too, are not queries; an unknown id has no answer.
 #[test]
 fn a_query_is_neither_journaled_nor_undoable_and_runs_its_own_handler() {
     let reg = registry();
@@ -235,7 +221,6 @@ fn a_query_is_neither_journaled_nor_undoable_and_runs_its_own_handler() {
         assert_eq!(reg.is_query(id), Some(false), "{id}");
     }
     assert_eq!(reg.is_query("item.nope"), None);
-    // The session runs a query as one: it may run while nothing else may, and changes nothing.
     let mut s = session();
     s.execute("item.add", &json!({ "name": "a" })).unwrap();
     let before = state(&s);
@@ -308,7 +293,6 @@ fn the_view_is_never_undone_and_never_names_what_is_gone() {
     assert_eq!(s.undo_label(), Some("Add item"), "selecting made no step");
     s.undo().unwrap();
     assert_eq!(*s.view(), Selection(Some(0)), "undo leaves the selection");
-    // Adding selects the new item; undoing the add drops that selection.
     s.execute("item.add", &json!({ "name": "C" })).unwrap();
     assert_eq!(*s.view(), Selection(Some(1)));
     s.undo().unwrap();
@@ -331,7 +315,6 @@ fn unsaved_changes_follow_save_undo_and_redo() {
     assert!(s.is_dirty(), "undo past it is not");
     s.redo().unwrap();
     assert!(!s.is_dirty(), "redo back to the saved state is clean");
-    // The same document reached by new edits has a new state, so it is unsaved.
     s.execute("item.add", &json!({ "name": "B" })).unwrap();
     s.execute("item.remove", &json!({ "index": 1 })).unwrap();
     assert_eq!(names(&s), ["A"]);
@@ -356,7 +339,6 @@ fn coalescing_merges_only_into_the_step_the_previous_call_made() {
     while s.can_redo() {
         s.redo().unwrap();
     }
-    // A different key, or an undo in between, breaks the chain.
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "a" })).unwrap();
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "b" })).unwrap();
     s.undo().unwrap();
@@ -365,19 +347,16 @@ fn coalescing_merges_only_into_the_step_the_previous_call_made() {
     s.undo().unwrap();
     s.undo().unwrap();
     assert_eq!(names(&s), ["B", "C", "A"], "the first 'a' move was not merged into");
-    // A merge back to the saved start removes the step and is clean.
     s.mark_saved().unwrap();
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "back" })).unwrap();
     s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
     assert!(!s.is_dirty());
     assert_eq!(names(&s), ["B", "C", "A"]);
-    // Going on after that is a step of its own: undone, only the gesture is taken back.
     s.execute("item.move", &json!({ "from": 0, "to": 2, "coalesce": "back" })).unwrap();
     s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
     s.undo().unwrap();
     assert!(!s.is_dirty(), "the step before the gesture stayed its own");
     assert_eq!(names(&s), ["B", "C", "A"]);
-    // A save in between breaks the chain too.
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "s" })).unwrap();
     s.mark_saved().unwrap();
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "s" })).unwrap();
@@ -399,14 +378,11 @@ fn a_step_made_for_an_origin_carries_it_through_undo_and_redo_and_never_merges_a
     })
     .unwrap();
     assert_eq!((s.undo_label(), s.undo_origin()), (Some("Chat 1: Add two"), Some("Chat 1")));
-    // Undo and redo keep the origin with its step.
     s.undo().unwrap();
     assert_eq!((s.redo_label(), s.redo_origin()), (Some("Chat 1: Add two"), Some("Chat 1")));
     assert_eq!(s.undo_origin(), Some("Chat 1"));
     s.redo().unwrap();
     assert_eq!(s.undo_label(), Some("Chat 1: Add two"));
-    // A gesture's coalescing key never joins steps of two origins: the user's drag after the chat's
-    // is a step of its own, and so is another chat's.
     s.execute_from("item.move", &json!({ "from": 0, "to": 1, "coalesce": "drag" }), Some("Chat 1")).unwrap();
     s.execute("item.move", &json!({ "from": 1, "to": 2, "coalesce": "drag" })).unwrap();
     assert_eq!((s.undo_label(), s.undo_origin()), (Some("Move item"), None));
@@ -416,18 +392,15 @@ fn a_step_made_for_an_origin_carries_it_through_undo_and_redo_and_never_merges_a
     assert_eq!(s.undo_origin(), None, "the user's move stayed its own step");
     s.undo().unwrap();
     assert_eq!(s.undo_label(), Some("Chat 1: Move item"), "and the chat's too");
-    // The same origin and key still merge, as the user's own do.
     s.execute_from("item.move", &json!({ "from": 0, "to": 1, "coalesce": "g" }), Some("Chat 1")).unwrap();
     s.execute_from("item.move", &json!({ "from": 1, "to": 2, "coalesce": "g" }), Some("Chat 1")).unwrap();
     s.undo().unwrap();
     assert_eq!(s.undo_label(), Some("Chat 1: Move item"), "two moves of one origin and key were one step");
-    // The batch label's cap is the label's own, the origin aside.
     let long = "x".repeat(256);
     assert!(s.batch_from(&long, Some("Chat 1"), |b| b.execute("item.add", &json!({ "name": "E" })).map(|_| ())).is_ok());
     assert!(s.batch_from(&format!("{long}x"), Some("Chat 1"), |b| b.execute("item.add", &json!({ "name": "F" })).map(|_| ())).is_err());
 }
 
-/// An origin's group is one undo step of its changes, ended by anyone else's change, and capped.
 #[test]
 fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() {
     let mut s = session();
@@ -444,7 +417,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
         Ok(())
     })
     .unwrap();
-    // A query of the origin changes nothing and joins nothing.
     s.execute_from("item.count", &json!({}), Some("Chat 1")).unwrap();
     assert_eq!((s.undo_label(), s.undo_origin()), (Some("Chat 1: Turn 1"), Some("Chat 1")));
     assert_eq!(s.undo_revision(), Some(before), "one step, from the state before the group's first change");
@@ -456,17 +428,13 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
         Some(vec![(vec!["Mine".to_string()], vec!["Mine".to_string(), "A2".into(), "B".into(), "C".into()])]),
         "the whole of what it changed, as its one step"
     );
-    // One undo takes the group back, and only the group: the user's own item stays.
     s.undo().unwrap();
     assert_eq!(names(&s), ["Mine"]);
     s.redo().unwrap();
     assert_eq!(names(&s), ["Mine", "A2", "B", "C"]);
-    // Once ended, the origin's changes are steps of their own again.
     s.execute_from("item.add", &json!({ "name": "D" }), Some("Chat 1")).unwrap();
     assert_eq!(s.undo_label(), Some("Chat 1: Add item"));
 
-    // Anyone else's change in between ends the group's step there; the group's next change starts
-    // another, so undoing it never takes the change in between.
     s.begin_group("Chat 1", "Turn 2").unwrap();
     let before = s.revision();
     let start = items(&s);
@@ -478,7 +446,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     s.execute_from("item.add", &json!({ "name": "G" }), Some("Chat 1")).unwrap();
     let end = s.end_group("Chat 1").unwrap();
     assert_eq!((end.before, end.steps, end.changes), (before, 2, 2));
-    // Each step's own delta, never put together across the person's and Chat 2's changes between.
     assert_eq!(steps_of(end.deltas), Some(vec![(start, first), (between, items(&s))]), "neither Yours nor F is the group's");
     assert_ne!(s.undo_revision(), Some(end.before), "its last step does not start where the group did");
     s.undo().unwrap();
@@ -486,8 +453,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     s.undo().unwrap();
     assert_eq!(s.undo_label(), Some("Add item"), "and the user's too");
 
-    // Undone and changed again: the undone step is gone from the group as from the history, and what
-    // the group gives is its one step still applied, from the state it started at.
     s.begin_group("Chat 3", "Turn 1").unwrap();
     s.execute_from("item.add", &json!({ "name": "H" }), Some("Chat 3")).unwrap();
     s.undo().unwrap();
@@ -498,7 +463,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     assert_eq!((end.before, end.after, end.steps, end.changes), (before, s.revision(), 1, 1), "the undone change is not counted");
     assert_eq!(s.undo_revision(), Some(end.before), "one undo takes the group back");
     assert_eq!(steps_of(end.deltas), Some(vec![(start, items(&s))]), "H is in neither state");
-    // Undone and redone before the next change: still applied, and joined by what follows.
     s.begin_group("Chat 9", "Turn 1").unwrap();
     let before = s.revision();
     s.execute_from("item.add", &json!({ "name": "M" }), Some("Chat 9")).unwrap();
@@ -507,10 +471,8 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     s.execute_from("item.add", &json!({ "name": "N" }), Some("Chat 9")).unwrap();
     let end = s.end_group("Chat 9").unwrap();
     assert_eq!((end.before, end.steps, end.changes), (before, 1, 2));
-    // A group that changed nothing ends with nothing; a bad group is refused.
     s.begin_group("Chat 4", "Turn 1").unwrap();
     assert!(s.end_group("Chat 4").is_none());
-    // A step that cancels out mid-group no longer counts: what follows is still one step.
     s.begin_group("Chat 7", "Turn 1").unwrap();
     let before = s.revision();
     s.execute_from("item.add", &json!({ "name": "K" }), Some("Chat 7")).unwrap();
@@ -521,7 +483,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     let end = s.end_group("Chat 7").unwrap();
     assert_eq!((end.before, end.steps), (before, 1));
     s.undo().unwrap();
-    // Changes that cancel out leave nothing to undo, and no group.
     s.begin_group("Chat 6", "Turn 1").unwrap();
     s.execute_from("item.add", &json!({ "name": "J" }), Some("Chat 6")).unwrap();
     let last = s.doc().0.len() - 1;
@@ -536,9 +497,6 @@ fn a_group_makes_one_step_of_its_origins_changes_and_never_takes_anyone_elses() 
     assert!(s.begin_group("G0", "Turn 2").is_ok(), "an origin's group opened again replaces its own");
 }
 
-/// Undo and redo know a group's own steps: the step on top, or the step to redo, is the running
-/// group's only when the group made it, never when an earlier group of the same origin, another
-/// origin or the person did.
 #[test]
 fn undo_and_redo_tell_the_running_groups_steps_from_an_earlier_groups() {
     let mut s = session();
@@ -547,7 +505,6 @@ fn undo_and_redo_tell_the_running_groups_steps_from_an_earlier_groups() {
     assert!(s.undo_in_group("Chat 1") && !s.redo_in_group("Chat 1"));
     s.end_group("Chat 1").unwrap();
     assert!(!s.undo_in_group("Chat 1"), "no group open");
-    // The next turn: the earlier turn's step on top carries the same origin, but is not this turn's.
     s.begin_group("Chat 1", "Turn 2").unwrap();
     assert_eq!(s.undo_origin(), Some("Chat 1"));
     assert!(!s.undo_in_group("Chat 1"), "an earlier turn's step");
@@ -559,28 +516,19 @@ fn undo_and_redo_tell_the_running_groups_steps_from_an_earlier_groups() {
     assert!(!s.undo_in_group("Chat 1"), "under it, the earlier turn's step again");
     s.redo().unwrap();
     assert!(s.undo_in_group("Chat 1") && !s.redo_in_group("Chat 1"));
-    // The person's step on top, and then undone: neither is the turn's.
     s.execute("item.add", &json!({ "name": "Yours" })).unwrap();
     assert!(!s.undo_in_group("Chat 1"));
     s.undo().unwrap();
     assert!(!s.redo_in_group("Chat 1") && s.undo_in_group("Chat 1"));
     s.end_group("Chat 1").unwrap();
-    // An earlier turn's step undone by the person: the next turn may not redo it.
     s.undo().unwrap();
     s.begin_group("Chat 1", "Turn 3").unwrap();
     assert_eq!(s.redo_origin(), Some("Chat 1"));
     assert!(!s.redo_in_group("Chat 1"), "an earlier turn's step to redo");
 }
 
-/// A group keeps what it changed on every path the history takes: a merge or a step of its own
-/// that clears the whole history, a step undone and then cleared from redo by someone else's
-/// change, undo and redo just before the group ends, a step cancelled out after someone else's
-/// change, and the oldest steps dropped by the caps. A step cancelled out or cleared from redo is
-/// gone from the group, its weight included; with another chat's or the person's change between,
-/// each step's own delta is given, nothing of theirs.
 #[test]
 fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
-    // A merge heavier than the whole cap clears the history; the change it merged stays the group's.
     let options = Options { max_weight: 1_000, ..Options::default() };
     let mut s = Session::new(registry(), Doc::default(), 1, options);
     s.begin_group("Chat 1", "Turn 1").unwrap();
@@ -593,8 +541,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     assert_eq!((end.before, end.after, end.steps, end.changes), (before, s.revision(), 1, 2), "both changes, up to the state now");
     assert!(end.deltas.is_none(), "what it changed outgrew the cap");
 
-    // A step of its own heavier than the cap clears the history too: still the group's, and the
-    // next change is a step after it.
     let mut s = Session::new(registry(), Doc::default(), 1, options);
     s.begin_group("Chat 2", "Turn 1").unwrap();
     let before = s.revision();
@@ -604,7 +550,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     let end = s.end_group("Chat 2").unwrap();
     assert_eq!((end.before, end.after, end.steps, end.changes), (before, s.revision(), 2, 2));
 
-    // Undone, then cleared from redo by someone else's change: nothing of the group is left.
     let mut s = session();
     s.begin_group("Chat 3", "Turn 1").unwrap();
     s.execute_from("item.add", &json!({ "name": "c" }), Some("Chat 3")).unwrap();
@@ -612,7 +557,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     s.execute("item.add", &json!({ "name": "Yours" })).unwrap();
     assert!(!s.can_redo());
     assert!(s.end_group("Chat 3").is_none(), "the step cleared from redo is gone from the group");
-    // Undone just before the group ends: not applied, so nothing; redone: applied again.
     s.begin_group("Chat 4", "Turn 1").unwrap();
     s.execute_from("item.add", &json!({ "name": "d" }), Some("Chat 4")).unwrap();
     s.undo().unwrap();
@@ -625,7 +569,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     let end = s.end_group("Chat 5").unwrap();
     assert_eq!((end.before, end.after, end.steps, end.changes), (before, s.revision(), 1, 1));
 
-    // Cancelled out after someone else's change: only that step goes, the one before stays.
     s.begin_group("Chat 6", "Turn 1").unwrap();
     let before = s.revision();
     let start = items(&s);
@@ -639,8 +582,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     let end = s.end_group("Chat 6").unwrap();
     assert_eq!((end.before, end.after, end.steps, end.changes), (before, first, 1, 1));
     assert_eq!(steps_of(end.deltas), Some(vec![(start, made)]));
-    // A step cancelled out leaves nothing in the group, its weight included: what follows is
-    // still known.
     let mut s = Session::new(registry(), Doc::default(), 1, Options { max_weight: 1_000, ..Options::default() });
     s.execute("item.add", &json!({ "name": "p".repeat(250) })).unwrap();
     s.begin_group("Chat 8", "Turn 1").unwrap();
@@ -651,7 +592,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     let end = s.end_group("Chat 8").unwrap();
     assert_eq!((end.steps, end.changes), (1, 1));
     assert_eq!(steps_of(end.deltas), Some(vec![(start, items(&s))]), "the step cancelled out weighs nothing in the group");
-    // Likewise a step undone and cleared from redo: gone from the group, its weight included.
     s.begin_group("Chat 9", "Turn 1").unwrap();
     s.execute_from("item.add", &json!({ "name": "l" }), Some("Chat 9")).unwrap();
     s.undo().unwrap();
@@ -662,8 +602,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     assert_eq!((end.steps, end.changes), (1, 1));
     assert_eq!(steps_of(end.deltas), Some(vec![(start, items(&s))]), "the step cleared from redo weighs nothing in the group");
 
-    // Another chat's change between two of the group's, and then the person's: each step's own
-    // delta, nothing of theirs.
     let mut s = session();
     s.begin_group("Chat 10", "Turn 1").unwrap();
     let a = items(&s);
@@ -680,8 +618,6 @@ fn a_group_keeps_its_changes_on_every_path_the_history_takes() {
     assert_eq!((end.steps, end.changes), (3, 3));
     assert_eq!(steps_of(end.deltas), Some(vec![(a, b), (c, d), (e, items(&s))]));
 
-    // The caps drop the group's oldest steps from the history, never from the group: the
-    // document still holds them.
     let options = Options { max_steps: 1, ..Options::default() };
     let mut s = Session::new(registry(), Doc::default(), 1, options);
     s.begin_group("Chat 7", "Turn 1").unwrap();
@@ -747,7 +683,6 @@ fn a_batch_is_one_step_and_one_entry_or_nothing() {
         .is_err()
     );
     assert_eq!(state(&s), before);
-    // The entry replays to the same document on a fresh session.
     let mut fresh = session();
     fresh.replay(&entry).unwrap();
     assert_eq!(fresh.doc(), s.doc());
@@ -779,7 +714,6 @@ fn a_gesture_previews_freely_and_commits_one_step() {
         assert!(matches!(refused, Some(EngineError::InteractionRunning)), "{refused:?}");
     }
     assert!(s.batch("x", |_| Ok(())).is_err());
-    // A failing or panicking preview shows the state before the gesture.
     assert!(s.preview(&json!({ "from": 9, "to": 0 })).is_err());
     assert_eq!(*s.doc(), start);
     s.preview(&json!({ "from": 0, "to": 2 })).unwrap();
@@ -787,7 +721,6 @@ fn a_gesture_previews_freely_and_commits_one_step() {
     assert_eq!(names(&s), ["B", "C", "A"]);
     s.undo().unwrap();
     assert_eq!(*s.doc(), start, "the whole gesture was one step");
-    // An unchanged gesture records nothing; a cancelled one restores the start.
     let steps = s.can_redo();
     s.begin_interaction("item.move").unwrap();
     s.preview(&json!({ "from": 0, "to": 0 })).unwrap();
@@ -823,7 +756,6 @@ fn the_caps_drop_the_oldest_and_a_step_too_heavy_clears_the_history() {
     assert!(!s.can_undo() && !s.can_redo());
     let out = s.execute("item.add", &json!({ "name": "y" })).unwrap();
     assert!(out.history_cleared, "every later delta carries the heavy state too");
-    // The journal's byte cap.
     let options = Options { max_journal_bytes: 300, ..Options::default() };
     let mut s = Session::new(registry(), Doc::default(), 1, options);
     for _ in 0..5 {
@@ -839,7 +771,6 @@ fn a_panic_in_the_notations_own_code_changes_nothing_even_in_undo() {
     let before = state(&s);
     assert!(matches!(s.execute("item.add", &json!({ "name": "boom-view" })), Err(EngineError::Internal { message, .. }) if message == "view"));
     assert_eq!(state(&s), before);
-    // A step whose delta cannot be weighed is rolled back whole.
     assert!(matches!(s.execute("item.add", &json!({ "name": "boom-weight" })), Err(EngineError::Internal { message, .. }) if message == "weight"));
     assert_eq!(state(&s), before);
     s.undo().unwrap();
@@ -885,7 +816,6 @@ fn the_counter_moves_only_with_a_change_that_is_kept() {
     let c0 = s.counter();
     assert!(matches!(s.execute("item.burn", &json!({})), Err(EngineError::Failed { .. })), "an id taken for nothing is refused");
     assert_eq!(s.counter(), c0);
-    // A batch keeps its counter only whole.
     assert!(
         s.batch("half", |b| {
             b.execute("item.tag", &json!({}))?;
@@ -895,7 +825,6 @@ fn the_counter_moves_only_with_a_change_that_is_kept() {
         .is_err()
     );
     assert_eq!(s.counter(), c0);
-    // Every preview starts from the gesture's counter; commit keeps the last one's, cancel restores.
     s.execute("item.add", &json!({ "name": "A" })).unwrap();
     let c1 = s.counter();
     s.begin_interaction("item.label").unwrap();
@@ -912,7 +841,6 @@ fn the_counter_moves_only_with_a_change_that_is_kept() {
     s.preview(&json!({ "index": 0, "text": "" })).unwrap();
     s.commit().unwrap();
     assert_eq!(s.counter(), c1 + 1);
-    // A coalesced chain that merges back to its start keeps the advanced counter.
     s.mark_saved().unwrap();
     let before = s.counter();
     s.execute("item.label", &json!({ "index": 0, "text": "", "coalesce": "k" })).unwrap();
@@ -983,12 +911,10 @@ fn undo_and_redo_run_as_commands_and_say_why_when_there_is_nothing() {
     s.execute("edit.redo", &json!({})).unwrap();
     assert_eq!(names(&s), ["A"]);
     assert!(matches!(s.execute("edit.redo", &json!({})), Err(EngineError::Disabled { .. })));
-    // Undo called directly, as a shortcut would, is journaled as the command is.
     let n = s.journal().count();
     s.undo().unwrap();
     assert_eq!(s.journal().count(), n + 1);
     s.redo().unwrap();
-    // A journal that was never trimmed replays to the same document.
     let entries: Vec<JournalEntry> = s.journal().cloned().collect();
     let mut fresh = session();
     for e in &entries {
@@ -997,8 +923,6 @@ fn undo_and_redo_run_as_commands_and_say_why_when_there_is_nothing() {
     assert_eq!(fresh.doc(), s.doc());
 }
 
-/// A small fixed-seed generator, so the property test needs no dependency and always runs the
-/// same sequences.
 struct Rng(u64);
 
 impl Rng {
@@ -1043,7 +967,6 @@ fn random_sequences_undo_to_the_start_and_redo_to_the_end_and_clean_means_saved(
             }
             assert!(s.view().0.is_none_or(|i| i < s.doc().0.len()), "seed {seed}: the view names a missing item");
         }
-        // A sequence may end after undos: the newest state is at the top of the redo stack.
         while s.can_redo() {
             s.redo().unwrap();
         }
@@ -1063,7 +986,6 @@ fn random_sequences_undo_to_the_start_and_redo_to_the_end_and_clean_means_saved(
     }
 }
 
-/// A session holding one item, with a step to undo, a step to redo and that item selected.
 fn with_history() -> S {
     let mut s = session();
     s.execute("item.add", &json!({ "name": "A" })).unwrap();
@@ -1073,11 +995,8 @@ fn with_history() -> S {
     s
 }
 
-/// What an edit that was refused must leave as it was: the items, the view, the counter, the
-/// revision, whether unsaved, and the labels of the steps to undo and redo.
 type Held = (Vec<String>, Selection, u64, u64, bool, Option<String>, Option<String>);
 
-/// The session's [`Held`] state now.
 fn held(s: &S) -> Held {
     (
         s.doc().0.clone(),
@@ -1090,7 +1009,6 @@ fn held(s: &S) -> Held {
     )
 }
 
-/// Every way to change the document is refused as read-only, by name, and changes nothing.
 #[test]
 fn a_read_only_session_refuses_every_change_and_leaves_everything_as_it_was() {
     let mut s = with_history();
@@ -1114,19 +1032,16 @@ fn a_read_only_session_refuses_every_change_and_leaves_everything_as_it_was() {
         assert!(matches!(error, Some(EngineError::ReadOnly)), "{what}: {error:?}");
     }
     assert_eq!(held(&s), before);
-    // A batch that looks first and changes after is taken back whole.
     let mixed = s.batch("Select and add", |b| {
         b.execute("view.select", &json!({ "index": 0 }))?;
         b.execute("item.add", &json!({ "name": "D" })).map(|_| ())
     });
     assert!(matches!(mixed, Err(EngineError::ReadOnly)));
     assert_eq!(held(&s), before);
-    // A command that says it changes only the view and then changes the document is still refused.
     assert!(matches!(s.execute("item.sneak", &json!({})), Err(EngineError::Failed { .. })));
     assert_eq!(held(&s), before);
 }
 
-/// Looking goes on while the document is held still: view commands and queries run.
 #[test]
 fn a_read_only_session_runs_view_commands_and_queries() {
     let mut s = with_history();
@@ -1141,7 +1056,6 @@ fn a_read_only_session_runs_view_commands_and_queries() {
     assert_eq!((s.doc().0.clone(), s.revision()), (items, revision), "and the document did not move");
 }
 
-/// Undo is refused for being read-only even with nothing to undo: the state decides, not the history.
 #[test]
 fn a_read_only_session_says_so_when_there_is_nothing_to_undo_either() {
     let mut s = session();
@@ -1150,7 +1064,6 @@ fn a_read_only_session_says_so_when_there_is_nothing_to_undo_either() {
     assert!(matches!(s.execute("edit.redo", &json!({})), Err(EngineError::ReadOnly)));
 }
 
-/// Read-only is a state the session comes back from with its history whole.
 #[test]
 fn a_session_let_go_again_edits_and_undoes_as_before() {
     let mut s = with_history();
@@ -1164,7 +1077,6 @@ fn a_session_let_go_again_edits_and_undoes_as_before() {
     assert_eq!(s.doc().0, ["C"]);
 }
 
-/// A gesture under way would end in a change, so the session can't be made read-only during it.
 #[test]
 fn a_session_is_not_made_read_only_during_a_gesture() {
     let mut s = session();
@@ -1178,20 +1090,15 @@ fn a_session_is_not_made_read_only_during_a_gesture() {
     assert!(s.read_only());
 }
 
-/// The point in `s`'s history it is at now, as a caller reads it and as a refusal names it.
 fn read(s: &S) -> (Value, Revision) {
     let at = s.token();
     (json!({ "history": at.history, "revision": at.revision }), at)
 }
 
-/// `item.guarded` renaming item 0 to `name` for the revision `token`.
 fn guarded_call(s: &mut S, name: &str, token: Value) -> Result<archforge_engine::Outcome, EngineError> {
     s.execute("item.guarded", &json!({ "index": 0, "name": name, "expected_revision": token }))
 }
 
-/// A change made for the revision its caller read runs. One made for another revision, another
-/// history, a token of another shape, a null one or none is refused, typed, about
-/// `expected_revision`, and leaves no undo step (AR-574).
 #[test]
 fn a_change_runs_only_on_the_revision_its_caller_read() {
     let mut s = session();
@@ -1221,8 +1128,6 @@ fn a_change_runs_only_on_the_revision_its_caller_read() {
     assert!(guarded_call(&mut s, "c", token).is_err(), "the token read before the change is stale now");
 }
 
-/// A token from another session never matches, though both are at the same revision: each session
-/// has its own history (AR-574).
 #[test]
 fn a_token_from_another_session_is_refused() {
     let (mut one, mut two) = (session(), session());
@@ -1237,10 +1142,6 @@ fn a_token_from_another_session_is_refused() {
     guarded_call(&mut two, "b", own).unwrap();
 }
 
-/// A command tried says what it does and leaves nothing behind: the document, the view, the id
-/// counter, the revision, what undo and redo offer and the journal are as before, whether it runs, is
-/// refused, panics or what looks at it panics; and what is refused of a command run is refused of one
-/// tried, as a query, a command without an undo step and a gesture under way are.
 #[test]
 fn a_command_tried_shows_what_it_does_and_leaves_nothing_behind() {
     let mut s = session();
@@ -1258,7 +1159,6 @@ fn a_command_tried_shows_what_it_does_and_leaves_nothing_behind() {
     assert!(state(&s) == before, "the steps undone still there to redo");
     assert_eq!(s.trial("item.tag", &json!({}), removed).unwrap(), (vec!["A".into(), "B".into(), format!("t{}", before.2)], true));
     assert!(state(&s) == before, "the id taken is free again");
-    // What `execute` refuses is refused the same way, and nothing looks at it.
     for (id, params) in [
         ("item.remove", json!({ "index": 9 })),
         ("item.remove", json!({ "nothing": 1 })),
@@ -1284,10 +1184,6 @@ fn a_command_tried_shows_what_it_does_and_leaves_nothing_behind() {
     assert!(matches!(s.trial("item.remove", &json!({}), |_, _| ()), Err(EngineError::ReadOnly)));
 }
 
-/// A token read while a gesture shows a preview names that preview, never the state it previews
-/// from: once the gesture is cancelled it is refused, though the preview left the revision as it
-/// was, and so after a commit; a token read before the gesture, or while a refused preview shows the
-/// state before, matches after a cancel (AR-574).
 #[test]
 fn a_token_read_from_a_preview_never_matches() {
     let mut s = session();
@@ -1316,10 +1212,6 @@ fn a_token_read_from_a_preview_never_matches() {
     assert!(guarded_call(&mut s, "y", previewed).is_err(), "nor after a commit");
 }
 
-/// A query run while a gesture shows a preview runs on the preview's own revision: a token read
-/// before the gesture is refused then, and matches again once it is cancelled. The gesture's own
-/// command runs on the state before it, so a token read before the gesture matches each preview
-/// and the commit.
 #[test]
 fn a_query_during_a_preview_runs_on_the_preview() {
     let mut s = session();
@@ -1342,8 +1234,6 @@ fn a_query_during_a_preview_runs_on_the_preview() {
     assert_eq!(names(&s), ["c"]);
 }
 
-/// Undo takes the model back to the earlier revision, so a token read before the undone change
-/// matches again; inside a batch, a token names the revision the batch began on (AR-574).
 #[test]
 fn undo_brings_back_the_revision_a_token_was_read_at() {
     let mut s = session();
@@ -1363,10 +1253,6 @@ fn undo_brings_back_the_revision_a_token_was_read_at() {
     assert_eq!(names(&s), ["d", "c"]);
 }
 
-/// Two processes seeded from different entropy, even one apart, as two starts of the app a
-/// nanosecond apart, number their histories far apart, within the exact range of a JSON double.
-/// Seeding moves the next number there and never back, so a seed given again repeats no number
-/// (AR-574).
 #[test]
 fn histories_of_two_starts_do_not_meet() {
     let starts = [0, 1, 1 << 32, u64::MAX].map(history_start);
@@ -1385,42 +1271,32 @@ fn histories_of_two_starts_do_not_meet() {
 }
 
 thread_local! {
-    /// How many times this test's thread ran the commit check.
     static CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The commit check's refusal: the toy holds at most two items once a change is kept.
 fn too_many() -> CommandError {
     CommandError::new("the project holds at most two items")
 }
 
-/// A commit check that counts its runs and refuses a state of more than two items.
 fn at_most_two(doc: &Doc, _: &Replace<Items>) -> Result<(), CommandError> {
     CHECKS.with(|c| c.set(c.get() + 1));
     if doc.0.len() > 2 { Err(too_many()) } else { Ok(()) }
 }
 
-/// A session whose registry checks every change with [`at_most_two`], holding `items` already.
 fn checked(items: &[&str]) -> S {
     let registry = Registry::with_commit_check(specs(), at_most_two).unwrap();
     CHECKS.with(|c| c.set(0));
     Session::new(registry, Snapshotted::new(Items(items.iter().map(|i| i.to_string()).collect())), 1, Options::default())
 }
 
-/// The commit check's runs since the last call.
 fn checks() -> usize {
     CHECKS.with(|c| c.replace(0))
 }
 
-/// Everything a refused commit must leave as it was, the counter, the revision, its token and the
-/// top undo step included.
 fn kept(s: &S) -> ((Doc, Selection, bool, bool, bool, usize), u64, u64, Revision, Option<String>) {
     (state(s), s.counter(), s.revision(), s.token(), s.undo_label().map(str::to_string))
 }
 
-/// A command the commit check accepts is kept as before; one it refuses is rolled back whole,
-/// with no undo step, the counter, revision and token as they were, and the check's own refusal
-/// given back. Queries, view commands, undo and redo are not checked (AR-629).
 #[test]
 fn a_commit_check_keeps_a_command_it_accepts_and_takes_back_one_it_refuses() {
     let mut s = checked(&[]);
@@ -1441,8 +1317,6 @@ fn a_commit_check_keeps_a_command_it_accepts_and_takes_back_one_it_refuses() {
     assert_eq!(checks(), 0, "only a change about to be kept is checked");
 }
 
-/// A document that keeps at most two items by its own rule, whatever the registry checks, numbers its
-/// states and cannot take back an item that is `stuck`.
 #[derive(Debug, Default)]
 struct Pair {
     items: Snapshotted<Items>,
@@ -1498,7 +1372,6 @@ impl View<Pair> for () {
     fn retain_valid(&mut self, _: &Pair) {}
 }
 
-/// A session on an empty [`Pair`], in a registry that checks nothing itself.
 fn pair() -> Session<Pair, ()> {
     fn add(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
         ctx.doc.items.0.push("x".into());
@@ -1526,8 +1399,6 @@ fn pair() -> Session<Pair, ()> {
     Session::new(Registry::new(specs).unwrap(), Pair::default(), 1, Options::default())
 }
 
-/// What a reader keeps by the number of the document's state is still good once a command was tried,
-/// however that ended, and never taken for what a state tried was: that one's number goes to no other.
 #[test]
 fn a_command_tried_leaves_the_number_of_the_state_as_it_was() {
     let mut s = pair();
@@ -1536,7 +1407,6 @@ fn a_command_tried_leaves_the_number_of_the_state_as_it_was() {
     let at = s.doc().stamp();
     let tried = s.trial("pair.remove", &json!({}), |doc, _| doc.stamp()).unwrap();
     assert_eq!(s.doc().stamp(), at, "it ran");
-    // Refused by the document's own rule once it ran, by a panic half way, and before it ran.
     for id in ["pair.add", "pair.explode", "pair.nothing"] {
         assert!(s.trial(id, &json!({}), |_, _| ()).is_err());
         assert_eq!(s.doc().stamp(), at, "{id}");
@@ -1548,13 +1418,10 @@ fn a_command_tried_leaves_the_number_of_the_state_as_it_was() {
     assert!(given.insert(s.doc().stamp()), "a change after it has a number of its own");
     s.undo().unwrap();
     assert!(given.insert(s.doc().stamp()), "an undo too");
-    // Past repair, the document is not what it was, and does not say so.
     assert!(s.trial("pair.stick", &json!({}), |_, _| ()).is_err());
     assert!(s.poisoned().is_some() && given.insert(s.doc().stamp()), "what could not be taken back");
 }
 
-/// A document's own rule takes back a command and a batch that break it, in a registry that checks
-/// nothing itself; a batch may pass through what the rule refuses (AR-1001).
 #[test]
 fn a_documents_own_rule_takes_back_what_breaks_it() {
     let mut s = pair();
@@ -1574,9 +1441,6 @@ fn a_documents_own_rule_takes_back_what_breaks_it() {
     assert_eq!((s.doc().items.0.len(), s.revision(), s.undo_label()), (2, revision, Some("Three, then two")));
 }
 
-/// A batch is checked once, as a whole: it may pass through a state the check refuses when it
-/// ends in one it accepts, and one that ends refused is taken back whole, the coalescing chain
-/// left as it was (AR-629).
 #[test]
 fn a_commit_check_sees_a_batch_once_at_its_end() {
     let mut s = checked(&["a", "b"]);
@@ -1604,8 +1468,6 @@ fn a_commit_check_sees_a_batch_once_at_its_end() {
     assert_eq!(names(&s), ["c", "d"], "a refused batch leaves a gesture's chain open, as a failing command does");
 }
 
-/// A gesture's previews are never checked, only its commit; a commit the check refuses ends the
-/// gesture at the state before it, with no undo step (AR-629).
 #[test]
 fn a_commit_check_sees_a_gesture_only_when_it_commits() {
     let mut s = checked(&["a"]);
@@ -1624,7 +1486,6 @@ fn a_commit_check_sees_a_gesture_only_when_it_commits() {
     assert_eq!((checks(), kept(&s), s.interacting()), (1, before, false));
 }
 
-/// Without a commit check, a change the check would refuse is kept, as before (AR-629).
 #[test]
 fn without_a_commit_check_every_change_is_kept_as_before() {
     let mut s = session();
@@ -1638,8 +1499,6 @@ fn without_a_commit_check_every_change_is_kept_as_before() {
     assert_eq!((names(&s), checks()), (vec!["a", "b", "c", "d", "e"], 0));
 }
 
-/// A notation's control method reads its parameters as a command's documentation does, refused
-/// naming the method when they do not parse, and is listed in a command's shape for the MCP server.
 #[test]
 fn a_control_method_lists_its_parameters_in_a_commands_shape() {
     let method = archforge_engine::MethodSpec {
@@ -1656,7 +1515,6 @@ fn a_control_method_lists_its_parameters_in_a_commands_shape() {
     assert!(broken.info().unwrap_err().starts_with("sketch.job.status: "));
 }
 
-/// The reasons that end work started on a request carry the design's words, and no other does.
 #[test]
 fn the_reasons_that_end_a_request_carry_the_designs_words() {
     let limit = Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "work", attempted: 2, cap: 1 }));

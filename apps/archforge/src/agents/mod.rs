@@ -1,23 +1,3 @@
-//! The host's side of AI Agents and Chat, one service ([`AgentHost`]) for the shell: finding the
-//! agent programs, keeping their API keys in the system's secure store, the test message, Codex's
-//! account and sign-in, and Chat's conversations with their agent access. Every call returns at
-//! once; the work runs on threads of the host's own, each tracked, which stop when Archforge quits
-//! and are joined then, within a budget ([`Agents::shutdown`]): a thread still waiting past it (on
-//! the secure store's prompt, or a codex program that does not answer) is named in the log and its
-//! program ends with Archforge's process, as its input closes.
-//!
-//! - The look for the programs runs at start; the store is opened only when the keys are first
-//!   needed, never at launch. Codex's account is read only when the shell first asks (the AI
-//!   Agents page, or a Codex conversation): reading it starts `codex app-server`.
-//! - Keys come from `archforge_secrets` as `Secret` alone, and go to a program only through its
-//!   adapter; they are never logged, and nothing here shows them in a `Debug`.
-//! - A ChatGPT sign-in is kept by the codex program in its own files in Archforge's private
-//!   `CODEX_HOME` (`codex-home` in the workspace, mode 0700), on every system and whatever the
-//!   secure store answers (owner decision, AR-236): the codex program runs with a private `HOME`
-//!   and an emptied environment, where macOS found no default keychain. The secure store holds the
-//!   API keys alone.
-//! - Conversations ([`sessions`]) and agent access ([`access`]) are described in their modules.
-
 mod access;
 mod accounts;
 mod sessions;
@@ -39,70 +19,42 @@ use archforge_ui_egui::chat::{ChatRefusal, ChatStart, EventSink};
 
 pub use access::{Window, start_control};
 
-/// How long quitting waits for the host's threads: a conversation's program gets twice
-/// `sessions::GRACE` to end, an account call its request time.
 const QUIT_BUDGET: std::time::Duration = std::time::Duration::from_secs(12);
 
-/// A secure store as the host keeps it: the system's, or another for the tests.
 type Opened = Result<Box<dyn SecretStore>, SecretError>;
 
-/// What opens the secure store: the system's ([`KeyringStore::open`]), or a test's.
 type Opener = Arc<dyn Fn() -> Opened + Send + Sync>;
 
-/// Where the command-line tool agents run as their tool server is found.
 type CliPath = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
-/// What the host's threads share.
 pub(crate) struct Inner {
-    /// The folder the programs run in, private to this user (`agents` in the settings folder).
     workspace: PathBuf,
-    /// The environment the programs are looked for in: this process's unless given.
     env: Option<HostEnv>,
-    /// The secure store, opened once, on the first thread that needs it: opening may block, and on
-    /// Linux its answer holds until Archforge restarts.
     store: OnceLock<Opened>,
     opener: Opener,
     cli: CliPath,
-    /// Set when Archforge quits: no thread starts after it, and every running one stops.
     quitting: AtomicBool,
-    /// Every thread the host started, joined on quit.
     threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
-    /// Where the conversations' events go, once the window connected.
     sink: Mutex<Option<EventSink>>,
-    /// Chat's agent access.
     access: Mutex<access::Access>,
-    /// The running conversations, by id.
     sessions: Mutex<HashMap<String, sessions::Handle>>,
-    /// The conversations whose private folders are being removed: none of them starts meanwhile,
-    /// and a start refused keeps the folder (AR-218). Taken before `sessions` when both are held.
     forgetting: Mutex<HashMap<String, sessions::Removing>>,
-    /// For the tests: run by a removal once it decided, before the folder goes, to put a start in
-    /// that exact place.
     #[cfg(test)]
     as_folder_goes: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// The sign-in under way: its cancel flag.
     login: Mutex<Option<Arc<AtomicBool>>>,
-    /// How long a sign-in waits for the person to finish, in milliseconds (`accounts::SIGN_IN_BUDGET`;
-    /// the tests shorten it).
     sign_in_millis: AtomicU64,
 }
 
-/// A lock a panicking thread poisoned is taken over: what it guards stays usable.
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Inner {
-    /// Runs `work` on a named thread the host tracks; refused once Archforge quits, or when the
-    /// system cannot start a thread (said in the log).
     fn spawn(self: &Arc<Self>, name: &str, work: impl FnOnce() + Send + 'static) -> bool {
         let mut threads = locked(&self.threads);
-        // Checked under the lock quitting takes too, so no thread starts after the quit took the
-        // threads it joins.
         if self.quitting.load(Ordering::SeqCst) {
             return false;
         }
-        // Finished threads are joined as new ones start, so the list holds only live ones.
         threads.retain(|t| !t.is_finished());
         match std::thread::Builder::new().name(name.into()).spawn(work) {
             Ok(t) => {
@@ -116,8 +68,6 @@ impl Inner {
         }
     }
 
-    /// Runs `work` on a tracked thread and sends its answer; a thread that cannot start sends
-    /// nothing, which the page reads as an answer that never came.
     fn answer<T: Send + 'static>(self: &Arc<Self>, name: &str, work: impl FnOnce(&Arc<Inner>) -> T + Send + 'static) -> Receiver<T> {
         let (tx, rx) = std::sync::mpsc::channel();
         let inner = self.clone();
@@ -127,59 +77,46 @@ impl Inner {
         rx
     }
 
-    /// Whether Archforge is quitting.
     fn quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
     }
 
-    /// The secure store, opened the first time.
     fn store(&self) -> &Opened {
         self.store.get_or_init(|| (self.opener)())
     }
 
-    /// The window's event sink, once it connected.
     fn sink(&self) -> Option<EventSink> {
         locked(&self.sink).clone()
     }
 
-    /// The program of `kind` on this computer, looked for in the private workspace.
     fn runtime(&self, kind: RuntimeKind) -> Result<archforge_agents::Runtime, archforge_agents::AgentError> {
         let env = self.env.clone().unwrap_or_else(HostEnv::from_process);
         let workspace = Workspace::open(&self.workspace)?;
         archforge_agents::find(kind, &env, &workspace)?.into_result()
     }
 
-    /// The API key of `provider` from the secure store, as a `Secret`.
     fn key(&self, provider: Provider) -> Result<Secret, SecretError> {
         self.store().as_ref().map_err(Clone::clone)?.get(&secret_name(provider))
     }
 }
 
-/// The agent programs, keys, accounts and conversations of this computer.
 pub struct Agents {
     inner: Arc<Inner>,
 }
 
-/// The system's secure store, opened as `archforge_secrets` opens it.
 fn open_system_store() -> Opened {
     KeyringStore::open().map(|s| Box::new(s) as Box<dyn SecretStore>)
 }
 
-/// The command-line tool beside the application, as `archforge_control` finds it.
 fn system_cli() -> Result<PathBuf, String> {
     archforge_control::cli_path().map_err(|e| e.to_string())
 }
 
 impl Agents {
-    /// The host over the system's secure store and this process's environment; token files go in
-    /// `settings`, the programs run in `settings/agents`, and requests reach the shell through
-    /// `window`.
     pub fn new(settings: &Path, window: Window) -> Agents {
         Agents::build(settings, Arc::new(open_system_store), None, Arc::new(system_cli), window)
     }
 
-    /// The host over `store` and `env` in place of the system's, with no tool server to give:
-    /// for the tests, which never touch the real store or an installed program.
     #[cfg(test)]
     pub fn with(settings: &Path, store: Box<dyn SecretStore>, env: HostEnv) -> Agents {
         let (window, _) = Window::new();
@@ -194,7 +131,6 @@ impl Agents {
         agents
     }
 
-    /// The host with everything given: for [`Agents::new`] and the tests.
     fn build(settings: &Path, opener: Opener, env: Option<HostEnv>, cli: CliPath, window: Window) -> Agents {
         Agents {
             inner: Arc::new(Inner {
@@ -217,12 +153,6 @@ impl Agents {
         }
     }
 
-    /// At quit: no thread starts any more, agent access closes and stays closed (every token
-    /// revoked, held connections answered and closed), the sign-in under way is cancelled, every
-    /// conversation is ended and its program shut down, and the host's threads are joined, so the
-    /// programs have ended when it returns. The wait is bounded by [`QUIT_BUDGET`]: a thread still
-    /// waiting past it (on the secure store's own prompt, or on a codex program that does not
-    /// answer within its request time) is left and named in the log.
     pub fn shutdown(&self) {
         let inner = &self.inner;
         let threads = {
@@ -261,7 +191,6 @@ impl Agents {
     }
 }
 
-/// The store's name for the page; a missing store says why.
 fn store_kind(store: &Opened) -> Store {
     match store {
         Ok(_) if cfg!(target_os = "macos") => Store::MacKeychain,
@@ -271,7 +200,6 @@ fn store_kind(store: &Opened) -> Store {
     }
 }
 
-/// The name `provider`'s API key is kept under in the secure store.
 fn secret_name(p: Provider) -> SecretName {
     match p {
         Provider::Claude => SecretName::ANTHROPIC_API_KEY,
@@ -279,7 +207,6 @@ fn secret_name(p: Provider) -> SecretName {
     }
 }
 
-/// The runtime that drives `provider`.
 fn kind(p: Provider) -> RuntimeKind {
     match p {
         Provider::Claude => RuntimeKind::Claude,
@@ -287,9 +214,6 @@ fn kind(p: Provider) -> RuntimeKind {
     }
 }
 
-/// A key as the page shows it: saved with its last four, absent, or why it could not be read.
-/// The secret itself is overwritten as it drops here. A store that turns out to have no system
-/// behind it answers the reason, so the page says there is no secure store.
 fn key_of(store: &Opened, p: Provider) -> (Key, Option<String>) {
     let Ok(store) = store else { return (Key::Absent, None) };
     match store.get(&secret_name(p)) {
@@ -300,7 +224,6 @@ fn key_of(store: &Opened, p: Provider) -> (Key, Option<String>) {
     }
 }
 
-/// What the search found of one program.
 fn program_of(p: Provider, env: &HostEnv, workspace: &Result<Workspace, String>) -> Program {
     let workspace = match workspace {
         Ok(w) => w,
@@ -317,11 +240,6 @@ fn program_of(p: Provider, env: &HostEnv, workspace: &Result<Workspace, String>)
 }
 
 impl Agents {
-    /// Whether `text` holds one of the API keys the secure store keeps, checked on one of the
-    /// host's threads (reading a key may wait for the system to ask the person): none when it holds
-    /// none, else the provider of the key it holds when the key is one of theirs. A system without a
-    /// secure store holds no key; a store that cannot be read is an error, as the text could then
-    /// not be checked. Neither the text nor a key is in the answer.
     pub fn check_keys(&self, text: String) -> Receiver<Result<Option<Option<Provider>>, String>> {
         self.inner.answer("agents-check-keys", move |inner| match inner.store() {
             Err(SecretError::NoSecureStore { .. }) => Ok(None),
@@ -338,18 +256,14 @@ impl Agents {
 }
 
 impl AgentHost for Agents {
-    /// Agents run on macOS and Linux for now.
     fn system(&self) -> System {
         if cfg!(any(target_os = "macos", target_os = "linux")) { System::Supported } else { System::NotYet }
     }
 
-    /// Looks for both programs on a thread of its own; the secure store is not touched.
     fn look(&self) -> Receiver<Look> {
         self.inner.answer("agents-look", |inner| {
             let env = inner.env.clone().unwrap_or_else(HostEnv::from_process);
             let workspace = Workspace::open(&inner.workspace).map_err(|e| e.to_string());
-            // The programs only: the secure store is not touched here, so launching Archforge
-            // never makes the system ask for access to it.
             let look = Look {
                 claude: program_of(Provider::Claude, &env, &workspace),
                 codex: program_of(Provider::Codex, &env, &workspace),
@@ -360,7 +274,6 @@ impl AgentHost for Agents {
         })
     }
 
-    /// Opens the secure store the first time and reads which keys are saved, by their last four.
     fn read_keys(&self) -> Receiver<Keys> {
         self.inner.answer("agents-keys", |inner| {
             let store = inner.store();
@@ -374,13 +287,11 @@ impl AgentHost for Agents {
                 claude_key,
                 codex_key,
             };
-            // The store's state and whether each key is saved; never a key, nor its last four.
             log::info!("secure store {:?}; keys saved: claude {}, codex {}", keys.store, keys.claude_key.saved(), keys.codex_key.saved());
             keys
         })
     }
 
-    /// Saves a key in the secure store; the key goes there whole and nowhere else.
     fn save_key(&self, provider: Provider, key: KeyText) -> Receiver<Result<Key, String>> {
         self.inner.answer("agents-key", move |inner| {
             let store = inner.store().as_ref().map_err(|e| e.to_string())?;
@@ -392,7 +303,6 @@ impl AgentHost for Agents {
         })
     }
 
-    /// Removes a key from the secure store.
     fn remove_key(&self, provider: Provider) -> Receiver<Result<Key, String>> {
         self.inner.answer("agents-key", move |inner| {
             let store = inner.store().as_ref().map_err(|e| e.to_string())?;
@@ -402,19 +312,15 @@ impl AgentHost for Agents {
         })
     }
 
-    /// The test message, on a tracked thread ([`accounts::test_message`]).
     fn test_message(&self, provider: Provider, model: &str, sign_in: CodexSignIn) -> Receiver<Result<(), AccountError>> {
         let model = model.to_string();
         self.inner.answer("agents-test", move |inner| accounts::test_message(inner, provider, &model, sign_in))
     }
 
-    /// Codex's account, read by a short-lived codex program ([`accounts::read`]).
     fn codex_account_read(&self) -> Receiver<Result<CodexAccount, AccountError>> {
         self.inner.answer("agents-account", accounts::read)
     }
 
-    /// Starts a ChatGPT sign-in ([`accounts::sign_in`]); one at a time, a new one cancelling the
-    /// one before.
     fn codex_login_start(&self, way: LoginWay) -> Receiver<LoginEvent> {
         let cancel = Arc::new(AtomicBool::new(false));
         if let Some(before) = locked(&self.inner.login).replace(cancel.clone()) {
@@ -426,49 +332,40 @@ impl AgentHost for Agents {
         rx
     }
 
-    /// Cancels the sign-in under way.
     fn codex_login_cancel(&self) {
         if let Some(cancel) = locked(&self.inner.login).take() {
             cancel.store(true, Ordering::SeqCst);
         }
     }
 
-    /// Signs Codex out ([`accounts::sign_out`]).
     fn codex_logout(&self) -> Receiver<Result<(), AccountError>> {
         self.inner.answer("agents-sign-out", accounts::sign_out)
     }
 
-    /// Keeps the window's sink for the conversations' events.
     fn connect(&self, sink: EventSink) {
         *locked(&self.inner.sink) = Some(sink);
     }
 
-    /// Starts a conversation ([`sessions::start`]).
     fn start(&self, request: ChatStart) -> Result<(), ChatRefusal> {
         sessions::start(&self.inner, request)
     }
 
-    /// Sends the person's message to a running conversation.
     fn send(&self, chat: &str, text: String) -> Result<(), ChatRefusal> {
         sessions::command(&self.inner, chat, sessions::Command::Send(text))
     }
 
-    /// Stops a running conversation's turn.
     fn stop(&self, chat: &str) -> Result<(), ChatRefusal> {
         sessions::command(&self.inner, chat, sessions::Command::Stop)
     }
 
-    /// Ends a running conversation.
     fn end(&self, chat: &str) -> Result<(), ChatRefusal> {
         sessions::command(&self.inner, chat, sessions::Command::End)
     }
 
-    /// Removes a deleted conversation's private folder ([`sessions::forget`]).
     fn forget(&self, chat: &str) -> Receiver<Result<bool, String>> {
         sessions::forget(&self.inner, chat, Vec::new())
     }
 
-    /// Removes it once every one of the project's answers lets it go ([`sessions::forget`]).
     fn forget_after(&self, chat: &str, answers: archforge_ui_egui::ai_agents::Awaited) -> Receiver<Result<bool, String>> {
         sessions::forget(&self.inner, chat, answers)
     }

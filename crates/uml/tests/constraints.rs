@@ -1,10 +1,3 @@
-//! Structural constraints through the engine (AR-133): added on a classifier or a package, set,
-//! moved and removed, each one undo step; the expression and the language kept exactly as typed and
-//! never evaluated; the only refusals an empty expression and an element outside the model (and a
-//! context that owns no constraint), each changing nothing; deleting a constrained element drops
-//! it from the constraint in the same step, and a constraint left naming nothing goes with it;
-//! shown as braces on one diagram and as a linked note on another, its content shared; saved as
-//! rows and read back identical; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -18,7 +11,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -29,7 +21,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -43,19 +34,16 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// The storage's tables and junctions: the core's, the diagrams' and UML's.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     let tables = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     (tables, junctions)
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model, named Shop.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -63,13 +51,11 @@ fn session() -> S {
     session_over(st)
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The refusal of `cmd`, which changes nothing.
 fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was not refused"));
@@ -77,12 +63,10 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> String {
     format!("{e:?}")
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     st.alive()
@@ -100,7 +84,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let id = run(s, cmd, p);
@@ -112,9 +95,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
     id
 }
 
-/// A model with a package `sales` holding the classes Order and Payment, Order with an attribute
-/// `total`, and a UML structure diagram of `sales` showing both: (sales, order, payment, total, diagram,
-/// order's node, payment's node).
 fn shop(s: &mut S) -> [String; 7] {
     let sales = run(s, "uml.package.add", json!({ "name": "sales" }));
     let order = run(s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
@@ -126,13 +106,10 @@ fn shop(s: &mut S) -> [String; 7] {
     [sales, order, payment, total, d, on, pn]
 }
 
-/// The constraints of `context`, as `uml.constraint.list` gives them.
 fn listed(s: &mut S, context: &str) -> Vec<Json> {
     s.execute("uml.constraint.list", &json!({ "context": context })).unwrap().value["constraints"].as_array().unwrap().clone()
 }
 
-/// A constraint is added on a class, set, moved and removed, each one undo step; its expression and
-/// language are kept exactly as typed, spaces, line breaks and all, and nothing evaluates them.
 #[test]
 fn a_constraint_is_added_set_moved_and_removed_each_one_step_its_text_kept_as_typed() {
     let mut s = session();
@@ -150,7 +127,6 @@ fn a_constraint_is_added_set_moved_and_removed_each_one_step_its_text_kept_as_ty
     assert_eq!(constraints::language(st, c), "OCL");
     assert_eq!(constraints::context_of(st, c), Some(obj(st, &order)));
     assert_eq!(constraints::constrained(st, c), vec![obj(st, &order), obj(st, &payment)], "in their order");
-    // An empty list names the context alone; the language may be any label, or none.
     let non_empty =
         one_step(&mut s, "uml.constraint.add", json!({ "context": order, "name": "nonEmpty", "expression": "lines->notEmpty()", "constrained": [] }));
     let st = s.doc();
@@ -162,7 +138,6 @@ fn a_constraint_is_added_set_moved_and_removed_each_one_step_its_text_kept_as_ty
     assert_eq!(all[0]["expression"], typed);
     assert_eq!(all[0]["evaluated"], false, "a constraint is never evaluated");
     assert_eq!(all[0]["constrained"], json!([{ "id": order, "name": "Order" }, { "id": payment, "name": "Payment" }]));
-    // Set: a field left out keeps its value.
     one_step(&mut s, "uml.constraint.set", json!({ "constraint": non_empty, "language": "Englisch, informell", "constrained": [total] }));
     let st = s.doc();
     let ne = obj(st, &non_empty);
@@ -172,7 +147,6 @@ fn a_constraint_is_added_set_moved_and_removed_each_one_step_its_text_kept_as_ty
     one_step(&mut s, "uml.constraint.set", json!({ "constraint": non_empty, "expression": "ÿ ≠ ∅", "name": "" }));
     assert_eq!(constraints::expression(s.doc(), ne), "ÿ ≠ ∅");
     assert_eq!(archforge_core::name_of(s.doc(), ne), "");
-    // Moved among its context's constraints; -1, the default, is the last place.
     one_step(&mut s, "uml.constraint.move", json!({ "constraint": non_empty, "at": 0 }));
     let st = s.doc();
     assert_eq!(constraints::constraints_of(st, obj(st, &order)), vec![ne, c]);
@@ -180,15 +154,12 @@ fn a_constraint_is_added_set_moved_and_removed_each_one_step_its_text_kept_as_ty
     let st = s.doc();
     assert_eq!(constraints::constraints_of(st, obj(st, &order)), vec![c, ne], "the default goes to the last place");
     one_step(&mut s, "uml.constraint.move", json!({ "constraint": non_empty, "at": 0 }));
-    // Removed through element.remove, with its specification.
     let before = s.doc().alive().count();
     one_step(&mut s, "element.remove", json!({ "ids": [paid] }));
     assert_eq!(s.doc().alive().count(), before - 2, "the constraint and its expression");
     assert_eq!(listed(&mut s, &order).len(), 1);
 }
 
-/// The refusals: an empty expression, an element outside the model, a context that owns no
-/// constraint; each says why and changes nothing, history included.
 #[test]
 fn an_empty_expression_and_an_element_outside_the_model_are_refused_changing_nothing() {
     let mut s = session();
@@ -214,7 +185,6 @@ fn an_empty_expression_and_an_element_outside_the_model_are_refused_changing_not
         assert!(e.contains(key) && e.contains(why), "{cmd} {p}: {e}");
     }
     assert_eq!(s.undo_label().map(str::to_string), undo, "the history is untouched");
-    // An association class owns constraints, as the class it is.
     let st = s.doc();
     let payment = st
         .alive()
@@ -226,7 +196,6 @@ fn an_empty_expression_and_an_element_outside_the_model_are_refused_changing_not
     let st = s.doc();
     assert_eq!(constraints::context_of(st, obj(st, &on_line)), Some(obj(st, &line)));
     assert_eq!(listed(&mut s, &line).len(), 1);
-    // A package owns constraints too; a built-in type does not.
     run(&mut s, "uml.constraint.add", json!({ "context": sales, "expression": "every class is named" }));
     let st = s.doc();
     let integer = archforge_uml::members::types_package(st).map(|t| archforge_uml::commands::primitive_types(st, t)).unwrap_or_default();
@@ -235,9 +204,6 @@ fn an_empty_expression_and_an_element_outside_the_model_are_refused_changing_not
     assert!(e.contains("owns no constraint"), "{e}");
 }
 
-/// A constraint's own rules, refused, carry their reason typed beside the unchanged English: an
-/// expression that states no rule, a context that owns none, an element no constraint names or one
-/// named twice, more elements than one names, and braces with nothing to sit by (AR-447).
 #[test]
 fn every_constraint_rule_refused_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Reason};
@@ -256,7 +222,6 @@ fn every_constraint_rule_refused_carries_its_reason_typed() {
     check(&mut s, "uml.constraint.set", json!({ "constraint": c, "expression": "" }), Some(Reason::NoExpression), none);
     let owns = "owns no constraint; a class, an interface";
     check(&mut s, "uml.constraint.add", json!({ "context": total, "expression": "x" }), Some(Reason::NotAContext), owns);
-    // The elements a constraint names, when it is made and when it is changed.
     let made = |constrained: Json| json!({ "context": order, "expression": "x", "constrained": constrained });
     let changed = |constrained: Json| json!({ "constraint": c, "constrained": constrained });
     let outside = "is outside this model; a constraint names a package";
@@ -264,21 +229,14 @@ fn every_constraint_rule_refused_carries_its_reason_typed() {
     check(&mut s, "uml.constraint.set", changed(json!([on])), Some(Reason::NotConstrainable), outside);
     let twice = || Some(Reason::NamedTwice { kind: "constrained element", name: total.clone() });
     check(&mut s, "uml.constraint.add", made(json!([order, total, total])), twice(), "is named twice; name each element once");
-    // The most a constraint names is refused one past it; at the most, the list is read on.
     let most = Some(Reason::TooMany { kind: "constrained element", max: 256 });
     check(&mut s, "uml.constraint.set", changed(json!(vec![&total; 257])), most, "a constraint names at most 256 elements; 257 were given");
     check(&mut s, "uml.constraint.set", changed(json!(vec![&total; 256])), twice(), "is named twice");
-    // Braces need an element of theirs on the diagram.
     run(&mut s, "diagram.unplace", json!({ "nodes": [on] }));
     let braces = json!({ "diagram": d, "constraint": c, "as": "braces" });
     check(&mut s, "uml.constraint.show", braces, Some(Reason::BracesNoElement), "braces sit by an element they constrain");
 }
 
-/// The constraint commands' parameters refused carry their reason typed beside the unchanged
-/// English, under the parameter each is about: an id missing, as the id of what the parameter
-/// takes, malformed or of no element, an element that is no constraint or no UML structure diagram, an
-/// element listed as no id, a place past the last, one coordinate without the other or one too far
-/// or no number, and a constraint among no element's constraints (AR-476).
 #[test]
 fn every_constraint_parameter_refused_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Reason};
@@ -293,14 +251,12 @@ fn every_constraint_parameter_refused_carries_its_reason_typed() {
         assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
     };
     let (add, set, show) = ("uml.constraint.add", "uml.constraint.set", "uml.constraint.show");
-    // An id missing is refused as the id of what the parameter takes.
     let empty = |kind| Reason::IdEmpty { kind };
     check(&mut s, add, json!({ "context": "", "expression": "x" }), "context", empty("element"), "\"\" is not an id");
     check(&mut s, set, json!({ "constraint": "", "name": "n" }), "constraint", empty("constraint"), "\"\" is not an id");
     check(&mut s, show, json!({ "diagram": "", "constraint": c }), "diagram", empty("UML structure diagram"), "\"\" is not an id");
     let changed = |constrained: Json| json!({ "constraint": c, "constrained": constrained });
     check(&mut s, set, changed(json!([order, ""])), "constrained", empty("element"), "\"\" is not an id");
-    // An id malformed, or of no element, an element listed as no id, and elements of other kinds.
     let none = |id: &str| Reason::NoElement { id: id.into() };
     check(&mut s, set, changed(json!([order, "nope"])), "constrained", none("nope"), "\"nope\" is not an id");
     let gone = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Gone" }));
@@ -318,7 +274,6 @@ fn every_constraint_parameter_refused_carries_its_reason_typed() {
         not_a("UML structure diagram", "Order"),
         "is not a UML structure diagram",
     );
-    // A place past the last, and where it is shown: one coordinate alone, or one too far.
     let past = Reason::NoPlace { kind: "constraint", at: 3, last: 0 };
     check(&mut s, "uml.constraint.move", json!({ "constraint": c, "at": 3 }), "at", past, "3 is past the last constraint; a place from 0 to 0");
     for alone in [json!({ "diagram": d, "constraint": c, "x": 10 }), json!({ "diagram": d, "constraint": c, "y": 10 })] {
@@ -327,8 +282,6 @@ fn every_constraint_parameter_refused_carries_its_reason_typed() {
     let far = |axis| Reason::CoordinateTooFar { axis };
     check(&mut s, show, json!({ "diagram": d, "constraint": c, "x": 2e6, "y": 0 }), "x", far("x"), "the x is farther than");
     check(&mut s, show, json!({ "diagram": d, "constraint": c, "x": 0, "y": -2e6 }), "y", far("y"), "the y is farther than");
-    // No number, as a caller of `show` may give, and a constraint a file put among a package's
-    // elements, outside any element's constraints.
     let (tables, junctions) = tables();
     let mut st = store(1 << 30);
     rows::restore(&mut st, &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
@@ -343,9 +296,6 @@ fn every_constraint_parameter_refused_carries_its_reason_typed() {
     check(&mut s, "uml.constraint.move", unlisted, "constraint", Reason::NoContext, "the constraint is not among its context's");
 }
 
-/// Deleting a constrained element drops it from the constraint in the same undo step; a constraint
-/// left naming nothing goes with it; undo brings both back. `dropped_by` says beforehand what
-/// changes, for the toast. Removing an element from a diagram changes nothing in the model.
 #[test]
 fn deleting_a_constrained_element_drops_the_reference_and_an_orphan_constraint_in_one_step() {
     let mut s = session();
@@ -355,7 +305,6 @@ fn deleting_a_constrained_element_drops_the_reference_and_an_orphan_constraint_i
     let positive =
         run(&mut s, "uml.constraint.add", json!({ "context": order, "name": "positive", "expression": "total > 0", "constrained": [total] }));
     run(&mut s, "uml.constraint.show", json!({ "diagram": d, "constraint": paid, "as": "note" }));
-    // From the diagram only: the model keeps it all.
     run(&mut s, "diagram.unplace", json!({ "nodes": [pn] }));
     assert_eq!(constraints::constrained(s.doc(), obj(s.doc(), &paid)).len(), 2);
     let st = s.doc();
@@ -373,8 +322,6 @@ fn deleting_a_constrained_element_drops_the_reference_and_an_orphan_constraint_i
     assert!(constraints::shown_on(st, obj(st, &d), obj(st, &paid)).is_some(), "the note stays");
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "one undo step brings both back");
-    // Deleting the context takes its constraints with it; a constraint on its class's attribute
-    // whose context is another class keeps the class.
     let other = run(&mut s, "uml.constraint.add", json!({ "context": payment, "expression": "b", "constrained": [order] }));
     let st = s.doc();
     assert!(constraints::dropped_by(st, &[obj(st, &order)]).iter().all(|c| c.constraint == obj(st, &other) && c.remaining.is_empty()));
@@ -383,8 +330,6 @@ fn deleting_a_constrained_element_drops_the_reference_and_an_orphan_constraint_i
     assert!(st.alive().all(|o| st.class_of(o).ok() != Some(CONSTRAINT)), "every constraint named only Order, or was Order's own");
 }
 
-/// A nested package removed hands up what it holds but takes its own constraints along: they are
-/// not counted as changed, whatever they name, and nothing else is touched.
 #[test]
 fn a_removed_nested_package_takes_its_own_constraints_and_reports_none_as_changed() {
     let mut s = session();
@@ -412,9 +357,6 @@ fn a_removed_nested_package_takes_its_own_constraints_and_reports_none_as_change
     assert_eq!(picture(s.doc()), before, "one undo step");
 }
 
-/// Each diagram shows a constraint its own way, braces or a note, while its content is the
-/// model's: an edit shows on both. The braces nest in their element's node and read `{expression}`;
-/// the note reads its name and expression and links to its elements' nodes.
 #[test]
 fn braces_on_one_diagram_and_a_note_on_another_share_the_content() {
     let mut s = session();
@@ -441,28 +383,23 @@ fn braces_on_one_diagram_and_a_note_on_another_share_the_content() {
     let links = |s: &S, d: &str| archforge_uml::constraints::note_links(s.doc(), obj(s.doc(), &c), obj(s.doc(), d));
     assert!(links(&s, &d).is_empty(), "braces have no links");
     assert_eq!(links(&s, &d2), vec![obj(s.doc(), &on2)]);
-    // The content is shared: one edit shows on both diagrams, and the braces fit their new text.
     run(&mut s, "uml.constraint.set", json!({ "constraint": c, "expression": "lines->size() > 0", "constrained": [order, payment] }));
     assert_eq!(card(&s, &d).compartments[0][0].text, "{lines->size() > 0}");
     assert_eq!(card(&s, &d2).compartments[0][0].text, "{ lines->size() > 0 }");
     assert_eq!(links(&s, &d2), vec![obj(s.doc(), &on2), obj(s.doc(), &pn2)], "linked to every element shown");
     let width = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &braces)).width;
     assert!(width > 100.0, "{width}");
-    // Switching the form on one diagram leaves the other as it was, one undo step.
     let again = one_step(&mut s, "uml.constraint.show", json!({ "diagram": d, "constraint": c, "as": "note", "x": 700, "y": 40 }));
     let st = s.doc();
     assert!(!st.is_alive(b), "the braces gave way");
     assert_eq!(constraints::shown_on(st, obj(st, &d), obj(st, &c)), Some((obj(st, &again), Form::Note)));
     assert_eq!(constraints::shown_on(st, obj(st, &d2), obj(st, &c)), Some((n, Form::Note)));
     assert_eq!(links(&s, &d), vec![obj(s.doc(), &on), obj(s.doc(), &pn)]);
-    // Braces need an element of theirs on the diagram.
     run(&mut s, "diagram.unplace", json!({ "nodes": [on, pn] }));
     let e = refused(&mut s, "uml.constraint.show", json!({ "diagram": d, "constraint": c, "as": "braces" }));
     assert!(e.contains("braces sit by an element"), "{e}");
 }
 
-/// A constraint, its expression, language, elements and how each diagram shows it, saved as rows,
-/// read back identical.
 #[test]
 fn constraints_are_saved_and_read_back_identical() {
     let mut s = session();
@@ -489,7 +426,6 @@ fn constraints_are_saved_and_read_back_identical() {
     assert_eq!(constraints::expression(st, obj(st, &c)), "a\n  b ");
 }
 
-/// The sweep over the constraint commands breaks nothing.
 #[test]
 fn the_sweep_over_constraints_breaks_nothing() {
     let mut s = session();

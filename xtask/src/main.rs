@@ -1,11 +1,3 @@
-//! The repository task runner: the gate, its checks, and the metamodel generator.
-//!
-//! `cargo xtask ci` is the gate: it runs every check in order, stops at the first failure and
-//! prints a summary of step, result and duration. It never changes `Cargo.lock`: every cargo
-//! command it runs that resolves dependencies takes `--locked`, as the `xtask` alias does, so a
-//! manifest changed without its lock fails the gate. `cargo xtask bump` alone moves the shared
-//! crates to the newest commit of their main branch.
-
 mod assets;
 mod bump;
 mod generate;
@@ -26,7 +18,6 @@ mod wasm;
 
 use std::time::Instant;
 
-/// The cargo-deny version the gate is tested with, which reads deny.toml's keys as written.
 const DENY_VERSION: &str = "0.20.2";
 
 const USAGE: &str = "usage: cargo xtask <verb>
@@ -59,22 +50,12 @@ fn cargo_step(args: &'static [&'static str]) -> Box<dyn Fn() -> Result<(), Strin
     })
 }
 
-/// The docs step's command: rustdoc over the workspace with its warnings denied.
-/// `CARGO_ENCODED_RUSTDOCFLAGS` would take precedence over `RUSTDOCFLAGS`, so the step drops it
-/// and no flags inherited from the caller lift the deny.
 fn docs() -> std::process::Command {
     let mut cmd = util::cargo();
     cmd.args(["doc", "--locked", "--workspace", "--no-deps"]).env("RUSTDOCFLAGS", "-D warnings").env_remove("CARGO_ENCODED_RUSTDOCFLAGS");
     cmd
 }
 
-/// The gate's steps in order. Each cargo command that resolves dependencies takes `--locked`, so
-/// none of them writes `Cargo.lock`; `cargo fmt` reads no lock file.
-///
-/// The lint step first checks that every member takes the workspace's lints (`lints`), where the
-/// never-crash deny list lives: clippy's verdict says nothing about a crate without them. The
-/// docs step builds the workspace's documentation with rustdoc's warnings denied, so a broken or
-/// ambiguous link fails the gate.
 fn steps() -> Vec<Step> {
     let mut s: Vec<Step> = vec![
         ("format", cargo_step(&["fmt", "--all", "--", "--check"])),
@@ -132,8 +113,6 @@ fn ci() -> Result<(), String> {
     }
 }
 
-/// A task runner built from another checkout must not act on this one: two checkouts sharing a
-/// build directory would run each other's binary.
 fn same_checkout() -> Result<(), String> {
     let (Ok(cwd), Ok(root)) = (std::env::current_dir().and_then(std::fs::canonicalize), std::fs::canonicalize(util::root())) else {
         return Ok(());

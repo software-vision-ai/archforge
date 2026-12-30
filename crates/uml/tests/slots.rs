@@ -1,9 +1,3 @@
-//! Values on objects (AR-952): the features an object of a classifier may have a slot for, its own
-//! and those it inherits at any depth, without any that another of them redefines (UML 2.5.1,
-//! `Classifier::allSlottableFeatures`); and the commands that set, clear and list them, each value
-//! read by its feature's type, null told apart from no value, a slot changed in place, one undo
-//! step each, and every refusal typed, changing nothing; and the rows an object's card lists its
-//! slots in, with the types its diagram shows (AR-953).
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -22,7 +16,6 @@ use std::collections::BTreeSet;
 
 type S = Session<Store, ProjectView>;
 
-/// Ids counted up from `start`, so two stores never share one.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
     Box::new(move || {
@@ -33,7 +26,6 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the core, the diagrams and UML.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
@@ -47,12 +39,10 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids(start))
 }
 
-/// A session over `st`.
 fn session_over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A session over a store with the project's Model and the package P, whose id it gives.
 fn session() -> (S, String) {
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
@@ -61,12 +51,10 @@ fn session() -> (S, String) {
     (s, p)
 }
 
-/// `s`'s model as saving it as rows and opening them again gives it.
 fn reopened(s: &S, start: u64) -> Store {
     copied(s.doc(), start)
 }
 
-/// The model of `st` as saving it as rows and opening them again gives it.
 fn copied(st: &Store, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -76,28 +64,23 @@ fn copied(st: &Store, start: u64) -> Store {
     st
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// A new class of the package `p`.
 fn class_named(s: &mut S, p: &str, name: &str) -> String {
     run(s, "uml.class.add", json!({ "package": p, "name": name }))
 }
 
-/// Makes `specific` a specialization of `general`.
 fn specialize(s: &mut S, specific: &str, general: &str) {
     run(s, "uml.generalization.add", json!({ "specific": specific, "general": general }));
 }
 
-/// A new attribute `name` of `class`, an Integer, with the fields of `extra` besides.
 fn attribute(s: &mut S, class: &str, name: &str, extra: Json) -> String {
     let mut p = json!({ "class": class, "name": name, "type": "Integer" });
     for (k, v) in extra.as_object().unwrap() {
@@ -106,12 +89,10 @@ fn attribute(s: &mut S, class: &str, name: &str, extra: Json) -> String {
     run(s, "uml.attribute.add", p)
 }
 
-/// The name of `o`.
 fn name(st: &Store, o: Obj) -> String {
     st.get(o, named_element::NAME).unwrap().as_str().unwrap_or_default().to_string()
 }
 
-/// What an object of the classifiers `classifiers` may have slots for, each as `Owner.name`, in order.
 fn slottable(st: &Store, classifiers: &[&str]) -> Vec<String> {
     let classifiers: Vec<Obj> = classifiers.iter().map(|c| obj(st, c)).collect();
     let said = |f: Obj| format!("{}.{}", name(st, st.container(f).unwrap().unwrap().0), name(st, f));
@@ -119,7 +100,6 @@ fn slottable(st: &Store, classifiers: &[&str]) -> Vec<String> {
     given.into_iter().map(said).collect()
 }
 
-/// An object has slots for its class's own attributes, a private one too, in their order.
 #[test]
 fn a_class_s_own_attributes_are_slottable() {
     let (mut s, p) = session();
@@ -131,8 +111,6 @@ fn a_class_s_own_attributes_are_slottable() {
     assert!(slottable(s.doc(), &[]).is_empty(), "an object of no classifier has none");
 }
 
-/// It has slots for what its class inherits through every level, the private ones too, the nearest
-/// level's first.
 #[test]
 fn attributes_inherited_at_any_depth_are_slottable_whatever_their_visibility() {
     let (mut s, p) = session();
@@ -150,8 +128,6 @@ fn attributes_inherited_at_any_depth_are_slottable_whatever_their_visibility() {
     assert_eq!(slottable(s.doc(), &[&k]), ["K.k", "M.mPub", "M.mPriv", "G.gPub", "G.gPriv", "G.gProt"]);
 }
 
-/// The nearest general's attributes come first, whichever of several generals they are reached
-/// through: each of the two generals before the one general of the first.
 #[test]
 fn the_nearest_generals_come_first() {
     let (mut s, p) = session();
@@ -165,9 +141,6 @@ fn the_nearest_generals_come_first() {
     assert_eq!(slottable(s.doc(), &[&k]), ["K.k", "Near.n", "Other.o", "Far.f"]);
 }
 
-/// A redefined attribute is replaced by the one that redefines it, so an object has no slot for it:
-/// redefined in the class itself, in a general between the two, public or private, or through
-/// another that redefines it in turn.
 #[test]
 fn a_redefined_attribute_is_not_slottable_wherever_the_redefinition_sits() {
     let (mut s, p) = session();
@@ -193,8 +166,6 @@ fn a_redefined_attribute_is_not_slottable_wherever_the_redefinition_sits() {
     assert_eq!(slottable(s.doc(), &[&grandchild]), ["Grandchild.x"], "through another");
 }
 
-/// A feature reached two ways is slottable once. Redefined on one side of the diamond, it is not
-/// slottable at its foot, though the other side leaves it as it is.
 #[test]
 fn a_diamond_gives_a_feature_once_and_a_redefinition_on_one_side_replaces_it() {
     let (mut s, p) = session();
@@ -212,8 +183,6 @@ fn a_diamond_gives_a_feature_once_and_a_redefinition_on_one_side_replaces_it() {
     assert_eq!(slottable(s.doc(), &[&right]), ["Right.r", "Top.t"], "redefined on neither way up from Right");
 }
 
-/// An object of several classifiers has what each gives it, once: a redefinition in one of them
-/// counts within that one alone, so the other still gives it the feature redefined.
 #[test]
 fn several_classifiers_give_what_each_gives() {
     let (mut s, p) = session();
@@ -228,9 +197,6 @@ fn several_classifiers_give_what_each_gives() {
     assert_eq!(slottable(s.doc(), &[&employee, &buyer]), ["Employee.code", "Person.age", "Buyer.points", "Person.code"]);
 }
 
-/// An association's ends are slots of its links, not of the objects it joins, until a class owns
-/// one as its attribute, as a file may give it: then it is a slot of that class's objects, and of those
-/// of a class specializing it.
 #[test]
 fn an_end_is_slottable_for_the_class_that_owns_it_alone() {
     let (mut s, p) = session();
@@ -255,8 +221,6 @@ fn an_end_is_slottable_for_the_class_that_owns_it_alone() {
     assert_eq!(slottable(&st, &[&vip]), ["Customer.cname", "Customer.orders"]);
 }
 
-/// An object of an association class has slots for its attributes, then for what it joins. One of a
-/// class specializing it has slots for those ends too, but for a private one.
 #[test]
 fn an_association_class_gives_its_attributes_and_its_ends() {
     let (mut s, p) = session();
@@ -284,9 +248,6 @@ fn an_association_class_gives_its_attributes_and_its_ends() {
     assert_eq!(slottable(&st, &[&line]), ["Line.qty", "Line.order", "Line.product"], "its own, whatever the visibility");
 }
 
-/// A data type and an interface give their attributes, inherited ones too, as a class does. A class
-/// that realizes an interface does not have the interface's attributes, so its objects have no slots
-/// for them.
 #[test]
 fn a_data_type_and_an_interface_give_theirs_but_a_realized_interface_gives_none() {
     let (mut s, p) = session();
@@ -307,7 +268,6 @@ fn a_data_type_and_an_interface_give_theirs_but_a_realized_interface_gives_none(
     assert!(slottable(s.doc(), &[&article]).is_empty());
 }
 
-/// A circle of generalizations, or of redefinitions, as a file may hold one, is walked once.
 #[test]
 fn a_circle_a_file_holds_is_walked_once() {
     let (mut s, p) = session();
@@ -326,7 +286,6 @@ fn a_circle_a_file_holds_is_walked_once() {
     assert_eq!(slottable(&st, &[&a]), ["A.x", "B.y"], "a property replaces no other by redefining itself");
 }
 
-/// `cmd` refused, changing neither the model nor its history.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     let (before, undo) = (picture(s.doc()), s.undo_label().map(str::to_string));
     match s.execute(cmd, &p) {
@@ -340,7 +299,6 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     }
 }
 
-/// Every live object with its class, container and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     let values = |o: Obj, p| format!("{:?}", st.list(o, p).ok().or_else(|| st.get(o, p).ok().map(|v| vec![v])));
@@ -353,8 +311,6 @@ fn picture(st: &Store) -> Vec<String> {
         .collect()
 }
 
-/// `cmd` changes the model as one undo step: undone it leaves the model as it was, redone as it
-/// made it.
 fn one_step(s: &mut S, cmd: &str, p: Json) {
     let before = picture(s.doc());
     run(s, cmd, p.clone());
@@ -366,11 +322,6 @@ fn one_step(s: &mut S, cmd: &str, p: Json) {
     assert_eq!(picture(s.doc()), after, "redo of {cmd} {p}");
 }
 
-/// A model of the package P: the enumeration Status (Active, Retired), the primitive type Sku, the
-/// class Person (name : String, age : Integer, height : Real, member : Boolean, limit :
-/// UnlimitedNatural, status : Status, sku : Sku, note untyped, friend : Person [0..1], tags : String
-/// [0..3], marks : Integer [2..4] nonunique), Employee specializing it (salary : Integer, private),
-/// and don, an object of Employee.
 struct Family {
     s: S,
     p: String,
@@ -410,33 +361,26 @@ fn family() -> Family {
 }
 
 impl Family {
-    /// Sets don's `feature` to `values`.
     fn set(&mut self, feature: &str, values: Json) {
         one_step(&mut self.s, "uml.slot.set", json!({ "object": self.don, "feature": feature, "values": values }));
     }
 
-    /// The refusal of don's `feature` set to `values`.
     fn refused(&mut self, feature: &str, values: Json) -> CommandError {
         refusal(&mut self.s, "uml.slot.set", json!({ "object": self.don, "feature": feature, "values": values }))
     }
 
-    /// What `uml.slot.list` gives for don.
     fn listed(&mut self) -> Vec<Json> {
         listed(&mut self.s, &self.don)
     }
 
-    /// The row `uml.slot.list` gives for don's feature named `feature`.
     fn row(&mut self, feature: &str) -> Json {
         self.listed().into_iter().find(|r| r["name"] == feature).unwrap_or_else(|| panic!("no row {feature}"))
     }
 
-    /// The id of don's feature named `feature`.
     fn id(&mut self, feature: &str) -> String {
         self.row(feature)["id"].as_str().unwrap().to_string()
     }
 
-    /// The model copied, as saving and opening it again copies it, for a test to change it as a file may
-    /// have it, and to go on with.
     fn edited(mut self, edit: impl FnOnce(&mut Store)) -> Family {
         let mut st = reopened(&self.s, 1 << 40);
         edit(&mut st);
@@ -445,14 +389,11 @@ impl Family {
     }
 }
 
-/// What `uml.slot.list` gives for `object`.
 fn listed(s: &mut S, object: &str) -> Vec<Json> {
     let out = s.execute("uml.slot.list", &json!({ "object": object })).unwrap();
     out.value["features"].as_array().unwrap().clone()
 }
 
-/// The slots of the object `o`, each with its feature's name and its values: each a specification
-/// with what it holds.
 fn slots(st: &Store, o: Obj) -> Vec<(Obj, String, Vec<(Obj, Option<Given>)>)> {
     objects::slots(st, o)
         .into_iter()
@@ -464,7 +405,6 @@ fn slots(st: &Store, o: Obj) -> Vec<(Obj, String, Vec<(Obj, Option<Given>)>)> {
         .collect()
 }
 
-/// The one slot the object `o` has, with its values.
 fn only_slot(st: &Store, o: &str) -> (Obj, Vec<(Obj, Option<Given>)>) {
     let mut all = slots(st, obj(st, o));
     assert_eq!(all.len(), 1, "{all:?}");
@@ -472,7 +412,6 @@ fn only_slot(st: &Store, o: &str) -> (Obj, Vec<(Obj, Option<Given>)>) {
     (s, held)
 }
 
-/// A slot of `object` for `feature` holding the specifications `held`, as a file may give one.
 fn file_slot(st: &mut Store, object: Obj, feature: Obj, held: &[Obj]) -> Obj {
     let s = st.create(SLOT).unwrap();
     st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
@@ -483,7 +422,6 @@ fn file_slot(st: &mut Store, object: Obj, feature: Obj, held: &[Obj]) -> Obj {
     s
 }
 
-/// The value specification of `class`, whose text `prop` holds `text`, as a file may give one.
 fn file_value(st: &mut Store, class: ClassId, prop: archforge_mof::PropId, texts: &[&str]) -> Obj {
     let v = st.create(class).unwrap();
     for t in texts {
@@ -495,20 +433,14 @@ fn file_value(st: &mut Store, class: ClassId, prop: archforge_mof::PropId, texts
     v
 }
 
-/// A slot's refusal, typed.
 fn slot_refused(feature: &str, why: SlotRule) -> Option<Reason> {
     Some(Reason::SlotRefused { object: "don".into(), feature: feature.into(), why })
 }
 
-/// A slot's values' refusal, typed.
 fn misfit(feature: &str, misfit: ValueMisfit) -> Option<Reason> {
     Some(Reason::Values(Box::new(Values { property: feature.into(), misfit })))
 }
 
-/// A value is set by its feature's name or id, read by the feature's type and kept typed by it, an
-/// inherited one and a private one like the class's own, each in one undo step; a feature of the
-/// model's own primitive type or of no type keeps its text. The list gives every value back as it
-/// was typed.
 #[test]
 fn a_value_is_set_by_its_feature_and_read_by_the_feature_s_type() {
     let mut f = family();
@@ -559,8 +491,6 @@ fn a_value_is_set_by_its_feature_and_read_by_the_feature_s_type() {
     assert_eq!(f.row("age")["values"], json!(["32"]), "by its name, whatever the case");
 }
 
-/// An explicit null, no value and the String "null" are three things: null is a value of its own,
-/// listed as null in the values; a cleared feature has no values at all; and null typed is that text.
 #[test]
 fn null_no_value_and_the_text_null_are_told_apart() {
     let mut f = family();
@@ -579,8 +509,6 @@ fn null_no_value_and_the_text_null_are_told_apart() {
     assert!(slots(f.s.doc(), obj(f.s.doc(), &f.don)).is_empty());
 }
 
-/// Several values keep the order given, fewer than the lower bound are accepted, as an object may be
-/// described in part, and a value twice where the feature is not unique.
 #[test]
 fn values_keep_their_order_and_may_be_fewer_than_the_lower_bound() {
     let mut f = family();
@@ -592,9 +520,6 @@ fn values_keep_their_order_and_may_be_fewer_than_the_lower_bound() {
     assert_eq!(f.row("marks")["values"], json!(["5", "3", "5"]));
 }
 
-/// Set again, a feature keeps its slot, and the slot each value that stays: one whose kind fits is
-/// written in place, one of another kind replaced at its place, more are added at the end and fewer
-/// take the rest away. The values it has already are no change.
 #[test]
 fn a_slot_and_its_values_are_edited_in_place() {
     let mut f = family();
@@ -627,9 +552,6 @@ fn a_slot_and_its_values_are_edited_in_place() {
     assert_eq!((now(&f).len(), f.row("marks")["values"].clone()), (2, json!(["2", "2"])));
 }
 
-/// A value of another kind than its feature reads, as a file may hold one, is replaced at its
-/// place, the values beside it kept as they are, and one its feature would not type is left alone
-/// while its value stays.
 #[test]
 fn a_value_of_another_kind_is_replaced_at_its_place() {
     let mut f = family();
@@ -654,9 +576,6 @@ fn a_value_of_another_kind_is_replaced_at_its_place() {
     assert_eq!((typed(now[0].0), typed(now[1].0)), (false, true), "the one written is typed by its feature");
 }
 
-/// Values that don't fit their feature are refused under `values`, each with its reason typed: one
-/// its type does not read, more than its upper bound, one twice where each is there once, null
-/// beside another, an empty one, none at all, which clearing is, and one that is no text.
 #[test]
 fn values_that_do_not_fit_are_refused() {
     let mut f = family();
@@ -703,9 +622,6 @@ fn values_that_do_not_fit_are_refused() {
     assert_eq!(f.row("tags")["values"], json!(["tall"]), "kept");
 }
 
-/// A feature no classifier of the object has is refused, naming the object and the feature, as UML
-/// has it (`Slot::definingFeature`): another class's, a subclass's, one that another replaces by
-/// redefining it, an association's end, or none at all.
 #[test]
 fn a_feature_its_classifiers_do_not_have_is_refused() {
     let mut f = family();
@@ -739,7 +655,6 @@ fn a_feature_its_classifiers_do_not_have_is_refused() {
     assert_eq!(e.message, "no classifier of the object : Other has age; uml.slot.list gives those it may have", "named by its header");
 }
 
-/// A name two of its features share names neither; each is set by its id.
 #[test]
 fn a_name_two_features_share_is_refused_and_each_is_set_by_its_id() {
     let mut f = family();
@@ -759,10 +674,6 @@ fn a_name_two_features_share_is_refused_and_each_is_set_by_its_id() {
     assert_eq!(e.reason, slot_refused("age", SlotRule::SharedName));
 }
 
-/// A name a feature of the object's classifiers shares with one a slot is left over for names the
-/// classifiers' own (AR-946): don's value of Person's name stays once Employee's name redefines it,
-/// listed last as not slottable, and `name` sets and clears Employee's; the leftover is cleared by its
-/// id. Two features of its classifiers that share a name are still refused, as SharedName.
 #[test]
 fn a_name_a_left_over_slot_shares_names_the_feature_the_classifiers_have() {
     let mut f = family();
@@ -781,9 +692,6 @@ fn a_name_a_left_over_slot_shares_names_the_feature_the_classifiers_have() {
     assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null)], "the leftover cleared by its id");
 }
 
-/// An object with two slots for one feature, as a file or a merge may give it, is refused a value, as
-/// UML has one slot at most (`InstanceSpecification`'s structural_feature). Clearing takes both, and it
-/// may be set again.
 #[test]
 fn a_feature_with_two_slots_is_cleared_before_it_is_set() {
     let mut f = family();
@@ -806,10 +714,6 @@ fn a_feature_with_two_slots_is_cleared_before_it_is_set() {
     assert_eq!(f.row("age")["values"], json!(["3"]));
 }
 
-/// A slot of a feature its classifiers no longer have is left over: listed last and marked, never
-/// set, and cleared by its id or its name. Clearing a feature without a slot is refused. Removing the
-/// generalization the feature came through is refused while the slot holds a value (AR-940), so a
-/// file leaves it over here.
 #[test]
 fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     let mut f = family();
@@ -842,8 +746,6 @@ fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     }
 }
 
-/// The list gives every feature don may have, its own first, with its id, the classifier that owns
-/// it, its type, its multiplicity, whether don's classifier inherits it, and its values.
 #[test]
 fn the_list_gives_every_feature_with_its_owner_type_and_values() {
     let mut f = family();
@@ -864,9 +766,6 @@ fn the_list_gives_every_feature_with_its_owner_type_and_values() {
     assert_eq!(rows[9]["type"]["name"], "Person");
 }
 
-/// A value no text can give back, as a file may hold it, is listed with its kind and what it says.
-/// Every edit elsewhere leaves it as it is: the object renamed, another of its slots set or cleared, its
-/// feature renamed. Set, its feature takes the values given in its place.
 #[test]
 fn a_read_only_value_is_listed_with_its_kind_and_kept_until_its_slot_is_set() {
     let mut f = family();
@@ -907,11 +806,6 @@ fn a_read_only_value_is_listed_with_its_kind_and_kept_until_its_slot_is_set() {
     assert!(!f.s.doc().is_alive(kept[1]));
 }
 
-/// A kennel in the package P: the class Person (boss : Person) and Employee specializing it; the
-/// interface Carer, Healer specializing it, the class Vet realizing Healer and Nurse specializing
-/// Vet; the association class Visit from Person to Dog; the class Dog (owner : Person, walkers :
-/// Person [*], carer : Carer, visit : Visit); and the objects don and jim of Person, ann of
-/// Employee, one of Person without a name, and rex of Dog.
 struct Kennel {
     s: S,
     p: String,
@@ -943,45 +837,36 @@ fn kennel() -> Kennel {
 }
 
 impl Kennel {
-    /// A new object named `name` of the class named `class`.
     fn object(&mut self, name: &str, class: &str) -> String {
         let c = self.named(class);
         run(&mut self.s, "uml.object.add", json!({ "package": self.p, "name": name, "classifiers": [c] }))
     }
 
-    /// The id of the element named `wanted`.
     fn named(&self, wanted: &str) -> String {
         let st = self.s.doc();
         let o = st.alive().find(|o| st.get(*o, named_element::NAME).is_ok_and(|n| n.as_str() == Some(wanted))).unwrap();
         st.uuid(o).unwrap().to_string()
     }
 
-    /// Sets rex's `feature` to `values`, in one undo step, and gives what `uml.slot.list` gives
-    /// back for it.
     fn set(&mut self, feature: &str, values: Json) -> Json {
         one_step(&mut self.s, "uml.slot.set", json!({ "object": self.rex, "feature": feature, "values": values }));
         self.values(feature)
     }
 
-    /// The values `uml.slot.list` gives for rex's `feature`.
     fn values(&mut self, feature: &str) -> Json {
         by_object(listed(&mut self.s, &self.rex).into_iter().find(|r| r["name"] == feature).unwrap()["values"].clone())
     }
 
-    /// The refusal of rex's `feature` set to `values`.
     fn refused(&mut self, feature: &str, values: Json) -> CommandError {
         refusal(&mut self.s, "uml.slot.set", json!({ "object": self.rex, "feature": feature, "values": values }))
     }
 
-    /// The texts of the slots `object` has, as its card and its rows in Models say them.
     fn texts(&self, object: &str) -> Vec<String> {
         let st = self.s.doc();
         objects::slots(st, obj(st, object)).into_iter().map(|s| objects::slot_text(st, s)).collect()
     }
 }
 
-/// `values` as a command gives them, each that names an object by that object alone, without the id of
-/// the value itself, which every one has.
 fn by_object(mut values: Json) -> Json {
     for object in values.as_array_mut().into_iter().flatten().filter_map(Json::as_object_mut).filter(|o| o.contains_key("name")) {
         let own = object.remove("value").unwrap();
@@ -990,15 +875,10 @@ fn by_object(mut values: Json) -> Json {
     values
 }
 
-/// An object as a value of it is listed, its own id left out ([`by_object`]).
 fn item(id: &str, name: &str) -> Json {
     json!({ "id": id, "name": name })
 }
 
-/// A value of an attribute typed by a class is an object of it, given by its id, by its name or by
-/// its name in another case, one of a class specializing it too. It is kept as an InstanceValue
-/// that refers to the object, typed by the attribute's type, and read back as the object's id and
-/// name, by the command that set it as by the list. Saved and opened again, it names the same object.
 #[test]
 fn a_value_of_a_class_is_an_object_given_by_its_id_or_its_name() {
     let mut k = kennel();
@@ -1017,9 +897,6 @@ fn a_value_of_a_class_is_an_object_given_by_its_id_or_its_name() {
     assert_eq!((k.s.doc().first_problem(), k.values("owner")), (None, json!([item(&jim, "jim")])));
 }
 
-/// An interface has no direct instances, so a value of one is an object of a class that realizes
-/// it, or an interface specializing it, itself or through a class it specializes. A value of an
-/// association class is an object of it.
 #[test]
 fn a_value_of_an_interface_is_an_object_of_a_class_realizing_it() {
     let mut k = kennel();
@@ -1031,9 +908,6 @@ fn a_value_of_an_interface_is_an_object_of_a_class_realizing_it() {
     assert_eq!(e.reason, misfit("carer", ValueMisfit::NoInstance { object: "jim".into(), ty: "Carer".into() }), "{}", e.message);
 }
 
-/// The objects a feature may take are the instances of its type, in the order Models lists them, by
-/// package: never an object of another class, a link, or a literal. One whose values are no objects
-/// takes none.
 #[test]
 fn the_objects_a_feature_takes_are_the_instances_of_its_type_in_models_order() {
     let mut k = kennel();
@@ -1052,9 +926,6 @@ fn the_objects_a_feature_takes_are_the_instances_of_its_type_in_models_order() {
     assert!(takes("age").is_empty(), "an Integer's values are no objects");
 }
 
-/// What names no object the feature takes is refused under `values`, typed as why, and changes
-/// nothing: a name and an id nothing has, a name several have, the id of a class or a link, and an
-/// object of another class, by its id or by its name.
 #[test]
 fn what_names_no_object_the_feature_takes_is_refused() {
     let mut k = kennel();
@@ -1087,9 +958,6 @@ fn what_names_no_object_the_feature_takes_is_refused() {
     assert_eq!(k.set("owner", json!(["Jim"])), json!([item(&other, "Jim")]));
 }
 
-/// An object without a name is given by its id, and read by its header: in the list, on its card
-/// and in Models. Two objects of one name are two values, and one object is one value, whether it
-/// is given by its id or by its name, so a unique feature refuses it twice, by its name.
 #[test]
 fn objects_are_told_apart_by_what_they_are_never_by_their_names() {
     let mut k = kennel();
@@ -1106,8 +974,6 @@ fn objects_are_told_apart_by_what_they_are_never_by_their_names() {
     }
 }
 
-/// Several objects keep the order given. With one of them swapped, the slot and every value keep
-/// their ids and only that one refers to another object.
 #[test]
 fn objects_keep_their_order_and_one_swapped_keeps_the_values_ids() {
     let mut k = kennel();
@@ -1123,8 +989,6 @@ fn objects_keep_their_order_and_one_swapped_keeps_the_values_ids() {
     assert_eq!(k.texts(&k.rex), ["walkers = jim, : Person, ann"]);
 }
 
-/// A value says its object's name of the day: renamed, made anonymous or given another class, the
-/// object is the same value. An object may name itself, and null is a value of a class as of any type.
 #[test]
 fn a_value_follows_the_object_it_names() {
     let mut k = kennel();
@@ -1142,13 +1006,11 @@ fn a_value_follows_the_object_it_names() {
     assert_eq!(k.texts(&k.rex), ["owner = null"]);
 }
 
-/// Removes `ids` in one undo step, and checks that the model opens after it.
 fn remove(s: &mut S, ids: &[&String]) {
     one_step(s, "element.remove", json!({ "ids": ids }));
     assert_eq!(reopened(s, 1 << 41).first_problem(), None);
 }
 
-/// The slots that lose a value as `root` is removed, each by its name with how many it loses.
 fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
     let mut without = copied(st, 1 << 43);
     let root = obj(&without, root);
@@ -1162,7 +1024,6 @@ fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
     losing
 }
 
-/// Moves the package `id` out of its parent to the Model's top level, as a file may hold one.
 fn to_the_top(st: &mut Store, id: &str) {
     let (p, model) = (obj(st, id), archforge_uml::commands::model(st).unwrap());
     let (parent, prop) = st.container(p).unwrap().unwrap();
@@ -1170,9 +1031,6 @@ fn to_the_top(st: &mut Store, id: &str) {
     st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
 }
 
-/// An object removed takes every value naming it along, in one undo step. A slot that keeps
-/// others keeps its id, their ids and their order; one left without a value goes, with the choice
-/// to show its type on a diagram, as a feature without a value has no slot.
 #[test]
 fn an_object_removed_takes_the_values_naming_it_along() {
     let mut k = kennel();
@@ -1196,9 +1054,6 @@ fn an_object_removed_takes_the_values_naming_it_along() {
     assert_eq!(shown(k.s.doc()), 1);
 }
 
-/// Whatever holds a value naming an object, the value goes with the object and never keeps it: in
-/// the slot of an object, a link, a literal, a stereotype application or an instance no package
-/// holds, and as an attribute's default, as a file may give each. A slot is named by what holds it.
 #[test]
 fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
     let mut k = kennel();
@@ -1227,8 +1082,6 @@ fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
     k.s = session_over(st);
     let names = ["Active.owner", "don —knows— ann.owner", "loose.owner", "rex.owner", "«Entity» Person.owner"];
     assert_eq!(losing(k.s.doc(), &k.jim), names.map(|n| (n.to_string(), 1)));
-    // Were all the package holds and Person's application to go, with every value naming one of them, the
-    // slot of `loose` alone would be one of what stays.
     let st = k.s.doc();
     let holder = |o: Obj| st.container(o).unwrap().map(|(h, _)| h);
     let going = [obj(st, &k.p), holders[3]];
@@ -1246,10 +1099,6 @@ fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
     }
 }
 
-/// An object a slot names keeps being an instance of the slot's type: given classifiers that
-/// leave it none, it is refused, typed with the slot, the object and the type, and keeps its own;
-/// given one that specializes the type, realizes an interface or leaves another slot's type alone,
-/// it changes. Once the value is cleared it takes any.
 #[test]
 fn an_object_a_slot_names_stays_an_instance_of_the_slots_type() {
     let mut k = kennel();
@@ -1274,8 +1123,6 @@ fn an_object_a_slot_names_stays_an_instance_of_the_slots_type() {
     one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
 }
 
-/// A value that names no instance of the slot's type already, as only a file gives one, keeps no
-/// object from other classifiers: the change takes nothing from it.
 #[test]
 fn a_value_that_names_no_instance_already_blocks_no_reclassifying() {
     let mut k = kennel();
@@ -1289,8 +1136,6 @@ fn a_value_that_names_no_instance_already_blocks_no_reclassifying() {
     one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [] }));
 }
 
-/// What goes with the object anyway is no value it loses: its own naming it, one in an object
-/// removed with it, whichever is named first, and those of a link at it, which goes whole.
 #[test]
 fn what_goes_with_an_object_loses_no_value() {
     let mut k = kennel();
@@ -1310,8 +1155,6 @@ fn what_goes_with_an_object_loses_no_value() {
     }
 }
 
-/// A package with no parent takes the objects it holds along, so the values naming them from
-/// outside go too; a nested one hands its objects up, so a value naming one stays.
 #[test]
 fn a_package_removed_takes_the_values_naming_the_objects_it_takes() {
     let mut k = kennel();
@@ -1332,10 +1175,6 @@ fn a_package_removed_takes_the_values_naming_the_objects_it_takes() {
     assert_eq!((k.values("walkers"), k.values("owner")), (json!([item(&jim, "jim")]), Json::Null));
 }
 
-/// What a file or an older build kept for a feature of a class, the text of an expression or an
-/// InstanceValue naming a literal, is listed with its kind, as nothing typed gives it back, and is
-/// replaced by the object it is set to. An InstanceValue naming an object for a feature of another
-/// type is listed so too.
 #[test]
 fn a_value_that_names_no_object_is_only_read_and_replaced() {
     let mut k = kennel();
@@ -1363,9 +1202,6 @@ fn a_value_that_names_no_object_is_only_read_and_replaced() {
     assert_eq!(k.set("owner", json!(["jim"])), json!([jim]));
 }
 
-/// Only a slot's values of the model's own class are objects. A default of a class stays text, and
-/// so do a slot's values of a template parameter, whose type is not chosen yet, and of a UML
-/// metaclass, as a file may type one.
 #[test]
 fn a_default_and_values_of_no_class_of_the_model_stay_text() {
     let mut k = kennel();
@@ -1393,8 +1229,6 @@ fn a_default_and_values_of_no_class_of_the_model_stay_text() {
     }
 }
 
-/// Slots are an object's: a link's, a stereotype application's and a literal's are refused, and so is
-/// any other element, each typed as what it is.
 #[test]
 fn only_an_object_has_its_slots_set_cleared_and_listed() {
     let mut f = family();
@@ -1429,8 +1263,6 @@ fn only_an_object_has_its_slots_set_cleared_and_listed() {
     assert_eq!((e.key.as_deref(), e.reason), (Some("object"), Some(Reason::NoElement { id: "nobody".into() })));
 }
 
-/// A value stands in the way of what would lose it until it is cleared: its attribute removed, or its
-/// object given classifiers without it, one that only replaces it by redefining it among them.
 #[test]
 fn a_cleared_slot_no_longer_stands_in_the_way() {
     let mut f = family();
@@ -1457,8 +1289,6 @@ fn a_cleared_slot_no_longer_stands_in_the_way() {
     run(&mut f.s, "element.remove", json!({ "ids": [teacher, age] }));
 }
 
-/// What a model says of its slots comes back from its rows the same: values of every kind, null,
-/// and each slot and value with its id.
 #[test]
 fn slots_come_back_from_their_rows_identical() {
     let mut f = family();
@@ -1484,7 +1314,6 @@ fn slots_come_back_from_their_rows_identical() {
     assert_eq!(listed(&mut session_over(st), &f.don), listed_before);
 }
 
-/// The slot commands wait for an object to work on.
 #[test]
 fn a_model_without_an_object_has_no_slot_to_work_on() {
     let (mut s, _) = session();
@@ -1498,42 +1327,33 @@ fn a_model_without_an_object_has_no_slot_to_work_on() {
     }
 }
 
-// The rows of an object's card (AR-953).
-
 impl Family {
-    /// A structure diagram of P named `name`.
     fn diagram(&mut self, name: &str) -> String {
         run(&mut self.s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": self.p, "name": name }))
     }
 
-    /// A structure diagram of P named `name` that shows don.
     fn placed(&mut self, name: &str) -> String {
         let d = self.diagram(name);
         run(&mut self.s, "diagram.place", json!({ "diagram": d, "element": self.don }));
         d
     }
 
-    /// don's card on the diagram `d`.
     fn card(&self, d: &str) -> Card {
         figures::card(self.s.doc(), obj(self.s.doc(), &self.don), obj(self.s.doc(), d)).unwrap()
     }
 
-    /// The rows of don's card on the diagram `d`.
     fn rows(&self, d: &str) -> Vec<String> {
         self.card(d).compartments.into_iter().flatten().map(|r| r.text).collect()
     }
 
-    /// Has the diagram `d` show the type of don's `feature`, or not.
     fn show_type(&mut self, d: &str, feature: &str, show: bool) {
         one_step(&mut self.s, "uml.slot.show-type", json!({ "diagram": d, "object": self.don, "feature": feature, "show": show }));
     }
 
-    /// The refusal of the diagram `d` showing the type of don's `feature`, or not.
     fn type_refused(&mut self, d: &str, feature: &str, show: bool) -> CommandError {
         refusal(&mut self.s, "uml.slot.show-type", json!({ "diagram": d, "object": self.don, "feature": feature, "show": show }))
     }
 
-    /// The size of don's node on the diagram `d`.
     fn size(&self, d: &str) -> (f64, f64) {
         let st = self.s.doc();
         let on = |n: &Obj| archforge_diagram::diagram_of(st, *n) == Some(obj(st, d));
@@ -1543,8 +1363,6 @@ impl Family {
     }
 }
 
-/// The Model's tags of the slots' types, however many a diagram has taken together as one: the start of their names, their
-/// value, and the slots they list by their features' names. Each is named after the one slot it lists.
 fn types_by_diagram(st: &Store) -> Vec<(String, String, Vec<String>)> {
     let text = |t: Obj, p| st.get(t, p).unwrap().as_str().unwrap_or_default().to_string();
     let feature = |s: Obj| name(st, st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref().unwrap());
@@ -1563,14 +1381,10 @@ fn types_by_diagram(st: &Store) -> Vec<(String, String, Vec<String>)> {
     out
 }
 
-/// What the tags of the diagram `d` are, listing the slots of `features`.
 fn types_of(d: &str, features: &[&str]) -> (String, String, Vec<String>) {
     (format!("archforge.slot-types.{d}"), "archforge.slot-types".into(), features.iter().map(|f| f.to_string()).collect())
 }
 
-/// An object's card lists its slots in their order in one compartment, each `feature = value`, with
-/// `^` before one it inherits, several values joined, and nothing after `=` where there is none.
-/// Each starts at the card's inset. Without a slot the card has no compartment.
 #[test]
 fn an_objects_card_lists_its_slots() {
     let mut f = family();
@@ -1589,7 +1403,6 @@ fn an_objects_card_lists_its_slots() {
     let don = obj(f.s.doc(), &f.don);
     let elsewhere: Vec<String> = objects::slots(f.s.doc(), don).into_iter().map(|s| objects::slot_text(f.s.doc(), s)).collect();
     assert_eq!(elsewhere, ["salary = 100", "name = \"Don\"", "marks = 3, 5", "note = null"], "Models, search and comparisons say no ^");
-    // A file may hold a slot without a value.
     let id = f.don.clone();
     let f = f.edited(|st| {
         let (don, age) = (obj(st, &id), st.by_name(named_element::NAME, "age")[0]);
@@ -1598,8 +1411,6 @@ fn an_objects_card_lists_its_slots() {
     assert_eq!(f.rows(&d).last().map(String::as_str), Some("^age ="));
 }
 
-/// A slot left over for a feature its object may no longer have is not inherited: its row has no `^`,
-/// as `uml.slot.list` gives it neither as inherited nor as slottable.
 #[test]
 fn a_slot_left_over_is_not_inherited() {
     let mut f = family();
@@ -1615,7 +1426,6 @@ fn a_slot_left_over_is_not_inherited() {
     assert_eq!((f.row("size")["inherited"].clone(), f.row("size")["slottable"].clone()), (json!(false), json!(false)));
 }
 
-/// An association class's object has the ends the class joins as its own, whoever owns them.
 #[test]
 fn an_association_class_s_ends_are_its_objects_own() {
     let mut f = family();
@@ -1632,9 +1442,6 @@ fn an_association_class_s_ends_are_its_objects_own() {
     assert_eq!(card.compartments[0][0].text, "worker = don");
 }
 
-/// A value is cut as a whole, not string by string: whatever the length asked for, what is written is
-/// the start of what the value says, an expression's operands, an opaque expression's bodies and a
-/// string's parts alike.
 #[test]
 fn a_value_cut_short_is_the_start_of_the_whole() {
     let mut st = store(0);
@@ -1661,8 +1468,6 @@ fn a_value_cut_short_is_the_start_of_the_whole() {
     }
 }
 
-/// A string expression's parts that say nothing take no room, so a value cut short reads so many of
-/// them and no more.
 #[test]
 fn a_value_cut_short_gives_up_on_endless_empty_parts() {
     let mut st = store(0);
@@ -1676,8 +1481,6 @@ fn a_value_cut_short_gives_up_on_endless_empty_parts() {
     assert_eq!(values::show_within(&st, parts, 100), "…");
 }
 
-/// A comma within one of several values is told from the one between two, where no quotes do; an
-/// attribute of one value has it as it was typed.
 #[test]
 fn a_comma_within_a_value_is_told_from_one_between_two() {
     let mut f = family();
@@ -1691,7 +1494,6 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         (json!([r"a\", "b"]), r"items = a\\, b"),
         (json!([r"a\, b"]), r"items = a\\\, b"),
         (json!(["a,b", "f(1)"]), "items = a,b, f(1)"),
-        // A quote it starts with is told from the one a String starts with.
         (json!(["\"a", "b\""]), r#"items = \"a, b""#),
         (json!([r#"\"a"#, "b\""]), r#"items = \\"a, b""#),
         (json!(["\"a, b\""]), r#"items = \"a\, b""#),
@@ -1703,7 +1505,6 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         assert!(!seen.contains(&row), "{row} once");
         seen.push(row);
     }
-    // A String's quotes say it, also after a \ of its own.
     for (given, row) in [
         (json!([r"C:\temp\", "backup"]), r#"tags = "C:\temp\\", "backup""#),
         (json!([r#"C:\temp", "backup"#]), r#"tags = "C:\temp\", \"backup""#),
@@ -1716,7 +1517,6 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
     attribute(&mut f.s, &employee, "item", json!({ "type": "" }));
     f.set("item", json!(["a, b"]));
     f.set("tags", json!(["a, b"]));
-    // So is the text null from an explicit null.
     for (given, row) in [
         (json!([null]), "item = null"),
         (json!(["null"]), r"item = \null"),
@@ -1731,8 +1531,6 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
     assert!(["item = a, b", "tags = \"a, b\""].iter().all(|row| rows.iter().any(|r| r.ends_with(row))), "{rows:?}");
 }
 
-/// A row is cut at its end, after its feature and its type, however long its values are and however
-/// many, and it reads no more of them than it shows.
 #[test]
 fn a_rows_long_value_is_cut_at_its_end() {
     let mut f = family();
@@ -1754,7 +1552,6 @@ fn a_rows_long_value_is_cut_at_its_end() {
     assert_eq!(row.chars().count(), 200);
 }
 
-/// The slots come before the values of the object's stereotypes, where the diagram shows those.
 #[test]
 fn the_slots_come_before_the_stereotypes_values() {
     let mut f = family();
@@ -1767,7 +1564,6 @@ fn the_slots_come_before_the_stereotypes_values() {
     run(&mut f.s, "uml.stereotype.set-value", json!({ "element": f.person, "stereotype": checked, "property": "by", "values": ["Ann"] }));
     run(&mut f.s, "uml.stereotype.show-values", json!({ "diagram": d, "show": true }));
     f.set("age", json!(["30"]));
-    // No command applies a stereotype to an object, as a file may.
     let (person, don) = (f.person.clone(), f.don.clone());
     let f = f.edited(|st| {
         let (person, don) = (obj(st, &person), obj(st, &don));
@@ -1780,8 +1576,6 @@ fn the_slots_come_before_the_stereotypes_values() {
     assert_eq!(card.more, ("+ {n} more line", "+ {n} more lines"), "what a short card leaves out is not slots alone");
 }
 
-/// A card lists so many slots and counts the rest. The diagram keeps what it is set to show of one
-/// past them, and the list gives it back.
 #[test]
 fn a_type_is_set_past_the_slots_a_card_lists() {
     let mut f = family();
@@ -1808,9 +1602,6 @@ fn a_type_is_set_past_the_slots_a_card_lists() {
     assert_eq!((shown("last"), shown("past")), (json!(true), json!(true)));
 }
 
-/// Setting a slot grows each of its object's cards that is too short for its rows, in the command's
-/// own step, and clearing one never makes it shorter. A width and a height a person chose stay while
-/// the rows fit.
 #[test]
 fn a_card_grows_with_its_slots_and_never_shrinks() {
     let mut f = family();
@@ -1834,10 +1625,6 @@ fn a_card_grows_with_its_slots_and_never_shrinks() {
     assert_eq!(f.size(&again).1, f64::from(f.card(&again).height()), "a new card is made as tall as its rows need");
 }
 
-/// Each diagram chooses for each slot whether its row has the type, so a typed row stands beside an
-/// untyped one and another diagram shows neither. The choice is kept in one marked tag of the Model
-/// per diagram, under an id fixed by the diagram, and is no change of the slot. Turned off, the tag
-/// stays. Asked for what it is already, nothing changes.
 #[test]
 fn a_diagram_shows_the_type_of_the_slots_it_is_asked_for() {
     let mut f = family();
@@ -1874,8 +1661,6 @@ fn a_diagram_shows_the_type_of_the_slots_it_is_asked_for() {
     assert!(f.row("name").get("type_shown").is_none(), "without a diagram the list does not say");
 }
 
-/// A diagram that does not show the object, one of another kind, a feature the object has no slot
-/// for and no diagram at all are refused, each typed; the list refuses the first in the same way.
 #[test]
 fn a_type_is_shown_only_where_the_object_has_a_row_for_it() {
     let mut f = family();
@@ -1897,8 +1682,6 @@ fn a_type_is_shown_only_where_the_object_has_a_row_for_it() {
     }
 }
 
-/// A slot cleared leaves the tag, as does one whose object or whose attribute is removed, so none lists
-/// what is gone, and undo brings each back. A diagram removed and brought back shows the types it did.
 #[test]
 fn what_is_removed_leaves_no_type_listed() {
     let mut f = family();
@@ -1928,7 +1711,6 @@ fn what_is_removed_leaves_no_type_listed() {
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &[])]);
     f.s.undo().unwrap();
     assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
-    // Taken off the diagram and placed there again, the object shows the types it did.
     let st = f.s.doc();
     let node = st.uuid(archforge_diagram::views_of(st, obj(st, &f.don)).2[0]).unwrap().to_string();
     run(&mut f.s, "diagram.unplace", json!({ "nodes": [node] }));
@@ -1936,8 +1718,6 @@ fn what_is_removed_leaves_no_type_listed() {
     assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
 }
 
-/// A tag named after its value and the diagram, which this release gives no meaning, keeps its elements
-/// as the diagram is removed.
 #[test]
 fn another_tag_named_after_a_diagram_outlives_it() {
     let mut f = family();
@@ -1959,8 +1739,6 @@ fn another_tag_named_after_a_diagram_outlives_it() {
     assert_eq!(st.list(t, archforge_core::tag::ELEMENT).unwrap(), [Value::Ref(obj(st, &f.don))]);
 }
 
-/// The types each diagram shows come back from the rows, and a project whose tag names a diagram
-/// that is gone opens.
 #[test]
 fn the_types_shown_come_back_from_their_rows() {
     let mut f = family();
@@ -1976,8 +1754,6 @@ fn the_types_shown_come_back_from_their_rows() {
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &["age"])]);
 }
 
-/// A tag a file gives that lists another slot than its name says shows no type, as hiding that slot's
-/// type would not find it.
 #[test]
 fn a_tag_that_lists_another_slot_shows_no_type() {
     let mut f = family();
@@ -1996,8 +1772,6 @@ fn a_tag_that_lists_another_slot_shows_no_type() {
     assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
 }
 
-/// Two attributes of one name are told apart on the card by their classes, and an attribute alone of
-/// its name is written without.
 #[test]
 fn a_card_tells_two_attributes_of_one_name_apart() {
     let mut f = family();
@@ -2017,20 +1791,17 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     f.set(&aged, json!(["7"]));
     let rows = f.rows(&d);
     assert_eq!(rows, ["salary = 100", "^Person::age = 30", "Wine::age = 7"]);
-    // Classes of long names are cut in the middle, so the attribute and its value stay in the row.
     let long = "n".repeat(100);
     for (class, end) in [(&f.person.clone(), "One"), (&wine, "Two")] {
         run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{long}{end}") }));
     }
     let (start, rest) = ("n".repeat(20), "n".repeat(17));
     assert_eq!(f.rows(&d)[1..], [format!("^{start}…{rest}One::age = 30"), format!("{start}…{rest}Two::age = 7")]);
-    // Where the middle alone differs, each has its attribute's id.
     for (class, middle) in [(&f.person.clone(), "One"), (&wine, "Two")] {
         run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{start}{start}{middle}{start}{start}") }));
     }
     let said = format!("{start}…{start}::age");
     assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
-    // So have two names that differ in a middle that is cut.
     let f = f.edited(|st| {
         for (id, middle) in [(&age, "One"), (&aged, "Two")] {
             let feature = st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
@@ -2041,8 +1812,6 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
 }
 
-/// Features without a name, as a file may give them, are told apart too: by their classes, or by their ids
-/// where those are the same.
 #[test]
 fn features_without_a_name_are_told_apart() {
     let mut f = family();
@@ -2060,8 +1829,6 @@ fn features_without_a_name_are_told_apart() {
     assert!(rows[1].ends_with(&format!(" {} = 3", ids[1])) && rows[2].ends_with(&format!(" {} = 3", ids[2])), "{rows:?}");
 }
 
-/// A feature whose name reads as another's with its mark, its type or its value, as a file may name one,
-/// has its id on the card, and so has the other.
 #[test]
 fn a_name_that_reads_as_another_row_is_told_apart() {
     for (named, typed, values) in [("age : Integer", true, ["3", "3"]), ("^age", false, ["3", "3"]), ("note = 1", false, ["1 = 2", "2"])] {
@@ -2090,8 +1857,6 @@ fn a_name_that_reads_as_another_row_is_told_apart() {
     }
 }
 
-/// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
-/// each have the same two long names.
 #[test]
 fn no_two_rows_of_a_card_read_alike() {
     let mut f = family();
@@ -2111,7 +1876,6 @@ fn no_two_rows_of_a_card_read_alike() {
     assert!(rows.iter().zip(&ids).all(|(row, id)| row.ends_with(&format!(" {id} = 1"))), "{rows:?}");
 }
 
-/// A name and a type of any length, as a file may have them, leave the value its place in the row.
 #[test]
 fn a_long_name_and_type_leave_the_value_in_the_row() {
     let mut f = family();
@@ -2131,7 +1895,6 @@ fn a_long_name_and_type_leave_the_value_in_the_row() {
     });
     let [row] = &f.rows(&d)[..] else { panic!("one row") };
     assert!(row.starts_with("^nnn") && row.contains("n…n") && row.contains("n : t") && row.ends_with("t = 30"), "{row}");
-    // So does one that is written longer than it is.
     let f = f.edited(|st| {
         let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
         st.set(feature, named_element::NAME, Value::str(&"↵".repeat(120))).unwrap();
@@ -2140,8 +1903,6 @@ fn a_long_name_and_type_leave_the_value_in_the_row() {
     assert!(row.starts_with(r"^\↵\↵") && row.ends_with("t = 30"), "{row}");
 }
 
-/// A value of several lines is written on the one line of its row, each break as `↵`, and an agent
-/// reads the value as it is.
 #[test]
 fn a_value_of_several_lines_is_one_row() {
     let mut f = family();
@@ -2160,8 +1921,6 @@ fn a_value_of_several_lines_is_one_row() {
     assert!(row.starts_with("^name = \"a↵a↵") && row.ends_with('…'), "cut, and said to be: {row}");
 }
 
-/// `^` says that an attribute comes from a classifier the object's own specializes. A value left over
-/// for one redefined since keeps it, and the list says that it has no slot any more.
 #[test]
 fn a_value_of_an_attribute_redefined_since_is_still_marked_as_a_generals() {
     let mut f = family();
@@ -2175,8 +1934,6 @@ fn a_value_of_an_attribute_redefined_since_is_still_marked_as_a_generals() {
     assert_eq!(f.row("years")["inherited"], json!(false));
 }
 
-/// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
-/// shown again like any other.
 #[test]
 fn a_tag_under_another_id_is_hidden_and_shown_again() {
     let mut f = family();
@@ -2203,8 +1960,6 @@ fn a_tag_under_another_id_is_hidden_and_shown_again() {
     }
 }
 
-/// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
-/// without a slot, and null for any other card, as it lists no other's, and for a note.
 #[test]
 fn diagram_get_lists_the_rows_of_an_objects_card() {
     let mut f = family();
@@ -2220,7 +1975,6 @@ fn diagram_get_lists_the_rows_of_an_objects_card() {
     f.set("age", json!(["30"]));
     f.show_type(&d, "age", true);
     assert_eq!(rows(&mut f)[0], json!(["salary = 100", "^age : Integer = 30"]));
-    // Made too short for the last row, the card still lists it and says that not all fit.
     let box_of = |f: &mut Family| f.s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0].clone();
     let whole = box_of(&mut f);
     assert_eq!(whole["rows_fit"], json!(true));

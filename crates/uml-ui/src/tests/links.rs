@@ -1,6 +1,3 @@
-//! A link's Properties (AR-966): what it is of, its association, and its ends, each moved onto
-//! another object by its list.
-
 use std::collections::BTreeMap;
 
 use archforge_mof::{Uuid, Value};
@@ -16,7 +13,6 @@ use crate::uml_slots::MEANWHILE;
 
 type Ids = BTreeMap<String, Uuid>;
 
-/// [`links_model`] with ann, an Employee alone, in Snapshots, and the link `key` selected.
 fn model(key: &str) -> (TestContext, Ids) {
     let (mut tc, mut made) = links_model();
     let params = json!({ "package": made["Snapshots"].to_string(), "name": "ann", "classifiers": [made["Employee"].to_string()] });
@@ -34,7 +30,6 @@ fn end(i: usize) -> String {
     format!("{END_ID}.{i}")
 }
 
-/// The ends' selects as assistive technology reads them, `father: don : Person`.
 fn read(h: &Panel) -> Vec<String> {
     let selects =
         h.state().registry.entries().iter().filter(|e| e.kind == "select").map(|e| archforge_shell_api::widgets::egui_id(&e.id).accesskit_id());
@@ -42,7 +37,6 @@ fn read(h: &Panel) -> Vec<String> {
     selects.filter_map(node).map(|n| n.accesskit_node().label().unwrap_or_default()).collect()
 }
 
-/// The rows of the open list of the end `i`, each by its object's name in `made`.
 fn offered(h: &Panel, made: &Ids, i: usize) -> Vec<String> {
     let stem = format!("{}.", end(i));
     let named = |key: &str| made.iter().find(|(_, id)| id.to_string() == key).map_or(key.to_string(), |(name, _)| name.clone());
@@ -90,7 +84,6 @@ fn the_association_row_names_the_association_and_selects_it() {
     }
 }
 
-/// A pick moves that end alone, as one undo step, undone and redone; one object may sit at both ends.
 #[test]
 fn a_pick_moves_the_end_in_one_undo_step() {
     let (tc, made) = model("don-jim");
@@ -111,8 +104,6 @@ fn a_pick_moves_the_end_in_one_undo_step() {
     }
 }
 
-/// The list holds the objects the end takes, a specializing class's among them and another class's
-/// never, with the one there ticked; typing filters it and Enter picks.
 #[test]
 fn the_list_holds_the_objects_the_end_takes() {
     let (tc, made) = model("walk");
@@ -130,7 +121,6 @@ fn the_list_holds_the_objects_the_end_takes() {
     assert_eq!(read(&h)[1], "person2: ann : Employee");
 }
 
-/// An end with no type, as a file may leave one, takes any object, as `uml.link.reconnect` does.
 #[test]
 fn an_end_without_a_type_lists_every_object() {
     let (mut tc, made) = model("don-jim");
@@ -162,7 +152,6 @@ fn ends_that_read_alike_are_counted() {
     assert_eq!(read(&panel(tc)), ["Person, 1 of 2: don : Person", "Person, 2 of 2: jim : Person, Employee"]);
 }
 
-/// Ends with neither a role nor a type, as a file may leave them, are said by their place.
 #[test]
 fn ends_without_a_role_or_a_type_are_numbered() {
     let (mut tc, made) = model("don-jim");
@@ -183,8 +172,6 @@ fn ends_without_a_role_or_a_type_are_numbered() {
     assert_eq!(said, ["Association"]);
 }
 
-/// A link of three has a row per end. Its panel is the same for a slot of it, its leg, as an agent
-/// may select one.
 #[test]
 fn a_link_of_three_has_a_row_per_end_and_its_slots_show_it() {
     let (tc, made) = model("walk");
@@ -252,9 +239,6 @@ fn the_panel_reads_the_same_after_save_and_reopen() {
     }
 }
 
-/// A list whose end is given another object meanwhile closes, says so and writes nothing; one whose
-/// reached row goes says so too, and stays for another choice. Another link selected closes it in
-/// silence.
 #[test]
 fn a_list_over_an_end_that_changed_closes_and_says_so() {
     let open = || {
@@ -283,8 +267,6 @@ fn a_list_over_an_end_that_changed_closes_and_says_so() {
     assert_eq!((son(&h).as_str(), h.state().panels.notice.clone()), ("son: p01 : Person", None));
 }
 
-/// With its association gone, as a file may leave it, a link is an object without a classifier and
-/// its panel an object's: never empty.
 #[test]
 fn a_link_whose_association_is_gone_still_has_a_panel() {
     for link in ["don-jim", "walk"] {

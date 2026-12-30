@@ -1,25 +1,3 @@
-//! Structural constraints (AR-133): a UML Constraint owned by its context, a classifier or a
-//! package (`Namespace::ownedRule`), naming the elements it constrains (`constrainedElement`, in
-//! their order) and stating its rule as an OpaqueExpression (`specification`) whose one body is
-//! the expression and whose one language, when it has one, the language it is written in (none:
-//! plain text). No table or column of its own: the metamodel's Constraint and OpaqueExpression hold
-//! it, saved and read back with the rest of the model, and destroyed with its context.
-//!
-//! A constraint is stored, never evaluated: its expression is kept exactly as typed, in any
-//! language, and nothing checks it against the model. The only refusals are an empty expression
-//! and a reference to an element outside the model; ownership is checked too (a context is a
-//! classifier of the model's own or a package).
-//!
-//! The content is the model's, shared by every diagram; how a diagram shows it is the diagram's
-//! own: a node showing the constraint, of the kind [`BRACES`] (`{expression}` beside the element it
-//! constrains, nested in that element's node so it moves with it) or [`NOTE`] (a constraint note,
-//! tied to the nodes of its constrained elements by dashed links worked out from the model, never
-//! stored). No view record is new: nodes are the diagrams' own, with a kind and a place.
-//!
-//! Deleting a constrained element drops it from the constraint's elements in the same step (the
-//! core's destroy does); a constraint left constraining nothing goes with it ([`dropped_by`],
-//! [`crate::commands::remove_elements`]).
-
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, diagram, node};
@@ -33,49 +11,32 @@ use crate::{CONSTRAINT, OPAQUE_EXPRESSION, PACKAGE, constraint, named_element, n
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The kind of a node that shows a constraint as `{expression}` beside the element it constrains.
 pub const BRACES: &str = "uml.constraint.braces";
-/// The kind of a node that shows a constraint as a constraint note, linked to its elements.
 pub const NOTE: &str = "uml.constraint.note";
-/// The most elements one constraint names.
 pub const MAX_CONSTRAINED: usize = 256;
-/// The longest expression the braces suit, in characters; a longer one, one of several lines or
-/// one naming several elements reads best as a note.
 pub const SHORT: usize = 40;
-/// A constraint note's width when placed, and its least and greatest height.
 pub const NOTE_WIDTH: f64 = 240.0;
 const NOTE_MIN_HEIGHT: f64 = 96.0;
 const NOTE_MAX_HEIGHT: f64 = 400.0;
-/// The lines of an expression a note's height is worked out for at most.
 const NOTE_LINES: usize = 16;
-/// The braces' height, and the room around them.
 const BRACES_HEIGHT: f64 = 20.0;
 const BRACES_GAP: f64 = 4.0;
-/// The room between the elements and a note placed beside them.
 const NOTE_GAP: f64 = 40.0;
-/// How wide one character of the braces' text is taken to be, and the widest braces.
 const BRACES_CHAR: f64 = 6.5;
 const BRACES_MAX_WIDTH: f64 = 480.0;
 
-/// Why a command is not available.
 pub const NO_CONTEXTS: &str = "There is no class, interface, enumeration, data type, primitive type, association class or package yet.";
-/// What a context is, as a refusal names it.
 const CONTEXTS: &str = "a class, an interface, an enumeration, a data type, a primitive type of the model's own, an association class or a package";
-/// What a constraint may name, as a refusal names it.
 const CONSTRAINABLE: &str =
     "a package, a classifier, an attribute or association end, an operation, a parameter, a literal or a relationship of this model";
 
-/// How a diagram shows a constraint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
-    /// `{expression}` beside the element it constrains.
     Braces,
-    /// A constraint note, linked to its elements.
     Note,
 }
 
 impl Form {
-    /// The node kind of the form.
     pub fn kind(self) -> &'static str {
         match self {
             Form::Braces => BRACES,
@@ -83,7 +44,6 @@ impl Form {
         }
     }
 
-    /// The form as the commands name it.
     pub fn word(self) -> &'static str {
         match self {
             Form::Braces => "braces",
@@ -100,27 +60,20 @@ fn refs(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
     store.list(o, prop).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|x| store.is_alive(*x)).collect()
 }
 
-/// Whether `o` is a constraint.
 pub fn is_constraint(store: &Store, o: Obj) -> bool {
     store.is_alive(o) && store.class_of(o).ok() == Some(CONSTRAINT)
 }
 
-/// Whether `o` lies inside the project's model.
 pub fn in_model(store: &Store, o: Obj) -> bool {
-    // The hidden UML library's metaclasses are UML's own, not the model's (AR-134).
     store.is_alive(o) && crate::commands::model(store).is_ok_and(|m| store.contains(m, o)) && !crate::profiles::in_library(store, o)
 }
 
-/// Whether `o` may own constraints: a classifier of the model's own (a built-in type stays as it
-/// is) or a package, inside the model.
 pub fn is_context(store: &Store, o: Obj) -> bool {
     let Ok(class) = store.class_of(o) else { return false };
     let kind = (crate::is_classifier(class) && !crate::members::is_built_in(store, o)) || class == PACKAGE;
     kind && in_model(store, o) && !crate::templates::is_parameter_element(store, o)
 }
 
-/// Whether a constraint may name `o`: a package, a classifier, a property (an attribute or an
-/// association's end), an operation, a parameter, a literal or a relationship, inside the model.
 pub fn is_constrainable(store: &Store, o: Obj) -> bool {
     let Ok(class) = store.class_of(o) else { return false };
     let kind = crate::is_classifier(class)
@@ -129,72 +82,56 @@ pub fn is_constrainable(store: &Store, o: Obj) -> bool {
     kind && in_model(store, o) && !crate::templates::is_parameter_element(store, o)
 }
 
-/// The constraints `context` owns, in its order.
 pub fn constraints_of(store: &Store, context: Obj) -> Vec<Obj> {
     let listed = store.reflect(context).ok().and_then(|r| r.list(namespace::OWNED_RULE)).unwrap_or(&[]);
     listed.iter().filter_map(Value::as_ref).filter(|c| is_constraint(store, *c)).collect()
 }
 
-/// The element that owns `c`, its context.
 pub fn context_of(store: &Store, c: Obj) -> Option<Obj> {
     one(store, c, constraint::CONTEXT).or_else(|| store.container(c).ok().flatten().map(|(o, _)| o))
 }
 
-/// The elements `c` constrains, in its order.
 pub fn constrained(store: &Store, c: Obj) -> Vec<Obj> {
     refs(store, c, constraint::CONSTRAINED_ELEMENT)
 }
 
-/// The OpaqueExpression that states `c`'s rule, when its specification is one.
 fn opaque(store: &Store, c: Obj) -> Option<Obj> {
     one(store, c, constraint::SPECIFICATION).filter(|s| store.class_of(*s).ok() == Some(OPAQUE_EXPRESSION))
 }
 
-/// The first string of `o`'s list `prop`.
 fn first_string(store: &Store, o: Obj, prop: archforge_mof::PropId) -> String {
     store.list(o, prop).ok().and_then(|l| l.first().and_then(|v| v.as_str().map(str::to_string))).unwrap_or_default()
 }
 
-/// `c`'s expression, exactly as it was typed; nothing for a specification that is no
-/// OpaqueExpression (only a file holds one).
 pub fn expression(store: &Store, c: Obj) -> String {
     opaque(store, c).map(|s| first_string(store, s, opaque_expression::BODY)).unwrap_or_default()
 }
 
-/// The language `c`'s expression is written in, as typed; nothing for plain text.
 pub fn language(store: &Store, c: Obj) -> String {
     opaque(store, c).map(|s| first_string(store, s, opaque_expression::LANGUAGE)).unwrap_or_default()
 }
 
-/// `c`'s braces as a diagram shows them: its expression between braces, as written.
 pub fn braces(store: &Store, c: Obj) -> String {
     format!("{{{}}}", expression(store, c))
 }
 
-/// Why `text` states no rule, when it states none: it is empty, or holds nothing but spaces. Any
-/// other text is kept exactly as typed.
 pub fn expression_problem(text: &str) -> Option<&'static str> {
     text.trim().is_empty().then_some("type an expression; a constraint without one states no rule")
 }
 
-/// How a diagram shows `c` unless asked otherwise: braces for a short expression of one line that
-/// names one element, else a note.
 pub fn suggested_form(store: &Store, c: Obj) -> Form {
     form_for(&expression(store, c), constrained(store, c).len())
 }
 
-/// [`suggested_form`] for an expression and a number of constrained elements.
 pub fn form_for(expression: &str, elements: usize) -> Form {
     if elements <= 1 && !expression.contains('\n') && expression.chars().count() <= SHORT { Form::Braces } else { Form::Note }
 }
 
-/// The node of `diagram` that shows `c`, at any depth, and the form it shows it in.
 pub fn shown_on(store: &Store, diagram: Obj, c: Obj) -> Option<(Obj, Form)> {
     let (_, _, nodes) = archforge_diagram::views_of(store, c);
     nodes.into_iter().filter(|n| archforge_diagram::diagram_of(store, *n) == Some(diagram)).find_map(|n| Some((n, form_of(store, n)?)))
 }
 
-/// The form a node showing a constraint has: its kind's, a note when it has no kind of either.
 pub fn form_of(store: &Store, n: Obj) -> Option<Form> {
     let element = one(store, n, node::ELEMENT)?;
     if !is_constraint(store, element) {
@@ -204,24 +141,17 @@ pub fn form_of(store: &Store, n: Obj) -> Option<Form> {
     Some(if kind == BRACES { Form::Braces } else { Form::Note })
 }
 
-/// One constraint a removal changes: it loses some of its elements and keeps `remaining`, or
-/// goes, when none remains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
     pub constraint: Obj,
     pub remaining: Vec<Obj>,
 }
 
-/// The constraints that removing `objs` (as `element.remove` removes them, with the relationships
-/// that go with classifiers) changes: each constraint that stays, since its context stays, but
-/// names an element that goes, with what it keeps. A nested package hands what it holds up and
-/// goes alone. Worked out before anything changes.
 pub fn dropped_by(store: &Store, objs: &[Obj]) -> Vec<Dropped> {
     let mut roots: Vec<(Obj, bool)> = Vec::new();
     let mut classes: Vec<Obj> = Vec::new();
     for o in objs.iter().copied().filter(|o| store.is_alive(*o)) {
         let class = store.class_of(o).ok();
-        // A nested package's contents move up to its parent: only the package goes.
         let nested = class == Some(PACKAGE) && crate::commands::package_of(store, o).is_some();
         roots.push((o, !nested));
         match class {
@@ -234,9 +164,6 @@ pub fn dropped_by(store: &Store, objs: &[Obj]) -> Vec<Dropped> {
     let goes = |e: Obj| roots.iter().any(|(r, deep)| *r == e || (*deep && store.contains(*r, e)));
     let mut out = Vec::new();
     for c in store.alive().filter(|c| store.class_of(*c).ok() == Some(CONSTRAINT)) {
-        // A constraint inside what goes goes with it anyway: one whose context is a removed element,
-        // a nested package too, which hands up what it holds but not its own rules, or one deeper
-        // inside what goes.
         let context = context_of(store, c);
         if goes(c) || context.is_some_and(|x| roots.iter().any(|(r, _)| *r == x) || goes(x)) {
             continue;
@@ -249,22 +176,16 @@ pub fn dropped_by(store: &Store, objs: &[Obj]) -> Vec<Dropped> {
     out
 }
 
-// Commands.
-
 fn has_contexts(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_context(f.doc, o)) { Ok(()) } else { Err(NO_CONTEXTS) }
 }
 
-/// Why a command that changes a constraint is not available.
 pub const NO_CONSTRAINTS: &str = "There is no constraint yet.";
 
-/// Whether a constraint exists.
 fn has_constraints(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     if f.doc.alive().any(|o| is_constraint(f.doc, o)) { Ok(()) } else { Err(NO_CONSTRAINTS) }
 }
 
-/// The live object `id`, given under `key` as the id of an element of `kind`; refused with its
-/// reason typed: no id, or one malformed or of no element.
 fn object(store: &Store, key: &str, id: &str, kind: &'static str) -> Result<Obj, CommandError> {
     let refused = |said: String| {
         let reason = if id.is_empty() { Reason::IdEmpty { kind } } else { Reason::NoElement { id: short(id) } };
@@ -274,7 +195,6 @@ fn object(store: &Store, key: &str, id: &str, kind: &'static str) -> Result<Obj,
     store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refused(format!("there is no element {} in this model", short(id))))
 }
 
-/// The context under `key`.
 fn context_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key), "element")?;
     if !is_context(store, o) {
@@ -284,7 +204,6 @@ fn context_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandErr
     Ok(o)
 }
 
-/// The constraint under `key`.
 fn constraint_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key), "constraint")?;
     if !is_constraint(store, o) || !in_model(store, o) {
@@ -294,13 +213,10 @@ fn constraint_param(store: &Store, p: &Params, key: &str) -> Result<Obj, Command
     Ok(o)
 }
 
-/// The context of the constraint `c`, refused when it has none.
 fn owner(store: &Store, c: Obj) -> Result<Obj, CommandError> {
     context_of(store, c).ok_or_else(|| refuse("constraint", "the constraint has no context").because(Reason::NoContext))
 }
 
-/// The elements under `key`, an array of ids, each in the model, none twice, at most
-/// [`MAX_CONSTRAINED`]; an empty array names `context` alone.
 fn constrained_param(store: &Store, p: &Params, key: &str, context: Obj) -> Result<Vec<Obj>, CommandError> {
     let items = p.get(key).and_then(Json::as_array).cloned().unwrap_or_default();
     if items.len() > MAX_CONSTRAINED {
@@ -316,7 +232,6 @@ fn constrained_param(store: &Store, p: &Params, key: &str, context: Obj) -> Resu
         let id = item.as_str().ok_or_else(expected)?;
         let o = object(store, key, id, "element")?;
         if !is_constrainable(store, o) {
-            // An element of the model that no constraint names, as an actor is none, is called what it is.
             let of_model = in_model(store, o) && store.class_of(o).is_ok_and(|c| c.metamodel() == crate::INDEX);
             let said = if of_model { a_what(store, o) } else { "outside this model".to_string() };
             return Err(refuse(key, format!("{} is {said}; a constraint names {CONSTRAINABLE}", short(id))).because(Reason::NotConstrainable));
@@ -330,7 +245,6 @@ fn constrained_param(store: &Store, p: &Params, key: &str, context: Obj) -> Resu
     Ok(out)
 }
 
-/// The expression under `key`, refused when it states no rule.
 fn expression_param<'a>(p: &'a Params, key: &str) -> Result<&'a str, CommandError> {
     let e = text(p, key);
     match expression_problem(e) {
@@ -339,7 +253,6 @@ fn expression_param<'a>(p: &'a Params, key: &str) -> Result<&'a str, CommandErro
     }
 }
 
-/// Puts `elements` in `c`'s constrained elements, in their order, in place of what it had.
 fn set_constrained(st: &mut Store, c: Obj, elements: &[Obj]) -> Result<(), archforge_mof::Invalid> {
     while !st.list(c, constraint::CONSTRAINED_ELEMENT)?.is_empty() {
         st.remove_at(c, constraint::CONSTRAINED_ELEMENT, 0)?;
@@ -350,8 +263,6 @@ fn set_constrained(st: &mut Store, c: Obj, elements: &[Obj]) -> Result<(), archf
     Ok(())
 }
 
-/// Puts `expression` and `language` in `c`'s specification, an OpaqueExpression with one body and
-/// at most one language, made in place of a specification of another kind.
 fn set_specification(st: &mut Store, c: Obj, expression: &str, language: &str) -> Result<(), archforge_mof::Invalid> {
     let spec = match opaque(st, c) {
         Some(s) => s,
@@ -376,19 +287,16 @@ fn set_specification(st: &mut Store, c: Obj, expression: &str, language: &str) -
     Ok(())
 }
 
-/// The braces' width for `text`.
 fn braces_width(text: &str) -> f64 {
     let chars = text.chars().count().min(1000) as f64;
     (chars * BRACES_CHAR + 8.0).clamp(archforge_diagram::rules::MIN_SIZE, BRACES_MAX_WIDTH)
 }
 
-/// A note's height for `c`'s name and expression.
 fn note_height(expression: &str) -> f64 {
     let lines = expression.lines().count().clamp(1, NOTE_LINES) as f64;
     (44.0 + 18.0 * lines + 14.0).clamp(NOTE_MIN_HEIGHT, NOTE_MAX_HEIGHT)
 }
 
-/// The node on `d` that shows `e` or, for a member, its classifier: where braces for it sit.
 fn node_for(store: &Store, d: Obj, e: Obj) -> Option<Obj> {
     let mut at = Some(e);
     for _ in 0..4 {
@@ -402,11 +310,7 @@ fn node_for(store: &Store, d: Obj, e: Obj) -> Option<Obj> {
     None
 }
 
-/// The nodes of `diagram` the node of `element` is tied to by dashed links, worked out from the
-/// model on every frame and never stored (AR-133): a constraint note's, to the nodes of the
-/// elements it constrains; none for braces, nor for an element that is no constraint.
 pub fn note_links(store: &Store, element: Obj, diagram: Obj) -> Vec<Obj> {
-    // Asked of every node each frame: only a constraint has links, so nothing else is looked up.
     if !is_constraint(store, element) {
         return Vec::new();
     }
@@ -416,7 +320,6 @@ pub fn note_links(store: &Store, element: Obj, diagram: Obj) -> Vec<Obj> {
     }
 }
 
-/// The nodes on `d` of `c`'s elements, each once, in its order: what a note links to.
 pub fn linked_nodes(store: &Store, d: Obj, c: Obj) -> Vec<Obj> {
     let mut out = Vec::new();
     for e in constrained(store, c) {
@@ -429,10 +332,6 @@ pub fn linked_nodes(store: &Store, d: Obj, c: Obj) -> Vec<Obj> {
     out
 }
 
-/// Shows `c` on the UML structure diagram `d` in `form`, at `at` or where it reads: braces nested in the
-/// node of the first of its elements the diagram shows, under it; a note right of its elements'
-/// nodes. A node showing it already in another form gives way, in the same step. Refused when
-/// braces have no element of `c` to sit by.
 pub fn show(store: &mut Store, d: Obj, c: Obj, form: Form, at: Option<(f64, f64)>) -> Result<Obj, CommandError> {
     let was = shown_on(store, d, c);
     let rect = |n: Obj| archforge_diagram::grid::bounds_of(store, n);
@@ -468,7 +367,6 @@ pub fn show(store: &mut Store, d: Obj, c: Obj, form: Form, at: Option<(f64, f64)
             return Err(refuse(key, format!("the {key} {why}")).because(reason));
         }
     }
-    // The same form where it is already, with no place asked: nothing changes.
     if let Some((n, f)) = was
         && f == form
         && at.is_none()
@@ -493,7 +391,6 @@ pub fn show(store: &mut Store, d: Obj, c: Obj, form: Form, at: Option<(f64, f64)
         .map_err(fail)
 }
 
-/// Fits every node of braces showing `c` to its expression, on every diagram.
 fn fit_braces(st: &mut Store, c: Obj) -> Result<(), archforge_mof::Invalid> {
     let width = braces_width(&braces(st, c));
     let (_, _, nodes) = archforge_diagram::views_of(st, c);
@@ -527,8 +424,6 @@ fn constraint_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-/// `uml.constraint.set`: a constraint's expression, name, language or elements changed, each kept
-/// when left out.
 fn constraint_set(ctx: &mut C<'_>, p: &Params) -> R {
     let c = constraint_param(ctx.doc, p, "constraint")?;
     let context = owner(ctx.doc, c)?;
@@ -563,8 +458,6 @@ fn constraint_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-/// `uml.constraint.move`: a constraint moved to another place among its context's, a place past
-/// the last refused.
 fn constraint_move(ctx: &mut C<'_>, p: &Params) -> R {
     let c = constraint_param(ctx.doc, p, "constraint")?;
     let context = owner(ctx.doc, c)?;
@@ -572,8 +465,6 @@ fn constraint_move(ctx: &mut C<'_>, p: &Params) -> R {
     let last = all.len().saturating_sub(1);
     let unlisted = || refuse("constraint", "the constraint is not among its context's").because(Reason::NoContext);
     let from = all.iter().position(|x| *x == c).ok_or_else(unlisted)?;
-    // -1, the default, is the last place, as a member's place is the end; any other place is one
-    // of the list's, from 0, and anything else is refused, never clamped.
     let at = p.integer("at").unwrap_or(-1);
     let nowhere = |said: String| refuse("at", said).because(Reason::NoPlace { kind: "constraint", at, last });
     let to = match at {
@@ -591,8 +482,6 @@ fn constraint_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-/// `uml.constraint.show`: a constraint shown on a UML structure diagram as braces or a note, at both
-/// coordinates given or where it reads.
 fn constraint_show(ctx: &mut C<'_>, p: &Params) -> R {
     let d = object(ctx.doc, "diagram", text(p, "diagram"), "UML structure diagram")?;
     let kind = ctx.doc.get(d, diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -615,7 +504,6 @@ fn constraint_show(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, n)? }))
 }
 
-/// A constraint as the reads give it.
 pub fn constraint_json(store: &Store, c: Obj) -> Json {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let elements: Vec<Json> = constrained(store, c).into_iter().map(|e| json!({ "id": id(e), "name": name_of(store, e) })).collect();
@@ -641,7 +529,6 @@ fn constraint_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "constraints": items }))
 }
 
-/// The constraint commands; removing goes through `element.remove`.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(
@@ -710,7 +597,6 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     ]
 }
 
-/// The constraints `dropped` leaves constraining nothing: they go with what they constrained.
 pub(crate) fn orphans(dropped: &[Dropped]) -> BTreeSet<Obj> {
     dropped.iter().filter(|d| d.remaining.is_empty()).map(|d| d.constraint).collect()
 }

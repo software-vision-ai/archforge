@@ -1,44 +1,11 @@
 #!/usr/bin/env bash
-# verify-archforge: start, check, drive, capture and tear down one isolated Archforge for verification.
-#
-# Each run lives in plan/verify/<stamp>-<port>/ (git ignores plan/): a throwaway HOME (settings,
-# control token, Documents/Archforge for projects), its own TMPDIR (Dolt's server folders), a copy of
-# the app, run.env, and evidence/. On macOS the copy is "Archforge Verify.app" (bundle id
-# dev.archforge.verify, so computer-use can grant and click it). On Linux the app runs on a screen of
-# its own that nobody sees, a headless sway, and this helper does the clicking. TMPDIR is a short
-# folder in the system temp folder (tmp/ links to it): Dolt's socket path there must stay under
-# macOS's 103-byte limit. plan/verify/latest points at the newest run.
-# Commands other than launch act on $VERIFY_RUN when set, else on plan/verify/latest.
-#
-#   launch [--port N] [--no-build]   build, start, wait until the control channel answers; prints the run dir
-#          [--size WxH]              Linux: the screen's size, 1440x900 when left out
-#   doctor                           read-only: is this run's instance worth driving?
-#   app <method> [json]              one control-channel request (archforge-cli app)
-#   exec <command> [json]            engine.execute shorthand
-#   batch <json-file>                engine.batch with the file's {label, steps}
-#   mcp                              archforge-cli mcp --bridge <port> for this run, on stdin/stdout
-#   where <control-id> [frame-width] the control's centre in window points; with the width of an
-#                                    app_screenshot frame, also the coordinate to give app_click
-#   window                           the window's id, position and size in points
-#   shot <name>                      capture the window to evidence/<name>.png
-#   note <name> <method> [json]      save one request's result to evidence/<name>.json
-#   stop                             stop this run's app (only its own pid) and what it started
-#   cleanup                          stop, then delete everything but run.env, the logs and evidence/
-#
-# Linux only (on macOS computer-use clicks). Points are window points, the pixels of a shot.
-#   click <control-id | X Y> [--double] [--right] [--with ctrl+shift]
-#   drag <X1> <Y1> <X2> <Y2> [--with shift]
-#   move <X> <Y>                     rest the pointer there
-#   scroll <X> <Y> <up|down|left|right> [notches]
-#   key <keys>                       such as ctrl+z, ctrl+shift+z, F2, Escape, Return, Delete
-#   type [--replace] <text>          into the focused field; --replace selects its text first
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 RUNS="$ROOT/plan/verify"
 HERE=$(cd "$(dirname "$0")" && pwd)
 BUNDLE_ID=dev.archforge.verify
-USER_PORT=47000 # the person's own instance (.mcp.json); never driven from here
+USER_PORT=47000
 
 die() { echo "verify-archforge: $*" >&2; exit 1; }
 
@@ -58,10 +25,6 @@ load() {
 linux() { [ "$(uname -s)" = Linux ]; }
 only_linux() { linux || die "$1 works on Linux only; on macOS click with computer-use (SKILL.md, Clicks)"; }
 
-# The command prefix that makes a command part of the run. On Linux nothing of the person's session
-# goes in: with their WAYLAND_DISPLAY the window would open on their screen, with XDG_CONFIG_HOME it
-# would use their settings, and with their session bus it would reach their keyring. An array, so
-# that a command started in the background keeps its own pid.
 set_within() {
   if linux; then
     WITHIN=(env -i HOME="$RUN/home" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="$TMPD/" XDG_RUNTIME_DIR="$TMPD/rt"
@@ -80,8 +43,6 @@ app() {
 }
 
 alive() { kill -0 "$PID" 2>/dev/null; }
-# The saved pid is this run's app only while its command line is this run's bundle and port: a
-# pid the system has given to another process since must never be signalled or looked at.
 ours() { alive && grep -qF "$BIN/archforge --control $PORT" <<<"$(ps -ww -o args= -p "$PID" 2>/dev/null)"; }
 need_ours() { ours || die "pid $PID is not this run's app (it exited, or the pid now belongs to another process)"; }
 
@@ -93,7 +54,6 @@ free_port() {
   die "no free port in 47100-47999"
 }
 
-# Linux: a headless sway with nothing on it but the app, and a mouse and a keyboard for it.
 start_screen() {
   local tool
   for tool in sway swaymsg grim wtype python3 lsof; do
@@ -124,8 +84,6 @@ wait_for() {
 
 sway_msg() { within swaymsg -s "$(echo "$TMPD"/rt/sway-ipc.*.sock)" "$@"; }
 
-# What this run started besides the app, found by the run's own TMPDIR in the command line: Dolt
-# servers the app's watchdog left, and on Linux the virtual mouse and screen.
 stop_strays() {
   local pattern stray
   for pattern in "dolt sql-server --config $TMPD/" "virtual-input.py $TMPD/input" "sway --unsupported-gpu -c $TMPD/sway.conf"; do
@@ -192,8 +150,6 @@ cmd_launch() {
   } >"$RUN/run.env"
   ln -sfn "$RUN" "$RUNS/latest"
 
-  # Ready means the control channel answers a request, not that a token file exists: a killed
-  # instance leaves its token behind.
   for _ in $(seq 1 120); do
     alive || { tail -20 "$RUN/app.log" >&2; stop_strays; die "the app exited during start-up"; }
     if app document.inspect >/dev/null 2>&1; then echo "$RUN"; return; fi
@@ -205,7 +161,6 @@ cmd_launch() {
 cmd_doctor() {
   load
   local ok=1
-  # The checks are single-quoted on purpose: check evaluates them.
   # shellcheck disable=SC2016
   check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; ok=0; fi; }
   echo "run   $RUN"
@@ -221,7 +176,7 @@ cmd_doctor() {
   doc=$(app document.inspect 2>/dev/null || echo '{}')
   check "any open project is inside this run's HOME" 'python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); p=(d.get(\"project\") or {}).get(\"path\",\"\"); sys.exit(0 if not p or p.startswith(sys.argv[2]) else 1)" "$doc" "$RUN/home/"'
   local head dirty
-  # shellcheck disable=SC2153 # DIRTY comes from run.env
+  # shellcheck disable=SC2153
   head=$(git -C "$ROOT" rev-parse HEAD)
   dirty=$(git -C "$ROOT" status --porcelain | grep -c . || true)
   if [ "$head" = "$COMMIT" ] && [ "$dirty" = "$DIRTY" ]; then
@@ -234,7 +189,6 @@ cmd_doctor() {
   [ "$ok" = 1 ] || exit 1
 }
 
-# The app's window on the virtual screen: its rect as "x, y, width, height".
 linux_window() {
   sway_msg -t get_tree | python3 -I -c '
 import json, sys
@@ -251,7 +205,6 @@ sys.exit("verify-archforge: the app has no window on the virtual screen")' "$PID
 
 window_fills_screen() { [ "$(linux_window)" = "0, 0, ${SIZE%x*}, ${SIZE#*x}" ]; }
 
-# Points are window points, so a click lands only while the window fills the screen.
 need_window() { need_ours; window_fills_screen || die "the window does not fill the virtual screen: $(linux_window)"; }
 
 cmd_window() {
@@ -304,10 +257,8 @@ cmd_shot() {
   echo "$RUN/evidence/$name.png"
 }
 
-# Plays steps of virtual-input.py, then gives the app a moment to answer them.
 input() { within python3 -I "$HERE/virtual-input.py" "$TMPD/input" --send "$1; wait 300"; }
 
-# Splits "ctrl+shift+z" on its plus signs.
 keys_of() { tr '+' ' ' <<<"$1"; }
 
 cmd_click() {
@@ -333,7 +284,6 @@ cmd_click() {
   [ ${#at[@]} = 2 ] || die "click takes a control id or X Y"
   local press="down $button; wait 40; up $button"
   [ "$double" = 0 ] || press="$press; wait 80; $press"
-  # The pause after the move lets the app draw what is under the pointer before the press.
   input "mods $with; move ${at[*]}; wait 80; $press; wait 40; mods"
 }
 
@@ -423,6 +373,44 @@ cmd_cleanup() {
   echo "kept $RUN/evidence ($(find "$RUN/evidence" -type f | wc -l | tr -d ' ') files), run.env and app.log"
 }
 
+usage() {
+  cat <<'USAGE'
+verify-archforge: start, check, drive, capture and tear down one isolated Archforge for verification.
+
+Each run lives in plan/verify/<stamp>-<port>/ (git ignores plan/): a throwaway HOME (settings,
+control token, Documents/Archforge for projects), its own TMPDIR (Dolt's server folders), a copy of
+the app, run.env, and evidence/. On macOS the copy is "Archforge Verify.app" (bundle id
+dev.archforge.verify, so computer-use can grant and click it). On Linux the app runs on a screen of
+its own that nobody sees, a headless sway, and this helper does the clicking. TMPDIR is a short
+folder in the system temp folder (tmp/ links to it): Dolt's socket path there must stay under
+macOS's 103-byte limit. plan/verify/latest points at the newest run.
+Commands other than launch act on $VERIFY_RUN when set, else on plan/verify/latest.
+
+  launch [--port N] [--no-build]   build, start, wait until the control channel answers; prints the run dir
+         [--size WxH]              Linux: the screen's size, 1440x900 when left out
+  doctor                           read-only: is this run's instance worth driving?
+  app <method> [json]              one control-channel request (archforge-cli app)
+  exec <command> [json]            engine.execute shorthand
+  batch <json-file>                engine.batch with the file's {label, steps}
+  mcp                              archforge-cli mcp --bridge <port> for this run, on stdin/stdout
+  where <control-id> [frame-width] the control's centre in window points; with the width of an
+                                   app_screenshot frame, also the coordinate to give app_click
+  window                           the window's id, position and size in points
+  shot <name>                      capture the window to evidence/<name>.png
+  note <name> <method> [json]      save one request's result to evidence/<name>.json
+  stop                             stop this run's app (only its own pid) and what it started
+  cleanup                          stop, then delete everything but run.env, the logs and evidence/
+
+Linux only (on macOS computer-use clicks). Points are window points, the pixels of a shot.
+  click <control-id | X Y> [--double] [--right] [--with ctrl+shift]
+  drag <X1> <Y1> <X2> <Y2> [--with shift]
+  move <X> <Y>                     rest the pointer there
+  scroll <X> <Y> <up|down|left|right> [notches]
+  key <keys>                       such as ctrl+z, ctrl+shift+z, F2, Escape, Return, Delete
+  type [--replace] <text>          into the focused field; --replace selects its text first
+USAGE
+}
+
 verb=${1:-}
 [ $# -gt 0 ] && shift
 case $verb in
@@ -444,5 +432,5 @@ case $verb in
   note) cmd_note "$@" ;;
   stop) cmd_stop ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$verb" ] || exit 2 ;;
+  *) usage; [ -z "$verb" ] || exit 2 ;;
 esac

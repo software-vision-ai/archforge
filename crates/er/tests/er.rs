@@ -1,6 +1,3 @@
-//! The ER notation through the engine, on the MOF core's store with the shared core: every
-//! command's round trip, refusals that change nothing, cascades with the shared core's comments and
-//! links around a schema, the sweep, and seeded random sequences.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_core::{COMMENT, CommentObj, FOLDER, FolderObj, LinkKind, MODEL, ModelObj, comment, model};
@@ -21,7 +18,6 @@ fn ids() -> Box<dyn FnMut() -> Uuid + Send> {
     })
 }
 
-/// A store over the shared core and ER that already holds the project's Model.
 fn rooted_store() -> (Store, Obj) {
     let mut st = store(ids()).unwrap();
     let m = st.create(MODEL).unwrap();
@@ -42,7 +38,6 @@ fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// A schema with two entities, a keyed attribute, another attribute and a relationship.
 struct Sample {
     schema: String,
     customer: String,
@@ -68,7 +63,6 @@ fn sample(s: &mut Session) -> Sample {
 
 type Picture = Vec<(Obj, ClassId, Option<(Obj, PropId)>, Vec<(PropId, Vec<Value>)>)>;
 
-/// Everything observable: every live object with its class, container and stored values.
 fn picture(st: &Store) -> Picture {
     let u = st.universe();
     st.alive()
@@ -86,7 +80,6 @@ fn picture(st: &Store) -> Picture {
         .collect()
 }
 
-/// Runs a command, undoes and redoes it, and checks the store's picture at each step.
 fn round_trip(s: &mut Session, cmd: &str, p: &Json) {
     let before = picture(s.doc());
     s.execute(cmd, p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
@@ -186,8 +179,6 @@ fn refusals_name_their_key_and_change_nothing() {
     let _ = sm.total;
 }
 
-/// A schema name another schema has, whatever the case, carries its reason typed with the other's
-/// name, for an interface to say in its own words; the English sentence stays (AR-429).
 #[test]
 fn a_schema_name_clash_carries_its_reason_typed() {
     let mut s = session();
@@ -200,9 +191,6 @@ fn a_schema_name_clash_carries_its_reason_typed() {
     }
 }
 
-/// A name or a text that breaks a rule carries its reason typed, for an interface to say in its
-/// own words, beside the English sentence, which stays as it was: an empty name, one too long, a
-/// control character, a space at an end, and a note's empty text (AR-434).
 #[test]
 fn name_and_text_rules_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -235,11 +223,6 @@ fn name_and_text_rules_carry_their_reason_typed() {
     }
 }
 
-/// An id, a key's columns and a constraint name refused carry their reason typed, the kind as the
-/// interface names it, beside the English sentence, which stays as it was: no id, one malformed or
-/// of no element, an element of another kind (a subtype's too) by its name or, unnamed, its id; too many columns, one
-/// no id, given twice (by its name or, unnamed, its id, and a foreign key's as of its own columns, AR-544) or no column;
-/// and a constraint name the schema has, by the other's name (AR-438).
 #[test]
 fn ids_key_columns_and_constraint_names_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -314,10 +297,6 @@ fn ids_key_columns_and_constraint_names_carry_their_reason_typed() {
     }
 }
 
-/// An index column's direction or nulls order that is none of the words, or no word at all,
-/// carries `NotOneOf` typed with its place and the words taken, the word trimmed and then cut to
-/// 40 characters, so a word after 40 spaces is kept, and a value given as its JSON, beside the English, which stays as it was; a word a parameter's
-/// documented choices hold back is refused by the engine before the handler (AR-491).
 #[test]
 fn an_index_column_word_none_of_the_words_carries_its_reason_typed() {
     use archforge_engine::{NotOneOf, Reason, WordPlace};
@@ -363,11 +342,6 @@ fn an_index_column_word_none_of_the_words_carries_its_reason_typed() {
     assert!(matches!(kind, Err(EngineError::NotAChoice { .. })), "{kind:?}");
 }
 
-/// A key's columns refused carry their reason typed beside the English sentence, which stays as it
-/// was: none, for a primary key and a unique constraint, and a column of another table; a key
-/// column a foreign key needs, by the foreign key and the key's table; and no primary key to
-/// remove. The rules type the problems the commands find first themselves: too many columns, one
-/// twice and one that may be null in a primary key (AR-492).
 #[test]
 fn a_keys_columns_refused_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -428,11 +402,6 @@ fn a_keys_columns_refused_carry_their_reason_typed() {
     assert!(matches!(key_columns_problem(st, customer, &[], true), Some(KeyColumnsProblem::NoColumn)));
 }
 
-/// The key a foreign key points at, refused, carries its reason typed beside the English, which
-/// stays as it was: a key of another table than the one referenced, a referenced table without a
-/// primary key, the key it points at already, and identifying relationships that would run in a
-/// cycle, from adding a foreign key and from pointing one elsewhere, child and parent apart
-/// (AR-501).
 #[test]
 fn the_key_a_foreign_key_points_at_refused_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -489,9 +458,6 @@ fn the_key_a_foreign_key_points_at_refused_carries_its_reason_typed() {
     }
 }
 
-/// A loaded document's primary key without columns, which no command makes, has none for a new
-/// foreign key's columns to copy: refused from inside the step with its reason typed, the table
-/// named by its id when it has no name, and the document as it was (AR-501).
 #[test]
 fn a_loaded_key_without_columns_gives_a_foreign_key_none_to_copy() {
     let (mut st, m) = rooted_store();
@@ -514,10 +480,6 @@ fn a_loaded_key_without_columns_gives_a_foreign_key_none_to_copy() {
     assert_eq!(picture(s.doc()), before, "nothing of the attempt stays");
 }
 
-/// A foreign key's columns, refused, carry their reason typed beside the English, which stays as
-/// it was: not as many as the key's, a column of another table, and types that differ, a column
-/// without a type among them, from adding a foreign key and from pointing one elsewhere; and a
-/// column's new type that would break a foreign key, found inside the step (AR-502).
 #[test]
 fn a_foreign_keys_columns_refused_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -569,9 +531,6 @@ fn a_foreign_keys_columns_refused_carry_their_reason_typed() {
     assert_eq!((error.message.as_str(), error.key.as_deref()), (said, Some("type")));
 }
 
-/// A loaded document's key of more columns than a foreign key holds gives a new foreign key too
-/// many, refused from inside the step with its reason typed and the document as it was; a foreign
-/// key without columns, or with one twice, which no command makes, is typed by the rules (AR-502).
 #[test]
 fn a_loaded_foreign_keys_columns_break_typed() {
     use archforge_engine::Reason;
@@ -616,11 +575,6 @@ fn a_loaded_foreign_keys_columns_break_typed() {
     assert_eq!(picture(s.doc()), before, "nothing of the attempt stays");
 }
 
-/// A foreign key's actions and relationship, refused, carry their reason typed beside the English,
-/// which stays as it was: set null on a column that may never be null, the first such column named,
-/// from adding a foreign key and from setting its actions; a relationship that does not join the two
-/// tables; a column outside the primary key of one that follows an identifying relationship; and a
-/// column made not null under a set-null foreign key, found inside the step (AR-503).
 #[test]
 fn a_foreign_keys_actions_and_relationship_refused_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -639,7 +593,6 @@ fn a_foreign_keys_actions_and_relationship_refused_carry_their_reason_typed() {
         run(&mut s, "er.foreign-key.add", json!({ "entity": sm.order, "references": sm.customer, "columns": [buyer], "name": "fk_buyer" }));
     let fk_maybe = json!({ "entity": sm.order, "references": sm.customer, "columns": [maybe], "name": "fk_maybe", "on_delete": "set-null" });
     run(&mut s, "er.foreign-key.add", fk_maybe);
-    // An identifying relationship gives Order the key columns product_sku and product_region.
     let owns = json!({ "from": product, "to": sm.order, "create_foreign_key": true, "identifying": true, "to_end": "zero-or-more" });
     let owns = run(&mut s, "er.relationship.add", owns);
     let in_key = get(&mut s, "er.entity.get", json!({ "entity": sm.order }))["attributes"]
@@ -697,9 +650,6 @@ fn a_foreign_keys_actions_and_relationship_refused_carry_their_reason_typed() {
     assert_eq!((error.message.as_str(), error.key.as_deref()), (said, Some("attribute")));
 }
 
-/// A loaded document's foreign key that points at no key, at a key without columns, or follows
-/// what is no relationship, is typed by the rules; one whose key belongs to no table stays in
-/// English (AR-503).
 #[test]
 fn a_loaded_foreign_keys_key_and_relationship_break_typed() {
     use archforge_engine::Reason;
@@ -738,11 +688,6 @@ fn a_loaded_foreign_keys_key_and_relationship_break_typed() {
     assert_eq!(typed(loose, None), (None, "the key belongs to no entity".into()));
 }
 
-/// A relationship refused carries its reason typed beside the English, which stays as it was:
-/// identifying or a key to point at without the foreign key, a foreign key for many to many, a
-/// table with itself without a role or identifying itself, a key of another table, a parent without
-/// a primary key, identifying cycles from adding and from setting identifying, child and parent
-/// apart, roles against the name rule or without a letter, and a subtype's key changed (AR-504).
 #[test]
 fn a_relationship_refused_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -862,9 +807,6 @@ fn a_relationship_refused_carries_its_reason_typed() {
     }
 }
 
-/// A key a step would break, found inside the step, carries its reason typed beside the English: the
-/// key's kind and name, and why, as the key rules type it. A loaded document's primary key with a
-/// column that may be null breaks on any edit that checks the keys around it (AR-493).
 #[test]
 fn a_key_a_step_would_break_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -899,9 +841,6 @@ fn a_key_a_step_would_break_carries_its_reason_typed() {
     );
 }
 
-/// A column's generation refused carries the rule it breaks typed beside the English, which stays
-/// as it was, from every command that checks it inside its step; a column on a domain that would
-/// break, as that column; and a key or identity column asked to be nullable (AR-494).
 #[test]
 fn a_columns_generation_refused_carries_its_rule_typed() {
     use archforge_engine::{GenerationRule as G, Reason};
@@ -981,8 +920,6 @@ fn a_columns_generation_refused_carries_its_rule_typed() {
     }
 }
 
-/// A loaded document's identity column with a default, which no command makes, breaks its
-/// generation on a change of its flags, and the refusal carries the rule typed (AR-494).
 #[test]
 fn a_loaded_identity_column_with_a_default_is_refused_with_its_rule_typed() {
     use archforge_engine::{GenerationRule, Reason};
@@ -1006,10 +943,6 @@ fn a_loaded_identity_column_with_a_default_is_refused_with_its_rule_typed() {
     assert_eq!((error.message.as_str(), error.key.as_deref()), ("an identity column takes no default", Some("attribute")));
 }
 
-/// A column's or a domain's size that does not fit its type, from attribute add and set-type and
-/// domain add and set, is refused under the part it names with the rule typed beside the English,
-/// which stays as it was; a column on a domain has no type name of its own. A size that fits is
-/// taken, at each rule's edge (AR-496).
 #[test]
 fn a_size_that_does_not_fit_its_type_is_refused_with_its_rule_typed() {
     use archforge_engine::{Reason, SizeRule as R};
@@ -1090,9 +1023,6 @@ fn a_size_that_does_not_fit_its_type_is_refused_with_its_rule_typed() {
     }
 }
 
-/// A size outside 1 to 65535, which the engine refuses before a command's handler sees it (0 is
-/// none), is typed by the rule all the same, under the part it names and ahead of whether the type
-/// takes it (AR-496).
 #[test]
 fn a_size_out_of_range_is_typed_by_the_rule_though_no_command_reaches_it() {
     use archforge_engine::{Reason, SizeRule};
@@ -1108,10 +1038,6 @@ fn a_size_out_of_range_is_typed_by_the_rule_though_no_command_reaches_it() {
     }
 }
 
-/// What a column is typed by, refused, carries its reason typed beside the English, which stays as
-/// it was: a column's or a domain's type name that holds its own size, a domain and an enum type
-/// together, with or without a type name, and a type name beside either, from attribute add and
-/// set-type and domain add and set (AR-497).
 #[test]
 fn what_a_column_is_typed_by_refused_is_typed() {
     use archforge_engine::Reason;
@@ -1156,11 +1082,6 @@ fn what_a_column_is_typed_by_refused_is_typed() {
     run(&mut s, "er.attribute.set-type", retype(json!({ "enum": en })));
 }
 
-/// A column's own default, collation, place and link refused carry their reason typed beside the
-/// English, which stays as it was: a default none of its enum type's literals, before the step and
-/// inside it, and a column whose enum type loses its default's literal, as that column; a default
-/// or collation of a column on a domain; a place past the table's last; and an unlink of a column
-/// that follows none (AR-495).
 #[test]
 fn a_columns_default_collation_place_and_link_refused_carry_their_reason_typed() {
     use archforge_engine::{DefaultKind, Reason};
@@ -1228,8 +1149,6 @@ fn a_columns_default_collation_place_and_link_refused_carry_their_reason_typed()
     }
 }
 
-/// A loaded document's column without a name, which no command makes, unlinked though it follows
-/// no column, is named by its id in the typed reason, never as an empty name (AR-495).
 #[test]
 fn an_unnamed_column_that_follows_none_is_named_by_its_id() {
     let (mut st, m) = rooted_store();
@@ -1247,9 +1166,6 @@ fn an_unnamed_column_that_follows_none_is_named_by_its_id() {
     assert_eq!(error.reason, Some(archforge_engine::Reason::FollowsNoColumn { name: id.into() }));
 }
 
-/// A loaded document's enum type without a name, which no command makes, is named by its id when a
-/// column's default is none of its literals, in the typed reason and in the English, never as an
-/// empty name.
 #[test]
 fn a_default_none_of_an_unnamed_enum_types_literals_names_the_type_by_its_id() {
     use archforge_engine::{DefaultKind, Reason};
@@ -1274,8 +1190,6 @@ fn a_default_none_of_an_unnamed_enum_types_literals_names_the_type_by_its_id() {
     assert_eq!((error.reason, error.message), (Some(reason), format!(r#"the default "'gone'" is not a literal of {t}"#)));
 }
 
-/// What is no ER element, which `element.describe` never hands ER, is refused as taking no
-/// description, with the English as it was (AR-495).
 #[test]
 fn describing_what_is_no_er_element_is_refused_typed() {
     let (mut st, m) = rooted_store();
@@ -1284,8 +1198,6 @@ fn describing_what_is_no_er_element_is_refused_typed() {
     assert_eq!(error.message, format!("{} is not an element of the ER model", st.uuid(m).unwrap()));
 }
 
-/// The selection's removal refuses, typed, a domain or an index, which are removed where they are
-/// edited, and a part of a subtype's key without its subtype, with the English as it was (AR-508).
 #[test]
 fn removing_with_the_selection_what_goes_elsewhere_is_refused_typed() {
     let mut s = session();
@@ -1311,7 +1223,6 @@ fn removing_with_the_selection_what_goes_elsewhere_is_refused_typed() {
 
 #[test]
 fn removing_an_entity_takes_its_attributes_relationships_and_links_in_one_step() {
-    // Built on the store directly, so the shared core's folder, comment and link can sit around it.
     let (mut st, m) = rooted_store();
     let folder = st.create(FOLDER).unwrap();
     FolderObj::set_name(&mut st, folder, Some("Data")).unwrap();
@@ -1355,7 +1266,6 @@ fn removing_an_entity_takes_its_attributes_relationships_and_links_in_one_step()
     assert_eq!(problems(&st), Vec::<String>::new());
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(picture(&st), before);
-    // Through the engine: a mixed delete with an attribute and its entity both listed is one step.
     let mut s = session();
     let sm = sample(&mut s);
     let before = picture(s.doc());
@@ -1408,7 +1318,6 @@ fn foreign_keys_round_trip_keep_their_rules_and_go_with_what_they_depend_on() {
         assert!(!e.to_string().is_empty());
         assert_eq!(picture(s.doc()), before, "{cmd} {p} changed something");
     }
-    // Removing the referenced key column takes the foreign key with it, in one step.
     let out = get(&mut s, "er.attribute.remove", json!({ "attribute": sm.key }));
     assert_eq!(out["removed"], 3, "the attribute, the primary key it was in, and the foreign key onto that key");
     assert!(get(&mut s, "er.entity.get", json!({ "entity": sm.order }))["foreign_keys"].as_array().unwrap().is_empty());
@@ -1434,7 +1343,6 @@ fn a_relationship_can_bring_its_foreign_key() {
     );
     assert_eq!(p["foreign_keys"][0]["references"], sm.customer);
     all_rules_hold(s.doc());
-    // Identifying: the column joins the child's key and is not nullable.
     let line = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Line" }));
     let refused = s.execute("er.relationship.add", &json!({ "from": sm.order, "to": line, "create_foreign_key": true, "identifying": true }));
     assert!(refused.is_err(), "Order has no primary key yet, so there is nothing to refer to");
@@ -1516,7 +1424,6 @@ fn a_many_to_many_relationship_resolves_into_a_mapping_table_on_every_diagram() 
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "one step back");
     s.redo().unwrap();
-    // Losing one of its keys makes the mapping table a regular entity again.
     let fk = t["foreign_keys"][0]["id"].as_str().unwrap().to_string();
     run(&mut s, "er.foreign-key.remove", json!({ "foreign_key": fk }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": m }))["kind"], "regular");
@@ -1525,7 +1432,6 @@ fn a_many_to_many_relationship_resolves_into_a_mapping_table_on_every_diagram() 
     assert!(s.execute("er.relationship.resolve", &json!({ "relationship": sm.places })).is_err(), "places is one to many");
 }
 
-/// Runs a command that must be refused: it changes nothing, and the refusal names its parameter.
 fn refused_on(s: &mut Session, cmd: &str, p: Json) -> String {
     let before = picture(s.doc());
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was accepted"));
@@ -1552,13 +1458,11 @@ fn a_new_key_column_never_breaks_a_foreign_key_that_targets_the_key() {
     let sm = sample(&mut s);
     let col = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "customer_id", "type": "BIGINT" }));
     run(&mut s, "er.foreign-key.add", json!({ "entity": sm.order, "references": sm.customer, "columns": [col] }));
-    // Customer's key becomes (id, region): the foreign key grows a matching column that follows region.
     let region = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "region", "type": "TEXT", "primary_key": true }));
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
     assert_eq!(o["foreign_keys"][0]["columns"].as_array().map(Vec::len), Some(2));
     let grown = o["attributes"].as_array().unwrap().iter().find(|a| a["name"] == "customer_region").expect("the grown column");
     assert_eq!((grown["type"].as_str(), grown["nullable"].as_bool(), grown["linked_to"].as_str()), (Some("TEXT"), Some(true), Some(region.as_str())));
-    // An identifying relationship adds key columns to its child; a key that targets the child grows too.
     let line = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Line" }));
     run(&mut s, "er.attribute.add", json!({ "entity": line, "name": "line_no", "type": "INT", "primary_key": true }));
     let shipment = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Shipment" }));
@@ -1592,14 +1496,12 @@ fn foreign_key_refusals_name_the_parameter_at_fault() {
         (fk(json!([a, a])), "columns"),
         (fk(json!([sku, b])), "columns"),
         (fk(json!(vec![a.clone(); 33])), "columns"),
-        // A key in another schema is fine (slice S7); its types still pair up.
         (json!({ "entity": sm.order, "references": invoice, "columns": [sm.total] }), "columns"),
         (json!({ "entity": sm.order, "key": sm.order, "columns": [a] }), "key"),
         (json!({ "entity": sm.order, "references": product, "columns": [a, b], "relationship": sm.places }), "relationship"),
     ] {
         assert_eq!(refused_on(&mut s, "er.foreign-key.add", p.clone()), key, "{p}");
     }
-    // Two columns over a two-column key; types compare ignoring case; set null on nullable columns.
     let two = json!({ "entity": sm.order, "references": product, "columns": [a, b], "on_delete": "set-null", "match": "full", "deferrable": "initially-deferred" });
     round_trip(&mut s, "er.foreign-key.add", &two);
     all_rules_hold(s.doc());
@@ -1625,13 +1527,11 @@ fn removals_leave_no_identifying_relationship_without_its_key() {
     all_rules_hold(s.doc());
     s.undo().unwrap();
     assert_eq!(relationship(&mut s, &sm.schema, &r)["identifying"], true);
-    // Removing the relationship keeps the key and clears its link to the relationship.
     run(&mut s, "element.remove", json!({ "ids": [r] }));
     let l = get(&mut s, "er.entity.get", json!({ "entity": line }));
     assert_eq!(l["foreign_keys"][0]["relationship"], Json::Null);
     all_rules_hold(s.doc());
     s.undo().unwrap();
-    // A removal that names a key and what the key depends on takes both in one call.
     let out = get(&mut s, "element.remove", json!({ "ids": [sm.order, fk] }));
     assert!(out["removed"].as_u64().unwrap() >= 4);
     assert!(get(&mut s, "er.entity.get", json!({ "entity": line }))["foreign_keys"].as_array().unwrap().is_empty());
@@ -1652,7 +1552,6 @@ fn generated_names_step_aside_and_one_to_one_keys_are_unique_together() {
     );
     let p = get(&mut s, "er.entity.get", json!({ "entity": product }));
     assert_eq!((p["attributes"][2]["name"].as_str(), p["attributes"][2]["unique"].as_bool()), (Some("customer_id_2"), Some(true)));
-    // A one-to-one over a two-column key makes the pair unique together, neither column alone.
     let region = json!({ "entity": sm.customer, "name": "region", "type": "TEXT", "primary_key": true });
     let fk = p["foreign_keys"][0]["id"].as_str().unwrap().to_string();
     run(&mut s, "er.foreign-key.remove", json!({ "foreign_key": fk }));
@@ -1667,7 +1566,6 @@ fn generated_names_step_aside_and_one_to_one_keys_are_unique_together() {
     assert!(pr["attributes"].as_array().unwrap().iter().all(|x| x["unique"] == false));
     assert_eq!(pr["unique_constraints"][0]["columns"].as_array().map(Vec::len), Some(2));
     all_rules_hold(s.doc());
-    // Resolve: the default name steps aside, a given name that is taken is refused.
     run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "order_id", "type": "BIGINT", "primary_key": true }));
     run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "order_product" }));
     let m2n = json!({ "from": sm.order, "to": product, "from_end": "zero-or-more", "to_end": "zero-or-more" });
@@ -1678,7 +1576,6 @@ fn generated_names_step_aside_and_one_to_one_keys_are_unique_together() {
     let r = run(&mut s, "er.relationship.add", m2n);
     let m = run(&mut s, "er.relationship.resolve", json!({ "relationship": r, "name": "order_lines" }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": m }))["name"], "order_lines");
-    // Removing an end of a mapping table makes it a regular entity.
     run(&mut s, "er.entity.remove", json!({ "entity": product }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": m }))["kind"], "regular");
     all_rules_hold(s.doc());
@@ -1706,9 +1603,6 @@ fn a_many_to_many_relationship_of_an_entity_with_itself_resolves_beside_it() {
     all_rules_hold(s.doc());
 }
 
-/// The constraint the Unique checkbox makes is the same one on every branch that ticks it, whatever
-/// ids the branch gives otherwise, and the same again once unticked and ticked. Given another column
-/// by hand that constraint goes on under a new id, and the checkbox makes the first one again.
 #[test]
 fn the_unique_checkbox_makes_the_same_constraint_on_every_branch() {
     let made = |others: usize| {
@@ -1733,7 +1627,6 @@ fn the_unique_checkbox_makes_the_same_constraint_on_every_branch() {
         let both = tick(&mut s, true);
         assert!(both.len() == 2 && both[0] != first[0] && both[1] == first[0], "{both:?}");
         all_rules_hold(s.doc());
-        // The constraint with the other column is a new one of the branch's own.
         found.last_mut().unwrap().remove(0);
         found
     };
@@ -1747,7 +1640,6 @@ fn keys_are_named_constraints_with_their_own_column_order() {
     let region = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "region", "type": "TEXT", "nullable": "yes" }));
     let email = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "email", "type": "TEXT" }));
     let number = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "number", "type": "INT" }));
-    // The key's order is its own, its columns become not nullable, and it takes a name.
     round_trip(&mut s, "er.primary-key.set", &json!({ "entity": sm.customer, "columns": [region, sm.key], "name": "pk_customer" }));
     assert!(
         s.execute("er.primary-key.set", &json!({ "entity": sm.customer, "columns": [sm.key] })).is_err(),
@@ -1758,7 +1650,6 @@ fn keys_are_named_constraints_with_their_own_column_order() {
     assert_eq!(c["primary_key"]["name"], "pk_customer");
     assert_eq!(c["attributes"][1]["nullable"], false, "a key column is not nullable");
     assert_eq!((c["attributes"][1]["primary_key"].as_bool(), c["attributes"][2]["primary_key"].as_bool()), (Some(true), Some(false)));
-    // A composite unique constraint, with nulls not distinct.
     let add = json!({ "entity": sm.customer, "columns": [region, number], "name": "uq_customer_number", "nulls_distinct": false });
     round_trip(&mut s, "er.unique.add", &add);
     let c = get(&mut s, "er.entity.get", json!({ "entity": sm.customer }));
@@ -1783,12 +1674,10 @@ fn keys_are_named_constraints_with_their_own_column_order() {
     }
     round_trip(&mut s, "er.unique.set", &json!({ "unique": u, "columns": [number, region], "name": "", "nulls_distinct": false }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": sm.customer }))["unique_constraints"][0]["nulls_distinct"], false);
-    // The Unique checkbox makes and removes a one-column constraint.
     round_trip(&mut s, "er.attribute.set-flags", &json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": true }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": sm.customer }))["attributes"][2]["unique"], true);
     round_trip(&mut s, "er.attribute.set-flags", &json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": false }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": sm.customer }))["unique_constraints"].as_array().map(Vec::len), Some(1));
-    // Removing a column takes every key it is in, whole, as SQL does.
     let out = get(&mut s, "er.attribute.remove", json!({ "attribute": number }));
     assert_eq!(out["removed"], 2, "the column and the unique constraint over it");
     all_rules_hold(s.doc());
@@ -1807,15 +1696,12 @@ fn a_foreign_key_points_at_any_key_and_the_key_stays_while_it_does() {
     let u = run(&mut s, "er.unique.add", json!({ "entity": sm.customer, "columns": [region, number], "name": "uq_region_number" }));
     let r_region = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "customer_region", "type": "text" }));
     let r_number = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "customer_number", "type": "INT" }));
-    // Onto a composite alternate key.
     let add = json!({ "entity": sm.order, "key": u, "columns": [r_region, r_number], "name": "fk_order_customer_number" });
     round_trip(&mut s, "er.foreign-key.add", &add);
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
     let fk = o["foreign_keys"][0]["id"].as_str().unwrap().to_string();
     assert_eq!((o["foreign_keys"][0]["key"].as_str(), o["foreign_keys"][0]["references"].as_str()), (Some(u.as_str()), Some(sm.customer.as_str())));
     all_rules_hold(s.doc());
-    // A key that a foreign key points at may lose a column: the foreign key loses its match and a
-    // hand-made column stays; a new name is fine; a column added back grows a follower.
     let set = |columns: Json, name: &str| json!({ "unique": u, "columns": columns, "name": name, "nulls_distinct": true });
     run(&mut s, "er.unique.set", set(json!([region]), "uq_region_number"));
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
@@ -1829,7 +1715,6 @@ fn a_foreign_key_points_at_any_key_and_the_key_stays_while_it_does() {
         "columns",
         "one column for a two-column key"
     );
-    // Point it at the one-column unique key instead: with given columns, or with new ones.
     let email_key = get(&mut s, "er.entity.get", json!({ "entity": sm.customer }))["unique_constraints"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(refused_on(&mut s, "er.foreign-key.set-key", json!({ "foreign_key": fk, "key": email_key, "columns": [r_number] })), "columns");
     round_trip(&mut s, "er.foreign-key.set-key", &json!({ "foreign_key": fk, "key": email_key }));
@@ -1852,8 +1737,6 @@ fn a_foreign_key_points_at_any_key_and_the_key_stays_while_it_does() {
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // Unticking Unique on a column a foreign key points at is refused, and removing the key takes the
-    // foreign key with it.
     assert_eq!(
         refused_on(&mut s, "er.attribute.set-flags", json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": false })),
         "unique"
@@ -1899,8 +1782,6 @@ fn removing_a_primary_key_takes_its_foreign_keys_and_what_they_made() {
     let r = run(&mut s, "er.relationship.add", json!({ "from": sm.order, "to": product, "from_end": "zero-or-more", "to_end": "zero-or-more" }));
     let m = run(&mut s, "er.relationship.resolve", json!({ "relationship": r }));
     let before = picture(s.doc());
-    // The mapping table's own primary key goes: both its relationships stop identifying, it is a
-    // regular entity again, its foreign keys stay.
     let out = get(&mut s, "er.primary-key.remove", json!({ "entity": m }));
     assert_eq!(out["removed"], 1);
     let t = get(&mut s, "er.entity.get", json!({ "entity": m }));
@@ -1910,7 +1791,6 @@ fn removing_a_primary_key_takes_its_foreign_keys_and_what_they_made() {
     all_rules_hold(s.doc());
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before);
-    // Product's primary key goes: the foreign key onto it goes too.
     let out = get(&mut s, "er.primary-key.remove", json!({ "entity": product }));
     assert_eq!(out["removed"], 2, "the primary key and the foreign key onto it");
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": m }))["kind"], "regular");
@@ -1921,7 +1801,6 @@ fn removing_a_primary_key_takes_its_foreign_keys_and_what_they_made() {
 fn key_edits_that_would_break_a_foreign_key_are_refused_and_one_to_one_stays_unique() {
     let mut s = session();
     let sm = sample(&mut s);
-    // An identifying foreign key's columns cannot leave the primary key.
     run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "order_id", "type": "BIGINT", "primary_key": true }));
     let line = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Line" }));
     let line_no = run(&mut s, "er.attribute.add", json!({ "entity": line, "name": "line_no", "type": "INT", "primary_key": true }));
@@ -1929,14 +1808,11 @@ fn key_edits_that_would_break_a_foreign_key_are_refused_and_one_to_one_stays_uni
         json!({ "from": sm.order, "to": line, "from_end": "exactly-one", "to_end": "zero-or-more", "create_foreign_key": true, "identifying": true });
     run(&mut s, "er.relationship.add", add);
     assert_eq!(refused_on(&mut s, "er.primary-key.set", json!({ "entity": line, "columns": [line_no], "name": "" })), "columns");
-    // A key a foreign key points at keeps its columns; a set-null column cannot join a key.
     let note = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Note" }));
     let note_id = run(&mut s, "er.attribute.add", json!({ "entity": note, "name": "note_id", "type": "INT", "primary_key": true }));
     let about = run(&mut s, "er.attribute.add", json!({ "entity": note, "name": "customer_id", "type": "BIGINT", "nullable": "yes" }));
     run(&mut s, "er.foreign-key.add", json!({ "entity": note, "references": sm.customer, "columns": [about], "on_delete": "set-null" }));
     let region = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "region", "type": "TEXT" }));
-    // Customer's key grows: Note's set-null foreign key gets a nullable follower; shrinking it back
-    // takes the follower away again.
     run(&mut s, "er.primary-key.set", json!({ "entity": sm.customer, "columns": [sm.key, region], "name": "" }));
     let n = get(&mut s, "er.entity.get", json!({ "entity": note }));
     assert_eq!(n["foreign_keys"][0]["columns"].as_array().map(Vec::len), Some(2));
@@ -1945,7 +1821,6 @@ fn key_edits_that_would_break_a_foreign_key_are_refused_and_one_to_one_stays_uni
     let n = get(&mut s, "er.entity.get", json!({ "entity": note }));
     assert_eq!((n["foreign_keys"][0]["columns"].as_array().map(Vec::len), n["attributes"].as_array().map(Vec::len)), (Some(1), Some(2)));
     assert_eq!(refused_on(&mut s, "er.primary-key.set", json!({ "entity": note, "columns": [note_id, about], "name": "" })), "columns");
-    // A column of a composite unique constraint goes with the constraint and the foreign key onto it.
     let number = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "number", "type": "INT" }));
     let u = run(&mut s, "er.unique.add", json!({ "entity": sm.customer, "columns": [region, number] }));
     let (r2, n2) = (
@@ -1956,7 +1831,6 @@ fn key_edits_that_would_break_a_foreign_key_are_refused_and_one_to_one_stays_uni
     let out = get(&mut s, "er.attribute.remove", json!({ "attribute": number }));
     assert_eq!(out["removed"], 3, "the column, the unique constraint over it and the foreign key onto that");
     all_rules_hold(s.doc());
-    // An identifying one-to-one keeps its foreign key unique when the child's key is wider.
     let profile = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Profile" }));
     run(&mut s, "er.attribute.add", json!({ "entity": profile, "name": "profile_id", "type": "INT", "primary_key": true }));
     let add = json!({ "from": sm.customer, "to": profile, "from_end": "exactly-one", "to_end": "zero-or-one", "create_foreign_key": true, "identifying": true });
@@ -1973,7 +1847,6 @@ fn roles_name_the_key_columns_and_tell_relationships_apart() {
     let sm = sample(&mut s);
     let address = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Address" }));
     run(&mut s, "er.attribute.add", json!({ "entity": address, "name": "address_id", "type": "BIGINT", "primary_key": true }));
-    // Two relationships between Order and Address: the roles name the columns.
     let to_address = |role: &str| json!({ "from": address, "to": sm.order, "from_end": "zero-or-one", "to_end": "zero-or-more", "create_foreign_key": true, "from_role": role });
     round_trip(&mut s, "er.relationship.add", &to_address("billing"));
     let billing = relationship_ids(&mut s, &sm.schema).last().unwrap().clone();
@@ -1985,7 +1858,6 @@ fn roles_name_the_key_columns_and_tell_relationships_apart() {
     assert_eq!((r["from_role"].as_str(), r["to_role"].as_str()), (Some("billing"), None));
     assert!(get(&mut s, "er.schema.get", json!({ "schema": sm.schema }))["notices"].as_array().unwrap().is_empty(), "the roles tell them apart");
     all_rules_hold(s.doc());
-    // Two without roles are noticed, not refused; giving one a role ends the notice.
     let plain = json!({ "from": sm.customer, "to": address, "from_end": "exactly-one", "to_end": "zero-or-more" });
     let first = run(&mut s, "er.relationship.add", plain.clone());
     run(&mut s, "er.relationship.add", plain);
@@ -2010,7 +1882,6 @@ fn an_entity_relates_to_itself_once_the_end_it_points_at_has_a_role() {
     let schema = run(&mut s, "er.schema.add", json!({ "name": "plant" }));
     let part = run(&mut s, "er.entity.add", json!({ "schema": schema, "name": "Part" }));
     run(&mut s, "er.attribute.add", json!({ "entity": part, "name": "part_id", "type": "BIGINT", "primary_key": true }));
-    // A hierarchy in the table itself: parent_part_id points at the parent.
     let tree = json!({ "from": part, "to": part, "from_end": "zero-or-one", "to_end": "zero-or-more", "create_foreign_key": true });
     assert_eq!(refused_on(&mut s, "er.relationship.add", tree.clone()), "create_foreign_key");
     let mut with_roles = tree;
@@ -2021,7 +1892,6 @@ fn an_entity_relates_to_itself_once_the_end_it_points_at_has_a_role() {
     assert_eq!(p["attributes"][1]["name"], "parent_part_id");
     assert_eq!((p["attributes"][1]["nullable"].as_bool(), p["foreign_keys"][0]["references"].as_str()), (Some(true), Some(part.as_str())));
     all_rules_hold(s.doc());
-    // A hierarchy in a mapping table: the roles name its columns and go to its relationships.
     let m2n = run(
         &mut s,
         "er.relationship.add",
@@ -2054,18 +1924,15 @@ fn roles_follow_the_end_a_key_points_to_in_every_shape() {
         let a = p["attributes"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap().clone();
         (a["name"].as_str().unwrap().to_string(), a["nullable"].as_bool().unwrap())
     };
-    // The many end first: the child is `from`, so the role at `to` names the column.
     let add = json!({ "from": part, "to": part, "from_end": "zero-or-more", "to_end": "zero-or-one", "from_role": "child", "to_role": "parent", "create_foreign_key": true });
     run(&mut s, "er.relationship.add", add);
     let fk = get(&mut s, "er.entity.get", json!({ "entity": part }))["foreign_keys"][0].clone();
     let fk_id = fk["id"].as_str().unwrap().to_string();
     assert_eq!(column(&mut s, fk["columns"][0].as_str().unwrap()), ("parent_part_id".to_string(), true));
-    // Pointed at another key without columns: the same end's role names the new column.
     round_trip(&mut s, "er.foreign-key.set-key", &json!({ "foreign_key": fk_id, "key": code_key }));
     let fk = get(&mut s, "er.entity.get", json!({ "entity": part }))["foreign_keys"][0].clone();
     assert_eq!(column(&mut s, fk["columns"][0].as_str().unwrap()), ("parent_code".to_string(), true));
     all_rules_hold(s.doc());
-    // A one-to-one names its column by the role and keeps it unique.
     let unit = run(&mut s, "er.entity.add", json!({ "schema": schema, "name": "Unit" }));
     run(&mut s, "er.attribute.add", json!({ "entity": unit, "name": "unit_id", "type": "INT", "primary_key": true }));
     let one = json!({ "from": unit, "to": part, "from_end": "exactly-one", "to_end": "zero-or-one", "from_role": "stock_unit", "create_foreign_key": true });
@@ -2073,7 +1940,6 @@ fn roles_follow_the_end_a_key_points_to_in_every_shape() {
     let p = get(&mut s, "er.entity.get", json!({ "entity": part }));
     assert_eq!(p["attributes"].as_array().unwrap().last().unwrap()["name"], "stock_unit_unit_id");
     assert_eq!(p["attributes"].as_array().unwrap().last().unwrap()["unique"], true);
-    // Refusals: an entity identifying itself, roles without a letter or a digit.
     let ident = json!({ "from": part, "to": part, "from_end": "exactly-one", "to_end": "zero-or-more", "from_role": "whole", "create_foreign_key": true, "identifying": true });
     assert_eq!(refused_on(&mut s, "er.relationship.add", ident), "identifying");
     assert_eq!(refused_on(&mut s, "er.relationship.add", json!({ "from": part, "to": unit, "to_role": "--" })), "to_role");
@@ -2085,14 +1951,12 @@ fn the_same_ends_notice_ignores_direction_and_case() {
     let mut s = session();
     let sm = sample(&mut s);
     let notices = |s: &mut Session| get(s, "er.schema.get", json!({ "schema": sm.schema }))["notices"].as_array().map(Vec::len).unwrap_or(0);
-    // places is Customer to Order; one the other way round with no roles joins the same ends.
     let back = run(&mut s, "er.relationship.add", json!({ "from": sm.order, "to": sm.customer }));
     assert_eq!(notices(&mut s), 2);
     run(&mut s, "er.relationship.set-roles", json!({ "relationship": sm.places, "from_role": "Buyer", "to_role": "" }));
     assert_eq!(notices(&mut s), 0);
     run(&mut s, "er.relationship.set-roles", json!({ "relationship": back, "from_role": "", "to_role": "buyer" }));
     assert_eq!(notices(&mut s), 2, "roles that differ only in case do not tell them apart");
-    // Two relationships of an entity with itself, with the roles swapped, are the same ends.
     let one = run(&mut s, "er.relationship.add", json!({ "from": sm.customer, "to": sm.customer, "from_role": "referrer", "to_role": "referred" }));
     let other = run(&mut s, "er.relationship.add", json!({ "from": sm.customer, "to": sm.customer, "from_role": "referred", "to_role": "referrer" }));
     let n = get(&mut s, "er.schema.get", json!({ "schema": sm.schema }))["notices"].clone();
@@ -2183,7 +2047,6 @@ fn ids_of(s: &Session, class: ClassId) -> Vec<String> {
     s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(class)).map(|o| s.doc().uuid(o).unwrap().to_string()).collect()
 }
 
-/// A random call against the store as it is.
 fn random_call(rng: &mut Rng, s: &Session) -> (&'static str, Json) {
     let schemas = ids_of(s, SCHEMA);
     let entities = ids_of(s, ENTITY);
@@ -2280,7 +2143,6 @@ fn a_foreign_key_without_columns_gets_new_ones_named_after_the_parent() {
 fn a_column_takes_its_size_default_generation_collation_and_description_with_the_rules() {
     let mut s = session();
     let sm = sample(&mut s);
-    // A varchar takes a length; a numeric a precision and a scale; an integer neither.
     let code = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "code", "type": "VARCHAR", "length": 32 }));
     let price = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "price", "type": "NUMERIC", "precision": 10, "scale": 2 }));
     assert_eq!(rules::type_display(s.doc(), obj(s.doc(), &code)), "VARCHAR(32)");
@@ -2297,23 +2159,19 @@ fn a_column_takes_its_size_default_generation_collation_and_description_with_the
         ("er.attribute.set-generation", json!({ "attribute": code, "generation": "computed-stored" })),
         ("er.attribute.set-generation", json!({ "attribute": code, "generation": "sometimes" })),
         ("element.describe", json!({ "element": sm.order, "text": " padded " })),
-        // A size belongs in its own parameter, never in the type's name.
         ("er.attribute.add", json!({ "entity": sm.order, "name": "x", "type": "VARCHAR(255)", "length": 255 })),
         ("er.attribute.set-type", json!({ "attribute": code, "type": "VARCHAR(255)" })),
-        // A new column takes its default and generation in the same call, under the same rules.
         ("er.attribute.add", json!({ "entity": sm.order, "name": "x", "type": "TEXT", "generation": "identity-always" })),
         (
             "er.attribute.add",
             json!({ "entity": sm.order, "name": "x", "type": "INTEGER", "generation": "computed-stored", "expression": "1", "default": "0" }),
         ),
-        // Only elements of the ER model take a description.
         ("element.describe", json!({ "element": skill, "text": "A skill is no element" })),
     ] {
         let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} was accepted"));
         assert!(!e.to_string().is_empty());
         assert_eq!(picture(s.doc()), before, "{cmd} {p} changed something");
     }
-    // A column lands with its default, generation and collation in one step.
     let total = run(
         &mut s,
         "er.attribute.add",
@@ -2322,7 +2180,6 @@ fn a_column_takes_its_size_default_generation_collation_and_description_with_the
     assert_eq!(rules::generation_of(s.doc(), obj(s.doc(), &total)), Generation::ComputedVirtual);
     assert_eq!(rules::text_of(s.doc(), obj(s.doc(), &total), attribute::EXPRESSION), "price * 2");
     run(&mut s, "er.attribute.remove", json!({ "attribute": total }));
-    // An identity column stays not null, whichever command would make it nullable.
     let qty = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "qty", "type": "INTEGER", "generation": "identity-by-default" }));
     let held = picture(s.doc());
     let e = s
@@ -2332,7 +2189,6 @@ fn a_column_takes_its_size_default_generation_collation_and_description_with_the
     assert_eq!(picture(s.doc()), held);
     assert!(!rules::is_nullable(s.doc(), obj(s.doc(), &qty)), "auto keeps an identity column not null");
     run(&mut s, "er.attribute.remove", json!({ "attribute": qty }));
-    // Default, a computed column, an identity column, a collation and descriptions round-trip.
     round_trip(&mut s, "er.attribute.set-default", &json!({ "attribute": code, "default": "'none'" }));
     round_trip(
         &mut s,
@@ -2356,8 +2212,6 @@ fn checks_and_indexes_are_named_constraints_of_a_table_and_go_with_their_columns
     let sm = sample(&mut s);
     let status = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "status", "type": "TEXT" }));
     let created = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "created_at", "type": "TIMESTAMP" }));
-    // A check holds an expression; an index its columns in order, each with a direction and a
-    // nulls order, or an expression instead of a column.
     round_trip(&mut s, "er.check.add", &json!({ "entity": sm.order, "expression": "total >= 0", "name": "ck_order_total_positive" }));
     let check = run(&mut s, "er.check.add", json!({ "entity": sm.order, "expression": "total >= 0" }));
     let index = json!({
@@ -2376,7 +2230,6 @@ fn checks_and_indexes_are_named_constraints_of_a_table_and_go_with_their_columns
     assert_eq!(o["indexes"][0]["columns"][1], json!({ "attribute": created, "expression": null, "direction": "descending", "nulls": "last" }));
     assert_eq!(o["indexes"][0]["columns"][2]["expression"], "lower(status)");
     assert_eq!((o["indexes"][0]["where"].as_str(), o["indexes"][0]["method"].as_str()), (Some("status <> 'cancelled'"), Some("btree")));
-    // Unnamed ones show a generated name; names are unique with the keys of the schema.
     assert_eq!(rules::display_name(s.doc(), obj(s.doc(), &check)), "ck_order_2");
     run(&mut s, "er.index.add", json!({ "entity": sm.order, "columns": [status] }));
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
@@ -2402,7 +2255,6 @@ fn checks_and_indexes_are_named_constraints_of_a_table_and_go_with_their_columns
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // Set replaces the columns and the fields; remove takes an index or a check whole.
     round_trip(
         &mut s,
         "er.index.set",
@@ -2411,7 +2263,6 @@ fn checks_and_indexes_are_named_constraints_of_a_table_and_go_with_their_columns
     round_trip(&mut s, "er.check.set", &json!({ "check": check, "expression": "total >= 1", "name": "ck_order_total" }));
     round_trip(&mut s, "er.check.remove", &json!({ "check": check }));
     round_trip(&mut s, "er.index.remove", &json!({ "index": ix2 }));
-    // A column that goes takes its index column; an index left without columns goes too.
     run(&mut s, "er.index.set", json!({ "index": ix, "columns": [status, created], "name": "ix_order_status_created" }));
     round_trip(&mut s, "er.attribute.remove", &json!({ "attribute": created }));
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
@@ -2422,10 +2273,6 @@ fn checks_and_indexes_are_named_constraints_of_a_table_and_go_with_their_columns
     all_rules_hold(s.doc());
 }
 
-/// A check's expression refused, of a table's check and of a domain's, and a domain's list of
-/// checks refused, carry their reason typed beside the English, which stays as it was: no
-/// expression, a text rule broken, too many checks, an item's key the list does not take, an item
-/// or an item's value of another shape, and a name twice (AR-499).
 #[test]
 fn a_checks_expression_and_a_domains_checks_refused_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -2488,8 +2335,6 @@ fn a_checks_expression_and_a_domains_checks_refused_carry_their_reason_typed() {
     assert_eq!(error.reason, Some(Reason::UnknownKey { key: String::new(), takes }));
 }
 
-/// A loaded document's check without an expression and domain check with a control character,
-/// which no command makes, are named in the project's check in the English it had (AR-499).
 #[test]
 fn a_loaded_checks_expression_problem_keeps_its_english() {
     let (mut st, m) = rooted_store();
@@ -2515,12 +2360,6 @@ fn a_loaded_checks_expression_problem_keeps_its_english() {
     }
 }
 
-/// An index's columns refused carry their reason typed beside the English, which stays as it was:
-/// too many, none, an item's key the list does not take, an item or an item's value of another
-/// shape, an id not given, malformed, of no element or of one removed, a column of another table,
-/// one twice, an expression that breaks a text rule, and an index column with both a column and an
-/// expression or with neither. The rules type too many columns, which the command finds first,
-/// themselves (AR-500).
 #[test]
 fn an_indexs_columns_refused_carry_their_reason_typed() {
     use archforge_engine::Reason;
@@ -2606,7 +2445,6 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     let follower = column(&mut s, &sm.order, "product_product_id");
     assert_eq!((follower["nullable"].as_bool(), follower["linked_to"].as_str()), (Some(false), Some(pid.as_str())));
     let fid = follower["id"].as_str().unwrap().to_string();
-    // (a) The parent end drives nullability, and nullability drives the parent end.
     round_trip(&mut s, "er.relationship.set-ends", &json!({ "relationship": rel, "from_end": "zero-or-one", "to_end": "zero-or-more" }));
     assert_eq!(column(&mut s, &sm.order, "product_product_id")["nullable"], true);
     run(&mut s, "er.relationship.set-ends", json!({ "relationship": rel, "from_end": "exactly-one", "to_end": "zero-or-more" }));
@@ -2618,7 +2456,6 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     assert_eq!(r["from_end"], "zero-or-one", "a nullable key column makes the parent end optional");
     assert_eq!(column(&mut s, &sm.order, "product_product_id")["linked_to"], Json::Null, "a direct edit clears the link");
     all_rules_hold(s.doc());
-    // (c) A follower follows name and type; its own edit frees it; unlink frees it too.
     let tag = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Tag" }));
     let tid = run(&mut s, "er.attribute.add", json!({ "entity": tag, "name": "tag_id", "type": "INT", "primary_key": true }));
     run(
@@ -2636,13 +2473,11 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     assert_eq!(refused_on(&mut s, "er.attribute.unlink", json!({ "attribute": follower })), "attribute");
     run(&mut s, "er.attribute.rename", json!({ "attribute": tid, "name": "tag_id" }));
     assert_eq!(column(&mut s, &sm.order, "tag_id")["id"], follower, "a freed column keeps its name");
-    // (b) A key that grows grows the foreign keys onto it; one that shrinks takes the followers.
     run(&mut s, "er.attribute.add", json!({ "entity": tag, "name": "scope", "type": "TEXT", "primary_key": true }));
     let o = get(&mut s, "er.entity.get", json!({ "entity": sm.order }));
     let fk_tag = o["foreign_keys"].as_array().unwrap().iter().find(|k| k["references"] == tag).unwrap().clone();
     assert_eq!(fk_tag["columns"].as_array().map(Vec::len), Some(2));
     assert!(column(&mut s, &sm.order, "tag_scope")["linked_to"].as_str().is_some());
-    // An index on the follower goes with it; the shrink leaves every rule holding.
     let scope_follower = column(&mut s, &sm.order, "tag_scope")["id"].as_str().unwrap().to_string();
     run(&mut s, "er.index.add", json!({ "entity": sm.order, "columns": [scope_follower] }));
     round_trip(&mut s, "er.primary-key.set", &json!({ "entity": tag, "columns": [tid], "name": "" }));
@@ -2651,7 +2486,6 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": sm.order }))["indexes"].as_array().map(Vec::len), Some(0), "its index went too");
     assert_eq!(column(&mut s, &sm.order, "tag_id")["id"], follower, "the freed column stays");
     all_rules_hold(s.doc());
-    // A chain of identifying keys follows a rename all the way down, and never closes into a cycle.
     let oid = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "order_id", "type": "BIGINT", "primary_key": true }));
     let line = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Line" }));
     let identifying = |from: &str, to: &str| json!({ "from": from, "to": to, "from_end": "exactly-one", "to_end": "zero-or-more", "create_foreign_key": true, "identifying": true });
@@ -2672,7 +2506,6 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     run(&mut s, "er.relationship.remove", json!({ "relationship": back }));
     run(&mut s, "er.attribute.rename", json!({ "attribute": oid, "name": "order_id" }));
     all_rules_hold(s.doc());
-    // (d) A pure mapping table collapses into the many-to-many line it stood for, on the diagram too.
     let m2m = run(
         &mut s,
         "er.relationship.add",
@@ -2704,8 +2537,6 @@ fn relationships_and_keys_agree_through_nullability_growing_keys_links_and_colla
     all_rules_hold(s.doc());
 }
 
-/// Runs a command that must be refused, and checks it changed nothing and carries `reason` typed
-/// beside the English `message`, under `key`.
 fn refused_typed(s: &mut Session, cmd: &str, p: Json, key: &str, reason: archforge_engine::Reason, message: &str) {
     let before = picture(s.doc());
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is refused") };
@@ -2713,12 +2544,6 @@ fn refused_typed(s: &mut Session, cmd: &str, p: Json, key: &str, reason: archfor
     assert_eq!(picture(s.doc()), before, "{cmd} {p} changed something");
 }
 
-/// A relationship that does not resolve into a mapping table, a table that does not collapse back
-/// into a relationship, and one that cannot be associative are refused with the rule typed beside
-/// the English, which stays as it was: one-to-many, an end without a primary key, not two foreign
-/// keys, one that stands for no relationship, a relationship, a column, a unique constraint, a
-/// check or an index of its own, columns outside the primary key, and none or one foreign key
-/// within it (AR-505).
 #[test]
 fn a_mapping_table_refused_carries_its_rule_typed() {
     use archforge_engine::{MappingRule as M, Reason};
@@ -2747,14 +2572,12 @@ fn a_mapping_table_refused_carries_its_rule_typed() {
         refused_typed(&mut s, collapse, json!({ "entity": m }), "entity", rule(r), message);
         s.undo().unwrap();
     }
-    // Two foreign keys of relationships that do not identify: their columns are outside a key.
     let outside = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Outside" }));
     for from in [&sm.customer, &sm.order] {
         run(&mut s, "er.relationship.add", json!({ "from": from, "to": outside, "create_foreign_key": true }));
     }
     let message = "its columns are not all in its primary key";
     refused_typed(&mut s, collapse, json!({ "entity": outside }), "entity", rule(M::ColumnsOutsideKey), message);
-    // Made a mapping table by its primary key, it keeps both foreign keys' columns in it.
     let attributes = get(&mut s, "er.entity.get", json!({ "entity": outside }))["attributes"].clone();
     let ids: Vec<Json> = attributes.as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
     run(&mut s, "er.primary-key.set", json!({ "entity": outside, "columns": ids, "name": "pk_outside" }));
@@ -2763,14 +2586,12 @@ fn a_mapping_table_refused_carries_its_rule_typed() {
     let why = Box::new(rule(M::KeysInPrimaryKey { table: "Outside".into(), keys: 1 }));
     let breaks = Reason::WouldBreak { kind: "table", name: "Outside".into(), why };
     refused_typed(&mut s, "er.primary-key.set", json!({ "entity": outside, "columns": [ids[0]], "name": "pk_outside" }), "columns", breaks, message);
-    // Two foreign keys of no relationship.
     let loose = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Loose" }));
     for (references, name) in [(&sm.customer, "fk_customer"), (&sm.order, "fk_order")] {
         run(&mut s, "er.foreign-key.add", json!({ "entity": loose, "references": references, "name": name }));
     }
     let none = rule(M::NoRelationship { foreign_key: "fk_customer".into() });
     refused_typed(&mut s, collapse, json!({ "entity": loose }), "entity", none, "the foreign key fk_customer realises no relationship");
-    // An entity with none, and one with one, foreign key within its primary key.
     let associative = json!({ "entity": sm.order, "kind": "associative" });
     let message = "a mapping table needs two foreign keys within its primary key; Order has 0";
     refused_typed(&mut s, kind, associative, "kind", rule(M::KeysInPrimaryKey { table: "Order".into(), keys: 0 }), message);
@@ -2781,9 +2602,6 @@ fn a_mapping_table_refused_carries_its_rule_typed() {
     refused_typed(&mut s, kind, json!({ "entity": m, "kind": "associative" }), "kind", one, message);
 }
 
-/// A loaded document's many-to-many relationship that lacks an end, and a table whose two foreign
-/// keys point at no key, which no command makes, refuse resolve and collapse with the rule typed,
-/// the foreign key named by its id when it has no name (AR-505).
 #[test]
 fn a_loaded_relationship_without_an_end_or_a_key_is_refused_with_its_rule_typed() {
     use archforge_engine::{MappingRule as M, Reason};
@@ -2815,8 +2633,6 @@ fn a_loaded_relationship_without_an_end_or_a_key_is_refused_with_its_rule_typed(
 
 #[test]
 fn a_cycle_of_identifying_keys_in_a_loaded_document_cannot_grow_and_a_self_key_onto_a_unique_may_identify() {
-    // Past the commands' refusals (a document from a file could carry it): A identifies B and B
-    // identifies A. Growing either key runs around the circle until the budget refuses it.
     let (mut st, _) = rooted_store();
     let m = st.alive().find(|o| st.class_of(*o).ok() == Some(MODEL)).unwrap();
     let s = st.create(SCHEMA).unwrap();
@@ -2870,7 +2686,6 @@ fn a_cycle_of_identifying_keys_in_a_loaded_document_cannot_grow_and_a_self_key_o
     let EngineError::Failed { error, .. } = e else { panic!("refused by the handler") };
     assert_eq!(error.reason, Some(archforge_engine::Reason::TooDeep { kind: "key", max: 32 }), "typed from inside the step (AR-493)");
     assert_eq!(picture(s.doc()), before, "nothing of the attempt stays");
-    // A self-reference onto a unique key may identify: it cannot recurse.
     let mut s = session();
     let sm = sample(&mut s);
     let code = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "code", "type": "INT", "unique": true }));
@@ -2881,9 +2696,6 @@ fn a_cycle_of_identifying_keys_in_a_loaded_document_cannot_grow_and_a_self_key_o
     all_rules_hold(s.doc());
 }
 
-/// An enum type's literals refused, from enum add and set, are typed of the kind `"enum literal"`
-/// beside the English, which stays as it was: none, too many, one that is no text, no name (cut
-/// to its first 40 characters, the empty one too) or given twice (AR-498).
 #[test]
 fn an_enum_types_literals_refused_are_typed() {
     use archforge_engine::Reason;
@@ -2922,21 +2734,16 @@ fn an_enum_types_literals_refused_are_typed() {
         assert_eq!((error.reason, error.message, error.key.as_deref()), (Some(reason), message, Some("literals")), "{cmd} {p}");
         assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
     }
-    // Too many is refused before each literal is read, so the rule's own count, which a loaded
-    // document's Problems reach, is typed alike.
     let problem = archforge_er::rules::literals_problem(&vec![String::from("a"); 257]).expect("257 are too many");
     assert_eq!(
         (problem.to_string(), problem.reason),
         ("an enum type has at most 256 literals".to_string(), Reason::TooMany { kind: "enum literal", max: 256 })
     );
-    // At each rule's edge the literals are taken: 256 of them, and one of 128 characters.
     let most: Vec<String> = (0..256).map(|n| format!("l{n}")).collect();
     run(&mut s, "er.enum.set", json!({ "enum": en, "name": "state", "literals": most }));
     run(&mut s, "er.enum.set", json!({ "enum": en, "name": "state", "literals": [&long[..128]] }));
 }
 
-/// A domain or an enum type that columns take stays, typed with its name, the first five columns as
-/// `table.column` and how many take it in all; the English stays as it was (AR-498).
 #[test]
 fn removing_a_type_columns_take_is_refused_typed_with_the_columns() {
     use archforge_engine::{Reason, TypeInUse};
@@ -2971,8 +2778,6 @@ fn removing_a_type_columns_take_is_refused_typed_with_the_columns() {
     }
 }
 
-/// A loaded document's enum type, table and column without names, which no command makes, are
-/// named by their ids in the typed refusal to remove the type, never as empty names (AR-498).
 #[test]
 fn an_unnamed_type_in_use_is_named_by_its_id() {
     let (mut st, m) = rooted_store();
@@ -2997,7 +2802,6 @@ fn an_unnamed_type_in_use_is_named_by_its_id() {
 fn domains_and_enum_types_type_columns_under_the_schemas_rules() {
     let mut s = session();
     let sm = sample(&mut s);
-    // A domain and an enum type, each named once in the schema's namespace with the tables.
     let domain = json!({
         "schema": sm.schema, "name": "email_address", "base_type": "VARCHAR", "length": 255, "not_null": true,
         "checks": ["position('@' in value) > 1", { "expression": "length(value) > 3", "name": "ck_email_len" }],
@@ -3009,7 +2813,6 @@ fn domains_and_enum_types_type_columns_under_the_schemas_rules() {
     let en = run(&mut s, "er.enum.add", json!({ "schema": sm.schema, "name": "order_status", "literals": ["pending", "paid", "shipped"] }));
     let sg = get(&mut s, "er.schema.get", json!({ "schema": sm.schema }));
     assert_eq!(sg["enums"][0]["literals"], json!(["pending", "paid", "shipped"]));
-    // Columns take them: rows show the type's name, the rules see the base type and its size.
     let email = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "email", "domain": dom }));
     let status = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "status", "enum": en, "default": "'paid'" }));
     assert_eq!(rules::type_display(s.doc(), obj(s.doc(), &email)), "email_address");
@@ -3043,8 +2846,6 @@ fn domains_and_enum_types_type_columns_under_the_schemas_rules() {
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // Clearing a domain column's own default is fine; moving a column with a default onto a domain
-    // drops the default, since the domain's counts.
     run(&mut s, "er.attribute.set-default", json!({ "attribute": email, "default": "" }));
     let dated = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "dated", "type": "TEXT", "default": "'x'", "collation": "C" }));
     run(&mut s, "er.attribute.set-type", json!({ "attribute": dated, "domain": dom }));
@@ -3054,7 +2855,6 @@ fn domains_and_enum_types_type_columns_under_the_schemas_rules() {
     assert_eq!(rules::text_of(s.doc(), obj(s.doc(), &dated), attribute::DEFAULT), "");
     assert_eq!(rules::text_of(s.doc(), obj(s.doc(), &dated), attribute::COLLATION), "");
     run(&mut s, "er.attribute.remove", json!({ "attribute": dated }));
-    // A type name takes the domain's place and back; the enum's literals change under its default.
     round_trip(&mut s, "er.attribute.set-type", &json!({ "attribute": email, "type": "TEXT" }));
     run(&mut s, "er.attribute.set-type", json!({ "attribute": email, "type": "TEXT" }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": sm.customer }))["attributes"][1]["domain"], Json::Null);
@@ -3062,7 +2862,6 @@ fn domains_and_enum_types_type_columns_under_the_schemas_rules() {
     round_trip(&mut s, "er.enum.set", &json!({ "enum": en, "name": "order_state", "literals": ["pending", "paid"] }));
     round_trip(&mut s, "er.domain.set", &json!({ "domain": dom, "name": "email_address", "base_type": "VARCHAR", "length": 320, "default": "''" }));
     all_rules_hold(s.doc());
-    // Unused types go; a used one stays until its columns are retyped.
     run(&mut s, "er.attribute.set-type", json!({ "attribute": email, "type": "TEXT" }));
     round_trip(&mut s, "er.domain.remove", &json!({ "domain": dom }));
     run(&mut s, "er.attribute.remove", json!({ "attribute": status }));
@@ -3079,7 +2878,6 @@ fn subtypes_share_their_supertypes_key_and_keep_it_in_step() {
     let kind = run(&mut s, "er.attribute.add", json!({ "entity": party, "name": "party_type", "type": "TEXT" }));
     let person = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Person" }));
     let company = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Company" }));
-    // Table per type: each subtype gets the supertype's key as its own, linked and identifying.
     round_trip(&mut s, "er.generalization.add", &json!({ "supertype": party, "subtype": person }));
     let g_company = run(&mut s, "er.generalization.add", json!({ "supertype": party, "subtype": company }));
     let g_person = get(&mut s, "er.schema.get", json!({ "schema": sm.schema }))["generalizations"][0]["id"].as_str().unwrap().to_string();
@@ -3094,11 +2892,9 @@ fn subtypes_share_their_supertypes_key_and_keep_it_in_step() {
     let r = relationship(&mut s, &sm.schema, &key_rel);
     assert_eq!((r["from_end"].as_str(), r["to_end"].as_str(), r["identifying"].as_bool()), (Some("exactly-one"), Some("zero-or-one"), Some(true)));
     all_rules_hold(s.doc());
-    // The key follows the supertype: a rename reaches the subtypes' key columns.
     run(&mut s, "er.attribute.rename", json!({ "attribute": pid, "name": "id" }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": company }))["attributes"][0]["name"], "id");
     run(&mut s, "er.attribute.rename", json!({ "attribute": pid, "name": "party_id" }));
-    // The set facts live on the supertype; a mapping change removes and brings back the keys.
     round_trip(
         &mut s,
         "er.entity.set-subtyping",
@@ -3123,7 +2919,6 @@ fn subtypes_share_their_supertypes_key_and_keep_it_in_step() {
     );
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": person }))["attributes"][0]["name"], "party_id");
     all_rules_hold(s.doc());
-    // A supertype without a key gives its subtypes theirs when it gets one.
     let asset = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Asset" }));
     let car = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Car" }));
     run(&mut s, "er.generalization.add", json!({ "supertype": asset, "subtype": car }));
@@ -3131,8 +2926,6 @@ fn subtypes_share_their_supertypes_key_and_keep_it_in_step() {
     run(&mut s, "er.attribute.add", json!({ "entity": asset, "name": "asset_id", "type": "UUID", "primary_key": true }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": car }))["attributes"][0]["name"], "asset_id");
     all_rules_hold(s.doc());
-    // Refusals: itself, a second supertype, a circle, another schema, a foreign discriminator,
-    // a mapping word, and the subtype key on its own.
     let other = run(&mut s, "er.schema.add", json!({ "name": "other" }));
     let elsewhere = run(&mut s, "er.entity.add", json!({ "schema": other, "name": "Elsewhere" }));
     for (cmd, p, key) in [
@@ -3146,12 +2939,10 @@ fn subtypes_share_their_supertypes_key_and_keep_it_in_step() {
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // A generalization draws on a diagram from the subtype to the supertype.
     let d = run(&mut s, "diagram.add", json!({ "kind": archforge_er::DIAGRAM_KIND, "element": sm.schema }));
     let n_party = run(&mut s, "diagram.place", json!({ "diagram": d, "element": party, "x": 200, "y": 0 }));
     let n_person = run(&mut s, "diagram.place", json!({ "diagram": d, "element": person, "x": 0, "y": 300 }));
     round_trip(&mut s, "diagram.connect", &json!({ "diagram": d, "element": g_person, "source": n_person, "target": n_party }));
-    // Removing a generalization takes its key; removing the supertype takes its generalizations.
     round_trip(&mut s, "er.generalization.remove", &json!({ "generalization": g_company }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": company }))["attributes"].as_array().map(Vec::len), Some(0));
     round_trip(&mut s, "er.entity.remove", &json!({ "entity": party }));
@@ -3165,7 +2956,6 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     let mut s = session();
     let sm = sample(&mut s);
     let table = |s: &mut Session, name: &str| run(s, "er.entity.add", json!({ "schema": sm.schema, "name": name }));
-    // A key set later with er.primary-key.set reaches the subtypes.
     let party = table(&mut s, "Party");
     let pid = run(&mut s, "er.attribute.add", json!({ "entity": party, "name": "party_id", "type": "BIGINT" }));
     let person = table(&mut s, "Person");
@@ -3175,7 +2965,6 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     round_trip(&mut s, "er.primary-key.set", &json!({ "entity": party, "columns": [pid], "name": "" }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": employee }))["attributes"][0]["name"], "party_id", "three levels down");
     all_rules_hold(s.doc());
-    // A piece of a subtype key does not go on its own; a call that takes its table along may.
     let follower = get(&mut s, "er.entity.get", json!({ "entity": person }))["attributes"][0]["id"].as_str().unwrap().to_string();
     for (cmd, p, key) in [
         ("er.attribute.remove", json!({ "attribute": follower }), "attribute"),
@@ -3184,13 +2973,11 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // Removing the upper link of a three-level chain takes the keys below it cleanly.
     let g_upper = get(&mut s, "er.schema.get", json!({ "schema": sm.schema }))["generalizations"][0]["id"].as_str().unwrap().to_string();
     round_trip(&mut s, "er.generalization.remove", &json!({ "generalization": g_upper }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": employee }))["attributes"].as_array().map(Vec::len), Some(0));
     all_rules_hold(s.doc());
     s.undo().unwrap();
-    // Removing the supertype's key column takes the subtype keys with it and leaves no broken link.
     round_trip(&mut s, "er.attribute.remove", &json!({ "attribute": pid }));
     all_rules_hold(s.doc());
     s.undo().unwrap();
@@ -3200,7 +2987,6 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     round_trip(&mut s, "er.entity.remove", &json!({ "entity": party }));
     all_rules_hold(s.doc());
     s.undo().unwrap();
-    // A table identified by another cannot become that table's supertype.
     let a = table(&mut s, "A");
     run(&mut s, "er.attribute.add", json!({ "entity": a, "name": "a_id", "type": "INT", "primary_key": true }));
     let b = table(&mut s, "B");
@@ -3212,7 +2998,6 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     );
     assert_eq!(refused_on(&mut s, "er.generalization.add", json!({ "supertype": a, "subtype": b })), "subtype");
     all_rules_hold(s.doc());
-    // A chain deeper than the budget is refused, without a deep recursion.
     let mut chain = vec![table(&mut s, "L0")];
     for i in 1..=31 {
         let next = table(&mut s, &format!("L{i}"));
@@ -3221,13 +3006,10 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     }
     let last = table(&mut s, "L32");
     assert_eq!(refused_on(&mut s, "er.generalization.add", json!({ "supertype": chain[31], "subtype": last })), "subtype");
-    // Thirty-one levels take a key added at the top in one step, all the way down, and a second
-    // key column after it.
     run(&mut s, "er.attribute.add", json!({ "entity": chain[0], "name": "id", "type": "INT", "primary_key": true }));
     run(&mut s, "er.attribute.add", json!({ "entity": chain[0], "name": "region", "type": "TEXT", "primary_key": true }));
     assert_eq!(get(&mut s, "er.entity.get", json!({ "entity": chain[31] }))["attributes"].as_array().map(Vec::len), Some(2));
     all_rules_hold(s.doc());
-    // A wider subtype's own key column cannot go: its key goes whole, and the subtype key with it.
     let wide = table(&mut s, "Wide");
     run(&mut s, "er.attribute.add", json!({ "entity": wide, "name": "wide_id", "type": "INT", "primary_key": true }));
     run(&mut s, "er.generalization.add", json!({ "supertype": a, "subtype": wide }));
@@ -3236,10 +3018,6 @@ fn subtype_keys_hold_through_chains_later_keys_removals_and_circles() {
     all_rules_hold(s.doc());
 }
 
-/// A subtype refused carries its reason typed beside the English, which stays as it was: a table
-/// its own subtype, tables of two schemas, a subtype with a supertype already, a circle, identifying
-/// keys that would run in a cycle, a chain too deep, a discriminator of another table, and a part
-/// of a subtype's key changed on its own (AR-506).
 #[test]
 fn a_subtype_refused_carries_its_reason_typed() {
     use archforge_engine::Reason;
@@ -3320,10 +3098,6 @@ fn a_subtype_refused_carries_its_reason_typed() {
     }
 }
 
-/// A loaded document's subtypes that a command could never make, refused from inside the step with
-/// their reason typed and the document as it was: two tables subtypes of each other, whose keys a
-/// mapping change would make, and a chain deeper than the budget, which a key at its top would
-/// reach (AR-506).
 #[test]
 fn a_loaded_circle_or_too_deep_chain_of_subtypes_is_refused_typed() {
     let (mut st, m) = rooted_store();
@@ -3380,8 +3154,6 @@ fn a_loaded_circle_or_too_deep_chain_of_subtypes_is_refused_typed() {
 
 #[test]
 fn removing_the_top_of_a_very_deep_loaded_chain_is_refused_not_a_crash() {
-    // Two hundred keyed subtype levels built straight into a store, past the commands' limit, as a
-    // loaded document could carry them.
     let (mut st, _) = rooted_store();
     let m = st.alive().find(|o| st.class_of(*o).ok() == Some(MODEL)).unwrap();
     let s = st.create(SCHEMA).unwrap();
@@ -3434,7 +3206,6 @@ fn removing_the_top_of_a_very_deep_loaded_chain_is_refused_not_a_crash() {
     let EngineError::Failed { error, .. } = e else { panic!("refused by the handler") };
     assert_eq!(error.reason, Some(archforge_engine::Reason::TooDeep { kind: "key", max: 128 }), "typed from inside the step (AR-493)");
     assert_eq!(picture(session.doc()), before, "nothing of the attempt stays");
-    // Removing the table, its schema or the selection reaches as deep, and keeps the reason (AR-508).
     for (cmd, p, key) in [
         ("er.entity.remove", json!({ "entity": top }), "entity"),
         ("er.schema.remove", json!({ "schema": schema }), "schema"),
@@ -3458,7 +3229,6 @@ fn sequences_and_views_belong_to_a_schema_under_its_rules() {
     let other = run(&mut s, "er.schema.add", json!({ "name": "crm" }));
     let elsewhere = run(&mut s, "er.entity.add", json!({ "schema": other, "name": "Contact" }));
     let foreign_col = run(&mut s, "er.attribute.add", json!({ "entity": elsewhere, "name": "id", "type": "BIGINT" }));
-    // A sequence owned by a column of its schema; its bounds are whole numbers kept as text.
     let seq = json!({
         "schema": sm.schema, "name": "order_no", "start": 1000, "increment": 1, "minimum": "1000", "maximum": "+99999999", "owned_by": sm.key,
     });
@@ -3474,7 +3244,6 @@ fn sequences_and_views_belong_to_a_schema_under_its_rules() {
     );
     assert_eq!((&sg["views"][0]["materialized"], sg["views"][0]["query"].as_str().map(|q| q.lines().count())), (&json!(true), Some(3)));
     all_rules_hold(s.doc());
-    // Tables, types, sequences and views share one namespace; the numbers keep their rules.
     for (cmd, p, key) in [
         ("er.sequence.add", json!({ "schema": sm.schema, "name": "customer" }), "name"),
         ("er.view.add", json!({ "schema": sm.schema, "name": "ORDER_NO", "query": "select 1" }), "name"),
@@ -3496,7 +3265,6 @@ fn sequences_and_views_belong_to_a_schema_under_its_rules() {
     ] {
         assert_eq!(refused_on(&mut s, cmd, p.clone()), key, "{cmd} {p}");
     }
-    // A sequence counts down and cycles; a view changes its query and drops its rows.
     round_trip(
         &mut s,
         "er.sequence.set",
@@ -3506,7 +3274,6 @@ fn sequences_and_views_belong_to_a_schema_under_its_rules() {
     let sg = get(&mut s, "er.schema.get", json!({ "schema": sm.schema }));
     assert_eq!((&sg["sequences"][0]["owned_by"], &sg["sequences"][0]["minimum"]), (&Json::Null, &json!(-5)));
     assert_eq!(sg["views"][0]["materialized"], json!(false));
-    // The column that owns a sequence goes; the sequence stays and forgets it, and undo brings it back.
     let no = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "no", "type": "BIGINT" }));
     run(&mut s, "er.sequence.set", json!({ "sequence": q, "name": "countdown", "owned_by": no }));
     round_trip(&mut s, "er.attribute.remove", &json!({ "attribute": no }));
@@ -3516,7 +3283,6 @@ fn sequences_and_views_belong_to_a_schema_under_its_rules() {
     run(&mut s, "er.entity.remove", json!({ "entity": sm.order }));
     assert_eq!(get(&mut s, "er.schema.get", json!({ "schema": sm.schema }))["sequences"][0]["owned_by"], Json::Null);
     all_rules_hold(s.doc());
-    // They go one at a time or together with the Delete key's command.
     round_trip(&mut s, "element.remove", &json!({ "ids": [q, v] }));
     s.undo().unwrap();
     round_trip(&mut s, "er.sequence.remove", &json!({ "sequence": q }));
@@ -3530,7 +3296,6 @@ fn keys_and_relationships_cross_schemas_and_go_with_either_schema() {
     let sm = sample(&mut s);
     let crm = run(&mut s, "er.schema.add", json!({ "name": "crm" }));
     let contact = run(&mut s, "er.entity.add", json!({ "schema": crm, "name": "Contact" }));
-    // A relationship from a table of shop to one of crm brings its key; it lives in the child's schema.
     let across = json!({ "from": sm.customer, "to": contact, "from_end": "exactly-one", "to_end": "zero-or-more", "create_foreign_key": true });
     round_trip(&mut s, "er.relationship.add", &across);
     let r = get(&mut s, "er.schema.get", json!({ "schema": crm }))["relationships"][0]["id"].as_str().unwrap().to_string();
@@ -3538,11 +3303,9 @@ fn keys_and_relationships_cross_schemas_and_go_with_either_schema() {
     assert!(relationship(&mut s, &sm.schema, &r).is_null(), "and not shop's");
     let c = get(&mut s, "er.entity.get", json!({ "entity": contact }));
     assert_eq!(c["attributes"][0]["name"], "customer_id");
-    // A foreign key of its own points into the other schema too.
     let owner = run(&mut s, "er.attribute.add", json!({ "entity": contact, "name": "owner", "type": "BIGINT" }));
     round_trip(&mut s, "er.foreign-key.add", &json!({ "entity": contact, "references": sm.customer, "columns": [owner] }));
     all_rules_hold(s.doc());
-    // A many-to-many relationship across schemas resolves into a mapping table of its schema.
     let tag = run(&mut s, "er.entity.add", json!({ "schema": crm, "name": "Tag" }));
     run(&mut s, "er.attribute.add", json!({ "entity": tag, "name": "id", "type": "BIGINT", "primary_key": true }));
     let tagged = run(&mut s, "er.relationship.add", json!({ "from": sm.customer, "to": tag, "from_end": "zero-or-more", "to_end": "zero-or-more" }));
@@ -3555,15 +3318,12 @@ fn keys_and_relationships_cross_schemas_and_go_with_either_schema() {
         .collect();
     assert!(names.iter().any(|n| n == "customer_tag"), "{names:?}");
     all_rules_hold(s.doc());
-    // Generalizations stay inside one schema.
     assert_eq!(refused_on(&mut s, "er.generalization.add", json!({ "supertype": sm.customer, "subtype": contact })), "subtype");
-    // Either schema goes with everything that reaches into it; undo brings it all back.
     round_trip(&mut s, "er.schema.remove", &json!({ "schema": crm }));
     all_rules_hold(s.doc());
     s.undo().unwrap();
     round_trip(&mut s, "er.schema.remove", &json!({ "schema": sm.schema }));
     all_rules_hold(s.doc());
-    // Only Tag's own relationship to the mapping table stays; the table is a regular one again.
     let left = get(&mut s, "er.schema.get", json!({ "schema": crm }));
     assert_eq!(left["relationships"].as_array().map(Vec::len), Some(1));
     let mapping = left["entities"].as_array().unwrap().iter().find(|e| e["name"] == "customer_tag").cloned().unwrap();
@@ -3575,24 +3335,19 @@ fn keys_and_relationships_cross_schemas_and_go_with_either_schema() {
 fn view_queries_sequence_owners_and_types_of_another_schema_keep_their_limits() {
     let mut s = session();
     let sm = sample(&mut s);
-    // A query as long as the store keeps is fine; one character more is refused under its name.
     let longest = "x".repeat(rules::MAX_QUERY);
     run(&mut s, "er.view.add", json!({ "schema": sm.schema, "name": "v", "query": longest }));
     let longer = "x".repeat(rules::MAX_QUERY + 1);
     assert_eq!(refused_on(&mut s, "er.view.add", json!({ "schema": sm.schema, "name": "w", "query": longer })), "query");
     assert_eq!(refused_on(&mut s, "er.view.add", json!({ "schema": sm.schema, "name": "w", "query": "select 1\u{202E}" })), "query");
-    // A sequence is owned by a whole-number column only.
     let note = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "note", "type": "TEXT" }));
     assert_eq!(refused_on(&mut s, "er.sequence.add", json!({ "schema": sm.schema, "name": "q", "owned_by": note })), "owned_by");
-    // An owner retyped later stays, and the sequence still saves with it unchanged.
     let no = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "no", "type": "BIGINT" }));
     let q = run(&mut s, "er.sequence.add", json!({ "schema": sm.schema, "name": "q", "owned_by": no }));
     run(&mut s, "er.attribute.set-type", json!({ "attribute": no, "type": "TEXT" }));
     run(&mut s, "er.sequence.set", json!({ "sequence": q, "name": "q_renamed", "owned_by": no }));
     assert_eq!(refused_on(&mut s, "er.sequence.set", json!({ "sequence": q, "name": "q_renamed", "owned_by": note })), "owned_by");
     run(&mut s, "er.sequence.remove", json!({ "sequence": q }));
-    // A key column in another schema follows its target's domain; when the domain's schema goes,
-    // the column keeps the base type and size.
     let ident = run(&mut s, "er.domain.add", json!({ "schema": sm.schema, "name": "ident", "base_type": "NUMERIC", "precision": 18, "scale": 0 }));
     run(&mut s, "er.attribute.set-type", json!({ "attribute": sm.key, "domain": ident }));
     let crm = run(&mut s, "er.schema.add", json!({ "name": "crm" }));
@@ -3612,8 +3367,6 @@ fn view_queries_sequence_owners_and_types_of_another_schema_keep_their_limits() 
     all_rules_hold(s.doc());
 }
 
-/// A sequence's numbers and owner and a view's query refused carry their reason typed beside the
-/// English, which stays as it was, under the parameter's key (AR-507).
 #[test]
 fn sequence_numbers_owners_and_view_queries_refused_carry_their_reason_typed() {
     use archforge_engine::{Reason as R, SequenceRule::*};
@@ -3679,9 +3432,6 @@ fn sequence_numbers_owners_and_view_queries_refused_carry_their_reason_typed() {
     }
 }
 
-/// A loaded document's column that belongs to no table, which no command makes, cannot own a
-/// sequence, named by its id when it has no name; what is no column at all, which the command's
-/// id check refuses first, is typed by the rule as no column (AR-507).
 #[test]
 fn a_column_of_no_table_or_no_column_cannot_own_a_sequence_typed() {
     let (mut st, m) = rooted_store();
@@ -3710,7 +3460,6 @@ fn a_schema_never_holds_two_relationships_of_one_name() {
     let mut s = session();
     let sm = sample(&mut s);
     let line = run(&mut s, "er.entity.add", json!({ "schema": sm.schema, "name": "Line" }));
-    // A second "places" is refused, on add and on rename; unnamed ones may be many.
     let again = json!({ "from": sm.order, "to": line, "from_end": "exactly-one", "to_end": "zero-or-more", "name": "places" });
     assert_eq!(refused_on(&mut s, "er.relationship.add", again), "name");
     let holds = run(
@@ -3722,7 +3471,6 @@ fn a_schema_never_holds_two_relationships_of_one_name() {
     run(&mut s, "er.relationship.rename", json!({ "relationship": holds, "name": "holds" }));
     run(&mut s, "er.relationship.rename", json!({ "relationship": holds, "name": "" }));
     run(&mut s, "er.relationship.add", json!({ "from": sm.customer, "to": line, "from_end": "exactly-one", "to_end": "zero-or-more" }));
-    // What the commands leave, a project can read back.
     assert_eq!(s.doc().validate_all(), vec![]);
 }
 
@@ -3730,15 +3478,12 @@ fn a_schema_never_holds_two_relationships_of_one_name() {
 fn binary_and_varbinary_take_a_length() {
     let mut s = session();
     let sm = sample(&mut s);
-    // A project's own ids: BINARY(16).
     let id = run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "uuid", "type": "BINARY", "length": 16 }));
     let a = s.doc().by_uuid(archforge_mof::Uuid::parse(&id).unwrap()).unwrap();
     assert_eq!(archforge_er::rules::type_display(s.doc(), a), "BINARY(16)");
     run(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "blob", "type": "varbinary", "length": 65535 }));
-    // BINARY holds at most 255 bytes; the size never goes into the name.
     assert_eq!(refused_on(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "big", "type": "BINARY", "length": 256 })), "length");
     assert_eq!(refused_on(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": "named", "type": "BINARY(16)" })), "type");
-    // A domain on BINARY(16), as the project model uses.
     run(&mut s, "er.domain.add", json!({ "schema": sm.schema, "name": "uuid16", "base_type": "BINARY", "length": 16 }));
 }
 
@@ -3748,12 +3493,10 @@ fn an_er_element_and_a_core_folder_are_named_by_the_shared_lookup() {
     let sm = sample(&mut s);
     let st = s.doc();
     let obj = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
-    // The schema, a table, a column and a relationship, each by its own name property.
     for (id, name) in [(&sm.schema, "shop"), (&sm.customer, "Customer"), (&sm.key, "id"), (&sm.places, "places")] {
         assert_eq!(archforge_core::name_of(st, obj(id)), name);
         assert_eq!(archforge_er::rules::name_of(st, obj(id)), name, "ER's lookup is the shared one");
     }
-    // The model root is the core's: named through the core's own name property.
     let (mut st, root) = rooted_store();
     assert_eq!(archforge_core::name_of(&st, root), "", "an unnamed root has no name");
     st.set(root, archforge_core::named_element::NAME, archforge_mof::Value::str("Shop")).unwrap();

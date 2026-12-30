@@ -1,10 +1,3 @@
-//! Three people's branches made at random and merged in Dolt, two at a time and in both directions,
-//! up to five times in a row: merged branches among themselves and with ones that have gone on since,
-//! with the same step taken on both now and then and earlier versions restored in between. Whether a
-//! merge is refused is not judged, only that both directions agree, and that a clean one keeps what
-//! every merge must ([`joined`]). The gate runs few rounds; `MERGE_ROUNDS` and `MERGE_SEED` run more
-//! of them, others, and so does the long run.
-
 use archforge_diagram::DIAGRAM;
 use archforge_er::{ATTRIBUTE, ENTITY, RELATIONSHIP};
 use archforge_mof::ClassId;
@@ -18,11 +11,9 @@ use archforge_uml::{
 use super::merging::{Base, Line, crowd, joined, kinds, ordered, same_step};
 use super::*;
 
-/// Numbers that look random and are the same for one seed.
 struct Dice(std::cell::Cell<u64>);
 
 impl Dice {
-    /// One of `0..n`; 0 for none.
     fn roll(&self, n: usize) -> usize {
         let mut x = self.0.get();
         x ^= x << 13;
@@ -32,7 +23,6 @@ impl Dice {
         (x % n.max(1) as u64) as usize
     }
 
-    /// One of `all`, one of the first three every other time, so that two branches meet at one.
     fn pick(&self, all: &[String]) -> Option<String> {
         let n = if self.roll(2) == 0 { all.len().min(3) } else { all.len() };
         all.get(self.roll(n)).cloned()
@@ -42,27 +32,16 @@ impl Dice {
         all[self.roll(all.len())]
     }
 
-    /// `n` of `all`, none twice, in any order.
     fn some<'a>(&self, n: usize, all: &[&'a str]) -> Vec<&'a str> {
         let mut left = all.to_vec();
         (0..n.min(all.len())).map(|_| left.remove(self.roll(left.len()))).collect()
     }
 }
 
-/// How many kinds of step there are, those of the history apart.
 const KINDS: usize = 62;
 
-/// The kinds of step that make something once, whoever takes them, or make it anew where another
-/// stands: what two branches would both do.
 const ONCE: [usize; 6] = [40, 53, 54, 55, 56, 24];
 
-/// Kinds of step that could only do harm together, with the world they are for: those of one of these
-/// are what a round is about, one time in two. A package becomes Types or is it no longer while
-/// primitive types come and go and built-in ones are used first; an object without a name is moved and
-/// named; the attributes of a class are added, moved and removed; what stands inside one entry of a
-/// list decided as a whole is changed; stereotypes are moved, renamed and extend other metaclasses;
-/// tables are taken away, collapsed and get keys and constraints; ends and qualifiers change; the entries
-/// of lists decided as a whole are moved, some added and some removed.
 const TOGETHER: [(usize, [usize; 4]); 10] = [
     (1, [37, 38, 39, 39]),
     (1, [6, 39, 40, 56]),
@@ -76,10 +55,8 @@ const TOGETHER: [(usize, [usize; 4]); 10] = [
     (3, [59, 60, 61, 24]),
 ];
 
-/// The most merges one round makes, of which as many follow each other as are clean.
 const MERGES: usize = 5;
 
-/// A step of the kind `kind`, on what the model has now; none where it has nothing to do it on.
 fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<Edit> {
     let of = |class: ClassId| -> Vec<String> {
         let mut all: Vec<_> = st.alive().filter(|x| st.class_of(*x) == Ok(class) && st.container(*x).is_ok_and(|c| c.is_some())).collect();
@@ -105,7 +82,6 @@ fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<
         of(PROPERTY).into_iter().filter(held).collect()
     };
     let there = |name: &str| o.get(name).filter(|id| st.by_uuid(Uuid::parse(id).unwrap()).is_some_and(|x| st.is_alive(x))).cloned();
-    // A name others give too, now and then in another case, or one of its own.
     let few = dice.one(&["Same", "same", "Other", "Third"]).to_string();
     let name = if dice.roll(3) == 0 { few.clone() } else { fresh.to_string() };
     let maybe = if dice.roll(3) == 0 { String::new() } else { few.clone() };
@@ -221,7 +197,6 @@ fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<
         }
         36 => ("uml.association.set-end", json!({ "association": dice.pick(&of(ASSOCIATION))?, "end": dice.roll(3), "role": few })),
         37 | 38 => {
-            // Where the names of the built-in types matter: a primitive type comes, goes or gets one.
             let (package, primitive) = (dice.pick(&packages)?, dice.pick(&of(PRIMITIVE_TYPE)));
             match dice.roll(4) {
                 0 | 1 => ("uml.primitive-type.add", json!({ "package": package, "name": builtin })),
@@ -329,8 +304,6 @@ fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<
     })
 }
 
-/// For the move of an entry of a list decided as a whole by one place, the move of the entry whose place it
-/// takes, which gives the list of `st` the same order; none for any other edit.
 fn by_the_other(st: &Store, (command, p): &Edit) -> Option<Edit> {
     let key = match *command {
         "uml.qualifier.move" => "qualifier",
@@ -347,7 +320,6 @@ fn by_the_other(st: &Store, (command, p): &Edit) -> Option<Edit> {
     Some((command, p))
 }
 
-/// `edit` on `line`; whether the app takes it.
 fn does(line: &mut Line, (command, p): &Edit) -> bool {
     let mut p = p.clone();
     if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
@@ -356,7 +328,6 @@ fn does(line: &mut Line, (command, p): &Edit) -> bool {
     line.watched(|s| s.execute(command, &p).is_ok()).0
 }
 
-/// The steps made so far, for a failure to say, and how often each kind was.
 #[derive(Default)]
 struct Log {
     steps: Vec<String>,
@@ -364,9 +335,6 @@ struct Log {
     names: u64,
 }
 
-/// Does one step at random: of a kind in `focus` more often than not, so that two branches meet, and
-/// about one in three a step of the history. Gives the edit, if it was one, and says what it did in
-/// `log`.
 fn act(line: &mut Line, dice: &Dice, focus: &[usize], o: &Named, log: &mut Log) -> Option<Edit> {
     let history = match dice.roll(16) {
         0 | 1 => Some(line.watched(|s| s.undo().ok()).0.map(|_| "undo".to_string())),
@@ -385,7 +353,6 @@ fn act(line: &mut Line, dice: &Dice, focus: &[usize], o: &Named, log: &mut Log) 
         log.steps.extend(done.map(|done| format!("{}: {done}", line.branch)));
         return None;
     }
-    // What the app refuses is tried as something else, a few times.
     for _ in 0..6 {
         let kind = if dice.roll(3) > 0 { focus[dice.roll(focus.len())] } else { dice.roll(KINDS) };
         log.names += 1;
@@ -399,12 +366,10 @@ fn act(line: &mut Line, dice: &Dice, focus: &[usize], o: &Named, log: &mut Log) 
     None
 }
 
-/// The worlds a round starts from.
 fn worlds() -> [(Session, Named); 4] {
     [crowd(), kinds(), same_step::unused(), ordered()]
 }
 
-/// Every kind of step can be taken in some world, so no round only seems to try it.
 #[test]
 fn every_kind_of_step_at_random_is_one_the_app_takes() {
     let mut taken = BTreeSet::new();
@@ -416,7 +381,6 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
                 if command.starts_with("uml.package-") || command == "uml.relationship.reconnect" {
                     p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
                 }
-                // Undone, so that no kind takes away what another needs.
                 let revision = s.revision();
                 if s.execute(command, &p).is_ok() && s.revision() != revision {
                     taken.insert((kind, command));
@@ -451,27 +415,15 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
     }
 }
 
-/// What Dolt compares two branches with as it merges them, and how many versions that is made of: the
-/// newest ones both come from. Mostly there is one. Branches that were merged both ways before and
-/// have gone on since have two, neither older than the other, and Dolt compares with what those merge
-/// into. (Its `DOLT_MERGE_BASE` names one of them all the same, and which one is chance: against that
-/// one alone, what a version restored since brought back or took away reads as a fault.) The two may
-/// clash, as each branch may have taken its part of a clash back before it took the other's version.
-/// Then there is no such version, and each of them is given, with what they come from in turn. So it is
-/// with three versions and more, which Dolt merges one after the other.
 pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Base, usize) {
     let from = common(project, branches);
     (made_of(project, schema, branches[0], &from), from.len())
 }
 
-/// The newest versions both of `two` come from, each named by a branch or as a version.
 fn common(project: &Project, two: [&str; 2]) -> Vec<String> {
     working(project).query(format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", two[0], two[1])).unwrap()
 }
 
-/// What the versions `all`, which the branch `on` comes from, come to: one as it is, and two that go
-/// together as they are merged. Two that clash, and three or more, are given each with what each two of them
-/// come from, as nothing Dolt makes says what those come to.
 fn made_of(project: &Project, schema: &ModelSchema, on: &str, all: &[String]) -> Base {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let read = |version: &String| project.version_reader().read_model_on(schema, &SafeBranch::typed(on).unwrap(), version).unwrap();
@@ -482,7 +434,6 @@ fn made_of(project: &Project, schema: &ModelSchema, on: &str, all: &[String]) ->
         let branch = format!("made-of-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         project.run_on_branch(on, &format!("CALL DOLT_BRANCH('{branch}', '{one}')")).unwrap();
         let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{other}')");
-        // The two may have several common versions themselves, so the judging has a say here as well.
         let taken = match project.run_on_branch(&branch, &merge) {
             Ok(()) => judged(project, schema, &branch).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
             Err(why) => Err((refuses(&why), why)),
@@ -497,10 +448,6 @@ fn made_of(project: &Project, schema: &ModelSchema, on: &str, all: &[String]) ->
     Base::Several(all.iter().map(read).collect(), from)
 }
 
-/// Two branches merged both ways that go on: one restores the version from before the other's work,
-/// and the other goes on with both. Merged again, what the restored version lacks stays away and what
-/// it has again stays, whichever of the two versions both come from Dolt might have picked, and the
-/// other's new work is there.
 #[test]
 fn a_version_restored_after_a_merge_both_ways_stands_when_merged_again() {
     let env = Env::new("merge-crossed");
@@ -536,9 +483,6 @@ fn a_version_restored_after_a_merge_both_ways_stands_when_merged_again() {
     project.close().unwrap();
 }
 
-/// Two branches may come from two versions that clash: each took its own part of the clash back and
-/// then took the other's version. Merged, they are refused while they differ there, and clean once
-/// one says what the other does; what only one of them did beside it is kept.
 #[test]
 fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
     let env = Env::new("merge-clashing");
@@ -589,10 +533,6 @@ fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
     project.close().unwrap();
 }
 
-/// Crosses two branches, each with a version saved since the one it had `before`: each goes back, most
-/// often to that one, and takes what the other had saved. Where a `third` is given, by its branch and what
-/// it has, both take that as well, so that they come from three versions. Gives the two merged branches with
-/// their rows, if all these merges are taken.
 fn cross_again(
     project: &Project,
     schema: &ModelSchema,
@@ -633,20 +573,12 @@ fn cross_again(
     taken.try_into().ok()
 }
 
-/// Branches of a common version, itself made at random, each with steps of its own, versions saved
-/// between them and versions restored, one of them undoing to before the common version; and what they
-/// were merged into, again and again. In every third round the two that are merged have crossed before
-/// ([`cross_again`]), so that some come from versions that clash and some from three. A merge Archforge
-/// refuses counts as refused, and one it takes keeps every promise, whatever its branches come from.
-///
-/// `MERGE_SEED` and `MERGE_ROUNDS` run it with others than the gate's. No fault is known.
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let rounds = given("MERGE_ROUNDS").unwrap_or(12);
     merged_at_random(rounds, given("MERGE_SEED").unwrap_or(995)).every_case(rounds);
 }
 
-/// The same with other branches each time. What a few rounds meet is up to their seed, so only many are asked for it.
 #[test]
 #[ignore = "a long run"]
 fn long_run_branches_made_at_random() {
@@ -657,22 +589,16 @@ fn long_run_branches_made_at_random() {
     }
 }
 
-/// What the rounds of [`merged_at_random`] have met.
 struct Met {
-    /// The merges by how many clean ones came before them.
     clean: [u32; MERGES],
     refused: [u32; MERGES],
-    /// Those of branches merged both ways before, and those that come from two versions that clash.
     crossed: u32,
     clashing: u32,
-    /// Those that come from three versions or more, and how many of these were clean.
     many: [u32; 2],
-    /// How many kinds of step there were.
     kinds: usize,
 }
 
 impl Met {
-    /// Fails if a case that the `rounds` are there for was not met.
     fn every_case(&self, rounds: u64) {
         assert!(self.clean[2] > 0 && self.refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
         assert!(self.crossed > 0, "branches merged both ways before were merged again");
@@ -684,7 +610,6 @@ impl Met {
     }
 }
 
-/// `rounds` rounds of `seed`.
 fn merged_at_random(rounds: u64, seed: u64) -> Met {
     println!("{rounds} rounds of seed {seed}");
     let env = Env::new("merge-random");
@@ -700,16 +625,13 @@ fn merged_at_random(rounds: u64, seed: u64) -> Met {
     }
     let (mut clean, mut refused, mut in_a_row) = ([0; MERGES], [0; MERGES], [0; MERGES + 1]);
     let (mut log, mut done, mut crossed, mut clashing, mut agreed) = (Log::default(), BTreeMap::<String, u32>::new(), 0, 0, 0);
-    // Of the merges that come from three versions or more, how many there were and how many were clean.
     let mut many = [0; 2];
-    // The clean merges of two branches that gave a list one order by moving different entries.
     let mut turned = 0;
     for round in 0..rounds {
         let dice = Dice(std::cell::Cell::new((seed << 20 | round) + 1));
         (0..8).for_each(|_| _ = dice.roll(2));
         let (world, focus) = match dice.roll(2) {
             0 => TOGETHER[dice.roll(TOGETHER.len())],
-            // Two that cross are to meet.
             _ if round % 3 == 0 => TOGETHER[dice.roll(TOGETHER.len())],
             _ => (dice.roll(worlds.len()), [(); 4].map(|()| dice.roll(KINDS))),
         };
@@ -730,13 +652,10 @@ fn merged_at_random(rounds: u64, seed: u64) -> Met {
             let one = dice.roll(3);
             let other = (one + 1 + dice.roll(2)) % 3;
             let before = [one, other].map(|n| lines[n].versions.len() - 1);
-            // Where the entries of lists are moved, now and then only by both alike, or the lists never agree.
             let apart = if world == 3 && dice.roll(2) == 0 { [(); 4].map(|()| dice.roll(KINDS)) } else { focus };
             for n in [one, other] {
                 (0..1 + dice.roll(5)).for_each(|_| _ = act(&mut lines[n], &dice, &apart, o, &mut log));
             }
-            // The same step on both, one of those that make a thing once more often than not. An order both
-            // give a list, one may give it by moving another entry.
             let mut by_another = false;
             for _ in 0..[0, 1, 1, 3][dice.roll(4)] {
                 let kinds = if dice.roll(3) > 0 && world != 3 { &ONCE[..] } else { &focus };
@@ -762,8 +681,6 @@ fn merged_at_random(rounds: u64, seed: u64) -> Met {
                 for ((n, before), (from, rows)) in [one, other].into_iter().zip(before).zip(taken.into_iter().flatten()) {
                     let versions = lines[n].versions.iter().cloned().chain([rows]).collect::<Vec<_>>();
                     lines[n] = branch(&from, &versions);
-                    // Each puts back what it had before the two crossed, or not. Where both do, they
-                    // have alike what they had clashed on.
                     if dice.roll(2) == 0 && lines[n].restore(before) {
                         log.steps.push(format!("{}: restore {before} after crossing", lines[n].branch));
                     }
@@ -784,7 +701,6 @@ fn merged_at_random(rounds: u64, seed: u64) -> Met {
                 refused[row.min(MERGES - 1)] += 1;
                 row = 0;
                 log.steps.push(format!("{}: refused with {}, which goes on from it", names[0], names[1]));
-                // The one gives way: it starts anew from what the other has.
                 lines[other] = branch(names[0], &lines[one].versions);
                 continue;
             };
@@ -800,13 +716,11 @@ fn merged_at_random(rounds: u64, seed: u64) -> Met {
             let [there, back] = [(0, 1), (1, 0)].map(|(into, from)| format!("{}-takes-{}", names[into], names[from]));
             log.steps.push(format!("{}: merged with {}", names[0], names[1]));
             lines[one] = branch(&there, &versions);
-            // The other goes on from the same merge, from its own, or as it is, with its undo steps.
             match dice.roll(3) {
                 0 => lines[other] = branch(&there, &versions),
                 1 => lines[other] = branch(&back, &versions),
                 _ => {}
             }
-            // One of them restores any version of either that is another than it has.
             if dice.roll(2) == 0 {
                 let line = &mut lines[[one, other][dice.roll(2)]];
                 let last = line.versions.len();

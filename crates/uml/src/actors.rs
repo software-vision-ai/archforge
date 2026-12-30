@@ -1,15 +1,3 @@
-//! Actors (UML 2.5.1, 18.2.1; AR-1071): the roles that people and other systems play towards the
-//! system a use case diagram describes. An actor sits in a package beside its packages and
-//! classifiers and is named, renamed, moved to another package (AR-1072) and listed here; it is
-//! described through the shared `element.describe` and removed through `element.remove`, and a
-//! nested package removed hands it up with everything else it holds.
-//!
-//! Actors are a kind of their own ([`crate::names`]): two actors of one package never share a name,
-//! whatever the case, while an actor and a class may. To UML an actor is a classifier; here it is
-//! none of [`crate::CLASSIFIERS`], since it has no members, instances or template parameters and
-//! types nothing ([`crate::members::is_type`]). A command that takes a classifier refuses it and says
-//! that it is an actor.
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Params, always};
 use archforge_mof::{Obj, Store, Value};
@@ -21,12 +9,10 @@ use crate::{ACTOR, PACKAGE, package};
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The actors a package holds itself, in its order.
 pub fn actors(store: &Store, package: Obj) -> Vec<Obj> {
     members(store, package, package::PACKAGED_ELEMENT, ACTOR)
 }
 
-/// `uml.actor.add`: an actor in a package, its name free among the package's actors.
 fn actor_add(ctx: &mut C<'_>, p: &Params) -> R {
     let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
     let name = text(p, "name");
@@ -38,7 +24,6 @@ fn actor_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, actor)? }))
 }
 
-/// `uml.actor.rename`: an actor renamed, its new name free among its package's actors.
 fn actor_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let actor = id_of(ctx.doc, p, "actor", ACTOR, "an actor")?;
     let name = text(p, "name");
@@ -47,9 +32,6 @@ fn actor_rename(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, actor)? }))
 }
 
-/// `uml.actor.move`: an actor into another package, its name free among that package's actors,
-/// keeping its id, its description and whatever names it; selected. Only a package holds an actor.
-/// Into its own package it changes nothing.
 fn actor_move(ctx: &mut C<'_>, p: &Params) -> R {
     let actor = id_of(ctx.doc, p, "actor", ACTOR, "an actor")?;
     let to = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
@@ -63,9 +45,6 @@ fn actor_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, actor)? }))
 }
 
-/// `uml.actor.list`: the actors of one package, or of every package, each package before the
-/// packages it holds, with the package that holds each and the names of its owners from the root
-/// down, which tell two actors of one name apart.
 fn actor_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let packages = if text(p, "package").is_empty() { all_packages(store) } else { vec![id_of(store, p, "package", PACKAGE, "a package")?] };
@@ -83,8 +62,6 @@ fn actor_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "actors": items }))
 }
 
-/// The actor commands; an actor is described through `element.describe` and removed through
-/// `element.remove`.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

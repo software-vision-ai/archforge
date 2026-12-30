@@ -1,11 +1,3 @@
-//! A compiled Windows resource file (`.res`) holding the version information and, when there is
-//! one, the application icon. The MSVC linker takes the file as an input directly, so no
-//! resource compiler is needed. `build.rs` includes this module; the tests run on every platform.
-//!
-//! Layout, from the published resource-file format: an empty header, then one header and its
-//! data per resource, each padded to four bytes. The version resource is a tree of
-//! `{ length, value length, type, key, value, children }` nodes rooted at `VS_VERSION_INFO`.
-
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
@@ -42,8 +34,6 @@ fn resource(out: &mut Vec<u8>, kind: u16, name: u16, data: &[u8]) -> Result<(), 
     Ok(())
 }
 
-/// One node of the version tree. `value_len` is in bytes for binary values and in UTF-16 units
-/// for text, as the format requires.
 fn node(key: &str, value: &[u8], value_len: u16, text: bool, children: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let mut out = vec![0, 0];
     out.extend_from_slice(&value_len.to_le_bytes());
@@ -82,7 +72,6 @@ fn version_info(version: [u16; 4], strings: &[(&str, &str)]) -> Result<Vec<u8>, 
     node("VS_VERSION_INFO", &fixed, 52, false, &[string_info, var_info])
 }
 
-/// The images of an `.ico` file: (width, height, colours, planes, bits, data).
 fn icon_images(ico: &[u8]) -> Result<Vec<(u8, u8, u8, u16, u16, &[u8])>, String> {
     let word = |at: usize| ico.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let dword = |at: usize| ico.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -102,7 +91,6 @@ fn icon_images(ico: &[u8]) -> Result<Vec<(u8, u8, u8, u16, u16, &[u8])>, String>
     Ok(images)
 }
 
-/// The whole resource file.
 pub fn resource_file(version: [u16; 4], strings: &[(&str, &str)], ico: Option<&[u8]>) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     resource(&mut out, 0, 0, &[])?;
@@ -127,9 +115,7 @@ pub fn resource_file(version: [u16; 4], strings: &[(&str, &str)], ico: Option<&[
     Ok(out)
 }
 
-/// `x.y.z` as the four numbers of a Windows version.
 pub fn parse_version(v: &str) -> Option<[u16; 4]> {
-    // A pre-release (0.2.0-rc.1) keeps its numbers; Windows' version resource holds no suffix.
     let numbers = v.split('-').next()?;
     let mut parts = numbers.split('.').map(|p| p.parse::<u16>().ok());
     Some([parts.next()??, parts.next()??, parts.next()??, 0])

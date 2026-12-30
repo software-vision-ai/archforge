@@ -1,15 +1,7 @@
-//! The design's icons, drawn in code from its vector paths: the interface icons, the brand
-//! mark's A, the model thumbnail's links and the chevron. Each is a set of strokes in the box the
-//! design draws it in: `L` a straight segment, `C` a cubic curve with its two control points. The
-//! stroke is the design's weight; drawing an icon larger or smaller keeps it, as the design does.
-//! These are the icons the shell and both notations draw; the icons only one notation draws are
-//! that notation's screens crate's. Each icon carries its standard size, if it has one.
-
 #![allow(clippy::approx_constant, reason = "path coordinates measured from the design; one that happens to be near 1/π is not that constant")]
 
 use super::{Icon, Seg::C, Seg::L};
 
-/// The brand mark's A.
 pub const MARK_A: Icon = Icon {
     size: [11.33, 10.67],
     stroke: 1.6,
@@ -17,7 +9,6 @@ pub const MARK_A: Icon = Icon {
     segments: &[L([0.0, 10.67], [5.332, 0.0]), L([5.332, 0.0], [11.33, 10.67]), L([2.666, 6.669], [8.664, 6.669])],
 };
 
-/// The home icon.
 pub const HOME: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.5,
@@ -35,11 +26,9 @@ pub const HOME: Icon = Icon {
     ],
 };
 
-/// The plus icon.
 pub const PLUS: Icon =
     Icon { size: [18.0, 18.0], stroke: 1.7, standard_size: Some(10.0), segments: &[L([9.0, 0.0], [9.0, 18.0]), L([0.0, 9.0], [18.0, 9.0])] };
 
-/// The search icon.
 pub const SEARCH: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.7,
@@ -53,7 +42,6 @@ pub const SEARCH: Icon = Icon {
     ],
 };
 
-/// The help icon.
 pub const HELP: Icon = Icon {
     size: [20.0, 20.0],
     stroke: 1.6,
@@ -63,7 +51,6 @@ pub const HELP: Icon = Icon {
         C([20.0, 10.002], [19.999, 15.524], [15.522, 20.0], [10.0, 20.0]),
         C([10.0, 20.0], [4.478, 20.0], [0.001, 15.524], [0.0, 10.002]),
         C([0.0, 10.002], [-0.001, 4.481], [4.473, 0.003], [9.995, 0.0]),
-        // The question mark, centred in the ring: a round hook, a short stem, a dot.
         C([7.4, 7.6], [7.4, 6.164], [8.564, 5.0], [10.0, 5.0]),
         C([10.0, 5.0], [11.436, 5.0], [12.6, 6.164], [12.6, 7.6]),
         C([12.6, 7.6], [12.6, 8.75], [11.85, 9.3], [11.05, 9.85]),
@@ -73,7 +60,6 @@ pub const HELP: Icon = Icon {
     ],
 };
 
-/// The more icon, three dots.
 pub const MORE: Icon = Icon {
     size: [17.0, 0.0],
     stroke: 1.7,
@@ -81,7 +67,6 @@ pub const MORE: Icon = Icon {
     segments: &[L([0.0, 0.0], [1.0, 0.0]), L([8.0, 0.0], [9.0, 0.0]), L([16.0, 0.0], [17.0, 0.0])],
 };
 
-/// The folder icon.
 pub const FOLDER: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.7,
@@ -96,7 +81,6 @@ pub const FOLDER: Icon = Icon {
     ],
 };
 
-/// The chat icon.
 pub const CHAT: Icon = Icon {
     size: [22.0, 22.0],
     stroke: 1.7,
@@ -112,12 +96,9 @@ pub const CHAT: Icon = Icon {
     ],
 };
 
-/// The close icon.
 pub const CLOSE: Icon =
     Icon { size: [14.0, 14.0], stroke: 1.7, standard_size: Some(9.0), segments: &[L([0.0, 0.0], [14.0, 14.0]), L([14.0, 0.0], [0.0, 14.0])] };
 
-/// The link mark (the design's Icon / Link), wherever one thing points at another: two chain
-/// links.
 pub const LINK: Icon = Icon {
     size: [12.0, 6.0],
     stroke: 1.1,
@@ -135,7 +116,6 @@ pub const LINK: Icon = Icon {
     ],
 };
 
-/// A view (Icon / View): an eye.
 pub const VIEW: Icon = Icon {
     size: [12.0, 9.0],
     stroke: 1.1,
@@ -152,7 +132,6 @@ pub const VIEW: Icon = Icon {
     ],
 };
 
-/// The arrow pointing right.
 pub const ARROW: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.7,
@@ -160,7 +139,6 @@ pub const ARROW: Icon = Icon {
     segments: &[L([0.0, 8.0], [16.0, 8.0]), L([9.778, 0.0], [16.0, 8.0]), L([16.0, 8.0], [9.778, 16.0])],
 };
 
-/// The two opposed arrows of Swap.
 pub const SWAP: Icon = Icon {
     size: [10.0, 8.8],
     stroke: 1.2,
@@ -175,7 +153,6 @@ pub const SWAP: Icon = Icon {
     ],
 };
 
-/// The map icon.
 pub const MAP: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.7,
@@ -199,7 +176,6 @@ pub const MAP: Icon = Icon {
     ],
 };
 
-/// The import icon.
 pub const IMPORT: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.7,
@@ -214,11 +190,9 @@ pub const IMPORT: Icon = Icon {
     ],
 };
 
-/// The chevron under a menu.
 pub const CHEVRON_DOWN: Icon =
     Icon { size: [8.0, 4.0], stroke: 1.25, standard_size: Some(8.0), segments: &[L([0.0, 0.0], [4.0, 4.0]), L([4.0, 4.0], [8.0, 0.0])] };
 
-/// The list icon.
 pub const LIST: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.7,
@@ -233,7 +207,6 @@ pub const LIST: Icon = Icon {
     ],
 };
 
-/// The grid icon.
 pub const GRID: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.7,
@@ -258,7 +231,6 @@ pub const GRID: Icon = Icon {
     ],
 };
 
-/// The moon icon.
 pub const MOON: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.5,
@@ -272,7 +244,6 @@ pub const MOON: Icon = Icon {
     ],
 };
 
-/// The sun icon.
 pub const SUN: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.5,
@@ -293,7 +264,6 @@ pub const SUN: Icon = Icon {
     ],
 };
 
-/// The links of a model thumbnail.
 pub const MODEL_LINKS: Icon = Icon {
     size: [36.0, 20.0],
     stroke: 1.0,
@@ -301,7 +271,6 @@ pub const MODEL_LINKS: Icon = Icon {
     segments: &[L([0.0, 0.0], [36.0, 0.0]), L([36.0, 0.0], [36.0, 20.0]), L([0.0, 0.0], [0.0, 20.0]), L([0.0, 20.0], [36.0, 20.0])],
 };
 
-/// A warning: a triangle with an exclamation mark, before a refusal said in a panel.
 pub const WARNING: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.3,
@@ -315,7 +284,6 @@ pub const WARNING: Icon = Icon {
     ],
 };
 
-/// An API key: a ring and its bit.
 pub const KEY: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -331,7 +299,6 @@ pub const KEY: Icon = Icon {
     ],
 };
 
-/// A lock: a shackle over its body.
 pub const LOCK: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -348,7 +315,6 @@ pub const LOCK: Icon = Icon {
     ],
 };
 
-/// A terminal: a prompt and a cursor in a window.
 pub const TERMINAL: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -368,7 +334,6 @@ pub const TERMINAL: Icon = Icon {
     ],
 };
 
-/// Copy: a sheet over another.
 pub const COPY: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -385,7 +350,6 @@ pub const COPY: Icon = Icon {
     ],
 };
 
-/// Opens outside Archforge: an arrow leaving a box.
 pub const EXTERNAL: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -401,7 +365,6 @@ pub const EXTERNAL: Icon = Icon {
     ],
 };
 
-/// Look again: a circling arrow.
 pub const LOOK_AGAIN: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -416,7 +379,6 @@ pub const LOOK_AGAIN: Icon = Icon {
     ],
 };
 
-/// An agent: a neutral hexagon with a dot, beside an agent's name; never a provider's logo.
 pub const AGENT: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.2,
@@ -435,7 +397,6 @@ pub const AGENT: Icon = Icon {
     ],
 };
 
-/// A person: a head over shoulders.
 pub const PERSON: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.2,
@@ -450,7 +411,6 @@ pub const PERSON: Icon = Icon {
     ],
 };
 
-/// A conversation: a speech bubble.
 pub const BUBBLE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.5,
@@ -466,7 +426,6 @@ pub const BUBBLE: Icon = Icon {
     ],
 };
 
-/// Chat's conversations (the design's Icon / History on page 07): a clock whose rim turns back.
 pub const CONVERSATIONS: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -483,7 +442,6 @@ pub const CONVERSATIONS: Icon = Icon {
     ],
 };
 
-/// A read (the design's Icon / Read): an eye, before a tool row that read the model.
 pub const READ: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -498,7 +456,6 @@ pub const READ: Icon = Icon {
     ],
 };
 
-/// Send (the design's Icon / Send): an arrow up.
 pub const SEND: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -506,7 +463,6 @@ pub const SEND: Icon = Icon {
     segments: &[L([7.0, 12.0], [7.0, 2.5]), L([3.0, 6.5], [7.0, 2.5]), L([7.0, 2.5], [11.0, 6.5])],
 };
 
-/// Stop (the design's Icon / Stop): a small rounded square.
 pub const STOP: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -523,11 +479,9 @@ pub const STOP: Icon = Icon {
     ],
 };
 
-/// Applied (the design's Icon / Apply): a small check, before a turn's changes to the model.
 pub const APPLIED: Icon =
     Icon { size: [14.0, 14.0], stroke: 1.2, standard_size: None, segments: &[L([2.94, 7.005], [5.782, 10.05]), L([5.782, 10.05], [11.06, 3.96])] };
 
-/// History: a clock face.
 pub const HISTORY: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.5,
@@ -542,7 +496,6 @@ pub const HISTORY: Icon = Icon {
     ],
 };
 
-/// The versions' clock (the design's Icon / History): a counter-clockwise arrow round the hands.
 pub const VERSION_CLOCK: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -559,10 +512,8 @@ pub const VERSION_CLOCK: Icon = Icon {
     ],
 };
 
-/// Restore: the versions' clock without its hands, the counter-clockwise arrow alone.
 pub const RESTORE: Icon = Icon { segments: VERSION_CLOCK.segments.split_at(6).0, standard_size: None, ..VERSION_CLOCK };
 
-/// A cube: the Models explorer and a model element.
 pub const CUBE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.4,
@@ -580,7 +531,6 @@ pub const CUBE: Icon = Icon {
     ],
 };
 
-/// A branch: Source Control.
 pub const BRANCH: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.4,
@@ -603,7 +553,6 @@ pub const BRANCH: Icon = Icon {
     ],
 };
 
-/// A table with a header row: Properties.
 pub const TABLE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -618,7 +567,6 @@ pub const TABLE: Icon = Icon {
     ],
 };
 
-/// A brush: Appearance.
 pub const BRUSH: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.4,
@@ -634,7 +582,6 @@ pub const BRUSH: Icon = Icon {
     ],
 };
 
-/// Adjustable controls: Properties.
 pub const PROPERTIES: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.4,
@@ -661,7 +608,6 @@ pub const PROPERTIES: Icon = Icon {
     ],
 };
 
-/// A page of rules to follow, its corner folded: Skills.
 pub const SKILLS: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.3,
@@ -683,7 +629,6 @@ pub const SKILLS: Icon = Icon {
     ],
 };
 
-/// A rounded speech bubble with two lines: Chat.
 pub const CHAT_BUBBLE: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.4,
@@ -705,7 +650,6 @@ pub const CHAT_BUBBLE: Icon = Icon {
     ],
 };
 
-/// A palette with three dots of paint: Appearance.
 pub const PALETTE: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.3,
@@ -732,7 +676,6 @@ pub const PALETTE: Icon = Icon {
     ],
 };
 
-/// A page with a spark: a skill.
 pub const SKILL: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.2,
@@ -756,7 +699,6 @@ pub const SKILL: Icon = Icon {
     ],
 };
 
-/// Two chevrons pointing right: collapse the panel to the right.
 pub const COLLAPSE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.4,
@@ -764,7 +706,6 @@ pub const COLLAPSE: Icon = Icon {
     segments: &[L([3.0, 4.0], [7.0, 8.0]), L([7.0, 8.0], [3.0, 12.0]), L([9.0, 4.0], [13.0, 8.0]), L([13.0, 8.0], [9.0, 12.0])],
 };
 
-/// The design's `Icon / Arrange diagram`: a box above two, joined by right-angled lines.
 pub const ARRANGE_DIAGRAM: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.2,
@@ -789,10 +730,8 @@ pub const ARRANGE_DIAGRAM: Icon = Icon {
     ],
 };
 
-/// The design's `Icon / Routing · Straight`: a line straight across.
 pub const ROUTE_STRAIGHT: Icon = Icon { size: [18.0, 10.0], stroke: 1.2, standard_size: Some(18.0), segments: &[L([0.0, 10.0], [18.0, 0.0])] };
 
-/// The design's `Icon / Routing · Orthogonal`: across, up, across.
 pub const ROUTE_RIGHT_ANGLED: Icon = Icon {
     size: [18.0, 10.0],
     stroke: 1.2,
@@ -800,11 +739,9 @@ pub const ROUTE_RIGHT_ANGLED: Icon = Icon {
     segments: &[L([0.0, 10.0], [9.0, 10.0]), L([9.0, 10.0], [9.0, 0.0]), L([9.0, 0.0], [18.0, 0.0])],
 };
 
-/// The design's `Icon / Routing · Curved`: one curve, flat at both ends.
 pub const ROUTE_CURVED: Icon =
     Icon { size: [18.0, 10.0], stroke: 1.2, standard_size: Some(18.0), segments: &[C([0.0, 10.0], [9.0, 10.0], [9.0, 0.0], [18.0, 0.0])] };
 
-/// Two chevrons pointing apart: open every row of a tree (the design's `Icon / Expand all`).
 pub const EXPAND_ALL: Icon = Icon {
     size: [6.0, 9.0],
     stroke: 1.2,
@@ -812,7 +749,6 @@ pub const EXPAND_ALL: Icon = Icon {
     segments: &[L([0.0, 3.0], [3.0, 0.0]), L([3.0, 0.0], [6.0, 3.0]), L([0.0, 6.0], [3.0, 9.0]), L([3.0, 9.0], [6.0, 6.0])],
 };
 
-/// Two chevrons pointing together: fold every row of a tree (the design's `Icon / Collapse all`).
 pub const COLLAPSE_ALL: Icon = Icon {
     size: [6.0, 9.0],
     stroke: 1.2,
@@ -820,7 +756,6 @@ pub const COLLAPSE_ALL: Icon = Icon {
     segments: &[L([0.0, 0.0], [3.0, 3.0]), L([3.0, 3.0], [6.0, 0.0]), L([0.0, 9.0], [3.0, 6.0]), L([3.0, 6.0], [6.0, 9.0])],
 };
 
-/// Two boxes joined by a line: a diagram.
 pub const DIAGRAM: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.4,
@@ -839,7 +774,6 @@ pub const DIAGRAM: Icon = Icon {
     ],
 };
 
-/// A cylinder: a schema.
 pub const SCHEMA: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -858,19 +792,15 @@ pub const SCHEMA: Icon = Icon {
     ],
 };
 
-/// A chevron pointing right: a folded row.
 pub const CHEVRON_RIGHT: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.5, standard_size: Some(9.0), segments: &[L([6.0, 3.0], [11.0, 8.0]), L([11.0, 8.0], [6.0, 13.0])] };
 
-/// The chevron of Back, pointing left.
 pub const CHEVRON_LEFT: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.5, standard_size: Some(9.0), segments: &[L([10.0, 3.0], [5.0, 8.0]), L([5.0, 8.0], [10.0, 13.0])] };
 
-/// A tick: apply, a check that is on.
 pub const TICK: Icon =
     Icon { size: [16.0, 16.0], stroke: 1.6, standard_size: Some(13.0), segments: &[L([3.0, 8.5], [6.5, 12.0]), L([6.5, 12.0], [13.0, 4.5])] };
 
-/// A bin: remove.
 pub const TRASH: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -888,7 +818,6 @@ pub const TRASH: Icon = Icon {
     ],
 };
 
-/// A pencil: edit.
 pub const EDIT: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,
@@ -903,7 +832,6 @@ pub const EDIT: Icon = Icon {
     ],
 };
 
-/// Aa: naming.
 pub const NAMING: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.2,
@@ -920,7 +848,6 @@ pub const NAMING: Icon = Icon {
     ],
 };
 
-/// A box with an arrow out of it: export.
 pub const EXPORT: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.2,
@@ -935,7 +862,6 @@ pub const EXPORT: Icon = Icon {
     ],
 };
 
-/// The canvas toolbar's tools, from the design's `Icon / Tool` components: the select arrow.
 pub const TOOL_SELECT: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.1,
@@ -943,7 +869,6 @@ pub const TOOL_SELECT: Icon = Icon {
     segments: &[L([0.0, 0.0], [5.0, 18.0]), L([5.0, 18.0], [9.0, 10.8]), L([9.0, 10.8], [18.0, 8.1]), L([18.0, 8.1], [0.0, 0.0])],
 };
 
-/// The pan hand.
 pub const TOOL_PAN: Icon = Icon {
     size: [18.0, 18.0],
     stroke: 1.1,
@@ -968,7 +893,6 @@ pub const TOOL_PAN: Icon = Icon {
     ],
 };
 
-/// The relationship tool: a line from one to many.
 pub const TOOL_RELATIONSHIP: Icon = Icon {
     size: [15.0, 10.0],
     stroke: 1.2,
@@ -976,7 +900,6 @@ pub const TOOL_RELATIONSHIP: Icon = Icon {
     segments: &[L([0.0, 5.0], [15.0, 5.0]), L([3.0, 0.0], [3.0, 10.0]), L([10.5, 5.0], [15.0, 0.5]), L([10.5, 5.0], [15.0, 9.5])],
 };
 
-/// The note tool: a page with its corner turned.
 pub const TOOL_NOTE: Icon = Icon {
     size: [12.0, 14.0],
     stroke: 1.1,
@@ -992,8 +915,6 @@ pub const TOOL_NOTE: Icon = Icon {
     ],
 };
 
-/// The link-note tool, and a selected note's link handle: the dashed line a note's link is drawn
-/// with, corner to corner, in three dashes whose gaps stay open on a standard screen.
 pub const TOOL_LINK_NOTE: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
@@ -1001,14 +922,11 @@ pub const TOOL_LINK_NOTE: Icon = Icon {
     segments: &[L([0.0, 14.0], [2.404, 11.596]), L([5.798, 8.202], [8.202, 5.798]), L([11.596, 2.404], [14.0, 0.0])],
 };
 
-/// The small chevron beside a tool that has kinds.
 pub const CHEVRON_SMALL: Icon =
     Icon { size: [8.0, 4.0], stroke: 1.25, standard_size: Some(8.0), segments: &[L([0.0, 0.0], [4.0, 4.0]), L([4.0, 4.0], [8.0, 0.0])] };
 
-/// The key status toggle's line; its two dots are filled by the toolbar.
 pub const KEY_STATUS: Icon = Icon { size: [14.0, 12.0], stroke: 1.2, standard_size: None, segments: &[L([0.0, 6.0], [14.0, 6.0])] };
 
-/// The ER diagram icon of a tab and a Diagrams row: two tables joined one to many.
 pub const ER_DIAGRAM: Icon = Icon {
     size: [13.0, 12.0],
     stroke: 1.5,
@@ -1031,38 +949,32 @@ pub const ER_DIAGRAM: Icon = Icon {
     ],
 };
 
-/// The minus of the minimap's collapse button.
 pub const MINUS: Icon = Icon { size: [6.0, 1.0], stroke: 1.0, standard_size: Some(8.0), segments: &[L([0.0, 0.5], [6.0, 0.5])] };
 
-/// The Arrange bar's actions, from the design's `Chrome / Selection toolbar`: align left.
 pub const ARRANGE_LEFT: Icon = Icon {
     size: [16.0, 14.0],
     stroke: 1.2,
     standard_size: None,
     segments: &[L([0.0, 0.0], [0.0, 14.0]), L([3.0, 4.0], [16.0, 4.0]), L([3.0, 10.0], [11.0, 10.0])],
 };
-/// Align centres.
 pub const ARRANGE_CENTRE: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.2,
     standard_size: None,
     segments: &[L([7.0, 0.0], [7.0, 14.0]), L([0.0, 4.0], [14.0, 4.0]), L([3.0, 10.0], [11.0, 10.0])],
 };
-/// Align right.
 pub const ARRANGE_RIGHT: Icon = Icon {
     size: [16.0, 14.0],
     stroke: 1.2,
     standard_size: None,
     segments: &[L([16.0, 0.0], [16.0, 14.0]), L([0.0, 4.0], [13.0, 4.0]), L([5.0, 10.0], [13.0, 10.0])],
 };
-/// Distribute horizontally.
 pub const ARRANGE_DISTRIBUTE: Icon = Icon {
     size: [14.0, 10.0],
     stroke: 1.6,
     standard_size: None,
     segments: &[L([0.0, 0.0], [0.0, 10.0]), L([7.0, 0.0], [7.0, 10.0]), L([14.0, 0.0], [14.0, 10.0])],
 };
-/// Stack vertically.
 pub const ARRANGE_STACK: Icon = Icon {
     size: [12.0, 10.0],
     stroke: 1.6,
@@ -1070,7 +982,6 @@ pub const ARRANGE_STACK: Icon = Icon {
     segments: &[L([0.0, 0.0], [12.0, 0.0]), L([0.0, 5.0], [12.0, 5.0]), L([0.0, 10.0], [12.0, 10.0])],
 };
 
-/// A selected card's adorners: connect (two boxes joined), from the design's frame "New entity".
 pub const ADORN_CONNECT: Icon = Icon {
     size: [14.0, 14.0],
     stroke: 1.25,
@@ -1088,7 +999,6 @@ pub const ADORN_CONNECT: Icon = Icon {
         L([9.0, 14.0], [9.0, 9.0]),
     ],
 };
-/// Add a row to the card: three rows and a plus.
 pub const ADORN_ADD: Icon = Icon {
     size: [13.0, 12.0],
     stroke: 1.25,
@@ -1106,10 +1016,6 @@ pub const ADORN_ADD: Icon = Icon {
 mod tests {
     use super::*;
 
-    /// Every icon is drawn at the standard size the table of sizes in `ux` gave it before each
-    /// icon carried its own (AR-842), or at the size it is given when the table named none. The
-    /// table matched by value, so the conversations' clock, drawn as the versions' clock, has its
-    /// 14, and Restore, the versions' clock without its hands, none.
     #[test]
     fn every_icon_keeps_its_standard_size() {
         let icons: [(&str, Icon, Option<f32>); 80] = [

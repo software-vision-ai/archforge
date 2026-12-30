@@ -1,5 +1,3 @@
-<!-- The Windows installer: per-user or per-machine with a wizard. The namespace marker is
-     filled by package.ps1 from WIX_NAMESPACE. Variables: Version, BinDir, IconFile, RootDir. -->
 <Wix xmlns="__WIX_NAMESPACE__/wxs" xmlns:ui="__WIX_NAMESPACE__/wxs/ui">
   <Package Name="!(loc.ProductName)" Manufacturer="!(loc.Manufacturer)" Version="$(var.Version)"
            UpgradeCode="FF039653-6730-967C-EE7A-F98C442841DF" Scope="perUserOrMachine" Compressed="yes">
@@ -18,7 +16,6 @@
             <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="!(loc.ProductName)" Icon="archforge.ico" Advertise="yes" />
           </File>
         </Component>
-        <!-- One file to a component: WiX gives a component its GUID itself only when it holds one. -->
         <Component Id="CLicenseMit">
           <File Id="LicenseMit" Source="$(var.RootDir)\LICENSE-MIT" KeyPath="yes" />
         </Component>
@@ -33,8 +30,6 @@
         </Component>
         <Directory Id="LicensesFolder" Name="licenses">
           <Directory Id="FontLicensesFolder" Name="fonts">
-            <!-- The texts of the fonts the program embeds; package.ps1 checks that every file under
-                 licenses/ is listed here. -->
             <Component Id="CFontLicenceHack">
               <File Id="FontLicenceHack" Source="$(var.RootDir)\licenses\fonts\Hack.txt" KeyPath="yes" />
             </Component>
@@ -52,7 +47,6 @@
             </Component>
           </Directory>
           <Directory Id="BrandLicensesFolder" Name="brand">
-            <!-- The terms of the application icon, a brand mark. -->
             <Component Id="BrandLicences">
               <File Id="BrandLicenceIcon" Source="$(var.RootDir)\licenses\brand\archforge-icon.txt" KeyPath="yes" />
             </Component>

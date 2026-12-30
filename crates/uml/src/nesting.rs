@@ -1,24 +1,3 @@
-//! Nested classifiers (AR-132): a class, an interface, an enumeration or a data type owned by a
-//! class, an interface or an association class through UML's `nestedClassifier`, which the
-//! generated schema already keeps, rather than by a package. A classifier's owner is a package or
-//! a classifier; it is changed by `uml.classifier.set-owner`, which keeps the classifier's identity,
-//! its members, its relationships and every type reference to it, since the element itself only
-//! moves from one list to another.
-//!
-//! What may own what is UML's, narrowed to what the notation draws: a class, an interface and an
-//! association class own classifiers (each has `nestedClassifier`); an enumeration, a data type and
-//! a primitive type own none. A class, an interface, an enumeration and a data type may be nested;
-//! a primitive type and an association class stay in a package, as the design offers them (page
-//! 08, D1). An owner is never the classifier itself nor one nested in it at any depth, and a nested
-//! classifier's name is told apart from its owner's other classifiers whatever the case, as a
-//! package's classifiers' names are, by the one rule of [`crate::names`]: an attribute, an
-//! operation or a package may share it (AR-208). A built-in type is never moved.
-//!
-//! Ownership is not package membership: a nested classifier's package is its owner's, its home
-//! package ([`home_package`]), which places it on its package's diagrams; and it is never what a
-//! card overlapping another means, which is presentation alone. Removing an owner removes what it
-//! nests, with their relationships and views, in the same step (`commands::remove_elements`).
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value};
@@ -32,31 +11,22 @@ use crate::{ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-/// The kinds that own nested classifiers: a class, an interface and an association class (each has
-/// UML's `nestedClassifier`).
 pub const OWNERS: [ClassId; 3] = [CLASS, INTERFACE, ASSOCIATION_CLASS];
 
-/// The kinds that may be nested in a classifier, in the order the menus offer them: a class, an
-/// interface, an enumeration and a data type (design page 08, D1).
 pub const NESTABLE: [ClassId; 4] = [CLASS, INTERFACE, ENUMERATION, DATA_TYPE];
 
-/// The deepest an owner chain is followed: a damaged file could hold a loop.
 const MAX_DEPTH: usize = 256;
 
-/// The kinds `uml.nested.add` takes, by the names the commands use, with their metaclass.
 pub const KINDS: [(&str, ClassId); 4] = [("class", CLASS), ("interface", INTERFACE), ("enumeration", ENUMERATION), ("data-type", DATA_TYPE)];
 
-/// Whether a classifier of `class` owns nested classifiers.
 pub fn can_own(class: ClassId) -> bool {
     OWNERS.contains(&class)
 }
 
-/// Whether a classifier of `class` may be nested in another.
 pub fn can_nest(class: ClassId) -> bool {
     NESTABLE.contains(&class)
 }
 
-/// The list a classifier of `class` keeps its nested classifiers in, when it has one.
 fn list_of(class: ClassId) -> Option<PropId> {
     match class {
         c if c == CLASS || c == ASSOCIATION_CLASS => Some(class::NESTED_CLASSIFIER),
@@ -65,7 +35,6 @@ fn list_of(class: ClassId) -> Option<PropId> {
     }
 }
 
-/// The classifiers `owner` nests, in its order: none for anything that owns none.
 pub fn nested(store: &Store, owner: Obj) -> Vec<Obj> {
     let Some(prop) = store.class_of(owner).ok().and_then(list_of) else { return Vec::new() };
     store
@@ -77,8 +46,6 @@ pub fn nested(store: &Store, owner: Obj) -> Vec<Obj> {
         .collect()
 }
 
-/// Every classifier nested in `owner` at any depth, each before those it nests; a seen-set bounds
-/// the walk.
 pub fn nested_within(store: &Store, owner: Obj) -> Vec<Obj> {
     let mut seen = std::collections::BTreeSet::from([owner]);
     let mut out = Vec::new();
@@ -93,25 +60,20 @@ pub fn nested_within(store: &Store, owner: Obj) -> Vec<Obj> {
     out
 }
 
-/// The classifier that nests `c`, when one does.
 pub fn classifier_owner(store: &Store, c: Obj) -> Option<Obj> {
     let (owner, prop) = store.container(c).ok().flatten()?;
     let nests = store.class_of(owner).ok().and_then(list_of) == Some(prop);
     nests.then_some(owner)
 }
 
-/// Whether `c` is nested in a classifier.
 pub fn is_nested(store: &Store, c: Obj) -> bool {
     classifier_owner(store, c).is_some()
 }
 
-/// What owns the classifier `c`: its package, or the classifier that nests it.
 pub fn owner_of(store: &Store, c: Obj) -> Option<Obj> {
     classifier_owner(store, c).or_else(|| crate::commands::package_of(store, c))
 }
 
-/// The package `c` belongs in: its own package, or, nested, its outermost owner's. A nested
-/// classifier is shown on its home package's diagrams as a member of it.
 pub fn home_package(store: &Store, c: Obj) -> Option<Obj> {
     let mut at = c;
     for _ in 0..MAX_DEPTH {
@@ -123,7 +85,6 @@ pub fn home_package(store: &Store, c: Obj) -> Option<Obj> {
     None
 }
 
-/// The classifiers that nest `c`, outermost first.
 pub fn owner_chain(store: &Store, c: Obj) -> Vec<Obj> {
     let mut out = Vec::new();
     let mut at = c;
@@ -135,50 +96,31 @@ pub fn owner_chain(store: &Store, c: Obj) -> Vec<Obj> {
     out
 }
 
-/// The name `c` reads by where its owner is not in sight: its owners' names and its own joined by
-/// `::`, outermost first (`Order::Priority`); a classifier nested in none reads as its name.
 pub fn qualified_name(store: &Store, c: Obj) -> String {
     let mut parts: Vec<String> = owner_chain(store, c).into_iter().map(|o| name_of(store, o)).collect();
     parts.push(name_of(store, c));
     parts.join("::")
 }
 
-/// Every named element `owner` holds, whatever its kind: what a new nested classifier's default
-/// name is kept free of, so it never reads as a member's. Only its classifiers clash with it
-/// ([`classifier_clash`]).
 pub fn names_under(store: &Store, owner: Obj) -> Vec<Obj> {
     store.owned_elements(owner).unwrap_or_default().into_iter().filter(|o| store.is_alive(*o) && !name_of(store, *o).is_empty()).collect()
 }
 
-/// The classifier `owner` holds (nests, or for a package holds), other than `except`, that a
-/// classifier named `name` would clash with there, whatever the case: classifiers are one kind
-/// ([`crate::names`]), so an attribute, an operation or a package of that name never clashes.
 pub fn classifier_clash(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Option<Obj> {
     crate::names::clash(store, owner, CLASS, name, except)
 }
 
-/// Why a classifier may not go under an owner: each a reason the Owner selector shows beside a
-/// disabled owner, and the command's refusal says in full.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnerProblem {
-    /// The classifier itself.
     Itself,
-    /// A classifier nested in it, at any depth: owning it would make a cycle.
     Inside,
-    /// A kind that owns no classifiers: an enumeration, a data type, a primitive type.
     OwnsNone,
-    /// The classifier is of a kind that is never nested (a primitive type, an association class),
-    /// and the owner is a classifier.
     NotNestable,
-    /// The owner has a classifier of that name already, whatever the case.
     NameTaken(Obj),
-    /// The package Types keeps that name for a built-in type.
     Reserved,
-    /// A built-in type stays in Types.
     BuiltIn,
 }
 
-/// Why `c` may not go under `owner`, or None when it may (being there already included).
 pub fn owner_problem(store: &Store, c: Obj, owner: Obj) -> Option<OwnerProblem> {
     if crate::members::is_built_in(store, c) {
         return Some(OwnerProblem::BuiltIn);
@@ -202,14 +144,12 @@ pub fn owner_problem(store: &Store, c: Obj, owner: Obj) -> Option<OwnerProblem> 
     if kind == PACKAGE && crate::members::reserved_problem(store, owner, &name).is_some() {
         return Some(OwnerProblem::Reserved);
     }
-    // An association class without a name clashes with none.
     if name.is_empty() {
         return None;
     }
     classifier_clash(store, owner, &name, Some(c)).map(OwnerProblem::NameTaken)
 }
 
-/// The refusal `problem` makes of `c` going under `owner`, in full.
 pub fn problem_text(store: &Store, c: Obj, owner: Obj, problem: &OwnerProblem) -> String {
     let (cn, on) = (name_of(store, c), name_of(store, owner));
     match problem {
@@ -225,9 +165,6 @@ pub fn problem_text(store: &Store, c: Obj, owner: Obj, problem: &OwnerProblem) -
     }
 }
 
-/// Where `c` may be offered to go: every package, then every classifier that may own, by the
-/// Owner selector's order, each with why it may not, when it may not. The classifiers nested in
-/// `c` are never offered, since owning `c` would make a cycle; `c` itself is, as the reason.
 pub fn candidates(store: &Store, c: Obj) -> Vec<(Obj, Option<OwnerProblem>)> {
     let inside = nested_within(store, c);
     let mut out: Vec<(Obj, Option<OwnerProblem>)> = Vec::new();
@@ -250,7 +187,6 @@ pub fn candidates(store: &Store, c: Obj) -> Vec<(Obj, Option<OwnerProblem>)> {
     out
 }
 
-/// The owner the id under `key` names: a package, or a classifier.
 fn owner_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let id = text(p, key);
     let obj = archforge_mof::Uuid::parse(id).and_then(|u| store.by_uuid(u)).filter(|o| store.is_alive(*o)).ok_or_else(|| {
@@ -266,8 +202,6 @@ fn owner_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError
     }
 }
 
-/// Puts `c` under `owner`: into a package's elements or a classifier's nested classifiers, at the
-/// end.
 fn place(store: &mut Store, c: Obj, owner: Obj) -> Result<(), CommandError> {
     let prop = match store.class_of(owner).map_err(fail)? {
         k if k == PACKAGE => package::PACKAGED_ELEMENT,
@@ -277,9 +211,6 @@ fn place(store: &mut Store, c: Obj, owner: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// `uml.nested.add`: a class, an interface, an enumeration or a data type nested in a class, an
-/// interface or an association class, its name free among the owner's nested classifiers (other
-/// kinds may share it, [`crate::names`]).
 fn nested_add(ctx: &mut C<'_>, p: &Params) -> R {
     let owner = classifier_of(ctx.doc, p, "owner")?;
     let owner_class = ctx.doc.class_of(owner).map_err(fail)?;
@@ -307,17 +238,12 @@ fn nested_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-/// `uml.classifier.set-owner`: a classifier moved under another owner, a package or a classifier,
-/// as [`owner_problem`] allows; it keeps its id, its members, its relationships and every type
-/// reference to it, and its cards stay on the diagrams that show it.
 fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
     let c = classifier_of(ctx.doc, p, "classifier")?;
     let owner = owner_param(ctx.doc, p, "owner")?;
     if let Some(problem) = owner_problem(ctx.doc, c, owner) {
         let key = if problem == OwnerProblem::BuiltIn || problem == OwnerProblem::NotNestable { "classifier" } else { "owner" };
         let said = problem_text(ctx.doc, c, owner, &problem);
-        // The Owner menu says why each owner it can't take is none before one is chosen
-        // ([`candidates`]); the reasons other commands give too are typed.
         return Err(match problem {
             OwnerProblem::NameTaken(s) => refuse(key, said).because(Reason::NameTaken { kind: what(ctx.doc, s), name: name_of(ctx.doc, s) }),
             OwnerProblem::Reserved => refuse(key, said).because(Reason::NameReserved { name: name_of(ctx.doc, c) }),
@@ -326,8 +252,6 @@ fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
         });
     }
     if owner_of(ctx.doc, c) != Some(owner) {
-        // A move that would take stereotype applications out of their profile's scope is refused
-        // (AR-134).
         let uses = crate::profiles::moving_uses(ctx.doc, c, owner);
         if !uses.is_empty() {
             return Err(crate::profiles::stranding(ctx.doc, "owner", c, &uses));
@@ -342,12 +266,10 @@ fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-/// A classifier as the reads list it: its id, kind and name.
 fn entry(store: &Store, c: Obj) -> Json {
     json!({ "id": uuid_of(store, c).unwrap_or_default(), "kind": what(store, c).replace(' ', "_"), "name": name_of(store, c) })
 }
 
-/// `uml.nested.list`: the classifiers a classifier nests, in its order, each with those it nests.
 fn nested_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let owner = classifier_of(store, p, "owner")?;
@@ -364,8 +286,6 @@ fn nested_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "owner": uuid_of(store, owner)?, "nested": items }))
 }
 
-/// `uml.classifier.owners`: where a classifier may go, every package and every classifier that
-/// may own one, each saying whether it may and, when not, why; those nested in it are left out.
 fn owners_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let c = classifier_of(store, p, "classifier")?;
@@ -388,15 +308,12 @@ fn owners_list(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "classifier": uuid_of(store, c)?, "owner": owner, "qualified_name": qualified_name(store, c), "owners": items }))
 }
 
-/// Why a command for nesting is not available: no classifier that owns nested ones.
 pub const NO_OWNERS: &str = "There is no class or interface yet.";
 
-/// Whether a classifier that owns nested ones exists.
 fn has_owners(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
     has_classifier(f, can_own, NO_OWNERS)
 }
 
-/// The nested classifiers' commands.
 pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
     vec![
         cmd!(

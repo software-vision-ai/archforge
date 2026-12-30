@@ -1,5 +1,3 @@
--- Arranges the disk image's window: icon view, window size, icon positions and, when there is one,
--- the background picture. Run by package.sh: osascript dmg-layout.applescript <volume> <app> <yes|no>
 on run argv
     set volumeName to item 1 of argv
     set appName to item 2 of argv

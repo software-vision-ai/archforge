@@ -1,13 +1,3 @@
-//! The classifier tool of a UML structure diagram: one tool in Class's place that places the kind
-//! its chevron's menu chose (Class, Interface, Enumeration, Data type or Primitive type; only the
-//! kinds that work are listed), its face showing that kind's icon and its tooltip naming it. The
-//! menu marks the current kind; the arrow keys walk it, Enter picks, Escape closes, and a pick arms
-//! the tool. The kind stays for the window's next placements; a new window starts at Class.
-//!
-//! Under the kinds the menu lists the other tools its chevron stands in for on the toolbar shown
-//! ([`KindTool::also`]): Object, on a class diagram's (AR-945). While one of those is armed, the
-//! face, the tooltip and the mark are its own.
-
 use archforge_mof::{ClassId, Obj, Store};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -18,29 +8,20 @@ use archforge_shell_api::i18n::tr;
 use archforge_shell_api::kinds::KindTool;
 use archforge_shell_api::panels::control_cx;
 
-/// What the classifier tool places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Classifier {
     #[default]
     Class,
     Interface,
-    /// An enumeration, whose members are its literals.
     Enumeration,
-    /// A data type: a value without identity, with attributes and operations as a class has.
     DataType,
-    /// A primitive type of the model's own: a value with no members, its card its name alone.
     PrimitiveType,
-    /// An association class (AR-125): a class and an association at once, made only by drawing
-    /// between two classes, so it is in neither the tool's menu nor Models' `+`.
     AssociationClass,
 }
 
 impl Classifier {
-    /// The kinds the menu lists, in its order: those the tool places and Models' `+` adds.
     pub const ALL: [Classifier; 5] =
         [Classifier::Class, Classifier::Interface, Classifier::Enumeration, Classifier::DataType, Classifier::PrimitiveType];
-    /// Every kind a UML structure diagram shows as a card: the menu's, and the association class,
-    /// which is only drawn.
     pub(crate) const EVERY: [Classifier; 6] = [
         Classifier::Class,
         Classifier::Interface,
@@ -50,7 +31,6 @@ impl Classifier {
         Classifier::AssociationClass,
     ];
 
-    /// Its name, in the menu, the tooltip and the Models' `+`.
     pub fn word(self) -> String {
         match self {
             Classifier::Class => tr("Class"),
@@ -62,7 +42,6 @@ impl Classifier {
         }
     }
 
-    /// Its automation key.
     pub fn key(self) -> &'static str {
         match self {
             Classifier::Class => "class",
@@ -74,8 +53,6 @@ impl Classifier {
         }
     }
 
-    /// The stem of a fresh name for one: `Class 1`, `Interface 1`, `Enumeration 1`, `DataType 1`,
-    /// `PrimitiveType 1`, `AssociationClass 1`.
     pub(crate) fn stem(self) -> &'static str {
         match self {
             Classifier::Class => "Class",
@@ -87,8 +64,6 @@ impl Classifier {
         }
     }
 
-    /// Its icon on the tool's face, and beside its name in the menu and in Models; an association
-    /// class, which no tool places, shows its tree icon.
     pub fn tool_icon(self) -> &'static Icon {
         match self {
             Classifier::Class => &icons::TOOL_CLASS,
@@ -100,7 +75,6 @@ impl Classifier {
         }
     }
 
-    /// Its icon in the menu of kinds, in Models and in the search.
     pub(crate) fn icon(self) -> &'static Icon {
         match self {
             Classifier::Class => &icons::CLASS,
@@ -112,7 +86,6 @@ impl Classifier {
         }
     }
 
-    /// The metaclass it makes.
     pub(crate) fn metaclass(self) -> ClassId {
         match self {
             Classifier::Class => archforge_uml::CLASS,
@@ -124,16 +97,11 @@ impl Classifier {
         }
     }
 
-    /// The kind of `o`, when it is a classifier a UML structure diagram shows as a card: by its own
-    /// metaclass, so an enumeration is never taken for a data type, nor an association class for a
-    /// class.
     pub(crate) fn of(store: &Store, o: Obj) -> Option<Classifier> {
         let c = store.class_of(o).ok()?;
         Classifier::EVERY.into_iter().find(|k| k.metaclass() == c)
     }
 
-    /// The command that adds one in a package; an association class's takes the two classes it
-    /// joins instead, so only the Relationship tool runs it.
     pub(crate) fn add_command(self) -> &'static str {
         match self {
             Classifier::Class => "uml.class.add",
@@ -145,7 +113,6 @@ impl Classifier {
         }
     }
 
-    /// The command that renames one, with the key that names it.
     pub(crate) fn rename_command(self) -> (&'static str, &'static str) {
         match self {
             Classifier::Class => ("uml.class.rename", "class"),
@@ -157,7 +124,6 @@ impl Classifier {
         }
     }
 
-    /// The command that moves one into another package, with the key that names it.
     pub(crate) fn move_command(self) -> (&'static str, &'static str) {
         match self {
             Classifier::Class => ("uml.class.move", "class"),
@@ -169,7 +135,6 @@ impl Classifier {
         }
     }
 
-    /// The undo step that adds one, and the one that places one from Models.
     pub(crate) fn add_step(self) -> String {
         match self {
             Classifier::Class => tr("Add class"),
@@ -181,26 +146,18 @@ impl Classifier {
         }
     }
 
-    /// Whether its card takes attributes and operations: a class's, an interface's, a data type's
-    /// and an association class's do; an enumeration's members are its literals, and a primitive
-    /// type has none.
     pub(crate) fn takes_members(self) -> bool {
         !matches!(self, Classifier::Enumeration | Classifier::PrimitiveType)
     }
 
-    /// Whether it has members of any kind to add: every kind but a primitive type, whose card is
-    /// its name alone (no adorner, compartment `+`, menu row or ⌘↩).
     pub(crate) fn has_members(self) -> bool {
         self != Classifier::PrimitiveType
     }
 
-    /// A placed card's width and height: a primitive type's its header alone, every other kind's
-    /// a class's.
     pub(crate) fn size(self) -> (f64, f64) {
         if self == Classifier::PrimitiveType { archforge_uml::PRIMITIVE_TYPE_SIZE } else { archforge_uml::CLASS_SIZE }
     }
 
-    /// The undo step that places one dragged from Models.
     pub(crate) fn place_step(self) -> String {
         match self {
             Classifier::Class => tr("Place class"),
@@ -213,29 +170,22 @@ impl Classifier {
     }
 }
 
-/// The tool's face: the icon of the kind it places.
 pub(crate) fn tool_face(cx: &CtxRef, paint: &egui::Painter, b: Rect, ink: ux::Colour) {
     ux::icon_in(paint, b, uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().tool_icon(), ink);
 }
 
-/// The height of the gap with the hairline between the menu's kinds and its other tools.
 const SEPARATOR: f32 = 13.0;
-/// The menu's heading above its rows, the margin under them, and the gap kept to the canvas's edges.
 const HEADING: f32 = 40.0;
 const FOOT: f32 = 12.0;
 const EDGE: f32 = 8.0;
 
-/// A row of the classifier tool's menu, by what a pick arms.
 #[derive(Clone, Copy)]
 enum Pick {
-    /// The classifier tool, placing this kind from then on.
     Kind(Classifier),
-    /// Another tool, the classifier tool's kind left as it is.
     Tool(&'static KindTool),
 }
 
 impl Pick {
-    /// Its automation key (`workspace.classifier.{key}`).
     fn key(self) -> &'static str {
         match self {
             Pick::Kind(kind) => kind.key(),
@@ -258,9 +208,6 @@ impl Pick {
     }
 }
 
-/// The menu above the classifier tool's chevron: its kinds, then the tools `also` under a hairline.
-/// The one of `also` that is armed is marked, or else the current kind; the arrow keys move, Enter or
-/// a click picks and arms the tool, Escape or a press elsewhere closes it.
 pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
     let paint = ui.painter().clone();
     let rows: Vec<Pick> = Classifier::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
@@ -351,20 +298,15 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
         cx.canvas.popover = None;
         cx.canvas.menu_focus = None;
     }
-    // The press that closed the menu only closes it: the canvas takes nothing from it, so the
-    // armed tool places nothing where the press lets go.
     if outside {
         cx.canvas.dismissing = true;
     }
 }
 
-/// Whether the popover of the chevron `key` is a menu the arrow keys and Enter walk.
 pub(crate) fn takes_keys(key: &str) -> bool {
     key == KINDS
 }
 
-/// The classifier tool's chevron key.
 pub const KINDS: &str = "classifier-kinds";
 
-/// The classifier tool's automation key.
 pub const TOOL: &str = "classifier";

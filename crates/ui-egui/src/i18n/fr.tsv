@@ -1,6 +1,4 @@
-# Catalogue français. Colonnes : kind, context, key, text (voir i18n/mod.rs). Les lignes se placent à côté des entrées apparentées.
 # Provenance: translated by an AI model, Claude Opus 5.5 (claude-opus-5-5), on 2026-10-27, from the meaning of the English source in en.tsv; screened by the catalogue screen test; not yet reviewed by a native speaker. Rows added later carry their provenance in their own commit. The words for what the metamodel names (AR-361) were translated by the same model on 2026-11-10, likewise from the English source; they are not yet reviewed by a native speaker either.
-# Menu de l’application
 str		Services	Services
 str		Hide Archforge	Masquer Archforge
 str		Hide Others	Masquer les autres
@@ -14,7 +12,6 @@ str	menu	View	Affichage
 str	menu	Window	Fenêtre
 str		Minimise	Réduire
 str	window	Zoom	Zoom
-# Access letters of the menu bar in the window (Windows and Linux): one letter A to Z per title (menu.*) and row (its action), different within a menu, the titles different across the bar; best one of the label's own letters, else it shows in brackets after the label.
 str	access	menu.file	F
 str	access	menu.edit	M
 str	access	menu.view	A
@@ -73,7 +70,6 @@ str		Already showing	Déjà affiché
 str		Open project…	Ouvrir un projet…
 str		Find…	Rechercher…
 str		Save	Enregistrer
-# Générer
 str		Generate…	Générer…
 str		Generate	Générer
 str		An agent connected to Archforge writes it from the model and its skills.	Un agent connecté à Archforge l’écrit à partir du modèle et de ses compétences.
@@ -103,7 +99,6 @@ str		Copied. Paste the request to your agent; it reads the model through MCP.	Co
 str		The model changed after the request was copied; copy it again so the agent reads this revision.	Le modèle a changé après la copie de la demande ; copiez-la à nouveau pour que l’agent lise cette révision.
 str		Copy request	Copier la demande
 str		{name} — Archforge	{name} — Archforge
-# Accueil
 str		Recent projects	Projets récents
 str		Close project	Fermer le projet
 str		Close	Fermer
@@ -119,7 +114,6 @@ str		Show recent projects as a gallery	Afficher les projets récents en galerie
 str		Show recent projects as a list	Afficher les projets récents en liste
 str		Sort recent projects by name	Trier les projets récents par nom
 str		Sort recent projects by last opened	Trier les projets récents par dernière ouverture
-# Espace de travail
 str		Find an element, view, or action	Trouver un élément, une vue ou une action
 str		Nothing in the model yet	Rien dans le modèle pour l’instant
 str		Add	Ajouter
@@ -221,7 +215,6 @@ str		On {branch} · {status}	Sur {branch} · {status}
 str		{branch} · {status}	{branch} · {status}
 str		Chat is using the model	Discussion utilise le modèle
 str		Agent access off	Accès des agents désactivé
-# Panneau Discussion
 str		Conversation	Conversation
 str		Conversations	Conversations
 str		New conversation	Nouvelle conversation
@@ -922,7 +915,6 @@ str		New project	Nouveau projet
 str		New project…	Nouveau projet…
 str		A clean start for your next idea.	Un nouveau départ pour votre prochaine idée.
 str		Create project	Créer un projet
-# Dialogue Nouveau projet
 str		Your models and every view of them, in one project.	Vos modèles et chacune de leurs vues, dans un seul projet.
 str		Project name	Nom du projet
 str		Name your project	Nommez votre projet
@@ -962,7 +954,6 @@ str		Install Dolt	Installer Dolt
 str		Look again	Chercher à nouveau
 str		The project could not be created.	Le projet n’a pas pu être créé.
 str		The work stopped without an answer.	Le travail s’est arrêté sans réponse.
-# Accueil, suite
 str		Open a project	Ouvrir un projet
 str		Continue from a project on this device.	Reprenez un projet enregistré sur cet appareil.
 str		Browse files	Parcourir les fichiers
@@ -1010,23 +1001,16 @@ str		On this diagram · {n}	Sur ce diagramme · {n}
 str		Role	Rôle
 str		More	Plus
 str		No	Non
-# Diagrammes de classes
-# Membres de classe dans Propriétés
 str		{list}, {next}	{list}, {next}
 str		{first} and {second}	{first} et {second}
 str		{first}, {second} and {third}	{first}, {second} et {third}
-# Stereotypes applied (AR-135)
 str		Type an expression. A constraint without one states no rule.	Saisissez une expression. Une contrainte sans expression n'énonce aucune règle.
 str		Give the elements as a list of ids.	Indiquez les éléments sous forme de liste d’identifiants.
 str		An element is named twice. Name each element once.	Un élément est nommé deux fois. Nommez chaque élément une seule fois.
 str		{name} deleted	{name} supprimé
 str		Read only	Lecture seule
-# Relier des classes
-# Templates (AR-130)
 str		Value	Valeur
-# Template bindings (AR-131)
 str		From	De
-# Ensembles de généralisations (AR-129)
 str		Rename	Renommer
 str		Show in diagram	Afficher dans le diagramme
 str		No diagram shows it yet	Aucun diagramme ne l’affiche encore
@@ -1057,11 +1041,9 @@ str		{name} was already deleted.	{name} a déjà été supprimé.
 str		A skill is removed from its tab	Une compétence se supprime depuis son onglet
 plural		{n} element	{n} élément|{n} éléments
 str		{what} removed	Supprimé : {what}
-# Paquetages
 str		{name} removed; what it held moved to {parent}	{name} supprimé ; son contenu a été déplacé vers {parent}
 plural		{n} diagram moved to {parent}	{n} diagramme déplacé vers {parent}|{n} diagrammes déplacés vers {parent}
 plural		{n} relationship removed	{n} relation supprimée|{n} relations supprimées
-# Mots pour ce que nomme le métamodèle
 str		Applies to	S’applique à
 str		Body	Texte
 str		Derivation	Dérivation
@@ -1078,7 +1060,6 @@ str		Tag	Étiquette
 str		Trace	Trace
 str		Type pattern	Motif de type
 str		Unknown	Inconnu
-# Modifications non enregistrées à la fermeture
 str		Close and lose changes	Fermer et perdre les modifications
 str		Close without writing	Fermer sans écrire
 str		Close {name}?	Fermer {name} ?
@@ -1092,7 +1073,6 @@ str		Keep open	Garder ouvert
 str		Save the changes to {name}?	Enregistrer les modifications de {name} ?
 str		Changes that are not in the project are lost.	Les modifications qui ne sont pas dans le projet sont perdues.
 str		The changes to {name} cannot be written	Les modifications de {name} ne peuvent pas être écrites
-# Sélecteur de dossier sous Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	Aucun sélecteur de dossier n'a pu s'ouvrir : installez xdg-desktop-portal et un backend pour votre bureau.
 str		No folder picker could open; Archforge's log says why.	Aucun sélecteur de dossier n'a pu s'ouvrir ; le journal d'Archforge en indique la raison.
 str		{day} {month} {time}	{day} {month} {time}

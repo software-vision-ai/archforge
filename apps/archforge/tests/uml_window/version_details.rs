@@ -1,11 +1,8 @@
-//! A version's details over a UML diagram: its two sides draw the kinds' own figures.
-
 use archforge_notations::differences::Area;
 use egui_kittest::kittest::Queryable;
 
 use super::*;
 
-/// Three versions, newest first, each naming the one before it; the last is the first version.
 fn history() -> Vec<archforge_ui_egui::VersionEntry> {
     let mut newest = version_row("c3", Some("Payment methods split out"), (Some("Dejan"), false), "2026-11-07T16:15:00Z");
     let mut middle = version_row("c2", Some("First classes"), (None, false), "2026-11-07T08:20:00Z");
@@ -14,13 +11,11 @@ fn history() -> Vec<archforge_ui_egui::VersionEntry> {
     vec![newest, middle, first]
 }
 
-/// Clicks a control.
 fn tap(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
 
-/// Frames until `done`; a bound only against a hang.
 fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static, Shell>) -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !done(h) {
@@ -30,7 +25,6 @@ fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static,
     h.run_steps(1);
 }
 
-/// Frames until the working changes list has its answer: an edit's answer moves the rows below it.
 fn list_still(h: &mut Harness<'static, Shell>) {
     h.run_steps(2);
     frames_until(h, |h| !archforge_ui_egui::testing::comparing(h.state()));
@@ -38,14 +32,10 @@ fn list_still(h: &mut Harness<'static, Shell>) {
 
 const BEFORE: &str = "workspace.change-view.before";
 
-/// Runs the command `cmd` on the session; gives the id it answers with, if any.
 fn edit(h: &mut Harness<'static, Shell>, cmd: &str, args: serde_json::Value) -> String {
     h.state_mut().session.as_mut().unwrap().execute(cmd, &args).unwrap().value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// A UML diagram's two sides draw its kind's own figures, as the canvas does (AR-788): with a
-/// generalization set in the last version and a class placed since, both sides show the set's line
-/// and label across its member's line.
 #[test]
 fn a_uml_diagrams_two_sides_draw_its_kinds_own_figures() {
     in_both_appearances(|theme| {
@@ -85,8 +75,6 @@ fn a_uml_diagrams_two_sides_draw_its_kinds_own_figures() {
     });
 }
 
-/// A comparison calls an actor an actor, whether it was added, renamed or removed since, in English and in
-/// German: its row in the list and its card (AR-1071).
 #[test]
 fn a_comparison_calls_an_actor_added_renamed_or_removed_an_actor() {
     use serde_json::json;
@@ -118,9 +106,6 @@ fn a_comparison_calls_an_actor_added_renamed_or_removed_an_actor() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// `case:owner-changed`, `case:actor-description`: an actor moved since the last version is listed as itself,
-/// changed, with its new place, and none of the two packages is; its description is listed under it. Opened,
-/// the actor's two sides have the package it was in and the one it is in (AR-1072).
 #[test]
 fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
     use serde_json::json;
@@ -153,9 +138,6 @@ fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
     });
 }
 
-/// `case:move-changes-one-view`: a figure moved since the last version is listed as a change of its diagram
-/// alone, neither the actor nor the other diagram, and that diagram's two sides draw the actor as the canvas
-/// does, each where it stood then (AR-1073).
 #[test]
 fn a_comparison_lists_a_moved_figure_under_its_diagram() {
     use serde_json::json;
@@ -198,9 +180,6 @@ fn a_comparison_lists_a_moved_figure_under_its_diagram() {
     });
 }
 
-/// `case:compared-link`: a comparison's mark of a link between a note and an actor lies on the link as it is drawn
-/// there, from the note to the figure, on both sides, with the actor under another name and its figure of another
-/// size in the older version (AR-1073).
 #[test]
 fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
     use serde_json::json;
@@ -232,7 +211,6 @@ fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
             let at = rect_of(&h, &format!("workspace.change-view.{side}"));
             let (dashes, marks) = dashes_and_marks(&h, at);
             assert_eq!(marks.len(), links, "{theme:?}: {side}: a mark on each link: {marks:?}");
-            // The figure around its head, as wide as 44 of the head's 18 and as high as 74, and the name.
             let (head, radius) = head_in(&h, at);
             let corner = head - egui::vec2(22.0, 12.0) * (radius / 9.0);
             let figure = egui::Rect::from_min_size(corner, egui::vec2(44.0, 74.0) * (radius / 9.0));
@@ -241,11 +219,9 @@ fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
                 let ends_at = |r: egui::Rect| [from, to].iter().any(|p| r.expand(0.5).contains(*p) && !r.shrink(0.5).contains(*p));
                 assert!(ends_at(figure) || ends_at(name), "{theme:?}: {side}: {from:?} to {to:?}, the figure {figure:?} and its name {name:?}");
                 let (along, far) = ((to - from).normalized(), from.distance(to));
-                // The dashes on the line the mark lies on, however far either runs past the other.
                 let on = |p: &egui::Pos2| (*p - from - along * (*p - from).dot(along)).length() < 0.3;
                 let mine = dashes.iter().filter(|d| d.iter().all(on)).flatten().map(|p| (*p - from).dot(along));
                 let (first, last) = mine.fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s), b.max(s)));
-                // The first dash begins where the link does; a gap, four units long at most, may come at its end.
                 assert!(
                     first.abs() < 0.3 && last < far + 0.3 && last > far - 4.3,
                     "{theme:?}: {side}: dashes {first} to {last} of a mark {far} long"
@@ -255,7 +231,6 @@ fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
     });
 }
 
-/// The dashes of the links drawn within `at`, and the marks of a change that lie on lines of two points there.
 fn dashes_and_marks(h: &Harness<'static, Shell>, at: egui::Rect) -> (Vec<[egui::Pos2; 2]>, Vec<[egui::Pos2; 2]>) {
     type Lines = Vec<[egui::Pos2; 2]>;
     fn walk(s: &egui::Shape, dashes: &mut Lines, marks: &mut Lines) {
@@ -273,19 +248,16 @@ fn dashes_and_marks(h: &Harness<'static, Shell>, at: egui::Rect) -> (Vec<[egui::
     (dashes, marks)
 }
 
-/// The middle and the radius of the head of the one stick figure drawn within `at`.
 fn head_in(h: &Harness<'static, Shell>, at: egui::Rect) -> (egui::Pos2, f32) {
     let heads = circles_in(h, at);
     let [head] = heads[..] else { panic!("one head in {at:?}: {heads:?}") };
     head
 }
 
-/// The middles of the heads of the stick figures drawn within `at`, from the left.
 fn heads_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<egui::Pos2> {
     circles_in(h, at).into_iter().map(|(middle, _)| middle).collect()
 }
 
-/// The middle and the radius of each circle with a line around it drawn within `at`, from the left.
 fn circles_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<(egui::Pos2, f32)> {
     fn walk(s: &egui::Shape, out: &mut Vec<(egui::Pos2, f32)>) {
         match s {
@@ -301,19 +273,12 @@ fn circles_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<(egui::Pos2, f
     heads
 }
 
-/// Adds a package import of `importing` to `imported`, `visibility` public or private, at the
-/// revision the session is at; gives its id.
 fn import(h: &mut Harness<'static, Shell>, importing: &str, imported: &str, visibility: &str) -> String {
     let at = h.state().session.as_ref().unwrap().token();
     let p = serde_json::json!({ "importing_package": importing, "imported_package": imported, "visibility": visibility, "expected_revision": { "history": at.history, "revision": at.revision } });
     edit(h, "uml.package-import.add", p)
 }
 
-/// A comparison words a package import by its visibility, in English and in German (AR-593): its
-/// card is a package import, public, or a package access, private, named by its packages as its
-/// line runs, Sales → Shared; and the card of a package it joins lists it among its relationships
-/// in the same words, to the far package. A package merge likewise, as a package merge (AR-612).
-/// In light and dark.
 #[test]
 fn a_comparison_words_a_package_import_by_its_visibility_and_a_merge_as_a_merge() {
     use archforge_ui_egui::i18n::{fmt, tr};

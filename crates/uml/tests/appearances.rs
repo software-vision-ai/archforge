@@ -1,9 +1,3 @@
-//! A package's ownership and its appearances are separate (Decision 26): a move changes the owner
-//! and the owning paths alone, keeping every appearance in every branch under its id, at its bounds,
-//! with the routes beside it, and adds none; placing it on the new owner's diagram is a later step
-//! of its own; each undone and redone exactly, the rows read back the same, an earlier version read
-//! from its rows untouched, the package's removal taking every appearance in one step, and an
-//! agent's commands giving the store the interface's give (AR-572).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::{ProjectView, Rect, diagram, edge, point};
@@ -14,14 +8,12 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A session over a store holding only the project's Model, its new ids counted on from `n`.
 fn session(n: u64) -> S {
     let mut st = store(n);
     st.create(archforge_core::MODEL).unwrap();
     over(st)
 }
 
-/// An empty store of the core, the diagrams and UML, its new ids counted on from `n`.
 fn store(mut n: u64) -> Store {
     let ids = Box::new(move || {
         n += 1;
@@ -41,18 +33,15 @@ fn store(mut n: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A session over `st`.
 fn over(st: Store) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd` and gives the id it answers with.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// The tables and junctions of the core, the diagrams and UML.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
@@ -60,41 +49,32 @@ fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// `st` as rows.
 fn rows(st: &Store) -> archforge_mof::rows::Rows {
     archforge_mof::rows::snapshot(st, &tables().0, &tables().1).unwrap()
 }
 
-/// `s`'s store as rows, to compare.
 fn snapshot(s: &S) -> String {
     format!("{:?}", rows(s.doc()))
 }
 
-/// A store built from `rows`, as the host builds a saved or an earlier version; its new ids counted
-/// far from those in use.
 fn restored(from: &archforge_mof::rows::Rows) -> Store {
     let mut st = store(1 << 40);
     archforge_mof::rows::restore(&mut st, from, &tables().0, &tables().1).unwrap();
     st
 }
 
-/// The object under `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The package holding the package under `id`, by name.
 fn owner(st: &Store, id: &str) -> String {
     archforge_uml::commands::package_of(st, obj(st, id)).map(|p| archforge_core::name_of(st, p)).unwrap_or_default()
 }
 
-/// The owners the card of the package `id` names on diagram `d`, from the root down.
 fn path(st: &Store, id: &str, d: &str) -> Vec<String> {
     archforge_diagram::Notation::card(&archforge_uml::UmlNotation, st, obj(st, id), obj(st, d)).expect("a package's card").owner_path
 }
 
-/// What a move must keep: each appearance of the package under `id` (its node's id, the diagram
-/// holding it and its bounds, in id order, by id) and the waypoints of the edge under `edge`.
 fn layout(st: &Store, id: &str, edge: &str) -> (Vec<(String, String, Rect)>, Vec<(Value, Value)>) {
     let mut shown: Vec<_> = archforge_diagram::views_of(st, obj(st, id))
         .2
@@ -112,7 +92,6 @@ fn layout(st: &Store, id: &str, edge: &str) -> (Vec<(String, String, Rect)>, Vec
     (shown, way.map(|w| (st.get(w, point::X).unwrap(), st.get(w, point::Y).unwrap())).collect())
 }
 
-/// The ids of what a scene is made of.
 struct Scene {
     orders: String,
     billing: String,
@@ -123,9 +102,6 @@ struct Scene {
     route: String,
 }
 
-/// Orders, held by Sales, shown on the diagrams of Sales and of Operations, two branches; its class
-/// Order joined to Billing's Invoice by an association drawn on the Operations diagram along two
-/// waypoints. Billing's diagram shows neither.
 fn scene(s: &mut S) -> Scene {
     let sales = run(s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -145,10 +121,6 @@ fn scene(s: &mut S) -> Scene {
     Scene { orders, billing, operations, sales_d, ops_d, billing_d, route }
 }
 
-/// Moved to Billing, whose diagram lacks it, Orders gains no appearance there; moved on to
-/// Operations, whose diagram has it, that appearance stays the one it was. Through both, its
-/// appearances in both branches keep their ids and bounds, the route beside them its waypoints,
-/// and the paths follow the owner; each move one undo step undone and redone exactly.
 #[test]
 fn a_move_adds_no_appearance_and_keeps_every_one_in_every_branch() {
     let mut s = session(0);
@@ -175,8 +147,6 @@ fn a_move_adds_no_appearance_and_keeps_every_one_in_every_branch() {
     }
 }
 
-/// Orders moved into Billing, then placed on Billing's diagram, each by `step`: the rows before,
-/// after the move and after the placement.
 fn move_then_place(s: &mut S, c: &Scene, step: impl Fn(&mut S, &str, Json)) -> [String; 3] {
     let start = snapshot(s);
     step(s, "uml.package.move", json!({ "package": c.orders, "to": c.billing }));
@@ -186,9 +156,6 @@ fn move_then_place(s: &mut S, c: &Scene, step: impl Fn(&mut S, &str, Json)) -> [
     [start, moved, snapshot(s)]
 }
 
-/// A move and a later placement on the new owner's diagram are two steps: the first Undo takes the
-/// placement alone, the owner staying Billing, the second the move; Redo brings each back in turn,
-/// exactly. The rows read back give the same paths, appearances, bounds and route.
 #[test]
 fn a_move_and_a_later_placement_are_two_steps_undone_and_redone_each_exactly() {
     let mut s = session(0);
@@ -206,7 +173,6 @@ fn a_move_and_a_later_placement_are_two_steps_undone_and_redone_each_exactly() {
     assert_eq!(snapshot(&s), moved);
     s.redo().unwrap();
     assert_eq!(snapshot(&s), placed);
-    // Read back from its rows, as a save and a reopening do.
     let back = restored(&rows(s.doc()));
     assert_eq!(format!("{:?}", rows(&back)), placed, "rows read back");
     assert_eq!(layout(&back, &c.orders, &c.route), shown, "the same nodes, bounds and route");
@@ -215,9 +181,6 @@ fn a_move_and_a_later_placement_are_two_steps_undone_and_redone_each_exactly() {
     }
 }
 
-/// An earlier version, built from its rows into a read-only session as the host shows one, keeps
-/// the owner, the path and the appearances it had while the work goes on, refuses a move and a
-/// placement of its own, and leaves the work as it was.
 #[test]
 fn an_earlier_version_stays_as_it_was_while_the_work_moves_and_places() {
     let mut s = session(0);
@@ -241,8 +204,6 @@ fn an_earlier_version_stays_as_it_was_while_the_work_moves_and_places() {
     assert_eq!(snapshot(&s), now, "the work as it was");
 }
 
-/// Shown on three diagrams after the move and the placement, Orders removed takes every appearance
-/// along in one undo step, which brings each back under its id at its bounds.
 #[test]
 fn a_package_removed_takes_every_appearance_along_in_one_undo_step() {
     let mut s = session(0);
@@ -262,9 +223,6 @@ fn a_package_removed_takes_every_appearance_along_in_one_undo_step() {
     assert_eq!(snapshot(&s), gone);
 }
 
-/// The move and the placement an agent runs through the registry's commands, one by one, give the
-/// store, step by step and undone, that the interface's labelled steps give: Properties' "Move
-/// package" and the Models drop's "Place package".
 #[test]
 fn an_agents_move_and_placement_give_the_store_the_interfaces_give() {
     let mut ui = session(0);

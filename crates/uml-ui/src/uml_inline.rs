@@ -1,19 +1,3 @@
-//! A class's attribute or operation typed in place on its card: a row in its compartment,
-//! ringed in the accent while it is a draft, holding the name and the type (an attribute's type,
-//! an operation's return type) with the type menu beside it. Tab moves between the two; Enter
-//! writes the member as one undo step through the same command as Properties' editor, a new one
-//! growing its cards to show it, and opens the next draft in the same compartment;
-//! Escape drops the draft; a click away writes a draft that has a name and drops an empty one,
-//! as the multiplicity field writes on leaving it. A refusal stays under the row with the text
-//! as typed, the model untouched. The row's ⋯ takes it to Properties' editor for the rest
-//! (visibility, multiplicity, static, abstract, parameters). A selected class shows a + at the
-//! right of each compartment; ⌘↩ adds an attribute, ⇧⌘↩ an operation. An enumeration's literal
-//! is typed the same way (AR-122): a name-only row, the + of its Literals compartment, its adorner
-//! and ⌘↩ opening a new one at the end, a double click one in place; a name another literal of
-//! the enumeration has, whatever the case, is refused under the row. Below the zoom at which a
-//! card shows its rows, or without the class's card on the open diagram, Properties' editor opens
-//! instead.
-
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -28,36 +12,27 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
-/// Which field of the row has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InlineField {
     Name,
     Type,
 }
 
-/// A member being typed on its class's card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineMember {
-    /// The member as Properties' editor holds it: what the row does not show is kept as it is.
     pub edit: MemberEdit,
-    /// The type as typed: a type's name, a built-in one or the model's own, or empty for none.
     pub ty: String,
     pub field: InlineField,
-    /// The field takes the keyboard on the next frame.
     pub focus: bool,
     pub refused: Option<String>,
 }
 
 const NAME_ID: &str = "workspace.canvas.member.name";
 const TYPE_ID: &str = "workspace.canvas.member.type";
-/// The ring's height, a row's pitch, so a draft takes its row's place and no more and stays clear
-/// of the row over it; its fields' inset in it; and its details button and type chevron, in units.
 const ROW_HEIGHT: f32 = CARD_ROW;
 const INSET: f32 = 2.0;
 const BUTTON: f32 = 18.0;
 
-/// The compartment of its card a member of `kind` is listed in: an enumeration's literals are its
-/// one compartment.
 fn compartment(kind: MemberKind) -> usize {
     match kind {
         MemberKind::Attribute | MemberKind::Literal => 0,
@@ -65,24 +40,16 @@ fn compartment(kind: MemberKind) -> usize {
     }
 }
 
-/// The node of class `class` on the open diagram, when it has one.
 fn card_node(cx: &Ctx, store: &Store, class: Obj) -> Option<Obj> {
     let d = store.by_uuid(cx.canvas.active?)?;
     archforge_diagram::views_of(store, class).2.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))
 }
 
-/// A type as the row shows it: its name, or nothing for none.
 fn type_text(store: &Store, ty: &str) -> String {
     if ty.is_empty() { String::new() } else { crate::uml_panel::type_label(store, ty) }
 }
 
-/// The row's type as the commands take it. The type it holds (the member's, or the one picked
-/// from the menu) is kept while the text still shows its name, so two types of one name in
-/// different packages stay apart; text typed over it names a type: none for empty, a built-in
-/// type or one of the model's; a name no type has, or that several have (a built-in type's and one
-/// of the model's own among them), is refused, naming it.
 fn resolve(store: &Store, inline: &InlineMember) -> Result<String, String> {
-    // A literal has no type.
     if inline.edit.kind == MemberKind::Literal {
         return Ok(String::new());
     }
@@ -100,10 +67,6 @@ fn resolve(store: &Store, inline: &InlineMember) -> Result<String, String> {
     }
 }
 
-/// Opens a row on `class`'s card on the open diagram: a new member of `kind`, or `target`. Gives
-/// false when the card cannot hold one (no card of the class on the diagram, the diagram drawn
-/// below the zoom at which cards show their rows, or, for a new member, a card that lists only
-/// some of its rows, whose end is not the members' end); the caller opens Properties' editor then.
 pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -> bool {
     if cx.canvas.zoom < DETAIL_ZOOM {
         return false;
@@ -111,7 +74,6 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let Some(c) = store.by_uuid(class) else { return false };
     let Some(n) = card_node(cx, store, c) else { return false };
-    // A card that leaves rows out has its draft's place among them, not at the members' end.
     let capped = || {
         let card = cx.session.as_ref().and_then(|s| s.view().of_element(store, c)?.card(store, c, archforge_diagram::diagram_of(store, n)?));
         card.is_some_and(|card| card.hidden > 0)
@@ -124,7 +86,6 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.inline = Some(InlineMember { edit, ty, field: InlineField::Name, focus: true, refused: None });
     }
-    // One draft at a time: Properties' editor closes.
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.member = None;
     }
@@ -135,8 +96,6 @@ pub fn open(cx: &mut Ctx, class: Uuid, kind: MemberKind, target: Option<Uuid>) -
     true
 }
 
-/// The row `inline` typed on a card, as the canvas draws it: the class, its compartment, and the
-/// row counted across the compartments (none for a new one); none once its class or member is gone.
 pub(crate) fn draft(inline: &InlineMember, store: &Store) -> Option<(Obj, usize, Option<usize>)> {
     let c = store.by_uuid(inline.edit.class)?;
     let row = match inline.edit.target {
@@ -154,15 +113,12 @@ pub(crate) fn draft(inline: &InlineMember, store: &Store) -> Option<(Obj, usize,
     Some((c, compartment(inline.edit.kind), row))
 }
 
-/// Drops the row whose class or member is gone.
 pub(crate) fn retain_valid(inline: &mut Option<InlineMember>, store: &Store) {
     if inline.as_ref().is_some_and(|i| store.by_uuid(i.edit.class).is_none() || i.edit.target.is_some_and(|t| store.by_uuid(t).is_none())) {
         *inline = None;
     }
 }
 
-/// The card of class `c` on the open diagram, as drawn with the row typed: its screen rectangle
-/// and the top of the row in units below the card's.
 fn row_place(cx: &Ctx, store: &Store, view: View, c: Obj) -> Option<(Rect, f32)> {
     let n = card_node(cx, store, c)?;
     let d = archforge_diagram::diagram_of(store, n)?;
@@ -180,9 +136,6 @@ fn row_place(cx: &Ctx, store: &Store, view: View, c: Obj) -> Option<(Rect, f32)>
     Some((rect, archforge_shell_api::canvas::row_top(&card, index)?))
 }
 
-/// The row over its card, when one is typed: its fields, the type menu, the details button, the
-/// refusal under it, and the keys. A literal's row holds its name alone, from where a row's text
-/// starts to the details button.
 pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     let Some(mut inline) = uml(cx.notation_states).and_then(|uml| uml.inline.clone()) else { return };
     let place = cx.session.as_ref().and_then(|s| {
@@ -198,8 +151,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     };
     let z = view.zoom;
     let paint = ui.painter().clone();
-    // Centred on the line a row's text takes, so the typed text sits where the row's will, a pitch
-    // under the row over it, whatever the kind of member.
     let row = Rect::from_center_size(
         pos2(card.center().x, card.top() + (top + types::UI.line / 2.0) * z),
         vec2((card.width() - 16.0 * z).max(0.0), ROW_HEIGHT * z),
@@ -210,7 +161,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     let inner_top = row.top() + INSET * z;
     let field_h = (ROW_HEIGHT - 2.0 * INSET) * z;
     let details = Rect::from_min_size(pos2(row.right() - (BUTTON + INSET) * z, inner_top), vec2(BUTTON * z, field_h));
-    // The name where a row's text starts, so the draft reads as the row it becomes.
     let left = card.left() + archforge_shell_api::canvas::CARD_TEXT * z;
     let usable = (details.left() - 4.0 * z - left).max(0.0);
     let operation = inline.edit.kind == MemberKind::Operation;
@@ -230,12 +180,10 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
         ux::text(&paint, pos2(colon_x, inner_top), ":", font, p.text_muted, None);
         paint.rect_filled(type_rect, 3.0 * z, p.surface);
     }
-    // Tab moves between the two fields, the keys taken before the fields see them.
     let (name_eid, type_eid) = (widgets::egui_id(NAME_ID), widgets::egui_id(TYPE_ID));
     let focused = ui.memory(|m| m.focused());
     let mut switched = false;
     if literal {
-        // One field: Tab stays in it.
     } else if focused == Some(name_eid) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)) {
         inline.field = InlineField::Type;
         inline.focus = true;
@@ -260,7 +208,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
             .text_color(p.text.into())
             .hint_text(egui::RichText::new(hint.clone()).color(p.text_muted))
             .char_limit(limit)
-            // Tab stays in the row: it moves between its two fields, read before they are shown.
             .lock_focus(true)
             .desired_width(rect.width());
         let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect)));
@@ -285,7 +232,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
             cx.panels.menu = if menu_open { None } else { Some(menus::INLINE_TYPE) };
         }
     }
-    // The details button on the surface, as the type field is, so its ⋯ reads on every row.
     paint.rect_filled(details, 3.0 * z, p.surface);
     ux::icon_in(&paint, details, &icons::MORE, details_ink(p));
     let to_details =
@@ -296,7 +242,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
         paint.rect_filled(back, 4.0, p.surface);
         paint.galley(back.min + vec2(4.0, 2.0), g, p.danger.into());
     }
-    // The type menu, under the type field: a pick sets the type and gives the field the keyboard.
     let mut picked = false;
     if cx.panels.menu == Some(menus::INLINE_TYPE) && !literal {
         let choices = crate::uml_panel::choices_for_menu(cx, Some(inline.edit.class));
@@ -304,7 +249,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
         let value = chosen.map(|i| choices.values.get(i).cloned().unwrap_or_default());
         crate::uml_panel::keep_choices(cx, choices);
         if let Some(value) = value {
-            // The pick is kept by what it is, its name shown.
             inline.ty = cx.session.as_ref().map(|s| type_text(s.doc(), &value)).unwrap_or_default();
             inline.edit.ty = value;
             inline.field = InlineField::Type;
@@ -313,16 +257,12 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
         }
     }
     let menu_open = cx.panels.menu == Some(menus::INLINE_TYPE);
-    // A press on the row itself (its chevron, its details) is no click away.
     let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
     let pressed_on_row = pressed.is_some_and(|pos| row.contains(pos));
-    // A press elsewhere is a click away whether or not a field had the keyboard: the chevron takes
-    // it from them, and the menu's closing on that press gives it back to neither.
     let pressed_away = pressed.is_some() && !pressed_on_row && !picked;
     let has_focus = name_resp.has_focus() || type_resp.as_ref().is_some_and(|t| t.has_focus());
     let lost = name_resp.lost_focus() || type_resp.as_ref().is_some_and(|t| t.lost_focus());
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-    // Escape in a field elsewhere is that field's: a refused row stays open without the keyboard (AR-1018).
     let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| {
         let row = [NAME_ID, TYPE_ID, "workspace.canvas.member.type.menu", "workspace.canvas.member.details"];
         row.iter().any(|id| f == archforge_shell_api::widgets::egui_id(id))
@@ -330,8 +270,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.inline = Some(inline);
     }
-    // The in-window Edit menu takes a field's keyboard, by a press away, for its rows to act on it:
-    // neither its leaving nor the press commits while the bar holds the field.
     let left = archforge_shell_api::menu_bar::ends_cx(cx, ui.ctx(), name_eid, name_resp.lost_focus(), name_resp.has_focus())
         | type_resp.as_ref().is_some_and(|t| archforge_shell_api::menu_bar::ends_cx(cx, ui.ctx(), type_eid, t.lost_focus(), t.has_focus()));
     let held = cx.menu_bar.held.is_some_and(|h| h == name_eid || h == type_eid);
@@ -346,8 +284,6 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     }
 }
 
-/// The ink of a draft row's ⋯, one for every kind of member: an attribute's, an operation's and a
-/// literal's rows read alike.
 pub fn details_ink(p: &Palette) -> ux::Colour {
     p.text_secondary
 }
@@ -356,7 +292,6 @@ fn type_hint_of(operation: bool) -> String {
     if operation { tr("Return type") } else { tr("Type") }
 }
 
-/// Drops the row; the class stays selected and the canvas takes the keys again.
 fn cancel(cx: &mut Ctx) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.inline = None;
@@ -365,10 +300,6 @@ fn cancel(cx: &mut Ctx) {
     cx.canvas.focused = true;
 }
 
-/// Writes the row's member. With `next`, a new member's row opens again empty in the same
-/// compartment; a row without a name or a type is only dropped, and a refusal keeps the row with
-/// what was typed, with the keyboard only after Enter (`next`): left another way, it would take what is
-/// typed where the keyboard went, such as in a dialog (AR-1018).
 fn commit(cx: &mut Ctx, next: bool) {
     let Some(mut inline) = uml(cx.notation_states).and_then(|uml| uml.inline.clone()) else { return };
     if inline.edit.target.is_none() && inline.edit.name.trim().is_empty() && inline.ty.trim().is_empty() {
@@ -412,9 +343,6 @@ fn commit(cx: &mut Ctx, next: bool) {
     }
 }
 
-/// Takes the row to Properties' editor, with what was typed, for what the row does not show; a
-/// type that does not resolve keeps the row, its reason under it, rather than going over as
-/// another type.
 fn to_properties(cx: &mut Ctx) {
     let Some(mut inline) = uml(cx.notation_states).and_then(|uml| uml.inline.clone()) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -443,11 +371,8 @@ fn to_properties(cx: &mut Ctx) {
     cx.requests.push(Request::ShowPanel(archforge_shell_api::state::Panel::Properties));
 }
 
-/// The + at the right of each compartment of a selected class's card, which opens a new row there;
-/// an enumeration's one + is its Literals compartment's, shown while it has none too.
 pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, rect: Rect, class: Uuid) {
     let z = cx.canvas.zoom;
-    // While a row is typed on the card, its own keys add the next.
     if z < DETAIL_ZOOM || uml(cx.notation_states).and_then(|uml| uml.inline.as_ref()).is_some_and(|i| i.edit.class == class) {
         return;
     }
@@ -458,7 +383,6 @@ pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, 
         let card = s.view().of_element(store, c)?.card(store, c, archforge_diagram::diagram_of(store, n)?)?;
         Some((card, store.class_of(c).ok() == Some(archforge_uml::ENUMERATION)))
     });
-    // A card without a compartment (a primitive type's) has no + to add a member.
     let Some((card, enumeration)) = card.filter(|(card, _)| !card.compartments.is_empty()) else { return };
     let paint = ui.painter().with_clip_rect(clip);
     let adds: &[(MemberKind, &str, &str)] = if enumeration {
@@ -467,15 +391,11 @@ pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, 
         &[(MemberKind::Attribute, "class.add-attribute", "Add attribute"), (MemberKind::Operation, "class.add-operation", "Add operation")]
     };
     for &(kind, key, hint) in adds {
-        // A card of one compartment with no row yet (an enumeration without literals) has its
-        // first row's place under the header.
         let first = (card.compartments.len() == 1).then_some(archforge_shell_api::canvas::CARD_FIRST_ROW);
         let Some(top) = archforge_shell_api::canvas::compartment_top(&card, compartment(kind)).or(first) else { continue };
-        // A compartment past the card's foot (a card made short) takes its member from the keys.
         if (top + CARD_ROW) * z > rect.height() + z {
             continue;
         }
-        // As tall as a row at the card's zoom, never too small to hit.
         let size = (CARD_ROW * z).max(14.0);
         let b = Rect::from_min_size(
             pos2(rect.right() - size - 6.0 * z, rect.top() + (top - 3.0) * z + (CARD_ROW * z - size) / 2.0),

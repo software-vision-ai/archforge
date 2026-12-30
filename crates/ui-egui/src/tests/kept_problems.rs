@@ -2,19 +2,16 @@ use serde_json::json;
 
 use super::*;
 
-/// How often one more frame asks the sketch for its problems.
 fn asked(h: &mut Harness<'static, Shell>) -> u32 {
     SKETCH_PROBLEMS.set(0);
     h.step();
     SKETCH_PROBLEMS.get()
 }
 
-/// Runs `command`, no frame drawn after it.
 fn execute(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) {
     h.state_mut().session.as_mut().unwrap().execute(command, &params).unwrap();
 }
 
-/// Names the class of the card `node`, no frame drawn after it.
 fn name(h: &mut Harness<'static, Shell>, node: &str, name: &str) {
     let class = {
         let st = h.state().session.as_ref().unwrap().doc();
@@ -24,14 +21,10 @@ fn name(h: &mut Harness<'static, Shell>, node: &str, name: &str) {
     execute(h, "sketch.class.rename", json!({ "class": class.to_string(), "name": name }));
 }
 
-/// Whether the last frame drew a problem's badge on the card `node`.
 fn badged(h: &Harness<'static, Shell>, node: &str) -> bool {
     ids(h).contains(&format!("workspace.canvas.problem.{node}"))
 }
 
-/// The problems are looked for once a change (AR-912): a frame over the model as it was, panned,
-/// zoomed or with another selection asks no notation for them, and a change, an undo, a redo and
-/// another language ask once each, the badge and the words following in that same frame.
 #[test]
 fn a_frame_over_the_model_as_it_was_looks_for_no_problem() {
     let (mut h, d, a, _, _) = sketch_harness();
@@ -58,7 +51,6 @@ fn a_frame_over_the_model_as_it_was_looks_for_no_problem() {
     crate::i18n::set_language("en");
 }
 
-/// A project's rows as the host reads them, its diagram and the card on it of the class `named`.
 fn stored(named: &str) -> (std::sync::Arc<archforge_mof::rows::Rows>, archforge_mof::Uuid, String) {
     let ids = test_ids();
     let mut s = NOTATIONS.new_project_session("Commerce platform", Box::new(move || ids())).unwrap();
@@ -72,10 +64,6 @@ fn stored(named: &str) -> (std::sync::Arc<archforge_mof::rows::Rows>, archforge_
     (std::sync::Arc::new(rows), archforge_mof::Uuid::parse(&d).unwrap(), card)
 }
 
-/// The problems shown are the shown model's own (AR-912), in every frame that shows it, the first
-/// among them: a version whose class is in the place of the work's faulty one shows no badge, and
-/// neither does another project; the work has its badge back with it, and a project closed leaves
-/// none behind.
 #[test]
 fn another_model_shown_shows_none_of_the_problems_of_the_one_before() {
     let (rows, d, party) = stored("Party");
@@ -119,8 +107,6 @@ fn another_model_shown_shows_none_of_the_problems_of_the_one_before() {
     }
 }
 
-/// A version shown has its own problems from the first frame that shows it (AR-912), though it takes
-/// the session's place late in that frame.
 #[test]
 fn a_version_shown_has_its_problems_in_its_first_frame() {
     let (rows, d, party) = stored("Faulty Party");

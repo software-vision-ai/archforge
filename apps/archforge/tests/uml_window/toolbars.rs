@@ -1,9 +1,5 @@
-//! A UML structure diagram's toolbar by its type, the classifier tool's menu and More tools
-//! (AR-961, AR-945).
-
 use super::*;
 
-/// A package Sales with a diagram of each type, the class diagram's first; their ids.
 pub(super) fn diagram_of_each_type(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3] {
     let s = h.state_mut().session.as_mut().unwrap();
     let sales = s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value["id"].as_str().unwrap().to_string();
@@ -13,8 +9,6 @@ pub(super) fn diagram_of_each_type(h: &mut Harness<'static, Shell>) -> [archforg
     })
 }
 
-/// The ids of the toolbar's buttons the last frame drew, in order, and the bar's width: from the
-/// left of Select to the right of Arrange diagram.
 fn toolbar(h: &Harness<'static, Shell>) -> (Vec<String>, f32) {
     let buttons: Vec<_> = h.state().widgets().iter().filter(|w| w.kind == "button" && w.id.starts_with("workspace.tools.")).collect();
     let ids = buttons.iter().map(|w| w.id.trim_start_matches("workspace.tools.").to_string()).collect();
@@ -23,24 +17,20 @@ fn toolbar(h: &Harness<'static, Shell>) -> (Vec<String>, f32) {
     (ids, right - left)
 }
 
-/// Clicks the control `id`.
 pub(super) fn press(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
 
-/// The rows of the classifier tool's menu, by what each is.
 fn classifier_rows(h: &Harness<'static, Shell>) -> Vec<String> {
     h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.classifier.")).map(str::to_string).collect()
 }
 
-/// The rows More tools shows, by their Model menu ids.
 fn more_rows(h: &Harness<'static, Shell>) -> Vec<String> {
     let prefix = "workspace.tools.more-tools.";
     h.state().widgets().iter().filter_map(|w| w.id.strip_prefix(prefix)).map(str::to_string).collect()
 }
 
-/// The row of More tools that holds the keyboard's focus, by its Model menu id.
 fn focused_row(h: &Harness<'static, Shell>) -> Option<String> {
     let focused = h.ctx.memory(|m| m.focused())?;
     let prefix = "workspace.tools.more-tools.";
@@ -48,12 +38,10 @@ fn focused_row(h: &Harness<'static, Shell>) -> Option<String> {
     more_rows(h).into_iter().find(|row| id(row) == focused)
 }
 
-/// The tool armed and the kind of classifier it places.
 fn armed(h: &Harness<'static, Shell>) -> (archforge_shell_api::canvas::Tool, uml_classifier::Classifier) {
     (h.state().canvas.tool, uml_of(h.state()).classifier)
 }
 
-/// A wheel of `dy` points with the pointer at `at`.
 fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
     h.event(egui::Event::PointerMoved(at));
     h.event(egui::Event::MouseWheel {
@@ -66,12 +54,6 @@ fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
     h.run();
 }
 
-/// At 1440 × 900, as the design's frame, with Models and Properties open: a class diagram's toolbar
-/// holds the classifier tool, Package and Relationship and no More; a package diagram's Package and
-/// Relationship, an object diagram's Object, Link and classifier tool, each then More tools. No type's
-/// bar is wider than the class diagram's, so the minimap and its zoom stay open beside each. More
-/// lists every tool its type's bar leaves out, as the Model menu's rows with each kind, and only
-/// those. In light and dark.
 #[test]
 fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_holds_the_rest() {
     let classifiers = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type"];
@@ -133,9 +115,6 @@ fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_ho
     }
 }
 
-/// The classifier tool's menu lists Object under its kinds on a class diagram, whose bar has no
-/// Object button, and only its kinds on an object diagram, whose bar has one. Every row is on the
-/// canvas, in the smallest window too, and the last one picks there.
 #[test]
 fn the_classifier_tools_menu_has_object_where_the_bar_has_no_object_button() {
     let kinds = ["class", "interface", "enumeration", "data-type", "primitive-type"];
@@ -160,8 +139,6 @@ fn the_classifier_tools_menu_has_object_where_the_bar_has_no_object_button() {
     }
 }
 
-/// A class diagram's Relationship tool has Link under its kinds: picked, it takes that tool's
-/// place; a kind picked after it arms the Relationship tool again.
 #[test]
 fn the_relationship_tools_menu_has_link_where_the_bar_has_no_link_button() {
     use archforge_shell_api::canvas::Tool;
@@ -191,9 +168,6 @@ fn the_relationship_tools_menu_has_link_where_the_bar_has_no_link_button() {
     }
 }
 
-/// On a package diagram a class picked in More is placed by a click on the canvas, in the
-/// diagram's package, More in the accent while its tool is armed; one Undo takes the class and its
-/// card back. A data type picked there arms the same tool with its kind. In light and dark.
 #[test]
 fn a_class_picked_in_more_on_a_package_diagram_is_placed_as_one_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -223,7 +197,6 @@ fn a_class_picked_in_more_on_a_package_diagram_is_placed_as_one_undo_step() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!(classes_and_nodes(&h), before, "{theme:?}: one Undo takes both back");
-        // Another kind from More arms the same tool with it.
         press(&mut h, "workspace.tools.more-tools");
         press(&mut h, "workspace.tools.more-tools.model.data-type");
         assert_eq!(uml_of(h.state()).classifier, uml_classifier::Classifier::DataType, "{theme:?}: as a data type");
@@ -231,9 +204,6 @@ fn a_class_picked_in_more_on_a_package_diagram_is_placed_as_one_undo_step() {
     }
 }
 
-/// On a canvas too short for an object diagram's More tools in one column, the rows go on in a
-/// column beside: every row is drawn whole on the canvas, above the button, and each still picks.
-/// The mid-height window has no room left over for the fifteen rows of one column.
 #[test]
 fn more_tools_on_a_short_canvas_goes_on_in_a_column_beside_and_hides_no_row() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -260,8 +230,6 @@ fn more_tools_on_a_short_canvas_goes_on_in_a_column_beside_and_hides_no_row() {
     }
 }
 
-/// A tool's menu of kinds open on a class diagram closes when the diagram becomes a package
-/// diagram, whose bar has no such tool: hidden, it would still take the keys its menu takes.
 #[test]
 fn a_tools_menu_open_when_its_diagram_changes_type_closes_with_its_focus() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -279,9 +247,6 @@ fn a_tools_menu_open_when_its_diagram_changes_type_closes_with_its_focus() {
     assert_eq!(h.state().canvas.menu_focus, None, "and holds no key");
 }
 
-/// In the smallest window, with Properties open, an object diagram's More tools stays on the
-/// canvas: no wider than it, no taller than the room above its button, its rows scrolling with
-/// the wheel over it until the last is wholly in sight and picks. In light and dark.
 #[test]
 fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last_row() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -291,7 +256,6 @@ fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last
         archforge_ui_egui::canvas::open(h.state_mut(), object);
         h.run();
         press(&mut h, "workspace.tools.more-tools");
-        // The canvas under the band of its path and Effective contents.
         let canvas = rect_of(&h, "workspace.canvas");
         let canvas = egui::Rect::from_min_max(canvas.min + egui::vec2(0.0, 44.0), canvas.max);
         let in_sight = |h: &Harness<'static, Shell>| -> Vec<(String, egui::Rect)> {
@@ -326,9 +290,6 @@ fn more_tools_in_the_smallest_window_stays_on_the_canvas_and_scrolls_to_its_last
     }
 }
 
-/// In the smallest window the arrow keys move the keyboard's focus down More tools to its last row,
-/// which the list scrolls wholly into sight, and Enter presses it; the canvas takes none of those
-/// keys.
 #[test]
 fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -353,9 +314,6 @@ fn the_arrow_keys_walk_more_tools_to_a_row_out_of_sight_and_enter_picks_it() {
     assert_ne!(armed(&h).0, before.0, "the pick arms its tool");
 }
 
-/// A row with the keyboard's focus that the wheel, or a window shrinking under the menu, takes out
-/// of sight lets the focus go: Enter then presses no hidden row. One still in sight keeps it, and
-/// shows it.
 #[test]
 fn a_row_of_more_tools_out_of_sight_holds_no_focus_and_enter_picks_nothing_hidden() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -377,8 +335,6 @@ fn a_row_of_more_tools_out_of_sight_holds_no_focus_and_enter_picks_nothing_hidde
     assert_eq!(armed(&h), before, "Enter arms nothing");
     assert!(!more_rows(&h).is_empty(), "and More stays open");
 
-    // The last row reached in a large window, the window shrinks: it is in sight and has the
-    // focus, or it has none.
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
     let [_, _, object] = diagram_of_each_type(&mut h);
     h.state_mut().state.show_panel(archforge_ui_egui::state::Panel::Properties);
@@ -401,9 +357,6 @@ fn a_row_of_more_tools_out_of_sight_holds_no_focus_and_enter_picks_nothing_hidde
     }
 }
 
-/// More tools open on a package diagram closes when the diagram becomes an object diagram, whose
-/// More lists other rows, and its row lets the focus go: Enter then arms nothing. Opened again, it
-/// lists the object diagram's rows from the top.
 #[test]
 fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -426,9 +379,6 @@ fn more_tools_open_when_its_diagram_changes_type_closes_and_lets_its_row_go() {
     assert_eq!(more_rows(&h).first().map(String::as_str), Some("model.package"), "opened again, it lists the object diagram's rows from the top");
 }
 
-/// Reached with Tab and opened with Enter, More tools gives its first row the focus, and the next
-/// Enter picks it: the button does not keep the focus and press itself closed. Escape from a row gives the
-/// focus back to the button.
 #[test]
 fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_enter() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -449,8 +399,6 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
         "Class, the first row, is armed"
     );
 
-    // Escape from a row closes More and hands the focus back to its button, where Enter opens it
-    // again.
     h.ctx.memory_mut(|m| m.request_focus(id));
     h.run();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -462,9 +410,6 @@ fn more_tools_opened_with_enter_from_the_keyboard_picks_its_row_with_the_next_en
     assert!(!more_rows(&h).is_empty(), "where Enter opens it again");
 }
 
-/// The arrows walk on from a row of More tools Tab reached, and Enter presses the row that has the
-/// focus, never one left behind; focus Tab moves out of the menu leaves no row for Enter, and the
-/// arrows do not pull it back.
 #[test]
 fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_picks() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -481,7 +426,6 @@ fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_pic
     assert!(more_rows(&h).is_empty(), "Enter picks and closes More");
     assert_eq!(armed(&h).1, uml_classifier::Classifier::Interface, "the focused Interface is armed, not Class");
 
-    // Focus moved out of the menu leaves no row for Enter.
     press(&mut h, "workspace.tools.more-tools");
     h.ctx.memory_mut(|m| m.request_focus(row("model.enumeration")));
     h.run();
@@ -498,8 +442,6 @@ fn the_arrows_from_a_row_tab_reached_in_more_tools_move_the_focus_that_enter_pic
     assert_ne!(armed(&h).1, uml_classifier::Classifier::Enumeration, "and arms no row the focus left");
 }
 
-/// In the smallest window a row of More tools cut off at the menu's foot that gets the focus by
-/// Tab, not by the arrows, scrolls wholly into sight: Enter never arms a row whose word is hidden.
 #[test]
 fn a_row_of_more_tools_cut_off_that_tab_reaches_scrolls_wholly_into_sight() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -520,8 +462,6 @@ fn a_row_of_more_tools_cut_off_that_tab_reaches_scrolls_wholly_into_sight() {
     assert!(at.height() >= 33.0, "{cut} at {at:?} is wholly in sight");
 }
 
-/// On a package diagram, whose More tools shows all its rows, a wheel over the menu moves nothing
-/// and the row with the focus keeps it: Enter still picks it.
 #[test]
 fn a_wheel_that_scrolls_nothing_in_more_tools_keeps_the_rows_focus() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -539,8 +479,6 @@ fn a_wheel_that_scrolls_nothing_in_more_tools_keeps_the_rows_focus() {
     assert_eq!(armed(&h).1, uml_classifier::Classifier::Interface, "and Enter picks Interface");
 }
 
-/// In the smallest window a slow wheel over More tools, a fraction of a point a frame, adds up and
-/// scrolls the list.
 #[test]
 fn a_slow_wheel_over_more_tools_adds_up_and_scrolls_it() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(640.0, 400.0));
@@ -549,7 +487,6 @@ fn a_slow_wheel_over_more_tools_adds_up_and_scrolls_it() {
     archforge_ui_egui::canvas::open(h.state_mut(), object);
     h.run();
     press(&mut h, "workspace.tools.more-tools");
-    // Its foot: a row is recorded clipped to the list, so its top stays at the list's top.
     let foot = |h: &Harness<'static, Shell>| rect_of(h, "workspace.tools.more-tools.model.package").bottom();
     let (start, at) = (foot(&h), rect_of(&h, "workspace.tools.more-tools.model.package").center());
     for _ in 0..40 {

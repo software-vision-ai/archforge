@@ -1,10 +1,3 @@
-//! Property modifiers through the engine (AR-126): a default value read by the property's type,
-//! derived, read only, ordered and unique, and the properties it subsets and redefines, set and
-//! cleared on attributes with `uml.attribute.*` and on association ends with
-//! `uml.association.set-end`, one undo step each; a refusal names the value or the target and why,
-//! and changes nothing; a type its default does not fit is refused, naming the default; the card's
-//! and the line's notation, a static member's row underlined (AR-136); a literal that goes takes its
-//! defaults along; saved as rows and read back identical; the sweep.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -16,8 +9,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A store over the core, the diagrams and UML, its ids counted up from `start` so two stores never
-/// share one.
 fn store(start: u64) -> Store {
     let mut n: u64 = start;
     let ids = Box::new(move || {
@@ -38,14 +29,12 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A session over a store with the project's Model.
 fn session() -> S {
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// The tables and junctions of the core, the diagrams and UML, as a project stores them.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
@@ -53,19 +42,15 @@ fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// The session's model as the rows it would save.
 fn snapshot(s: &S) -> String {
     format!("{:?}", archforge_mof::rows::snapshot(s.doc(), &tables().0, &tables().1).unwrap())
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Runs `cmd`, which must succeed as one undo step: undone the rows are as before, redone as after.
-/// Gives the id it made or named.
 fn round_trip(s: &mut S, cmd: &str, p: Json) -> String {
     let before = snapshot(s);
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
@@ -77,8 +62,6 @@ fn round_trip(s: &mut S, cmd: &str, p: Json) -> String {
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// `cmd` is refused under `key` with a message holding every one of `words`, and the model is as
-/// it was. Gives the message.
 fn refused(s: &mut S, cmd: &str, p: Json, key: &str, words: &[&str]) -> String {
     let before = snapshot(s);
     let e = s.execute(cmd, &p).expect_err(&format!("{cmd} {p} is refused")).to_string();
@@ -90,31 +73,24 @@ fn refused(s: &mut S, cmd: &str, p: Json, key: &str, words: &[&str]) -> String {
     e
 }
 
-/// The parameter `cmd` is refused under and its typed reason, if it has one.
 fn typed(s: &mut S, cmd: &str, p: &Json) -> (Option<String>, Option<archforge_engine::Reason>) {
     let Err(archforge_engine::EngineError::Failed { error, .. }) = s.execute(cmd, p) else { panic!("{cmd} {p} is refused") };
     (error.key, error.reason)
 }
 
-/// The element with the id `id`.
 fn obj(s: &S, id: &str) -> Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The card row of attribute `id`.
 fn row(s: &S, id: &str) -> String {
     archforge_uml::figures::attribute_text(s.doc(), obj(s, id))
 }
 
-/// Attribute `id` as `uml.class.get` gives it, from its class `class`.
 fn read(s: &mut S, class: &str, id: &str) -> Json {
     let out = s.execute("uml.class.get", &json!({ "class": class })).unwrap();
     out.value["attributes"].as_array().unwrap().iter().find(|a| a["id"] == id).cloned().unwrap()
 }
 
-/// A package Shop with the classes Item and Order, Order specializing Item, an enumeration Status
-/// with the literals Placed and Paid, and a UML structure diagram: the package, the diagram, Item, Order
-/// and Status.
 fn shop(s: &mut S) -> (String, String, String, String, String) {
     let pkg = run(s, "uml.package.add", json!({ "name": "Shop" }));
     let d = run(s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": pkg, "name": "Shop" }));
@@ -128,8 +104,6 @@ fn shop(s: &mut S) -> (String, String, String, String, String) {
     (pkg, d, item, order, status)
 }
 
-/// Each modifier set on an attribute and cleared again, one undo step each, its name, type,
-/// multiplicity, visibility and static kept; the card says each as the design writes it.
 #[test]
 fn each_modifier_is_set_and_cleared_on_an_attribute_one_undo_step_each() {
     let mut s = session();
@@ -168,7 +142,6 @@ fn each_modifier_is_set_and_cleared_on_an_attribute_one_undo_step_each() {
             (Some("Integer"), Some("1..*"), Some("private"), Some(true)),
             "kept: {got}"
         );
-        // Cleared explicitly: an empty default, the flags sent as they usually are.
         let clear = json!({ "default": "", "derived": false, "read_only": false, "ordered": false, "unique": true });
         round_trip(&mut s, "uml.attribute.set", with(clear));
         assert_eq!(row(&s, &lines), "- lines : Integer [1..*]", "cleared after {extra}");
@@ -178,17 +151,14 @@ fn each_modifier_is_set_and_cleared_on_an_attribute_one_undo_step_each() {
             (Json::Null, json!(false), json!(false), json!(false), json!(true))
         );
     }
-    // Left out, each is kept: setting one leaves the others as they were.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": lines, "default": "4", "ordered": true }));
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": lines, "derived": true }));
     assert_eq!(row(&s, &lines), "- / lines : Integer [1..*] = 4 {ordered}");
-    // Added with them in one step too.
     let total =
         round_trip(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Real", "default": "0.5", "derived": true }));
     assert_eq!(row(&s, &total), "+ / total : Real = 0.5");
 }
 
-/// The card row of member `id` of the classifier `owner` on `diagram`, as the canvas draws it.
 fn card_row(s: &S, owner: &str, diagram: &str, id: &str) -> archforge_diagram::figure::Row {
     let st = s.doc();
     let card = archforge_uml::figures::card(st, obj(s, owner), obj(s, diagram)).unwrap();
@@ -200,10 +170,6 @@ fn card_row(s: &S, owner: &str, diagram: &str, id: &str) -> archforge_diagram::f
     rows[at].clone()
 }
 
-/// A static attribute or operation is underlined on every card kind that lists members, on every
-/// diagram that shows it, read from the model: a static abstract operation is both slanted and
-/// underlined, clearing Static takes the underline away as one undo step, setting another modifier
-/// keeps it, and it comes back from the saved rows (AR-136).
 #[test]
 fn a_static_member_is_underlined_on_its_card() {
     use archforge_diagram::figure::Row;
@@ -211,7 +177,6 @@ fn a_static_member_is_underlined_on_its_card() {
     let (pkg, d, item, order, status) = shop(&mut s);
     let other = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": pkg, "name": "Other" }));
     let marks = |r: Row| (r.slanted, r.underlined);
-    // A static attribute and a plain one; a static operation, a static abstract one, an abstract one.
     let count = round_trip(&mut s, "uml.attribute.add", json!({ "class": order, "name": "count", "type": "Integer", "static": true }));
     let id = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "id", "type": "Integer" }));
     let make = round_trip(&mut s, "uml.operation.add", json!({ "class": order, "name": "make", "static": true }));
@@ -224,25 +189,20 @@ fn a_static_member_is_underlined_on_its_card() {
         assert_eq!(marks(card_row(&s, &order, diagram, &rule)), (true, true), "static abstract operation");
         assert_eq!(marks(card_row(&s, &order, diagram, &pay)), (true, false), "abstract operation");
     }
-    // The row's text is the member's signature as before: the underline is the only static mark.
     assert_eq!(card_row(&s, &order, &d, &count).text, "+ count : Integer");
-    // Another modifier set keeps Static, and so the underline.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": count, "default": "3", "read_only": true }));
     let row = card_row(&s, &order, &d, &count);
     assert_eq!((row.text.as_str(), row.underlined), ("+ count : Integer = 3 {readOnly}", true));
-    // Static cleared: the underline goes, undo brings it back, redo takes it again.
     s.execute("uml.attribute.set", &json!({ "attribute": count, "static": false })).unwrap();
     assert!(!card_row(&s, &order, &d, &count).underlined, "cleared");
     s.undo().unwrap();
     assert!(card_row(&s, &order, &d, &count).underlined, "undone");
     s.redo().unwrap();
     assert!(!card_row(&s, &order, &d, &count).underlined, "redone");
-    // An operation's Static cleared keeps its Abstract, and its slant.
     s.execute("uml.operation.set", &json!({ "operation": rule, "name": "rule", "static": false, "abstract": true })).unwrap();
     assert_eq!(marks(card_row(&s, &order, &d, &rule)), (true, false), "abstract kept, static cleared");
     s.undo().unwrap();
     assert_eq!(marks(card_row(&s, &order, &d, &rule)), (true, true), "undone");
-    // An interface's, a data type's and an association class's card underline theirs too.
     let payable = run(&mut s, "uml.interface.add", json!({ "package": pkg, "name": "Payable" }));
     let money = run(&mut s, "uml.data-type.add", json!({ "package": pkg, "name": "Money" }));
     let ac = run(&mut s, "uml.association-class.add", json!({ "from": order, "to": item, "name": "Review" }));
@@ -252,10 +212,8 @@ fn a_static_member_is_underlined_on_its_card() {
         assert!(card_row(&s, owner, &d, &a).underlined, "{owner}: static attribute");
         assert!(card_row(&s, owner, &d, &op).underlined, "{owner}: static operation");
     }
-    // The literals of an enumeration are never underlined.
     let status_card = archforge_uml::figures::card(s.doc(), obj(&s, &status), obj(&s, &d)).unwrap();
     assert!(status_card.compartments.iter().flatten().all(|r| !r.underlined));
-    // Saved and opened again, every row is marked as before.
     let (tables, junctions) = tables();
     let saved = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut back = store(1 << 20);
@@ -275,8 +233,6 @@ fn a_static_member_is_underlined_on_its_card() {
     assert!(reopened(&order).iter().any(|(_, slanted, underlined)| *slanted && *underlined), "the static abstract operation reopened");
 }
 
-/// Ordered and nonunique are kept on a property that holds one value, and said in braces only once
-/// it holds more; read only, subsets and redefines are said whatever it holds.
 #[test]
 fn ordered_and_nonunique_are_said_only_for_a_multi_valued_property() {
     let mut s = session();
@@ -299,10 +255,6 @@ fn ordered_and_nonunique_are_said_only_for_a_multi_valued_property() {
     assert_eq!(row(&s, &a), "+ code : String [*] {ordered, nonunique}");
 }
 
-/// A field `uml.attribute.set` and `uml.association.set-end` are not given keeps what the property
-/// has: an agent renaming an attribute with its name and type alone keeps its default, Derived,
-/// Subsets, multiplicity, visibility and static; an end's role set alone keeps its static and
-/// modifiers. Clearing is said explicitly.
 #[test]
 fn a_rename_without_modifier_fields_keeps_them() {
     let mut s = session();
@@ -318,10 +270,8 @@ fn a_rename_without_modifier_fields_keeps_them() {
     assert_eq!(row(&s, &total), "- / sum : Real [*] = 0 {subsets parts}", "renamed, everything else kept");
     let got = read(&mut s, &order, &total);
     assert_eq!(got["static"], json!(true));
-    // Explicit clears.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": total, "default": "", "subsets": [], "derived": false }));
     assert_eq!(row(&s, &total), "- sum : Real [*]");
-    // An end's role alone keeps its static and its modifiers.
     let product = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Product" }));
     let a = run(&mut s, "uml.association.add", json!({ "from": order, "to": product }));
     run(
@@ -335,17 +285,12 @@ fn a_rename_without_modifier_fields_keeps_them() {
     assert_eq!(archforge_uml::modifiers::suffix(s.doc(), end), " = none {ordered}", "the end editor's text, as the line writes it");
     assert_eq!(archforge_core::name_of(s.doc(), end), "goods");
     assert!(s.doc().get(end, archforge_uml::feature::IS_STATIC).unwrap().as_bool().unwrap(), "static kept");
-    // The read's {id, name} objects go back into a set as they are.
     run(&mut s, "uml.attribute.set", json!({ "attribute": total, "subsets": [parts] }));
     let back = read(&mut s, &order, &total)["subsets"].clone();
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": total, "name": "sum2", "subsets": back }));
     assert_eq!(row(&s, &total), "- sum2 : Real [*] {subsets parts}");
 }
 
-/// A default reads by its type: every built-in type's form, an enumeration's literal (kept as an
-/// InstanceValue that refers to it, so it follows a rename), and opaque text for any other type or
-/// none; one that does not read is refused naming the value and the accepted form, changing
-/// nothing.
 #[test]
 fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and_form() {
     let mut s = session();
@@ -363,7 +308,6 @@ fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and
     assert_eq!(add(&mut s, "status", &status, "placed"), "+ status : Status = Placed");
     assert_eq!(add(&mut s, "owner", &item, "Item.first()"), "+ owner : Item = Item.first()");
     assert_eq!(add(&mut s, "any", "", "anything"), "+ any = anything");
-    // The literal is referred to: renamed, the default follows.
     let placed = s.doc().list(obj(&s, &status), archforge_uml::enumeration::OWNED_LITERAL).unwrap()[0].as_ref().unwrap();
     let placed = s.doc().uuid(placed).unwrap().to_string();
     run(&mut s, "uml.literal.rename", json!({ "literal": placed, "name": "Open" }));
@@ -374,7 +318,6 @@ fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and
     let a = obj(&s, st["id"].as_str().unwrap());
     let value = s.doc().get(a, v).unwrap().as_ref().unwrap();
     assert_eq!(s.doc().class_of(value).unwrap(), archforge_uml::INSTANCE_VALUE);
-    // Refusals name the value and the form.
     for (ty, typed, form) in [
         ("Integer", "1.5", "a whole number"),
         ("Integer", "99999999999999999999", "larger than the largest Integer, 9223372036854775807"),
@@ -391,9 +334,6 @@ fn a_default_reads_by_its_type_and_one_that_does_not_is_refused_naming_value_and
     refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "x", "type": "String", "default": long }), "default", &["at most 1000"]);
 }
 
-/// A type change its default does not fit is refused under `type`, naming the default and the
-/// form, and nothing changes: the default is never cleared for it. A type it fits takes it, read
-/// again by the new type.
 #[test]
 fn a_type_change_the_default_does_not_fit_is_refused_naming_the_default() {
     let mut s = session();
@@ -413,27 +353,18 @@ fn a_type_change_the_default_does_not_fit_is_refused_naming_the_default() {
         "type",
         &["\"3\"", "Status", "Placed, Paid"],
     );
-    // Left out, the kept default is read by the new type too, and refuses it the same way.
     refused(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": "Boolean" }), "type", &["\"3\"", "Boolean"]);
     assert_eq!(row(&s, &a), "+ size : Integer = 3", "kept");
-    // Real takes 3, as a Real.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "name": "size", "type": "Real", "default": "3" }));
     let value = s.doc().get(obj(&s, &a), archforge_uml::property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
     assert_eq!(s.doc().class_of(value).unwrap(), archforge_uml::LITERAL_REAL);
-    // A new default that does not read under the same type is the default's refusal.
     refused(&mut s, "uml.attribute.set", json!({ "attribute": a, "name": "size", "type": "Real", "default": "big" }), "default", &["\"big\""]);
 }
 
-/// A default's value specification is typed as its property is (AR-943): made by
-/// `uml.attribute.add`, `uml.attribute.set` and `uml.association.set-end`, none for an untyped
-/// property; and the same specification, kept across a type change, follows the new type: an
-/// attribute retyped with its default left out, an end reconnected to another class, and an n-ary
-/// association's end reconnected; one undo step each.
 #[test]
 fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
     let mut s = session();
     let (pkg, _, item, order, status) = shop(&mut s);
-    // The default of `p`, and the type it and `p` name.
     let typed = |s: &S, p: &str| {
         let st = s.doc();
         let ty = |o: Obj| st.get(o, archforge_uml::typed_element::TYPE).unwrap().as_ref();
@@ -458,7 +389,6 @@ fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": a, "type": "Integer", "default": "3" }));
     let (_, made, own) = typed(&s, &a);
     assert_eq!(made, own, "a new default under the new type");
-    // An end's default follows the end reconnected, and an n-ary end's too.
     let product = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Product" }));
     let cart = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Cart" }));
     let assoc = run(&mut s, "uml.association.add", json!({ "from": order, "to": product }));
@@ -478,9 +408,6 @@ fn a_default_is_typed_as_its_property_and_follows_a_type_change() {
     assert_eq!(typed(&s, &third), (kept, Some(obj(&s, &cart)), Some(obj(&s, &cart))), "the same default, retyped");
 }
 
-/// A String default kept across a change of type keeps every character it had: left out, it is read
-/// again from its own text, so `Don "x"` never becomes `Don \"x\"`; and back again to a String. A
-/// default sent with the new type is the text typed, `\"` and spaces and all.
 #[test]
 fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     let mut s = session();
@@ -497,7 +424,6 @@ fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     let b = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "tag", "type": "String", "default": "label" }));
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": b, "type": item, "default": " label " }));
     assert_eq!(archforge_uml::modifiers::default_text(s.doc(), obj(&s, &b)), " label ");
-    // A String of the most characters with a quote is longer as it is typed, and still sent back.
     let most = format!("{}\\\"", "a".repeat(archforge_uml::values::MAX_TEXT - 1));
     let c = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "long", "type": "String", "default": most }));
     let shown = archforge_uml::modifiers::default_text(s.doc(), obj(&s, &c));
@@ -507,7 +433,6 @@ fn a_string_default_kept_across_a_type_change_keeps_its_quotes_as_they_are() {
     refused(&mut s, "uml.attribute.set", json!({ "attribute": c, "default": format!("a{most}") }), "default", &["longer than 1000"]);
 }
 
-/// The session `s` saved, its default of `p` made the null a file may hold, and opened again.
 fn with_null_default(s: &S, p: &str) -> S {
     let (tables, junctions) = tables();
     let mut st = store(1 << 40);
@@ -517,9 +442,6 @@ fn with_null_default(s: &S, p: &str) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A default a file holds as null is written nowhere, and every edit that types no text for it keeps
-/// the same one: a rename, an empty default sent back as it was read, a change of type, which it
-/// follows; an association end's is kept alike. A text typed for it replaces it (AR-952).
 #[test]
 fn a_null_default_a_file_holds_survives_the_edits_that_type_none() {
     let mut s = session();
@@ -559,9 +481,6 @@ fn a_null_default_a_file_holds_survives_the_edits_that_type_none() {
     }
 }
 
-/// A default refused carries its reason typed beside the unchanged English, under the parameter it
-/// is about: one too long, one each type's default does not read, a whole number past its type's
-/// limit (AR-944), and one a new type does not fit, typed anew or left out (AR-475).
 #[test]
 fn a_default_refused_carries_its_reason_typed() {
     use archforge_engine::{DefaultKind, Reason, WholeLimit};
@@ -581,7 +500,6 @@ fn a_default_refused_carries_its_reason_typed() {
     ] {
         check(add(ty, value), "default", Reason::DefaultUnread { value: value.into(), kind }, english);
     }
-    // A whole number past what its type keeps, a signed 64-bit number, names the limit (AR-944).
     for (ty, value, limit, english) in [
         ("Integer", "9223372036854775808", WholeLimit::IntegerMax { max: i64::MAX }, "larger than the largest Integer, 9223372036854775807"),
         ("Integer", "-9223372036854775809", WholeLimit::IntegerMin { min: i64::MIN }, "smaller than the smallest Integer, -9223372036854775808"),
@@ -596,7 +514,6 @@ fn a_default_refused_carries_its_reason_typed() {
     }
     let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     check(add("String", &long), "default", Reason::DefaultTooLong { max: 1000 }, "longer than 1000 characters; a default is at most 1000");
-    // A type the kept default does not fit, the default typed again or left out.
     let a = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "size", "type": "Integer", "default": " 3" }));
     let unfit = Some(Reason::DefaultUnfit { value: "3".into(), ty: Some("Boolean".into()) });
     for p in [json!({ "attribute": a, "type": "Boolean", "default": " 3" }), json!({ "attribute": a, "type": "Boolean" })] {
@@ -605,8 +522,6 @@ fn a_default_refused_carries_its_reason_typed() {
     }
 }
 
-/// A literal that goes, or its enumeration, takes the defaults that are it along, as the
-/// property's type goes; the property stays.
 #[test]
 fn a_literal_that_goes_takes_its_defaults_along() {
     let mut s = session();
@@ -621,10 +536,6 @@ fn a_literal_that_goes_takes_its_defaults_along() {
     assert_eq!(row(&s, &a), "+ status");
 }
 
-/// Subsets takes a property of the attribute's own class or of one its class specializes, named
-/// otherwise, of a type its type conforms to, allowing as many values or more; Redefines one of a
-/// class its class specializes, consistent with it. Each refusal names the target and why; the
-/// candidates are exactly the valid ones.
 #[test]
 fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
     let mut s = session();
@@ -643,7 +554,6 @@ fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
         }
         p
     };
-    // The candidates: Order's all and Item's parts for Subsets; Item's parts for Redefines.
     let st = s.doc();
     let shape = archforge_uml::modifiers::Shape::of(st, obj(&s, &lines));
     let names = |v: Vec<Obj>| v.into_iter().map(|o| archforge_core::name_of(st, o)).collect::<Vec<_>>();
@@ -657,7 +567,6 @@ fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
     assert_eq!(got["redefines"][0]["id"], json!(parts));
     round_trip(&mut s, "uml.attribute.set", base(json!({ "subsets": [], "redefines": [] })));
     assert_eq!(row(&s, &lines), "+ lines : Order [*]");
-    // Refusals name the target and why.
     for (key, target, why) in [
         ("subsets", &elsewhere, "is not a property of this property's classifier"),
         ("subsets", &label, "type this property's type does not conform to"),
@@ -668,7 +577,6 @@ fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
     ] {
         refused(&mut s, "uml.attribute.set", base(json!({ key: [target] })), key, &[target.as_str(), why]);
     }
-    // Same name, whatever the case.
     refused(
         &mut s,
         "uml.attribute.set",
@@ -676,28 +584,22 @@ fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
         "subsets",
         &[parts.as_str(), "this property's name"],
     );
-    // Not a property, no element, twice, too many.
     refused(&mut s, "uml.attribute.set", base(json!({ "subsets": [order] })), "subsets", &[order.as_str(), "is not a property"]);
     refused(&mut s, "uml.attribute.set", base(json!({ "subsets": ["nope"] })), "subsets", &["nope"]);
     refused(&mut s, "uml.attribute.set", base(json!({ "subsets": [all, all] })), "subsets", &["twice"]);
     refused(&mut s, "uml.attribute.set", base(json!({ "subsets": [7] })), "subsets", &["7"]);
     let many: Vec<String> = (0..33).map(|_| all.clone()).collect();
     refused(&mut s, "uml.attribute.set", base(json!({ "subsets": many })), "subsets", &["at most 32"]);
-    // A kept target is checked against the new shape: a multiplicity that breaks it is refused,
-    // whether the list is resent or left out, naming the target, why and what it may name.
     run(&mut s, "uml.attribute.set", json!({ "attribute": lines, "name": "lines", "type": "String", "multiplicity": "0..1", "subsets": [label] }));
     for p in [json!({ "attribute": lines, "multiplicity": "*", "subsets": [label] }), json!({ "attribute": lines, "multiplicity": "*" })] {
         let e = refused(&mut s, "uml.attribute.set", p, "subsets", &[label.as_str(), "allows fewer values", "it may subset: "]);
         assert!(!e.contains("label (Item)"), "label is not among the accepted: {e}");
     }
-    // A target that went stale through a change elsewhere (label now holds none) never blocks an
-    // unrelated edit, resent or left out; added anew it is refused.
     run(&mut s, "uml.attribute.set", json!({ "attribute": label, "multiplicity": "0" }));
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": lines, "name": "rows" }));
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": lines, "subsets": [label], "read_only": true }));
     run(&mut s, "uml.attribute.set", json!({ "attribute": lines, "subsets": [] }));
     refused(&mut s, "uml.attribute.set", json!({ "attribute": lines, "subsets": [label] }), "subsets", &[label.as_str(), "allows fewer values"]);
-    // Subsets never run round a cycle, however long.
     let more = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "more", "type": item, "multiplicity": "*", "subsets": [all] }));
     refused(
         &mut s,
@@ -708,14 +610,9 @@ fn subsets_and_redefines_on_attributes_take_only_valid_targets() {
     );
     let most = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "most", "type": item, "multiplicity": "*", "subsets": [more] }));
     refused(&mut s, "uml.attribute.set", json!({ "attribute": all, "subsets": [most] }), "subsets", &[most.as_str(), "through others"]);
-    // An object holds id and name alone.
     refused(&mut s, "uml.attribute.set", json!({ "attribute": all, "subsets": [{ "id": parts, "kind": "x" }] }), "subsets", &["kind", "id and name"]);
 }
 
-/// The lists of properties a property subsets and redefines, refused, carry their reason typed
-/// beside the unchanged English, with the list's kind: too many ids, an object with another key,
-/// an item that is no id, no such element, and a property named twice (AR-466); an empty id, as
-/// text or in an object, as no id given rather than no element with it (AR-480).
 #[test]
 fn a_target_list_refused_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Reason};
@@ -741,13 +638,10 @@ fn a_target_list_refused_carries_its_reason_typed() {
         check(&mut s, json!([all, { "id": "", "name": "all" }]), Reason::IdEmpty { kind }, "an item gives no id");
         check(&mut s, json!([all, all]), Reason::NamedTwice { kind, name: all.clone() }, "is named twice; name each property once");
     }
-    // At the most, the list is read on, to the rules.
     let e = refused(&mut s, "uml.attribute.set", json!({ "attribute": lines, "subsets": vec![&all; 32] }), "subsets", &["named twice"]);
     assert!(!e.contains("at most"), "{e}");
 }
 
-/// A property a property may not subset or redefine is refused with the rule it breaks typed, its
-/// name and which list it is in, beside the unchanged English: every rule (AR-475).
 #[test]
 fn every_target_rule_broken_carries_its_reason_typed() {
     use archforge_engine::{Reason, TargetRule as R};
@@ -765,7 +659,6 @@ fn every_target_rule_broken_carries_its_reason_typed() {
     let goods = attribute(&mut s, &order, "goods", &product, "*");
     let more = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "more", "type": item, "multiplicity": "*", "subsets": [all] }));
     let kept = run(&mut s, "uml.attribute.add", json!({ "class": item, "name": "kept", "type": item, "multiplicity": "*", "leaf": true }));
-    // Item composes products, and holds an end with no role.
     let held = run(&mut s, "uml.association.add", json!({ "from": item, "to": product, "kind": "composition" }));
     run(&mut s, "uml.association.set-end", json!({ "association": held, "end": 0, "multiplicity": "1", "navigable": false }));
     let set_end = json!({ "association": held, "end": 1, "role": "products", "multiplicity": "*", "aggregation": "composite" });
@@ -793,15 +686,12 @@ fn every_target_rule_broken_carries_its_reason_typed() {
         let reason = Reason::TargetBreaks { name: name.into(), rule, redefining: key == "redefines" };
         assert_eq!(typed(&mut s, "uml.attribute.set", &p), (Some(key.to_string()), Some(reason)), "{p}");
     }
-    // A name like the property's own, whatever the case.
     let p = json!({ "attribute": lines, "name": "LABEL", "subsets": [label] });
     refused(&mut s, "uml.attribute.set", p.clone(), "subsets", &["has this property's name"]);
     let same = Reason::TargetBreaks { name: "label".into(), rule: R::SameName, redefining: false };
     assert_eq!(typed(&mut s, "uml.attribute.set", &p).1, Some(same));
 }
 
-/// A type change that breaks a kept Subsets target is refused, naming it; so is an aggregation
-/// change that breaks a kept Redefines target on an end.
 #[test]
 fn a_type_or_aggregation_change_that_breaks_a_kept_target_is_refused() {
     let mut s = session();
@@ -816,7 +706,6 @@ fn a_type_or_aggregation_change_that_breaks_a_kept_target_is_refused() {
         &[parts.as_str(), "does not conform", "it may subset: "],
     );
     assert_eq!(row(&s, &lines), "+ lines : Order [*] {subsets parts}");
-    // An end redefining a composite end keeps being composite.
     let product = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Product" }));
     let held = run(&mut s, "uml.association.add", json!({ "from": item, "to": product, "kind": "composition" }));
     run(&mut s, "uml.association.set-end", json!({ "association": held, "end": 0, "multiplicity": "1", "navigable": false }));
@@ -832,7 +721,6 @@ fn a_type_or_aggregation_change_that_breaks_a_kept_target_is_refused() {
         "redefines",
         &[products.as_str(), "composite"],
     );
-    // And a multiplicity whose lower bound leaves the target's.
     refused(
         &mut s,
         "uml.association.set-end",
@@ -842,8 +730,6 @@ fn a_type_or_aggregation_change_that_breaks_a_kept_target_is_refused() {
     );
 }
 
-/// A refusal of a target lists the properties the attribute may name instead, at most twelve and
-/// how many more.
 #[test]
 fn a_target_refusal_lists_at_most_twelve_choices_and_how_many_more() {
     let mut s = session();
@@ -863,17 +749,12 @@ fn a_target_refusal_lists_at_most_twelve_choices_and_how_many_more() {
     assert!(!e.contains("p12 (Item)"), "{e}");
 }
 
-/// On an association's end Subsets and Redefines take the properties of the class at the other
-/// end: an end of Order's subsets one of Order's attributes; one of Item's, the class Order
-/// specializes, redefines a composite end only while it is composite itself. The line says it
-/// beside the end, the role derived: `/items 0..* = none {ordered}`.
 #[test]
 fn subsets_and_redefines_on_association_ends_take_the_other_end_s_properties() {
     let mut s = session();
     let (pkg, _, item, order, _) = shop(&mut s);
     let product = run(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Product" }));
     let all = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "all", "type": product, "multiplicity": "*" }));
-    // Item composes products; Order (an Item) has products too.
     let held = run(&mut s, "uml.association.add", json!({ "from": item, "to": product, "kind": "composition" }));
     run(&mut s, "uml.association.set-end", json!({ "association": held, "end": 0, "multiplicity": "1", "navigable": false }));
     run(
@@ -906,7 +787,6 @@ fn subsets_and_redefines_on_association_ends_take_the_other_end_s_properties() {
     assert_eq!((line.ends[1].role.as_deref(), line.ends[1].text.as_deref()), (Some("/items"), Some("* = none {ordered, subsets all}")));
     assert_eq!(archforge_uml::figures::slot_text(s.doc(), obj(&s, &a), "to_end"), "* = none {ordered, subsets all}");
     assert_eq!(archforge_uml::figures::slot_text(s.doc(), obj(&s, &a), "to_role"), "/items", "the role read alone, derived");
-    // Not composite: products is, so it is refused; composite, it is taken.
     refused(&mut s, "uml.association.set-end", set(json!({ "redefines": [products] })), "redefines", &[products.as_str(), "composite"]);
     run(&mut s, "uml.association.set-end", json!({ "association": a, "end": 0, "multiplicity": "1", "navigable": false }));
     round_trip(
@@ -921,19 +801,12 @@ fn subsets_and_redefines_on_association_ends_take_the_other_end_s_properties() {
     let e = got["relationships"].as_array().unwrap().iter().find(|r| r["id"] == a).unwrap()["ends"][1].clone();
     assert_eq!((e["redefines"][0]["name"].as_str(), e["static"].as_bool(), e["read_only"].as_bool()), (Some("products"), Some(true), Some(true)));
     assert_eq!(archforge_uml::figures::end_text(s.doc(), end), "* {readOnly, redefines products}");
-    // Out of reach: an attribute of Product, the end's own type.
     let sku = run(&mut s, "uml.attribute.add", json!({ "class": product, "name": "sku", "type": "String" }));
     refused(&mut s, "uml.association.set-end", set(json!({ "subsets": [sku] })), "subsets", &[sku.as_str(), "not a property"]);
-    // Cleared again, one step.
     round_trip(&mut s, "uml.association.set-end", set(json!({ "redefines": [], "read_only": false })));
     assert_eq!(archforge_uml::figures::end_text(s.doc(), end), "*");
 }
 
-/// A property is made leaf and cleared again (AR-138), one undo step each, its row and its end's text
-/// saying `{leaf}` first in its braces while it is; nothing may redefine it then, so a new
-/// redefinition of it is refused, naming it and why, and Redefines no longer offers it; a property
-/// something redefines already is not made leaf, the refusal naming what redefines it; cleared, it
-/// is redefined again; leaf left out is kept; it comes back from its rows leaf.
 #[test]
 fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
     let mut s = session();
@@ -943,17 +816,13 @@ fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
     let lines = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "lines", "type": order, "multiplicity": "*" }));
     let a = run(&mut s, "uml.association.add", json!({ "from": order, "to": item }));
     run(&mut s, "uml.association.set-end", json!({ "association": a, "end": 1, "role": "items", "multiplicity": "*" }));
-    // Leaf, one step, said first in the braces; the reads say it.
     let before = snapshot(&s);
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": parts, "leaf": true, "read_only": true }));
     assert_eq!(row(&s, &parts), "+ parts : Item [*] {leaf, readOnly}");
     assert_eq!(read(&mut s, &item, &parts)["leaf"], json!(true));
     assert_eq!(read(&mut s, &item, &total)["leaf"], json!(false));
-    // Left out, kept.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": parts, "name": "parts", "read_only": false }));
     assert_eq!(row(&s, &parts), "+ parts : Item [*] {leaf}");
-    // Nothing may redefine it: refused, naming it and why; Redefines offers nothing; the shell's
-    // list of what is leaf names it.
     refused(&mut s, "uml.attribute.set", json!({ "attribute": lines, "redefines": [parts] }), "redefines", &[parts.as_str(), "is leaf"]);
     refused(
         &mut s,
@@ -968,10 +837,8 @@ fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
         assert!(archforge_uml::modifiers::redefines_candidates(st, &shape).is_empty());
         assert_eq!(archforge_uml::modifiers::redefines_leaf(st, &shape), [obj(&s, &parts)]);
         assert_eq!(archforge_uml::modifiers::redefines_problem(st, &shape, obj(&s, &parts)), Some(archforge_uml::modifiers::TargetProblem::Leaf));
-        // Subsetting it stays allowed: leaf is about redefinition alone.
         assert!(archforge_uml::modifiers::subsets_candidates(st, &shape).contains(&obj(&s, &parts)));
     }
-    // An association's end may not redefine it either.
     refused(
         &mut s,
         "uml.association.set-end",
@@ -979,11 +846,9 @@ fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
         "redefines",
         &[parts.as_str(), "is leaf"],
     );
-    // Cleared, one step, every id and other value as before; then redefined again.
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": parts, "leaf": false }));
     assert_eq!(snapshot(&s), before, "cleared, the model is as it was");
     round_trip(&mut s, "uml.attribute.set", json!({ "attribute": lines, "redefines": [parts] }));
-    // Redefined now: made leaf is refused, naming Order's lines, and nothing changes.
     let e =
         refused(&mut s, "uml.attribute.set", json!({ "attribute": parts, "leaf": true }), "leaf", &[lines.as_str(), "Order::lines", "redefined by"]);
     assert!(e.contains(&parts), "{e}");
@@ -994,7 +859,6 @@ fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
     assert_eq!(error.reason, Some(archforge_engine::Reason::Redefined(["Order::lines".to_string()].into())));
     assert_eq!(archforge_uml::relations::redefiners(s.doc(), obj(&s, &parts)), [obj(&s, &lines)]);
     assert!(archforge_uml::relations::leaf_problem(s.doc(), obj(&s, &total)).is_none());
-    // An end made leaf says so beside its line, and comes back from its rows leaf.
     round_trip(&mut s, "uml.association.set-end", json!({ "association": a, "end": 1, "leaf": true }));
     let end = archforge_uml::figures::member_ends(s.doc(), obj(&s, &a)).unwrap()[1];
     assert_eq!(archforge_uml::figures::end_text(s.doc(), end), "* {leaf}");
@@ -1009,8 +873,6 @@ fn a_leaf_property_is_never_redefined_and_one_redefined_is_not_made_leaf() {
     assert_eq!(archforge_uml::figures::attribute_text(&back, total_back), "+ total : Real {leaf}");
 }
 
-/// Attributes and ends with every modifier come back from their rows identical, as a saved project
-/// opens.
 #[test]
 fn modifiers_come_back_from_their_rows_identical() {
     let mut s = session();
@@ -1053,8 +915,6 @@ fn modifiers_come_back_from_their_rows_identical() {
     assert_eq!(archforge_uml::figures::end_text(&back, end), "* = none {nonunique}");
 }
 
-/// The command sweep, with attributes and ends carrying modifiers, a literal default and the
-/// targets among the ids, breaks nothing.
 #[test]
 fn the_sweep_over_modifiers_breaks_nothing() {
     let mut s = session();
@@ -1088,9 +948,6 @@ fn the_sweep_over_modifiers_breaks_nothing() {
     assert!(calls > 100, "{calls}");
 }
 
-/// An end that subsets a property of the class at the other end loses it, in the same step, when
-/// that end moves to another class, and the reconnection says so; a role edit afterwards still
-/// works (the model never keeps a target that blocks it).
 #[test]
 fn a_reconnection_drops_what_an_end_no_longer_subsets_and_a_role_edit_still_works() {
     let mut s = session();
@@ -1116,7 +973,6 @@ fn a_reconnection_drops_what_an_end_no_longer_subsets_and_a_role_edit_still_work
     s.redo().unwrap();
     assert_eq!(snapshot(&s), after);
     round_trip(&mut s, "uml.association.set-end", json!({ "association": a, "end": 1, "role": "goods" }));
-    // A reconnection that keeps every target drops nothing.
     let out = s.execute("uml.relationship.reconnect", &json!({ "relationship": a, "end": "source", "class": order })).unwrap();
     assert_eq!(out.value["dropped"], json!([]));
 }

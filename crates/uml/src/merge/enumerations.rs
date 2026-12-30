@@ -1,32 +1,3 @@
-//! The enumeration rules (UML 2.5.1 §12.2.3.9; design, "Enumeration C1, T1"): the order of a
-//! merged enumeration's literals.
-//!
-//! EnumerationLiterals match by their owning enumeration and their name: an Enumeration is a kind
-//! of DataType, so the class rules match its literals under its result by name and metatype
-//! ([`classifiers`](super::classifiers)), each literal result keyed under it.
-//!
-//! - C1: matching literals are in the same order. Each two enumerations of a result whose common
-//!   literal results stand in another order are a violation about both, named as C4 names a pair:
-//!   a receiving one first, two of one side by path.
-//! - T1: literals without a match join the result, which has every literal result once, in an order
-//!   that keeps each enumeration's own: each literal after those before it in any enumeration, and
-//!   of the literals free to come next, the one whose sources' UUIDs, sorted, come first (the UUID
-//!   tuple tie-break), so the order is the same whatever order the store holds things in. When
-//!   every two enumerations agree but no order keeps them all (three enumerations ordering A before
-//!   B, B before C and C before A), no rule settles the order: an unresolved finding about every
-//!   enumeration of the result, and no order. A literal listed twice in one enumeration counts
-//!   where it first stands.
-//!
-//! Matching literals combine by no other rule, so a characteristic they differ in apart from their
-//! visibility (the general T5), such as a specification, a slot or a comment, leaves the literal
-//! result unsettled, as the property T2 reads it (owner, 2026-12-02): an unresolved T1 finding
-//! about all its literals. Their stereotypes are the general T11's.
-//!
-//! Only results T3 combines are read. Each literal read, each two enumerations compared and each
-//! literal of the first of them looked up in the second, each literal placed and each characteristic
-//! compared spends one unit of the evaluation's budget, so the work spent grows with the literals
-//! compared, and reaching its cap fails the evaluation.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -43,10 +14,6 @@ use crate::effective::LocalKey;
 use crate::findings::{FindingStatus, Site};
 use crate::{ENUMERATION, ENUMERATION_LITERAL, enumeration, named_element};
 
-/// The literal order of each result of `transformed`, by the index of its contributions: for an
-/// enumeration T3 combines, its literal results in T1's order; none for any other result, and when
-/// C1 refuses the order or no order keeps every enumeration's. Findings of `merge.enumeration.C1`
-/// and `T1` go into `evaluation` in the results' order, before C5, which reads them.
 pub fn enumerations(
     store: &Store,
     transformed: &Transformed,
@@ -77,7 +44,6 @@ pub fn enumerations(
             out.push(None);
             continue;
         }
-        // Each enumeration's literal results in its order, each once, and the place of each.
         let (mut orders, mut places) = (Vec::with_capacity(elements.len()), Vec::with_capacity(elements.len()));
         for &(_, _, o) in &elements {
             let (mut order, mut place): (Vec<Arc<LocalKey>>, BTreeMap<Arc<LocalKey>, usize>) = (Vec::new(), BTreeMap::new());
@@ -96,7 +62,6 @@ pub fn enumerations(
         let mut refused = false;
         for (at, (first, a)) in elements.iter().zip(&orders).enumerate() {
             for (second, b) in elements.iter().zip(&places).skip(at.saturating_add(1)) {
-                // One unit for the pair and one for each literal of the first looked up in the second.
                 evaluation.spend(u64::try_from(a.len()).unwrap_or(u64::MAX).saturating_add(1))?;
                 if !a.iter().filter_map(|key| b.get(key)).is_sorted() {
                     violation(store, Rule::EnumerationC1, *first, *second, evaluation);
@@ -104,7 +69,6 @@ pub fn enumerations(
                 }
             }
         }
-        // A refused pair is a cycle in their orders, so no order keeps them.
         let order = ordered(&orders, evaluation)?;
         if !refused && order.is_none() {
             unresolved(store, &elements, evaluation);
@@ -114,8 +78,6 @@ pub fn enumerations(
     Ok(out)
 }
 
-/// The one order of every literal in `orders` that keeps each of them, the least key first of
-/// those free to come next, one unit a literal placed; none when no order keeps them all.
 fn ordered(orders: &[Vec<Arc<LocalKey>>], evaluation: &mut Evaluation<'_>) -> Result<Option<Box<[Arc<LocalKey>]>>, MatchingError> {
     let (mut next, mut waiting) = (BTreeMap::<&Arc<LocalKey>, BTreeSet<&Arc<LocalKey>>>::new(), BTreeMap::new());
     for order in orders {
@@ -147,8 +109,6 @@ fn ordered(orders: &[Vec<Arc<LocalKey>>], evaluation: &mut Evaluation<'_>) -> Re
     Ok((out.len() == waiting.len()).then(|| out.into()))
 }
 
-/// Records `merge.enumeration.T1` as unresolved about a result's `elements`, each
-/// `(receiving, uuid, element)`, by UUID and display path, in their order.
 fn unresolved(store: &Store, elements: &[(bool, Uuid, Obj)], evaluation: &mut Evaluation<'_>) {
     let (subjects, paths): (Vec<Uuid>, Vec<Site>) = elements.iter().map(|&(_, uuid, o)| (uuid, path(store, o).into())).unzip();
     evaluation.find(Rule::EnumerationT1, FindingStatus::Unresolved, subjects.into(), paths.into());

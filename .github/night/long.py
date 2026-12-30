@@ -1,17 +1,3 @@
-"""Runs the long runs: the tests that meet more the longer they run, with new seeds every night.
-
-    python3 .github/night/long.py plan <folder>    build them, and put their programs in the folder
-    python3 .github/night/long.py run <folder>     run the one the variable JOB describes
-
-A long run is a test whose name starts with `long_run_` and that is marked `#[ignore = "a long run"]`.
-It reads its first seed from LONG_SEED and its number of rounds from LONG_ROUNDS, and names the seed
-in what it prints when it fails. `plan` finds every one, so a new one needs no entry anywhere.
-
-A test that goes on after a fault prints each on a line of its own that starts with `FAULT `, and
-fails at its end. Of any other test the panic is the fault. known.json holds the faults that have a
-ticket: `run` fails only for one that is not in it, so a red run always means something new.
-"""
-
 import json
 import os
 import re
@@ -22,18 +8,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PREFIX = "long_run_"
-# Tests with more rounds a night than their own default: how many jobs share them, each with seeds
-# of its own, and the rounds of each job.
 MORE = {
     "long_run_branches_made_at_random": (10, 100),
     "long_run_once_everyone_followed": (1, 100),
 }
-# The seeds of one job, and of one run: more than any test uses in a night.
 JOB, RUN = 1_000_000, 100_000_000
 
 
 def plan(folder):
-    """Builds the workspace's tests and copies the programs that hold a long run to `folder`."""
     folder.mkdir(parents=True, exist_ok=True)
     root = Path.cwd()
     build = ["cargo", "test", "--locked", "--workspace", "--no-run", "--message-format=json"]
@@ -67,27 +49,20 @@ def plan(folder):
 
 
 def faults(out):
-    """The faults a failed test's output holds, each as one line."""
     found = [line.removeprefix("FAULT ") for line in out.splitlines() if line.startswith("FAULT ")]
-    # What a panic says stands under the line that says where it happened.
     panics = re.findall(r"^thread '.*?' (?:\(\d+\) )?panicked at .*:\n(.+(?:\n(?!note: |\n|thread ').+)*)", out, re.MULTILINE)
-    # The panic at the end of a test that has named its faults only counts them.
     found += [" ".join(p.split()) for p in panics if not (found and p.startswith("FAULTS "))]
     return found or ["failed without saying why; see the log"]
 
 
 def ticket(known, test, fault):
-    """The ticket of a known fault, or None."""
     return next((k["ticket"] for k in known if k["test"] == test and re.search(k["fault"], fault)), None)
 
 
 def run(folder):
-    """Runs one job's test and fails for a fault that has no ticket."""
     job = json.loads(os.environ["JOB"])
     test, name = job["test"], job["test"].split("::")[-1]
     seed = int(os.environ["GITHUB_RUN_NUMBER"]) * RUN + job["part"] * JOB
-    # Where .cargo/config.toml says the fonts are, beside the checkout: only Cargo reads that file, and the
-    # program is started without it.
     fonts = {"CRAFT_FONTS_DIR": str(Path.cwd().parent / "craft-fonts")}
     env = fonts | os.environ | {"LONG_SEED": str(seed)} | ({"LONG_ROUNDS": str(job["rounds"])} if job["rounds"] else {})
     print(f"LONG_SEED={seed} LONG_ROUNDS={job['rounds'] or 'its own'} {test}", flush=True)
@@ -104,7 +79,6 @@ def run(folder):
     known = [k for k in json.loads((HERE / "known.json").read_text(encoding="utf-8")) if k["test"] == name]
     said, new = [], 0
     if running.returncode == 0:
-        # A name that is gone runs nothing and passes.
         if not re.search(r"^test result: ok\. 1 passed", out, re.MULTILINE):
             sys.exit(f"{test} did not run")
         said = [f"{k['ticket']} was not met: once it is repaired, its entry in .github/night/known.json can go" for k in known]

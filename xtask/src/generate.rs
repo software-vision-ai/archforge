@@ -1,18 +1,3 @@
-//! The metamodel generator: a metamodel as XMI in, a crate's generated code out.
-//!
-//! `cargo xtask generate [name] [--docs]` reads the XMI of each target (OMG's files from the folder
-//! `ARCHFORGE_SPECS_DIR` names, our own from the repository), builds the metamodel through the MOF
-//! core's `Builder` so every check of the core runs on it, and writes into `crates/<mm>/src/
-//! generated/` the metamodel description with its id constants (`meta.rs`), one struct per concrete
-//! metaclass with its `Reflect` and typed accessors (`classes.rs`), the slabs (`slabs.rs`), the
-//! storage schema as data (`schema.rs`) and a report of what was read and skipped (`report.txt`).
-//! The gate's `generated` step regenerates into a temporary folder and compares, and says when it
-//! skipped a target whose XMI is not there.
-//!
-//! The reader takes the XMI 2.5 dialect OMG writes and we write: classes with generalizations and
-//! owned attributes, multiplicities as literals, defaults, associations as opposites, enumerations,
-//! comments. Operations, constraints and everything else are counted, not read.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -25,19 +10,14 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::util;
 
-/// The folder OMG's XMI files are read from.
 pub const SPECS_VAR: &str = "ARCHFORGE_SPECS_DIR";
 
-/// Where a target's XMI lives.
 #[derive(Clone, Copy)]
 pub enum Source {
-    /// Under the folder `ARCHFORGE_SPECS_DIR` names (OMG's files, outside the repository).
     Specs(&'static str),
-    /// Under the repository root (our own metamodels).
     Repo(&'static str),
 }
 
-/// One metamodel crate the generator keeps.
 pub struct Target {
     pub name: &'static str,
     pub index: u16,
@@ -47,9 +27,6 @@ pub struct Target {
     pub crate_dir: &'static str,
 }
 
-/// The metamodels and their fixed indices (decision): core 1, uml 2, er 3, c4 4 (reserved, not
-/// yet a target), diagram 5;
-/// the toy of the MOF core's tests is 15.
 pub const TARGETS: &[Target] = &[
     Target { name: "core", index: 1, uri: "archforge:core", version: "1", source: Source::Repo("crates/core/core.xmi"), crate_dir: "crates/core" },
     Target { name: "er", index: 3, uri: "archforge:er", version: "1", source: Source::Repo("crates/er/er.xmi"), crate_dir: "crates/er" },
@@ -73,7 +50,6 @@ pub const TARGETS: &[Target] = &[
 
 const GENERATED: &str = "src/generated";
 
-/// `cargo xtask generate [name] [--docs]`.
 pub fn run(args: &[String]) -> Result<(), String> {
     let docs = args.iter().any(|a| a == "--docs");
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
@@ -102,7 +78,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The gate's step: the committed generated code is what the XMI gives.
 pub fn check() -> Result<(), String> {
     let root = util::root();
     let mut skipped = Vec::new();
@@ -149,7 +124,6 @@ pub fn check() -> Result<(), String> {
     Ok(())
 }
 
-/// A new, empty folder of our own under the temp dir: created, never adopted.
 fn fresh_temp_dir(name: &str) -> Result<PathBuf, String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     for attempt in 0..16u32 {
@@ -171,7 +145,6 @@ fn source_path(root: &Path, source: Source) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Formats the generated files with the repository's rustfmt settings, wherever they are written.
 fn format_rust(dir: &Path, files: &[(&'static str, String)]) -> Result<(), String> {
     let mut cmd = Command::new("rustfmt");
     cmd.arg("--edition").arg("2024");
@@ -185,8 +158,6 @@ fn format_rust(dir: &Path, files: &[(&'static str, String)]) -> Result<(), Strin
     let status = cmd.status().map_err(|e| format!("rustfmt: {e}"))?;
     if status.success() { Ok(()) } else { Err("rustfmt failed on the generated code".into()) }
 }
-
-// The XMI as read.
 
 #[derive(Debug, Clone, PartialEq, Default)]
 enum XType {
@@ -259,7 +230,6 @@ struct Xmi {
     skipped: BTreeMap<String, usize>,
 }
 
-/// Where the reader is inside the document.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Ctx {
     Root,
@@ -282,7 +252,6 @@ fn attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
         .map(|v| v.into_owned())
 }
 
-/// The class and property the reader is in, for messages.
 fn where_am_i(x: &Xmi) -> String {
     match x.classes.last() {
         Some(c) => match c.props.last() {
@@ -293,9 +262,7 @@ fn where_am_i(x: &Xmi) -> String {
     }
 }
 
-/// The most bytes an XMI file may have (UML.xmi is about 2.5 MB).
 const MAX_XMI_BYTES: u64 = 64 << 20;
-/// The deepest element nesting read.
 const MAX_DEPTH: usize = 256;
 
 fn local(e: &BytesStart<'_>) -> String {
@@ -307,11 +274,9 @@ fn local(e: &BytesStart<'_>) -> String {
 fn read_xmi(bytes: &[u8]) -> Result<Xmi, String> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().trim_text(true);
-    // An empty element then comes as a start and an end, so the context stack stays right.
     reader.config_mut().expand_empty_elements = true;
     let mut x = Xmi::default();
     let mut stack: Vec<Ctx> = vec![Ctx::Root];
-    // The comment's owner: a class, a property of the last class, or an enumeration.
     let mut comment_owner: Option<Ctx> = None;
     let mut ids: BTreeSet<String> = BTreeSet::new();
     let mut buf = Vec::new();
@@ -514,8 +479,6 @@ fn read_xmi(bytes: &[u8]) -> Result<Xmi, String> {
                         Ctx::Skipped
                     }
                 };
-                // The ids of what is read must be unique; OMG's own file repeats an id among the
-                // operations it skips, so the ones skipped are not held to it.
                 let read = matches!(next, Ctx::Class | Ctx::Property | Ctx::Enum | Ctx::Assoc | Ctx::AssocEnd)
                     || (here == Ctx::Enum && name == "ownedLiteral");
                 if read
@@ -554,7 +517,6 @@ fn read_xmi(bytes: &[u8]) -> Result<Xmi, String> {
     Ok(x)
 }
 
-/// The five primitives every metamodel gets, as data types 0 to 4.
 const PRIMITIVES: [(&str, DataKind); 5] = [
     ("Boolean", DataKind::Boolean),
     ("Integer", DataKind::Integer),
@@ -563,7 +525,6 @@ const PRIMITIVES: [(&str, DataKind); 5] = [
     ("UnlimitedNatural", DataKind::UnlimitedNatural),
 ];
 
-/// What the generator worked out from the XMI, ready to emit.
 pub struct Built {
     pub metamodel: Arc<Metamodel>,
     pub universe: Arc<Universe>,
@@ -571,7 +532,6 @@ pub struct Built {
     hash: String,
 }
 
-/// Classes with their supers first, each once, in document order otherwise.
 fn topological(classes: &[XClass]) -> Result<Vec<usize>, String> {
     let by_id: BTreeMap<&str, usize> = classes.iter().enumerate().map(|(i, c)| (c.id.as_str(), i)).collect();
     let mut order = Vec::new();
@@ -616,7 +576,6 @@ pub fn build(t: &Target, bytes: &[u8], docs: bool) -> Result<Built, String> {
     let hash = fnv(bytes);
     let mut b = Builder::new(t.index, t.uri, t.name, t.version, &hash);
     let mut data: BTreeMap<String, DataId> = BTreeMap::new();
-    // Primitives are keyed apart from the document's ids, so no xmi:id can shadow one.
     for (name, kind) in PRIMITIVES {
         let id = b.data_type(name, kind, "").map_err(|e| e.to_string())?;
         data.insert(format!("primitive:{name}"), id);
@@ -649,8 +608,6 @@ pub fn build(t: &Target, bytes: &[u8], docs: bool) -> Result<Built, String> {
             return Err(format!("the id {:?} names two classes", c.id));
         }
     }
-    // Property ids are positional: assign them all first, so subsets, redefinitions and opposites
-    // can refer forward.
     let mut prop_of: BTreeMap<String, PropId> = BTreeMap::new();
     for &i in &order {
         for p in &x.classes[i].props {
@@ -662,9 +619,6 @@ pub fn build(t: &Target, bytes: &[u8], docs: bool) -> Result<Built, String> {
         }
     }
     let owned_ends: BTreeSet<&str> = x.assocs.iter().flat_map(|a| a.owned_ends.iter().map(String::as_str)).collect();
-    // An end derived (or a derived union) keeps no field, so it cannot be the stored opposite of
-    // the other: a write to the other would have nowhere to go (Dependency::client and the
-    // derived NamedElement::clientDependency).
     let derived_ids: BTreeSet<&str> =
         x.classes.iter().flat_map(|c| c.props.iter()).filter(|p| p.derived || p.derived_union).map(|p| p.id.as_str()).collect();
     let mut opposites: BTreeMap<PropId, PropId> = BTreeMap::new();
@@ -733,7 +687,6 @@ pub fn build(t: &Target, bytes: &[u8], docs: bool) -> Result<Built, String> {
             };
             let is_name = p.name == "name" && Some(&ty) == data.get("primitive:String").map(|d| TypeRef::Data(*d)).as_ref();
             let derived = p.derived || p.derived_union;
-            // A derived property is computed, so a default on it (UML.xmi has a few) means nothing here.
             let default = if derived {
                 if default.is_some() {
                     derived_defaults_dropped += 1;
@@ -811,7 +764,6 @@ pub fn build(t: &Target, bytes: &[u8], docs: bool) -> Result<Built, String> {
     Ok(Built { metamodel, universe, report, hash })
 }
 
-/// Generates every file of a target from its XMI at `path`.
 pub fn generate(t: &Target, path: &Path, docs: bool) -> Result<Vec<(&'static str, String)>, String> {
     let size = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
     if size > MAX_XMI_BYTES {
@@ -830,8 +782,6 @@ fn fnv(bytes: &[u8]) -> String {
     }
     format!("{h:016x}")
 }
-
-// Names.
 
 const KEYWORDS: &[&str] = &[
     "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
@@ -895,7 +845,6 @@ fn plural(snake: &str) -> String {
     }
 }
 
-/// How a stored property is held in a struct and read and written as a `Value`.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     List,
@@ -913,8 +862,6 @@ impl Built {
         scream(&self.metamodel.classes[id.local() as usize].name)
     }
 
-    /// `class::OWNED_ATTRIBUTE`: the property constants live in a module named after their class,
-    /// so they never collide with the class constants (`Activity::edge` and the class `ActivityEdge`).
     fn prop_const(&self, id: PropId) -> String {
         let p = &self.metamodel.props[id.local() as usize];
         format!("{}::{}", snake(&self.metamodel.classes[p.owner.local() as usize].name), scream(&p.name))
@@ -942,7 +889,6 @@ impl Built {
         }
     }
 
-    /// The field names of a concrete class's stored properties, unique within the struct.
     fn fields(&self, class: ClassId) -> Vec<(PropId, String)> {
         let info = self.universe.info(class).cloned().unwrap_or_default();
         let mut used: BTreeSet<String> = BTreeSet::new();
@@ -961,7 +907,7 @@ impl Built {
 }
 
 fn emit(t: &Target, b: &Built) -> Vec<(&'static str, String)> {
-    let module = format!("{HEADER}pub mod classes;\npub mod meta;\npub mod schema;\npub mod slabs;\n");
+    let module = String::from("pub mod classes;\npub mod meta;\npub mod schema;\npub mod slabs;\n");
     vec![
         ("mod.rs", module),
         ("meta.rs", emit_meta(t, b)),
@@ -972,11 +918,9 @@ fn emit(t: &Target, b: &Built) -> Vec<(&'static str, String)> {
     ]
 }
 
-const HEADER: &str = "//! Generated by `cargo xtask generate`; do not edit. The gate's `generated` step checks it against the XMI.\n\n";
-
 fn emit_meta(t: &Target, b: &Built) -> String {
     let m = &b.metamodel;
-    let mut s = String::from(HEADER);
+    let mut s = String::new();
     let _ = writeln!(s, "#![allow(clippy::too_many_lines, clippy::unreadable_literal)]\n");
     let _ = writeln!(s, "use std::sync::{{Arc, LazyLock}};\n");
     let _ = writeln!(s, "use archforge_mof::{{Builder, ClassId, DataId, DataKind, MetaError, Metamodel, PropId, PropertySpec, TypeRef, Value}};\n");
@@ -996,7 +940,7 @@ fn emit_meta(t: &Target, b: &Built) -> String {
         if c.own_props.is_empty() {
             continue;
         }
-        let _ = writeln!(s, "/// The properties {} declares.\npub mod {} {{\n    use super::PropId;\n    use super::INDEX;", c.name, snake(&c.name));
+        let _ = writeln!(s, "pub mod {} {{\n    use super::PropId;\n    use super::INDEX;", snake(&c.name));
         for p in &c.own_props {
             let _ = writeln!(s, "    pub const {}: PropId = PropId::new(INDEX, {});", scream(&m.props[p.local() as usize].name), p.local());
         }
@@ -1022,7 +966,7 @@ fn emit_meta(t: &Target, b: &Built) -> String {
         let supers: Vec<String> = c.supers.iter().map(|x| b.class_const(*x)).collect();
         let _ = writeln!(s, "    b.class({:?}, {}, &[{}], {:?})?;", &*c.name, c.is_abstract, supers.join(", "), &*c.doc);
     }
-    for (i, p) in m.props.iter().enumerate() {
+    for p in &m.props {
         let ty = match p.ty {
             TypeRef::Class(c) => format!("TypeRef::Class({})", b.class_const(c)),
             TypeRef::Data(d) => format!("TypeRef::Data({})", b.data_const(d)),
@@ -1048,7 +992,7 @@ fn emit_meta(t: &Target, b: &Built) -> String {
         let doc = p.doc.split_once(": ").map(|(_, d)| d).unwrap_or("");
         let _ = writeln!(
             s,
-            "    b.property(PropertySpec {{ name: {:?}, owner: {}, ty: {ty}, lower: {}, upper: {upper}, is_ordered: {}, is_unique: {}, is_composite: {}, is_derived: {}, is_derived_union: {}, is_read_only: {}, is_id: {}, is_name: {}, opposite: {opposite}, subsets: &[{}], redefines: &[{}], default: {default}, doc: {:?} }})?; // {}",
+            "    b.property(PropertySpec {{ name: {:?}, owner: {}, ty: {ty}, lower: {}, upper: {upper}, is_ordered: {}, is_unique: {}, is_composite: {}, is_derived: {}, is_derived_union: {}, is_read_only: {}, is_id: {}, is_name: {}, opposite: {opposite}, subsets: &[{}], redefines: &[{}], default: {default}, doc: {:?} }})?;",
             &*p.name,
             b.class_const(p.owner),
             p.lower,
@@ -1063,29 +1007,24 @@ fn emit_meta(t: &Target, b: &Built) -> String {
             list(&p.subsets),
             list(&p.redefines),
             doc,
-            b.prop_const(PropId::new(t.index, i as u16)),
         );
     }
     let _ = writeln!(s, "    Ok(b.finish())\n}}\n");
     let _ = writeln!(s, "static METAMODEL: LazyLock<Result<Arc<Metamodel>, MetaError>> = LazyLock::new(build);\n");
-    let _ = writeln!(
-        s,
-        "/// The metamodel, as its XMI describes it.\npub fn metamodel() -> Result<Arc<Metamodel>, MetaError> {{\n    METAMODEL.clone()\n}}"
-    );
+    let _ = writeln!(s, "pub fn metamodel() -> Result<Arc<Metamodel>, MetaError> {{\n    METAMODEL.clone()\n}}");
     s
 }
 
 fn emit_classes(b: &Built) -> String {
     let m = &b.metamodel;
-    let mut s = String::from(HEADER);
+    let mut s = String::new();
     let _ = writeln!(s, "#![allow(clippy::too_many_lines)]\n");
     let _ =
         writeln!(s, "use std::sync::Arc;\n\nuse archforge_mof::{{ClassId, Invalid, Obj, PropId, Reflect, Store, Value}};\n\nuse super::meta::*;\n");
-    // Enumerations.
     for (i, d) in m.data_types.iter().enumerate() {
         let DataKind::Enumeration(lits) = &d.kind else { continue };
         let name = pascal(&d.name);
-        let _ = writeln!(s, "/// The enumeration {}.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum {name} {{", d.name);
+        let _ = writeln!(s, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum {name} {{");
         for l in lits {
             let _ = writeln!(s, "    {},", pascal(l));
         }
@@ -1115,7 +1054,6 @@ fn emit_classes(b: &Built) -> String {
         let class = ClassId::new(m.index, ci as u16);
         let sname = format!("{}Obj", pascal(&c.name));
         let fields = b.fields(class);
-        // Rust's own defaults serve when the metamodel's defaults are them.
         let plain = fields.iter().all(|(p, _)| {
             let prop = &m.props[p.local() as usize];
             match (b.kind(*p), &prop.default) {
@@ -1128,7 +1066,7 @@ fn emit_classes(b: &Built) -> String {
             }
         });
         let derive = if plain { "#[derive(Debug, Clone, PartialEq, Default)]" } else { "#[derive(Debug, Clone, PartialEq)]" };
-        let _ = writeln!(s, "/// An object of {}, with every inherited stored property as a field.\n{derive}\npub struct {sname} {{", c.name);
+        let _ = writeln!(s, "{derive}\npub struct {sname} {{");
         for (p, f) in &fields {
             let ty = match b.kind(*p) {
                 Kind::List => "Vec<Value>",
@@ -1173,7 +1111,6 @@ fn emit_classes(b: &Built) -> String {
         if !plain {
             let _ = writeln!(s, "        }}\n    }}\n}}\n");
         }
-        // Reflect.
         let singles = fields.iter().filter(|(p, _)| b.kind(*p) != Kind::List).count();
         let lists = fields.len() - singles;
         let _ = writeln!(s, "impl Reflect for {sname} {{\n    fn class(&self) -> ClassId {{\n        {}\n    }}", scream(&c.name));
@@ -1248,7 +1185,6 @@ fn emit_classes(b: &Built) -> String {
             }
             let _ = writeln!(s, "            _ => None,\n        }}\n    }}\n}}\n");
         }
-        // Typed reads on the struct, typed writes through the store.
         let _ = writeln!(s, "impl {sname} {{");
         for (p, f) in &fields {
             let (ret, body) = match b.kind(*p) {
@@ -1293,7 +1229,7 @@ fn emit_classes(b: &Built) -> String {
 
 fn emit_slabs(b: &Built) -> String {
     let m = &b.metamodel;
-    let mut s = String::from(HEADER);
+    let mut s = String::new();
     let _ = writeln!(s, "use archforge_mof::{{ClassId, Reflect, Slabs}};\n\nuse super::classes::*;\nuse super::meta::*;\n");
     let name = format!("{}Slabs", pascal(&m.name));
     let concrete: Vec<(ClassId, String, String)> = m
@@ -1303,7 +1239,7 @@ fn emit_slabs(b: &Built) -> String {
         .filter(|(_, c)| !c.is_abstract)
         .map(|(i, c)| (ClassId::new(m.index, i as u16), plural(&snake(&c.name)), format!("{}Obj", pascal(&c.name))))
         .collect();
-    let _ = writeln!(s, "/// One typed slab per concrete metaclass.\n#[derive(Debug, Default, Clone)]\npub struct {name} {{");
+    let _ = writeln!(s, "#[derive(Debug, Default, Clone)]\npub struct {name} {{");
     for (_, f, t) in &concrete {
         let _ = writeln!(s, "    pub {f}: Vec<{t}>,");
     }
@@ -1339,19 +1275,12 @@ fn emit_slabs(b: &Built) -> String {
     for (_, f, t) in &concrete {
         let _ = writeln!(s, "            .saturating_add(self.{f}.capacity().saturating_mul(size_of::<{t}>()))");
     }
-    let _ = writeln!(
-        s,
-        "    }}\n    /// Every slab copied, the objects' text shared.\n    fn duplicate(&self) -> Box<dyn Slabs> {{\n        Box::new(self.clone())\n    }}\n}}"
-    );
+    let _ = writeln!(s, "    }}\n    fn duplicate(&self) -> Box<dyn Slabs> {{\n        Box::new(self.clone())\n    }}\n}}");
     s
 }
 
-/// The longest name SQL takes for a table or a column.
 const MAX_SQL_NAME: usize = 64;
 
-/// A table's or column's name as SQL takes it: kept when it fits in 64 characters, else its first
-/// part and a stable hash of the whole (UML's list tables named after a class and a property can
-/// run longer). Two long names that still meet are refused where the names are checked.
 fn sql_name(name: String) -> String {
     if name.len() <= MAX_SQL_NAME {
         return name;
@@ -1371,12 +1300,10 @@ fn sql_name(name: String) -> String {
 
 fn emit_schema(t: &Target, b: &Built) -> String {
     let m = &b.metamodel;
-    let mut s = String::from(HEADER);
+    let mut s = String::new();
     let _ = writeln!(s, "use archforge_mof::schema::{{Column, Junction, Table}};\n\nuse super::meta::*;\n");
     let mut tables = String::new();
     let mut junctions = String::new();
-    // A list's table is named after its class and property, unless a class's table has that name
-    // (Domain's check list and the class DomainCheck): then it ends in _list.
     let table_names: std::collections::BTreeSet<String> =
         m.classes.iter().filter(|c| !c.is_abstract).map(|c| format!("{}_{}", t.name, snake(&c.name).trim_end_matches('_'))).collect();
     for (ci, c) in m.classes.iter().enumerate() {
@@ -1423,8 +1350,8 @@ fn emit_schema(t: &Target, b: &Built) -> String {
         }
         let _ = writeln!(tables, "        ],\n    }},");
     }
-    let _ = writeln!(s, "/// One table per concrete metaclass.\npub const TABLES: &[Table] = &[\n{tables}];\n");
-    let _ = writeln!(s, "/// One table per multi-valued stored property.\npub const JUNCTIONS: &[Junction] = &[\n{junctions}];");
+    let _ = writeln!(s, "pub const TABLES: &[Table] = &[\n{tables}];\n");
+    let _ = writeln!(s, "pub const JUNCTIONS: &[Junction] = &[\n{junctions}];");
     s
 }
 
@@ -1562,7 +1489,6 @@ mod tests {
         let diagram = build(target("diagram"), &std::fs::read(util::root().join("crates/diagram/diagram.xmi")).unwrap_or_default(), false)
             .unwrap_or_else(|e| panic!("{e}"));
         let names: Vec<&str> = diagram.metamodel.classes.iter().map(|c| &*c.name).collect();
-        // View is the abstract end of an edge: a node, or an edge a note links to.
         assert_eq!(names, ["Element", "Diagram", "View", "Node", "Edge", "Point", "Label", "Style", "DefaultDiagramBinding"]);
         assert_eq!(
             diagram.metamodel.props.iter().filter(|p| p.is_composite).count(),
@@ -1573,7 +1499,6 @@ mod tests {
             diagram.metamodel.props.iter().any(|p| &*p.name == prop && diagram.universe.class_name(p.owner) == class && p.ty == TypeRef::Any)
         };
         assert!(any("Diagram", "element") && any("Node", "element") && any("Edge", "element"), "what a view shows is typed Any");
-        // A package's default diagram: the owner typed Any and required, as the diagram is.
         let owner = diagram.metamodel.props.iter().find(|p| &*p.name == "ownerElement").unwrap();
         let target = diagram.metamodel.props.iter().find(|p| &*p.name == "defaultDiagram").unwrap();
         assert!(any("DefaultDiagramBinding", "ownerElement") && owner.lower == 1 && target.lower == 1 && !owner.is_composite && !target.is_composite);

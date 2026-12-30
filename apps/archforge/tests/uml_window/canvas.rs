@@ -1,11 +1,5 @@
-//! UML's window tests of the canvas, its tools and tabs, and relationships: cards, lines and
-//! labels drawn, placed, selected, moved, resized, routed and deleted on the canvas; the toolbar's
-//! tools and their gestures; the diagram tabs; the notices the canvas draws at its top.
-
 use super::*;
 
-/// A constraint without a name, shown as a note, asks with ⇧⌫ on its note and the title reads it
-/// as its row in Constraints does, by its braces (AR-216). In light and dark.
 #[test]
 fn deleting_an_unnamed_constraint_from_the_canvas_names_it_by_its_braces() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -23,7 +17,6 @@ fn deleting_an_unnamed_constraint_from_the_canvas_names_it_by_its_braces() {
             .as_str()
             .unwrap()
             .to_string();
-        // Its note selected on the canvas, which has the keys.
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [note] })).unwrap();
         h.state_mut().canvas.focused = true;
         h.run();
@@ -35,8 +28,6 @@ fn deleting_an_unnamed_constraint_from_the_canvas_names_it_by_its_braces() {
     }
 }
 
-/// An n-ary association drawn without a name, as it is by default, asks with ⇧⌫ on its diamond
-/// and its title says what goes: this n-ary association (AR-216). In light and dark.
 #[test]
 fn deleting_an_unnamed_n_ary_association_from_the_canvas_names_its_kind() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -72,9 +63,6 @@ fn deleting_an_unnamed_n_ary_association_from_the_canvas_names_its_kind() {
     }
 }
 
-/// The Package tool makes the package, its card, its own diagram and the binding that names that
-/// diagram its default as one undo step, and leaves the package selected; Escape before the click
-/// makes nothing (AR-581).
 #[test]
 fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_step() {
     use archforge_uml::defaults::{DefaultDiagram, resolve};
@@ -94,7 +82,6 @@ fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_st
         let made =
             |h: &Harness<'static, Shell>| (packages_diagrams_bindings(h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string));
         let before = made(&h);
-        // Escape puts the tool down: nothing is made.
         let tool = rect_of(&h, "workspace.tools.package").center();
         click(&mut h, tool);
         h.state_mut().canvas.focused = true;
@@ -103,7 +90,6 @@ fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_st
         let centre = rect_of(&h, "workspace.canvas").center();
         click(&mut h, centre);
         assert_eq!(made(&h), before, "{theme:?}: nothing made");
-        // Placed: the package, its diagram and its binding, one step.
         click(&mut h, tool);
         click(&mut h, centre);
         let [packages, diagrams, bindings] = before.0;
@@ -123,13 +109,6 @@ fn the_package_tool_makes_the_package_its_diagram_and_its_default_as_one_undo_st
     }
 }
 
-/// On one UML structure diagram the Package tool places a package and the Class tool a class: both
-/// show in Models under the model's root, the package's own diagram shows under "UML structure
-/// diagrams" beside the one they are on, and Properties, opened from the rail with each one's row
-/// selected, shows that package's or that class's name and sections. A Class tool picked in the
-/// toolbar and put down with Escape leaves the model and its history as they were, the toolbar's
-/// pick having given the canvas the keys: on the fresh diagram with Models holding the keys, and
-/// again once both are placed (AR-557). In light and dark.
 #[test]
 fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams_and_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -143,8 +122,6 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.run();
         let canvas = rect_of(&h, "workspace.canvas");
-        // The Class tool picked in the toolbar, Escape, and a click on empty canvas: nothing placed,
-        // the model's rows and its history as they were, the tool back at Select.
         let cancelled = |h: &mut Harness<'static, Shell>| {
             let kept = |h: &Harness<'static, Shell>| {
                 let s = h.state().session.as_ref().unwrap();
@@ -161,12 +138,10 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             assert!(h.state().canvas.rename.is_none(), "{theme:?}: no name opened");
             assert_eq!(tree_labels(h), labels, "{theme:?}: no row added");
         };
-        // On the fresh diagram, its canvas never clicked, with the root's row in Models holding the keys.
         let at = rect_of(&h, &format!("workspace.explorer.row.{root}")).center();
         click(&mut h, at);
         assert!(h.state().explorer.focused && !h.state().canvas.focused, "{theme:?}: Models has the keys, the canvas not");
         cancelled(&mut h);
-        // Each tool armed from the toolbar and clicked on empty canvas, its element named in place.
         let place = |h: &mut Harness<'static, Shell>, tool: &str, at: egui::Pos2, name: &str| {
             let armed = rect_of(h, tool).center();
             click(h, armed);
@@ -193,12 +168,10 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
         for card in [sales_card, order_card] {
             assert!(cards.contains(&format!("workspace.canvas.node.{card}")), "{theme:?}: {card} drawn on the diagram: {cards:?}");
         }
-        // Models: both under the root, each with its row drawn.
         assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}");
         for element in [sales, order] {
             assert!(has_id(&h, &format!("workspace.explorer.row.{element}")), "{theme:?}: {element}'s row in Models");
         }
-        // Diagrams: the package's own diagram under UML structure diagrams, beside the one they are on.
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
@@ -214,13 +187,10 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             "{theme:?}"
         );
         let group = rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM));
-        // Two rows, the package's own below the one it is placed on, both under the group.
         let (top_row, own_row) = (rect_of(&h, &format!("workspace.diagrams.row.{top}")), rect_of(&h, &format!("workspace.diagrams.row.{own}")));
         assert!(top_row.top() >= group.bottom() && own_row.top() >= top_row.bottom(), "{theme:?}: {group:?} {top_row:?} {own_row:?}");
-        // Properties, folded first, opened from the rail with each row selected in Models.
         let at = rect_of(&h, "workspace.explorers.models").center();
         click(&mut h, at);
-        // The rail's Properties icon, where the last frame drew it.
         let rail = |h: &mut Harness<'static, Shell>| {
             let at = rect_of(h, "workspace.panels.properties").center();
             click(h, at);
@@ -249,15 +219,11 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
             rail(&mut h);
             assert!(h.state().state.panel_collapsed, "{theme:?}: folded again");
         }
-        // Again with both placed and a history behind them, Order's row in Models selected last.
         cancelled(&mut h);
         assert_eq!(tree_labels(&h), ["Commerce platform", "  Sales", "  Order"], "{theme:?}");
     }
 }
 
-/// A package dragged from Models onto a class diagram gets a diagram of its own, bound as its
-/// default in the same step, only when it has no structure diagram yet; one that has one keeps it
-/// and its default (AR-581).
 #[test]
 fn a_package_dropped_from_models_gets_a_default_diagram_only_when_it_has_none() {
     use archforge_uml::defaults::{DefaultDiagram, resolve};
@@ -289,7 +255,6 @@ fn a_package_dropped_from_models_gets_a_default_diagram_only_when_it_has_none() 
         assert_eq!(default(&h, sales), None, "{theme:?}: Sales has no diagram yet");
         let canvas = rect_of(&h, "workspace.canvas");
         let before = packages_diagrams_bindings(&h);
-        // Sales, without one: placed, with its diagram and its binding, one step.
         let from = rect_of(&h, &format!("workspace.explorer.row.{sales}")).center();
         drag(&mut h, from, canvas.center() - egui::vec2(300.0, 0.0));
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Place package"), "{theme:?}: {:?}", h.state().canvas.notice);
@@ -297,14 +262,12 @@ fn a_package_dropped_from_models_gets_a_default_diagram_only_when_it_has_none() 
         let made = default(&h, sales).expect("Sales's default");
         let st = h.state().session.as_ref().unwrap().doc();
         assert_eq!(archforge_ui_egui::diagrams::diagram_name(st, st.by_uuid(made).unwrap()), "Sales", "{theme:?}: named like it");
-        // Billing, which has one: placed, nothing made, its default as it was.
         let from = rect_of(&h, &format!("workspace.explorer.row.{billing}")).center();
         drag(&mut h, from, canvas.center() + egui::vec2(300.0, 0.0));
         assert_eq!(packages_diagrams_bindings(&h), [before[0], before[1] + 1, before[2] + 1], "{theme:?}: no second diagram");
         assert_eq!(default(&h, billing), Some(billings), "{theme:?}");
         let st = h.state().session.as_ref().unwrap().doc();
         assert!(archforge_shell_api::editing::on_diagram(st, st.by_uuid(top).unwrap(), st.by_uuid(billing).unwrap()), "{theme:?}: Billing placed");
-        // One Undo takes Billing's card back, the next Sales's card, diagram and binding.
         let s = h.state_mut().session.as_mut().unwrap();
         s.undo().unwrap();
         s.undo().unwrap();
@@ -313,9 +276,6 @@ fn a_package_dropped_from_models_gets_a_default_diagram_only_when_it_has_none() 
     }
 }
 
-/// A package of another branch dragged from Models onto a class diagram is shown there once, its
-/// owner line naming where it lives, and keeps its owner; dropped again it is said to be there and
-/// nothing changes; its card removed, it is still in Models (AR-569).
 #[test]
 fn a_package_of_another_branch_dropped_from_models_is_shown_once_and_keeps_its_owner() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -332,7 +292,6 @@ fn a_package_of_another_branch_dropped_from_models_is_shown_once_and_keeps_its_o
         h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
         h.state_mut().explorer.expanded.extend([archforge_mof::Uuid::parse(&root).unwrap(), operations]);
         h.run();
-        // Archive's owner, and its cards with the diagram each is on.
         let owner_and_cards = |h: &Harness<'static, Shell>| {
             let st = h.state().session.as_ref().unwrap().doc();
             let package = st.by_uuid(archive).unwrap();
@@ -349,7 +308,6 @@ fn a_package_of_another_branch_dropped_from_models_is_shown_once_and_keeps_its_o
         assert_eq!((owner, on), (Some(operations), shown), "{theme:?}: on Commerce's diagram, still owned by Operations");
         let line = h.state().canvas.card_labels.iter().find(|b| b.node == card).map(|b| b.whole.clone());
         assert_eq!(line.as_deref(), Some("Owner: Commerce platform › Operations"), "{theme:?}: its owner line");
-        // Dropped again: said so, nothing changed.
         let state = |h: &Harness<'static, Shell>| {
             let s = h.state().session.as_ref().unwrap();
             (s.revision(), s.undo_label().map(str::to_string), packages_diagrams_bindings(h), owner_and_cards(h))
@@ -358,7 +316,6 @@ fn a_package_of_another_branch_dropped_from_models_is_shown_once_and_keeps_its_o
         drag(&mut h, row, canvas.center() + egui::vec2(200.0, 0.0));
         assert_eq!(h.state().canvas.notice.as_deref(), Some("Already on this diagram"), "{theme:?}");
         assert_eq!(state(&h), before, "{theme:?}: nothing changed");
-        // Its card removed from the diagram, Archive stays in Models, under Operations.
         archforge_ui_egui::testing::unplace(h.state_mut(), vec![card]);
         h.run();
         assert_eq!(owner_and_cards(&h), (Some(operations), Vec::new()), "{theme:?}: no card, the same owner");
@@ -366,9 +323,6 @@ fn a_package_of_another_branch_dropped_from_models_is_shown_once_and_keeps_its_o
     }
 }
 
-/// The Package tool places a package with its own diagram, named in place as one undo step; that
-/// diagram opens from the selected card, the path bar leads back to the view as it was left, ⌘↓ and
-/// ⌘↑ do the same, and zooming in on the card enters it and out comes back. In light and dark.
 #[test]
 fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path_keys_and_zoom() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -388,7 +342,6 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
         archforge_ui_egui::canvas::open(h.state_mut(), root_diagram);
         h.run();
         let active = |h: &Harness<'static, Shell>| h.state().canvas.active;
-        // The Package tool: a package in the root, its card and its own diagram, its name open.
         let at = rect_of(&h, "workspace.tools.package").center();
         click(&mut h, at);
         let centre = rect_of(&h, "workspace.canvas").center();
@@ -406,7 +359,6 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
             assert_eq!(archforge_ui_egui::diagrams::diagram_name(st, d), "Sales", "{theme:?}: named with the package");
             (rename.element, st.uuid(d).unwrap())
         };
-        // Open on the selected package; the path bar leads back, to the view as it was left.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [package.to_string()] })).unwrap();
         h.run();
         let left = (h.state().canvas.pan, h.state().canvas.zoom);
@@ -421,8 +373,6 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
         click(&mut h, at);
         assert_eq!(active(&h), Some(root_diagram));
         assert_eq!((h.state().canvas.pan, h.state().canvas.zoom), left, "{theme:?}: the parent as it was left");
-        // ⌘↓ and ⌘↑ do the same from the keyboard, in both key shapes; with Shift, Alt or a Mac's
-        // Control more they do nothing.
         let (mac, shift, alt) = (egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND, egui::Modifiers::SHIFT, egui::Modifiers::ALT);
         for (shape, extras) in [(mac, vec![shift, alt, egui::Modifiers::CTRL]), (egui::Modifiers::CTRL | egui::Modifiers::COMMAND, vec![shift, alt])]
         {
@@ -441,7 +391,6 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
                 h.state_mut().canvas.focused = true;
             }
         }
-        // Zooming in until the package fills the view enters it; zooming out on it comes back.
         rest(&mut h);
         let node = {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -470,19 +419,16 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
         }
         assert_eq!(active(&h), Some(root_diagram), "{theme:?}: zooming out came back");
         h.run();
-        // The parent at 100 %, the package left centred in the canvas.
         assert_eq!(h.state().canvas.zoom, 1.0, "{theme:?}: the parent at 100 %");
         let canvas = rect_of(&h, "workspace.canvas");
         let shown = rect_of(&h, &format!("workspace.canvas.node.{}", rename.node));
         assert!((shown.center() - canvas.center()).length() < 2.0, "{theme:?}: the package left centred, {shown:?} in {canvas:?}");
-        // A double click still renames; it does not navigate.
         rest(&mut h);
         let _ = node;
         double_click(&mut h, shown.center());
         assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.element), Some(package), "{theme:?}: renaming");
         assert_eq!(active(&h), Some(root_diagram));
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Saved and opened again, the package leads to the same diagram.
         let rows = {
             let (tables, junctions) = archforge_notations::NOTATIONS.storage();
             archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap()
@@ -501,11 +447,6 @@ fn a_package_placed_on_a_class_diagram_leads_to_its_own_diagram_by_open_the_path
     }
 }
 
-/// Open, ⌘↓ and zooming in enter a package through its default diagram, the one its binding names,
-/// never the first found: Sales's first diagram is made first, and its second is then chosen with
-/// `uml.package.default.set`. The query agents ask, `uml.package.diagram`, names that same diagram.
-/// Billing, with no diagram yet, opens nothing and makes nothing, the model as it was, and the
-/// notice under the path bar says why in the chosen language (AR-582). In light and dark.
 #[test]
 fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_without_one() {
     use serde_json::json;
@@ -525,7 +466,6 @@ fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_witho
             let token = json!({ "history": at.history, "revision": at.revision });
             let choose = json!({ "package": sales.to_string(), "diagram": chosen.to_string(), "expected_revision": token });
             s.execute("uml.package.default.set", &choose).unwrap();
-            // Sales's card big enough for zooming in on it to make it cover the canvas.
             let mut place = |p: archforge_mof::Uuid, x: i32, width: i32| {
                 let at = json!({ "diagram": top.to_string(), "element": p.to_string(), "x": x, "y": 160, "width": width, "height": 260 });
                 id(s.execute("diagram.place", &at).unwrap().value)
@@ -545,7 +485,6 @@ fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_witho
             h.run();
         };
         let down = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
-        // Open, ⌘↓ and zooming in on Sales each reach the chosen diagram.
         back_on_top(&mut h, sales);
         let at = rect_of(&h, &format!("workspace.canvas.node.{}.enter", cards[0])).center();
         click(&mut h, at);
@@ -563,8 +502,7 @@ fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_witho
             h.step();
         }
         assert_eq!(active(&h), Some(chosen), "{theme:?}: zooming in");
-        h.run(); // The chosen diagram lands; a landing never carries over to the next tab (AR-666).
-        // Billing has none: Open and ⌘↓ stay, make nothing and say why, in German.
+        h.run();
         h.state_mut().state.language = "de".into();
         back_on_top(&mut h, billing);
         let rows = |h: &Harness<'static, Shell>| {
@@ -587,11 +525,6 @@ fn entry_reaches_the_bound_default_never_the_first_found_and_makes_nothing_witho
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A package's card dragged over another package or an ancestor in the path bar only arranges the
-/// diagram: no ring, no prompt, its owner stays and one Undo puts the card back (AR-566). Its owner
-/// changes in Properties and in Models, which refuse it into a package it holds, said in the chosen
-/// language with history untouched (AR-102): its cards stay, their owner lines follow, nothing is
-/// added to the new owner's diagram, and Undo brings both back (AR-568).
 #[test]
 fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner_in_properties_and_models() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -619,7 +552,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
             }
             (top, made[0].0, made[1].0, made[0].1, made[1].1)
         };
-        // Sales shown on a second diagram of the root as well.
         let (overview, sales_card2) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -641,11 +573,8 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
             let b = archforge_diagram::grid::bounds_of(st, st.by_uuid(card).unwrap());
             (b.x, b.y)
         };
-        // Whether the last frame ringed `target` in the accent, more boldly than a selection is.
         let accent = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent;
         let ringed = |h: &Harness<'static, Shell>, target: egui::Rect| {
-            /// Whether `s`, or a shape it holds, is a rectangle round `target` stroked in `accent`
-            /// at least 2 points wide.
             fn walk(s: &egui::Shape, accent: archforge_ui_egui::ux::Colour, target: egui::Rect) -> bool {
                 match s {
                     egui::Shape::Rect(r) => r.stroke.color == egui::Color32::from(accent) && r.stroke.width >= 2.0 && r.rect.contains_rect(target),
@@ -655,9 +584,7 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
             }
             h.output().shapes.iter().any(|c| walk(&c.shape, accent, target))
         };
-        // Whether any text the last frame painted names both `a` and `b`, as a move prompt would.
         let prompt = |h: &Harness<'static, Shell>, a: &str, b: &str| painted(h).iter().any(|t| t.contains(a) && t.contains(b));
-        // Held over Billing: neither ringed nor a prompt; let go, Sales only moves on the diagram.
         let (from, to) = (
             rect_of(&h, &format!("workspace.canvas.node.{sales_card}")).center(),
             rect_of(&h, &format!("workspace.canvas.node.{billing_card}")).center(),
@@ -676,12 +603,10 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move"), "{theme:?}: a diagram step");
         assert_ne!(card_at(&h, sales_card), before, "{theme:?}: the card moved");
         assert!(!prompt(&h, "Sales", "Billing"), "{theme:?}: no toast");
-        // One Undo puts the card back, its owner untouched.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!(card_at(&h, sales_card), before, "{theme:?}: back where it was");
         assert_eq!(parent(&h, sales).as_deref(), Some("Commerce platform"));
-        // Both selected and dragged: one diagram step moves both, and one Undo puts both back.
         h.state_mut()
             .session
             .as_mut()
@@ -698,7 +623,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         h.run();
         assert_eq!((card_at(&h, sales_card), card_at(&h, billing_card)), both, "{theme:?}: one Undo puts both back");
         assert_eq!((parent(&h, sales).as_deref(), parent(&h, billing).as_deref()), (Some("Commerce platform"), Some("Commerce platform")));
-        // Properties: the parent package, the keyboard's way.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [sales.to_string()] })).unwrap();
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
@@ -711,7 +635,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(parent(&h, sales).as_deref(), Some("Billing"));
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move package"), "{theme:?}: one step");
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales moved into Billing"), "{theme:?}");
-        // Its two cards stay, their owner lines naming Billing; Billing's diagram gets none (AR-568).
         let inner = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(default_of(st, st.by_uuid(billing).unwrap()).unwrap()).unwrap()
@@ -732,7 +655,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
             assert_eq!(said, vec![Some(format!("Owner: {owner}")); 2], "{theme:?}: both owner lines");
         };
         lines_say(&mut h, "Commerce platform › Billing");
-        // Placed on Billing's diagram later, by its own step.
         let card = {
             let s = h.state_mut().session.as_mut().unwrap();
             let at =
@@ -741,8 +663,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         };
         archforge_ui_egui::canvas::open(h.state_mut(), inner);
         h.run();
-        // Held over the root in the path bar: neither ringed nor a prompt; let go, Sales only moves
-        // on Billing's diagram, which stays open.
         let (from, pill, before) =
             (rect_of(&h, &format!("workspace.canvas.node.{card}")).center(), rect_of(&h, "workspace.canvas.path.0"), card_at(&h, card));
         h.event(egui::Event::PointerMoved(from));
@@ -763,8 +683,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(h.state().canvas.active, Some(inner), "{theme:?}: still on Billing's diagram");
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move"), "{theme:?}: a diagram step");
         assert_ne!(card_at(&h, card), before, "{theme:?}: the card moved");
-        // Undo puts the card back, takes the placement back, then the Properties move: the owner
-        // lines name the root again, and both cards stay.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!((card_at(&h, card), parent(&h, sales).as_deref()), (before, Some("Billing")), "{theme:?}: only the card back");
@@ -773,8 +691,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(parent(&h, sales).as_deref(), Some("Commerce platform"), "{theme:?}: Properties' move undone");
         lines_say(&mut h, "Commerce platform");
-        // In Models, a package dropped onto a package it holds is refused, said in German, and
-        // the history stays as it was.
         let lines = id(h
             .state_mut()
             .session
@@ -805,7 +721,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(history(&h), was, "{theme:?}: history untouched");
         h.state_mut().state.language = "en".into();
         h.run();
-        // Onto Billing's row: moved, its cards kept with their owner lines, none on Billing's diagram.
         let (from, target) =
             (rect_of(&h, &format!("workspace.explorer.row.{sales}")).center(), rect_of(&h, &format!("workspace.explorer.row.{billing}")).center());
         drag(&mut h, from, target);
@@ -814,7 +729,6 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move package"), "{theme:?}: one step");
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales moved into Billing"), "{theme:?}");
         lines_say(&mut h, "Commerce platform › Billing");
-        // Undo brings the owner and the lines back.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(parent(&h, sales).as_deref(), Some("Commerce platform"), "{theme:?}: Models' move undone");
         lines_say(&mut h, "Commerce platform");
@@ -822,14 +736,11 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The path bar follows ownership, never the way in (AR-666): Sales was entered from the root's
-/// Second, yet the root's pill opens the root's default, First, and starts a new route in its tab.
 #[test]
 fn the_path_bar_opens_the_parents_default_not_the_diagram_it_was_entered_from() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // The root has two class diagrams, First its default; Sales is on the second.
         let (first, second, sales) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value).to_string();
@@ -860,18 +771,11 @@ fn the_path_bar_opens_the_parents_default_not_the_diagram_it_was_entered_from() 
     }
 }
 
-/// Each tab keeps the route it was entered by (AR-662): entering gives the new tab the route of the
-/// tab left plus one step, which names the diagram left, its view and the session's history, and
-/// leaves the tab left its own. Going back by the path bar opens the parent's default and starts a
-/// new route in its tab (AR-666), and browsing changes nothing in the model, its undo history or
-/// what is saved.
 #[test]
 fn each_tab_keeps_the_route_it_was_entered_by_and_browsing_changes_nothing() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // Root > Sales > Orders. The root's First and Second both show Sales; Sales' diagram shows
-        // Orders and the root.
         let (first, second, root, sales, orders, sales_d, orders_d) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
@@ -909,14 +813,11 @@ fn each_tab_keeps_the_route_it_was_entered_by_and_browsing_changes_nothing() {
         let expected = uml_nav_route::Step { source: second, destination: sales_d, source_name: "Second".into(), view: Some(left), history };
         assert_eq!(entry, expected, "{theme:?}: the step names what was left, its view and the history");
         assert_eq!(route(&h, second), vec![], "{theme:?}: the tab left had no route and still has none");
-        // Sales > Orders: the Orders tab carries the way into Sales too; Sales keeps its own.
         rest(&mut h);
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, orders, 0.0));
         h.run();
         assert_eq!(route(&h, orders_d), vec![(second, sales_d), (sales_d, orders_d)], "{theme:?}");
         assert_eq!(route(&h, sales_d), vec![(second, sales_d)], "{theme:?}: Sales' tab keeps its own route");
-        // Back to Sales by the path bar, which starts Sales' tab a new route, then into the root's
-        // First and from it into Sales again: Sales' tab came by First, and Second is gone from it.
         rest(&mut h);
         let at = rect_of(&h, "workspace.canvas.path.1").center();
         click(&mut h, at);
@@ -937,9 +838,6 @@ fn each_tab_keeps_the_route_it_was_entered_by_and_browsing_changes_nothing() {
     }
 }
 
-/// Root > Sales > Orders, the root's First its default and its Second showing Sales, Sales' own
-/// diagram showing Orders: Sales is entered from Second, then Orders from Sales, so Sales' tab has
-/// one step and Orders' two. Gives (First, Second, Sales' diagram, Orders' diagram).
 fn three_tabs_with_routes(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 4] {
     let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
     let (first, second, sales, orders, sales_d, orders_d) = {
@@ -971,17 +869,11 @@ fn three_tabs_with_routes(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uu
     [first, second, sales_d, orders_d]
 }
 
-/// The model's revision, its undo and redo, and whether it is unsaved.
 fn model_and_undo(h: &Harness<'static, Shell>) -> (u64, bool, bool, bool) {
     let s = h.state().session.as_ref().unwrap();
     (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty())
 }
 
-/// Closing a tab drops its route at once and leaves another tab's (Decision 27): Sales' tab closed
-/// and opened again in the same frame has no way back, so zooming out goes up by ownership to the
-/// root's default, First, not to Second it was entered from, while Orders' tab keeps both its
-/// steps. A tab the canvas drops as its diagram is deleted loses its route too: Orders' diagram,
-/// back by Undo and opened again, has none. Closing changes nothing in the model or its undo.
 #[test]
 fn closing_a_tab_drops_its_route_and_the_diagram_opened_again_has_no_way_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1009,9 +901,6 @@ fn closing_a_tab_drops_its_route_and_the_diagram_opened_again_has_no_way_back() 
     }
 }
 
-/// A session of another history taking the work's place, as a branch switch, a restore and a
-/// replace install one, clears every tab's route and a landing still to come, while the tabs stay
-/// open; the session installed is as it was built, nothing changed and nothing to undo.
 #[test]
 fn a_session_of_another_history_installed_clears_every_route() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1021,7 +910,6 @@ fn a_session_of_another_history_installed_clears_every_route() {
         let built = archforge_ui_egui::testing::build_session(h.state(), &rows_now(&h)).unwrap();
         let as_built = (built.revision(), built.can_undo(), built.can_redo(), built.is_dirty());
         archforge_ui_egui::testing::install_session(h.state_mut(), built, false);
-        // Read before a frame, which would land and so end the landing anyway.
         let nav = &uml_of(h.state()).nav;
         assert!(nav.routes.is_empty() && !nav.centre, "{theme:?}: every route and the landing cleared: {nav:?}");
         h.run();
@@ -1031,10 +919,6 @@ fn a_session_of_another_history_installed_clears_every_route() {
     }
 }
 
-/// Routes are browsing state of the project session (Decision 27): an undo, a save, a version shown
-/// and the project set aside behind another keep every route, and the session's history with
-/// them. While the version shows it has none, nor does the other project, opened with the same
-/// tabs restored; back on current work and on the project, the routes are as they were.
 #[test]
 fn routes_outlast_an_undo_a_save_a_version_shown_and_the_project_set_aside() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1071,7 +955,6 @@ fn routes_outlast_an_undo_a_save_a_version_shown_and_the_project_set_aside() {
         let view = h.state().state.view_of(std::path::Path::new("/tmp/Commerce platform.archforge")).cloned().unwrap();
         let rows = rows_now(&h);
         h.state_mut().open_project(archforge_ui_egui::Opened { name: "Again".into(), path: again.clone(), model: Some(rows), ..Default::default() });
-        // Listed among the recent projects once opened, it is given the view to resume in.
         h.state_mut().state.keep_view(&again, view);
         h.run();
         assert_eq!(h.state().canvas.tabs, tabs, "{theme:?}: the other project opens with the tabs restored");
@@ -1082,15 +965,12 @@ fn routes_outlast_an_undo_a_save_a_version_shown_and_the_project_set_aside() {
     }
 }
 
-/// ⌘↓ on `package`, selected alone on the open diagram with the canvas holding the keys.
 fn enter_by_keys(h: &mut Harness<'static, Shell>, package: archforge_mof::Uuid) {
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [package.to_string()] })).unwrap();
     h.state_mut().canvas.focused = true;
     key(h, egui::Key::ArrowDown, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
 }
 
-/// Zooms out one gesture at a time, resting between, until `until` shows or a zoom out goes nowhere:
-/// the diagrams shown in turn.
 fn zoom_out_until(h: &mut Harness<'static, Shell>, until: archforge_mof::Uuid) -> Vec<archforge_mof::Uuid> {
     let mut shown: Vec<archforge_mof::Uuid> = h.state().canvas.active.into_iter().collect();
     while shown.last() != Some(&until) {
@@ -1103,15 +983,10 @@ fn zoom_out_until(h: &mut Harness<'static, Shell>, until: archforge_mof::Uuid) -
     shown
 }
 
-/// The names the path bar shows, from the root down.
 fn path_names(h: &Harness<'static, Shell>) -> Vec<String> {
     texts_in(h, rect_of(h, "workspace.canvas.path")).into_iter().map(|(t, _)| t).collect()
 }
 
-/// The 257th entry in one tab drops the oldest step and only it: Alpha and Beta enter each other by
-/// their defaults, the first entry made from the root's Second. Zooming out returns exactly 256
-/// times, back and forth, and the next goes up by ownership to the root's default, First, not to
-/// Second, which the dropped step led to. Gamma's tab, entered from Second before, keeps its route.
 #[test]
 fn a_route_past_its_bound_drops_its_oldest_entry_and_then_goes_by_ownership() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1154,10 +1029,6 @@ fn a_route_past_its_bound_drops_its_oldest_entry_and_then_goes_by_ownership() {
     }
 }
 
-/// A nested package removed from Models hands its diagram up and the diagram stays open (criterion
-/// 7): active in its tab, it stays shown with its class's card, and the path bar ends at the
-/// parent; inactive in its tab, the active tab stays. One Undo brings the package and the path back
-/// and opens, closes and switches no tab.
 #[test]
 fn a_handed_up_diagram_stays_open_with_its_new_path_and_undo_forces_no_tab() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1204,11 +1075,6 @@ fn a_handed_up_diagram_stays_open_with_its_new_path_and_undo_forces_no_tab() {
     }
 }
 
-/// No route outlives a revision change (criterion 2), as zooming out shows: Sales' tab, entered from
-/// Second, goes back to Second; after a branch switch through the host it goes up by ownership to
-/// First, and so it does after a new entry on that branch and the switch back. While a version
-/// shows, Sales' diagram there has no way back either; back on current work, the route made before
-/// leads to Second again.
 #[test]
 fn no_route_outlives_a_branch_switch_and_a_version_shown_has_none_of_its_own() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1243,7 +1109,6 @@ fn no_route_outlives_a_branch_switch_and_a_version_shown_has_none_of_its_own() {
             assert!(uml_of(h.state()).nav.routes.is_empty(), "{theme:?}: the switch to {branch} keeps no route");
             assert_eq!(zoomed_out_of_sales(&mut h), vec![sales_d, first], "{theme:?}: on {branch}, up by ownership");
         }
-        // A route on current work, then a version shown and left.
         let earlier = rows_now(&h);
         archforge_ui_egui::canvas::open(h.state_mut(), second);
         h.run();
@@ -1257,10 +1122,6 @@ fn no_route_outlives_a_branch_switch_and_a_version_shown_has_none_of_its_own() {
     }
 }
 
-/// Routes last only as long as the project is open (criterion 3): closed and opened again through
-/// the host, with its tabs restored, no tab has a way back, so zooming out of Sales' diagram, entered
-/// from Second before, goes up by ownership to First. 408-F's tests cover the save, the undo, a
-/// version shown and the project set aside; this adds the same project closed and opened again.
 #[test]
 fn a_project_closed_and_opened_again_restores_its_tabs_with_no_way_back() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1293,13 +1154,10 @@ fn a_project_closed_and_opened_again_restores_its_tabs_with_no_way_back() {
     }
 }
 
-/// A path bar six packages deep keeps within the canvas: its first ancestors fold into …, the open
-/// package and its parent show whole, and both the parent and … lead where they say.
 #[test]
 fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clickable() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1400.0, 900.0));
     let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-    // Six packages deep, each with a long name, and the deepest one's diagram open.
     let (chain, deepest) = {
         let s = h.state_mut().session.as_mut().unwrap();
         let mut parent = String::new();
@@ -1312,7 +1170,6 @@ fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clic
             parent = p.to_string();
             chain.push(p);
         }
-        // Each with its own diagram, which the path bar leads back to; entry makes none (AR-582).
         let d = chain.iter().map(|p| own_diagram(s, *p)).last().unwrap();
         (chain, d)
     };
@@ -1323,13 +1180,11 @@ fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clic
     let canvas = rect_of(&h, "workspace.canvas");
     assert!(bar.right() <= canvas.right(), "the bar keeps within the canvas");
     assert!(found.iter().any(|i| i == "workspace.canvas.path.more"), "the first ancestors fold into …: {found:?}");
-    // The root, then the six packages: the open one and its parent are shown whole.
     let (here, parent) = (chain.len(), chain.len() - 1);
     for i in [here, parent] {
         let pill = rect_of(&h, &format!("workspace.canvas.path.{i}"));
         assert!(bar.contains_rect(pill), "path.{i} in the bar");
     }
-    // The parent is a click away; … leads to the nearest ancestor it folds.
     let at = rect_of(&h, &format!("workspace.canvas.path.{parent}")).center();
     click(&mut h, at);
     let open_package = |h: &Harness<'static, Shell>| {
@@ -1338,13 +1193,11 @@ fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clic
         st.uuid(uml_package_nav::package_of_diagram(st, d).unwrap()).unwrap()
     };
     assert_eq!(open_package(&h), chain[chain.len() - 2]);
-    // Narrower still, the parent folds too, and … leads to it.
     rest(&mut h);
     archforge_ui_egui::canvas::open(h.state_mut(), deepest);
     h.state_mut().state.explorer_collapsed = false;
     h.set_size(egui::vec2(1000.0, 900.0));
     h.run();
-    // … leads to the ancestor just before the first one still shown (path.0 is the root).
     let found = ids(&h);
     let first_shown = (1..=chain.len()).find(|i| found.iter().any(|f| f == &format!("workspace.canvas.path.{i}"))).unwrap();
     assert!(first_shown >= 2, "some ancestors are folded: {found:?}");
@@ -1353,10 +1206,6 @@ fn a_long_package_path_folds_its_first_ancestors_and_keeps_the_nearest_ones_clic
     assert_eq!(open_package(&h), chain[first_shown - 2], "… leads to the nearest folded ancestor");
 }
 
-/// The path bar's buttons and a package card's Open are read out by where they lead: each ancestor
-/// by its package's name, … as the packages it folds, Open with its package's name, and each one's
-/// hover text describes it. Six packages deep with long names, Orders selected on the deepest one's
-/// diagram; in English and German, light and dark.
 #[test]
 fn the_path_bar_and_open_say_their_packages_to_a_screen_reader() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1403,7 +1252,6 @@ fn the_path_bar_and_open_say_their_packages_to_a_screen_reader() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The description of the control recorded as `id`, which a screen reader finds by its name `label`.
 fn read_as(h: &Harness<'static, Shell>, id: &str, label: &str) -> String {
     use egui_kittest::kittest::{NodeT, Queryable};
     let node = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
@@ -1412,8 +1260,6 @@ fn read_as(h: &Harness<'static, Shell>, id: &str, label: &str) -> String {
     found.accesskit_node().description().unwrap_or_default()
 }
 
-/// ⇧⌫ on a selected package card, with the canvas holding the keys, opens the delete dialog for the
-/// package.
 #[test]
 fn shift_delete_on_a_selected_package_card_asks_to_delete_the_package() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -1441,9 +1287,6 @@ fn shift_delete_on_a_selected_package_card_asks_to_delete_the_package() {
     assert_eq!(h.state().explorer.delete.as_ref().map(|d| d.ids.clone()), Some(vec![sales]), "the delete dialog, for the package");
 }
 
-/// A package card names its package in a tab over its top left, fitted to the name, widening with a
-/// longer one up to the card's width and cut with an ellipsis past it, the whole name on hover. In
-/// light and dark.
 #[test]
 fn a_package_card_names_its_package_in_a_tab_that_fits_the_name_and_follows_a_rename() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1458,7 +1301,6 @@ fn a_package_card_names_its_package_in_a_tab_that_fits_the_name_and_follows_a_re
         );
         assert!(short.width() >= 56.0 && short.width() < 100.0, "fitted to Sales and its padding: {short:?}");
         assert!(short.height() > 20.0 && short.height() < 24.0);
-        // A longer name widens it; one longer than the card stops at the card and is cut.
         let rename = |h: &mut Harness<'static, Shell>, name: &str| {
             h.state_mut()
                 .session
@@ -1476,12 +1318,10 @@ fn a_package_card_names_its_package_in_a_tab_that_fits_the_name_and_follows_a_re
         let longest = tab(&h);
         assert!(longest.width() <= body.width() + 0.5 && longest.width() > body.width() - 30.0, "never wider than the card: {longest:?}");
         let whole = "Customer Relationship Management Integrations";
-        // In the tab its glyphs stop short of the whole name, with the ellipsis.
         let in_tab = texts_in(&h, longest);
         assert!(in_tab.iter().any(|(t, glyphs)| t == whole && *glyphs < whole.chars().count()), "cut: {in_tab:?}");
         let before = painted(&h).iter().filter(|t| *t == whole).count();
         assert!(h.state().canvas.card_parts.iter().any(|t| t.hover.as_deref() == Some("Customer Relationship Management Integrations")));
-        // On the tab, the pointer shows the whole name.
         h.event(egui::Event::PointerMoved(longest.center()));
         for _ in 0..40 {
             h.step();
@@ -1490,8 +1330,6 @@ fn a_package_card_names_its_package_in_a_tab_that_fits_the_name_and_follows_a_re
     }
 }
 
-/// A package card shows its own diagram scaled down inside its margin, follows a move there, and
-/// says Empty diagram once nothing is left on it.
 #[test]
 fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
     let (mut h, _, _, card, own, [order, line]) = package_preview_harness(ThemeKind::Light);
@@ -1511,14 +1349,12 @@ fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
     let (a, b) = (first.cards[0].rect, first.cards[1].rect);
     assert!(a.right() < b.left() && (a.top() - b.top()).abs() < 0.5, "laid out as on the diagram: side by side");
     assert!(first.scale > 0.0 && first.scale <= 0.5);
-    // Moving OrderLine below Order there moves it in the thumbnail too.
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("diagram.move", &serde_json::json!({ "nodes": [line.to_string()], "dx": -400, "dy": 300 })).unwrap();
     h.run();
     let moved = shown(&h);
     let (a, b) = (moved.cards[0].rect, moved.cards[1].rect);
     assert!(b.top() > a.bottom() && (a.left() - b.left()).abs() < 0.5, "now one under the other: {a:?} {b:?}");
-    // With nothing left on the diagram, the card says so.
     let s = h.state_mut().session.as_mut().unwrap();
     s.execute("diagram.unplace", &serde_json::json!({ "nodes": [order.to_string(), line.to_string()] })).unwrap();
     h.run();
@@ -1527,12 +1363,6 @@ fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
     assert!(painted(&h).iter().any(|t| t == "Empty diagram"));
 }
 
-/// A package card's thumbnail is a Diagram preview control (AR-558): bordered on the page tint,
-/// labelled Diagram preview at its top left, the thumbnail under the label; read out, and shown on
-/// hover, as the diagram it shows and the path of the package that owns it, or as no UML structure
-/// diagram yet (AR-583). What is drawn over it takes the pointer: a later package's tab or card over it, or
-/// over its owning path, leaves the hidden one silent. A card too narrow for the whole label shows
-/// no thumbnail; a short one keeps No UML structure diagram yet under the label. In light and dark.
 #[test]
 fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_and_path() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1553,8 +1383,6 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
                 archforge_shell_api::canvas::element_of(st, st.by_uuid(top).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap(),
             )
         };
-        // Billing, drawn after Sales, lies over Sales's preview and owning path; Narrow and Short
-        // lie apart.
         let billing = place(&mut h, "Billing", (260, 220, 240, 148));
         let narrow = place(&mut h, "Narrow", (700, 160, 80, 148));
         let short = place(&mut h, "Short", (700, 420, 240, 60));
@@ -1569,14 +1397,12 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         let label = text_boxes(&h).into_iter().find(|(t, r)| t == "Diagram preview" && area.contains(r.min)).map(|(_, r)| r);
         let label = label.unwrap_or_else(|| panic!("{theme:?}: the label inside the preview"));
         assert!(label.min.distance(area.min + egui::vec2(6.0, 0.0)) < 0.5, "{theme:?}: at its top left: {label:?} {area:?}");
-        // The thumbnail's two cards, under the label's band.
         let minis: Vec<egui::Rect> = rects
             .iter()
             .filter(|(r, _, edge)| area.contains_rect(*r) && *r != area && *edge == egui::Color32::from(p.border))
             .map(|(r, ..)| *r)
             .collect();
         assert!(minis.len() >= 2 && minis.iter().all(|r| r.top() >= area.top() + 16.0 - 0.5), "{theme:?}: under the label: {minis:?}");
-        // Read out as the diagram it shows and the path of the package that owns it.
         let whole = format!("Diagram preview of Order flow, owned by {root} › Sales");
         assert_eq!(h.get_by_label(&whole).accesskit_node().role(), egui::accesskit::Role::Label, "{theme:?}");
         let none = format!("Diagram preview, owned by {root} › Billing: No UML structure diagram yet");
@@ -1591,7 +1417,6 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
             texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No UML structure diagram yet"),
             "{theme:?}"
         );
-        // On hover, what lies on top speaks, and nothing hidden under it.
         let owner = format!("Owner: {root}");
         let shown = |h: &Harness<'static, Shell>| {
             let texts = painted(h);
@@ -1611,7 +1436,6 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
             "{theme:?}"
         );
         settle_at(&mut h, body.right_bottom() + egui::vec2(300.0, 200.0));
-        // Each package's owning path is painted under its card; no tooltip yet.
         assert_eq!(shown(&h), [0, 0, 4], "{theme:?}: no tooltip, four owning paths");
         settle_at(&mut h, area.min + egui::vec2(30.0, 30.0));
         assert_eq!(shown(&h), [1, 0, 4], "{theme:?}: Sales's preview, where nothing covers it");
@@ -1621,7 +1445,6 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         assert_eq!(shown(&h), [0, 1, 4], "{theme:?}: Billing's preview, drawn over Sales's");
         settle_at(&mut h, path.right_center() - egui::vec2(4.0, 0.0));
         assert_eq!(shown(&h), [0, 1, 4], "{theme:?}: Billing's preview, not the owning path it covers");
-        // Too narrow for the whole label: no thumbnail, and no preview to name.
         let narrow_body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));
         assert!(!ids(&h).contains(&format!("workspace.canvas.node.{narrow}.preview")), "{theme:?}");
         assert!(!rect_shapes(&h).iter().any(|(r, ..)| narrow_body.shrink(1.0).contains_rect(*r)), "{theme:?}: nothing drawn inside");
@@ -1631,9 +1454,6 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
     }
 }
 
-/// The outlined cards a package card's Diagram preview draws, each counted by its outline (a
-/// package's tab is an outline of its own), and the texts inside the preview: one Diagram preview
-/// label, and no other unless the preview names why it shows no thumbnail (AR-583).
 fn preview_drawn(h: &Harness<'static, Shell>, card: archforge_mof::Uuid, theme: ThemeKind) -> (usize, Vec<String>) {
     let area = rect_of(h, &format!("workspace.canvas.node.{card}.preview"));
     let edge = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).border);
@@ -1641,9 +1461,7 @@ fn preview_drawn(h: &Harness<'static, Shell>, card: archforge_mof::Uuid, theme: 
     (outlines, texts_in(h, area).into_iter().map(|(t, _)| t).collect())
 }
 
-/// The ink the last frame painted the text `text` in, the first time it painted it.
 fn text_ink(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
-    /// The ink of `text` under `s`, the first found.
     fn walk(s: &egui::Shape, text: &str) -> Option<egui::Color32> {
         match s {
             egui::Shape::Text(t) if t.galley.text() == text => t.galley.job.sections.first().map(|s| s.format.color),
@@ -1654,7 +1472,6 @@ fn text_ink(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
     h.output().shapes.iter().find_map(|c| walk(&c.shape, text))
 }
 
-/// Opens the diagram `d` and draws it.
 fn show_diagram(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid) {
     archforge_ui_egui::canvas::open(h.state_mut(), d);
     h.state_mut().canvas.fit_pending = false;
@@ -1663,11 +1480,6 @@ fn show_diagram(h: &mut Harness<'static, Shell>, d: archforge_mof::Uuid) {
     h.run();
 }
 
-/// Every appearance of a package previews its default diagram, the one its binding names, never
-/// the first found (Decision 10, AR-583): Sales's first diagram Overview, with two classes, is its
-/// default, and Sales's cards on Top and on Board both show it and say it. Once Detail, with one
-/// class, is chosen as its default, both show Detail; one Undo brings Overview back to both. In
-/// light and dark.
 #[test]
 fn every_appearance_of_a_package_previews_its_bound_default_and_follows_a_change() {
     use egui_kittest::kittest::Queryable;
@@ -1704,7 +1516,6 @@ fn every_appearance_of_a_package_previews_its_bound_default_and_follows_a_change
             let st = h.state().session.as_ref().unwrap().doc();
             archforge_core::name_of(st, st.by_uuid(root).unwrap())
         };
-        // On each diagram that shows Sales: how many cards its preview draws, and what it says.
         let previews = |h: &mut Harness<'static, Shell>| {
             cards.map(|(on, card)| {
                 show_diagram(h, on);
@@ -1729,10 +1540,6 @@ fn every_appearance_of_a_package_previews_its_bound_default_and_follows_a_change
     }
 }
 
-/// A package's default diagram that shows the package itself, and two packages whose defaults show
-/// each other (Decisions 2 and 10), preview one level deep (AR-583): each thumbnail draws the
-/// packages on that diagram as outlines, a tab and a body each, with no preview inside them, on the
-/// diagram above them and on their own diagrams alike. In light and dark.
 #[test]
 fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level_deep() {
     use serde_json::json;
@@ -1750,7 +1557,6 @@ fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level
             let mut place = |on: archforge_mof::Uuid, p: archforge_mof::Uuid, x: i32| {
                 run("diagram.place", json!({ "diagram": on.to_string(), "element": p.to_string(), "x": x, "y": 160, "width": 240, "height": 148 }))
             };
-            // Sales's default shows Sales itself and Billing; Billing's shows Sales.
             let shown = [
                 (top, [place(top, packages[0], 120), place(top, packages[1], 600)]),
                 (own[0], [place(own[0], packages[0], 120), place(own[0], packages[1], 600)]),
@@ -1771,13 +1577,6 @@ fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level
     }
 }
 
-/// A package whose default-diagram binding is missing or unsound says so in place of its thumbnail
-/// and never shows another of its diagrams (AR-583): Lost has a diagram but no binding, No default
-/// diagram; Foreign's binding names Lost's diagram, No valid default diagram; both in the text's own
-/// ink, where Fresh, with no diagram yet, says No UML structure diagram yet in the muted ink. Read out and on hover
-/// each says its package's path and, for a problem, what is wrong and the choice that mends it, in
-/// the chosen language. Going into Lost opens nothing, and its note points to Properties' Default
-/// diagram (AR-584). In light and dark, in English and German.
 #[test]
 fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
     use archforge_diagram::default_diagram_binding::DEFAULT_DIAGRAM;
@@ -1803,7 +1602,6 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
             });
             (top, packages, cards)
         };
-        // As no command leaves them: Lost's binding gone, Foreign's naming Lost's diagram.
         let rows = {
             let (tables, junctions) = archforge_notations::NOTATIONS.storage();
             let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
@@ -1861,11 +1659,9 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
                 assert_eq!(text_ink(&h, shown[i]), Some(inked), "{theme:?} {language}: {name}'s ink");
                 let whole = format!("{prefix} {root} › {name}: {}", said[i]);
                 assert_eq!(h.query_all_by_label(&whole).count(), 1, "{theme:?} {language}: {whole}");
-                // A missing or unsound default is a problem, badged on the card (396-K).
                 let badged = ids(&h).contains(&format!("workspace.canvas.problem.{}", cards[i]));
                 assert_eq!(badged, i < 2, "{theme:?} {language}: {name}'s badge");
             }
-            // Properties lists it under Problems, in the chosen language.
             h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [foreign.to_string()] })).unwrap();
             h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
             h.run();
@@ -1873,8 +1669,6 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
             let listed = if language == "en" { "Foreign has no valid default diagram" } else { "Foreign hat kein gültiges Standarddiagramm" };
             assert!(shown.iter().any(|t| t == listed) && shown.iter().any(|t| t.ends_with(" · 1")), "{theme:?} {language}: {shown:?}");
         }
-        // ⌘↓ on Lost opens nothing, and the note says what is wrong and where its default is chosen
-        // (AR-584); Fresh, with no diagram yet, has none to choose there, so its note does not say so.
         let down = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
         for (language, pointed, none_yet) in [
             (
@@ -1903,7 +1697,6 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
     }
 }
 
-/// Shows `on`, at rest, with `package` selected and the canvas focused, as before Open or ⌘↓.
 fn select_package(h: &mut Harness<'static, Shell>, on: archforge_mof::Uuid, package: archforge_mof::Uuid) {
     show_diagram(h, on);
     rest(h);
@@ -1912,10 +1705,6 @@ fn select_package(h: &mut Harness<'static, Shell>, on: archforge_mof::Uuid, pack
     h.run();
 }
 
-/// Where a package's four ways in go from `top`, its `card` there (396-M2): the one of `diagrams`
-/// its thumbnail previews, read out under its owner's `path` (and on hover in its tooltip as
-/// well), then the diagram that Open, ⌘↓ and zooming in each opened; none when one opened nothing,
-/// and then `top` is still shown, never cleared or swapped for another.
 fn package_entries(
     h: &mut Harness<'static, Shell>,
     theme: ThemeKind,
@@ -1954,16 +1743,6 @@ fn package_entries(
     [thumbnail, open, keys, zoom]
 }
 
-/// Decision 10's cases 1, 2, 5 and 6 in the window (396-M2): a package's thumbnail, Open, ⌘↓ and
-/// zooming in all reach one diagram, the default its binding names. Sales's first diagram Overview
-/// is its default and Detail is made second: all four reach Overview until Detail is chosen, then
-/// Detail; one Undo brings Overview back to all four, and Redo Detail. Its rows opened again as a
-/// project (in memory; the Dolt round trip of the changed binding is proven in `projects.rs`) reach
-/// Detail, and the version saved before the choice, shown, reaches Overview, the default it stored,
-/// and changes nothing. Opened without Sales's binding, the thumbnail says No default diagram and
-/// the three entries open nothing and leave Top shown, never Overview, the first found (396-K). On
-/// Detail, which shows Sales, entering Sales by Open and by ⌘↓, each tried on its own, stays there
-/// and adds no step to the way back. In light and dark.
 #[test]
 fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_and_a_lost_binding() {
     use serde_json::json;
@@ -2011,8 +1790,6 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         assert_eq!(reached(&mut h), all(overview), "{theme:?}: one Undo brings all four back");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert_eq!(reached(&mut h), all(detail), "{theme:?}: and Redo the choice");
-        // Already on Sales's default, entering Sales stays and makes no step back to Detail itself:
-        // by Open, then by ⌘↓ with Sales selected again and the canvas focused, as on Top.
         select_sales(&mut h, detail);
         let way_back = route_of(&h, detail);
         let at = rect_of(&h, &format!("workspace.canvas.node.{own_card}.enter")).center();
@@ -2036,7 +1813,6 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
         assert!(rows_now(&h) == before_the_choice, "{theme:?}: and entry changed nothing in it");
         h.state_mut().back_to_current_work();
         h.run_steps(3);
-        // As no command leaves it: Sales's binding gone.
         let lost = {
             let (tables, junctions) = archforge_notations::NOTATIONS.storage();
             let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
@@ -2055,11 +1831,6 @@ fn thumbnail_open_keys_and_zoom_reach_one_default_across_undo_reopen_a_version_a
     }
 }
 
-/// A removed default's replacement is what a package's four ways in reach (397-K): Sales's default
-/// Overview removed by `diagram.remove`, once with Detail, there already, as its replacement and
-/// once with a new empty diagram, New. After each, Sales's thumbnail on Top previews the
-/// replacement, and Open, ⌘↓ and zooming in open it; one Undo brings Overview back to all four,
-/// and Redo the replacement. In light and dark.
 #[test]
 fn thumbnail_open_keys_and_zoom_reach_a_removed_defaults_replacement_until_undone() {
     use serde_json::json;
@@ -2112,11 +1883,6 @@ fn thumbnail_open_keys_and_zoom_reach_a_removed_defaults_replacement_until_undon
     }
 }
 
-/// The default shown deleted in the dialog with its replacement (397-H): Sales's Overview, entered
-/// from the root's Second, replaced by Detail, not open, which opens in Overview's tab, before
-/// Top's, with no way back, so zooming out goes up by ownership to the root's default, Top, not to Second. Sales's
-/// Default diagram in Properties says Detail, and after Undo Overview again, with no tab opened for
-/// it. In light and dark.
 #[test]
 fn the_replacement_of_the_default_shown_has_no_way_back_and_properties_follow() {
     use egui_kittest::kittest::Queryable;
@@ -2143,7 +1909,6 @@ fn the_replacement_of_the_default_shown_has_no_way_back_and_properties_follow() 
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, sales, 0.0));
         h.run();
         rest(&mut h);
-        // Top open after it, Overview shown again with its way back.
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         archforge_ui_egui::canvas::open(h.state_mut(), overview);
         h.run();
@@ -2171,11 +1936,6 @@ fn the_replacement_of_the_default_shown_has_no_way_back_and_properties_follow() 
     }
 }
 
-/// A package's name is in its card's body, under a short empty tab, wherever no Diagram preview
-/// shows (AR-559): on a card too narrow for the preview's label or too flat for a thumbnail under
-/// it, and on every card below the readable zoom. Where the preview shows, its diagram's or No
-/// diagram yet, the name stays in the tab. A name cut in the body shows whole on hover. While a package
-/// is renamed its name is in the tab's field alone, the tab grown for it. In light and dark.
 #[test]
 fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2197,7 +1957,6 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
         let sales = sales.to_string();
         let cards = [("Sales", &sales), ("Narrow package", &narrow), ("Flat", &flat), ("Billing", &billing)];
         h.run();
-        // Where each name is, the tab's width and whether a preview is recorded.
         let seen = |h: &Harness<'static, Shell>, name: &str, card: &str| {
             let (body, tab) = (rect_of(h, &format!("workspace.canvas.node.{card}")), rect_of(h, &format!("workspace.canvas.node.{card}.tab")));
             let at: Vec<egui::Pos2> = text_boxes(h).into_iter().filter(|(t, _)| t == name).map(|(_, r)| r.center()).collect();
@@ -2214,7 +1973,6 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
             texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No UML structure diagram yet"),
             "{theme:?}"
         );
-        // Cut in the narrow body, the name shows whole on hover.
         let whole = "Narrow package";
         let body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));
         let (cut, before) = (texts_in(&h, body), painted_times(&h, whole));
@@ -2225,14 +1983,12 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
             h.step();
         }
         assert_eq!(painted_times(&h, whole), before + 1, "{theme:?}: the whole name on hover");
-        // Renamed in place, the name is in the field over the tab, not in the body too.
         let at = rect_of(&h, &format!("workspace.canvas.node.{narrow}")).center();
         double_click(&mut h, at);
         assert!(h.state().canvas.rename.is_some(), "{theme:?}: renaming");
         let (_, in_body, width, _) = seen(&h, whole, &narrow);
         assert!(!in_body && width > 32.5, "{theme:?}: in the tab, grown for the field, not in the body: {width}");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Below the readable zoom no card shows a preview: every name is in its body.
         h.state_mut().canvas.zoom = 0.4;
         h.run();
         for (name, card) in cards {
@@ -2243,18 +1999,10 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
     }
 }
 
-/// A package's Diagram preview gives way to its name while another figure lies wholly inside it
-/// (AR-571): a class dragged over Sales's preview takes it away as soon as it lies wholly inside,
-/// the name moving to the body's top left under the short empty tab, and brings it back once it lies only
-/// partly over it; the drag changes no stored size or position, no row and no step of the history
-/// on the way. Left inside, the class keeps the preview away; its move undone, the preview is back
-/// and the package's place is as it was. A package nested in Sales's card, wholly inside the
-/// preview, takes it away as well. In light and dark.
 #[test]
 fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, top, _, card, _, _) = package_preview_harness(theme);
-        // Invoice beside Sales's card (200, 160, 240 by 148), selected.
         let invoice = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -2268,8 +2016,6 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
             node
         };
         h.run();
-        // Whether the preview is recorded, whether the name is in the tab or at the top left of the
-        // body, clear of the class (FigCraft P3 128110), and whether the tab is the short empty one.
         let seen = |h: &Harness<'static, Shell>| {
             let (body, tab) = (rect_of(h, &format!("workspace.canvas.node.{card}")), rect_of(h, &format!("workspace.canvas.node.{card}.tab")));
             let at: Vec<egui::Pos2> = text_boxes(h).into_iter().filter(|(t, _)| t == "Sales").map(|(_, r)| r.center()).collect();
@@ -2278,7 +2024,6 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
             (preview, at.iter().any(|q| tab.contains(*q)), at.iter().any(top_left), (tab.width() - 32.0).abs() < 0.5)
         };
         let (shows, gone) = ((true, true, false, false), (false, false, true, true));
-        // Sales's place as stored and the history.
         let kept = |h: &Harness<'static, Shell>| {
             let s = h.state().session.as_ref().unwrap();
             let st = s.doc();
@@ -2292,7 +2037,6 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
         h.event(egui::Event::PointerMoved(from));
         h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
         h.run();
-        // Held wholly inside the preview, then partly over its right edge, then inside again.
         let inside = from + (area.center() - invoice.center());
         let partly = inside + egui::vec2(area.right() - area.center().x, 0.0);
         for (to, want, what) in [(inside, gone, "wholly inside"), (partly, shows, "partly over it"), (inside, gone, "inside again")] {
@@ -2304,7 +2048,6 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
         }
         h.event(egui::Event::PointerButton { pos: inside, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
         h.run();
-        // Left there: one step, the class's move; Sales's place stays.
         let moved = kept(&h);
         assert_eq!(seen(&h), gone, "{theme:?}: Invoice left inside");
         assert!(moved.0 == before.0 && moved.1 != before.1 && moved.2 != before.2, "{theme:?}: the move alone: {moved:?} {before:?}");
@@ -2313,7 +2056,6 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
         assert_eq!(seen(&h), shows, "{theme:?}: the move undone, the preview is back");
         assert_eq!(kept(&h).0, before.0, "{theme:?}");
         assert!(*rows_now(&h) == *rows, "{theme:?}: as before the drag");
-        // A package placed in Sales's card, wholly inside its preview, takes it away too.
         {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -2330,14 +2072,11 @@ fn a_package_preview_gives_way_to_its_name_while_a_figure_lies_wholly_inside_it(
     }
 }
 
-/// A package of another branch says its whole owning path under its card, to a screen reader and
-/// on hover; the root's card says none (AR-565).
 #[test]
 fn a_package_card_says_where_its_package_lives_under_it_and_the_root_says_nothing() {
     use egui_kittest::kittest::{NodeT, Queryable};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, root, top) = owning_path_harness(theme);
-        // Archive lives in Operations, another branch than the diagram's root; the root is shown too.
         let operations = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Operations", "parent": root }));
         let archive = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Archive", "parent": operations }));
         let place = |element: &str, x: i64| serde_json::json!({ "diagram": top, "element": element, "x": x, "y": 80, "width": 240, "height": 148 });
@@ -2356,11 +2095,9 @@ fn a_package_card_says_where_its_package_lives_under_it_and_the_root_says_nothin
         assert!(painted(&h).iter().any(|t| t == "Archive"), "{theme:?}: the name stays in the tab");
         let said = h.get_by_label(whole).accesskit_node();
         assert_eq!(said.role(), egui::accesskit::Role::Label, "{theme:?}: read out whole");
-        // The root, which no package owns, says no path.
         let found = ids(&h);
         assert!(found.contains(&format!("workspace.canvas.node.{root_card}.tab")), "{theme:?}: the root's card shows");
         assert!(!found.contains(&format!("workspace.canvas.node.{root_card}.path")), "{theme:?}: but no path under it");
-        // The pointer on the path shows it whole.
         let before = painted(&h).iter().filter(|t| *t == whole).count();
         h.event(egui::Event::PointerMoved(path.center()));
         for _ in 0..40 {
@@ -2370,8 +2107,6 @@ fn a_package_card_says_where_its_package_lives_under_it_and_the_root_says_nothin
     }
 }
 
-/// A path too long for its card folds its first owners into `…`; a card too narrow even for that
-/// shows the nearest owner alone, cut but legible; both say the whole path (AR-565).
 #[test]
 fn a_long_owning_path_folds_its_first_owners_and_a_narrow_card_keeps_the_nearest() {
     use egui_kittest::kittest::Queryable;
@@ -2392,13 +2127,11 @@ fn a_long_owning_path_folds_its_first_owners_and_a_narrow_card_keeps_the_nearest
         let badge = |h: &Harness<'static, Shell>, card: &str| {
             h.state().canvas.card_labels.iter().find(|b| b.node.to_string() == card).cloned().unwrap_or_else(|| panic!("a path under {card}"))
         };
-        // Too long for its card: the first owners fold, the nearest stays.
         let long = badge(&h, &wide);
         assert_eq!((long.shown.as_str(), long.whole.as_str()), ("Owner: … › Regional fulfilment", whole), "{theme:?}");
         let body = rect_of(&h, &format!("workspace.canvas.node.{wide}"));
         assert!(rect_of(&h, &format!("workspace.canvas.node.{wide}.path")).width() <= body.width() + 0.5, "{theme:?}");
         assert!(painted(&h).iter().any(|t| t == "Archive"), "{theme:?}: the package's name stays in its tab");
-        // Too narrow even for that: the nearest owner alone, cut at its end, in the caption's size.
         let short = badge(&h, &narrow);
         assert_eq!((short.shown.as_str(), short.whole.as_str()), ("Owner: Regional fulfilment", whole), "{theme:?}");
         let body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));
@@ -2406,20 +2139,14 @@ fn a_long_owning_path_folds_its_first_owners_and_a_narrow_card_keeps_the_nearest
         assert!(path.width() <= body.width() + 0.5 && path.height() > 12.0, "{theme:?}: legible, inside the card's width: {path:?}");
         let glyphs = texts_in(&h, path).into_iter().find(|(t, _)| t == "Owner: Regional fulfilment").map(|(_, g)| g);
         assert!(glyphs.is_some_and(|g| g > 6 && g < "Owner: Regional fulfilment".chars().count()), "{theme:?}: cut, not gone: {glyphs:?}");
-        // Both read out whole.
         assert_eq!(h.query_all_by_label(whole).count(), 2, "{theme:?}");
     }
 }
 
-/// A package selected with a class while its card lies out of view, dragged with the class until
-/// it covers another class: during the drag, the package's card is drawn under that class, as when
-/// it lies still (AR-570).
 #[test]
 fn a_package_dragged_into_view_stays_under_the_class_it_covers() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, root, top) = owning_path_harness(theme);
-        // At 100 % with no pan, a diagram unit is a point from the canvas's corner: Sales lies
-        // just past its right edge, Stay 360 points to the left of where Sales lies.
         let (canvas, w) = {
             let c = rect_of(&h, "workspace.canvas");
             (c, c.width() as i64)
@@ -2436,7 +2163,6 @@ fn a_package_dragged_into_view_stays_under_the_class_it_covers() {
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [mover, sales] })).unwrap();
         h.run();
         assert!(!ids(&h).contains(&format!("workspace.canvas.node.{card}")), "{theme:?}: Sales lies out of view of {canvas:?}");
-        // Mover held 360 points to the left, Sales with it: its card now covers Stay.
         let from = rect_of(&h, &format!("workspace.canvas.node.{mover_card}")).center();
         let to = from - egui::vec2(360.0, 0.0);
         h.event(egui::Event::PointerMoved(from));
@@ -2453,11 +2179,6 @@ fn a_package_dragged_into_view_stays_under_the_class_it_covers() {
     }
 }
 
-/// A class placed on a diagram before a package whose card and tab then cover it: the card is
-/// drawn first and the class over it, a press or a relationship's end on the class takes the class,
-/// on the card as on the tab, also where the card of another package lies under them all, and a press
-/// on the card where nothing lies takes the package. Drawing and pressing leave the history and the
-/// rows as they were (AR-570).
 #[test]
 fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2465,7 +2186,6 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
         let invoice = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Invoice" }));
         let place = |element: &str, (x, y, width, height): (i64, i64, i64, i64)| serde_json::json!({ "diagram": top, "element": element, "x": x, "y": y, "width": width, "height": height });
         let class_card = owning_path_made(&mut h, "diagram.place", place(&invoice, (210, 120, 140, 100)));
-        // Another package's card lies under the tab, and so under all of them.
         let ground = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Ground", "parent": root }));
         let ground_card = owning_path_made(&mut h, "diagram.place", place(&ground, (180, 90, 180, 60)));
         let sales = owning_path_made(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales", "parent": root }));
@@ -2478,7 +2198,6 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
         let (rows, before) = (rows_now(&h), history(&h));
         let (class_rect, card_rect) =
             (rect_of(&h, &format!("workspace.canvas.node.{class_card}")), rect_of(&h, &format!("workspace.canvas.node.{card}")));
-        // Where the class covers the package's tab, above its card.
         let on_tab = class_rect.intersect(rect_of(&h, &format!("workspace.canvas.node.{card}.tab"))).center();
         assert!(card_rect.contains(class_rect.center()) && !card_rect.contains(on_tab), "{theme:?}: {class_rect:?} {card_rect:?} {on_tab:?}");
         let under = rect_of(&h, &format!("workspace.canvas.node.{ground_card}"));
@@ -2489,7 +2208,6 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
             let s = h.state().session.as_ref().unwrap();
             s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).map(|id| id.to_string()).collect::<Vec<_>>()
         };
-        // Each press past egui's double-click window, so it is a click of its own.
         for (at, takes) in [(class_rect.center(), &invoice), (on_tab, &invoice), (card_rect.max - egui::vec2(24.0, 24.0), &sales)] {
             for _ in 0..40 {
                 h.step();
@@ -2499,7 +2217,6 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
         }
         assert_eq!(history(&h), before, "{theme:?}: no step of its own");
         assert!(*rows_now(&h) == *rows, "{theme:?}: the rows are as they were");
-        // A relationship dragged onto the class where it covers the tab ends at the class's card.
         let party = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Party" }));
         let party_card = owning_path_made(&mut h, "diagram.place", place(&party, (700, 200, 120, 80)));
         h.run();
@@ -2517,11 +2234,9 @@ fn a_class_over_a_package_card_is_drawn_and_pressed_in_front_of_the_card() {
     }
 }
 
-/// A click on a package's tab selects the package, also where a line runs across the tab.
 #[test]
 fn a_click_on_a_packages_tab_selects_the_package_though_a_line_crosses_the_tab() {
     let (mut h, top, sales, card, _, _) = package_preview_harness(ThemeKind::Light);
-    // Two classes on Top, their association running across Sales's tab, above its card (y 150).
     {
         let s = h.state_mut().session.as_mut().unwrap();
         let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -2546,7 +2261,6 @@ fn a_click_on_a_packages_tab_selects_the_package_though_a_line_crosses_the_tab()
     let grid = archforge_diagram::Grid::build(store, d);
     let origin = rect_of(&h, &format!("workspace.canvas.node.{card}")).min - egui::vec2(200.0, 160.0) * view;
     let x = f64::from((tab.center().x - origin.x) / view);
-    // Where the line runs across the tab: its horizontal segment over the tab's middle.
     let y = grid
         .lines()
         .flat_map(|(_, p)| p.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
@@ -2562,12 +2276,9 @@ fn a_click_on_a_packages_tab_selects_the_package_though_a_line_crosses_the_tab()
     assert_eq!(picked, vec![sales], "the tab, not the line under it");
 }
 
-/// A card drawn over a package's tab takes the click there, and keeps it once the package is placed
-/// again: a package's card and tab stay under the other figures (AR-570).
 #[test]
 fn a_packages_tab_drawn_over_another_card_takes_the_click_and_the_card_on_top_of_a_tab_keeps_it() {
     let (mut h, top, sales, card, _, _) = package_preview_harness(ThemeKind::Light);
-    // A class whose card lies under Sales's tab: placed after Sales, it is drawn over the tab.
     let under = {
         let s = h.state_mut().session.as_mut().unwrap();
         let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -2585,8 +2296,6 @@ fn a_packages_tab_drawn_over_another_card_takes_the_click_and_the_card_on_top_of
     let at = rect_of(&h, &format!("workspace.canvas.node.{card}.tab")).center();
     click(&mut h, at);
     assert_eq!(ids(&h), vec![under], "the class, drawn over the tab, takes the click");
-    // Sales placed again comes after the class, but a package's card and tab stay under the other
-    // figures (AR-570): the class keeps the click.
     let card = {
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("diagram.unplace", &serde_json::json!({ "nodes": [card.to_string()] })).unwrap();
@@ -2606,8 +2315,6 @@ fn a_packages_tab_drawn_over_another_card_takes_the_click_and_the_card_on_top_of
     let at = rect_of(&h, &format!("workspace.canvas.node.{card}.tab")).center();
     click(&mut h, at);
     assert_eq!(ids(&h), vec![under], "the class, still drawn over the tab, takes the click");
-    // A package nested in Sales's card, its tab over Sales's body: the nested tab, drawn after its
-    // parent, takes the click.
     let (inner, inner_card) = {
         let s = h.state_mut().session.as_mut().unwrap();
         let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -2632,8 +2339,6 @@ fn a_packages_tab_drawn_over_another_card_takes_the_click_and_the_card_on_top_of
     assert_eq!(ids(&h), vec![inner], "the nested package's tab, not its parent's card");
 }
 
-/// A package's tab selects its package, drags its card, and on a double click renames it in place,
-/// the tab growing with the name typed.
 #[test]
 fn a_packages_tab_selects_drags_and_renames_its_card_and_the_name_is_typed_in_the_tab() {
     let (mut h, _, sales, card, _, _) = package_preview_harness(ThemeKind::Light);
@@ -2653,14 +2358,12 @@ fn a_packages_tab_selects_drags_and_renames_its_card_and_the_name_is_typed_in_th
         vec![sales],
         "a click on the tab selects the package"
     );
-    // A drag by the tab moves the card.
     for _ in 0..45 {
         h.step();
     }
     drag(&mut h, tab.center(), tab.center() + egui::vec2(80.0, 40.0));
     let moved = rect_of(&h, &format!("workspace.canvas.node.{card}"));
     assert!((moved.left() - body.left() - 80.0).abs() < 1.0 && (moved.top() - body.top() - 40.0).abs() < 1.0, "{moved:?} from {body:?}");
-    // A double click on the tab renames it there, and the tab grows with the name typed.
     for _ in 0..45 {
         h.step();
     }
@@ -2678,8 +2381,6 @@ fn a_packages_tab_selects_drags_and_renames_its_card_and_the_name_is_typed_in_th
     assert_eq!(archforge_core::name_of(st, st.by_uuid(sales).unwrap()), "Sales and Marketing");
 }
 
-/// A double click on a package's card opens its name in its tab in the very frame of the second
-/// click, before the card is drawn renamed, in light and dark (AR-113).
 #[test]
 fn a_packages_name_is_typed_in_its_tab_from_the_frame_the_double_click_opens_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2700,8 +2401,6 @@ fn a_packages_name_is_typed_in_its_tab_from_the_frame_the_double_click_opens_it(
     }
 }
 
-/// A package dropped where a class lies over another package's card is only moved on the diagram:
-/// the class on top takes the drop.
 #[test]
 fn a_class_over_a_package_card_keeps_a_package_dropped_on_it_where_it_was() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -2725,7 +2424,6 @@ fn a_class_over_a_package_card_keeps_a_package_dropped_on_it_where_it_was() {
         };
         let sales_card = place(s, sales, 40);
         place(s, billing, 600);
-        // A class drawn over Billing's card, on top of it.
         let order = id(s.execute("uml.class.add", &serde_json::json!({ "package": root.to_string(), "name": "Order" })).unwrap().value);
         let class_card = place(s, order, 620);
         (top, sales, sales_card, class_card)
@@ -2743,8 +2441,6 @@ fn a_class_over_a_package_card_keeps_a_package_dropped_on_it_where_it_was() {
     assert_eq!(parent.as_deref(), Some("Commerce platform"), "the class on top took the drop: only a move on the diagram");
 }
 
-/// A package let go over the Models explorer, where another package's card lies out of sight, is
-/// not moved into that package.
 #[test]
 fn a_package_let_go_outside_the_canvas_stays_where_it_was() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -2765,7 +2461,6 @@ fn a_package_let_go_outside_the_canvas_stays_where_it_was() {
             )
             .unwrap()
             .value);
-        // Billing far to the left, its card under the Models explorer once the view is at 0,0.
         s.execute(
             "diagram.place",
             &serde_json::json!({ "diagram": top.to_string(), "element": billing.to_string(), "x": -300, "y": 120, "width": 240, "height": 148 }),
@@ -2780,7 +2475,6 @@ fn a_package_let_go_outside_the_canvas_stays_where_it_was() {
     h.run();
     let canvas = rect_of(&h, "workspace.canvas");
     let from = rect_of(&h, &format!("workspace.canvas.node.{sales_card}")).center();
-    // Over the Models explorer, where Billing's card lies out of sight.
     let outside = egui::pos2(canvas.left() - 120.0, canvas.top() + 120.0 + 74.0);
     drag(&mut h, from, outside);
     let st = h.state().session.as_ref().unwrap().doc();
@@ -2788,14 +2482,11 @@ fn a_package_let_go_outside_the_canvas_stays_where_it_was() {
     assert_eq!(parent.as_deref(), Some("Commerce platform"), "not moved into a package out of sight");
 }
 
-/// Zooming out to 10 % goes up one package level per gesture, landing at 100 %, and stops at the
-/// root; the zoom never goes below 10 %. In light and dark.
 #[test]
 fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and_stops_at_the_root() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // Root > Sales > Orders, each with its diagram, the next one's card on it.
         let (top, sales_d, orders_d) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
@@ -2821,8 +2512,6 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
         rest(&mut h);
         let active = |h: &Harness<'static, Shell>| h.state().canvas.active;
         h.event(egui::Event::PointerMoved(rect_of(&h, "workspace.canvas").center()));
-        // Above 10 % it stays; at 10 % it goes up one level, at 100 %. The same gesture going on
-        // stays on Sales, whatever its zoom.
         let mut zooms = Vec::new();
         for _ in 0..60 {
             h.event(egui::Event::Zoom(0.8));
@@ -2834,7 +2523,6 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
         assert!(zooms.iter().all(|z| *z >= archforge_shell_api::canvas::ZOOM_RANGE.0), "{theme:?}: never below 10 %");
         assert!(zooms.windows(2).all(|w| w[1] <= w[0]), "{theme:?}: Orders zoomed out steadily before leaving");
         assert_eq!(active(&h), Some(sales_d), "{theme:?}: one level up, not two, from one long gesture");
-        // Once the gesture rests, the next one goes up again, landing at 100 %.
         rest(&mut h);
         h.event(egui::Event::PointerMoved(rect_of(&h, "workspace.canvas").center()));
         for _ in 0..30 {
@@ -2847,7 +2535,6 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
         assert_eq!(active(&h), Some(top), "{theme:?}: Sales to the root");
         h.run();
         assert_eq!(h.state().canvas.zoom, 1.0, "{theme:?}: the root at 100 %");
-        // At the root, 10 % stays put and says so.
         rest(&mut h);
         h.event(egui::Event::PointerMoved(rect_of(&h, "workspace.canvas").center()));
         for _ in 0..30 {
@@ -2858,7 +2545,6 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
         assert_eq!(active(&h), Some(top), "{theme:?}: the root stays");
         assert!((h.state().canvas.zoom - archforge_shell_api::canvas::ZOOM_RANGE.0).abs() < 1e-4, "{theme:?}: at 10 %");
         assert!(painted(&h).iter().any(|t| t == "This is the top package: zooming out goes no further"), "{theme:?}: says so");
-        // The − key reaches 10 % too, the keyboard's way.
         archforge_ui_egui::canvas::open(h.state_mut(), orders_d);
         h.state_mut().canvas.zoom = 0.2;
         h.state_mut().canvas.focused = true;
@@ -2878,8 +2564,6 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
     }
 }
 
-/// The canvas's zoom keys and ⌘↑ reach nothing behind New diagram, opened by keyboard from + with the
-/// canvas in use; closed, they work again. In light and dark (AR-1014).
 #[test]
 fn the_canvas_s_keys_wait_while_new_diagram_is_up() {
     in_both_appearances(|theme| {
@@ -2905,9 +2589,6 @@ fn the_canvas_s_keys_wait_while_new_diagram_is_up() {
     });
 }
 
-/// Settings opened while a name is being typed in Properties: the name is saved as its field loses
-/// the keyboard to the dialog, which is no change of the dialog's, so the field has it again once
-/// Settings closes. In light and dark (AR-1014).
 #[test]
 fn a_field_that_saves_as_a_dialog_opens_has_the_keyboard_again_after() {
     in_both_appearances(|theme| {
@@ -2935,17 +2616,11 @@ fn a_field_that_saves_as_a_dialog_opens_has_the_keyboard_again_after() {
     });
 }
 
-/// Zooming out at 10 % returns to the diagram a package was entered from though it is in another
-/// branch (AR-664, Decision 4): the Commerce overview shows Archive, owned by Operations; inside
-/// Archive the path bar shows Operations, yet zooming out lands on the overview. The return takes
-/// its step and makes none: one gesture makes one switch, and the next goes up by ownership instead
-/// of bouncing back into Archive. Browsing changes nothing in the model or its undo history.
 #[test]
 fn zooming_out_returns_across_branches_to_the_diagram_entered_from_without_a_bounce() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // Root > Commerce and Root > Operations > Archive; Commerce's overview shows Archive.
         let (top, overview, operations_d, archive, archive_d) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
@@ -2975,31 +2650,24 @@ fn zooming_out_returns_across_branches_to_the_diagram_entered_from_without_a_bou
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, archive, 0.0));
         h.run();
         assert_eq!(h.state().canvas.active, Some(archive_d), "{theme:?}");
-        // The path bar follows ownership, not the way in: the root, Operations, Archive.
         let path: Vec<String> = texts_in(&h, rect_of(&h, "workspace.canvas.path")).into_iter().map(|(t, _)| t).collect();
         assert_eq!(path.get(1..), Some(&["Operations".to_string(), "Archive".to_string()][..]), "{theme:?}: {path:?}");
-        // One long gesture: back on the overview, not Operations' diagram, and no further.
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![archive_d, overview], "{theme:?}: one switch, across branches");
         assert_ne!(h.state().canvas.active, Some(operations_d), "{theme:?}");
         assert_eq!(route_of(&h, overview), vec![], "{theme:?}: the step taken, no reverse entry made");
         assert_eq!(route_of(&h, archive_d), vec![], "{theme:?}: Archive's tab has no way back left");
-        // The next gesture has no route: up by ownership to the root's diagram, not back into Archive.
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 40, false), vec![overview, top], "{theme:?}: no bounce");
         assert_eq!(unchanged(&h), before, "{theme:?}: no change, no undo step, nothing to save");
     }
 }
 
-/// Repeated visits A → B → A → B return B → A → B → A, one step a gesture, each landing as it was
-/// left, fitted here, so at 100 % with the package left centred; once the route is spent, the owning
-/// parent's default opens.
 #[test]
 fn zooming_out_walks_repeated_visits_back_one_step_a_gesture_then_follows_ownership() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // A is Commerce's diagram and shows Archive; B is Archive's and shows Commerce.
         let (top, commerce, archive, a, b, archive_card, commerce_card) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
@@ -3027,7 +2695,6 @@ fn zooming_out_walks_repeated_visits_back_one_step_a_gesture_then_follows_owners
         }
         assert_eq!(h.state().canvas.active, Some(b), "{theme:?}");
         assert_eq!(route_of(&h, b), vec![(a, b), (b, a), (a, b)], "{theme:?}");
-        // Back B → A → B → A: each gesture one switch and one step consumed, none added.
         for (from, to, card, left) in [(b, a, archive_card, vec![(a, b), (b, a)]), (a, b, commerce_card, vec![(a, b)]), (b, a, archive_card, vec![])]
         {
             assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![from, to], "{theme:?}");
@@ -3039,20 +2706,15 @@ fn zooming_out_walks_repeated_visits_back_one_step_a_gesture_then_follows_owners
             assert!((shown.center() - canvas.center()).length() < 2.0, "{theme:?}: the package left, centred: {shown:?} in {canvas:?}");
             rest(&mut h);
         }
-        // The route spent: Commerce's owning parent's default.
         assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![a, top], "{theme:?}: by ownership");
     }
 }
 
-/// A zoom out whose way in leads only to a removed diagram spends the route and opens the owning
-/// parent's default instead of staying put on a diagram that is gone, and says under the path bar
-/// which was deleted, by its name when left, and where the return went (AR-670, N2).
 #[test]
 fn zooming_out_past_a_removed_way_in_opens_the_owning_parents_default() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // Commerce's second diagram, the overview, shows Archive, owned by Operations.
         let (overview, operations_d, archive, archive_d) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let commerce = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Commerce" })).unwrap().value);
@@ -3082,21 +2744,11 @@ fn zooming_out_past_a_removed_way_in_opens_the_owning_parents_default() {
     }
 }
 
-/// What browsing must leave as it was: the session's revision, its undo and redo, whether it has
-/// anything to save, and its packages, diagrams and default-diagram bindings, counted.
 fn untouched(h: &Harness<'static, Shell>) -> (u64, bool, bool, bool, [usize; 3]) {
     let s = h.state().session.as_ref().unwrap();
     (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty(), packages_diagrams_bindings(h))
 }
 
-/// Zooming out passes over the deleted diagrams a package was entered from to the nearest one still
-/// there (AR-670, Decision 24, N2): Alpha → Beta → Gamma → Delta, each entered by its card on the
-/// diagram before. With Gamma deleted, the return lands on Beta, the nearest left; with Beta and
-/// Gamma deleted and Alpha renamed since, on Alpha, called by its name now. The notice names the
-/// diagram deleted as it was called when left, Gamma, though renamed before it went, or as the tabs
-/// call one unnamed then. One gesture makes one switch, the steps passed over are spent, and
-/// nothing in the model, its undo history or what is saved changes. In English and German, light
-/// and dark.
 #[test]
 fn zooming_out_passes_over_deleted_ways_in_to_the_nearest_one_left_and_says_so() {
     let cases = [(&[2_usize][..], None, "Gamma"), (&[1, 2][..], Some("Alpha renamed"), "")];
@@ -3105,7 +2757,6 @@ fn zooming_out_passes_over_deleted_ways_in_to_the_nearest_one_left_and_says_so()
             let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
             h.state_mut().state.language = language.into();
             let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-            // Four packages, each with its own diagram showing the next one's card.
             let (packages, d) = {
                 let s = h.state_mut().session.as_mut().unwrap();
                 let packages: Vec<_> = ["Alpha", "Beta", "Gamma", "Delta"]
@@ -3128,8 +2779,6 @@ fn zooming_out_passes_over_deleted_ways_in_to_the_nearest_one_left_and_says_so()
                 rest(&mut h);
             }
             assert_eq!(route_of(&h, d[3]), vec![(d[0], d[1]), (d[1], d[2]), (d[2], d[3])], "{theme:?}");
-            // Each renamed, then deleted as its package's default, a new empty one taking its
-            // place: the notice keeps the name it had when it was left.
             {
                 let s = h.state_mut().session.as_mut().unwrap();
                 for i in gone {
@@ -3165,14 +2814,6 @@ fn zooming_out_passes_over_deleted_ways_in_to_the_nearest_one_left_and_says_so()
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// With no way in left and no parent's default to fall back on, zooming out stays and points to
-/// Models (AR-670, Decision 24, N3), in place of why the parent's default can't open. Archive,
-/// owned by Operations, which has no UML structure diagram and so no default, was entered from the
-/// Commerce overview, deleted since: the gesture passes over it, spends the route and stays on
-/// Archive; the next, with no route at all, says the same. The root's diagram entered from a
-/// diagram deleted since stays too, saying the same rather than that it is the top package; with
-/// nothing left to pass over, the next gesture says it is the top again. Nothing is made: no
-/// diagram, no binding and no undo step. In English and German, light and dark.
 #[test]
 fn zooming_out_with_nowhere_to_return_stays_and_points_to_models() {
     for (language, theme) in [("en", ThemeKind::Light), ("en", ThemeKind::Dark), ("de", ThemeKind::Light), ("de", ThemeKind::Dark)] {
@@ -3222,8 +2863,6 @@ fn zooming_out_with_nowhere_to_return_stays_and_points_to_models() {
             assert_eq!(untouched(&h), before, "{language} {theme:?} {case}: nothing made, no undo step");
             rest(&mut h);
         }
-        // The root's diagram, entered from Sales' second diagram, the overview, which shows the
-        // root's card and is deleted since.
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         h.state_mut().state.language = language.into();
         let (top, sales, _, _) = top_with_sales(&mut h, (240, 148), &[]);
@@ -3256,15 +2895,11 @@ fn zooming_out_with_nowhere_to_return_stays_and_points_to_models() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A way in made in another history is passed over without saying it was deleted (AR-670): its
-/// diagram, Elsewhere, belongs to another revision, though a diagram of that id is here. The route
-/// spent, the owning parent's default, Top, opens instead, and nothing is said.
 #[test]
 fn zooming_out_passes_over_a_way_in_of_another_history_without_saying_it_was_deleted() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let (top, _, _, sales_d) = top_with_sales(&mut h, (240, 148), &[]);
-        // The root's second diagram, no default, alive here.
         let elsewhere = {
             let s = h.state_mut().session.as_mut().unwrap();
             let root = s.execute("uml.model.root", &serde_json::json!({})).unwrap().value["id"].as_str().unwrap().to_string();
@@ -3283,19 +2918,12 @@ fn zooming_out_passes_over_a_way_in_of_another_history_without_saying_it_was_del
     }
 }
 
-/// Leaving by the path bar or ⌘↑ follows ownership and starts a new route (AR-666, Decision 4):
-/// after Archive, owned by Operations, is entered from the Commerce overview, the Operations pill
-/// and ⌘↑ both open Operations' default, not the overview. That tab came from the overview before,
-/// yet its route starts empty, so the next zoom out goes up by ownership to the root's default
-/// rather than back to the overview. Browsing changes nothing in the model or its undo history.
 #[test]
 fn the_path_bar_and_command_up_follow_ownership_and_start_a_new_route() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         for by_key in [false, true] {
             let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
             let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-            // Root > Commerce and Root > Operations > Archive; Commerce's overview shows Operations
-            // and Archive.
             let (top, overview, operations, operations_d, archive, archive_d) = {
                 let s = h.state_mut().session.as_mut().unwrap();
                 let root = id(s.execute("uml.model.root", &serde_json::json!({})).unwrap().value);
@@ -3319,7 +2947,6 @@ fn the_path_bar_and_command_up_follow_ownership_and_start_a_new_route() {
                 (s.revision(), s.can_undo(), s.can_redo(), s.is_dirty())
             };
             let before = unchanged(&h);
-            // Operations' tab first comes from the overview; then Archive is entered from it too.
             archforge_ui_egui::canvas::open(h.state_mut(), overview);
             h.run();
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, operations, 0.0));
@@ -3337,7 +2964,6 @@ fn the_path_bar_and_command_up_follow_ownership_and_start_a_new_route() {
                 h.run();
                 key(&mut h, egui::Key::ArrowUp, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND);
             } else {
-                // The path bar: the root, Operations, Archive.
                 let at = rect_of(&h, "workspace.canvas.path.1").center();
                 click(&mut h, at);
             }
@@ -3350,9 +2976,6 @@ fn the_path_bar_and_command_up_follow_ownership_and_start_a_new_route() {
     }
 }
 
-/// A switch fades in over the canvas, whatever draws there (AR-788): the frame after a package is
-/// entered covers the canvas with its own colour, part see-through; once the fade has passed, the
-/// canvas is clear. In light and dark.
 #[test]
 fn a_switch_fades_in_over_the_canvas() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3361,7 +2984,6 @@ fn a_switch_fades_in_over_the_canvas() {
         archforge_ui_egui::canvas::open(h.state_mut(), first);
         h.run();
         let veiled = |h: &Harness<'static, Shell>| {
-            /// Every shape `s` holds, nested lists opened.
             fn walk<'a>(s: &'a egui::Shape, out: &mut Vec<&'a egui::Shape>) {
                 match s {
                     egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
@@ -3385,10 +3007,6 @@ fn a_switch_fades_in_over_the_canvas() {
     }
 }
 
-/// The path bar restores a diagram as it was last left, however it was left (AR-666): First, left
-/// once by entering Sales, is shown again by its tab at the view it was left with (AR-746), zoomed
-/// out and left by a tab switch or by closing its tab; the path bar from Sales then opens First at
-/// that latest view.
 #[test]
 fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_or_close() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3412,7 +3030,6 @@ fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_o
             let at = rect_of(&h, &tab).center();
             click(&mut h, at);
             assert_eq!(h.state().canvas.active, Some(sales_d), "{theme:?} by close {by_close}");
-            // Sales gets a view of its own, so only the view kept for First can bring `latest` back.
             (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = (egui::vec2(11.0, -7.0), 1.25);
             rest(&mut h);
             let at = rect_of(&h, "workspace.canvas.path.0").center();
@@ -3423,13 +3040,6 @@ fn the_path_bar_restores_the_view_a_diagram_was_last_left_with_by_a_tab_switch_o
     }
 }
 
-/// A package's tab entered from First and First's own tab each keep their own view across tab
-/// switches (AR-746). Entered by Open or ⌘↓, First left at one view and Sales then at another,
-/// switched First → Sales → First → Sales with First changed on the way, each comes back as last
-/// left; the way back is untouched: zooming out of Sales still lands First at the view it was left
-/// with on entering, not the one a tab switch left (AR-668). Entered by zooming in, First keeps no
-/// view, where Sales covered enough to be entered: its tab shows it fitted, as it first opened,
-/// Sales' card covering less than [`uml_package_nav::ENTER_COVER`] of the canvas. In light and dark.
 #[test]
 fn a_package_tab_and_the_tab_it_was_entered_from_each_keep_their_own_view() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3474,7 +3084,6 @@ fn a_package_tab_and_the_tab_it_was_entered_from_each_keep_their_own_view() {
             click(&mut h, at);
             if way == "zoom" {
                 assert_eq!(view(&h), (Some(first), fitted), "{theme:?}: First fitted, not where zooming in entered Sales");
-                // Sales' card is 240 by 148 at (200, 160): its whole area on screen, the most it can cover.
                 let cover = 240.0 * 148.0 * fitted.1 * fitted.1 / rect_of(&h, "workspace.canvas").area();
                 assert!(cover < uml_package_nav::ENTER_COVER, "{theme:?}: Sales covers {cover}, so a zoom-in tick enters nothing");
                 let at = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
@@ -3500,10 +3109,6 @@ fn a_package_tab_and_the_tab_it_was_entered_from_each_keep_their_own_view() {
     }
 }
 
-/// A view is kept only once the canvas has drawn it for its tab (AR-666). After a zoom out of
-/// Sales, or entering Sales and opening First again, First has Sales' pan until its next frame.
-/// Leaving First for Sales before that frame keeps nothing for First, so the path bar later opens
-/// First as it was last shown, not at a mix of two views.
 #[test]
 fn a_tab_left_before_its_view_is_drawn_keeps_the_view_it_was_last_shown_with() {
     for (theme, at_once) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -3533,12 +3138,6 @@ fn a_tab_left_before_its_view_is_drawn_keeps_the_view_it_was_last_shown_with() {
     }
 }
 
-/// A landing or fit package navigation leaves pending is for the tab it opened (AR-666). Support, a
-/// wide diagram opened in a new tab before First or Sales draws, is fitted below 100 %, neither
-/// landed at 100 % nor centred. Taking over from First before it draws, by First's removal or by
-/// reopening its closed tab, Support shows as last shown, or fitted when it never was; so does First
-/// after Support, opened new. First opened again before it draws still lands, at the view it was
-/// left with (AR-668).
 #[test]
 fn a_landing_pending_for_one_tab_never_places_another() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3608,12 +3207,6 @@ fn a_landing_pending_for_one_tab_never_places_another() {
     }
 }
 
-/// A pending fit and a view restored but not yet drawn stay on their own tab across tab changes
-/// in one frame (AR-758). First is removed with its landing pending, so Support takes over at the
-/// view it was last shown with; Overview, chosen before Support draws, shows its own view, not
-/// Support's. Support, opened new and left for First before its fit, is fitted when chosen later
-/// from First drawn, both its cards in view, not at First's view, and so when reopened after a
-/// close. First's tab closed with its landing pending hands over to Sales as it was last left.
 #[test]
 fn a_pending_fit_or_restored_view_stays_on_its_tab_across_switches_in_one_frame() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3673,8 +3266,6 @@ fn a_pending_fit_or_restored_view_stays_on_its_tab_across_switches_in_one_frame(
                 h.run();
                 let c = &h.state().canvas;
                 assert!(c.active == Some(support) && seen(c), "{theme:?}: Support fitted, both cards in view, not at {:?}", (c.pan, c.zoom));
-                // Closed and opened again from Sales drawn at a view of its own, Support is a new
-                // tab, fitted again.
                 archforge_ui_egui::canvas::close_tab(h.state_mut(), support);
                 h.run();
                 (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = (egui::vec2(11.0, -7.0), 1.25);
@@ -3687,8 +3278,6 @@ fn a_pending_fit_or_restored_view_stays_on_its_tab_across_switches_in_one_frame(
     }
 }
 
-/// Entering the package whose diagram is open lands that diagram in place, at 100 % on its next
-/// frame; left before that frame, it keeps no view it was never drawn with (AR-666).
 #[test]
 fn a_landing_in_place_left_before_it_draws_keeps_no_view_never_drawn() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3710,8 +3299,6 @@ fn a_landing_in_place_left_before_it_draws_keeps_no_view_never_drawn() {
     }
 }
 
-/// After a pause, a new zoom-out gesture that reaches 10 % goes up a level, though the window drew
-/// no idle frame in between.
 #[test]
 fn a_new_gesture_after_a_pause_goes_up_though_no_idle_frame_was_drawn_between() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -3728,27 +3315,21 @@ fn a_new_gesture_after_a_pause_goes_up_though_no_idle_frame_was_drawn_between() 
     h.run();
     h.event(egui::Event::PointerMoved(rect_of(&h, "workspace.canvas").center()));
     h.run();
-    // Just above 10 %, the last switch and the last zoom long past, and still disarmed: as an idle
-    // window leaves it, having drawn no frame since.
     let now = h.ctx.input(|i| i.time);
     h.state_mut().canvas.switched = Some(now - 5.0);
     let nav = &mut uml_of_mut(h.state_mut()).nav;
     nav.disarmed = true;
     nav.last_zoom = Some(now - 5.0);
     h.state_mut().canvas.zoom = 0.11;
-    // The new gesture's first frame reaches 10 % and goes up.
     h.event(egui::Event::Zoom(0.8));
     h.step();
     assert_eq!(h.state().canvas.active, Some(sales_d), "the pause re-armed it");
 }
 
-/// Zoomed out to a parent whose diagram has no card of the package left, the parent's diagram opens
-/// at 100 % with what it shows centred.
 #[test]
 fn a_zoom_out_to_a_parent_without_the_packages_card_centres_the_parents_content() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
     let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-    // Sales' diagram shows a class far from the origin, and no card of Orders.
     let (sales_d, orders_d, ledger_card) = {
         let s = h.state_mut().session.as_mut().unwrap();
         let sales = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value);
@@ -3779,12 +3360,9 @@ fn a_zoom_out_to_a_parent_without_the_packages_card_centres_the_parents_content(
     assert!((card.center() - canvas.center()).length() < 2.0, "what Sales shows, centred: {card:?} in {canvas:?}");
 }
 
-/// A class diagram is made in four steps, and its classifier tool places a class named in place.
 #[test]
 fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a_class_named_in_place() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
-    // 1. The tab strip's + opens New diagram; 2. the UML structure diagram card, Continue; 3. the
-    // Class diagram card, chosen already, Continue; 4. Create.
     let at = rect_of(&h, "workspace.tabs.add").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.new-diagram.type.uml.structure").center();
@@ -3806,15 +3384,12 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
     click(&mut h, at);
     assert!(h.state().diagrams.new.is_none(), "{:?}", h.state().diagrams.new);
     assert_eq!(class_diagram_shown(&h), (archforge_uml::STRUCTURE_DIAGRAM.to_string(), Vec::new()), "an empty class diagram is open");
-    // The diagram is of the model's root package, named after the project; no other package.
     let st = h.state().session.as_ref().unwrap().doc();
     let root = archforge_uml::commands::root_package(st).expect("the root package is made");
     assert_eq!(archforge_uml::commands::all_packages(st), vec![root]);
     assert_eq!(archforge_core::name_of(st, root), "Commerce platform");
     let shown = st.by_uuid(h.state().canvas.active.expect("a diagram is open")).unwrap();
     assert_eq!(st.get(shown, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(root));
-    // Its toolbar: Class, Relationship with its kinds, Note and Link note; ER's tools and its key
-    // status are not there.
     let found = ids(&h);
     for tool in ["select", "pan", "classifier", "classifier-kinds", "relationship", "relationship-kinds", "note", "link", "grid", "arrange"] {
         assert!(found.iter().any(|i| *i == format!("workspace.tools.{tool}")), "{tool}");
@@ -3822,7 +3397,6 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
     for er in ["entity", "relationship-types", "key-status"] {
         assert!(!found.iter().any(|i| *i == format!("workspace.tools.{er}")), "{er}");
     }
-    // A click in Select adds nothing; with the Class tool it places a class, named in place.
     let canvas = rect_of(&h, "workspace.canvas");
     click(&mut h, canvas.center());
     assert!(class_diagram_shown(&h).1.is_empty(), "Select adds nothing");
@@ -3836,7 +3410,6 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
     h.state_mut().canvas.rename.as_mut().unwrap().text = "Order".into();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(class_diagram_shown(&h).1, ["Order"]);
-    // The tree shows the root package, after the project, with its class; the search finds it.
     let st = h.state().session.as_ref().unwrap().doc();
     let pkg = st.uuid(archforge_uml::commands::packages(st)[0]).unwrap();
     h.state_mut().explorer.expanded.insert(pkg);
@@ -3855,7 +3428,6 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
         h.state().session.as_ref().unwrap().doc(),
     );
     assert!(archforge_ui_egui::testing::search_hits(&index, "ord").1.iter().any(|e| e.label == "Order"));
-    // Saved and opened again, as the project's rows: the class diagram comes back.
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let rows = archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
     let back = archforge_notations::NOTATIONS.session_from_rows(&rows, Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
@@ -3865,13 +3437,6 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
     assert_eq!(st.list(d, archforge_diagram::diagram::NODE).unwrap().len(), 1);
 }
 
-/// AR-907, in light and dark: in a window of 1024 × 768 with Models and Properties both open, the
-/// canvas at its least width, every action of a UML structure diagram's toolbar is in reach of the
-/// mouse. Select, Pan and the kind's tools with their chevrons are drawn on the bar inside the
-/// canvas; Note, Link note, Grid and Arrange diagram, which ran past the canvas's right edge, are
-/// behind More at the bar's end, drawn inside the canvas once it opens, and each does there what it
-/// does on the bar, the pick closing what More opened. On a canvas wide enough for the whole bar
-/// there is no More.
 #[test]
 fn at_the_canvas_least_width_every_toolbar_action_is_in_reach() {
     use archforge_shell_api::canvas::Tool;
@@ -3926,9 +3491,6 @@ fn at_the_canvas_least_width_every_toolbar_action_is_in_reach() {
     }
 }
 
-/// The class diagram New diagram makes first is its package's default, bound as an agent's
-/// `diagram.add` binds it: `uml.package.default.get` answers it, and a second made the same way
-/// leaves the default where it was (AR-579). In both appearances.
 #[test]
 fn the_first_class_diagram_new_diagram_makes_is_its_packages_default() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3955,13 +3517,10 @@ fn the_first_class_diagram_new_diagram_makes_is_its_packages_default() {
     }
 }
 
-/// A class diagram draws every line kind with its ends, dashes and texts; a hovered line turns to
-/// the accent, a multiplicity text drags aside and stays, and a segment slides across.
 #[test]
 fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts_and_segments_drag() {
     let (mut h, d, e) = read_class_diagram("paid by");
     let st = h.state().session.as_ref().unwrap().doc();
-    // Every line kind is on the diagram, each drawn as its notation describes it.
     let lines: Vec<archforge_diagram::figure::Line> = st
         .list(d, archforge_diagram::diagram::EDGE)
         .unwrap()
@@ -3981,7 +3540,6 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     for t in ["CLASS", "Payment", "+ amount : Money", "+ authorise() : Boolean", "+ price : Money [0..1]", "paid by", "1..*", "0..1", "lines"] {
         assert!(texts.iter().any(|x| x == t), "{t} is drawn: {texts:?}");
     }
-    // The hovered line turns to the accent.
     assert!(!painted_accent(&h), "nothing is selected or hovered yet");
     let route = |h: &Harness<'static, Shell>| archforge_diagram::Grid::build(h.state().session.as_ref().unwrap().doc(), d).line(e).unwrap().to_vec();
     let before = route(&h);
@@ -3992,7 +3550,6 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     h.event(egui::Event::PointerMoved(middle));
     h.run();
     assert!(painted_accent(&h), "the hovered line is highlighted");
-    // A multiplicity text drags aside and stays where it was let go.
     let edge = h.state().session.as_ref().unwrap().doc().uuid(e).unwrap();
     let text = h.state().canvas.ends.iter().find(|t| t.edge == edge && t.end == 1).cloned().expect("the line's end text is drawn");
     let to = text.rect.center() + egui::vec2(30.0, 30.0);
@@ -4000,7 +3557,6 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     h.run();
     let moved = h.state().canvas.ends.iter().find(|t| t.edge == edge && t.end == 1).cloned().unwrap();
     assert!((moved.rect.center() - to).length() < 2.0, "drawn where it was let go: {:?} {to:?}", moved.rect.center());
-    // A segment slides across.
     let level = (before[1].1 - before[2].1).abs() < 1e-6;
     let shift = if level { egui::vec2(0.0, -40.0) } else { egui::vec2(-40.0, 0.0) };
     let middle = view.to_screen((before[1].0 + before[2].0) / 2.0, (before[1].1 + before[2].1) / 2.0);
@@ -4010,11 +3566,6 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
     assert!(slid, "{before:?} → {after:?}");
 }
 
-/// A package import is drawn from the importing package's card to the imported package's, and a
-/// package merge from the receiving package's to the merged package's, dashed in the line's own ink
-/// to an open arrow at the far package, with its keyword at its middle and no name: «import» for a
-/// public import, «access» for a private one (AR-591), «merge» for a merge (AR-612), the same in
-/// German, as UML's keywords are never translated. In light and dark.
 #[test]
 fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_name() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4028,8 +3579,6 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
                 owning_path_made(&mut h, "diagram.place", place)
             })
             .collect();
-        // Sales imports Shared publicly, Billing privately, and Shared, above Core, merges it; each
-        // drawn on Top.
         let [sales, shared, billing, core] = &packages;
         let import =
             |importing, visibility| serde_json::json!({ "importing_package": importing, "imported_package": shared, "visibility": visibility });
@@ -4046,12 +3595,10 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
             let p = serde_json::json!({ "diagram": top, "element": i, "source": nodes[from], "target": nodes[to] });
             drawn.push((owning_path_made(&mut h, "diagram.connect", p), from, to, keyword));
         }
-        // Nothing selected, so each line draws in its own ink.
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
         h.run();
         let ink = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).text_secondary);
         let segments: Vec<[egui::Pos2; 2]> = {
-            /// Collects the segments of `s` and of the shapes it holds painted in `ink` into `out`.
             fn walk(s: &egui::Shape, ink: egui::Color32, out: &mut Vec<[egui::Pos2; 2]>) {
                 match s {
                     egui::Shape::LineSegment { points, stroke } if stroke.color == ink => out.push(*points),
@@ -4066,8 +3613,6 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
         let card = |n: usize| rect_of(&h, &format!("workspace.canvas.node.{}", nodes[n]));
         let found = ids(&h);
         for (edge, from, to, keyword) in &drawn {
-            // Read across the gap between the two cards: side by side as they are, one above the
-            // other turned a quarter, x for y.
             let (from, far) = (card(*from), card(*to));
             let stacked = from.left() < far.right() && far.left() < from.right();
             let turn = |p: egui::Pos2| if stacked { egui::pos2(p.y, p.x) } else { p };
@@ -4079,7 +3624,6 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
             };
             let dashes = segments.iter().filter(|[a, b]| between(*a) && between(*b)).count();
             assert!(dashes > 8, "{theme:?} {keyword}: dashed between the cards, {dashes} segments");
-            // The arrow's two strokes meet at its tip, on the far card's border facing the near one.
             let near = if from.left() < far.left() { far.left() } else { far.right() };
             let tips = segments
                 .iter()
@@ -4106,11 +3650,6 @@ fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_a
     }
 }
 
-/// An import's finding badges its line, as a card's problem badges the card, under the line, clear
-/// of its keyword over it, and Properties lists
-/// it under the importing package's Problems in the import rule's words, by the owning paths
-/// (400-10b): Sales imports Shared as protected, which no command leaves. Frames at the same revision collect UML's findings
-/// no more; made public, the badge goes. In light English and dark German.
 #[test]
 fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems() {
     use archforge_mof::Value;
@@ -4131,7 +3670,6 @@ fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems(
         let import = owning_path_made(&mut h, "uml.package-import.add", p);
         let p = serde_json::json!({ "diagram": top, "element": import, "source": nodes[0], "target": nodes[1] });
         let edge = owning_path_made(&mut h, "diagram.connect", p);
-        // As no command leaves it: the import protected.
         let rows = {
             let (tables, junctions) = archforge_notations::NOTATIONS.storage();
             let mut st = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid::v7(1_761_670_800_000, [9; 10]))).unwrap();
@@ -4164,12 +3702,10 @@ fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems(
         let shown = painted(&h);
         assert!(shown.iter().any(|t| t == title), "{theme:?} {language}: {shown:?}");
         assert!(shown.iter().any(|t| t == said), "{theme:?} {language}: {said} in {shown:?}");
-        // Frames at the same revision collect UML's findings no more.
         let collected = archforge_uml::findings::shared_collections();
         h.run();
         h.run();
         assert_eq!(archforge_uml::findings::shared_collections(), collected, "{theme:?} {language}: none collected again");
-        // Made public, the badge goes.
         let at = h.state().session.as_ref().unwrap().token();
         let revision = serde_json::json!({ "history": at.history, "revision": at.revision });
         let p = serde_json::json!({ "relationship": import, "visibility": "public", "expected_revision": revision });
@@ -4181,11 +3717,6 @@ fn an_imports_finding_badges_its_line_and_is_listed_under_its_packages_problems(
     }
 }
 
-/// Every compartment of a class's card is padded as the card is (AR-191): the last attribute's
-/// text ends as far over the dividing line as the last operation's over the card's foot, and the
-/// first operation starts as far under that line as the first attribute under the header's; a new
-/// class's default size holds a row in each, and a card one unit short says the row it hides; in
-/// light and dark.
 #[test]
 fn a_class_cards_compartments_are_padded_so_no_row_sits_on_a_dividing_line() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4195,7 +3726,6 @@ fn a_class_cards_compartments_are_padded_so_no_row_sits_on_a_dividing_line() {
         let row =
             |t: &str| boxes.iter().find(|(s, r)| s == t && card.contains(r.center())).map(|(_, r)| *r).unwrap_or_else(|| panic!("{t} on the card"));
         let (first_attribute, last_attribute, operation) = (row("+ number : Integer"), row("+ total : Money"), row("+ pay() : Boolean"));
-        // The lines across the card: the header's, then the one between its compartments.
         let mut lines: Vec<f32> = rect_shapes(&h)
             .into_iter()
             .filter(|(r, _, _)| (r.height() - 1.0).abs() < 0.01 && (r.width() - card.width()).abs() < 0.5 && card.contains(r.center()))
@@ -4208,9 +3738,6 @@ fn a_class_cards_compartments_are_padded_so_no_row_sits_on_a_dividing_line() {
         assert!(near(divider - last_attribute.bottom(), card.bottom() - operation.bottom()), "{theme:?}: a compartment's foot is the card's");
         assert!(near(operation.top() - divider, first_attribute.top() - header), "{theme:?}: a compartment's head is the first one's");
     }
-    // A new class shows a row in each compartment at its default size; the card height grows by
-    // a pitch for each row, and made too short for its last row it counts the rows it hides, the
-    // last one that fits saying so.
     assert_eq!(uml_ui::members_height(1, 1), archforge_uml::CLASS_SIZE.1);
     assert_eq!(uml_ui::members_height(2, 1) - uml_ui::members_height(1, 1), f64::from(archforge_shell_api::canvas::CARD_ROW));
     let (mut h, order, _) = nested_orders(ThemeKind::Light);
@@ -4222,11 +3749,6 @@ fn a_class_cards_compartments_are_padded_so_no_row_sits_on_a_dividing_line() {
     assert!(texts.iter().any(|t| t == "+ 2 more members") && texts.iter().any(|t| t == "+ number : Integer"), "{texts:?}");
 }
 
-/// A static member's row is underlined on its card (AR-136): the line runs under the row's text,
-/// from where it starts to no further than it ends, in the text's ink, at least a pixel thick, in
-/// light and dark and at the detail zoom, 100 % and 200 %; a static abstract operation is
-/// underlined and slanted; a plain row has none; Properties' rows read as the card's; a row cut
-/// short by a narrow card keeps its underline inside the card; clearing Static takes it away.
 #[test]
 fn a_static_members_row_is_underlined_on_its_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4247,7 +3769,6 @@ fn a_static_members_row_is_underlined_on_its_card() {
         let static_abstract =
             serde_json::json!({ "operation": pay.to_string(), "name": "pay", "returns": "Boolean", "static": true, "abstract": true });
         session(&mut h, "uml.operation.set", static_abstract);
-        // The underline under the row `text` within `area`, when there is one.
         let under = |h: &Harness<'static, Shell>, area: egui::Rect, text: &str| {
             let (_, r) =
                 text_boxes(h).into_iter().find(|(t, r)| t == text && area.contains(r.center())).unwrap_or_else(|| panic!("{text} in {area:?}"));
@@ -4268,7 +3789,6 @@ fn a_static_members_row_is_underlined_on_its_card() {
         }
         h.state_mut().canvas.zoom = 1.0;
         h.run();
-        // Properties' rows read as the card's.
         session(&mut h, "view.select", serde_json::json!({ "ids": [order.to_string()] }));
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
@@ -4276,14 +3796,12 @@ fn a_static_members_row_is_underlined_on_its_card() {
         assert!(under(&h, row, "+ number : Integer").is_some(), "{theme:?}: Properties' row is underlined");
         let row = rect_of(&h, &format!("workspace.properties.operation.{pay}"));
         assert!(under(&h, row, "+ pay() : Boolean").is_some(), "{theme:?}: Properties' operation row is underlined");
-        // A narrow card cuts the row short: its underline stays inside the card.
         let node = node_of(&h, order);
         let height = uml_ui::members_height(2, 1);
         session(&mut h, "diagram.resize", serde_json::json!({ "node": node, "width": 120, "height": height }));
         let card = rect_of(&h, &format!("workspace.canvas.node.{node}"));
         let (_, right, _, _, _) = under(&h, card, "+ number : Integer").unwrap_or_else(|| panic!("{theme:?}: the cut row is underlined"));
         assert!(right < card.right(), "{theme:?}: the underline {right} ends inside the card {card:?}");
-        // Static cleared: the underline goes; undone, it is back.
         session(&mut h, "uml.attribute.set", serde_json::json!({ "attribute": number.to_string(), "static": false }));
         let card = rect_of(&h, &format!("workspace.canvas.node.{node}"));
         assert!(under(&h, card, "+ number : Integer").is_none(), "{theme:?}: cleared, no underline");
@@ -4293,9 +3811,6 @@ fn a_static_members_row_is_underlined_on_its_card() {
     }
 }
 
-/// A literal's draft row is spaced as an attribute's and an operation's (AR-191): each ring takes
-/// its row's pitch, clear of the row over it, the typed text on the line the row's text takes, and
-/// its ⋯ on the surface in the same ink; in light and dark.
 #[test]
 fn a_literal_draft_row_is_spaced_as_an_attribute_draft_row_and_clear_of_the_row_over_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4310,7 +3825,6 @@ fn a_literal_draft_row_is_spaced_as_an_attribute_draft_row_and_clear_of_the_row_
             assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, class, kind, None)), "{kind:?}'s draft opens");
             uml_of_mut(h.state_mut()).inline.as_mut().unwrap().edit.name = "Returned".into();
             h.run();
-            // Its ring: the accent's outline round the tinted row, a row's height, not a card's.
             let tinted: Vec<egui::Rect> =
                 rect_shapes(&h).into_iter().filter(|(_, fill, _)| *fill == egui::Color32::from(p.accent_tint)).map(|(r, _, _)| r).collect();
             let ring =
@@ -4322,10 +3836,8 @@ fn a_literal_draft_row_is_spaced_as_an_attribute_draft_row_and_clear_of_the_row_
             let typed = boxes.iter().find(|(t, r)| t == "Returned" && ring.contains(r.center())).map(|(_, r)| *r).expect("the typed name");
             assert!(ring.top() >= above.bottom(), "{theme:?}: {kind:?}'s ring at {} clear of {over} ending at {}", ring.top(), above.bottom());
             assert!((ring.height() - archforge_shell_api::canvas::CARD_ROW).abs() < 0.5, "{theme:?}: a row's pitch, not {}", ring.height());
-            // The typed text sits on the line a row's text takes: a pitch under the row over it.
             let pitch = typed.center().y - above.center().y;
             assert!((pitch - archforge_shell_api::canvas::CARD_ROW).abs() < 1.0, "{theme:?}: {kind:?}'s draft a pitch under {over}, not {pitch}");
-            // Its ⋯ on the surface at the ring's right.
             assert!(
                 rect_shapes(&h)
                     .iter()
@@ -4342,9 +3854,6 @@ fn a_literal_draft_row_is_spaced_as_an_attribute_draft_row_and_clear_of_the_row_
     }
 }
 
-/// A new class is placed at its default size, grows on every diagram as operations are added (one
-/// undo step taking back the growth), keeps a size set by hand and then says the rows it hides in
-/// its `+ n more` row, at any zoom; in light and dark.
 #[test]
 fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_it_hides() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4369,7 +3878,6 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
             archforge_diagram::grid::bounds_of(st, st.by_uuid(node).unwrap()).height
         };
         assert_eq!(height(&h), archforge_uml::CLASS_SIZE.1, "a new class is as tall as a row in each compartment");
-        // The same class on two more diagrams: wider and short, and already tall.
         let mut others = Vec::new();
         for (name, width, tall) in [("Wide", 300, 150), ("Tall", 260, 400)] {
             let other =
@@ -4391,7 +3899,6 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [class.to_string()] })).unwrap();
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
-        // The first operation, added in Properties, shows on the card at its default size.
         let add_operation = |h: &mut Harness<'static, Shell>, name: &str| {
             let at = rect_of(h, "workspace.properties.operations.add").center();
             click(h, at);
@@ -4404,16 +3911,13 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         };
         add_operation(&mut h, "calculateTotal");
         assert_eq!(height(&h), archforge_uml::CLASS_SIZE.1, "nothing grows while every row fits");
-        // Each member is painted twice: on the card and as its row in Properties.
         let on_card = |h: &Harness<'static, Shell>, row: &str| painted(h).iter().filter(|t| *t == row).count() == 2;
         assert!(on_card(&h, "+ calculateTotal()"), "{theme:?}: {:?}", painted(&h));
         assert!(!painted(&h).iter().any(|t| t.contains("more member")));
-        // A second one grows the card to show both, in the same undo step; its width stays.
         add_operation(&mut h, "approve");
         let grown = height(&h);
         assert!(grown > archforge_uml::CLASS_SIZE.1, "{grown}");
         assert!(on_card(&h, "+ calculateTotal()") && on_card(&h, "+ approve()"), "{:?}", painted(&h));
-        // Every card of the class grows on every diagram, keeping its width; a taller one is left.
         assert_eq!((size(&h, others[0]), size(&h, others[1])), ((300.0, grown), (260.0, 400.0)));
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!((member_rows(&h, class, true).len(), height(&h)), (1, archforge_uml::CLASS_SIZE.1), "one undo takes back both");
@@ -4421,14 +3925,12 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert_eq!((member_rows(&h, class, true).len(), height(&h)), (2, grown));
         assert_eq!(size(&h, others[0]), (300.0, grown));
-        // Made short by hand it stays so, and says what it hides rather than looking empty.
         run(&mut h, "diagram.resize", serde_json::json!({ "node": node.to_string(), "width": 240, "height": 120 }));
         h.run();
         let texts = painted(&h);
         assert!(texts.iter().any(|t| t == "+ 2 more members"), "{theme:?}: {texts:?}");
         assert!(!on_card(&h, "+ calculateTotal()") && !on_card(&h, "+ approve()"), "{texts:?}");
         assert_eq!(height(&h), 120.0);
-        // Shorter than a row's place under the header, it says so at its foot, then beside its eyebrow.
         for short in [90, 60] {
             run(&mut h, "diagram.resize", serde_json::json!({ "node": node.to_string(), "width": 240, "height": short }));
             h.run();
@@ -4436,13 +3938,11 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         }
         run(&mut h, "diagram.resize", serde_json::json!({ "node": node.to_string(), "width": 240, "height": 120 }));
         h.run();
-        // Seen at a reduced zoom, the card still says it.
         let zoom = h.state().canvas.zoom;
         h.state_mut().canvas.zoom = 0.6;
         h.run();
         assert!(painted(&h).iter().any(|t| t == "+ 2 more members"), "at 60 %");
         h.state_mut().canvas.zoom = zoom;
-        // With an attribute it shows, the hint takes an operation's place and counts the rest.
         run(&mut h, "uml.attribute.add", serde_json::json!({ "class": class.to_string(), "name": "number" }));
         run(&mut h, "diagram.resize", serde_json::json!({ "node": node.to_string(), "width": 240, "height": archforge_uml::CLASS_SIZE.1 }));
         h.run();
@@ -4450,7 +3950,6 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         assert!(on_card(&h, "+ number"), "{texts:?}");
         assert!(texts.iter().any(|t| t == "+ 2 more members"), "{texts:?}");
         assert!(!on_card(&h, "+ calculateTotal()") && !on_card(&h, "+ approve()"), "{texts:?}");
-        // Editing a member grows it again.
         let st = h.state().session.as_ref().unwrap().doc();
         let op = st.uuid(archforge_uml::members::operations(st, st.by_uuid(class).unwrap())[1]).unwrap();
         h.run();
@@ -4462,7 +3961,6 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
         h.run();
         assert_eq!(height(&h), grown);
         assert!(on_card(&h, "+ approveAll()"), "{:?}", painted(&h));
-        // Saved and opened again from the project's rows, the card keeps its size.
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
         let rows = archforge_mof::rows::snapshot(h.state().session.as_ref().unwrap().doc(), &tables, &junctions).unwrap();
         let back = archforge_notations::NOTATIONS.session_from_rows(&rows, Box::new(|| archforge_mof::Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
@@ -4472,10 +3970,6 @@ fn a_new_class_shows_the_operations_added_to_it_and_a_card_made_short_says_what_
     }
 }
 
-/// Members a tool adds over the control channel as Chat does, in one `engine.batch`, grow every
-/// card of their class to show them all, no `+ n more` row left (AR-241): the command grows the
-/// card, the window takes no part. A card sized by hand keeps its width, a taller one its height,
-/// and one undo over the channel takes the members and the growth back, redo both; light and dark.
 #[test]
 fn members_a_tool_adds_grow_the_class_card_in_the_same_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4490,7 +3984,6 @@ fn members_a_tool_adds_grow_the_class_card_in_the_same_undo_step() {
         archforge_ui_egui::canvas::open(h.state_mut(), d);
         let class = run(&mut h, "uml.class.add", serde_json::json!({ "package": pkg.to_string(), "name": "Customer" }));
         let node = run(&mut h, "diagram.place", serde_json::json!({ "diagram": d.to_string(), "element": class.to_string(), "x": 200, "y": 200 }));
-        // The same class on two more diagrams: made wider and short by hand, and already tall.
         let mut others = Vec::new();
         for (name, width, tall) in [("Wide", 360, 150), ("Tall", 260, 600)] {
             let other =
@@ -4516,11 +4009,9 @@ fn members_a_tool_adds_grow_the_class_card_in_the_same_undo_step() {
         h.run();
         let texts = painted(&h);
         assert!(!texts.iter().any(|t| t.contains("more member")), "{theme:?}: {texts:?}");
-        // Each row is painted twice, on the card and in Properties, so a row Properties alone shows fails.
         for row in ["+ firstName : String", "+ lastName : String", "+ setFirstName()", "+ setLastName()", "+ setEmail()"] {
             assert_eq!(texts.iter().filter(|t| *t == row).count(), 2, "{theme:?}: {row} on the card: {texts:?}");
         }
-        // Two attribute rows, the line, three operation rows.
         let grown = uml_ui::members_height(2, 3);
         assert_eq!([node_size(&h, node), node_size(&h, others[0]), node_size(&h, others[1])], [(240.0, grown), (360.0, grown), (260.0, 600.0)]);
         archforge_ui_egui::control::answer(h.state_mut(), "engine.undo", &serde_json::json!({})).unwrap();
@@ -4531,10 +4022,6 @@ fn members_a_tool_adds_grow_the_class_card_in_the_same_undo_step() {
     }
 }
 
-/// Literals a tool adds to an enumeration or renames, and stereotype values it sets and shows, grow
-/// the cards that would hide them in the command's own step (AR-241), so no `+ n more` row is left;
-/// a value set while the diagram hides values, hiding them again, and an n-ary association's
-/// diamond with a value leave their nodes as they are; in light and dark.
 #[test]
 fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4551,7 +4038,6 @@ fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
             let o = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Order").unwrap();
             (st.uuid(st.container(o).unwrap().unwrap().0).unwrap(), st.uuid(o).unwrap())
         };
-        // An enumeration made short and wide by hand grows a row a literal, its width kept.
         let status = execute(&mut h, "uml.enumeration.add", serde_json::json!({ "package": sample.to_string(), "name": "Stage" }));
         let status = archforge_mof::Uuid::parse(status["id"].as_str().unwrap()).unwrap();
         let place = serde_json::json!({ "diagram": d.to_string(), "element": status.to_string(), "x": 1200, "y": 700, "width": 300, "height": 100 });
@@ -4565,7 +4051,6 @@ fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
         assert!(!texts.iter().any(|t| t.contains("more literal")) && texts.iter().any(|t| t == "Shipped"), "{theme:?}: {texts:?}");
         archforge_ui_egui::control::answer(h.state_mut(), "engine.undo", &serde_json::json!({})).unwrap();
         assert_eq!(node_size(&h, card), (300.0, uml_ui::literals_height(3)), "undo takes the last literal's growth back");
-        // Made short by hand again, a literal renamed grows it back, its width kept.
         execute(&mut h, "diagram.resize", serde_json::json!({ "node": card.to_string(), "width": 300, "height": 100 }));
         let paid = {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -4574,7 +4059,6 @@ fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
         };
         execute(&mut h, "uml.literal.rename", serde_json::json!({ "literal": paid.to_string(), "name": "Settled" }));
         assert_eq!(node_size(&h, card), (300.0, uml_ui::literals_height(3)), "{theme:?}: an edit grows it too");
-        // An n-ary association of three sample classes, its diamond at its own size, with «Reference».
         let (reference, classes, counts) = {
             let st = h.state().session.as_ref().unwrap().doc();
             let named = |kind, n: &str| st.alive().find(|o| st.class_of(*o).ok() == Some(kind) && archforge_core::name_of(st, *o) == n).unwrap();
@@ -4592,14 +4076,12 @@ fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
             "uml.stereotype.set-value",
             serde_json::json!({ "element": nary, "stereotype": reference, "property": "lazy", "values": ["false"] }),
         );
-        // A value set while the diagram hides values leaves Order's card; shown, the card grows.
         let order_node = archforge_mof::Uuid::parse(&nodes["Order"]).unwrap();
         let low = node_size(&h, order_node);
         let value = serde_json::json!({ "element": order.to_string(), "stereotype": entity, "property": "table", "values": ["orders"] });
         execute(&mut h, "uml.stereotype.set-value", value);
         assert_eq!(node_size(&h, order_node), low, "{theme:?}: no value shows yet");
         execute(&mut h, "uml.stereotype.show-values", serde_json::json!({ "diagram": d.to_string(), "show": true }));
-        // Its members, then the line, «Entity» and table = "orders".
         let shown = uml_ui::members_height(counts.0, counts.1) + 3.0 * f64::from(archforge_shell_api::canvas::CARD_ROW);
         assert_eq!(node_size(&h, order_node), (low.0, shown), "{theme:?}");
         assert_eq!(node_size(&h, diamond), (44.0, 28.0), "{theme:?}: a diamond keeps its size");
@@ -4612,15 +4094,12 @@ fn literals_and_values_a_tool_writes_grow_the_cards_that_show_them() {
         let texts = painted(&h);
         assert!(texts.iter().any(|t| t == "table = \"orders\"") && texts.iter().any(|t| t == "cached = true"), "{theme:?}: {texts:?}");
         assert!(!texts.iter().any(|t| t.contains("more member")), "{theme:?}: {texts:?}");
-        // Hidden again, no card is made shorter.
         let tall = node_size(&h, order_node);
         execute(&mut h, "uml.stereotype.show-values", serde_json::json!({ "diagram": d.to_string(), "show": false }));
         assert_eq!((node_size(&h, order_node), node_size(&h, diamond)), (tall, (44.0, 28.0)), "{theme:?}");
     }
 }
 
-/// A class selected on the sample diagram takes attributes and operations typed on its card, each
-/// one undo step.
 #[test]
 fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_undo_step() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -4634,7 +4113,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     };
     select(&mut h);
     let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
-    // The attributes' + opens a draft row with the name taking the keys; Tab moves to the type.
     let at = rect_of(&h, "workspace.canvas.class.add-attribute").center();
     click(&mut h, at);
     assert!(uml_of(h.state()).inline.as_ref().is_some_and(|i| i.edit.kind == uml_panel::MemberKind::Attribute && i.edit.target.is_none()));
@@ -4648,7 +4126,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add attribute"), "one undo step");
     let written = revision(&h);
     assert!(painted(&h).iter().any(|t| t == "+ code : Integer"), "the card shows it");
-    // The next draft is open; a type the model does not have is refused beside it, nothing written.
     assert!(uml_of(h.state()).inline.as_ref().is_some_and(|i| i.edit.name.is_empty() && i.edit.target.is_none()));
     h.event(egui::Event::Text("rating".into()));
     h.run();
@@ -4661,7 +4138,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     assert!(painted(&h).contains(&refused), "said beside the row");
     assert_eq!(uml_of(h.state()).inline.as_ref().unwrap().edit.name, "rating", "the text stays");
     assert_eq!((member_rows(&h, catalog, false).len(), revision(&h)), (2, written), "nothing written");
-    // Escape drops only the draft; undo takes back the member written.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).inline.is_none());
     assert_eq!(member_rows(&h, catalog, false).len(), 2);
@@ -4669,7 +4145,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     assert_eq!(member_rows(&h, catalog, false), ["+ name : String"]);
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
-    // The operations' + and the type menu: the pick fills the return type.
     select(&mut h);
     let at = rect_of(&h, "workspace.canvas.class.add-operation").center();
     click(&mut h, at);
@@ -4685,7 +4160,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(member_rows(&h, catalog, true), ["+ reprice() : Real"]);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // A draft with a name is written when the pointer goes elsewhere; an empty one only goes.
     select(&mut h);
     let at = rect_of(&h, "workspace.canvas.class.add-attribute").center();
     click(&mut h, at);
@@ -4695,7 +4169,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     click(&mut h, canvas.left_top() + egui::vec2(30.0, 64.0));
     assert!(uml_of(h.state()).inline.is_none());
     assert_eq!(member_rows(&h, catalog, false).last().map(String::as_str), Some("+ notes"));
-    // So is one whose type menu was open when the pointer went elsewhere.
     select(&mut h);
     let at = rect_of(&h, "workspace.canvas.class.add-attribute").center();
     click(&mut h, at);
@@ -4707,7 +4180,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     click(&mut h, canvas.left_top() + egui::vec2(30.0, 64.0));
     assert!(uml_of(h.state()).inline.is_none(), "{:?}", uml_of(h.state()).inline);
     assert_eq!(member_rows(&h, catalog, false).last().map(String::as_str), Some("+ tags"));
-    // ⋯ takes the draft to Properties' editor with what was typed.
     select(&mut h);
     let at = rect_of(&h, "workspace.canvas.class.add-attribute").center();
     click(&mut h, at);
@@ -4721,19 +4193,15 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     assert_eq!((edit.name.as_str(), edit.target, edit.class), ("reference", None, catalog));
     assert_eq!(h.state().state.panel, archforge_shell_api::state::Panel::Properties, "Properties shows the editor");
     uml_of_mut(h.state_mut()).member = None;
-    // ⇧⌘↩ opens an operation's row from the keys.
     select(&mut h);
     h.state_mut().canvas.focused = true;
     key(&mut h, egui::Key::Enter, egui::Modifiers { command: true, shift: true, ..Default::default() });
     assert_eq!(uml_of(h.state()).inline.as_ref().map(|i| i.edit.kind), Some(uml_panel::MemberKind::Operation));
-    // An agent removing the class drops the row.
     h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
     h.run();
     assert!(uml_of(h.state()).inline.is_none());
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
-    // Drawn too small for its rows, the card leaves the member to Properties' editor, which the
-    // right side then shows: ⌘↩'s attribute, and ⇧⌘↩'s operation.
     h.state_mut().canvas.zoom = 0.4;
     for (shift, kind) in [(false, uml_panel::MemberKind::Attribute), (true, uml_panel::MemberKind::Operation)] {
         uml_of_mut(h.state_mut()).member = None;
@@ -4747,9 +4215,6 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     }
 }
 
-/// A member's row refused for its type stays open behind New diagram without the keyboard: what is
-/// typed there is not the row's, and Escape closes the dialog alone. A draft in Properties stays too
-/// (AR-1018).
 #[test]
 fn a_refused_member_row_takes_nothing_typed_in_a_dialog() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -4779,12 +4244,10 @@ fn a_refused_member_row_takes_nothing_typed_in_a_dialog() {
     h.run();
     assert!(h.state().diagrams.new.is_none());
     assert_eq!(row(&h), refused, "to be corrected");
-    // Escape in a field elsewhere is that field's.
     let at = rect_of(&h, "workspace.explorer.filter").center();
     click(&mut h, at);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(row(&h), refused, "Escape in the filter");
-    // A member typed in Properties and not applied yet.
     uml_of_mut(h.state_mut()).inline = None;
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
     h.run();
@@ -4799,8 +4262,6 @@ fn a_refused_member_row_takes_nothing_typed_in_a_dialog() {
     assert_eq!(uml_of(h.state()).member.as_ref().map(|m| m.name.as_str()), Some("half"), "the draft is as it was");
 }
 
-/// A row typed on a card keeps its type by what it is, refuses a name two types share, and keeps
-/// rows it moves in sight.
 #[test]
 fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_keeps_moved_rows_in_sight() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -4814,7 +4275,6 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
         st.uuid(st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == name).unwrap()).unwrap()
     };
     let catalog = class(&h, "Catalog");
-    // A second Money, in another package; Catalog's fee is of that one.
     let billing = run(&mut h, "uml.package.add", serde_json::json!({ "name": "Billing" })).unwrap();
     let money = run(&mut h, "uml.class.add", serde_json::json!({ "package": billing.to_string(), "name": "Money" })).unwrap();
     let fee =
@@ -4824,14 +4284,12 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
         let t = st.get(st.by_uuid(fee).unwrap(), archforge_uml::typed_element::TYPE).unwrap().as_ref().unwrap();
         st.uuid(t).unwrap()
     };
-    // Renamed in place, it keeps that Money.
     assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, Some(fee))));
     h.run();
     uml_of_mut(h.state_mut()).inline.as_mut().unwrap().edit.name = "charge".into();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).inline.is_none(), "{:?}", uml_of(h.state()).inline);
     assert_eq!(type_of(&h), money, "the type stays the one it was");
-    // Typing a name two types share is refused, the type unchanged.
     assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, Some(fee))));
     h.run();
     uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "money".into();
@@ -4839,7 +4297,6 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
     let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
     assert!(refused.contains("money"), "{refused}");
     assert_eq!(type_of(&h), money);
-    // So is one they share but for the case of a letter outside A to Z, and one of them alone is found (AR-1010).
     let size = |h: &mut Harness<'static, Shell>, name: &str, package: &str| {
         run(h, "uml.class.add", serde_json::json!({ "package": package, "name": name })).unwrap()
     };
@@ -4860,20 +4317,16 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
     assert_eq!(refused, "Several types are named gr\u{f6}sse; pick one from the menu.");
-    // A type no type has stays with the row when ⋯ is pressed, rather than going over as another.
     uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "Currency".into();
     let at = rect_of(&h, "workspace.canvas.member.details").center();
     click(&mut h, at);
     assert!(uml_of(h.state()).member.is_none(), "Properties' editor stays closed");
     assert!(uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).is_some_and(|r| r.contains("Currency")));
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-    // A draft at the end of Order's attributes moves its operation down, still drawn in the card.
     let order = class(&h, "Order");
     assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, order, uml_panel::MemberKind::Attribute, None)));
     h.run();
     let canvas = rect_of(&h, "workspace.canvas");
-    /// Collects the texts of `s` and of the shapes it holds into `out`, each with its place and
-    /// `clip`.
     fn texts(s: &egui::Shape, clip: egui::Rect, out: &mut Vec<(String, egui::Pos2, egui::Rect)>) {
         match s {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.pos, clip)),
@@ -4887,8 +4340,6 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
     assert!(clip.contains(*pos + egui::vec2(1.0, 8.0)), "{pos:?} inside {clip:?}");
 }
 
-/// A class dragged from Models onto a second diagram stays one element, and leaves that diagram by
-/// Delete or the model by Shift+Delete.
 #[test]
 fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leaves_by_delete_or_shift_delete() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
@@ -4917,7 +4368,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
         (st.list(d, archforge_diagram::diagram::NODE).unwrap().len(), st.list(d, archforge_diagram::diagram::EDGE).unwrap().len())
     };
     assert_eq!(shown(&h), (0, 0));
-    // Customer, then Order: the association between them draws with the second, one undo step.
     let canvas = rect_of(&h, "workspace.canvas");
     let row = rect_of(&h, &format!("workspace.explorer.row.{customer}")).center();
     drag(&mut h, row, canvas.center() - egui::vec2(200.0, 0.0));
@@ -4929,7 +4379,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert_eq!(shown(&h), (2, 1));
-    // One element, two views; the card is as tall as its members.
     let st = h.state().session.as_ref().unwrap().doc();
     let (_, _, nodes) = archforge_diagram::views_of(st, st.by_uuid(order).unwrap());
     assert_eq!(nodes.len(), 2, "Order on both diagrams");
@@ -4937,8 +4386,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     drag(&mut h, row, canvas.center());
     assert_eq!(shown(&h), (2, 1));
     assert_eq!(h.state().canvas.notice.as_deref(), Some("Already on this diagram"));
-    // The selected class's adorner opens a new attribute's row on the card; Enter writes it and
-    // opens the next, which Escape drops.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [order.to_string()] })).unwrap();
     h.run();
     let at = rect_of(&h, "workspace.canvas.adorn.add-attribute").center();
@@ -4951,7 +4398,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     assert!(uml_of(h.state()).inline.as_ref().is_some_and(|i| i.edit.target.is_none() && i.edit.name.is_empty()), "the next draft");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).inline.is_none());
-    // A double click on the operation's row of the card edits it in place.
     let st = h.state().session.as_ref().unwrap().doc();
     let node = archforge_diagram::views_of(st, st.by_uuid(order).unwrap())
         .2
@@ -4961,7 +4407,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     let node_id = st.uuid(node).unwrap().to_string();
     let r = rect_of(&h, &format!("workspace.canvas.node.{node_id}"));
     let z = h.state().canvas.zoom;
-    // Two attributes shown when it was placed, the dividing line, then the operation.
     let y = r.top() + (archforge_shell_api::canvas::CARD_FIRST_ROW + 3.5 * archforge_shell_api::canvas::CARD_ROW + 6.0) * z;
     let at = egui::pos2(r.center().x, y);
     h.event(egui::Event::PointerMoved(at));
@@ -4976,7 +4421,6 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     assert_eq!(uml_of(h.state()).inline.as_ref().and_then(|i| i.edit.target), Some(total), "{:?}", uml_of(h.state()).inline);
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).inline.is_none());
-    // Delete takes it off this diagram only; Shift+Delete asks, then takes it from the model.
     let at = rect_of(&h, &format!("workspace.canvas.node.{node_id}")).center();
     click(&mut h, at);
     key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
@@ -5018,15 +4462,11 @@ fn a_class_dragged_from_models_onto_a_second_diagram_stays_one_element_and_leave
     assert!(st.by_uuid(customer).is_some_and(|c| st.is_alive(c)), "undo brings it back");
 }
 
-/// The Relationship tool's menu ticks its current kind at the row's right, as the classifier
-/// tool's menu ticks its own (AR-191): one tick, in the current row, at the same place; in light
-/// and dark.
 #[test]
 fn the_relationship_menu_ticks_its_current_kind_as_the_classifier_menu_does() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
         let accent = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent;
-        // Where each menu ticks its current row: the tick's centre from the row's right.
         let tick_in = |h: &Harness<'static, Shell>, row: egui::Rect| -> Vec<f32> {
             icon_boxes(h, accent)
                 .into_iter()
@@ -5062,15 +4502,10 @@ fn the_relationship_menu_ticks_its_current_kind_as_the_classifier_menu_does() {
     }
 }
 
-/// A selected line's end handles sit on the line just past its ends' marks, so a generalization's
-/// triangle, a realization's, a navigable end's arrowhead and a composition's diamond show whole;
-/// an end without a mark keeps its handle, and its small square, on the card's border; past a mark
-/// no square is drawn on the tip (AR-191).
 #[test]
 fn a_selected_lines_end_handles_sit_past_its_end_marks() {
     use archforge_diagram::figure::EndMark;
     let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
-    // Order realizes an interface Payable placed beside the sample, so a realization is drawn too.
     let d = h.state().canvas.active.unwrap();
     let (package, order) = {
         let st = h.state().session.as_ref().unwrap().doc();
@@ -5112,7 +4547,6 @@ fn a_selected_lines_end_handles_sit_past_its_end_marks() {
     for kind in [EndMark::Triangle, EndMark::OpenArrow, EndMark::FilledDiamond, EndMark::None] {
         assert!(marks.contains(&kind), "the sample has an end with {kind:?}");
     }
-    // At zooms that show the whole sample, the marks at their full size and at their least.
     let mut checked = std::collections::BTreeSet::new();
     let mut squared = 0;
     for zoom in [0.6, 0.5] {
@@ -5123,9 +4557,6 @@ fn a_selected_lines_end_handles_sit_past_its_end_marks() {
             h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [line.to_string()] })).unwrap();
             h.run();
             let cards: Vec<egui::Rect> = nodes.iter().map(|n| rect_of(&h, &format!("workspace.canvas.node.{n}"))).collect();
-            // The small square at a selected relationship line's end (a thin generalization or
-            // realization draws none) shows only where the round handle stayed on the end: past a
-            // mark the handle marks the end, and a square would sit on the mark.
             let accent = archforge_ui_egui::ux::palette(false).accent;
             let squares = rect_shapes(&h)
                 .iter()
@@ -5165,8 +4596,6 @@ fn a_selected_lines_end_handles_sit_past_its_end_marks() {
     assert!(squared > 0, "an end without a mark keeps its square");
 }
 
-/// On a short line between two cards the two end handles keep a hit box apart and each takes its
-/// own press, in light and dark (AR-191).
 #[test]
 fn a_short_lines_two_end_handles_stay_apart_and_each_takes_its_own_press() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5176,7 +4605,6 @@ fn a_short_lines_two_end_handles_stay_apart_and_each_takes_its_own_press() {
             let p = st.uuid(archforge_uml::commands::package_of(st, st.by_uuid(order).unwrap()).unwrap()).unwrap();
             (p, h.state().canvas.active.unwrap())
         };
-        // Refund, 24 points right of Order, specializes it: the line runs between their borders.
         let s = h.state_mut().session.as_mut().unwrap();
         let id = |v: serde_json::Value| v["id"].as_str().unwrap().to_string();
         let refund = id(s.execute("uml.class.add", &serde_json::json!({ "package": orders.to_string(), "name": "Refund" })).unwrap().value);
@@ -5188,7 +4616,6 @@ fn a_short_lines_two_end_handles_stay_apart_and_each_takes_its_own_press() {
         h.run();
         let (source, target) = (rect_of(&h, "workspace.canvas.line-end.source"), rect_of(&h, "workspace.canvas.line-end.target"));
         assert!(!source.expand(2.0).intersects(target.expand(2.0)), "{theme:?}: {source:?} and {target:?} apart");
-        // Each takes its own press: a drag from either starts moving that end.
         for (rect, is_source) in [(source, true), (target, false)] {
             h.event(egui::Event::PointerMoved(rect.center()));
             h.event(egui::Event::PointerButton {
@@ -5203,7 +4630,6 @@ fn a_short_lines_two_end_handles_stay_apart_and_each_takes_its_own_press() {
             let moving =
                 matches!(h.state().canvas.gesture, Some(archforge_shell_api::editing::Gesture::Reconnect { source, .. }) if source == is_source);
             assert!(moving, "{theme:?}: the {} handle takes its press, {:?}", if is_source { "source" } else { "target" }, h.state().canvas.gesture);
-            // Let go with the gesture dropped, so the line stays as it is for the other end.
             h.state_mut().canvas.gesture = None;
             h.event(egui::Event::PointerButton {
                 pos: rect.center(),
@@ -5216,9 +4642,6 @@ fn a_short_lines_two_end_handles_stay_apart_and_each_takes_its_own_press() {
     }
 }
 
-/// On the canvas, a composition routed in a short U between two small cards, its ends close at
-/// 50 %, shows its two end handles with hit boxes apart, and each press reconnects its own end; in
-/// light and dark (AR-191).
 #[test]
 fn a_short_u_shaped_lines_end_handles_stay_apart_and_each_takes_its_own_press() {
     use archforge_diagram::figure::EndMark;
@@ -5241,7 +4664,6 @@ fn a_short_u_shaped_lines_end_handles_stay_apart_and_each_takes_its_own_press() 
         let a = id(s.execute("uml.association.add", &serde_json::json!({ "from": whole, "to": part, "kind": "composition" })).unwrap().value);
         s.execute("uml.association.set-end", &serde_json::json!({ "association": a, "end": 1, "navigable": true })).unwrap();
         s.execute("diagram.connect-all", &serde_json::json!({ "diagram": d.to_string() })).unwrap();
-        // Out of both cards' right sides and back: a U whose ends are 24 apart, 12 at 50 %.
         let edge = {
             let st = s.doc();
             let a = st.by_uuid(archforge_mof::Uuid::parse(&a).unwrap()).unwrap();
@@ -5291,20 +4713,17 @@ fn a_short_u_shaped_lines_end_handles_stay_apart_and_each_takes_its_own_press() 
     }
 }
 
-/// The Relationship tool draws the kind its menu chose, refuses a cycle, and makes a class on empty canvas.
 #[test]
 fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_drop_on_empty_canvas_makes_a_class() {
     let (mut h, nodes) = related_sample();
     let node = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", nodes[name])).center();
     let before = edge_count(&h);
-    // The chevron's menu: Composition.
     let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.relate.composition").center();
     click(&mut h, at);
     assert_eq!(uml_of(h.state()).relation, uml_relate::Relate::Composition);
     assert!(h.state().canvas.popover.is_none(), "a pick closes the menu");
-    // Drawn from the whole, Catalog, to the part, Customer: one step, the line on the diagram.
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
     let (from, to) = (node(&h, "Catalog"), node(&h, "Customer"));
@@ -5319,7 +4738,6 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert_eq!(edge_count(&h), before + 1);
-    // A generalization that would make a cycle is refused and said; nothing is drawn.
     uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Generalization;
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
@@ -5328,7 +4746,6 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     assert_eq!(edge_count(&h), before + 1);
     let notice = h.state().canvas.notice.clone().expect("the refusal is said");
     assert!(notice.contains("cycle"), "{notice}");
-    // A directed association dropped on empty canvas: a new class there, its name open for typing.
     uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Directed;
     let at = rect_of(&h, "workspace.tools.relationship").center();
     click(&mut h, at);
@@ -5341,10 +4758,6 @@ fn the_relationship_tool_draws_the_kind_its_menu_chose_refuses_a_cycle_and_a_dro
     assert_eq!(edge_count(&h), before + 2);
 }
 
-/// A dependency joins a package and a class either way round, and two packages, Archive among them,
-/// a package of another branch whose owning path shows under its card: each drawn as one undo step,
-/// the line selected; Undo takes the dependency and its line back, Redo brings them again; the
-/// tool's tooltip says a dependency's ends are classes or packages. In light and dark.
 #[test]
 fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_branches() {
     use uml_relate::Relate;
@@ -5381,8 +4794,6 @@ fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_b
             assert_eq!(edge_count(&h), edges + 1, "{what}: Redo brings it again");
         }
         assert_eq!(dependency_ends(&h).len(), 3, "{theme:?}");
-        // A package's card opens no menu, and selected it has the handle that draws a line and no
-        // row to add; the handle dragged onto Customer draws a dependency from Sales.
         let sales = centre(&h, "Sales");
         right_click(&mut h, sales);
         assert!(h.state().canvas.menu.is_none(), "{theme:?}: no menu on a package's card");
@@ -5395,8 +4806,6 @@ fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_b
         let (handle, to) = (rect_of(&h, "workspace.canvas.adorn.connect").center(), centre(&h, "Customer"));
         drag(&mut h, handle, to);
         assert!(dependency_ends(&h).iter().any(|(_, c, s)| c == "Sales" && s == "Customer"), "{theme:?}: drawn from the handle");
-        // Dropped on empty canvas, a dependency from a package asks what to make there, writing
-        // nothing.
         let (from, to) = (centre(&h, "Archive"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
         let revision = h.state().session.as_ref().unwrap().revision();
         relate_from(&mut h, Relate::Dependency, from, to);
@@ -5406,21 +4815,12 @@ fn a_dependency_joins_a_package_and_a_class_either_way_and_two_packages_across_b
     }
 }
 
-/// A dependency let go on empty canvas asks what its new supplier is: Create supplier, In the path
-/// of the package the diagram is of (Commerce platform, though the source, Archive, lives in
-/// Operations), then Class and Package, kept inside the canvas. It writes nothing until a choice:
-/// the release that opened it picks no row, though it lands on one; the arrows walk its rows while
-/// the canvas's Delete, nudges and Select all stay out; Escape, a press outside it and another
-/// diagram shown close it, the model, its history and the selection as they were. In light and
-/// dark, and in German.
 #[test]
 fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
     use egui::{Key, Modifiers as M};
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
-        // Let go low on the canvas's right, left of the minimap: the chooser moves inside the
-        // canvas, its Package row under the pointer.
         let canvas = rect_of(&h, "workspace.canvas");
         let drop = egui::pos2(canvas.right() - 230.0, canvas.bottom() - 20.0);
         let open = |h: &mut Harness<'static, Shell>| {
@@ -5444,7 +4844,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         h.run_steps(2);
         assert!(uml_of(h.state()).supplier.is_some(), "{theme:?}: the opening release picked nothing");
         unchanged(&h, "opened");
-        // Where the supplier goes: the diagram's package, not the source's.
         let said = painted(&h);
         for text in ["Create supplier", "In Commerce platform", "Class", "Package"] {
             assert!(said.iter().any(|t| t == text), "{theme:?}: {text} in {said:?}");
@@ -5458,7 +4857,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
             (vec!["Class".to_string()], vec!["Package".to_string()]),
             "{theme:?}: each row its word"
         );
-        // The canvas's keys stay out; the arrows walk the rows and Enter picks Class.
         for (k, m) in [(Key::Delete, M::NONE), (Key::Backspace, M::NONE), (Key::ArrowRight, M::NONE), (Key::A, M::COMMAND), (Key::Enter, M::COMMAND)]
         {
             key(&mut h, k, m);
@@ -5470,7 +4868,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
             assert_eq!(h.state().panels.menu_reached, Some((ID.to_string(), reached)), "{theme:?}: {k:?}");
             unchanged(&h, &format!("{k:?}"));
         }
-        // Escape and a press outside it on Customer's card close it alike.
         key(&mut h, Key::Escape, M::NONE);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Escape closes it");
         unchanged(&h, "Escape");
@@ -5480,7 +4877,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         h.run_steps(2);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: a press outside closes it");
         unchanged(&h, "a press on Customer");
-        // Another diagram's tab clicked closes it: the frame that shows that diagram draws no chooser.
         let top = h.state().canvas.active.unwrap();
         let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok());
         let other = serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.unwrap().to_string(), "name": "Other" });
@@ -5499,7 +4895,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         assert!(!ids(&h).iter().any(|i| i.starts_with(ID)), "{theme:?}: no chooser drawn over another diagram");
         h.run();
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: another diagram closes it");
-        // Asked to draw over another diagram than its own, it draws nothing and closes.
         let pending = archforge_uml_ui::snapshot::uml_supplier::Pending {
             source: archforge_mof::Uuid::parse(&made["Archive"].0).unwrap(),
             node: archforge_mof::Uuid::parse(&made["Archive"].1).unwrap(),
@@ -5513,7 +4908,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         let (_, drawn) = archforge_ui_egui::testing::overlaid_alone(h.state_mut(), &uml_ui::UmlUi, layer, r, theme == ThemeKind::Dark);
         assert!(!drawn.iter().any(|i| i.starts_with(ID)) && uml_of(h.state()).supplier.is_none(), "{theme:?}: drawn over another: {drawn:?}");
         h.run();
-        // Every tab closed while it is open, then its diagram opened again: no chooser.
         archforge_ui_egui::canvas::close_tab(h.state_mut(), other);
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.run();
@@ -5528,7 +4922,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
         let written = (rows_now(&h).as_ref() != rows.as_ref(), h.state().session.as_ref().unwrap().revision() != revision);
         assert_eq!(written, (false, false), "{theme:?}: its tab closed and opened again, nothing written");
     }
-    // In German.
     let (mut h, made) = package_ends(ThemeKind::Light);
     h.state_mut().state.language = "de".into();
     h.run();
@@ -5540,7 +4933,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
     for text in ["Lieferanten anlegen", "In Commerce platform", "Klasse", "Paket"] {
         assert!(said.iter().any(|t| t == text), "{text} in {said:?}");
     }
-    // A long path folds from its front, the package's own name kept, and is read whole.
     use egui_kittest::kittest::Queryable;
     let (mut h, root, _) = owning_path_harness(ThemeKind::Light);
     let mut names = vec![archforge_core::name_of(
@@ -5571,12 +4963,6 @@ fn a_dependency_let_go_on_empty_canvas_asks_class_or_package_and_writes_nothing(
     assert!(h.query_all_by_label(&whole).next().is_some(), "read whole: {whole}");
 }
 
-/// The chooser of a new supplier keeps inside the canvas however short it is or becomes while open,
-/// and every choice stays in reach: a canvas too short for its heading and both rows caps it and
-/// scrolls its rows; one too short for its heading and a row shows its rows alone, its heading said
-/// with the card to a screen reader, down to a canvas just tall enough for a row. Each row is
-/// reached by the arrows whole and inside the canvas, and picked by Enter or a click. In light and
-/// dark.
 #[test]
 fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
@@ -5584,7 +4970,6 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
         let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
-        // Opened on the full window, then the window made `short` taller than the canvas's chrome.
         let open_at = |h: &mut Harness<'static, Shell>, short: f32| {
             h.set_size(egui::vec2(1600.0, 1000.0));
             h.run();
@@ -5610,7 +4995,6 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
                 let row = rect_of(&h, &format!("{ID}.{key}"));
                 assert!(canvas.contains_rect(row) && row.height() >= 29.0, "{what}: whole at {row:?} inside {canvas:?}");
                 assert!(drawn(&h).iter().all(|(_, r)| canvas.contains_rect(*r)), "{what}: inside {canvas:?}: {:?}", drawn(&h));
-                // Its heading shows inside the canvas or not at all, and is read out either way.
                 let heading = h.output().shapes.iter().filter_map(|c| match &c.shape {
                     egui::Shape::Text(t) if ["Create supplier", "In Commerce platform"].contains(&t.galley.text()) => {
                         Some(c.clip_rect.intersect(t.visual_bounding_rect()))
@@ -5626,7 +5010,6 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
                     click(&mut h, row.center());
                 }
                 assert!(uml_of(h.state()).supplier.is_none(), "{what}: picked");
-                // What the choice made is taken back, so the next drop lands on empty canvas again.
                 assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add dependency"), "{what}: made");
                 h.state_mut().session.as_mut().unwrap().undo().unwrap();
             }
@@ -5634,18 +5017,10 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
     }
 }
 
-/// A press and release of `key` alone.
 fn key_press(h: &mut Harness<'static, Shell>, k: egui::Key) {
     key(h, k, egui::Modifiers::NONE);
 }
 
-/// A class or a package chosen in the chooser of a new supplier, from a class (Order) and from a
-/// package of another branch (Archive), is made with a fresh name in the package the diagram is of,
-/// its card centred where the line was let go, a package with its own diagram as its default, and
-/// the dependency from the source to it with its line and name on the diagram, as one undo step,
-/// Add dependency. The new supplier is selected with its name open; Escape there closes the name
-/// alone. One Undo takes back the supplier, its card, its diagram and binding, the dependency and
-/// its line; Redo brings back exactly that. In light and dark.
 #[test]
 fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
@@ -5659,7 +5034,6 @@ fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
             let from = rect_of(&h, &format!("workspace.canvas.node.{}", made[source].1)).center();
             relate_from(&mut h, uml_relate::Relate::Dependency, from, canvas.min + at);
             assert!(uml_of(h.state()).supplier.is_some(), "{what}: asked, notice {:?}", h.state().canvas.notice);
-            // Class by the arrows and Enter, Package by a click.
             if kind == "class" {
                 key_press(&mut h, egui::Key::ArrowDown);
                 key_press(&mut h, egui::Key::Enter);
@@ -5699,12 +5073,10 @@ fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
                 let d = default_of(st, supplier).expect("its default");
                 assert_eq!(st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref(), Some(supplier), "{what}: its own");
             }
-            // Escape closes the name alone: what was made stays.
             let after = rows_now(&h);
             key_press(&mut h, egui::Key::Escape);
             assert!(h.state().canvas.rename.is_none(), "{what}: the name closed");
             assert!(rows_now(&h).as_ref() == after.as_ref(), "{what}: still made");
-            // One Undo takes it all back; Redo brings back exactly that.
             h.state_mut().session.as_mut().unwrap().undo().unwrap();
             h.run();
             assert!(rows_now(&h).as_ref() == rows.as_ref(), "{what}: one Undo takes all back");
@@ -5718,11 +5090,6 @@ fn a_supplier_chosen_is_made_with_its_dependency_as_one_undo_step() {
     }
 }
 
-/// The batch the agents' manual gives for a new supplier and its dependency, sent over the control
-/// channel as an agent sends it, makes exactly what the chooser makes on the same project from the
-/// same source at the same point: the same rows, ids included, as one undo step, Add dependency,
-/// which takes it all back. Sent for a source removed since, it is refused and rolled back whole.
-/// A class from Order and a package from Archive, of another branch. In light and dark.
 #[test]
 fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
@@ -5736,7 +5103,6 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
             relate_from(&mut chooser, uml_relate::Relate::Dependency, from, canvas.min + egui::vec2(350.0, 320.0));
             let row = rect_of(&chooser, &format!("{ID}.{kind}")).center();
             click(&mut chooser, row);
-            // The same project, the manual's batch: its supplier centred on the same point.
             let (mut agent, _) = package_ends(theme);
             let before = rows_now(&agent);
             let st = agent.state().session.as_ref().unwrap().doc();
@@ -5763,7 +5129,6 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
             assert_eq!((label(&agent), label(&chooser)), (Some("Add dependency".into()), Some("Add dependency".into())), "{what}: one step each");
             archforge_ui_egui::control::answer(agent.state_mut(), "engine.undo", &json!({})).unwrap();
             assert!(rows_now(&agent).as_ref() == before.as_ref(), "{what}: one Undo takes it all back");
-            // The source removed since: the batch is refused, nothing made.
             let gone = json!({ "command": "element.remove", "params": { "ids": [s] } });
             archforge_ui_egui::control::answer(agent.state_mut(), "engine.execute", &gone).unwrap();
             let (rows, step) = (rows_now(&agent), label(&agent));
@@ -5774,19 +5139,12 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
     }
 }
 
-/// The chooser of a new supplier whose source's card is gone while it is open, by a removal or by
-/// an Undo from the menu bar, or whose diagram's package is removed (the diagram handed to the
-/// package above): its rows are off and muted, it says "The source element is no longer
-/// available. Nothing was created." under them, and neither a click nor the arrows and Enter make
-/// anything; Escape still closes it. The card back by Redo, its rows are on again. In light and
-/// dark, and the refusal in German.
 #[test]
 fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
     use egui::{Key, Modifiers as M};
     use egui_kittest::kittest::{NodeT, Queryable};
     let gone = "The source element is no longer available. Nothing was created.";
-    // How many of the chooser's rows are said off; other controls of the window can be off too.
     let said_off = |h: &Harness<'static, Shell>| {
         let row = |key: &str| archforge_shell_api::panels::menu_row_id(ID, (key, ""), 0).accesskit_id();
         let off = |key: &&str| h.query_by(|n| n.locate().0 == row(key)).expect("the row is drawn").accesskit_node().is_disabled();
@@ -5803,7 +5161,6 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
             assert!(!ids(h).iter().any(|i| *i == format!("{ID}.refusal")), "{theme:?}: no refusal while the source is there");
             assert_eq!(said_off(h), 0, "{theme:?}: nothing said off");
         };
-        // Refused: said under the rows, which a click, the arrows and Enter pick nothing from.
         let refused = |h: &mut Harness<'static, Shell>, what: &str| {
             assert!(painted(h).iter().any(|t| t == gone), "{theme:?}, {what}: said");
             let (said, class) = (rect_of(h, &format!("{ID}.refusal")), rect_of(h, &format!("{ID}.package")));
@@ -5830,14 +5187,11 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
             assert!(rows_now(h).as_ref() == rows.as_ref() && s.revision() == revision, "{theme:?}, {what}: nothing made");
             assert_eq!(h.state().canvas.rename, None, "{theme:?}, {what}: no name opened");
         };
-        // The source removed while it is open.
         let (order, order_card) = made["Order"].clone();
         open(&mut h, &order_card);
         h.state_mut().session.as_mut().unwrap().execute("element.remove", &serde_json::json!({ "ids": [order] })).unwrap();
         h.run();
         refused(&mut h, "Order removed");
-        // On a short canvas the refusal stays inside it, the rows whole; on one too short for the
-        // heading, a row and the refusal, the rows show alone and the card says all three.
         let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
         for short in [260.0, 150.0] {
             h.set_size(egui::vec2(1600.0, chrome + short));
@@ -5854,8 +5208,6 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
         h.run();
         key(&mut h, Key::Escape, M::NONE);
         assert!(uml_of(h.state()).supplier.is_none(), "{theme:?}: Escape closes it");
-        // The source's card placed by the last step, taken back by Undo from the menu bar while it is
-        // open, and brought back by Redo.
         let customer = made["Customer"].0.clone();
         let top = h.state().canvas.active.unwrap().to_string();
         h.state_mut().session.as_mut().unwrap().execute("diagram.unplace", &serde_json::json!({ "nodes": [made["Customer"].1] })).unwrap();
@@ -5868,7 +5220,6 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
         key(&mut h, Key::Z, M::COMMAND | M::SHIFT);
         assert!(!ids(&h).iter().any(|i| *i == format!("{ID}.refusal")), "{theme:?}: on again once Redo brings it back");
         key(&mut h, Key::Escape, M::NONE);
-        // The package of a diagram removed while it is open: its diagram goes to the root's package.
         let root = h.state().session.as_ref().map(|s| s.doc()).and_then(|st| st.uuid(archforge_uml::commands::root_package(st)?).ok()).unwrap();
         let sales = made["Sales"].0.clone();
         let kind = archforge_uml::STRUCTURE_DIAGRAM;
@@ -5890,7 +5241,6 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
         assert_eq!((h.state().canvas.active, of), (Some(d), Some(root)), "{theme:?}: the diagram shows, now the root's");
         refused(&mut h, "its diagram's package removed");
     }
-    // In German.
     let (mut h, made) = package_ends(ThemeKind::Light);
     h.state_mut().state.language = "de".into();
     h.run();
@@ -5905,10 +5255,6 @@ fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
     assert!(said.iter().any(|t| t == de), "{de} in {said:?}");
 }
 
-/// Only a dependency joins a package: a generalization, an interface realization, an association
-/// and an association class started at one draw nothing, nor any of them dropped on one, and the
-/// canvas says what each joins; a line's end moved onto a package is refused in words too. In light
-/// and dark.
 #[test]
 fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what_each_joins() {
     use uml_relate::Relate;
@@ -5939,8 +5285,6 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
             assert_eq!((h.state().session.as_ref().unwrap().revision(), edge_count(&h)), (revision, 0), "{what}: nothing drawn");
             assert!(h.state().canvas.gesture.is_none(), "{what}");
         }
-        // A note is no end of any line: a dependency says what it joins, any other kind that a
-        // relationship joins classifiers.
         let top = h.state().canvas.active.unwrap();
         let note = archforge_ui_egui::testing::run(
             h.state_mut(),
@@ -5961,7 +5305,6 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::connect(cx, d, note, order_node));
             assert_eq!(h.state().canvas.notice.as_deref(), Some(said), "{theme:?}: {kind:?} from a note");
         }
-        // An association's end dropped on a package moves nowhere, and the canvas says why.
         let (order, customer) = (&made["Order"].0, &made["Customer"].0);
         let s = h.state_mut().session.as_mut().unwrap();
         let line = s.execute("uml.association.add", &serde_json::json!({ "from": order, "to": customer })).unwrap().value["id"]
@@ -5978,8 +5321,6 @@ fn no_line_but_a_dependency_starts_or_ends_at_a_package_and_the_canvas_says_what
     }
 }
 
-/// Each package import in the open project: the import, its importing and imported packages by
-/// name, and its visibility.
 fn import_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, String, Option<archforge_uml::VisibilityKind>)> {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive()
@@ -5992,11 +5333,6 @@ fn import_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, 
         .collect()
 }
 
-/// The Relationship menu ends with Package import and Package access under a separator of their
-/// own, each row's accessible name saying its keyword and direction; picked, each draws from one
-/// package to another its import, public «import» or private «access», as one undo step, the
-/// import selected and Properties showing it, its keyword at the line's middle; Undo takes the
-/// import and its line back, Redo brings them again. In light and dark.
 #[test]
 fn the_relationship_tool_draws_a_package_import_or_access_between_two_packages_as_one_step() {
     use archforge_uml::VisibilityKind;
@@ -6017,11 +5353,9 @@ fn the_relationship_tool_draws_a_package_import_or_access_between_two_packages_a
         ] {
             assert!(h.query_by_label(said).is_some(), "{theme:?}: {said}");
         }
-        // Each row's sample: a dashed line under its keyword, as the canvas draws an import.
         let texts = painted(&h);
         assert!(["«import»", "«access»"].iter().all(|k| texts.iter().any(|t| t == k)), "{theme:?}: the samples' keywords, {texts:?}");
         for row in [import, access] {
-            /// Counts the segments under `s` that lie inside `r`.
             fn count(s: &egui::Shape, r: egui::Rect) -> usize {
                 match s {
                     egui::Shape::LineSegment { points, .. } => usize::from(points.iter().all(|p| r.contains(*p))),
@@ -6069,10 +5403,6 @@ fn the_relationship_tool_draws_a_package_import_or_access_between_two_packages_a
     });
 }
 
-/// An import or an access started at a class, or dropped on one, draws nothing, and the canvas
-/// says that it joins two packages, in English and in German; dropped on empty canvas it makes no
-/// package: the canvas asks for an existing one, and the model and its history stay as they were.
-/// In light and dark.
 #[test]
 fn an_import_refuses_a_class_in_words_and_a_drop_on_empty_canvas_changes_nothing() {
     use uml_relate::Relate;
@@ -6114,7 +5444,6 @@ fn an_import_refuses_a_class_in_words_and_a_drop_on_empty_canvas_changes_nothing
             assert_eq!((history(&h), h.state().canvas.rename.is_none()), (before.clone(), true), "{what}: nothing made, no undo step");
             assert!(import_ends(&h).is_empty(), "{what}");
         }
-        // Started at a class, it starts no line, though let go on empty canvas.
         let (from, to) = (centre(&h, "Order"), rect_of(&h, "workspace.canvas").min + egui::vec2(330.0, 300.0));
         relate_from(&mut h, Relate::PackageImport, from, to);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(import.0), "{theme:?}: from a class to empty canvas");
@@ -6122,10 +5451,6 @@ fn an_import_refuses_a_class_in_words_and_a_drop_on_empty_canvas_changes_nothing
     });
 }
 
-/// An import drawn again between the two packages an import joins already reuses it, whichever
-/// visibility the row asks: with the diagram showing it, its line is selected with nothing changed
-/// and no undo step; with its line gone, the line alone comes back, selected, one undo step, its
-/// visibility kept. In light and dark.
 #[test]
 fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
     use uml_relate::Relate;
@@ -6141,13 +5466,11 @@ fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
         };
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
         let before = history(&h);
-        // Shown: an access drawn the same way selects the public import, nothing changed.
         relate_from(&mut h, Relate::PackageAccess, sales, archive);
         let what = format!("{theme:?}: drawn again on its line");
         assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (None, None), "{what}: nothing said or offered");
         assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![import], "{what}: selected");
         assert_eq!((history(&h), import_ends(&h).len()), (before.clone(), 1), "{what}: no step, no import");
-        // Its line gone: the line alone comes back, one undo step, the import public still.
         let s = h.state_mut().session.as_mut().unwrap();
         let line = archforge_diagram::views_of(s.doc(), import).1[0];
         let edge = s.doc().uuid(line).unwrap().to_string();
@@ -6163,17 +5486,6 @@ fn an_import_drawn_again_selects_its_line_or_adds_its_line_alone() {
     });
 }
 
-/// An import drawn again between two packages that a public import and a private one join already,
-/// as a project edited by hand may hold, adds none: the canvas lists both in the chooser
-/// dependencies use, Choose existing import, each as Import with the end of its id, its importing
-/// and imported package by their paths, and Package import or Package access by its visibility,
-/// which each row's accessible name says with what choosing it does, in English and in German.
-/// Escape closes it with nothing added, the selection put back and the history as it was; Add to
-/// diagram adds the access's line alone, one undo step, its visibility kept; Select selects the
-/// import with nothing changed. The import made private while the list is open, its row says
-/// Package access once drawn again; made private as its row, still saying Package import, is
-/// clicked, nothing is chosen and the list comes back saying why. One deleted since the list opened
-/// is never swapped for the other: the list comes back without it and says why. In light and dark.
 #[test]
 fn several_imports_drawn_again_are_offered_to_choose_one() {
     use archforge_uml::VisibilityKind;
@@ -6186,7 +5498,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         let (from, to) = (centre(&h, "Sales"), centre(&h, "Archive"));
         relate_from(&mut h, Relate::PackageImport, from, to);
         let import = import_ends(&h).first().map(|e| h.state().session.as_ref().unwrap().doc().uuid(e.0).unwrap()).unwrap();
-        // A private import of Sales, of Operations, moved onto Archive behind the commands' backs.
         let operations = {
             let st = h.state().session.as_ref().unwrap().doc();
             let found = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == "Operations");
@@ -6234,11 +5545,9 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         {
             assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
         }
-        // Escape closes it: nothing added, Sales selected again, the history as it was.
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!((offered(&h), state(&h)), (None, before.clone()), "{theme:?}: Escape closes it, as it was");
-        // Add to diagram: the access's line alone, selected, one undo step, still private.
         relate_from(&mut h, Relate::PackageImport, from, to);
         let at = row(&h, access);
         click(&mut h, at);
@@ -6252,7 +5561,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!((state(&h).1, state(&h).4, state(&h).5), (before.1, before.4, before.5), "{what}: Undo takes the line back alone");
-        // Select, from the access tool too: the import the diagram shows, nothing changed.
         let redo = state(&h);
         relate_from(&mut h, Relate::PackageAccess, from, to);
         assert_eq!(h.state().canvas.reuse.as_ref().map(|c| c.title.as_str()), Some("Choose existing import"), "{theme:?}");
@@ -6260,7 +5568,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         click(&mut h, at);
         let selected = (vec![import], redo.1, redo.2.clone(), redo.3, redo.4, redo.5);
         assert_eq!((offered(&h), state(&h)), (None, selected), "{theme:?}: the import selected, nothing changed");
-        // In German, in the catalogues' words.
         h.state_mut().state.language = "de".into();
         relate_from(&mut h, Relate::PackageImport, from, to);
         let texts = painted(&h);
@@ -6269,8 +5576,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         }
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.state_mut().state.language = "en".into();
-        // The import made private while the list is open: its row says Package access as soon as
-        // it is drawn again, and choosing it then selects it, as its row says, nothing changed.
         let make_private = |h: &mut Harness<'static, Shell>| {
             let at = h.state().session.as_ref().unwrap().token();
             let at = serde_json::json!({ "history": at.history, "revision": at.revision });
@@ -6293,9 +5598,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         assert_eq!((offered(&h), state(&h)), (None, (vec![import], was.1, was.2.clone(), was.3, was.4, was.5)), "{what}: selected");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // Made private between the press on its row and the release, its row drawn last saying
-        // Package import: the click is not taken as a choice of a package access; the list comes
-        // back saying why.
         relate_from(&mut h, Relate::PackageImport, from, to);
         let at = row(&h, import);
         h.event(egui::Event::PointerMoved(at));
@@ -6319,7 +5621,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // The access deleted since the list opened: the list comes back without it, why said.
         relate_from(&mut h, Relate::PackageImport, from, to);
         archforge_ui_egui::testing::run(h.state_mut(), "element.remove", serde_json::json!({ "ids": [access.to_string()] })).unwrap();
         h.run();
@@ -6334,7 +5635,6 @@ fn several_imports_drawn_again_are_offered_to_choose_one() {
     });
 }
 
-/// Each package merge in the open project: the merge, its receiving and its merged package by name.
 fn merge_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, String)> {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive()
@@ -6346,20 +5646,11 @@ fn merge_ends(h: &Harness<'static, Shell>) -> Vec<(archforge_mof::Obj, String, S
         .collect()
 }
 
-/// The undo step's name, the revision, whether there is a redo, the count of lines and of merges:
-/// what a refused or cancelled merge leaves as it was.
 fn merge_history(h: &Harness<'static, Shell>) -> (Option<String>, u64, bool, usize, usize) {
     let s = h.state().session.as_ref().unwrap();
     (s.undo_label().map(str::to_string), s.revision(), s.can_redo(), edge_count(h), merge_ends(h).len())
 }
 
-/// The Relationship menu's package group ends with Package merge, no separator above it, its row's
-/// accessible name saying its keyword and direction, its sample under «merge»; picked, it draws
-/// from Sales to Archive their merge as one undo step, the merge selected and Properties showing
-/// it, «merge» at the line's middle. The two packages' Orders differ in whether their id is static,
-/// which breaks a merge rule: the merge is drawn and selected all the same, never refused, its
-/// findings listed in Properties (owner, 2026-12-03). Undo takes the merge and its line back, Redo
-/// brings them again. In light and dark.
 #[test]
 fn the_relationship_tool_draws_a_package_merge_as_one_step_whatever_rule_it_breaks() {
     use egui_kittest::kittest::Queryable;
@@ -6409,12 +5700,6 @@ fn the_relationship_tool_draws_a_package_merge_as_one_step_whatever_rule_it_brea
     });
 }
 
-/// A merge started at a class, or dropped on one, draws nothing, and the canvas says that it joins
-/// two packages; dropped on empty canvas it makes no package and asks for an existing one; dropped
-/// back on its own package, the canvas says a package cannot merge itself. A merge
-/// that would close a cycle of merges, Archive merging Sales once Sales merges Archive, is refused
-/// with UML's rule said at the canvas's top. Each in English and German, with the model and its
-/// history as they were. In light and dark.
 #[test]
 fn a_merge_refuses_a_class_or_a_cycle_in_words_and_a_drop_on_empty_canvas_changes_nothing() {
     use uml_relate::Relate;
@@ -6473,12 +5758,6 @@ fn a_merge_refuses_a_class_or_a_cycle_in_words_and_a_drop_on_empty_canvas_change
     });
 }
 
-/// A merge drawn again between the two packages a merge joins already reuses it: with the diagram
-/// showing it, it is selected with nothing changed and no undo step; with its line gone, the line
-/// alone comes back, selected, one undo step. Two merges of Archive into Sales, as a project edited
-/// by hand may hold, add none: the chooser, Choose existing merge, offers both, each row saying
-/// Package merge with its receiving and merged package, in English and German; choosing one selects
-/// it, nothing changed. In light and dark.
 #[test]
 fn a_merge_drawn_again_is_selected_its_line_added_or_offered_to_choose() {
     use egui_kittest::kittest::Queryable;
@@ -6497,7 +5776,6 @@ fn a_merge_drawn_again_is_selected_its_line_added_or_offered_to_choose() {
         assert_eq!((h.state().canvas.notice.as_deref(), h.state().canvas.reuse.as_ref()), (None, None), "{what}: nothing said or offered");
         assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![merge], "{what}: selected");
         assert_eq!(merge_history(&h), before, "{what}: no step, no merge");
-        // Its line gone: the line alone comes back, one undo step.
         let s = h.state_mut().session.as_mut().unwrap();
         let edge = s.doc().uuid(archforge_diagram::views_of(s.doc(), merge).1[0]).unwrap().to_string();
         s.execute("diagram.disconnect", &serde_json::json!({ "edge": edge })).unwrap();
@@ -6509,7 +5787,6 @@ fn a_merge_drawn_again_is_selected_its_line_added_or_offered_to_choose() {
         assert_eq!(h.state().session.as_ref().unwrap().view().selection, vec![merge], "{what}: selected");
         let added = (Some("Add package merge".to_string()), gone.1 + 1, false, gone.3 + 1, 1);
         assert_eq!(merge_history(&h), added, "{what}: its line alone, one undo step");
-        // A second merge of Sales, of Operations, moved onto Archive behind the commands' backs.
         let first = h.state().session.as_ref().unwrap().doc().uuid(merge).unwrap();
         let at = h.state().session.as_ref().unwrap().token();
         let operations = {
@@ -6571,11 +5848,6 @@ fn a_merge_drawn_again_is_selected_its_line_added_or_offered_to_choose() {
     });
 }
 
-/// A dependency's package end dragged and let go on its own package, at the card's middle or just
-/// inside it, changes nothing and says nothing, as an end dropped back on its own class does; the
-/// class end dropped back on its class neither; let go on another package, it moves there, while an
-/// association's end let go on a package is still refused in words, and its Properties say it moves
-/// onto a class. In light and dark.
 #[test]
 fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
     use uml_relate::Relate;
@@ -6602,7 +5874,6 @@ fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
             assert_eq!((s.revision(), s.undo_label().map(str::to_string)), (revision, undo), "{what}: no change, no undo step");
             assert_eq!(dependency_ends(&h)[0].1.as_str(), "Sales", "{what}");
         }
-        // Let go on another package, the dependency's end moves there, one step.
         let id = h.state().session.as_ref().unwrap().doc().uuid(dependency).unwrap().to_string();
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [id] })).unwrap();
         h.run();
@@ -6611,7 +5882,6 @@ fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
         drag(&mut h, handle, archive);
         assert_eq!(h.state().canvas.notice, None, "{theme:?}");
         assert_eq!((h.state().session.as_ref().unwrap().revision(), dependency_ends(&h)[0].1.as_str()), (revision + 1, "Archive"), "{theme:?}");
-        // An association's end let go on a package is refused in words and stays.
         let (order, customer) = (card(&h, "Order").center(), card(&h, "Customer").center());
         relate_from(&mut h, Relate::Association, order, customer);
         let revision = h.state().session.as_ref().unwrap().revision();
@@ -6623,9 +5893,6 @@ fn a_dependencys_package_end_dropped_back_on_its_own_package_changes_nothing() {
     }
 }
 
-/// The root's diagram of [`package_ends`] and a second one, Overview, showing the same four, with
-/// the dependencies `uses` from Order to Customer and `feeds` from Order to Sales drawn on both: the
-/// harness, each element and node on the root's diagram by name, and each dependency's id.
 fn reconnect_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections::BTreeMap<&'static str, (String, String)>, [String; 2]) {
     let (mut h, made) = package_ends(theme);
     let top = h.state().canvas.active.unwrap().to_string();
@@ -6649,8 +5916,6 @@ fn reconnect_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collecti
     (h, made, [uses, feeds])
 }
 
-/// Moves the supplier of each of `dependencies` to `supplier` behind the commands' backs, as a
-/// project of an earlier version may join one client to one supplier by several dependencies.
 fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof::Uuid], supplier: archforge_mof::Uuid) {
     edited_by_hand(h, |st| {
         let now = st.by_uuid(supplier).unwrap();
@@ -6664,9 +5929,6 @@ fn with_supplier(h: &mut Harness<'static, Shell>, dependencies: &[archforge_mof:
     });
 }
 
-/// The open model changed by `edit` behind the commands' backs, as no command leaves it: it is
-/// saved to rows, changed and opened again, its view kept; ids made afterwards are minted at a later
-/// time than the harness's, so none repeats one.
 pub(super) fn edited_by_hand(h: &mut Harness<'static, Shell>, edit: impl FnOnce(&mut archforge_mof::Store)) {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let old = h.state_mut().session.take().unwrap();
@@ -6686,7 +5948,6 @@ pub(super) fn edited_by_hand(h: &mut Harness<'static, Shell>, edit: impl FnOnce(
     h.run();
 }
 
-/// Selects the line of `relationship` and drags its `end` handle to `to`.
 fn drag_end(h: &mut Harness<'static, Shell>, relationship: &str, end: &str, to: egui::Pos2) {
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [relationship] })).unwrap();
     h.state_mut().canvas.notice = None;
@@ -6695,8 +5956,6 @@ fn drag_end(h: &mut Harness<'static, Shell>, relationship: &str, end: &str, to: 
     drag(h, handle, to);
 }
 
-/// The client and supplier of `dependency` by name, and those of its line on each diagram that
-/// shows it.
 fn dependency_and_lines(h: &Harness<'static, Shell>, dependency: &str) -> ((String, String), Vec<(String, String)>) {
     let st = h.state().session.as_ref().unwrap().doc();
     let d = st.by_uuid(archforge_mof::Uuid::parse(dependency).unwrap()).unwrap();
@@ -6711,10 +5970,6 @@ fn dependency_and_lines(h: &Harness<'static, Shell>, dependency: &str) -> ((Stri
     ((archforge_core::name_of(st, client), archforge_core::name_of(st, supplier)), lines.collect())
 }
 
-/// A dependency's end dragged from a class onto a package and from a package onto a class, at
-/// either end, moves there as one undo step, nothing said, and its line follows on every diagram
-/// that shows it; Undo puts the end and both lines back, Redo moves them again. Properties says its
-/// ends move onto a class or a package. In light and dark.
 #[test]
 fn a_dependencys_end_moves_between_classes_and_packages_as_one_step_its_line_following_on_every_diagram() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -6744,11 +5999,6 @@ fn a_dependencys_end_moves_between_classes_and_packages_as_one_step_its_line_fol
     }
 }
 
-/// A dependency drawn again between the two a dependency joins already reuses it (AR-706): with the
-/// diagram showing it, its line is selected and Properties shows it, its route untouched, nothing
-/// said, no undo step and the session still saved; with the line gone from this diagram, its line
-/// alone is added and selected, one undo step that Undo takes back alone, its line on the other
-/// diagram and the dependency kept. No dependency is added either way. In light and dark.
 #[test]
 fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
     use uml_relate::Relate;
@@ -6756,13 +6006,11 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
         let (mut h, made, [uses, _]) = reconnect_sample(theme);
         let centre = |h: &Harness<'static, Shell>, name: &str| rect_of(h, &format!("workspace.canvas.node.{}", made[name].1)).center();
         let uses_id = archforge_mof::Uuid::parse(&uses).unwrap();
-        // The line of `uses` on the open diagram, if any, and on every diagram.
         let lines = |h: &Harness<'static, Shell>| {
             let st = h.state().session.as_ref().unwrap().doc();
             let (d, u) = (st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), st.by_uuid(uses_id).unwrap());
             (archforge_diagram::commands::edges_showing(st, d, u).first().copied(), archforge_diagram::views_of(st, u).1.len())
         };
-        // A line's ends and its waypoints, each with its place.
         let route = |h: &Harness<'static, Shell>, e: archforge_mof::Obj| {
             let st = h.state().session.as_ref().unwrap().doc();
             let at = |o, p| format!("{:?}", st.get(o, p).unwrap());
@@ -6784,7 +6032,6 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
         h.run();
         let (was, before, dependencies, edges) = (route(&h, line), history(&h), dependency_ends(&h), edge_count(&h));
         assert_eq!((was.2.len(), before.4), (2, false), "{theme:?}: routed and saved");
-        // The diagram shows it: selected, Properties shows it, and nothing else changes.
         let (from, to) = (centre(&h, "Order"), centre(&h, "Customer"));
         relate_from(&mut h, Relate::Dependency, from, to);
         let what = format!("{theme:?}: drawn again on its line");
@@ -6794,7 +6041,6 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
         assert!(ids(&h).iter().any(|i| i == "workspace.properties.dependency.name"), "{what}: Properties shows it");
         assert_eq!((history(&h), route(&h, line), lines(&h)), (before.clone(), was, (Some(line), 2)), "{what}: no step, its route untouched");
         assert_eq!((dependency_ends(&h), edge_count(&h)), (dependencies.clone(), edges), "{what}: no dependency, no line");
-        // Its line gone from this diagram: drawn again, the line alone comes back, selected.
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("diagram.disconnect", &serde_json::json!({ "edge": edge })).unwrap();
         s.execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
@@ -6817,16 +6063,6 @@ fn a_dependency_drawn_again_selects_its_line_or_adds_its_line_alone() {
     });
 }
 
-/// A dependency drawn again between two that four dependencies join already, two named and two
-/// not, as a project of an earlier version may hold, adds none: the canvas lists each to choose one
-/// (402-J2), its name or Unnamed dependency with the end of its id, its client and supplier by
-/// their paths, and Select for the one the diagram shows, Add to diagram for the rest, which each
-/// row's accessible name says too. Escape and a press outside close it with nothing added, the
-/// selection put back and the press taking nothing; Add to diagram adds that one's line alone, one
-/// undo step; Select selects with nothing changed. A line taken off while it is open turns that
-/// row's Select into Add to diagram, and a Select no longer true when chosen refreshes the list.
-/// One reconnected or deleted since the list opened is never swapped for another: the list comes back without it and says why, and with none
-/// left, the canvas says so. In light and dark, in English and German.
 #[test]
 fn several_dependencies_drawn_again_are_offered_to_choose_one() {
     use egui_kittest::kittest::Queryable;
@@ -6835,7 +6071,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         let (mut h, made, [uses, _]) = reconnect_sample(theme);
         let parse = |id: &str| archforge_mof::Uuid::parse(id).unwrap();
         let [order, customer] = ["Order", "Customer"].map(|n| parse(&made[n].0));
-        // Three more from Order, one named, moved onto Customer behind the commands' backs.
         let root = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
@@ -6892,7 +6127,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         ] {
             assert!(texts.iter().any(|t| t == text), "{what}: {text} painted: {texts:?}");
         }
-        // Escape and a press outside close it, the selection put back, the press taking nothing.
         archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
         h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
@@ -6908,7 +6142,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         click(&mut h, outside);
         assert_eq!((offered(&h), state(&h)), (None, before.clone()), "{theme:?}: a press outside closes it, Order selected again");
         assert!(h.state().canvas.gesture.is_none(), "{theme:?}: the press started nothing");
-        // Add to diagram: that one's line alone, selected, one undo step.
         relate_from(&mut h, Relate::Dependency, from, to);
         let at = row(&h, ships);
         click(&mut h, at);
@@ -6920,13 +6153,10 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!((state(&h).1, state(&h).2, state(&h).3), (before.1, before.2, before.3), "{what}: Undo takes the line back alone");
-        // Select: the one the diagram shows, nothing changed.
         relate_from(&mut h, Relate::Dependency, from, to);
         let at = row(&h, uses);
         click(&mut h, at);
         assert_eq!((offered(&h), state(&h)), (None, (vec![uses], before.1, before.2, before.3)), "{theme:?}: uses selected");
-        // The line of uses taken off while the list is open: its row says Add to diagram now, and
-        // choosing it adds the line back, one undo step.
         relate_from(&mut h, Relate::Dependency, from, to);
         let edge = {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -6946,8 +6176,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         assert_eq!((state(&h).0, state(&h).3, s.undo_label()), (vec![uses], gone.3 + 1, Some("Add dependency")), "{what}: its line added back");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // Chosen as Select once its line is gone, as only a list not drawn since could say, it is
-        // not acted on: the list comes back, saying the diagram changed.
         relate_from(&mut h, Relate::Dependency, from, to);
         let mut stale = h.state_mut().canvas.reuse.take().unwrap();
         stale.candidates.iter_mut().filter(|c| c.id == uses).for_each(|c| c.shown = true);
@@ -6962,7 +6190,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
-        // In German, in the catalogues' words.
         h.state_mut().state.language = "de".into();
         relate_from(&mut h, Relate::Dependency, from, to);
         let texts = painted(&h);
@@ -6972,12 +6199,9 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
         }
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         h.state_mut().state.language = "en".into();
-        // One reconnected, then one deleted, since the list opened: it comes back without it, why
-        // said, nothing chosen in its place.
         let why =
             "The chosen relationship does not join these two elements, or no longer does. Choose again among those that do. Nothing was changed.";
         let elsewhere = owning_path_made(&mut h, "uml.class.add", serde_json::json!({ "package": root, "name": "Elsewhere" }));
-        // Drawing again changes nothing, so the reconnect, first, is at the revision of now.
         let at = h.state().session.as_ref().unwrap().token();
         let at = serde_json::json!({ "history": at.history, "revision": at.revision });
         let reconnect = serde_json::json!({ "relationship": first.to_string(), "end": "target", "class": elsewhere, "expected_revision": at });
@@ -7000,7 +6224,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
             assert_eq!(state(&h), was, "{what}: nothing chosen in its place");
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         }
-        // With none left, the canvas says so.
         relate_from(&mut h, Relate::Dependency, from, to);
         archforge_ui_egui::testing::run(h.state_mut(), "element.remove", serde_json::json!({ "ids": [uses.to_string(), ships.to_string()] }))
             .unwrap();
@@ -7012,10 +6235,6 @@ fn several_dependencies_drawn_again_are_offered_to_choose_one() {
     });
 }
 
-/// A dependency's end moved onto the pair another dependency has is refused as that connection,
-/// named; onto the element at its other end, a class or a package, as depending on itself, in
-/// English and German; onto a note, with what a dependency joins; let go on empty canvas it cancels,
-/// with no chooser and no undo step. Each changes nothing. In light and dark.
 #[test]
 fn a_dependencys_end_moved_onto_a_taken_pair_or_its_other_end_is_refused_in_words_and_an_empty_drop_cancels() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -7051,7 +6270,6 @@ fn a_dependencys_end_moved_onto_a_taken_pair_or_its_other_end_is_refused_in_word
         h.state_mut().state.language = "en".into();
         archforge_ui_egui::i18n::set_language("en");
         h.run();
-        // Onto a note, which no line joins: what a dependency joins is said.
         let top = h.state().canvas.active.unwrap().to_string();
         let note = owning_path_made(&mut h, "diagram.note", serde_json::json!({ "diagram": top, "x": 900, "y": 300, "text": "A note" }));
         let before = unchanged(&h);
@@ -7075,10 +6293,6 @@ fn a_dependencys_end_moved_onto_a_taken_pair_or_its_other_end_is_refused_in_word
     }
 }
 
-/// [`package_ends`] with a fourth package, Billing, on the root's diagram, and a second diagram,
-/// Overview, showing the same five, with Sales's public import of Archive and Billing's private
-/// one, an access, drawn on both: the harness, each element and node on the root's diagram by
-/// name, and the import's and the access's ids.
 fn import_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections::BTreeMap<&'static str, (String, String)>, [String; 2]) {
     let (mut h, mut made) = package_ends(theme);
     let top = h.state().canvas.active.unwrap().to_string();
@@ -7110,10 +6324,6 @@ fn import_sample(theme: ThemeKind) -> (Harness<'static, Shell>, std::collections
     (h, made, [import, access])
 }
 
-/// A package import's end dragged onto another package, at either end, moves there as one undo
-/// step, nothing said: the import keeps its id and its visibility, stays selected, and its line
-/// follows on every diagram that shows it; Undo puts the end and both lines back, Redo moves them
-/// again. In light and dark.
 #[test]
 fn an_imports_end_moves_onto_another_package_as_one_step_keeping_its_id_its_line_following_on_every_diagram() {
     in_both_appearances(|theme| {
@@ -7148,12 +6358,6 @@ fn an_imports_end_moves_onto_another_package_as_one_step_keeping_its_id_its_line
     });
 }
 
-/// A package import's end moved onto the pair another import joins is refused as that connection,
-/// named a package import or a package access by the other's visibility; onto the package at its
-/// other end as importing itself; onto a class with what an import or an access joins; each in
-/// English and German. Dropped back on its own package, or on empty canvas, it changes nothing and
-/// says nothing, with no chooser. An import a project edited by hand leaves ending at a class is
-/// refused by that end when its other end moves. Each changes nothing. In light and dark.
 #[test]
 fn an_imports_end_moved_onto_a_taken_pair_itself_or_a_class_is_refused_in_words_and_an_empty_drop_cancels() {
     in_both_appearances(|theme| {
@@ -7223,8 +6427,6 @@ fn an_imports_end_moved_onto_a_taken_pair_itself_or_a_class_is_refused_in_words_
             assert_eq!((c.notice.as_deref(), c.popover.is_none(), c.menu.is_none(), c.gesture.is_none()), (None, true, true, true), "{what}");
             assert_eq!(unchanged(&h), before, "{what}: changes nothing");
         }
-        // The import held by Order behind the commands' backs: its imported end moved onto Billing
-        // is refused by its importing end.
         let by = |name: &str| archforge_mof::Uuid::parse(&made[name].0).unwrap();
         let id = archforge_mof::Uuid::parse(&import).unwrap();
         edited_by_hand(&mut h, |st| {
@@ -7244,15 +6446,11 @@ fn an_imports_end_moved_onto_a_taken_pair_itself_or_a_class_is_refused_in_words_
     });
 }
 
-/// A dependency drawn onto a class whose card lies over a package's card, the package placed after
-/// it and drawn behind it, ends at the class, the card drawn on top, not at the package. In light
-/// and dark.
 #[test]
 fn a_line_dropped_on_a_class_over_a_package_ends_at_the_class_drawn_on_top() {
     use uml_relate::Relate;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
-        // Wholesale, placed last, covers Customer's card, which is drawn over it.
         let root = {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string()
@@ -7273,7 +6471,6 @@ fn a_line_dropped_on_a_class_over_a_package_ends_at_the_class_drawn_on_top() {
     }
 }
 
-/// The classifier tool's menu, its keys, the kind it places and keeps, in both appearances.
 #[test]
 fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_new_window_starts_at_class() {
     use uml_classifier::Classifier;
@@ -7285,7 +6482,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
             assert!(found.iter().any(|i| i == id), "{id}");
         }
         assert_eq!(classifier_hint(&h), "Class", "the tooltip names the kind");
-        // The chevron opens the kinds, the current one marked, and arms the tool.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         assert_eq!(h.state().canvas.popover, Some("classifier-kinds"));
@@ -7295,7 +6491,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
             assert!(found.iter().any(|i| *i == format!("workspace.classifier.{kind}")), "{kind} in {found:?}");
         }
         assert!(!found.iter().any(|i| i.starts_with("workspace.relate.")), "the Relationship menu stays shut");
-        // The arrows walk the kinds and Enter picks one: the menu closes, the tool stays armed.
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         assert_eq!(h.state().canvas.menu_focus, Some(1));
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -7303,8 +6498,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
         assert_eq!(h.state().canvas.popover, None, "a pick closes the menu");
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "and arms the tool");
         assert_eq!(classifier_hint(&h), "Interface");
-        // A click on the canvas places an interface named in place, as one undo step, and hands
-        // back to Select.
         let before = h.state().session.as_ref().unwrap().revision();
         let at = empty_spot(&h, &nodes);
         click(&mut h, at);
@@ -7324,15 +6517,12 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
         assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "the rename, then the placing, each one step");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
-        // The kind stays for the window; Escape closes the menu alone, the tool staying armed.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         assert!(h.state().canvas.focused, "the canvas has the keys");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!((h.state().canvas.popover, uml_of(h.state()).classifier), (None, Classifier::Interface));
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL), "Escape keeps the armed tool");
-        // A press on the canvas outside the open menu closes it and places nothing; the next one
-        // places with the tool still armed.
         let interfaces = |h: &Harness<'static, Shell>| {
             let st = h.state().session.as_ref().unwrap().doc();
             st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_uml::INTERFACE)).count()
@@ -7354,7 +6544,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
         h.state_mut().canvas.rename = None;
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // Up and Enter go back to Class; a click on a kind picks it too.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
@@ -7365,7 +6554,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
         let at = rect_of(&h, "workspace.classifier.interface").center();
         click(&mut h, at);
         assert_eq!((h.state().canvas.popover, uml_of(h.state()).classifier), (None, Classifier::Interface));
-        // The arrows while the menu is open move no card.
         let order = nodes["Order"].clone();
         let at = rect_of(&h, &format!("workspace.canvas.node.{order}")).center();
         h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Select;
@@ -7378,9 +6566,6 @@ fn the_classifier_tool_places_the_kind_its_menu_chose_walked_by_the_keys_and_a_n
     }
 }
 
-/// A kind picked in the classifier tool's menu by the pointer, on a diagram whose canvas was never
-/// clicked, is put down by the next Escape: the chevron that opened the menu gave the canvas the
-/// keys, and the click after Escape places nothing.
 #[test]
 fn a_kind_picked_in_the_classifier_menu_is_put_down_by_escape_at_once() {
     use archforge_shell_api::canvas::Tool;
@@ -7403,13 +6588,11 @@ fn a_kind_picked_in_the_classifier_menu_is_put_down_by_escape_at_once() {
     assert_eq!(after, before, "nothing placed, the model and its history untouched");
 }
 
-/// Models lists interfaces, adds them with `+`, finds them and drags them onto a diagram or a package.
 #[test]
 fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragged_onto_the_diagram() {
     use archforge_shell_api::notation_ui::NotationUi;
     let (mut h, nodes) = related_sample();
     let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
-    // Models' + offers each classifier kind, an object and a package in the selected package.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(commerce)).into_iter().map(|o| o.key).collect();
     assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
@@ -7427,14 +6610,12 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     );
     let row = rows.iter().find(|r| r.label == "Payable").expect("listed under Commerce");
     assert_eq!((row.kind, row.depth), ("interface", 1), "{:?}", tree_labels(&h));
-    // A name a class of the package has is refused, in place.
     let refused = archforge_ui_egui::testing::run(
         h.state_mut(),
         "uml.interface.rename",
         serde_json::json!({ "interface": payable.to_string(), "name": "order" }),
     );
     assert!(refused.is_err_and(|e| e.contains("class named Order")), "it names the class that has the name");
-    // The search finds it as an interface of Commerce.
     let index = archforge_ui_egui::testing::search_index(
         archforge_ui_egui::testing::kinds(h.state()),
         archforge_ui_egui::testing::notation_uis(h.state()),
@@ -7442,7 +6623,6 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     );
     let hit = archforge_ui_egui::testing::search_hits(&index, "payable").1.into_iter().find(|e| e.label == "Payable").map(|e| e.detail.text());
     assert_eq!(hit.as_deref(), Some("Interface · Commerce"));
-    // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
     let nodes_now = |h: &Harness<'static, Shell>| {
         let st = h.state().session.as_ref().unwrap().doc();
         st.list(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::NODE).unwrap().len()
@@ -7456,7 +6636,6 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     let from = rect_of(&h, &format!("workspace.explorer.row.{payable}")).center();
     drag(&mut h, from, to);
     assert_eq!(h.state().canvas.notice.as_deref(), Some("Already on this diagram"));
-    // Dragged onto another package's row, it moves there.
     let billing = {
         let s = h.state_mut().session.as_mut().unwrap();
         let out = s.execute("uml.package.add", &serde_json::json!({ "name": "Billing", "parent": commerce.to_string() })).unwrap();
@@ -7471,7 +6650,6 @@ fn interfaces_are_listed_under_their_package_added_with_the_plus_found_and_dragg
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move interface"));
 }
 
-/// An interface takes members on its card and in Properties, all public, and is offered as a type.
 #[test]
 fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_type() {
     let (mut h, _) = related_sample();
@@ -7493,7 +6671,6 @@ fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "Interface · model, in every diagram"), "{texts:?}");
     assert!(!ids(&h).iter().any(|i| i == "workspace.properties.class.abstract"), "an interface has no Abstract");
-    // On its card: the attributes' + opens a draft row; Enter writes it as one step.
     let at = rect_of(&h, "workspace.canvas.class.add-attribute").center();
     click(&mut h, at);
     h.event(egui::Event::Text("due".into()));
@@ -7506,7 +6683,6 @@ fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_
     assert_eq!(member_rows(&h, payable, false), ["+ due : Real"]);
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add attribute"));
     assert!(painted(&h).iter().any(|t| t == "+ due : Real"), "the card shows it");
-    // In Properties: an operation with its return type.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [payable.to_string()] })).unwrap();
     h.run();
     let at = rect_of(&h, "workspace.properties.operations.add").center();
@@ -7518,7 +6694,6 @@ fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_
     click(&mut h, at);
     assert!(uml_of(h.state()).member.is_none(), "{:?}", uml_of(h.state()).member);
     assert_eq!(member_rows(&h, payable, true), ["+ pay() : Boolean"]);
-    // Its members are public: the editor's Visibility offers Public alone.
     let at = rect_of(&h, "workspace.properties.attributes.add").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.member.visibility").center();
@@ -7527,7 +6702,6 @@ fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_
     assert_eq!(offered, ["workspace.properties.member.visibility.0"]);
     let at = rect_of(&h, "workspace.properties.member.cancel").center();
     click(&mut h, at);
-    // It is offered as a type: Customer's new attribute takes it.
     assert!(
         uml_panel::type_choices(h.state().session.as_ref().unwrap().doc(), None).iter().any(|(l, id)| l == "Payable" && *id == payable.to_string())
     );
@@ -7542,11 +6716,6 @@ fn an_interface_takes_members_on_its_card_and_in_properties_and_is_offered_as_a_
     assert!(member_rows(&h, customer, false).iter().any(|r| r == "+ wallet : Payable"), "{:?}", member_rows(&h, customer, false));
 }
 
-/// No subclasses (final) in a classifier's Properties (AR-137), in light and dark: described by its
-/// explanation, ticked it makes the classifier final in one undo step and its card says `{final}`;
-/// the Relationship tool then refuses a generalization to it, and a generalization's general end
-/// dragged onto it, at the canvas's top, changing nothing; ticked on a classifier with subclasses
-/// it stays clear and Properties names them, with a button that selects their generalizations.
 #[test]
 fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -7569,12 +6738,10 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
         let pricing = class(&h, "PricingService");
         let pricing_id = h.state().session.as_ref().unwrap().doc().uuid(pricing).unwrap().to_string();
         select(&mut h, pricing_id.clone());
-        // Its accessible name and the explanation that describes it.
         let node = h.get_by_label("No subclasses (final)").accesskit_node().data().clone();
         assert_eq!(node.description(), Some("Nothing may specialise PricingService. Shown as {final} after its name."));
         assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::False));
         assert!(painted(&h).iter().any(|t| t == "Nothing may specialise PricingService. Shown as {final} after its name."));
-        // Ticked: final in one step, `{final}` after its name on its card.
         let at = rect_of(&h, FINAL_ID).center();
         click(&mut h, at);
         assert!(is_final(&h, "PricingService"));
@@ -7582,7 +6749,6 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
         h.run();
         assert!(painted(&h).iter().any(|t| t == "{final}"), "the card says {{final}}");
         assert_eq!(h.get_by_label("No subclasses (final)").accesskit_node().data().toggled(), Some(egui::accesskit::Toggled::True));
-        // A generalization drawn from OrderLine to it is refused at the canvas's top.
         let refusal = "PricingService is final: nothing may specialise it. Clear \"No subclasses\" in its Properties first.";
         let revision = h.state().session.as_ref().unwrap().revision();
         let edges = edge_count(&h);
@@ -7594,7 +6760,6 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
         drag(&mut h, from, to);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(refusal));
         assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (edges, revision), "nothing drawn");
-        // CardPayment's generalization: its general end dragged onto it is refused the same way.
         let generalization = {
             let st = h.state().session.as_ref().unwrap().doc();
             let (g, _) = archforge_uml::relations::specializations(st, class(&h, "Payment"))[0];
@@ -7606,8 +6771,6 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
         drag(&mut h, handle, to);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(refusal));
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing moved");
-        // Payment has a subclass: ticked, the box stays clear, nothing is written, and the
-        // refusal names CardPayment; its button selects the generalization.
         let payment = h.state().session.as_ref().unwrap().doc().uuid(class(&h, "Payment")).unwrap().to_string();
         select(&mut h, payment);
         let at = rect_of(&h, FINAL_ID).center();
@@ -7625,7 +6788,6 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
         let st = h.state().session.as_ref().unwrap().doc();
         let selected: Vec<String> = h.state().session.as_ref().unwrap().view().selection.iter().map(|o| st.uuid(*o).unwrap().to_string()).collect();
         assert_eq!(selected, [generalization]);
-        // Cleared on PricingService: one step, undone and redone; a generalization to it is drawn.
         select(&mut h, pricing_id.clone());
         let at = rect_of(&h, FINAL_ID).center();
         click(&mut h, at);
@@ -7644,15 +6806,6 @@ fn no_subclasses_makes_a_classifier_final_and_specialising_it_is_refused() {
     }
 }
 
-/// Generalization sets (AR-129, design page 08, B1 to B4), in light and dark: three generalizations
-/// to Payment selected, a right click on one of their lines opens the set actions, Create
-/// generalization set… makes one undo step and selects the set, its name ready in Properties, which
-/// shows unfolded, its label `name
-/// {incomplete, overlapping}` drawn beside the lines; Properties' Completeness and Disjointness
-/// write in one step each, undone and redone, the label following; a member is taken out; ⌥⌘G
-/// makes a second set; the generalization in both lists both; a mixed selection disables Create in
-/// the menu and in Properties with the reason; reconnecting a member is refused, said at the canvas's
-/// top and in its Properties, changing nothing; Delete on a set keeps its generalizations.
 #[test]
 fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
     use archforge_uml::generalization_sets as sets;
@@ -7682,7 +6835,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
             let st = h.state().session.as_ref().unwrap().doc();
             st.uuid(archforge_diagram::views_of(st, obj(h, g)).1[0]).unwrap()
         };
-        // B1: the three selected, a right click on one of their lines opens the set actions.
         select(&mut h, gens.to_vec());
         let at = point_on_edge(&h, edge_of(&h, &gens[1]));
         h.event(egui::Event::PointerMoved(at));
@@ -7703,7 +6855,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         ] {
             assert!(ids(&h).iter().any(|i| i == id), "{id}");
         }
-        // Another panel, folded away, gives way to the new set's Properties.
         (h.state_mut().state.panel, h.state_mut().state.panel_collapsed) = (archforge_shell_api::state::Panel::Skills, true);
         let at = rect_of(&h, CREATE_ID).center();
         click(&mut h, at);
@@ -7722,13 +6873,11 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         assert!(painted(&h).iter().any(|t| t == "GeneralizationSet 1"), "its fresh name");
         assert!(painted(&h).iter().any(|t| t == "{incomplete, overlapping}"), "its label beside the lines");
         assert!(ids(&h).contains(&format!("workspace.canvas.generalizationSet.{set_id}")));
-        // B2: Completeness and Disjointness, one step each, the label following.
         let at = rect_of(&h, "workspace.properties.generalizationSet.complete").center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.properties.generalizationSet.disjoint").center();
         click(&mut h, at);
         assert_eq!(sets::flags(h.state().session.as_ref().unwrap().doc(), set), (true, true));
-        // The arrows flip the pair with the keyboard; Newer version's chord, off here, is no arrow.
         h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.properties.generalizationSet.disjoint")));
         h.run();
         for (held, flags) in
@@ -7746,7 +6895,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         assert_eq!(sets::flags(h.state().session.as_ref().unwrap().doc(), set), (true, true));
         h.run();
-        // Its label dragged up: where it sits is this diagram's own, a node nested in Payment's.
         let d = h.state().session.as_ref().unwrap().doc().by_uuid(h.state().canvas.active.unwrap()).unwrap();
         let label = rect_of(&h, &format!("workspace.canvas.generalizationSet.{set_id}"));
         drag(&mut h, label.center(), label.center() + egui::vec2(30.0, -24.0));
@@ -7754,20 +6902,15 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         let node = sets::label_node(h.state().session.as_ref().unwrap().doc(), d, set).expect("a node holds its place");
         let moved = rect_of(&h, &format!("workspace.canvas.generalizationSet.{set_id}"));
         assert!((moved.min - label.min - egui::vec2(30.0, -24.0)).length() < 2.0, "{label:?} {moved:?}");
-        // Dragged again, the node moves.
         drag(&mut h, moved.center(), moved.center() + egui::vec2(-30.0, 0.0));
         let again = rect_of(&h, &format!("workspace.canvas.generalizationSet.{set_id}"));
         assert!((again.min.x - (moved.min.x - 30.0)).abs() < 2.0, "{moved:?} {again:?}");
         assert_eq!(sets::label_node(h.state().session.as_ref().unwrap().doc(), d, set), Some(node));
-        // A member taken out from the set's Properties.
         let wallet = obj(&h, &gens[2]);
         let at = rect_of(&h, &format!("workspace.properties.generalizationSet.member.{}.remove", gens[2])).center();
         click(&mut h, at);
         assert_eq!(sets::members(h.state().session.as_ref().unwrap().doc(), set).len(), 2);
         assert!(!sets::members(h.state().session.as_ref().unwrap().doc(), set).contains(&wallet));
-        // ⌥⌘G: CardPayment's and WalletPayment's generalizations into a second set, in both key
-        // shapes; with Shift or a Mac's Control more, or without Alt, it makes none. The window's own
-        // bar and its Alt letters, as on Windows and Linux, leave it be (AR-538).
         h.state_mut().in_window_menu = true;
         select(&mut h, vec![gens[0].clone(), gens[2].clone()]);
         h.state_mut().canvas.focused = true;
@@ -7785,14 +6928,12 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
                 h.state_mut().canvas.focused = true;
             }
         }
-        // B4: CardPayment's generalization lists both sets.
         select(&mut h, vec![gens[0].clone()]);
         assert!(painted(&h).iter().any(|t| t == "Generalization sets · 2"), "{:?}", painted(&h));
         for s in all_sets(&h) {
             let sid = h.state().session.as_ref().unwrap().doc().uuid(s).unwrap();
             assert!(ids(&h).contains(&format!("workspace.properties.generalization.set.{sid}")));
         }
-        // Its general end dragged onto Product is refused, said at the canvas's top and in Properties.
         let revision = h.state().session.as_ref().unwrap().revision();
         let handle = rect_of(&h, "workspace.canvas.line-end.target").center();
         let bank_node = {
@@ -7809,7 +6950,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing moved");
         h.run();
         assert!(ids(&h).iter().any(|i| i == "workspace.properties.generalization.sets.refusal"));
-        // B3: a generalization and a class: Create is disabled, with the reason, in Properties.
         select(&mut h, vec![gens[0].clone(), payment.clone()]);
         assert!(painted(&h).iter().any(|t| t == "Selection · mixed"));
         assert!(ids(&h).iter().any(|i| i == PANEL_CREATE_ID));
@@ -7818,7 +6958,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
         let at = rect_of(&h, PANEL_CREATE_ID).center();
         click(&mut h, at);
         assert_eq!(all_sets(&h).len(), before, "disabled: nothing made");
-        // Delete on a selected set removes it and keeps its generalizations.
         let gens_alive = |h: &Harness<'static, Shell>| gens.iter().all(|g| h.state().session.as_ref().unwrap().doc().is_alive(obj(h, g)));
         select(&mut h, vec![set_id.to_string()]);
         h.state_mut().canvas.focused = true;
@@ -7828,9 +6967,6 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
     }
 }
 
-/// The shortcut, the menu of a generalization's line and Properties answer alike whether what is selected
-/// forms a set (AR-992): with a note or a card selected too it does not, and each says the same reason, that
-/// of what was selected first; a note's link, which stands for nothing, is no matter to any of them.
 #[test]
 fn the_key_the_menu_and_properties_agree_on_what_forms_a_set() {
     use super::use_case_contexts::{doc, drawn_library, run, select, spot};
@@ -7856,7 +6992,6 @@ fn the_key_the_menu_and_properties_agree_on_what_forms_a_set() {
         run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["side"]], "name": "method" }));
         made.insert("note", run(&mut h, "diagram.note", json!({ "diagram": d, "text": "why", "x": 700, "y": 50 })));
         made.insert("link", run(&mut h, "diagram.link-note", json!({ "diagram": d, "note": made["note"], "target": cards["Top"] })));
-        // A card is selected by its element, and by itself where an agent selects it.
         for by_itself in [false, true] {
             let card = |name: &str| cards.get(name).filter(|_| by_itself);
             let selected: Vec<&str> = ["line", "side"].iter().chain(beside).map(|name| card(name).unwrap_or(&made[name]).as_str()).collect();
@@ -7887,10 +7022,6 @@ fn the_key_the_menu_and_properties_agree_on_what_forms_a_set() {
     }
 }
 
-/// A generalization set's label that draws nothing is never hit (AR-129), in light and dark: its
-/// label moved, so a node holds its place, and then every member line taken off the diagram, a
-/// click or a drag where the label was selects and moves nothing of the set, and the node keeps
-/// its place; the lines back, the label draws there again and takes the click.
 #[test]
 fn a_set_label_that_draws_nothing_takes_no_press() {
     use archforge_uml::generalization_sets as sets;
@@ -7922,7 +7053,6 @@ fn a_set_label_that_draws_nothing_takes_no_press() {
         let bounds = |h: &Harness<'static, Shell>| archforge_diagram::grid::bounds_of(h.state().session.as_ref().unwrap().doc(), node);
         let placed = bounds(&h);
         let at = rect_of(&h, &label_id).center();
-        // Every member line off this diagram: the label draws nothing and takes no press.
         let edges: Vec<String> = {
             let st = h.state().session.as_ref().unwrap().doc();
             gens.iter()
@@ -7942,7 +7072,6 @@ fn a_set_label_that_draws_nothing_takes_no_press() {
         drag(&mut h, at, at + egui::vec2(60.0, 40.0));
         assert!(!h.state().session.as_ref().unwrap().view().selection.contains(&set));
         assert_eq!(bounds(&h), placed, "nor does it move");
-        // The lines back, the label draws at its place again and takes the click.
         let diagram = h.state().canvas.active.unwrap().to_string();
         h.state_mut().session.as_mut().unwrap().execute("diagram.connect-all", &serde_json::json!({ "diagram": diagram })).unwrap();
         h.run();
@@ -7952,9 +7081,6 @@ fn a_set_label_that_draws_nothing_takes_no_press() {
     }
 }
 
-/// The shared removals say what UML worked out (AR-789), as before: Delete on a line alone in a
-/// set names the set and then the rule it changes; the Models tree's removal at once says the rule
-/// after `{name} deleted`, and a nested package's after `{name} removed`. In light and dark.
 #[test]
 fn a_removal_says_what_its_notation_worked_out() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -7971,7 +7097,6 @@ fn a_removal_says_what_its_notation_worked_out() {
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.state_mut().canvas.toast = None;
         h.run();
-        // A class on no diagram, named by a rule: removed at once, the rule said after the lead.
         let pkg = {
             let st = h.state().session.as_ref().unwrap().doc();
             let p = archforge_uml::commands::package_of(st, st.by_uuid(archforge_mof::Uuid::parse(&payment).unwrap()).unwrap()).unwrap();
@@ -7988,7 +7113,6 @@ fn a_removal_says_what_its_notation_worked_out() {
         assert!(h.state().explorer.delete.is_none(), "{theme:?}: nothing else goes, so no dialog");
         assert_eq!(toast(&h).as_deref(), Some("Extra deleted · spare now constrains Payment only"), "{theme:?}");
         h.state_mut().canvas.toast = None;
-        // A nested package named by a rule hands up what it holds: the rule after its toast.
         let s = h.state_mut().session.as_mut().unwrap();
         let inner = id(s.execute("uml.package.add", &serde_json::json!({ "parent": pkg, "name": "Inner" })).unwrap().value);
         let rule = serde_json::json!({ "context": payment, "name": "kept", "expression": "x", "constrained": [inner, payment] });
@@ -8001,11 +7125,9 @@ fn a_removal_says_what_its_notation_worked_out() {
     }
 }
 
-/// The Relationship tool joins interfaces and refuses what would make a class specialize an interface.
 #[test]
 fn the_relationship_tool_joins_interfaces_and_refuses_what_would_make_a_class_specialize_an_interface() {
     let (mut h, nodes) = related_sample();
-    // Two interfaces on the diagram, under OrderLine and right of it.
     let d = h.state().canvas.active.unwrap().to_string();
     let placed: Vec<String> = {
         let s = h.state_mut().session.as_mut().unwrap();
@@ -8039,12 +7161,10 @@ fn the_relationship_tool_joins_interfaces_and_refuses_what_would_make_a_class_sp
         click(h, at);
         drag(h, from, to);
     };
-    // An interface specializes an interface: one line, one step.
     let (from, to) = (node(&h, &refundable), node(&h, &payable));
     relate(&mut h, uml_relate::Relate::Generalization, from, to);
     assert_eq!(edge_count(&h), before + 1, "notice {:?}", h.state().canvas.notice);
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add generalization"));
-    // An interface never specializes a class, nor a class an interface: said, nothing drawn.
     let revision = h.state().session.as_ref().unwrap().revision();
     for (from, to, why) in [
         (payable.clone(), nodes["Order"].clone(), "An interface specializes only an interface"),
@@ -8056,14 +7176,11 @@ fn the_relationship_tool_joins_interfaces_and_refuses_what_would_make_a_class_sp
         assert!(notice.contains(why), "{notice}");
         assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (before + 1, revision), "nothing changed");
     }
-    // An association between two interfaces, and one from a class to an interface.
     let (from, to) = (node(&h, &payable), node(&h, &refundable));
     relate(&mut h, uml_relate::Relate::Directed, from, to);
     let (from, to) = (node(&h, &nodes["OrderLine"]), node(&h, &payable));
     relate(&mut h, uml_relate::Relate::Association, from, to);
     assert_eq!(edge_count(&h), before + 3, "notice {:?}", h.state().canvas.notice);
-    // A generalization dragged out of an interface onto empty canvas makes its new supertype an
-    // interface, named in place, as one step.
     let empty = egui::pos2(node(&h, &nodes["Catalog"]).x, node(&h, &payable).y);
     let from = node(&h, &payable);
     relate(&mut h, uml_relate::Relate::Generalization, from, empty);
@@ -8081,18 +7198,12 @@ fn the_relationship_tool_joins_interfaces_and_refuses_what_would_make_a_class_sp
     assert_eq!(edge_count(&h), before + 4);
 }
 
-/// The Relationship tool draws an interface realization from a class to an interface, dashed to a
-/// hollow triangle, as one step, and says its direction; from anything but a class it starts no
-/// line, and a drop on anything but an interface, or a second realization of the same interface, is
-/// said at the canvas's top and draws nothing; dropped on empty canvas it makes an interface. Its
-/// menu row sits after a separator; in light and dark.
 #[test]
 fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_interface_and_refuses_the_rest() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, nodes, [payable, refundable]) = realization_sample(theme);
         let node = |h: &Harness<'static, Shell>, id: &str| rect_of(h, &format!("workspace.canvas.node.{id}")).center();
         let before = edge_count(&h);
-        // The menu: Interface realization, apart from the others under a separator.
         let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
         click(&mut h, at);
         let (dependency, realization) = (rect_of(&h, "workspace.relate.dependency"), rect_of(&h, "workspace.relate.realization"));
@@ -8103,7 +7214,6 @@ fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_inter
         }
         click(&mut h, realization.center());
         assert_eq!(uml_of(h.state()).relation, uml_relate::Relate::Realization);
-        // The tool says which way it draws, in its tooltip and its accessible name.
         let hint = {
             use archforge_shell_api::kinds::DiagramKind;
             uml_ui::UmlKind.tool_hint(&archforge_ui_egui::testing::cx_ref(h.state()), "relationship")
@@ -8115,7 +7225,6 @@ fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_inter
             click(h, at);
             drag(h, from, to);
         };
-        // From the class OrderLine to the interface Payable: one line, one step, no name label.
         let (from, to) = (node(&h, &nodes["OrderLine"]), node(&h, &payable));
         relate(&mut h, from, to);
         assert_eq!(edge_count(&h), before + 1, "notice {:?}", h.state().canvas.notice);
@@ -8130,8 +7239,6 @@ fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_inter
         };
         assert_eq!(line.ends.map(|e| e.mark), [archforge_diagram::figure::EndMark::None, archforge_diagram::figure::EndMark::Triangle]);
         assert!(line.dashed);
-        // Refused, said, and nothing changes: again to Payable, to a class, to a package-less spot of
-        // another kind, and from an interface, which starts no line at all.
         let revision = h.state().session.as_ref().unwrap().revision();
         for (from, to, why) in [
             (nodes["OrderLine"].clone(), payable.clone(), "This class realizes that interface already"),
@@ -8144,11 +7251,9 @@ fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_inter
             assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (before + 1, revision), "nothing changed: {why}");
         }
         assert!(h.state().canvas.gesture.is_none(), "no line was begun from the interface");
-        // Several classes realize one interface.
         let (from, to) = (node(&h, &nodes["Order"]), node(&h, &payable));
         relate(&mut h, from, to);
         assert_eq!(edge_count(&h), before + 2, "notice {:?}", h.state().canvas.notice);
-        // Dropped on empty canvas: a new interface there, its name open for typing, as one step.
         let empty = egui::pos2(node(&h, &nodes["Catalog"]).x, node(&h, &payable).y);
         let from = node(&h, &nodes["Customer"]);
         relate(&mut h, from, empty);
@@ -8164,8 +7269,6 @@ fn the_relationship_tool_draws_an_interface_realization_from_a_class_to_an_inter
     }
 }
 
-/// A selected realization's Properties name its implementing class and its interface, with no
-/// name; its interface end drags onto another interface, and onto a class it is refused and said.
 #[test]
 fn a_realization_shows_its_class_and_interface_in_properties_and_its_ends_reconnect_by_dragging() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8206,7 +7309,6 @@ fn a_realization_shows_its_class_and_interface_in_properties_and_its_ends_reconn
         ] {
             assert!(shown.iter().any(|t| t == label), "{label} is shown in {shown:?}");
         }
-        // The interface end dragged onto Refundable: the realization and its line move there.
         let handle = rect_of(&h, "workspace.canvas.line-end.target").center();
         let to = rect_of(&h, &format!("workspace.canvas.node.{refundable}")).center();
         drag(&mut h, handle, to);
@@ -8217,7 +7319,6 @@ fn a_realization_shows_its_class_and_interface_in_properties_and_its_ends_reconn
             st.uuid(st.get(n, archforge_diagram::node::ELEMENT).unwrap().as_ref().unwrap()).unwrap().to_string()
         };
         assert_eq!(now["contract"].as_str(), Some(element(&refundable).as_str()), "notice {:?}", h.state().canvas.notice);
-        // Onto a class it is refused, said at the canvas's top, and changes nothing.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
         h.run();
         let revision = h.state().session.as_ref().unwrap().revision();
@@ -8229,11 +7330,6 @@ fn a_realization_shows_its_class_and_interface_in_properties_and_its_ends_reconn
     }
 }
 
-/// A dependency's end dragged onto another class moves there, the canvas sending the revision the
-/// drag began on, which a dependency's reconnect needs, so a model no longer at it when the end is
-/// dropped makes the drop stale; dragged onto the client and supplier another dependency has, one
-/// with no line on the diagram, it is refused in words naming that one and nothing changes; in
-/// light and dark (AR-697).
 #[test]
 fn a_dependency_end_dragged_onto_another_class_carries_the_revision_and_a_repeated_pair_is_refused() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8258,8 +7354,6 @@ fn a_dependency_end_dragged_onto_another_class_carries_the_revision_and_a_repeat
         drag(&mut h, handle, to);
         assert_eq!(supplier(&h), "Product", "{theme:?}: moved, notice {:?}", h.state().canvas.notice);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Reconnect relationship"), "{theme:?}");
-        // A change made while the end is dragged, as an agent's: the drop, on the revision the drag
-        // began on, is refused as stale and changes nothing.
         let handle = rect_of(&h, "workspace.canvas.line-end.target").center();
         let to = rect_of(&h, &format!("workspace.canvas.node.{}", nodes["Customer"])).center();
         h.event(egui::Event::PointerMoved(handle));
@@ -8278,8 +7372,6 @@ fn a_dependency_end_dragged_onto_another_class_carries_the_revision_and_a_repeat
         let stale = "The model has changed since it was read, or another project was read. Read it again and retry. Nothing was changed.";
         assert_eq!(h.state().canvas.notice.as_deref(), Some(stale), "{theme:?}");
         assert_eq!((supplier(&h), h.state().session.as_ref().unwrap().revision()), ("Product".to_string(), revision), "{theme:?}: unchanged");
-        // Another dependency from Order to Payment, with no line on this diagram: moving this one
-        // onto that pair is refused, naming it.
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("uml.dependency.add", &serde_json::json!({ "client": order, "supplier": payment, "name": "pays" })).unwrap();
         s.execute("view.select", &serde_json::json!({ "ids": [dep] })).unwrap();
@@ -8294,16 +7386,11 @@ fn a_dependency_end_dragged_onto_another_class_carries_the_revision_and_a_repeat
     }
 }
 
-/// The classifier tool places an enumeration named in place, as one step, its kind kept and its
-/// face and tooltip naming it; the card says «enumeration» and takes literals, not attributes or
-/// operations, from the canvas: its `+`, its adorner, its menu's row and ⌘↩ open a literal's draft,
-/// ⇧⌘↩ nothing; in light and dark.
 #[test]
 fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_literals() {
     use uml_classifier::Classifier;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, nodes) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
-        // The menu lists Enumeration after Interface; a click picks it and arms the tool.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         let (interface, enumeration) = (rect_of(&h, "workspace.classifier.interface"), rect_of(&h, "workspace.classifier.enumeration"));
@@ -8313,7 +7400,6 @@ fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_lit
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL));
         assert_eq!(classifier_hint(&h), "Enumeration", "the tooltip and accessible name name the kind");
         assert_eq!(*Classifier::Enumeration.tool_icon(), archforge_uml_ui::snapshot::icons::TOOL_ENUMERATION, "the face shows the kind's icon");
-        // A click places one in the diagram's package, named in place, as one undo step.
         let at = empty_spot(&h, &nodes);
         click(&mut h, at);
         let rename = h.state().canvas.rename.clone().expect("its name is open for typing");
@@ -8327,9 +7413,6 @@ fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_lit
         assert_eq!(home.as_deref(), Some("Commerce"), "in the diagram's package");
         assert!(painted(&h).iter().any(|t| t == "«enumeration»"), "its eyebrow is its keyword, as written");
         assert_eq!(uml_of(h.state()).classifier, Classifier::Enumeration, "the kind stays for the window");
-        // Selected, its card offers Connect and a literal: the adorner and its compartment's +,
-        // no attribute or operation. (Selected by the model: a click where it was placed would
-        // count as the placing click's second.)
         let node = node_of(&h, status);
         let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).center();
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [status.to_string()] })).unwrap();
@@ -8341,7 +7424,6 @@ fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_lit
         for none in ["workspace.canvas.adorn.add-attribute", "workspace.canvas.class.add-attribute", "workspace.canvas.class.add-operation"] {
             assert!(!found.iter().any(|i| i == none), "{none} on an enumeration's card");
         }
-        // ⇧⌘↩ opens nothing on it; ⌘↩ a literal's draft.
         h.state_mut().canvas.focused = true;
         key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
         assert!(uml_of(h.state()).inline.is_none() && uml_of(h.state()).member.is_none(), "no operation's draft");
@@ -8350,7 +7432,6 @@ fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_lit
         assert_eq!((inline.edit.kind, inline.edit.target), (uml_panel::MemberKind::Literal, None));
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(uml_of(h.state()).inline.is_none());
-        // Its menu's row adds a literal; a class's adds an attribute.
         right_click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t == "Add literal"), "the menu names the literal");
         let row = rect_of(&h, "workspace.canvas.menu.add-row").center();
@@ -8363,18 +7444,12 @@ fn the_classifier_tool_places_an_enumeration_named_in_place_whose_card_takes_lit
     }
 }
 
-/// An enumeration's literals are typed on its card: its compartment's `+` and its adorner open a
-/// name-only draft row at the end; Enter writes one, one undo step, and opens the next; Escape
-/// drops the draft; a click away writes a draft with a name and drops an empty one; a name another
-/// literal has, whatever the case, is refused under the row, the text kept and the model
-/// untouched; a double click on a literal's row edits it in place. In light and dark.
 #[test]
 fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
     use uml_panel::MemberKind;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, nodes, status, node) = literal_sample(theme, &[]);
         let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
-        // The compartment's + opens a draft row: a name, no type.
         let at = rect_of(&h, "workspace.canvas.enumeration.add-literal").center();
         click(&mut h, at);
         let inline = uml_of(h.state()).inline.clone().expect("a draft row");
@@ -8382,7 +7457,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         let found = ids(&h);
         assert!(found.iter().any(|i| i == "workspace.canvas.member.name") && found.iter().any(|i| i == "workspace.canvas.member.details"));
         assert!(!found.iter().any(|i| i.starts_with("workspace.canvas.member.type")), "a literal has no type: {found:?}");
-        // Enter writes it as one undo step and opens the next draft.
         h.event(egui::Event::Text("Placed".into()));
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -8394,7 +7468,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(literal_names(&h, status), ["Placed", "Paid"]);
         let written = revision(&h);
-        // A name another literal has, whatever the case: refused under the row, the text kept.
         h.event(egui::Event::Text("placed".into()));
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -8403,7 +7476,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         assert!(painted(&h).contains(&refused), "said under the row");
         assert_eq!(uml_of(h.state()).inline.as_ref().unwrap().edit.name, "placed", "the text stays");
         assert_eq!((literal_names(&h, status).len(), revision(&h)), (2, written), "nothing written");
-        // Escape drops only the draft; undo takes back the literal written, redo brings it again.
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(uml_of(h.state()).inline.is_none());
         assert_eq!(literal_names(&h, status), ["Placed", "Paid"]);
@@ -8412,7 +7484,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Paid"), "the card shows it");
-        // The adorner opens a draft; a click away writes one with a name.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [status.to_string()] })).unwrap();
         h.run();
         let at = rect_of(&h, "workspace.canvas.adorn.add-literal").center();
@@ -8424,7 +7495,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         click(&mut h, away);
         assert!(uml_of(h.state()).inline.is_none());
         assert_eq!(literal_names(&h, status), ["Placed", "Paid", "Shipped"]);
-        // An empty one only goes.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [status.to_string()] })).unwrap();
         h.run();
         let written = revision(&h);
@@ -8435,9 +7505,7 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
         click(&mut h, away);
         assert!(uml_of(h.state()).inline.is_none());
         assert_eq!((literal_names(&h, status).len(), revision(&h)), (3, written), "nothing written");
-        // The card grew to show every literal: no "more" row.
         assert!(!painted(&h).iter().any(|t| t.contains("more literal")), "{:?}", painted(&h));
-        // A double click on a literal's row edits it in place: the same literal, renamed.
         let paid = literal_named(&h, status, "Paid");
         let at = card_row(&h, &node, 1);
         double_click(&mut h, at);
@@ -8457,9 +7525,6 @@ fn an_enumeration_takes_literals_typed_on_its_card_each_one_undo_step() {
     }
 }
 
-/// A card that leaves members out (past `MAX_CARD_ROWS`) takes a new member in Properties' editor,
-/// not as a draft row in the middle of its rows, from ⌘↩ and from its compartment's +, the right
-/// side showing Properties; in light and dark.
 #[test]
 fn a_card_that_lists_only_some_of_its_members_adds_one_in_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8477,7 +7542,6 @@ fn a_card_that_lists_only_some_of_its_members_adds_one_in_properties() {
             .unwrap();
             s.execute("view.select", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
         }
-        // At a zoom that shows the card's rows, its top in view, so only what it leaves out decides.
         h.run();
         let st = h.state().session.as_ref().unwrap().doc();
         let card = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&node_of(&h, catalog)).unwrap()).unwrap());
@@ -8492,7 +7556,6 @@ fn a_card_that_lists_only_some_of_its_members_adds_one_in_properties() {
         assert!(uml_of(h.state()).inline.is_none(), "{theme:?}: no draft row among the rows");
         assert!(uml_of(h.state()).member.as_ref().is_some_and(|e| e.class == catalog && e.target.is_none()), "{theme:?}: Properties' editor instead");
         assert_eq!(h.state().state.panel, archforge_shell_api::state::Panel::Properties, "{theme:?}: Properties shows the editor");
-        // So does the attributes' +.
         uml_of_mut(h.state_mut()).member = None;
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
         h.run();
@@ -8505,14 +7568,6 @@ fn a_card_that_lists_only_some_of_its_members_adds_one_in_properties() {
     }
 }
 
-/// Constraints (AR-133) in Properties and on the canvas: `+` in Constraints opens the editor, an
-/// empty expression is refused in place with nothing written, Apply adds one in one undo step and
-/// shows it on the open diagram as braces for a short expression; the pencil reopens it, a second
-/// constrained element and Linked note make it a constraint note linked to both cards by dashes,
-/// which says it is not evaluated; deleting a constrained element drops it and the toast says so, and a
-/// constraint left naming nothing goes with it, said too; a double click on the note opens its
-/// editor, Properties shown on the right side. In light and dark, every control found by its
-/// automation id.
 #[test]
 fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_deleted_element() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -8535,7 +7590,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         assert!(!found.iter().any(|i| i == "workspace.properties.constraint.remove"), "a new constraint has nothing to remove");
         assert!(!found.iter().any(|i| i == "workspace.properties.constraint.element.0.remove"), "the last element stays");
         assert!(painted(&h).iter().any(|t| t.starts_with("Stored as written.")), "the editor says it is never evaluated");
-        // An empty expression is refused in place; nothing is written.
         let revision = h.state().session.as_ref().unwrap().revision();
         let at = rect_of(&h, "workspace.properties.constraint.apply").center();
         click(&mut h, at);
@@ -8543,7 +7597,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         assert_eq!(uml_of(h.state()).constraint.as_ref().and_then(|e| e.refused.clone()).as_deref(), Some(refused));
         assert!(painted(&h).iter().any(|t| t == refused), "said in the editor");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing written");
-        // Typed and applied: one step, braces on the open diagram for a short expression.
         let edit = uml_of_mut(h.state_mut()).constraint.as_mut().unwrap();
         edit.name = "nonEmpty".into();
         edit.expression = "lines->notEmpty()".into();
@@ -8568,7 +7621,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
             archforge_uml::constraints::shown_on(st, d, st.by_uuid(c).unwrap()).map(|(n, f)| (st.uuid(n).unwrap(), f))
         };
         assert_eq!(form(&h).map(|f| f.1), Some(archforge_uml::constraints::Form::Braces));
-        // The pencil reopens it; Payment picked from the element menu and Linked note make it a note.
         let at = rect_of(&h, &format!("workspace.properties.constraint.{c}.edit")).center();
         click(&mut h, at);
         assert_eq!(uml_of(h.state()).constraint.as_ref().map(|e| e.target), Some(Some(c)));
@@ -8596,8 +7648,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         assert!(painted_now.iter().any(|t| t == "CONSTRAINT · NOT EVALUATED"), "{painted_now:?}");
         assert!(painted_now.iter().any(|t| t == "{ payment.amount = total()"));
         assert!(ids(&h).contains(&format!("workspace.canvas.node.{note}")));
-        // Its dashed links, in purple while it is not selected: a dash along the route from the
-        // note's border to each of Order's and Payment's cards.
         let purple = egui::Color32::from(archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).purple);
         let dashes: Vec<[egui::Pos2; 2]> = h
             .output()
@@ -8621,7 +7671,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
             };
             assert!(dashes.iter().any(|[a, b]| on_route(*a) && on_route(*b)), "{theme:?}: a dash from the note to {name}'s card: {dashes:?}");
         }
-        // A double click on the note opens its editor, in Properties brought to the right side.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
         h.state_mut().canvas.fit_pending = true;
         h.run();
@@ -8631,7 +7680,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         assert_eq!(h.state().state.panel, archforge_shell_api::state::Panel::Properties, "{theme:?}: Properties shows the note's editor");
         let at = rect_of(&h, "workspace.properties.constraint.cancel").center();
         click(&mut h, at);
-        // Deleting Payment drops it, one step, and the toast says what nonEmpty constrains now.
         let _ = &nodes;
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [payment.to_string()] })).unwrap();
         h.run();
@@ -8648,7 +7696,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         assert_eq!(archforge_uml::constraints::constrained(st, st.by_uuid(c).unwrap()), vec![st.by_uuid(order).unwrap()]);
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // A constraint naming Payment alone goes with it, and the toast names it.
         h.state_mut()
             .session
             .as_mut()
@@ -8669,7 +7716,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!(constraint_rows(&h, "Order").len(), 1, "one undo step brings it back");
-        // An association class's Properties end with its constraints too, as the class it is.
         let s = h.state_mut().session.as_mut().unwrap();
         let line = s
             .execute("uml.association-class.add", &serde_json::json!({ "from": order.to_string(), "to": payment.to_string(), "name": "Settlement" }))
@@ -8688,7 +7734,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
         s.execute("view.select", &serde_json::json!({ "ids": [line] })).unwrap();
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Constraints · 1"), "the association class's section");
-        // It follows the operations, at the foot of a long panel: scrolled into view.
         h.state_mut().panels.scroll = 10_000.0;
         h.run();
         let found = ids(&h);
@@ -8697,10 +7742,6 @@ fn constraints_are_added_in_properties_shown_as_braces_or_a_note_and_follow_a_de
     }
 }
 
-/// Models lists enumerations under their package with their literals below them; a literal row
-/// renames in place and Delete removes it, each one undo step, and `+` on a selected enumeration
-/// adds a literal named in place; `+` adds an enumeration, the search finds it, and it drags onto a
-/// diagram or into another package.
 #[test]
 fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_plus_found_and_dragged_onto_the_diagram() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -8719,7 +7760,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_ui::put_literals(cx, status, &["Placed", "Paid"])).unwrap();
     h.state_mut().explorer.expanded.insert(status);
     h.run();
-    // Its row under Commerce, its literals below it, in their order.
     let rows = archforge_ui_egui::testing::models_rows(
         archforge_ui_egui::testing::notation_uis(h.state()),
         h.state().session.as_ref().unwrap().doc(),
@@ -8729,8 +7769,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     assert_eq!((rows[at].kind, rows[at].depth, rows[at].expandable), ("enumeration", 1, true), "{:?}", tree_labels(&h));
     let literals: Vec<(&str, &str, u8)> = rows[at + 1..at + 3].iter().map(|r| (r.label.as_str(), r.kind, r.depth)).collect();
     assert_eq!(literals, [("Placed", "literal", 2), ("Paid", "literal", 2)]);
-    // A literal row renames in place with a second click: the same literal, one undo step; a name
-    // another literal has, whatever the case, is refused under the tree and changes nothing.
     let placed = rows[at + 1].id;
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [placed.to_string()] })).unwrap();
     h.state_mut().explorer.focused = true;
@@ -8744,7 +7782,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     let refused = h.state().explorer.rename.as_ref().and_then(|r| r.refused.clone()).expect("refused");
     assert_eq!(refused, "There is a literal named Paid already.", "said as the card and Properties say it");
     assert_eq!(literal_names(&h, status), ["Placed", "Paid"], "nothing changed");
-    // F2 opens it again, with its name as it is.
     h.state_mut().explorer.rename = None;
     h.state_mut().explorer.focused = true;
     key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
@@ -8756,8 +7793,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     assert_eq!(literal_names(&h, status), ["Ordered", "Paid"]);
     assert_eq!(literal_named(&h, status, "Ordered"), placed, "the same literal");
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Rename literal"));
-    // + on a selected literal (or its enumeration) offers a literal first and adds one at its
-    // enumeration's end, named in place.
     let st = h.state().session.as_ref().unwrap().doc();
     let offers: Vec<&str> = uml_ui::UmlUi.offers(st, st.by_uuid(placed)).into_iter().map(|o| o.key).collect();
     assert_eq!(offers, ["literal", "class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"]);
@@ -8767,7 +7802,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     h.state_mut().explorer.rename.as_mut().unwrap().text = "Shipped".into();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(literal_names(&h, status), ["Ordered", "Paid", "Shipped"]);
-    // Delete removes a literal, one undo step, and no notice keeps it.
     let shipped = literal_named(&h, status, "Shipped");
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [shipped.to_string()] })).unwrap();
     archforge_ui_egui::explorer::remove_selection(h.state_mut());
@@ -8782,14 +7816,12 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     assert_eq!(literal_names(&h, status), ["Ordered", "Paid"], "and the add one too");
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [placed.to_string()] })).unwrap();
     h.run();
-    // Selected, it shows its enumeration's panel.
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
     let texts = painted(&h);
     for want in ["Literal · model", "Literals · 2", "Enumeration"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
-    // The search finds it as an enumeration of Commerce.
     let index = archforge_ui_egui::testing::search_index(
         archforge_ui_egui::testing::kinds(h.state()),
         archforge_ui_egui::testing::notation_uis(h.state()),
@@ -8798,7 +7830,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     let hit =
         archforge_ui_egui::testing::search_hits(&index, "orderstatus").1.into_iter().find(|e| e.label == "OrderStatus").map(|e| e.detail.text());
     assert_eq!(hit.as_deref(), Some("Enumeration · Commerce"));
-    // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
     let nodes_now = |h: &Harness<'static, Shell>| {
         let st = h.state().session.as_ref().unwrap().doc();
         st.list(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::NODE).unwrap().len()
@@ -8812,7 +7843,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     let from = rect_of(&h, &format!("workspace.explorer.row.{status}")).center();
     drag(&mut h, from, to);
     assert_eq!(h.state().canvas.notice.as_deref(), Some("Already on this diagram"));
-    // Dragged onto another package's row, it moves there with its literals.
     let billing = {
         let s = h.state_mut().session.as_mut().unwrap();
         let out = s.execute("uml.package.add", &serde_json::json!({ "name": "Billing", "parent": commerce.to_string() })).unwrap();
@@ -8829,12 +7859,6 @@ fn enumerations_are_listed_with_their_literals_edited_in_place_added_with_the_pl
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move enumeration"));
 }
 
-/// The Relationship tool joins no association to or from an enumeration, saying so at the canvas's
-/// top; an enumeration specializes only an enumeration, the refusals said too, and a generalization
-/// dragged out of one onto empty canvas makes an enumeration; a dependency may touch it, and drawn
-/// again it is not repeated, nor added to where several join the two already, which are offered
-/// instead (AR-699, 402-J2); an
-/// association's end dragged onto one is refused; in light and dark.
 #[test]
 fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_one_only_by_an_enumeration() {
     use uml_relate::Relate;
@@ -8850,7 +7874,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
             drag(h, from, to);
         };
         let before = edge_count(&h);
-        // An enumeration specializes an enumeration, and a class depends on one: a line each.
         let (from, to) = (node(&h, &closing), node(&h, &status));
         relate(&mut h, Relate::Generalization, from, to);
         assert_eq!(edge_count(&h), before + 1, "notice {:?}", h.state().canvas.notice);
@@ -8858,8 +7881,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         let (from, to) = (node(&h, &nodes["OrderLine"]), node(&h, &status));
         relate(&mut h, Relate::Dependency, from, to);
         assert_eq!(edge_count(&h), before + 2, "notice {:?}", h.state().canvas.notice);
-        // Drawn again, the dependency there is reused, never repeated: the diagram shows it already,
-        // so it is selected and nothing changes (AR-699, AR-706).
         let dependencies = |h: &Harness<'static, Shell>| {
             let doc = h.state().session.as_ref().unwrap().doc();
             doc.alive().filter(|o| doc.class_of(*o).ok() == Some(archforge_uml::DEPENDENCY)).count()
@@ -8885,8 +7906,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         let doc = h.state().session.as_ref().unwrap().doc();
         assert_eq!(selected, vec![doc.by_uuid(drawn(&h).0).unwrap()], "{theme:?}: selected");
         assert_eq!((dependencies(&h), edge_count(&h), h.state().session.as_ref().unwrap().revision()), (count, before + 2, revision), "{theme:?}");
-        // With no line on this diagram, as on another that shows both ends, its line is added for
-        // the same dependency, one undo step that Undo takes back alone, the dependency kept.
         let (dependency, edge) = drawn(&h);
         let edge = edge.expect("the dependency's line");
         archforge_ui_egui::testing::run(h.state_mut(), "diagram.disconnect", serde_json::json!({ "edge": edge.to_string() })).unwrap();
@@ -8905,8 +7924,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         assert_eq!((dependencies(&h), edge_count(&h)), (count, before + 1), "{theme:?}: Undo takes the line back alone");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
-        // Two from OrderLine to OrderStatus, as a document of an earlier version may hold: drawn
-        // again, neither is added to and both are offered to choose from, nothing changed (402-J2).
         let s = h.state_mut().session.as_mut().unwrap();
         let twin = s.execute("uml.dependency.add", &serde_json::json!({ "client": line.to_string(), "supplier": order.to_string() })).unwrap();
         let twin = archforge_mof::Uuid::parse(twin.value["id"].as_str().unwrap()).unwrap();
@@ -8925,7 +7942,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         assert_eq!((h.state().canvas.notice.as_deref(), offered), (None, Some(2)), "{theme:?}: both offered, nothing said");
         assert_eq!((dependencies(&h), edge_count(&h), h.state().session.as_ref().unwrap().revision()), (count, before + 2, revision), "{theme:?}");
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Refused, said, and nothing changes.
         let revision = h.state().session.as_ref().unwrap().revision();
         for (kind, from, to, why) in [
             (Relate::Association, nodes["OrderLine"].clone(), status.clone(), NO_ASSOCIATION),
@@ -8937,19 +7953,16 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         ] {
             let (a, b) = (node(&h, &from), node(&h, &to));
             relate(&mut h, kind, a, b);
-            // Said in the user's words, as the catalogue has them, not as the engine words it.
             let notice = h.state().canvas.notice.clone().expect("the refusal is said");
             assert_eq!(notice, why, "{kind:?}");
             assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (before + 2, revision), "nothing changed: {why}");
         }
         assert!(h.state().canvas.gesture.is_none(), "no line was begun from the enumeration");
-        // An association dragged out of an enumeration onto empty canvas is refused before it starts.
         let empty = egui::pos2(node(&h, &nodes["Catalog"]).x, node(&h, &status).y);
         let from = node(&h, &status);
         relate(&mut h, Relate::Association, from, empty);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(NO_ASSOCIATION));
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision);
-        // A generalization dragged out of one onto empty canvas makes an enumeration there, as one step.
         relate(&mut h, Relate::Generalization, from, empty);
         let rename = h.state().canvas.rename.clone().expect("its name is open for typing");
         assert_eq!(rename.text, "Enumeration 1", "notice {:?}", h.state().canvas.notice);
@@ -8966,7 +7979,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         };
         assert!(general, "OrderStatus specializes the new enumeration");
         h.state_mut().canvas.rename = None;
-        // An association's end dragged onto an enumeration is refused and said.
         let line = {
             let d = h.state().canvas.active.unwrap().to_string();
             let s = h.state_mut().session.as_mut().unwrap();
@@ -8993,7 +8005,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
         drag(&mut h, handle, to);
         assert_eq!(h.state().canvas.notice.as_deref(), Some(NO_ASSOCIATION), "{line}");
         assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing changed");
-        // A generalization's end dragged onto a class is refused in the user's words too.
         let generalization = {
             let st = h.state().session.as_ref().unwrap().doc();
             let s = st.by_uuid(archforge_mof::Uuid::parse(&closing).unwrap()).unwrap();
@@ -9014,10 +8025,6 @@ fn the_relationship_tool_joins_no_association_to_an_enumeration_and_specializes_
     }
 }
 
-/// A line the engine refuses on a class diagram is said at the canvas's top in plain words and in
-/// the chosen language, never with the command's id, the parameter it is about or the engine's
-/// English: a class drawn depending on itself, in English and German. Nothing changes. In light and
-/// dark (AR-431).
 #[test]
 fn a_relationship_refused_on_a_class_diagram_says_why_in_plain_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9032,7 +8039,6 @@ fn a_relationship_refused_on_a_class_diagram_says_why_in_plain_words() {
             uml_of_mut(h.state_mut()).relation = uml_relate::Relate::Dependency;
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::connect(cx, d, node, node));
             h.run();
-            // The sentence as the catalogue words it: the kind, with a capital, in its template.
             let class = archforge_ui_egui::i18n::tr_ctx("refusal", "a class");
             let class: String = class.chars().take(1).flat_map(char::to_uppercase).chain(class.chars().skip(1)).collect();
             let said = archforge_ui_egui::i18n::fmt(&archforge_ui_egui::i18n::tr("{what} cannot depend on itself."), &[("what", &class)]);
@@ -9048,18 +8054,12 @@ fn a_relationship_refused_on_a_class_diagram_says_why_in_plain_words() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The classifier tool places a data type named in place, as one step, its kind kept and its face,
-/// tooltip and accessible name naming it; the card says «dataType» and takes attributes and
-/// operations from the canvas as a class's does: its compartments' `+`, its adorner, its menu's
-/// row, ⌘↩ and ⇧⌘↩ open a draft row, and Enter writes one, one undo step; in light and dark.
 #[test]
 fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attributes_and_operations() {
     use uml_classifier::Classifier;
     use uml_panel::MemberKind;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, nodes) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
-        // The menu lists Data type after Enumeration, named for assistive technology; the arrows
-        // walk to it and Enter picks it, arming the tool.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         let (enumeration, data_type) = (rect_of(&h, "workspace.classifier.enumeration"), rect_of(&h, "workspace.classifier.data-type"));
@@ -9076,7 +8076,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL));
         assert_eq!(classifier_hint(&h), "Data type", "the tooltip and accessible name name the kind");
         assert_eq!(*Classifier::DataType.tool_icon(), archforge_uml_ui::snapshot::icons::TOOL_DATA_TYPE, "the face shows the kind's icon");
-        // A click places one in the diagram's package, named in place, as one undo step.
         let at = empty_spot(&h, &nodes);
         click(&mut h, at);
         let rename = h.state().canvas.rename.clone().expect("its name is open for typing");
@@ -9091,7 +8090,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
         assert_eq!(home.as_deref(), Some("Commerce"), "in the diagram's package");
         assert!(painted(&h).iter().any(|t| t == "«dataType»"), "its eyebrow is its keyword, as written");
         assert_eq!(uml_of(h.state()).classifier, Classifier::DataType, "the kind stays for the window");
-        // Selected, its card offers an attribute and an operation, as a class's does, and no literal.
         let node = node_of(&h, money);
         let at = rect_of(&h, &format!("workspace.canvas.node.{node}")).center();
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [money.to_string()] })).unwrap();
@@ -9108,7 +8106,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
         for none in ["workspace.canvas.adorn.add-literal", "workspace.canvas.enumeration.add-literal"] {
             assert!(!found.iter().any(|i| i == none), "{none} on a data type's card");
         }
-        // The attributes' + opens a draft row; Enter writes it as one step and opens the next.
         let at_plus = rect_of(&h, "workspace.canvas.class.add-attribute").center();
         click(&mut h, at_plus);
         let inline = uml_of(h.state()).inline.clone().expect("a draft row");
@@ -9124,8 +8121,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
         assert_eq!(member_rows(&h, money, false), ["+ amount : Real"]);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add attribute"));
         assert!(painted(&h).iter().any(|t| t == "+ amount : Real"), "the card shows it");
-        // ⇧⌘↩ opens an operation's draft, ⌘↩ an attribute's; the adorner and the menu's row an attribute's.
-        // With Alt or a Mac's Control more neither chord opens anything.
         h.state_mut().canvas.focused = true;
         let (mac, win, shift) =
             (egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND, egui::Modifiers::CTRL | egui::Modifiers::COMMAND, egui::Modifiers::SHIFT);
@@ -9134,7 +8129,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
             key(&mut h, egui::Key::Enter, other);
             assert!(uml_of(h.state()).inline.is_none(), "{theme:?}: {other:?}");
         }
-        // Each chord in each shape, over the two appearances.
         let (shape, other_shape) = if theme == ThemeKind::Light { (mac, win) } else { (win, mac) };
         key(&mut h, egui::Key::Enter, shape | shift);
         assert_eq!(uml_of(h.state()).inline.as_ref().map(|i| (i.edit.kind, i.edit.class)), Some((MemberKind::Operation, money)));
@@ -9157,7 +8151,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
         click(&mut h, row);
         assert_eq!(uml_of(h.state()).inline.as_ref().map(|i| i.edit.kind), Some(MemberKind::Attribute));
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
-        // Each written member is one step: undone, the card is as it was.
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
         assert_eq!(member_rows(&h, money, true), Vec::<String>::new());
@@ -9165,9 +8158,6 @@ fn the_classifier_tool_places_a_data_type_named_in_place_whose_card_takes_attrib
     }
 }
 
-/// Models lists data types under their package with their attributes and operations below them;
-/// `+` adds one, named in place, the search finds it, and it drags onto a diagram or into another
-/// package; in light and dark.
 #[test]
 fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragged_onto_the_diagram() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -9191,7 +8181,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         }
         h.state_mut().explorer.expanded.insert(money);
         h.run();
-        // Its row under Commerce with the data type's icon, its members below it.
         let rows = archforge_ui_egui::testing::models_rows(
             archforge_ui_egui::testing::notation_uis(h.state()),
             h.state().session.as_ref().unwrap().doc(),
@@ -9203,7 +8192,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         let members: Vec<(&str, &str, u8, Option<&str>)> =
             rows[at + 1..at + 3].iter().map(|r| (r.label.as_str(), r.kind, r.depth, r.detail.as_deref())).collect();
         assert_eq!(members, [("amount", "attribute", 3, Some("Real")), ("add()", "operation", 3, Some("Money"))]);
-        // Its name opens with F2 and renames it in place, one undo step.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [money.to_string()] })).unwrap();
         h.state_mut().explorer.focused = true;
         h.run();
@@ -9215,7 +8203,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Rename data type"));
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         h.run();
-        // The search finds it as a data type of Commerce.
         let index = archforge_ui_egui::testing::search_index(
             archforge_ui_egui::testing::kinds(h.state()),
             archforge_ui_egui::testing::notation_uis(h.state()),
@@ -9223,7 +8210,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         );
         let hit = archforge_ui_egui::testing::search_hits(&index, "money").1.into_iter().find(|e| e.label == "Money").map(|e| e.detail.text());
         assert_eq!(hit.as_deref(), Some("Data type · Commerce"));
-        // Dragged from Models onto the diagram: its card, as one undo step; a second drag says so.
         let nodes_now = |h: &Harness<'static, Shell>| {
             let st = h.state().session.as_ref().unwrap().doc();
             st.list(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::NODE).unwrap().len()
@@ -9237,7 +8223,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
         let from = rect_of(&h, &format!("workspace.explorer.row.{money}")).center();
         drag(&mut h, from, to);
         assert_eq!(h.state().canvas.notice.as_deref(), Some("Already on this diagram"));
-        // Dragged onto another package's row, it moves there with its members.
         let billing = {
             let s = h.state_mut().session.as_mut().unwrap();
             let out = s.execute("uml.package.add", &serde_json::json!({ "name": "Billing", "parent": commerce.to_string() })).unwrap();
@@ -9255,11 +8240,6 @@ fn data_types_are_listed_with_their_members_added_with_the_plus_found_and_dragge
     }
 }
 
-/// The Relationship tool joins no association to or from a data type, saying so in its own words
-/// beside the enumeration's; a data type specializes only a data type, the refusals said too, and a
-/// generalization dragged out of one onto empty canvas makes a data type; a dependency may touch
-/// it; no realization starts at one; an association's end dragged onto one is refused; in light
-/// and dark.
 #[test]
 fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one_only_by_a_data_type() {
     use uml_relate::Relate;
@@ -9275,7 +8255,6 @@ fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one
             drag(h, from, to);
         };
         let before = edge_count(&h);
-        // A data type specializes a data type, and a class depends on one: a line each.
         let (from, to) = (node(&h, &price_node), node(&h, &money_node));
         relate(&mut h, Relate::Generalization, from, to);
         assert_eq!(edge_count(&h), before + 1, "notice {:?}", h.state().canvas.notice);
@@ -9283,7 +8262,6 @@ fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one
         let (from, to) = (node(&h, &nodes["OrderLine"]), node(&h, &money_node));
         relate(&mut h, Relate::Dependency, from, to);
         assert_eq!(edge_count(&h), before + 2, "notice {:?}", h.state().canvas.notice);
-        // Refused, said in the user's words, and nothing changes.
         let revision = h.state().session.as_ref().unwrap().revision();
         for (kind, from, to, why) in [
             (Relate::Association, nodes["OrderLine"].clone(), money_node.clone(), NO_ASSOCIATION),
@@ -9300,7 +8278,6 @@ fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one
             assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (before + 2, revision), "nothing changed: {why}");
         }
         assert!(h.state().canvas.gesture.is_none(), "no line was begun from the data type");
-        // A generalization dragged out of one onto empty canvas makes a data type there, as one step.
         let empty = egui::pos2(node(&h, &nodes["Catalog"]).x, node(&h, &money_node).y);
         let from = node(&h, &money_node);
         relate(&mut h, Relate::Association, from, empty);
@@ -9321,7 +8298,6 @@ fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one
         };
         assert!(general, "Money specializes the new data type");
         h.state_mut().canvas.rename = None;
-        // An association's end dragged onto a data type is refused and said.
         {
             let d = h.state().canvas.active.unwrap().to_string();
             let s = h.state_mut().session.as_mut().unwrap();
@@ -9350,18 +8326,11 @@ fn the_relationship_tool_joins_no_association_to_a_data_type_and_specializes_one
     }
 }
 
-/// The classifier tool places a primitive type named in place, as one step, its kind kept and its
-/// face, tooltip and accessible name naming it (the design's Tool · Primitive type); the card says
-/// «primitive» over its name alone, a header's height, and offers no member: no adorner but
-/// Connect, no compartment `+`, no menu row, and ⌘↩, ⇧⌘↩ and a double click open nothing; in light
-/// and dark.
 #[test]
 fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_name_alone() {
     use uml_classifier::Classifier;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, nodes) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
-        // The menu lists Primitive type after Data type, named for assistive technology; the arrows
-        // walk to it and Enter picks it, arming the tool.
         let at = rect_of(&h, "workspace.tools.classifier-kinds").center();
         click(&mut h, at);
         let (data_type, primitive) = (rect_of(&h, "workspace.classifier.data-type"), rect_of(&h, "workspace.classifier.primitive-type"));
@@ -9379,7 +8348,6 @@ fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_
         assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Place(uml_classifier::TOOL));
         assert_eq!(classifier_hint(&h), "Primitive type", "the tooltip and accessible name name the kind");
         assert_eq!(*Classifier::PrimitiveType.tool_icon(), archforge_uml_ui::snapshot::icons::TOOL_PRIMITIVE_TYPE, "the face shows the kind's icon");
-        // A click places one in the diagram's package, named in place, as one undo step.
         let at = empty_spot(&h, &nodes);
         click(&mut h, at);
         let rename = h.state().canvas.rename.clone().expect("its name is open for typing");
@@ -9395,7 +8363,6 @@ fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_
         let node = node_of(&h, sku);
         assert_eq!(node_height(&h, &node), archforge_uml::PRIMITIVE_TYPE_SIZE.1, "a header's height: no compartment under it");
         assert_eq!(uml_of(h.state()).classifier, Classifier::PrimitiveType, "the kind stays for the window");
-        // Selected, its card offers a line and no member.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [sku.to_string()] })).unwrap();
         h.run();
         let found = ids(&h);
@@ -9409,7 +8376,6 @@ fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_
         ] {
             assert!(!found.iter().any(|i| i == none), "{none} on a primitive type's card");
         }
-        // ⌘↩, ⇧⌘↩ and a double click on the card open no draft, here or in Properties.
         for modifiers in [egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT] {
             h.state_mut().canvas.focused = true;
             key(&mut h, egui::Key::Enter, modifiers);
@@ -9419,7 +8385,6 @@ fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_
         double_click(&mut h, card + egui::vec2(0.0, 12.0));
         assert!(uml_of(h.state()).inline.is_none() && uml_of(h.state()).member.is_none(), "a double click opens nothing");
         h.state_mut().canvas.rename = None;
-        // Its menu has no row to add a member.
         right_click(&mut h, card);
         assert!(ids(&h).iter().any(|i| i == "workspace.canvas.menu.remove"), "the menu is open");
         assert!(!ids(&h).iter().any(|i| i == "workspace.canvas.menu.add-row"), "no member row");
@@ -9427,11 +8392,6 @@ fn the_classifier_tool_places_a_primitive_type_named_in_place_whose_card_is_its_
     }
 }
 
-/// Models lists primitive types of the model's own under their package with no rows below them,
-/// `+` adds one named in place, the search finds it, and it drags onto a diagram; the built-in
-/// types stay out of Models and the search, as before. Properties shows its name, package and
-/// description and no member section; Skills offers a skill on it and says a built-in type
-/// carries none; in light and dark.
 #[test]
 fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_built_in_ones_stay_out() {
     use archforge_shell_api::notation_ui::NotationUi;
@@ -9448,7 +8408,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         h.run();
         let sku = named(&h, archforge_uml::PRIMITIVE_TYPE, "Sku");
-        // Its row under Commerce with the primitive type's icon, nothing below it.
         let types = named(&h, archforge_uml::PACKAGE, "Types");
         h.state_mut().explorer.expanded.insert(types);
         h.run();
@@ -9461,11 +8420,9 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         let package_depth = rows.iter().find(|r| r.label == "Commerce").map(|r| r.depth).unwrap();
         assert_eq!((rows[at].kind, rows[at].depth, rows[at].expandable), ("primitive-type", package_depth + 1, false), "{:?}", tree_labels(&h));
         assert_eq!(*rows[at].icon, archforge_uml_ui::snapshot::icons::PRIMITIVE_TYPE);
-        // Types shows the model's own Date and Money, never the built-in Integer, String or Boolean.
         let t = rows.iter().position(|r| r.label == "Types").expect("Types is listed");
         let under: Vec<&str> = rows[t + 1..].iter().take_while(|r| r.depth > rows[t].depth).map(|r| r.label.as_str()).collect();
         assert_eq!(under, ["Date", "Money"], "{:?}", tree_labels(&h));
-        // The search finds it as a primitive type of Commerce, and no built-in type.
         let index = archforge_ui_egui::testing::search_index(
             archforge_ui_egui::testing::kinds(h.state()),
             archforge_ui_egui::testing::notation_uis(h.state()),
@@ -9474,7 +8431,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         let hit = archforge_ui_egui::testing::search_hits(&index, "sku").1.into_iter().find(|e| e.label == "Sku").map(|e| e.detail.text());
         assert_eq!(hit.as_deref(), Some("Primitive type · Commerce"));
         assert!(archforge_ui_egui::testing::search_hits(&index, "integer").1.into_iter().all(|e| e.label != "Integer"), "no built-in type is found");
-        // Dragged from Models onto the diagram: its card, a header's height, as one undo step.
         let before = edge_count(&h);
         let from = rect_of(&h, &format!("workspace.explorer.row.{sku}")).center();
         let to = empty_spot(&h, &nodes);
@@ -9482,7 +8438,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Place primitive type"), "notice {:?}", h.state().canvas.notice);
         assert_eq!(node_height(&h, &node_of(&h, sku)), archforge_uml::PRIMITIVE_TYPE_SIZE.1);
         assert_eq!(edge_count(&h), before, "it has no lines yet");
-        // Properties: its kind line, name, package and description, no member section.
         select_named(&mut h, archforge_uml::PRIMITIVE_TYPE, "Sku");
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         h.run();
@@ -9503,7 +8458,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
             assert!(!found.iter().any(|i| i == none), "{none} for a primitive type");
         }
         assert!(!texts.iter().any(|t| t.starts_with("Attributes ·") || t.starts_with("Operations ·")), "{texts:?}");
-        // Skills: it carries one, and a skill for every primitive type is said so.
         h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
         h.run();
         assert!(painted(&h).iter().any(|t| t == "On this primitive type · 0"));
@@ -9525,7 +8479,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
             ),
             "every primitive type"
         );
-        // A built-in type, selected, carries none: the panel says so in place of +.
         let integer = {
             let st = h.state().session.as_ref().unwrap().doc();
             let t = st.alive().find(|o| archforge_uml::members::is_built_in(st, *o) && archforge_core::name_of(st, *o) == "Integer").unwrap();
@@ -9538,9 +8491,6 @@ fn primitive_types_are_listed_added_with_the_plus_found_and_dragged_while_the_bu
     }
 }
 
-/// A description typed on one element and left by clicking another, on the canvas or in Models,
-/// is kept on the element it was typed on, as one undo step, and the other is left as it was. In
-/// light and dark.
 #[test]
 fn a_description_draft_left_by_clicking_another_element_stays_on_its_own() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9550,7 +8500,6 @@ fn a_description_draft_left_by_clicking_another_element_stays_on_its_own() {
             let st = h.state().session.as_ref().unwrap().doc();
             archforge_uml::descriptions::description_of(st, st.by_uuid(id).unwrap())
         };
-        // Customer, then Order on the canvas; Order, then Customer's row in Models.
         let customer = named(&h, archforge_uml::CLASS, "Customer");
         let order = named(&h, archforge_uml::CLASS, "Order");
         let packages: Vec<archforge_mof::Uuid> = {
@@ -9584,11 +8533,6 @@ fn a_description_draft_left_by_clicking_another_element_stays_on_its_own() {
     }
 }
 
-/// A primitive type of the model's own named Integer is offered beside the built-in Integer, never
-/// in its place: the type menu lists both, each with a muted note saying where it is from
-/// ("built-in", or its package's path), in its accessible name too; each pick types the member by
-/// the one picked, the built-in one in Types and never a second of it. Typed on a card, the shared
-/// name is refused until one is picked from the menu. In light and dark.
 #[test]
 fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_for_the_model_s_own() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9609,7 +8553,6 @@ fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_fo
         h.run();
         let at = rect_of(&h, "workspace.properties.member.type").center();
         click(&mut h, at);
-        // Both are offered, once each, told apart by their notes; a name no other shares has none.
         let kept = uml_of(h.state()).type_choices.clone().expect("the open menu keeps its choices");
         let both: Vec<usize> = kept.labels.iter().enumerate().filter(|(_, l)| *l == "Integer").map(|(i, _)| i).collect();
         assert_eq!(both.len(), 2, "{:?}", kept.labels);
@@ -9626,7 +8569,6 @@ fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_fo
             assert!(h.query_by_label("Integer · built-in").is_some(), "the note joins the accessible name");
             assert!(h.query_by_label(&format!("Integer · {}", kept.notes[mine])).is_some());
         }
-        // The built-in one picked: the member's type is the built-in Integer in Types.
         let at = rect_of(&h, &format!("workspace.properties.member.type.{builtin}")).center();
         click(&mut h, at);
         let at = rect_of(&h, "workspace.properties.member.apply").center();
@@ -9641,7 +8583,6 @@ fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_fo
         };
         let st = h.state().session.as_ref().unwrap().doc();
         assert!(archforge_uml::members::is_built_in(st, typed(&h, "count")), "the built-in Integer, never the model's own");
-        // The model's own picked: the member's type is that one.
         select_named(&mut h, archforge_uml::CLASS, "Customer");
         let at = rect_of(&h, "workspace.properties.attributes.add").center();
         click(&mut h, at);
@@ -9657,7 +8598,6 @@ fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_fo
         assert_eq!(st.uuid(typed(&h, "code")).ok(), Some(own), "the model's own Integer, never the built-in one");
         let builtins = st.alive().filter(|o| archforge_uml::members::is_built_in(st, *o) && archforge_core::name_of(st, *o) == "Integer").count();
         assert_eq!(builtins, 1, "the built-in Integer once");
-        // Typed on a card, the shared name is refused until one is picked from the menu.
         let catalog = named(&h, archforge_uml::CLASS, "Catalog");
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
         h.run();
@@ -9677,10 +8617,6 @@ fn the_type_menu_tells_same_named_types_apart_and_never_swaps_a_built_in_type_fo
     }
 }
 
-/// The Relationship tool joins no association to or from a primitive type, saying so in its own
-/// words; a primitive type specializes only a primitive type, the refusals said too, and a
-/// generalization dragged out of one onto empty canvas makes a primitive type, a header's height;
-/// a dependency may touch it; no realization starts at one; in light and dark.
 #[test]
 fn the_relationship_tool_joins_no_association_to_a_primitive_type_and_specializes_one_only_by_a_primitive_type() {
     use uml_relate::Relate;
@@ -9696,14 +8632,12 @@ fn the_relationship_tool_joins_no_association_to_a_primitive_type_and_specialize
             drag(h, from, to);
         };
         let before = edge_count(&h);
-        // A primitive type specializes a primitive type, and a class depends on one: a line each.
         let (from, to) = (node(&h, &sku_node), node(&h, &code_node));
         relate(&mut h, Relate::Generalization, from, to);
         assert_eq!(edge_count(&h), before + 1, "notice {:?}", h.state().canvas.notice);
         let (from, to) = (node(&h, &nodes["OrderLine"]), node(&h, &sku_node));
         relate(&mut h, Relate::Dependency, from, to);
         assert_eq!(edge_count(&h), before + 2, "notice {:?}", h.state().canvas.notice);
-        // Refused, said in the user's words, and nothing changes.
         let revision = h.state().session.as_ref().unwrap().revision();
         for (kind, from, to, why) in [
             (Relate::Association, nodes["OrderLine"].clone(), sku_node.clone(), NO_ASSOCIATION),
@@ -9719,7 +8653,6 @@ fn the_relationship_tool_joins_no_association_to_a_primitive_type_and_specialize
             assert_eq!(notice, why, "{kind:?}");
             assert_eq!((edge_count(&h), h.state().session.as_ref().unwrap().revision()), (before + 2, revision), "nothing changed: {why}");
         }
-        // A generalization dragged out of one onto empty canvas makes a primitive type there, as one step.
         let empty = egui::pos2(node(&h, &nodes["Catalog"]).x, node(&h, &sku_node).y);
         let from = node(&h, &sku_node);
         relate(&mut h, Relate::Generalization, from, empty);
@@ -9742,15 +8675,10 @@ fn the_relationship_tool_joins_no_association_to_a_primitive_type_and_specialize
     }
 }
 
-/// The Relationship menu lists Association class after Interface realization; drawn between two
-/// classes it makes the line and a card above its middle as one element and one undo step, the
-/// card's name open for typing and its eyebrow ASSOCIATION CLASS; at an interface it is refused and
-/// said, and dropped on empty canvas it makes a new class there, named in place. In light and dark.
 #[test]
 fn the_relationship_tool_draws_an_association_class_with_its_card_as_one_step_and_refuses_what_is_no_class() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut r = reviews(theme);
-        // The menu: Association class right after Interface realization, in its group.
         let at = rect_of(&r.h, "workspace.tools.relationship-kinds").center();
         click(&mut r.h, at);
         let (realization, class) = (rect_of(&r.h, "workspace.relate.realization"), rect_of(&r.h, "workspace.relate.association-class"));
@@ -9774,7 +8702,6 @@ fn the_relationship_tool_draws_an_association_class_with_its_card_as_one_step_an
         assert_eq!(r.shown(), (before.0 + 1, before.1 + 1), "its card and its line; notice {:?}", r.h.state().canvas.notice);
         assert_eq!(r.association_classes(), ["AssociationClass 1"]);
         assert_eq!(r.h.state().session.as_ref().unwrap().undo_label(), Some("Add association class"));
-        // One element selected, its card's name open for typing, the card above the line's middle.
         let (element, card) = {
             let st = r.h.state().session.as_ref().unwrap().doc();
             let ac = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::ASSOCIATION_CLASS)).unwrap();
@@ -9796,13 +8723,11 @@ fn the_relationship_tool_draws_an_association_class_with_its_card_as_one_step_an
             st.uuid(archforge_diagram::views_of(st, st.by_uuid(element).unwrap()).1[0]).unwrap()
         };
         assert!(ids(&r.h).contains(&format!("workspace.canvas.edge.{edge}.tie")), "the tie is drawn");
-        // One step: undone, the element, its line and its card go together.
         r.h.state_mut().session.as_mut().unwrap().undo().unwrap();
         r.h.run();
         assert_eq!((r.shown(), r.association_classes().len()), (before, 0));
         r.h.state_mut().session.as_mut().unwrap().redo().unwrap();
         r.h.run();
-        // Refused at an interface, at either end, said in the user's words; nothing changes.
         let revision = r.h.state().session.as_ref().unwrap().revision();
         let (from, to) = (r.at("Store"), r.at("Rated"));
         relate(&mut r, from, to);
@@ -9811,10 +8736,7 @@ fn the_relationship_tool_draws_an_association_class_with_its_card_as_one_step_an
         assert_eq!(r.h.state().canvas.notice.as_deref(), Some("An association class joins only classes"));
         assert!(r.h.state().canvas.gesture.is_none(), "no line began at the interface");
         assert_eq!(r.h.state().session.as_ref().unwrap().revision(), revision, "nothing changed");
-        // Dropped on empty canvas: a new class there, its name open for typing, and the association
-        // class with its line and card, as one step.
         let before = r.shown();
-        // Between Store and Rated, where nothing is drawn.
         let store = r.at("Store");
         let empty = egui::pos2((store.x + r.at("Rated").x) / 2.0, store.y);
         relate(&mut r, store, empty);
@@ -9829,16 +8751,12 @@ fn the_relationship_tool_draws_an_association_class_with_its_card_as_one_step_an
     }
 }
 
-/// An association class's card moves on its own and its line stays; its tie follows the card and,
-/// when a class at its end moves, the line; a click on the line or on the card selects the one
-/// element. In light and dark.
 #[test]
 fn an_association_class_s_card_moves_on_its_own_its_tie_follows_and_either_part_selects_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut r = reviews(theme);
         let (ac, edge, card) = r.review();
         let tie = |r: &Reviews| rect_of(&r.h, &format!("workspace.canvas.edge.{edge}.tie"));
-        // Selecting the card or the line selects the association class.
         let at = rect_of(&r.h, &format!("workspace.canvas.node.{card}")).center();
         click(&mut r.h, at);
         assert_eq!(r.selection(), [ac.as_str()]);
@@ -9848,7 +8766,6 @@ fn an_association_class_s_card_moves_on_its_own_its_tie_follows_and_either_part_
         let at = r.line_middle() + egui::vec2(-60.0, 0.0);
         click(&mut r.h, at);
         assert_eq!(r.selection(), [ac.as_str()], "the line selects it too");
-        // The card dragged right: it moves, the line does not, and the tie leaves from its new place.
         let line_ends = |r: &Reviews| {
             let st = r.h.state().session.as_ref().unwrap().doc();
             let e = st.by_uuid(archforge_mof::Uuid::parse(&edge).unwrap()).unwrap();
@@ -9866,8 +8783,6 @@ fn an_association_class_s_card_moves_on_its_own_its_tie_follows_and_either_part_
             "the tie leans to the card: {before:?} to {after:?}"
         );
         assert!((after.bottom() - r.line_middle().y).abs() < 2.0, "it still meets the line's middle");
-        // Product dragged down: the line bends and its middle moves, and the tie's end with it,
-        // the card staying where it was.
         let before = tie(&r);
         let from = r.at("Product");
         drag(&mut r.h, from, from + egui::vec2(0.0, 100.0));
@@ -9880,9 +8795,6 @@ fn an_association_class_s_card_moves_on_its_own_its_tie_follows_and_either_part_
     }
 }
 
-/// A selected association class's Properties show its name, its classes, its two ends as an
-/// association's do, then its attributes and operations; members are typed on its card as on a
-/// class's. In light and dark.
 #[test]
 fn an_association_class_shows_its_ends_and_members_in_properties_and_takes_members_on_its_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9907,7 +8819,6 @@ fn an_association_class_shows_its_ends_and_members_in_properties_and_takes_membe
         for label in ["Association class · model, in every diagram", "End at Customer", "End at Product", "Attributes · 1", "+ stars : Integer"] {
             assert!(shown.iter().any(|t| t == label), "{label} is shown in {shown:?}");
         }
-        // Its name renames it as the classifier it is, a sibling's name refused.
         let ac_id = archforge_mof::Uuid::parse(&ac).unwrap();
         let renamed = archforge_ui_egui::testing::run(
             r.h.state_mut(),
@@ -9915,7 +8826,6 @@ fn an_association_class_shows_its_ends_and_members_in_properties_and_takes_membe
             serde_json::json!({ "association_class": ac, "name": "Customer" }),
         );
         assert!(renamed.is_err_and(|e| e.contains("a class named Customer")));
-        // A new attribute typed on the card through its adorner, as on a class's card.
         let at = rect_of(&r.h, "workspace.canvas.adorn.add-attribute").center();
         click(&mut r.h, at);
         assert!(uml_of(r.h.state()).inline.as_ref().is_some_and(|i| i.edit.target.is_none() && i.edit.class == ac_id));
@@ -9924,7 +8834,6 @@ fn an_association_class_shows_its_ends_and_members_in_properties_and_takes_membe
         key(&mut r.h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(member_rows(&r.h, ac_id, false), ["+ stars : Integer", "+ text"]);
         key(&mut r.h, egui::Key::Escape, egui::Modifiers::NONE);
-        // ⇧⌘↩ opens an operation's row.
         key(&mut r.h, egui::Key::Enter, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
         assert!(uml_of(r.h.state()).inline.as_ref().is_some_and(|i| i.edit.kind == uml_panel::MemberKind::Operation));
         r.h.event(egui::Event::Text("publish".into()));
@@ -9937,8 +8846,6 @@ fn an_association_class_shows_its_ends_and_members_in_properties_and_takes_membe
     }
 }
 
-/// Remove from this diagram takes the association class's line and card away and keeps it in the
-/// model; Delete from the model asks first, then deletes it with both. In light and dark.
 #[test]
 fn removing_an_association_class_from_the_diagram_takes_its_line_and_card_and_deleting_it_asks_first() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9954,7 +8861,6 @@ fn removing_an_association_class_from_the_diagram_takes_its_line_and_card_and_de
         r.h.state_mut().session.as_mut().unwrap().undo().unwrap();
         r.h.run();
         assert_eq!(r.shown(), before, "one step");
-        // The line selected, Delete takes both from the diagram too.
         let at = r.line_middle() + egui::vec2(-60.0, 0.0);
         click(&mut r.h, at);
         assert_eq!(r.selection(), [ac.as_str()]);
@@ -9963,7 +8869,6 @@ fn removing_an_association_class_from_the_diagram_takes_its_line_and_card_and_de
         assert_eq!(r.association_classes(), ["Review"]);
         r.h.state_mut().session.as_mut().unwrap().undo().unwrap();
         r.h.run();
-        // Delete from the model: the dialog asks, then the element goes with its line and card.
         let at = r.line_middle() + egui::vec2(-60.0, 0.0);
         click(&mut r.h, at);
         key(&mut r.h, egui::Key::Delete, egui::Modifiers::SHIFT);
@@ -9975,9 +8880,6 @@ fn removing_an_association_class_from_the_diagram_takes_its_line_and_card_and_de
     }
 }
 
-/// On a diagram that draws an association class's line without its card (its classes placed there
-/// after it was made), Delete takes that line from the diagram and keeps the association class, its
-/// card on the other diagram untouched. In light and dark.
 #[test]
 fn delete_on_an_association_class_line_without_its_card_takes_the_line_from_that_diagram_only() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -9995,7 +8897,6 @@ fn delete_on_an_association_class_line_without_its_card_takes_the_line_from_that
         archforge_ui_egui::canvas::open(r.h.state_mut(), archforge_mof::Uuid::parse(&d2).unwrap());
         r.h.state_mut().canvas.fit_pending = true;
         r.h.run();
-        // The nodes of the second diagram, by their class's name.
         r.nodes.clear();
         let st = r.h.state().session.as_ref().unwrap().doc();
         for n in st.list(st.by_uuid(archforge_mof::Uuid::parse(&d2).unwrap()).unwrap(), archforge_diagram::diagram::NODE).unwrap().iter() {
@@ -10015,15 +8916,11 @@ fn delete_on_an_association_class_line_without_its_card_takes_the_line_from_that
     }
 }
 
-/// Delete on an association class's line never deletes it from the model, even with its card on no
-/// diagram at all: the line goes from this diagram, and only ⇧⌫ and its dialog delete. In light
-/// and dark.
 #[test]
 fn delete_on_an_association_class_line_with_its_card_on_no_diagram_keeps_it_in_the_model() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut r = reviews(theme);
         let (ac, _, card) = r.review();
-        // Its card off the diagram, then its line drawn again alone: no card anywhere.
         let d = r.diagram.clone();
         archforge_ui_egui::testing::run(r.h.state_mut(), "diagram.unplace", serde_json::json!({ "nodes": [card] })).unwrap();
         archforge_ui_egui::testing::run(r.h.state_mut(), "diagram.connect-all", serde_json::json!({ "diagram": d })).unwrap();
@@ -10040,10 +8937,6 @@ fn delete_on_an_association_class_line_with_its_card_on_no_diagram_keeps_it_in_t
     }
 }
 
-/// An association class with its card on one diagram and its line alone on another: deleting it
-/// from the first, the dialog says it disappears from both diagrams, each once. On the second, its
-/// line selected as a line (an agent's `view.select` takes an edge's id) is taken off by Delete and
-/// asked about by Shift+Delete, as the association class it shows. In light and dark.
 #[test]
 fn the_delete_dialog_counts_a_diagram_with_an_association_class_s_line_alone_and_a_selected_edge_resolves() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10058,7 +8951,6 @@ fn the_delete_dialog_counts_a_diagram_with_an_association_class_s_line_alone_and
         }
         run("diagram.connect-all", serde_json::json!({ "diagram": d2 }));
         r.h.run();
-        // On the first diagram, the card selected: Shift+Delete names both diagrams.
         let at = rect_of(&r.h, &format!("workspace.canvas.node.{card}")).center();
         click(&mut r.h, at);
         key(&mut r.h, egui::Key::Delete, egui::Modifiers::SHIFT);
@@ -10066,7 +8958,6 @@ fn the_delete_dialog_counts_a_diagram_with_an_association_class_s_line_alone_and
         assert_eq!(asked.diagrams, 2, "the card's diagram and the line's, each once");
         let at = rect_of(&r.h, "workspace.explorer.delete.cancel").center();
         click(&mut r.h, at);
-        // On the second, the line's edge selected by its own id.
         archforge_ui_egui::canvas::open(r.h.state_mut(), archforge_mof::Uuid::parse(&d2).unwrap());
         r.h.run();
         let edge = {
@@ -10094,8 +8985,6 @@ fn the_delete_dialog_counts_a_diagram_with_an_association_class_s_line_alone_and
     }
 }
 
-/// A class shown on two diagrams: Delete from the model says it disappears from both, asked from
-/// Models and from the canvas alike (AR-187). In light and dark.
 #[test]
 fn deleting_a_class_shown_on_two_diagrams_says_two_from_models_and_from_the_canvas() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10119,11 +9008,9 @@ fn deleting_a_class_shown_on_two_diagrams_says_two_from_models_and_from_the_canv
         s.execute("diagram.place", &place).unwrap();
         h.run();
         let two = vec!["It disappears from 2 diagrams.".to_string()];
-        // From Models, the class selected.
         select_named(&mut h, archforge_uml::CLASS, "Customer");
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         assert_eq!(asked_diagrams(&mut h), (2, two.clone()), "from Models");
-        // From the canvas, its card selected on the first diagram.
         archforge_ui_egui::canvas::open(h.state_mut(), first);
         h.run();
         let at = rect_of(&h, &format!("workspace.canvas.node.{}", nodes["Customer"])).center();
@@ -10134,9 +9021,6 @@ fn deleting_a_class_shown_on_two_diagrams_says_two_from_models_and_from_the_canv
     }
 }
 
-/// A selected association class's line shows its end handles though it has a card too: its end
-/// dragged onto another class moves there, and onto an interface it is refused in the user's words.
-/// In light and dark.
 #[test]
 fn an_association_class_s_selected_line_keeps_its_end_handles_and_reconnects() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10154,14 +9038,12 @@ fn an_association_class_s_selected_line_keeps_its_end_handles_and_reconnects() {
             let (a, b) = archforge_uml::figures::ends(st, st.by_uuid(archforge_mof::Uuid::parse(&ac).unwrap()).unwrap()).unwrap();
             (archforge_core::name_of(st, a), archforge_core::name_of(st, b))
         };
-        // Onto the interface Rated: refused and said; nothing changes.
         let revision = r.h.state().session.as_ref().unwrap().revision();
         let handle = rect_of(&r.h, "workspace.canvas.line-end.target").center();
         let to = r.at("Rated");
         drag(&mut r.h, handle, to);
         assert_eq!(r.h.state().canvas.notice.as_deref(), Some("An association class joins only classes"));
         assert_eq!(r.h.state().session.as_ref().unwrap().revision(), revision);
-        // Onto the class Store: the end moves there.
         let at = r.line_middle() + egui::vec2(-60.0, 0.0);
         click(&mut r.h, at);
         let handle = rect_of(&r.h, "workspace.canvas.line-end.target").center();
@@ -10171,9 +9053,6 @@ fn an_association_class_s_selected_line_keeps_its_end_handles_and_reconnects() {
     }
 }
 
-/// A line selected by its own id on one diagram never stands for the association class's line on
-/// another: with the first diagram's edge selected and the second diagram open, Delete and
-/// Shift+Delete leave the second's line and the model as they are.
 #[test]
 fn a_line_selected_on_another_diagram_is_not_taken_for_this_one_s() {
     let mut r = reviews(ThemeKind::Light);
@@ -10188,7 +9067,6 @@ fn a_line_selected_on_another_diagram_is_not_taken_for_this_one_s() {
     run("diagram.connect-all", serde_json::json!({ "diagram": d2 }));
     archforge_ui_egui::canvas::open(r.h.state_mut(), archforge_mof::Uuid::parse(&d2).unwrap());
     r.h.run();
-    // The first diagram's line selected by its edge's id, the second diagram open.
     archforge_ui_egui::testing::run(r.h.state_mut(), "view.select", serde_json::json!({ "ids": [edge] })).unwrap();
     r.h.state_mut().canvas.focused = true;
     r.h.run();
@@ -10200,8 +9078,6 @@ fn a_line_selected_on_another_diagram_is_not_taken_for_this_one_s() {
     assert_eq!(r.association_classes(), ["Review"]);
 }
 
-/// On a diagram without its card, an association class's line shows its name at its middle, as an
-/// association's name sits; with its card there, the name is on the card alone. In light and dark.
 #[test]
 fn an_association_class_line_without_its_card_shows_its_name_at_its_middle() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10226,9 +9102,6 @@ fn an_association_class_line_without_its_card_shows_its_name_at_its_middle() {
     }
 }
 
-/// An attribute typed on an association class's card with one of its ends' roles is refused under
-/// the row in the user's words, and a role typed in Properties with one of its attributes' names
-/// is said at the panel's foot; the model keeps what it had. In light and dark.
 #[test]
 fn an_association_class_s_attributes_and_end_roles_keep_apart_on_the_card_and_in_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10252,7 +9125,6 @@ fn an_association_class_s_attributes_and_end_roles_keep_apart_on_the_card_and_in
         assert_eq!(refused.as_deref(), Some("An end of this association class has the role reviewer; an attribute takes another name."));
         assert_eq!(member_rows(&r.h, ac_id, false), ["+ stars : Integer"], "nothing written");
         key(&mut r.h, egui::Key::Escape, egui::Modifiers::NONE);
-        // In Properties, the other end's role typed as the attribute's name.
         r.h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
         r.h.run();
         let at = rect_of(&r.h, "workspace.properties.end.1.role").center();
@@ -10270,8 +9142,6 @@ fn an_association_class_s_attributes_and_end_roles_keep_apart_on_the_card_and_in
     }
 }
 
-/// A realization whose implementing class is an association class reconnects its interface end
-/// onto another interface; dropped on a class it is refused in the user's words. In light and dark.
 #[test]
 fn a_realization_from_an_association_class_reconnects_its_interface_end() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10293,14 +9163,12 @@ fn a_realization_from_an_association_class_reconnects_its_interface_end() {
             let o = st.by_uuid(archforge_mof::Uuid::parse(&realization).unwrap()).unwrap();
             st.uuid(archforge_uml::figures::ends(st, o).unwrap().1).unwrap().to_string()
         };
-        // Onto a class: refused in the user's words, nothing changed.
         let revision = r.h.state().session.as_ref().unwrap().revision();
         let handle = rect_of(&r.h, "workspace.canvas.line-end.target").center();
         let to = r.at("Store");
         drag(&mut r.h, handle, to);
         assert_eq!(r.h.state().canvas.notice.as_deref(), Some("A class realizes only an interface"));
         assert_eq!(r.h.state().session.as_ref().unwrap().revision(), revision);
-        // Onto another interface: it moves there.
         let handle = rect_of(&r.h, "workspace.canvas.line-end.target").center();
         let to = rect_of(&r.h, &format!("workspace.canvas.node.{shown_node}")).center();
         drag(&mut r.h, handle, to);
@@ -10308,9 +9176,6 @@ fn a_realization_from_an_association_class_reconnects_its_interface_end() {
     }
 }
 
-/// A selected association's ends are set in Properties (role, navigable, aggregation, each one
-/// step, a refusal in the interface's words); its end dragged onto another class moves it and its
-/// line; Delete removes it, said with Undo.
 #[test]
 fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_class_and_delete_removes_it() {
     let (mut h, nodes) = related_sample();
@@ -10325,7 +9190,6 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     h.run();
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "End at Order") && texts.iter().any(|t| t == "End at Payment"), "{texts:?}");
-    // A role typed and Enter: written to the model, one step.
     let at = rect_of(&h, "workspace.properties.end.1.role").center();
     click(&mut h, at);
     h.event(egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND });
@@ -10334,11 +9198,7 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     let ends = |h: &mut Harness<'static, Shell>| related(h, "Payment").into_iter().find(|r| r["name"] == "paid by").unwrap()["ends"].clone();
     assert_eq!(ends(&mut h)[1]["role"], "settlement");
-    // Both ends navigable: each shows Navigable.
     assert!(ids(&h).contains(&"workspace.properties.end.0.navigable".to_string()));
-    // Composite on the Payment end: the Order end allows one, so it is fine. The Order end is now
-    // the whole's, where the diamond sits: it stops being navigable and shows no Navigable
-    // (owner decision); the Payment end keeps its own.
     let at = rect_of(&h, "workspace.properties.end.1.aggregation").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.1.aggregation.2").center();
@@ -10348,7 +9208,6 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     let found = ids(&h);
     assert!(!found.contains(&"workspace.properties.end.0.navigable".to_string()), "{found:?}");
     assert!(found.contains(&"workspace.properties.end.1.navigable".to_string()));
-    // Undo puts the plain association back, both ends navigable and both showing Navigable.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
     assert_eq!((ends(&mut h)[0]["navigable"].clone(), ends(&mut h)[1]["aggregation"].clone()), (serde_json::json!(true), serde_json::json!("none")));
@@ -10356,7 +9215,6 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert!(!ids(&h).contains(&"workspace.properties.end.0.navigable".to_string()));
-    // Shared on the Order end too is refused, and said in the interface's words (AR-442).
     let at = rect_of(&h, "workspace.properties.end.0.aggregation").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.0.aggregation.1").center();
@@ -10364,7 +9222,6 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     let said = archforge_ui_egui::i18n::tr("The other end has an aggregation already: only the part's end has one.");
     assert_eq!(h.state().panels.notice.as_ref(), Some(&said));
     assert_eq!(ends(&mut h)[0]["aggregation"], "none");
-    // The line's target end, at Payment, dragged onto Product: the association and its line move.
     let handle = rect_of(&h, "workspace.canvas.line-end.target").center();
     let to = rect_of(&h, &format!("workspace.canvas.node.{}", nodes["Product"])).center();
     drag(&mut h, handle, to);
@@ -10374,7 +9231,6 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     let edge = archforge_diagram::views_of(st, st.by_uuid(paid).unwrap()).1[0];
     let target = st.get(edge, archforge_diagram::edge::TARGET).unwrap().as_ref().unwrap();
     assert_eq!(st.uuid(target).unwrap().to_string(), nodes["Product"], "the line follows");
-    // Delete on the selected line removes it, said with Undo.
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [paid.to_string()] })).unwrap();
     h.run();
     let before = edge_count(&h);
@@ -10388,13 +9244,11 @@ fn a_selected_associations_ends_are_set_in_properties_its_end_drags_to_another_c
     assert_eq!(edge_count(&h), before);
 }
 
-/// The Models tree nests packages, lists members, and moves a class by a drag or by Properties.
 #[test]
 fn the_models_tree_nests_packages_lists_members_and_moves_a_class_by_drag_or_properties() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
     archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::open_sample).unwrap();
     h.run();
-    // A package added with Commerce selected goes inside it, its name open for typing.
     let commerce = select_named(&mut h, archforge_uml::PACKAGE, "Commerce");
     archforge_ui_egui::explorer::add(h.state_mut(), "package");
     let rename = h.state().explorer.rename.clone().expect("named in place");
@@ -10405,14 +9259,12 @@ fn the_models_tree_nests_packages_lists_members_and_moves_a_class_by_drag_or_pro
     let st = h.state().session.as_ref().unwrap().doc();
     let billing = st.alive().find(|o| archforge_core::name_of(st, *o) == "Billing").unwrap();
     assert_eq!(archforge_uml::commands::package_of(st, billing), st.by_uuid(commerce), "nested in Commerce");
-    // Expand all opens the packages and the classes: members show with their types.
     let at = rect_of(&h, "workspace.explorer.fold-all").center();
     click(&mut h, at);
     let rows = tree_labels(&h);
     for want in ["Commerce", "  Billing", "  Customer", "    id : Integer", "    email : String", "    rename()"] {
         assert!(rows.iter().any(|r| r == want), "{want} in {rows:?}");
     }
-    // Customer dragged onto Billing's row moves there; one undo puts it back.
     let customer = select_named(&mut h, archforge_uml::CLASS, "Customer");
     let billing_id = h.state().session.as_ref().unwrap().doc().uuid(billing).unwrap();
     let from = rect_of(&h, &format!("workspace.explorer.row.{customer}")).center();
@@ -10425,7 +9277,6 @@ fn the_models_tree_nests_packages_lists_members_and_moves_a_class_by_drag_or_pro
     assert_eq!(package_of(&h, customer).as_deref(), Some("Billing"), "notice {:?}", h.state().explorer.notice);
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     assert_eq!(package_of(&h, customer).as_deref(), Some("Commerce"));
-    // Properties' Package select moves Order into Billing.
     let order = select_named(&mut h, archforge_uml::CLASS, "Order");
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     h.run();
@@ -10438,13 +9289,11 @@ fn the_models_tree_nests_packages_lists_members_and_moves_a_class_by_drag_or_pro
     let at = rect_of(&h, &format!("workspace.properties.class.owner.{i}")).center();
     click(&mut h, at);
     assert_eq!(package_of(&h, order).as_deref(), Some("Billing"));
-    // On the Commerce diagram Order is now an outsider, its package named.
     let st = h.state().session.as_ref().unwrap().doc();
     let d = st.by_uuid(h.state().canvas.active.unwrap()).unwrap();
     let card = archforge_uml::figures::card(st, st.by_uuid(order).unwrap(), d).unwrap();
     assert!(card.elsewhere, "an outsider on Commerce's diagram");
     assert_eq!(card.eyebrow, archforge_diagram::figure::Text::Said("Class · {package}", vec![("package", "Billing".into())]));
-    // Billing removed: Order moves up to Commerce, said in the toast; undo brings Billing back.
     select_named(&mut h, archforge_uml::PACKAGE, "Billing");
     archforge_ui_egui::explorer::remove_selection(h.state_mut());
     assert!(h.state().explorer.delete.is_none(), "no dialog: nothing goes");
@@ -10454,8 +9303,6 @@ fn the_models_tree_nests_packages_lists_members_and_moves_a_class_by_drag_or_pro
     assert_eq!(package_of(&h, order).as_deref(), Some("Billing"));
 }
 
-/// A class's menu deletes it from the model, with its card and line, after asking; undo brings them
-/// back and redo deletes them again; Remove from this diagram keeps the class in the model.
 #[test]
 fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo() {
     let (mut h, d, _) = read_class_diagram("paid by");
@@ -10471,7 +9318,6 @@ fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo()
     };
     let customer = node_of(&h, "Customer");
     let lines_before = h.state().session.as_ref().unwrap().doc().list(d, archforge_diagram::diagram::EDGE).unwrap().len();
-    // A right click on a class opens its menu: Add attribute, Remove from this diagram, Delete from the model.
     let at = rect_of(&h, &customer).center();
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -10484,7 +9330,6 @@ fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo()
         assert!(found.contains(&format!("workspace.canvas.menu.{row}")), "{row}: {found:?}");
     }
     assert!(!found.iter().any(|i| i == "workspace.canvas.menu.related" || i == "workspace.canvas.menu.add-column"), "no table rows");
-    // Delete from the model asks first, naming what goes with it, then deletes.
     let at = rect_of(&h, "workspace.canvas.menu.delete").center();
     click(&mut h, at);
     let ask = h.state().explorer.delete.clone().expect("the dialog asks");
@@ -10498,7 +9343,6 @@ fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo()
     assert!(!ids(&h).contains(&customer), "and the diagram");
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(st.list(d, archforge_diagram::diagram::EDGE).unwrap().len(), lines_before - 1, "its line went with it");
-    // Undo brings the class, its card and its line back; redo deletes them again.
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
     assert!(class_named(&h, "Customer").is_some());
@@ -10506,7 +9350,6 @@ fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo()
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
     assert!(class_named(&h, "Customer").is_none());
-    // Remove from this diagram keeps the class in the model.
     let order = node_of(&h, "OrderLine");
     let at = rect_of(&h, &order).center();
     h.event(egui::Event::PointerMoved(at));
@@ -10520,8 +9363,6 @@ fn a_class_is_deleted_from_the_model_through_its_menu_and_comes_back_with_undo()
     assert!(class_named(&h, "OrderLine").is_some(), "the class stays in the model");
 }
 
-/// An end moved to another class drops, in the same step, what it no longer subsets, and the
-/// canvas says so in the user's words; a role edit afterwards writes. In light and dark.
 #[test]
 fn a_moved_end_drops_what_it_no_longer_subsets_and_says_so() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10552,10 +9393,6 @@ fn a_moved_end_drops_what_it_no_longer_subsets_and_says_so() {
     }
 }
 
-/// A qualifier is added on the Order end in Properties with the row editor, its type from the
-/// shared type selector; Apply is one undo step, the section says the end is qualified, the far
-/// end's multiplicity counts per qualifier value, and the box is drawn against Order on both
-/// diagrams; a second is moved up and removed, each one undo step. In light and dark.
 #[test]
 fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10569,7 +9406,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
             assert!(found.iter().any(|i| *i == format!("workspace.properties.end.0.qualifier.0.{id}")), "{theme:?}: {id} in {found:?}");
         }
         assert!(!found.iter().any(|i| i == "workspace.properties.end.0.qualifier.0.remove"), "a new one has no bin");
-        // The name takes the keyboard as the editor opens.
         h.event(egui::Event::Text("lineNo".into()));
         h.run();
         pick_type(&mut h, "workspace.properties.end.0.qualifier.0.type", "Integer");
@@ -10595,7 +9431,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
         let edge = edge_on(&h, &a, &made["diagram"]);
         assert!(ids(&h).iter().any(|i| *i == format!("workspace.canvas.edge.{edge}.qualifiers.0")), "the box at Order");
         assert!(!ids(&h).iter().any(|i| *i == format!("workspace.canvas.edge.{edge}.qualifiers.1")), "none at OrderLine");
-        // The box sits against Order's card, between it and the line.
         let st = h.state().session.as_ref().unwrap().doc();
         let order = st.by_uuid(archforge_mof::Uuid::parse(&made["Order"]).unwrap()).unwrap();
         let node = archforge_diagram::views_of(st, order).2[0];
@@ -10607,7 +9442,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
         assert_eq!(qualifier_rows(&h, &a)[0], Vec::<String>::new(), "one undo step");
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
-        // The same box on the second diagram: the content is the model's.
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&made["second"]).unwrap());
         h.run();
         let edge2 = edge_on(&h, &a, &made["second"]);
@@ -10615,7 +9449,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
         assert!(painted(&h).iter().any(|t| t == "lineNo : Integer"));
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [a] })).unwrap();
         h.run();
-        // A second qualifier, moved up with the editor's arrow, then removed with its bin.
         let at = rect_of(&h, "workspace.properties.end.0.qualifiers.add").center();
         click(&mut h, at);
         h.event(egui::Event::Text("kind".into()));
@@ -10637,7 +9470,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
         assert_eq!(qualifier_rows(&h, &a)[0], ["lineNo : Integer"]);
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(qualifier_rows(&h, &a)[0], ["kind", "lineNo : Integer"], "the removal is one step");
-        // A row's click selects the qualifier: Properties stays the association's, the row marked.
         uml_of_mut(h.state_mut()).qualifier = None;
         h.run();
         let at = rect_of(&h, "workspace.properties.end.0.qualifier.1").left_center() + egui::vec2(20.0, 0.0);
@@ -10651,8 +9483,6 @@ fn qualifiers_are_added_moved_and_removed_in_properties_and_boxed_on_the_line() 
     }
 }
 
-/// A selected qualifier draws its association's line selected, as its notation says the line goes
-/// with it (AR-127, AR-784); with its class selected instead the line is not. In light and dark.
 #[test]
 fn a_selected_qualifier_draws_its_associations_line_selected() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10676,11 +9506,6 @@ fn a_selected_qualifier_draws_its_associations_line_selected() {
     }
 }
 
-/// A selected qualifier of an association class draws the class's card selected with its line,
-/// the class being one element (AR-803): the ring without corner handles, the gestures still
-/// taking the qualifier alone, so a drag at the ring's corner leaves the card's size. With its
-/// class Order, or a plain association's qualifier, selected instead, the card is not ringed. In
-/// light and dark.
 #[test]
 fn a_selected_qualifier_of_an_association_class_draws_its_card_selected_too() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10713,7 +9538,6 @@ fn a_selected_qualifier_of_an_association_class_draws_its_card_selected_too() {
             h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [selected] })).unwrap();
             h.run();
             assert_eq!(ringed(&h), marked, "{theme:?}: the card drawn selected with {selected}");
-            // The plain association's line runs beside Pricing's, so only the others are read.
             if *selected != plain {
                 let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}")).expand(2.0);
                 assert_eq!(accent_path_in(&h, theme, line), marked, "{theme:?}: the line drawn selected with {selected}");
@@ -10724,16 +9548,12 @@ fn a_selected_qualifier_of_an_association_class_draws_its_card_selected_too() {
         let corner = rect_of(&h, &format!("workspace.canvas.node.{node}")).expand(4.0).right_bottom();
         drag(&mut h, corner, corner + egui::vec2(40.0, 30.0));
         assert_eq!(node_bounds(&h, &node), before, "{theme:?}: the card keeps its size");
-        // The class itself selected: its ring with its corner handles, as before.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [pricing] })).unwrap();
         h.run();
         assert!(ringed(&h) && corners(&h) == 4, "{theme:?}: the class selected shows its handles");
     }
 }
 
-/// The nested sample of the snapshot screen (D2), in light and dark: Priority nested in Order, its
-/// card above Order's on the open diagram reading its own name, the ⊕ line's route between the two
-/// cards, Models listing it under Order with `nested`, and its Properties naming Order as its owner.
 #[test]
 fn the_nested_sample_shows_its_owner_in_models_properties_and_on_the_canvas() {
     use egui_kittest::kittest::Queryable;
@@ -10760,11 +9580,6 @@ fn the_nested_sample_shows_its_owner_in_models_properties_and_on_the_canvas() {
     }
 }
 
-/// Template parameters (design page 08, C1 and C4) are added in Properties with the row editor:
-/// T as a class parameter, then Key whose Kind menu lists the supported kinds and Value and
-/// Operation disabled, never picked, with Integer as its default; each Apply one undo step; the
-/// signature box sits over the card's top-right corner on both diagrams; Key moved up, renamed and
-/// removed with the bin. In light and dark.
 #[test]
 fn template_parameters_are_edited_in_properties_and_boxed_on_both_diagrams() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10792,14 +9607,12 @@ fn template_parameters_are_edited_in_properties_and_boxed_on_both_diagrams() {
         for said in ["Template parameters · 1", "T : Class", "Class · template, 1 parameter · model, in every diagram"] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
-        // T types Repository's own members alone: its type menus offer it, noted, and no other's do.
         let st = h.state().session.as_ref().unwrap().doc();
         let r = st.by_uuid(archforge_mof::Uuid::parse(&repo).unwrap()).unwrap();
         let inside = uml_panel::type_choices(st, Some(r));
         assert_eq!(inside.get(1).map(|(l, _)| l.as_str()), Some("T"), "nearest first: {inside:?}");
         assert_eq!(uml_panel::type_notes(st, &inside).get(1).cloned(), Some(vec!["template parameter".to_string()]));
         assert!(!uml_panel::type_choices(st, None).iter().any(|(l, _)| l == "T"), "never outside the template");
-        // Key: the Kind menu offers the supported kinds; Value and Operation are named, disabled.
         let at = rect_of(&h, "workspace.properties.class.templateParameters.add").center();
         click(&mut h, at);
         h.event(egui::Event::Text("Key".into()));
@@ -10823,7 +9636,6 @@ fn template_parameters_are_edited_in_properties_and_boxed_on_both_diagrams() {
         let at = rect_of(&h, "workspace.properties.class.templateParameter.1.apply").center();
         click(&mut h, at);
         assert_eq!(signature_of(&h, &repo), ["T : Class", "Key : DataType = Integer"]);
-        // The box over the card's top-right corner, on both diagrams: the content is the model's.
         for d in ["diagram", "second"] {
             archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&made[d]).unwrap());
             h.run();
@@ -10833,7 +9645,6 @@ fn template_parameters_are_edited_in_properties_and_boxed_on_both_diagrams() {
             assert!(sig.contains(card.right_top()) && sig.right() > card.right() && sig.top() < card.top(), "{d}: {sig:?} over {card:?}");
             assert!(painted(&h).iter().any(|t| t == "Key : DataType = Integer"), "{d}");
         }
-        // Key moved up with the editor's arrow, renamed, then removed with its bin.
         h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [repo] })).unwrap();
         h.run();
         let row = rect_of(&h, "workspace.properties.class.templateParameter.1").left_center() + egui::vec2(20.0, 0.0);
@@ -10864,11 +9675,6 @@ fn template_parameters_are_edited_in_properties_and_boxed_on_both_diagrams() {
     }
 }
 
-/// A template binding is drawn from OrderRepository to Repository (design page 08, C3): releasing it
-/// opens the draft in Properties, which shows unfolded, and writes nothing; Apply with T still to pick is refused naming
-/// it, the draft kept; Cancel, and Escape, leave the model and its history as they were; with T
-/// picked, Apply adds the binding, its line and its label as one undo step and selects it, Key on
-/// its default. In light and dark.
 #[test]
 fn a_template_binding_is_drawn_and_applied_from_its_draft() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10881,7 +9687,6 @@ fn a_template_binding_is_drawn_and_applied_from_its_draft() {
             archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_relate::connect(cx, d, from, to));
             h.run();
         };
-        // Another panel, folded away, gives way to the draft in Properties.
         (h.state_mut().state.panel, h.state_mut().state.panel_collapsed) = (archforge_shell_api::state::Panel::Skills, true);
         draw(&mut h);
         assert_eq!(
@@ -10903,13 +9708,11 @@ fn a_template_binding_is_drawn_and_applied_from_its_draft() {
         for id in ["bound", "template", "substitution.0.argument", "substitution.1.argument", "apply", "cancel"] {
             assert!(ids(&h).iter().any(|i| *i == format!("workspace.properties.templateBinding.{id}")), "{id}");
         }
-        // Apply with T to pick: refused, said, the draft kept.
         let at = rect_of(&h, "workspace.properties.templateBinding.apply").center();
         click(&mut h, at);
         assert!(painted(&h).iter().any(|t| t.contains("T needs an argument: pick a class.")), "{:?}", painted(&h));
         assert!(ids(&h).iter().any(|i| i == "workspace.properties.templateBinding.refusal"));
         assert!(uml_of(h.state()).binding.is_some() && bindings_in(&h).is_empty());
-        // Cancel leaves nothing; so does Escape.
         let at = rect_of(&h, "workspace.properties.templateBinding.cancel").center();
         click(&mut h, at);
         assert!(uml_of(h.state()).binding.is_none() && bindings_in(&h).is_empty());
@@ -10917,7 +9720,6 @@ fn a_template_binding_is_drawn_and_applied_from_its_draft() {
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(uml_of(h.state()).binding.is_none() && bindings_in(&h).is_empty());
         assert_eq!(h.state().session.as_ref().unwrap().undo_label().map(str::to_string), undo, "{theme:?}: the history as it was");
-        // T picked from its selector (Entity, Order, OrderRepository, Repository), then Apply.
         draw(&mut h);
         pick_entry(&mut h, "workspace.properties.templateBinding.substitution.0.argument", "1");
         let at = rect_of(&h, "workspace.properties.templateBinding.apply").center();
@@ -10938,11 +9740,6 @@ fn a_template_binding_is_drawn_and_applied_from_its_draft() {
     }
 }
 
-/// A press on the canvas away from UML's menu of generalization lines closes it (AR-789): opened by
-/// a right click on one of three selected lines, it goes with a click on another of them, though the
-/// selection that click leaves still holds a generalization the menu could act on. The menu reads a
-/// press outside it itself too, so this holds the outcome whichever of the two ends it. In light
-/// and dark.
 #[test]
 fn a_press_on_the_canvas_closes_umls_line_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10969,8 +9766,6 @@ fn a_press_on_the_canvas_closes_umls_line_menu() {
     }
 }
 
-/// A generalization set's label says its whole text after "Generalization set" while the pointer is
-/// on it (AR-129), in the words UML gives the label as it draws it (AR-789). In light and dark.
 #[test]
 fn a_generalization_sets_label_says_its_hover_text_in_umls_words() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -10983,7 +9778,6 @@ fn a_generalization_sets_label_says_its_hover_text_in_umls_words() {
         let labels = h.state().canvas.extra_labels.clone();
         let hover = "Generalization set method {complete, overlapping}";
         assert_eq!(labels.iter().map(|l| (l.element, l.hover.as_str())).collect::<Vec<_>>(), [(set, hover)], "{theme:?}");
-        // The canvas says it while the pointer rests on the label.
         let before = painted(&h).iter().filter(|t| *t == hover).count();
         h.event(egui::Event::PointerMoved(labels[0].rect.center()));
         for _ in 0..40 {
@@ -10993,9 +9787,6 @@ fn a_generalization_sets_label_says_its_hover_text_in_umls_words() {
     }
 }
 
-/// The canvas draws UML's draft of a template binding where the drafts go (AR-789): accent dashes
-/// from OrderRepository to Repository, the open arrow's tip on Repository's border; none once the
-/// draft is cancelled. In light and dark.
 #[test]
 fn the_canvas_draws_a_template_bindings_draft_with_its_arrow_at_the_template() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11008,7 +9799,6 @@ fn the_canvas_draws_a_template_bindings_draft_with_its_arrow_at_the_template() {
         h.run();
         let segments = accent_segments(&h);
         assert!(segments.len() > 3, "{theme:?}: dashes and an arrow, {segments:?}");
-        // The arrow's two strokes meet at its tip; no dash shares an end with another.
         let tips: Vec<egui::Pos2> = segments
             .iter()
             .enumerate()
@@ -11025,14 +9815,9 @@ fn the_canvas_draws_a_template_bindings_draft_with_its_arrow_at_the_template() {
     }
 }
 
-/// A card typed on is drawn grown by the new row, as its notation's draft says (AR-789): Catalog's
-/// card is drawn taller than its node while a new attribute is typed on it. In light and dark.
 #[test]
 fn the_canvas_draws_a_card_grown_by_the_row_typed_on_it() {
-    /// The tallest filled rectangle drawn from the node's top left corner, as wide: the card's
-    /// body.
     fn drawn_height(h: &Harness<'static, Shell>, node: egui::Rect) -> f32 {
-        /// Raises `out` to the height of each such rectangle in `s` and the shapes it holds.
         fn walk(s: &egui::Shape, node: egui::Rect, out: &mut f32) {
             match s {
                 egui::Shape::Rect(r) if (r.rect.min - node.min).length() < 0.5 && (r.rect.width() - node.width()).abs() < 0.5 => {
@@ -11065,9 +9850,6 @@ fn the_canvas_draws_a_card_grown_by_the_row_typed_on_it() {
     }
 }
 
-/// An n-ary association's card is UML's to draw (AR-128): the canvas records it as drawn by UML's
-/// kind, and its diamond, filled with the canvas's colour, has its corners at the middles of its
-/// node's sides. In light and dark.
 #[test]
 fn umls_kind_draws_an_n_ary_associations_diamond_as_its_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11086,9 +9868,6 @@ fn umls_kind_draws_an_n_ary_associations_diamond_as_its_card() {
     }
 }
 
-/// The Relationship menu lists N-ary association after Association class, below a separator of
-/// its own, its sample a line with a small diamond; a pick arms the tool with it (AR-128, A2). In
-/// light and dark.
 #[test]
 fn the_relationship_menu_lists_n_ary_association_after_association_class_below_a_separator() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11108,11 +9887,6 @@ fn the_relationship_menu_lists_n_ary_association_after_association_class_below_a
     }
 }
 
-/// Drawn with three classes and Enter, the n-ary association is one undo step: nothing is in the
-/// model while the draft grows, the hint counts its ends, Properties shows the draft; finished, the
-/// association, its diamond and a leg per end are there, selected, and undo and redo take and give
-/// it whole. With four, a double click on the last class finishes it the same way. In light and
-/// dark.
 #[test]
 fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11134,7 +9908,6 @@ fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() 
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");
         }
         assert!(ids_of(&h).iter().any(|i| i == "workspace.canvas.gestureHint"), "the hint bar");
-        // Enter with two ends finishes nothing.
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(naries(&h).is_empty() && revision(&h) == before, "{theme:?}: nothing before three ends");
         let at = card(&h, &ids["catalog"]);
@@ -11155,7 +9928,6 @@ fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() 
         h.state_mut().session.as_mut().unwrap().redo().unwrap();
         h.run();
         assert_eq!((naries(&h).len(), diamonds_here(&h), legs_on(&h, None)), (1, 1, 3), "{theme:?}: redo gives it whole");
-        // Four ends, the last by a double click.
         let order = {
             let s = h.state_mut().session.as_mut().unwrap();
             let st = s.doc();
@@ -11186,9 +9958,6 @@ fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() 
     }
 }
 
-/// A frame of an n-ary association drafted reads the cards it picked and the card under the pointer
-/// where the canvas's index holds them, as the canvas draws them (AR-946): with two ends picked and
-/// the pointer over a third class, a frame of the diagram as it was measures no card.
 #[test]
 fn a_frame_of_an_n_ary_draft_measures_no_card_again() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, false);
@@ -11209,8 +9978,6 @@ fn a_frame_of_an_n_ary_draft_measures_no_card_again() {
     }
 }
 
-/// Backspace drops the draft's last end; Escape, another tool, a click on empty canvas and another
-/// diagram each drop the draft, leaving the model as it was and no draft for the next gesture.
 #[test]
 fn backspace_drops_the_last_end_and_every_cancel_leaves_nothing_behind() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, false);
@@ -11227,15 +9994,12 @@ fn backspace_drops_the_last_end_and_every_cancel_leaves_nothing_behind() {
     key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
     assert!(matches!(&uml_of(h.state()).nary, Some(uml_nary::Nary::Draft { ends, .. }) if ends.len() == 1), "Backspace drops one");
     assert!(painted(&h).iter().any(|t| t == "N-ary association · 1 end — click a class for the next end"), "the singular");
-    // Escape.
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).nary.is_none() && h.state().canvas.tool == archforge_shell_api::canvas::Tool::Select, "Escape cancels");
-    // Another tool.
     start(&mut h);
     let at = rect_of(&h, "workspace.tools.select").center();
     click(&mut h, at);
     assert!(uml_of(h.state()).nary.is_none(), "another tool cancels");
-    // Another kind of relationship.
     start(&mut h);
     let at = rect_of(&h, "workspace.tools.relationship-kinds").center();
     click(&mut h, at);
@@ -11243,12 +10007,10 @@ fn backspace_drops_the_last_end_and_every_cancel_leaves_nothing_behind() {
     click(&mut h, at);
     h.run();
     assert!(uml_of(h.state()).nary.is_none(), "another kind cancels");
-    // Empty canvas.
     start(&mut h);
     let empty = rect_of(&h, "workspace.canvas").left_bottom() + egui::vec2(60.0, -200.0);
     click(&mut h, empty);
     assert!(uml_of(h.state()).nary.is_none(), "a click on empty canvas cancels");
-    // Another diagram, and back: no draft comes back.
     start(&mut h);
     let commerce = h.state().canvas.tabs[0];
     archforge_ui_egui::canvas::open(h.state_mut(), commerce);
@@ -11261,8 +10023,6 @@ fn backspace_drops_the_last_end_and_every_cancel_leaves_nothing_behind() {
     assert!(naries(&h).is_empty());
 }
 
-/// Before the first end is clicked, Backspace is not the draft's: it reaches the selection's
-/// removal, so a selected card leaves the diagram as it does with any other tool.
 #[test]
 fn backspace_before_the_first_end_removes_the_selection_as_ever() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, false);
@@ -11283,8 +10043,6 @@ fn backspace_before_the_first_end_removes_the_selection_as_ever() {
     assert!(naries(&h).is_empty(), "and nothing n-ary was made");
 }
 
-/// A class clicked twice gives two ends at it, told apart by their roles; a data type is refused at
-/// the canvas's top and adds no end.
 #[test]
 fn a_class_clicked_twice_gives_two_ends_of_one_type_and_a_data_type_is_refused() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, false);
@@ -11320,8 +10078,6 @@ fn a_class_clicked_twice_gives_two_ends_of_one_type_and_a_data_type_is_refused()
     assert_eq!(legs_on(&h, None), 3, "two legs to one card");
 }
 
-/// A click on a leg and a click on the diamond both select the one association; Properties shows
-/// its name, its package and its ends, and its kind line counts them. In light and dark.
 #[test]
 fn a_leg_and_the_diamond_both_select_the_n_ary_association() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11352,9 +10108,6 @@ fn a_leg_and_the_diamond_both_select_the_n_ary_association() {
     }
 }
 
-/// An n-ary association's legs draw selected with it, a click on one standing for the association
-/// (AR-128, AR-784), and a right click on a leg opens the association's menu as one on its diamond
-/// does. In light and dark.
 #[test]
 fn an_n_ary_associations_legs_draw_selected_with_it_and_a_leg_opens_its_menu() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11381,8 +10134,6 @@ fn an_n_ary_associations_legs_draw_selected_with_it_and_a_leg_opens_its_menu() {
     }
 }
 
-/// A press on a right-angled leg's segment slides it and selects the n-ary association, as a
-/// click on the leg does (AR-128, AR-784). In light and dark.
 #[test]
 fn a_right_angled_legs_segment_slid_selects_its_n_ary_association() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11411,9 +10162,6 @@ fn a_right_angled_legs_segment_slid_selects_its_n_ary_association() {
     }
 }
 
-/// An n-ary association's end selected on its own, as `view.select` can select it from the command
-/// line or an agent, shows no handles on its leg's line: the leg moves only its class end, by the
-/// association's own leg handle (AR-128, AR-784). In light and dark.
 #[test]
 fn an_n_ary_end_selected_on_its_own_shows_no_line_end_handles() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11430,8 +10178,6 @@ fn an_n_ary_end_selected_on_its_own_shows_no_line_end_handles() {
     }
 }
 
-/// Add end, from the Ends `+`, arms the next class click: it adds an end there with its leg, one
-/// undo step; the hint says what the click does.
 #[test]
 fn add_end_from_the_plus_takes_the_next_class_clicked() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
@@ -11448,14 +10194,12 @@ fn add_end_from_the_plus_takes_the_next_class_clicked() {
     assert!(uml_of(h.state()).nary.is_none(), "one class only");
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     assert_eq!(naries(&h)[0].1.len(), 3, "one step");
-    // Escape right after the `+` cancels it, the canvas taking the keys.
     h.run();
     let at = rect_of(&h, "workspace.properties.association.ends.add").center();
     click(&mut h, at);
     assert!(uml_of(h.state()).nary.is_some(), "armed again");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).nary.is_none(), "Escape cancels Add end from the panel too");
-    // From the diamond's menu too; Escape cancels it.
     h.run();
     let at = card(&h, &ids["diamond"]);
     right_click(&mut h, at);
@@ -11467,7 +10211,6 @@ fn add_end_from_the_plus_takes_the_next_class_clicked() {
     assert!(uml_of(h.state()).nary.is_some(), "armed");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(uml_of(h.state()).nary.is_none(), "Escape cancels Add end");
-    // Delete from the model asks first, the dialog naming the association asked from its diamond.
     h.run();
     let at = card(&h, &ids["diamond"]);
     right_click(&mut h, at);
@@ -11479,7 +10222,6 @@ fn add_end_from_the_plus_takes_the_next_class_clicked() {
     let at = rect_of(&h, "workspace.explorer.delete.cancel").center();
     click(&mut h, at);
     assert_eq!(naries(&h).len(), 1, "nothing deleted before the dialog is confirmed");
-    // Remove from this diagram takes the diamond off the diagram, the association kept.
     let at = card(&h, &ids["diamond"]);
     right_click(&mut h, at);
     let at = rect_of(&h, "workspace.canvas.menu.remove").center();
@@ -11488,8 +10230,6 @@ fn add_end_from_the_plus_takes_the_next_class_clicked() {
     assert_eq!(naries(&h).len(), 1, "the association stays in the model");
 }
 
-/// A selected leg's class end drags onto another class, moving that end there with its leg; the
-/// end editor's Type moves it back, one undo step with the rest.
 #[test]
 fn a_leg_end_drags_onto_another_class_and_the_type_select_moves_it_back() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
@@ -11516,7 +10256,6 @@ fn a_leg_end_drags_onto_another_class_and_the_type_select_moves_it_back() {
     let leg = archforge_diagram::views_of(st, end).1[0];
     let target = st.get(leg, archforge_diagram::edge::TARGET).unwrap().as_ref().unwrap();
     assert_eq!(st.uuid(target).unwrap().to_string(), order, "the leg follows");
-    // Back with Type.
     let at = rect_of(&h, "workspace.properties.end.2.edit").center();
     click(&mut h, at);
     let at = rect_of(&h, "workspace.properties.end.2.type").center();
@@ -11530,8 +10269,6 @@ fn a_leg_end_drags_onto_another_class_and_the_type_select_moves_it_back() {
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Set association end"));
 }
 
-/// A change made while a leg's end is dragged, as an agent's, makes the drop stale: it is refused
-/// and the agent's change stays.
 #[test]
 fn a_leg_end_dropped_after_the_model_changed_is_refused() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
@@ -11561,8 +10298,6 @@ fn a_leg_end_dropped_after_the_model_changed_is_refused() {
     assert_eq!(h.state().canvas.notice.as_deref(), Some(stale));
 }
 
-/// Delete with the association selected removes its diamond and legs from this diagram only;
-/// Shift+Delete asks first and deletes it with its ends everywhere.
 #[test]
 fn remove_from_this_diagram_keeps_the_n_ary_association_and_delete_from_the_model_asks_first() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
@@ -11586,8 +10321,6 @@ fn remove_from_this_diagram_keeps_the_n_ary_association_and_delete_from_the_mode
     assert!(st.by_uuid(archforge_mof::Uuid::parse(&a).unwrap()).is_none_or(|o| !st.is_alive(o)));
 }
 
-/// Two diagrams stay in step: an end added on one draws its leg on the other where both show the
-/// diamond and the class; a class dragged onto a diagram that shows the diamond comes with its leg.
 #[test]
 fn two_diagrams_show_the_same_n_ary_association_and_a_dropped_class_brings_its_leg() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
@@ -11620,7 +10353,6 @@ fn two_diagrams_show_the_same_n_ary_association_and_a_dropped_class_brings_its_l
     let at = card(&h, &ids["product"]);
     click(&mut h, at);
     assert_eq!((legs_on(&h, None), legs_on(&h, Some(&second))), (4, 4), "the new leg on both diagrams");
-    // Catalog off this diagram and dropped back: its leg comes with it.
     h.state_mut().session.as_mut().unwrap().execute("diagram.unplace", &serde_json::json!({ "nodes": [ids["catalog"]] })).unwrap();
     h.run();
     assert_eq!(legs_on(&h, None), 3);
@@ -11632,14 +10364,6 @@ fn two_diagrams_show_the_same_n_ary_association_and_a_dropped_class_brings_its_l
     assert_eq!(legs_on(&h, None), 4, "the dropped class brings its leg");
 }
 
-/// Stereotypes applied (AR-135, design page 08, F3 and F4), in light and dark: Order's Properties
-/// have a Stereotypes section whose `+` opens the picker, Entity to apply, Id, Reference and Tracked
-/// disabled with why; a refused row picks nothing; typing filters and Enter applies, one undo step,
-/// `«Entity»` after Order's row in Models and in its card's eyebrow. Each property has a control
-/// fitting its type: cached a select showing its default with the `default` tag, table a field; a
-/// value typed and entered is set in one step, a select's pick too, and its Default row clears it; a
-/// value that does not read stays in its field with the reason under it, nothing written. Show
-/// stereotype values on this diagram lists the values on the card; the bin takes the stereotype off.
 #[test]
 fn stereotypes_are_applied_and_their_values_edited_in_properties() {
     use egui_kittest::kittest::Queryable;
@@ -11659,7 +10383,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         h.run();
         assert!(painted_has(&h, "Stereotypes · 0"), "{theme:?}: {:?}", painted(&h));
         assert!(painted_has(&h, "None applied yet. + offers the stereotypes of the profiles applied to Commerce or a package around it."));
-        // F4: the picker.
         let at = rect_of(&h, uml_stereotypes::ADD_ID).center();
         click(&mut h, at);
         assert_eq!(h.state().panels.menu, Some(uml_state::menus::STEREOTYPE_PICK));
@@ -11675,7 +10398,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         let at = rect_of(&h, &id_row).center();
         click(&mut h, at);
         assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "a refused row picks nothing");
-        // Typing filters; Enter applies the first that applies.
         h.event(egui::Event::Text("ent".into()));
         h.run();
         assert!(!ids(&h).contains(&id_row), "{theme:?}: filtered out");
@@ -11687,7 +10409,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         assert!(painted_has(&h, "Stereotypes · 1") && painted_has(&h, "«Entity»") && painted_has(&h, "Persistence"));
         assert!(painted_has(&h, "default"), "{theme:?}: cached shows its default with the tag");
         assert!(h.query_by_label("cached: false (default)").is_some(), "the select's accessible name says the default");
-        // F3: a value typed in its field, one step.
         let (table, cached) = {
             let st = h.state().session.as_ref().unwrap().doc();
             let props = archforge_uml::profiles::properties(st, st.by_uuid(archforge_mof::Uuid::parse(&entity).unwrap()).unwrap());
@@ -11704,7 +10425,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
             archforge_uml::applications::shown(st, i, st.by_uuid(p).unwrap())
         };
         assert_eq!(shown(&h, table).as_deref(), Some("\"orders\""));
-        // A select's pick sets it, its Default row clears it.
         let at = rect_of(&h, &field(cached)).center();
         click(&mut h, at);
         let at = rect_of(&h, &format!("{}.1", field(cached))).center();
@@ -11716,7 +10436,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         let at = rect_of(&h, &format!("{}.0", field(cached))).center();
         click(&mut h, at);
         assert_eq!(shown(&h, cached), None, "{theme:?}: back to its default, unset");
-        // A value that does not read stays in its field with the reason; nothing is written.
         let rows_p = archforge_mof::Uuid::parse(&rows_p).unwrap();
         let before = h.state().session.as_ref().unwrap().revision();
         type_into(&mut h, &field(rows_p), "many");
@@ -11724,7 +10443,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "{theme:?}: nothing written");
         assert!(painted_has(&h, "many is no value of rows. A whole number, such as 42 or -7."), "{theme:?}: {:?}", painted(&h));
         assert!(ids(&h).contains(&format!("{}.refusal", field(rows_p))));
-        // Models and the card say «Entity».
         assert!(painted_has(&h, "«Entity»"));
         let card = {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -11734,7 +10452,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         };
         assert_eq!(card.eyebrow, archforge_diagram::figure::Text::Plain("«Entity»".into()));
         assert_eq!(card.compartments.len(), 2, "no values while the diagram hides them");
-        // Show stereotype values on this diagram: Order's card lists table, and grows to show it.
         uml_of_mut(h.state_mut()).stereotypes.value = None;
         let height = |h: &Harness<'static, Shell>| {
             let st = h.state().session.as_ref().unwrap().doc();
@@ -11748,7 +10465,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
         assert!(height(&h) > low, "{theme:?}: the card grew to show its values");
         h.run();
         assert!(painted_has(&h, "table = \"orders\""), "{theme:?}: {:?}", painted(&h));
-        // The bin takes it off; the stereotype stays.
         let at = rect_of(&h, &format!("{}.{entity}.remove", uml_stereotypes::APPLIED_ID)).center();
         click(&mut h, at);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Unapply stereotype"));
@@ -11757,11 +10473,6 @@ fn stereotypes_are_applied_and_their_values_edited_in_properties() {
     }
 }
 
-/// A return by zoom shows the diagram as it was left when that view is sound (AR-668): Top, left
-/// at a view of its own by opening Sales, comes back at exactly that view, at the least zoom, 10 %,
-/// too. A view in which Sales' card covers most of the canvas, a saved zoom outside the zoom range,
-/// or a pan that is not finite is no view to restore: the return lands at 100 % with Sales' card
-/// centred instead.
 #[test]
 fn a_return_by_zoom_restores_the_view_it_was_left_with_while_that_view_is_sound() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11802,11 +10513,6 @@ fn a_return_by_zoom_restores_the_view_it_was_left_with_while_that_view_is_sound(
     }
 }
 
-/// A return by zoom measures the view it would restore on the canvas as it is at the return
-/// (AR-668): Top, left by ⌘↓-style entry into Sales at a view that shows Sales' card in part,
-/// covering less than [`uml_package_nav::ENTER_COVER`] of the canvas, comes back at 100 % with
-/// the card centred once the window has shrunk so far that the card would cover more at that view,
-/// or, near the canvas's right edge, would be out of view entirely.
 #[test]
 fn a_return_by_zoom_measures_the_saved_view_on_the_window_it_returns_to() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11815,11 +10521,9 @@ fn a_return_by_zoom_measures_the_saved_view_on_the_window_it_returns_to() {
             let (top, sales, card, sales_d) = top_with_sales(&mut h, (480, 300), &[]);
             archforge_ui_egui::canvas::open(h.state_mut(), top);
             h.run();
-            // Sales' card at the canvas's top left, or with only its left 100 points in view at the right.
             let width = rect_of(&h, "workspace.canvas").width();
             let left = if case == "covering" { 20.0 } else { width - 100.0 };
             let view = (egui::vec2(left - 200.0 * zoom, 20.0 - 160.0 * zoom), zoom);
-            // The share of the canvas Sales' card covers at `view`.
             let share = |h: &Harness<'static, Shell>| {
                 let canvas = rect_of(h, "workspace.canvas");
                 let shown = egui::Rect::from_min_size(canvas.min + view.0 + egui::vec2(200.0, 160.0) * zoom, egui::vec2(480.0, 300.0) * zoom);
@@ -11845,11 +10549,6 @@ fn a_return_by_zoom_measures_the_saved_view_on_the_window_it_returns_to() {
     }
 }
 
-/// A view a zoom entry was made at shows the package covering most of the canvas, so a return
-/// there would let the next zoom-in tick enter again (AR-668, delegated UX decision): zooming in
-/// on Sales' card until Sales opens, then out again, lands Top at 100 % with the card centred, and
-/// one tick of zooming in on the card then stays on Top. So it does when the window grew while
-/// Sales was open, though the card then covers less of the larger canvas at the entry's view.
 #[test]
 fn a_return_to_the_view_a_zoom_entry_left_centres_the_package_and_the_next_tick_stays() {
     for (theme, grown) in [(ThemeKind::Light, false), (ThemeKind::Dark, false), (ThemeKind::Light, true), (ThemeKind::Dark, true)] {
@@ -11883,10 +10582,6 @@ fn a_return_to_the_view_a_zoom_entry_left_centres_the_package_and_the_next_tick_
     }
 }
 
-/// A return by zoom measures the view it would restore as zooming in does, by every package card
-/// (AR-668): Top, left by ⌘↓-style entry into Sales at a view where Archive's card covers most of
-/// the canvas and Sales' card shows in part, lands at 100 % with Sales' card centred instead, and
-/// one tick of zooming in on Archive then stays on Top.
 #[test]
 fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11900,7 +10595,6 @@ fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
         let archive_d = own_diagram(s, archive);
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.run();
-        // Archive's card fills the canvas from 120 points in, Sales' card's right 60 points in view.
         let zoom = 3.0;
         (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = (egui::vec2(120.0 - 460.0 * zoom, 40.0 - 160.0 * zoom), zoom);
         h.run();
@@ -11927,13 +10621,6 @@ fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
     }
 }
 
-/// A return to a diagram that no longer shows the package left fits that diagram's content, though
-/// its saved view was sound (AR-668): Top, left at 60 % by entering Sales, loses Sales' card; the
-/// return shows both classes far apart in view, below 100 %. Emptied entirely, Top shows at 100 %
-/// from its top left, as an empty diagram fits. So does Top as the owning parent's default when
-/// Sales' diagram was opened directly, with no route back. Classes too far apart to show whole
-/// even at the least zoom, 1 %, fit down to it, one of them in the canvas's centre, never the empty
-/// space between them (AR-762).
 #[test]
 fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11961,7 +10648,6 @@ fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
                 assert_eq!((c.pan, c.zoom), (egui::Vec2::ZERO, 1.0), "{theme:?} routed {routed}: the empty diagram from its top left");
             } else if far[1] > 4000 {
                 assert_eq!(c.zoom, archforge_shell_api::canvas::FIT_LEAST, "{theme:?}: too wide to fit, at the least zoom");
-                // The classes are 200 by 120 at x 0 and 400 000, as far from the middle: either will do.
                 let at = [100.0, 400_100.0].map(|x| c.pan + egui::vec2(x, 60.0) * c.zoom);
                 assert!(at.iter().any(|a| (*a - c.size / 2.0).length() < 1.0), "{theme:?}: a class shown, {at:?} in {:?}", c.size);
             } else {
@@ -11972,22 +10658,15 @@ fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
     }
 }
 
-/// A return by zoom rejects a saved view at exactly the entry threshold, where zooming in would try
-/// to enter (AR-668): Top, left by Open-style entry into Sales at a view where Sales' card covers
-/// exactly [`uml_package_nav::ENTER_COVER`] of the canvas, comes back at 100 % with the card
-/// centred. The card spans the canvas's height and its right 60 % in whole points, so the share is
-/// exactly the threshold.
 #[test]
 fn a_return_by_zoom_rejects_a_view_at_exactly_the_entry_threshold() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        // A window one point wider than usual makes the canvas 845 points wide, a multiple of 5.
         let mut h = workspace_harness(theme, egui::vec2(1601.0, 1000.0));
         let (top, sales, card, sales_d) = top_with_sales(&mut h, (3000, 3000), &[]);
         archforge_ui_egui::canvas::open(h.state_mut(), top);
         h.run();
         let canvas = rect_of(&h, "workspace.canvas");
         assert_eq!(canvas.width() % 5.0, 0.0, "{theme:?}: canvas {canvas:?}");
-        // At 100 %, the card's left edge 40 % in, its top above the canvas.
         let view = (egui::vec2(canvas.width() * 0.4 - 200.0, -400.0), 1.0);
         (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = view;
         h.run();
@@ -12002,15 +10681,11 @@ fn a_return_by_zoom_rejects_a_view_at_exactly_the_entry_threshold() {
     }
 }
 
-/// Each return restores the view of its own visit (AR-668): A → B → A → B by Open, A left first at
-/// one view and then at another, B at a third; zooming out goes back B → A → B → A, landing on A's
-/// second view, then B's, then A's first.
 #[test]
 fn returns_restore_the_view_each_visit_was_left_with() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         let id = |v: serde_json::Value| archforge_mof::Uuid::parse(v["id"].as_str().unwrap()).unwrap();
-        // A is Commerce's diagram and shows Archive; B is Archive's and shows Commerce.
         let (commerce, archive, a, b) = {
             let s = h.state_mut().session.as_mut().unwrap();
             let commerce = id(s.execute("uml.package.add", &serde_json::json!({ "name": "Commerce" })).unwrap().value);
@@ -12042,9 +10717,6 @@ fn returns_restore_the_view_each_visit_was_left_with() {
     }
 }
 
-/// A return that skips a step to a removed diagram lands on one with no card of the package left,
-/// and fits it rather than restoring the view it was left with (AR-668): Top → Sales → Archive,
-/// Sales' diagram then removed; zooming out of Archive opens Top with both its far classes in view.
 #[test]
 fn a_return_past_a_removed_diagram_fits_the_one_it_lands_on() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12067,7 +10739,6 @@ fn a_return_past_a_removed_diagram_fits_the_one_it_lands_on() {
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_package_nav::enter(cx, archive, 0.0));
         h.run();
         assert_eq!(h.state().canvas.active, Some(archive_d), "{theme:?}: Archive open");
-        // Sales' diagram is its default: removing it makes Sales a new, empty one.
         let s = h.state_mut().session.as_mut().unwrap();
         let at = s.token();
         let p = serde_json::json!({ "diagram": sales_d.to_string(), "create_replacement": { "name": "Sales" }, "expected_revision": { "history": at.history, "revision": at.revision } });
@@ -12081,9 +10752,6 @@ fn a_return_past_a_removed_diagram_fits_the_one_it_lands_on() {
     }
 }
 
-/// A return restores the view an entry by Open or ⌘↓ left (AR-668): Top, at a view of its own with
-/// Sales selected and in view, entered through Sales' Open button or ⌘↓, comes back on zooming out
-/// at exactly that pan and zoom.
 #[test]
 fn a_return_restores_the_view_an_entry_by_open_or_command_down_left() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12114,11 +10782,6 @@ fn a_return_restores_the_view_an_entry_by_open_or_command_down_left() {
     }
 }
 
-/// A return that lands at the least zoom goes back one more step on the next zoom-out once the
-/// switch has rested, with no zoom-in first (AR-668): Top → Sales → Archive, Archive's card then
-/// removed from Sales' diagram, whose classes lie too far apart to show whole even at 1 %; zooming
-/// out of Archive lands on Sales fitted at 1 %, its least zoom, where a zoom-out straight away
-/// does nothing, and after the rest one fresh zoom-out returns to Top.
 #[test]
 fn a_return_landing_at_the_least_zoom_goes_back_on_the_next_zoom_out() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -12155,11 +10818,6 @@ fn a_return_landing_at_the_least_zoom_goes_back_on_the_next_zoom_out() {
     }
 }
 
-/// A line, a note's link or a label a diagram command refuses by its rules is said in the chosen
-/// language: a line between two classes with no relationship, of a class, of an attribute, which
-/// lacks an end, between boxes that do not show its ends, and one shown already; a note's link from
-/// a class's box, to itself, to another note and twice, and one onto another diagram said from the
-/// reason alone; and a label on a note's link or shown already. In light and dark (AR-515).
 #[test]
 fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
     use serde_json::json;
@@ -12196,7 +10854,6 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused(&mut h, "diagram.connect", connect(&g, specific, specific)), second, "{theme:?}");
         let shown = format!("Dieses Diagramm zeigt {g} bereits.");
         assert_eq!(refused(&mut h, "diagram.connect", connect(&g, specific, general)), shown, "{theme:?}");
-        // A note's links.
         let note = id(&mut h, "diagram.note", json!({ "diagram": d, "text": "Hinweis", "x": 0, "y": 0 }));
         let other = id(&mut h, "diagram.note", json!({ "diagram": d, "text": "Zweiter", "x": 0, "y": 200 }));
         let link = |note: &str, target: &str| json!({ "diagram": d, "note": note, "target": target });
@@ -12209,7 +10866,6 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
         assert_eq!(refused(&mut h, "diagram.link-note", link(&note, &nodes["Order"])), "Die Notiz ist bereits damit verbunden.", "{theme:?}");
         let elsewhere = archforge_shell_api::panels::said(SCREENS.notation_uis(), &archforge_engine::Reason::TargetOtherDiagram);
         assert_eq!(elsewhere.as_deref(), Some("Womit die Notiz verbunden wird, liegt in einem anderen Diagramm."), "{theme:?}");
-        // Labels.
         let label = |edge: &str| json!({ "edge": edge, "kind": "from_end" });
         let unlabelled = "Die Verbindung einer Notiz zeigt kein Element und erhält daher keine Beschriftung.";
         assert_eq!(refused(&mut h, "diagram.label", label(&anchor)), unlabelled, "{theme:?}");
@@ -12219,28 +10875,13 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// AR-941, a probe in release: how long the window takes to draw a diagram of 500 cards while it is
-/// panned, at zoom 1.0, where about a screenful of them is in view with their rows, and at 0.1,
-/// where all of them are, by their names alone. The cards stand in 25 columns, each a class of three
-/// attributes, or each a named object of two classifiers whose title its card cuts (AR-942), which
-/// takes the most layouts, or each such an object with values of four attributes (AR-953), two its
-/// classifiers own and two they inherit, the types of half of them shown, or each an object with a
-/// link drawn to the next one and one to the one below, 1,000 in all (AR-965), half of them with
-/// both ends named and half with an arrow, one end named and so their own name. Each zoom is timed
-/// over 120 frames, the view moved before each one: the shell's frame and egui's tessellation of
-/// what it drew, without a screen, so without the graphics card's part. The bar is one screen
-/// refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p archforge --test
-/// uml_window -- --ignored --nocapture panning_over_500_cards`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
     use serde_json::json;
     const CARDS: usize = 500;
     const FRAMES: usize = 120;
-    /// The lines allowed past the canvas's right edge at 10 % zoom, where the view clips them.
     const PAST_THE_EDGE: usize = 20;
-    /// Adds a model's elements to the package it is given with the command it is given, and gives
-    /// the ids of the [`CARDS`] to place.
     type Elements = fn(&mut dyn FnMut(&str, serde_json::Value) -> String, &str) -> Vec<String>;
     let classes: Elements = |run, world| {
         let class = |i| {
@@ -12332,7 +10973,6 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
         }
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
         h.run();
-        // The least cards each timed frame has to draw: a screenful, and every one.
         let full = (1.0, egui::vec2(-200.0, -200.0), egui::vec2(-7.0, -4.0), 12);
         let afar = (0.1, egui::vec2(20.0, 300.0), egui::vec2(-0.1, -2.0), CARDS);
         for (zoom, pan, step, least) in [full, afar] {
@@ -12357,7 +10997,6 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
                 let started = std::time::Instant::now();
                 h.step();
                 let drawn = started.elapsed();
-                // Copying the shapes is the harness's work, not a frame's on screen, so it is not timed.
                 let (shapes, scale) = (h.output().shapes.clone(), h.ctx.pixels_per_point());
                 let started = std::time::Instant::now();
                 std::hint::black_box(h.ctx.tessellate(shapes, scale));
@@ -12372,7 +11011,6 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
             let (fewest, most) = (in_view.iter().min().unwrap(), in_view.iter().max().unwrap());
             assert!(*fewest >= least, "{what}, zoom {zoom}: {fewest} cards in view in a timed frame, not {least}");
             times.sort_by(f64::total_cmp);
-            // The nearest rank: the shortest time that this share of the frames does not exceed.
             let percentile = |share: usize| times[(FRAMES * share).div_ceil(100) - 1];
             let (p50, p95, max) = (percentile(50), percentile(95), percentile(100));
             println!("{what}, zoom {zoom:.1}: p50 {p50:.3} ms, p95 {p95:.3} ms, max {max:.3} ms, {fewest} to {most} cards in view");

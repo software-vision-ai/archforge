@@ -1,9 +1,3 @@
-//! Actors through the engine (AR-1071, AR-1072, AR-1073): an actor added to a package, renamed, moved, described,
-//! listed and removed, each change one undo step that keeps its id; its name told apart from the
-//! package's other actors whatever the case, never from its classes, on a rename, on a move and when a
-//! nested package hands it up; and refused, as an actor, wherever a type, a classifier, an owner, a constrained element, a skill's
-//! subject or a stereotype's element is asked for, which offers it in no list. And its figures on use case
-//! diagrams: the same actor on several, each figure with a place, a size and a look of its own.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -14,7 +8,6 @@ use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
 
-/// A store over the core, the diagrams and UML, its ids counted up from `start`.
 fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -32,7 +25,6 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), Box::new(ids))
 }
 
-/// A session over a store with the project's Model, named Library, and no package yet.
 fn session() -> S {
     let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
@@ -40,24 +32,20 @@ fn session() -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd`, which must succeed, and gives its answer.
 fn read(s: &mut S, cmd: &str, p: Json) -> Json {
     s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     read(s, cmd, p)["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Every live object with its class and stored values.
 fn picture(st: &Store) -> Vec<String> {
     let u = st.universe();
     let stored = |o: Obj| u.info(st.class_of(o).unwrap()).unwrap().stored.clone();
     st.alive().map(|o| format!("{o:?} {:?}", stored(o).iter().map(|p| (st.list(o, *p).ok(), st.get(o, *p).ok())).collect::<Vec<_>>())).collect()
 }
 
-/// The refusal of `cmd`, which changes neither the model nor its history.
 fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     let (before, undo) = (picture(s.doc()), s.undo_revision());
     let Err(EngineError::Failed { error, .. }) = s.execute(cmd, &p) else { panic!("{cmd} {p} is refused by its own rules") };
@@ -66,12 +54,10 @@ fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
     error
 }
 
-/// The element with the id `id`.
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The actors `uml.actor.list` gives for `package`, or for the whole model, each as its path and name.
 fn listed(s: &mut S, package: Option<&str>) -> Vec<String> {
     let p = package.map_or(json!({}), |package| json!({ "package": package }));
     let answer = read(s, "uml.actor.list", p);
@@ -80,14 +66,10 @@ fn listed(s: &mut S, package: Option<&str>) -> Vec<String> {
     answer["actors"].as_array().unwrap().iter().map(named).collect()
 }
 
-/// An actor of `name` is taken in the package: what a second one, a rename and a hand-up say.
 fn taken(name: &str) -> Option<Reason> {
     Some(Reason::NameTaken { kind: "actor", name: name.into() })
 }
 
-/// An actor added is listed for its package with its id, name, package and path, and a package
-/// counts its own; a package's list leaves out the actors of the packages it holds, which the list
-/// without a package gives too.
 #[test]
 fn an_actor_is_added_to_a_package_and_listed_with_its_path() {
     let mut s = session();
@@ -106,9 +88,6 @@ fn an_actor_is_added_to_a_package_and_listed_with_its_path() {
     assert_eq!(counts, [(json!("Library"), json!(0)), (json!("Services"), json!(2)), (json!("Desk"), json!(1))]);
 }
 
-/// A list that may be asked for the whole model is empty where the model holds nothing yet, as the list of
-/// packages is, so an agent can ask before it adds anything. One asked for a package or a classifier that is
-/// not there is refused, naming it.
 #[test]
 fn a_list_of_the_whole_model_is_empty_in_an_empty_model() {
     let mut s = session();
@@ -127,8 +106,6 @@ fn a_list_of_the_whole_model_is_empty_in_an_empty_model() {
     }
 }
 
-/// An actor needs a package that is there: without one, in one that is gone and in what is no
-/// package it is refused, and no root package is made for it.
 #[test]
 fn an_actor_needs_a_package() {
     let mut s = session();
@@ -148,9 +125,6 @@ fn an_actor_needs_a_package() {
     assert_eq!(listed(&mut s, None), Vec::<String>::new());
 }
 
-/// Two actors of one package never share a name, whatever the case, and none is without one, when
-/// they are added and when they are renamed; actors of two packages may, and so may an actor and a
-/// class, in either order. A rename that changes only the case of the actor's own name is taken.
 #[test]
 fn an_actors_name_is_its_own_among_its_packages_actors() {
     let mut s = session();
@@ -178,8 +152,6 @@ fn an_actors_name_is_its_own_among_its_packages_actors() {
     assert_eq!(listed(&mut s, None), ["Library/Services/MEMBER", "Library/Services/Guest", "Library/Loans/Member", "Library/Loans/Clerk"]);
 }
 
-/// Adding, renaming and removing an actor are one undo step each; undone and redone it is the same
-/// actor by its id, and so it is in the project saved and opened again.
 #[test]
 fn an_actor_keeps_its_id_through_undo_redo_and_reopening() {
     let mut s = session();
@@ -213,7 +185,6 @@ fn an_actor_keeps_its_id_through_undo_redo_and_reopening() {
     assert_eq!((opened.class_of(actor).unwrap(), archforge_core::name_of(opened, actor)), (ACTOR, "Reader".to_string()));
 }
 
-/// An actor that is gone is neither renamed nor removed, and an id of something else is no actor's.
 #[test]
 fn an_actor_that_is_gone_is_refused() {
     let mut s = session();
@@ -228,10 +199,6 @@ fn an_actor_that_is_gone_is_refused() {
     assert_eq!(refused.message, format!("{book} is a class, not an actor"));
 }
 
-/// A nested package removed moves its actors up to the package around it, undone with it. It stays
-/// while that package has an actor of the same name, or another package removed with it hands one
-/// up, and the refusal names the actor; a class of that name is in nobody's way. A package with no
-/// parent takes its actors along.
 #[test]
 fn a_package_removed_hands_its_actors_up() {
     let mut s = session();
@@ -259,7 +226,6 @@ fn a_package_removed_hands_its_actors_up() {
     assert_eq!(picture(s.doc()), before, "undo brings the package and its actor back");
 }
 
-/// What the project saves of the model of `s`, opened again in a session of its own.
 fn reopened(s: &S) -> S {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
@@ -269,7 +235,6 @@ fn reopened(s: &S) -> S {
     Session::with_view(registry().unwrap(), opened, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// The actor `id` as `uml.actor.list` gives it: its package, its name and its description.
 fn actor(s: &mut S, id: &str) -> [String; 3] {
     let all = read(s, "uml.actor.list", json!({}))["actors"].clone();
     let found: Vec<&Json> = all.as_array().unwrap().iter().filter(|a| a["id"] == json!(id)).collect();
@@ -277,10 +242,6 @@ fn actor(s: &mut S, id: &str) -> [String; 3] {
     ["package", "name", "description"].map(|key| one[key].as_str().unwrap().to_string())
 }
 
-/// `case:owner-changed`: a move puts the actor into the other package, however deep, under the id, the
-/// name and the description it had, and changes nothing else; one undo step, there after reopening, and
-/// selected. The other package may hold a class and a package of its name. A move into the package it is
-/// in changes nothing and keeps no step.
 #[test]
 fn an_actor_moves_to_another_package_and_stays_the_same_actor() {
     let mut s = session();
@@ -310,9 +271,6 @@ fn an_actor_moves_to_another_package_and_stays_the_same_actor() {
     assert_eq!(actor(&mut reopened(&s), &member), moved);
 }
 
-/// `case:owner-has-the-name`, `case:owner-removed` and what is no package: the move is refused, names the
-/// package's own actor, says what the id is of, or that nothing has it, and the actor stays. An actor that
-/// is gone moves nowhere, and one renamed in the way of the clash moves.
 #[test]
 fn an_actor_stays_where_it_is_when_a_package_cannot_take_it() {
     let mut s = session();
@@ -351,9 +309,6 @@ fn an_actor_stays_where_it_is_when_a_package_cannot_take_it() {
     assert_eq!(refusal(&mut s, "uml.actor.move", to(&services)).reason, Some(Reason::NoElement { id: member }));
 }
 
-/// `case:actor-description`: an actor is described as a class is, in several lines, changed, emptied and
-/// undone, each one step, and has its words after reopening; one that is no description is refused and the
-/// old one stays. It goes up with its actor when the package around it is removed, and goes with the actor.
 #[test]
 fn an_actor_is_described_and_keeps_its_words_wherever_it_goes() {
     let mut s = session();
@@ -382,9 +337,6 @@ fn an_actor_is_described_and_keeps_its_words_wherever_it_goes() {
     assert_eq!(s.doc().alive().count(), bare - 2, "its description went with it");
 }
 
-/// An actor is no type: `uml.type.list` leaves it out, and an attribute, a parameter, a return value
-/// and a qualifier refuse it, saying that an actor types nothing; the class beside it that has its
-/// name stays one.
 #[test]
 fn an_actor_types_nothing() {
     let mut s = session();
@@ -410,9 +362,6 @@ fn an_actor_types_nothing() {
     }
 }
 
-/// Every command that asks for a classifier, or for what else an actor is not, refuses one and says
-/// that it is an actor, and changes nothing; what the pickers ask before they offer an element says
-/// no as well.
 #[test]
 fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
     let mut s = session();
@@ -486,9 +435,6 @@ fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
     assert!(contexts::problem(st, actor).is_some(), "an actor is no context of a use case diagram");
 }
 
-/// In a model that has actors and nothing else yet, a command that asks for a classifier still refuses
-/// an actor as the actor it is, and not with what the model lacks. Before the first actor it says what
-/// the model lacks.
 #[test]
 fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
     let mut s = session();
@@ -534,28 +480,20 @@ fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
     }
 }
 
-/// A use case diagram named `name` of `of`.
 fn use_case_diagram(s: &mut S, of: &str, name: &str) -> String {
     run(s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": name }))
 }
 
-/// The nodes of the diagram `d` as `diagram.get` gives them, by the id of the element each shows, a note
-/// by its text.
 fn nodes(s: &mut S, d: &str) -> std::collections::BTreeMap<String, Json> {
     let got = read(s, "diagram.get", json!({ "diagram": d }));
     let key = |n: &Json| n["element"].as_str().or(n["text"].as_str()).unwrap_or_default().to_string();
     got["nodes"].as_array().unwrap().iter().map(|n| (key(n), n.clone())).collect()
 }
 
-/// Where a node of [`nodes`] is and how large.
 fn bounds(n: &Json) -> [f64; 4] {
     ["x", "y", "width", "height"].map(|k| n[k].as_f64().unwrap())
 }
 
-/// `case:actor-placed-from-models`, `case:actor-on-second-diagram`, `case:actor-from-another-package`:
-/// one actor is placed on several use case diagrams, one of another package, of a class and of the
-/// project's root among them, each in one undo step. Each diagram gives a node with the actor's id and
-/// its name as the title, and the model keeps its one actor in its package.
 #[test]
 fn an_actor_is_placed_on_several_diagrams_and_stays_one_actor() {
     let mut s = session();
@@ -586,9 +524,6 @@ fn an_actor_is_placed_on_several_diagrams_and_stays_one_actor() {
     assert_eq!(archforge_diagram::views_of(again.doc(), obj(again.doc(), &member)).2.len(), 5, "saved and read again");
 }
 
-/// A new figure has its full size over a name of any length: its node is a line taller for each further
-/// line the name takes, up to three, in Latin and in Japanese. A renamed actor's figures keep their size,
-/// as it belongs to each diagram.
 #[test]
 fn a_new_actors_node_has_room_for_the_lines_of_its_name() {
     let mut s = session();
@@ -614,10 +549,6 @@ fn a_new_actors_node_has_room_for_the_lines_of_its_name() {
     }
 }
 
-/// `case:actor-on-structure-diagram`, `case:actor-placed-twice-by-agent`: a structure diagram refuses an
-/// actor as an actor and a use case diagram a second figure of one, with nothing added.
-/// `case:agent-adds-and-places`: added and placed in one batch, both are one undo step, and a place
-/// refused leaves no actor. An association and an enumeration are named with their article too.
 #[test]
 fn an_actor_is_placed_once_and_on_use_case_diagrams_alone() {
     let mut s = session();
@@ -652,11 +583,6 @@ fn an_actor_is_placed_once_and_on_use_case_diagrams_alone() {
     assert_eq!((listed(&mut s, None).len(), nodes(&mut s, &goals).len()), (1, 1), "one undo takes both back");
 }
 
-/// `case:owner-changed`, `case:rename-shows-everywhere`, `case:move-changes-one-view`,
-/// `case:actor-figure-resized`, `case:actor-figure-appearance`: what is said of the actor shows on every
-/// diagram and leaves each figure's place, size and look; what is done to a figure changes that figure
-/// alone, not the actor and no other diagram. Every step is taken back whole, and all of it is there
-/// after saving and reading again.
 #[test]
 fn a_figure_belongs_to_its_diagram_and_the_rest_to_the_actor() {
     let mut s = session();
@@ -670,7 +596,6 @@ fn a_figure_belongs_to_its_diagram_and_the_rest_to_the_actor() {
     });
     let looks = |s: &mut S| [&first.0, &second.0].map(|d| nodes(s, d)[&member].clone());
     let own = |s: &mut S| read(s, "uml.actor.list", json!({}))["actors"][0].clone();
-    // On the actor: every figure stays where it is and as it looks, its title the name.
     for (cmd, p, title) in [
         ("uml.actor.rename", json!({ "actor": member, "name": "Reader" }), "Reader"),
         ("uml.actor.move", json!({ "actor": member, "package": desk }), "Reader"),
@@ -690,7 +615,6 @@ fn a_figure_belongs_to_its_diagram_and_the_rest_to_the_actor() {
     }
     let id = own(&mut s);
     assert_eq!((id["id"].as_str(), id["package"].as_str()), (Some(member.as_str()), Some(desk.as_str())), "the same actor");
-    // On a figure: this one alone.
     for (cmd, p) in [
         ("diagram.move", json!({ "nodes": [first.1], "dx": 35, "dy": -20 })),
         ("diagram.resize", json!({ "node": first.1, "width": 300, "height": 400 })),
@@ -711,9 +635,6 @@ fn a_figure_belongs_to_its_diagram_and_the_rest_to_the_actor() {
     assert_eq!(looks(&mut reopened(&s)), kept, "saved and read again");
 }
 
-/// `case:actor-figures-arranged`: Arrange lays the figures and notes of one use case diagram out so that
-/// none covers another, long names, a small and a large figure among them, and a linked note beside; one
-/// undo step that changes no other diagram. Arranged again, nothing moves.
 #[test]
 fn figures_are_arranged_so_that_none_covers_another() {
     let mut s = session();
@@ -753,11 +674,6 @@ fn figures_are_arranged_so_that_none_covers_another() {
     assert_eq!(nodes(&mut s, &d), laid, "arranged already");
 }
 
-/// `case:note-linked-to-actor`, `case:remove-from-diagram`, `case:delete-shown-actor`,
-/// `case:delete-several-actors`, `case:diagram-removed-keeps-actor`: a note is linked to a figure and stays
-/// when the figure goes, from the diagram or with its actor; a figure taken away leaves the actor and its
-/// other figures, and so does a diagram removed, or gone with the class it is of. An actor removed goes
-/// from every diagram. Undo brings each back exactly.
 #[test]
 fn a_figure_goes_without_its_actor_and_never_stays_without_it() {
     let mut s = session();

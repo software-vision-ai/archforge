@@ -1,12 +1,7 @@
-//! Escape and the editors of ER in Properties (AR-1022): it gives a draft up only from the draft's
-//! own controls or from nowhere; a menu and another field keep it.
-
 use super::*;
 
 const FILTER: &str = "workspace.explorer.filter";
 
-/// An editor of Properties: how to reach it, its own name field, what of its own opens a menu, and
-/// what it holds while it is open.
 struct Editor {
     name: &'static str,
     open: fn() -> Harness<'static, Shell>,
@@ -60,7 +55,6 @@ const EDITORS: [Editor; 6] = [
     },
 ];
 
-/// A table's Properties, or its schema's, with `clicks` clicked in turn.
 fn opened_by(schema: bool, clicks: &[&str]) -> Harness<'static, Shell> {
     let (mut h, _) = table_harness();
     if schema {
@@ -77,8 +71,6 @@ fn opened_by(schema: bool, clicks: &[&str]) -> Harness<'static, Shell> {
     h
 }
 
-/// For every editor: Escape with its menu open closes the menu, in Models' filter it leaves the
-/// draft, and from the editor's name, or with nothing holding the keyboard, it gives it up.
 #[test]
 fn escape_gives_a_draft_up_only_from_its_own_editor() {
     for Editor { name, open, own, menu, draft } in EDITORS {
@@ -110,7 +102,6 @@ fn escape_gives_a_draft_up_only_from_its_own_editor() {
     }
 }
 
-/// Escape in a check's expression longer than its editor gives the check up, not the index under it.
 #[test]
 fn escape_in_a_long_expression_gives_up_its_own_check() {
     let mut h = opened_by(false, &["workspace.properties.checks.add"]);
@@ -128,7 +119,6 @@ fn escape_in_a_long_expression_gives_up_its_own_check() {
     assert_eq!(open(&h), (false, true));
 }
 
-/// Escape on the canvas that turns the mapping table down leaves the column being typed.
 #[test]
 fn escape_at_the_mapping_table_offer_keeps_the_column() {
     let (mut h, customer, order) = two_tables_harness();
@@ -157,7 +147,6 @@ fn escape_at_the_mapping_table_offer_keeps_the_column() {
     assert_eq!(open(&h), (false, true), "the offer alone");
 }
 
-/// Escape in a view's query longer than its editor gives the view up, not the domain above it.
 #[test]
 fn escape_in_a_long_query_gives_up_its_own_view() {
     for lines in [45, 60] {
@@ -175,8 +164,6 @@ fn escape_in_a_long_query_gives_up_its_own_view() {
     }
 }
 
-/// The column menu of an index cancelled from the keyboard goes with it: Escape still gives up the
-/// check left open, the first press at most ending the menu.
 #[test]
 fn a_menu_left_by_a_cancelled_editor_keeps_escape_from_no_other() {
     let mut h = opened_by(false, &["workspace.properties.checks.add"]);
@@ -199,7 +186,6 @@ fn a_menu_left_by_a_cancelled_editor_keeps_escape_from_no_other() {
     assert_eq!((open(&h), h.state().panels.menu), ((false, false), None));
 }
 
-/// Every select of every editor shows by an outline that it has the keyboard (AR-1072).
 #[test]
 fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
     let mut seen = std::collections::BTreeSet::new();
@@ -210,7 +196,6 @@ fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
             of_properties.map(|w| w.id.clone()).collect::<Vec<_>>()
         };
         for id in selects(&h) {
-            // The keyboard leads, as when Tab brought it here.
             h.key_press(egui::Key::F24);
             h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(&id)));
             h.run();
@@ -225,7 +210,6 @@ fn each_select_of_an_editor_with_the_keyboard_has_an_outline() {
     }
 }
 
-/// Whether the control `id` is drawn with an outline round it in the colour of what has the keyboard.
 pub(super) fn outlined(h: &Harness<'static, Shell>, id: &str) -> bool {
     let at = rect_of(h, id);
     let focus = egui::Color32::from(archforge_ui_egui::ux::palette(h.state().state.theme.is_dark()).focus);
@@ -233,9 +217,6 @@ pub(super) fn outlined(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Rect(r) if r.stroke.color == focus && r.stroke.width > 0.0 && round(r.rect)))
 }
 
-/// Each editor of Properties goes with the state it was opened on when another takes its place, a branch
-/// switched to or a version restored, what is typed in it with it; whether More is open stays, and so does an
-/// offer on the canvas (AR-1072).
 #[test]
 fn no_editor_outlives_the_state_it_was_opened_on() {
     for editor in EDITORS {

@@ -13,7 +13,6 @@ use archforge_notations::differences::{
 
 const VIEW: &str = "workspace.version-details.view";
 
-/// Three versions, newest first, each naming the one before it; the last is the first version.
 fn history() -> Vec<crate::VersionEntry> {
     let mut newest = version_row("c3", Some("Payment methods split out"), (Some("Dejan"), false), "2026-11-07T16:15:00Z");
     let mut middle = version_row("c2", Some("First classes"), (None, false), "2026-11-07T08:20:00Z");
@@ -22,12 +21,10 @@ fn history() -> Vec<crate::VersionEntry> {
     vec![newest, middle, first]
 }
 
-/// Runs `test` over a listed history, once in each appearance.
 fn in_both(test: impl Fn(&mut Harness<'static, Shell>, &SavingHost)) {
     in_both_listing(history(), test);
 }
 
-/// Runs `test` over `listed`, once in each appearance.
 fn in_both_listing(listed: Vec<crate::VersionEntry>, test: impl Fn(&mut Harness<'static, Shell>, &SavingHost)) {
     in_both_appearances(|theme| {
         let (mut h, host) = versions_listed(theme, listed.clone());
@@ -37,19 +34,16 @@ fn in_both_listing(listed: Vec<crate::VersionEntry>, test: impl Fn(&mut Harness<
     });
 }
 
-/// Clicks a control.
 fn tap(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
 }
 
-/// Opens the details of the version `row`.
 fn opened(h: &mut Harness<'static, Shell>, row: &str) {
     tap(h, &format!("workspace.versions.row.{row}"));
     h.run_steps(1);
 }
 
-/// View refused for an editor still open keeps the details and says why over them.
 #[test]
 fn a_refused_view_keeps_the_details_and_says_why() {
     in_both(|h, host| {
@@ -63,8 +57,6 @@ fn a_refused_view_keeps_the_details_and_says_why() {
     });
 }
 
-/// The pages that cover the canvas keep a refused step as the caption under their way back, where
-/// the person pressed: no toast's dot, and no toast's width, on the details, Compare or a change.
 #[test]
 fn a_refused_step_stays_the_caption_on_the_pages_over_the_canvas() {
     const WORDS: &str = "Finish or cancel your edit first.";
@@ -93,8 +85,6 @@ fn a_refused_step_stays_the_caption_on_the_pages_over_the_canvas() {
     });
 }
 
-/// A long reason is wrapped, its room kept above the title, and read whole as a status, over the
-/// details and on the canvas alike.
 #[test]
 fn a_long_notice_is_wrapped_and_read_whole() {
     const NOTICE: &str = "workspace.canvas.notice";
@@ -120,8 +110,6 @@ fn a_long_notice_is_wrapped_and_read_whole() {
     });
 }
 
-/// View with a Chat turn running keeps the details while the question waits and when its answer is
-/// refused; Stop and go on closes them once it goes ahead.
 #[test]
 fn the_details_stay_until_chats_question_is_answered() {
     in_both_appearances(|theme| {
@@ -144,7 +132,6 @@ fn the_details_stay_until_chats_question_is_answered() {
     });
 }
 
-/// The pointer on View shows `words`.
 fn said_on_hover(h: &mut Harness<'static, Shell>, words: &str) {
     let at = rect_of(h, VIEW).center();
     h.event(egui::Event::PointerMoved(at));
@@ -152,19 +139,16 @@ fn said_on_hover(h: &mut Harness<'static, Shell>, words: &str) {
     assert!(painted_has(h, words), "{:?}", painted(h));
 }
 
-/// Answers the read of `commit`.
 fn answer(host: &SavingHost, commit: &str, rows: crate::VersionRead) {
     let mut reads = host.reads.lock().unwrap();
     let at = reads.iter().position(|(c, _)| c == commit).unwrap_or_else(|| panic!("no read of {commit}"));
     reads.remove(at).1.send(rows).unwrap();
 }
 
-/// What the host has been asked to read and has not answered yet.
 fn asked(host: &SavingHost) -> Vec<String> {
     host.reads.lock().unwrap().iter().map(|(c, _)| c.clone()).collect()
 }
 
-/// Frames until `done`; a bound only against a hang.
 fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static, Shell>) -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !done(h) {
@@ -174,18 +158,15 @@ fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static,
     h.run_steps(1);
 }
 
-/// Frames until the comparison on another thread has answered.
 fn settled(h: &mut Harness<'static, Shell>) {
     frames_until(h, |h| !has_id(h, "workspace.version-details.loading"));
 }
 
-/// Frames until the working changes list has its answer: an edit's answer moves the rows below it.
 fn list_still(h: &mut Harness<'static, Shell>) {
     h.run_steps(2);
     frames_until(h, |h| h.state().versions.comparing.is_none());
 }
 
-/// What a version is, when and by whom; "first version" only for the first, nothing invented.
 #[test]
 fn details_say_what_a_version_is() {
     const FIRST: &str = "First version: there is nothing earlier to compare it with.";
@@ -205,7 +186,6 @@ fn details_say_what_a_version_is() {
     });
 }
 
-/// View closes the details and shows the version; while one shows, its own View only closes them.
 #[test]
 fn view_shows_the_version_from_its_details() {
     in_both(|h, host| {
@@ -218,7 +198,6 @@ fn view_shows_the_version_from_its_details() {
         answer_read(h, host, Ok(rows));
         assert_eq!(h.state().viewing(), Some("c2"));
         assert!(painted(h).iter().any(|t| t.starts_with("Viewing the version of 7 Nov")), "named by its date: {:?}", painted(h));
-        // The panel reads its list again for the session shown.
         for read in host.version_reads.lock().unwrap().drain(..) {
             let _ = read.send(Ok(crate::VersionsPage { versions: history(), more: false }));
         }
@@ -233,7 +212,6 @@ fn view_shows_the_version_from_its_details() {
     });
 }
 
-/// View on the version already in view closes the details and calls off a step on its way.
 #[test]
 fn view_on_the_version_in_view_calls_off_a_step() {
     in_both(|h, host| {
@@ -250,7 +228,6 @@ fn view_on_the_version_in_view_calls_off_a_step() {
     });
 }
 
-/// View is off while a hold runs: it starts nothing and the details stay.
 #[test]
 fn view_waits_for_a_change_under_way() {
     in_both(|h, host| {
@@ -266,7 +243,6 @@ fn view_waits_for_a_change_under_way() {
     });
 }
 
-/// With an edit under way View is off and says so on hover, rather than refusing on a hidden canvas.
 #[test]
 fn view_says_why_an_edit_keeps_it_off() {
     in_both(|h, host| {
@@ -281,8 +257,6 @@ fn view_says_why_an_edit_keeps_it_off() {
     });
 }
 
-/// The project's name closes the details; the rail gives the centre back and brings them again;
-/// opening a diagram or another session ends them.
 #[test]
 fn details_give_way_to_the_canvas() {
     in_both(|h, _| {
@@ -306,8 +280,6 @@ fn details_give_way_to_the_canvas() {
     });
 }
 
-/// Opening through the narrow context runs the centre's half at once and leaves the details only once
-/// the call returns, a refused opening too, as the shell's way in does.
 #[test]
 fn details_give_way_to_an_opening_once_the_call_returns() {
     in_both(|h, _| {
@@ -322,9 +294,6 @@ fn details_give_way_to_an_opening_once_the_call_returns() {
     });
 }
 
-/// The cards say what changed from the version before to this one: the model's elements first,
-/// then diagrams, then skills, and the first version reads nothing. The later version lacks what was
-/// added, so only the details say Removed; the skill's id sorts first and the diagram's before the schema's.
 #[test]
 fn details_list_what_changed_since_the_version_before() {
     in_both(|h, host| {
@@ -355,10 +324,6 @@ fn details_list_what_changed_since_the_version_before() {
     });
 }
 
-/// With a list at its top and a panel's menu open (AR-526), or the explorer's delete dialog up,
-/// which holds no keys from the window (AR-523), and either leaving the keyboard nowhere, the
-/// arrows, Page Down and End leave the list where it was; with it gone, the arrow moves the list a
-/// card of `card` again, and Home takes it back.
 fn behind_a_menu_or_dialog(h: &mut Harness<'static, Shell>, offset: impl Fn(&Harness<'static, Shell>) -> f32, card: f32) {
     use egui::Key::{ArrowDown, End, Home, PageDown};
     let menu = |s: &mut Shell, open: bool| s.panels.menu = open.then_some(crate::versions::BRANCH_MENU.at(0));
@@ -382,10 +347,6 @@ fn behind_a_menu_or_dialog(h: &mut Harness<'static, Shell>, offset: impl Fn(&Har
     }
 }
 
-/// With no control holding the keys, they scroll the changed items: the arrows by a card, Page Down
-/// and Page Up by what shows, End to the last card and Home to the top. A focused control keeps
-/// them, and so does a panel's menu (AR-526) or a dialog (AR-523) that leaves the keyboard nowhere;
-/// the Models tree, hidden while the details show, does not (AR-524).
 #[test]
 fn the_keys_scroll_the_changed_items() {
     use egui::Key::{ArrowDown, ArrowUp, End, Home, PageDown, PageUp};
@@ -422,7 +383,6 @@ fn the_keys_scroll_the_changed_items() {
         key(h, Home, egui::Modifiers::NONE);
         h.run_steps(1);
         assert!(offset(h) == 0.0 && has_id(h, &first));
-        // The Models tree does not show beside the page, so it holds no keys there (AR-524).
         h.state_mut().explorer.focused = true;
         key(h, End, egui::Modifiers::NONE);
         assert_eq!(offset(h), end, "the hidden tree has no keys");
@@ -435,8 +395,6 @@ fn the_keys_scroll_the_changed_items() {
     });
 }
 
-/// The wheel over the card that says why another project did not open scrolls its words, and not the
-/// changed items under it as well; beside the card it scrolls the items.
 #[test]
 fn the_wheel_over_a_card_leaves_the_changed_items_under_it() {
     in_both(|h, host| {
@@ -454,7 +412,6 @@ fn the_wheel_over_a_card_leaves_the_changed_items_under_it() {
         h.run_steps(3);
         let offset = |h: &Harness<'static, Shell>| h.state().versions.details.as_ref().unwrap().scroll.offset;
         let card = rect_of(h, "workspace.notice");
-        // Every card of the list is as wide as it, and the card lies over the last of those in sight.
         let under = |h: &Harness<'static, Shell>| {
             let ids = ids(h).into_iter().filter(|i| i.starts_with("workspace.version-details.change."));
             ids.map(|id| rect_of(h, &id)).any(|row| row.contains(card.center()))
@@ -469,10 +426,6 @@ fn the_wheel_over_a_card_leaves_the_changed_items_under_it() {
     });
 }
 
-/// The Models tree's keys go with it: once the versions show instead, a version's changed items
-/// scroll with the arrows and Page Down, whether the rail was tapped with its press and release in
-/// one frame, clicked by a screen reader or View ▸ Versions chosen; none presses on the tree's
-/// frame (AR-524).
 #[test]
 fn the_models_tree_lets_the_keys_go_when_the_versions_show() {
     use egui::Key::{ArrowDown, PageDown};
@@ -527,9 +480,6 @@ fn the_models_tree_lets_the_keys_go_when_the_versions_show() {
     }
 }
 
-/// A comparison on its way wakes the window, once input has stopped asking for frames, and the
-/// window rests when the answer has landed. Only the model's root differs from a version with
-/// nothing in it, and that is no change of its own.
 #[test]
 fn a_comparison_on_its_way_wakes_the_window_and_the_root_is_no_change() {
     in_both(|h, host| {
@@ -551,8 +501,6 @@ fn a_comparison_on_its_way_wakes_the_window_and_the_root_is_no_change() {
     });
 }
 
-/// A failed comparison says so and is not "no changes"; Retry reads again and shows the answer,
-/// so a read the host refused for having too many under way can be asked for again.
 #[test]
 fn a_failed_comparison_is_said_and_retried() {
     in_both(|h, host| {
@@ -574,7 +522,6 @@ fn a_failed_comparison_is_said_and_retried() {
     });
 }
 
-/// A read that ends without an answer is a failed comparison, not one that waits for ever.
 #[test]
 fn a_read_that_stops_is_a_failed_comparison() {
     in_both(|h, host| {
@@ -585,8 +532,6 @@ fn a_read_that_stops_is_a_failed_comparison() {
     });
 }
 
-/// The rows without and with a schema added, once the list has stopped moving and nothing is
-/// left to read for it: the answer about the edit would move the rows under a click.
 fn before_and_after(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Arc<Rows>, Arc<Rows>) {
     let before = rows_now(h);
     add_schema(h, "shop");
@@ -596,13 +541,10 @@ fn before_and_after(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Arc<
     (before, after)
 }
 
-/// Frames until the host has been asked for the next comparison's reads.
 fn next_reads(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     frames_until(h, |_| !asked(host).is_empty());
 }
 
-/// Past the host's limit of reads under way: rows clicked while a comparison runs read no more
-/// models. The answer for a row left is not shown, and the row clicked last is compared next.
 #[test]
 fn quick_clicks_run_one_comparison_at_a_time() {
     in_both(|h, host| {
@@ -624,7 +566,6 @@ fn quick_clicks_run_one_comparison_at_a_time() {
     });
 }
 
-/// Back on the row whose comparison is running, that one's answer is used and nothing is read again.
 #[test]
 fn a_row_clicked_again_uses_the_comparison_running() {
     in_both(|h, host| {
@@ -640,8 +581,6 @@ fn a_row_clicked_again_uses_the_comparison_running() {
     });
 }
 
-/// An answer lands only on the two versions it compared: neither on another version with the same
-/// one before it, nor on the same version with another one before it.
 #[test]
 fn an_answer_lands_only_on_the_two_versions_it_compared() {
     in_both(|h, host| {
@@ -666,8 +605,6 @@ fn an_answer_lands_only_on_the_two_versions_it_compared() {
     });
 }
 
-/// What `leave` puts in the session's place: the comparison from before neither lands on the same
-/// row shown again nor holds up that row's own reads.
 fn a_new_session_starts_its_own_comparison(leave: impl Fn(&mut Harness<'static, Shell>, &SavingHost, Arc<Rows>)) {
     in_both(|h, host| {
         let (before, after) = before_and_after(h, host);
@@ -691,13 +628,11 @@ fn a_new_session_starts_its_own_comparison(leave: impl Fn(&mut Harness<'static, 
     });
 }
 
-/// Another session lets the comparison under way go.
 #[test]
 fn a_new_session_does_not_wait_for_the_comparison_left() {
     a_new_session_starts_its_own_comparison(|h, _, _| h.state_mut().session_replaced());
 }
 
-/// A finished restore puts another session in place, so it lets the comparison go as well.
 #[test]
 fn a_finished_restore_does_not_wait_for_the_comparison_left() {
     a_new_session_starts_its_own_comparison(|h, host, rows| {
@@ -710,8 +645,6 @@ fn a_finished_restore_does_not_wait_for_the_comparison_left() {
     });
 }
 
-/// A save and a refused restore leave the session as it is: the comparison running goes on, no
-/// second one starts, and its answer lands.
 #[test]
 fn a_save_or_a_refused_restore_keeps_the_comparison_running() {
     in_both(|h, host| {
@@ -743,20 +676,15 @@ const LINK_LOADING: &str = "workspace.version-details.previous.loading";
 const LINK_FAILED: &str = "workspace.version-details.previous.failed";
 const LINK_RETRY: &str = "workspace.version-details.previous.retry";
 
-/// Frames until the host has been asked for the version before and gives that read.
 fn the_read(h: &mut Harness<'static, Shell>, host: &SavingHost) -> std::sync::mpsc::Sender<Result<crate::VersionsPage, String>> {
     frames_until(h, |_| !host.version_reads.lock().unwrap().is_empty());
     host.version_reads.lock().unwrap().remove(0)
 }
 
-/// A page holding only `entry`.
 fn page_of(entry: crate::VersionEntry) -> Result<crate::VersionsPage, String> {
     Ok(crate::VersionsPage { versions: vec![entry], more: true })
 }
 
-/// Listed, the version before is named from the list with no read, at the design's place under
-/// the last card, and opens through the comparison running; a version with no description reads
-/// as its date alone, and the first version has no link.
 #[test]
 fn the_link_names_a_listed_version_without_a_read_and_opens_it() {
     in_both(|h, host| {
@@ -779,8 +707,6 @@ fn the_link_names_a_listed_version_without_a_read_and_opens_it() {
         answer(host, "c1", Ok(before));
         answer(host, "c2", Ok(after));
         settled(h);
-        // Asked only now: the version before is read once the comparison has answered, so earlier
-        // this holds whether or not the list has it.
         assert!(host.version_reads.lock().unwrap().is_empty(), "nothing read for what is listed");
         let card = h.state().widgets().iter().find(|w| w.id.starts_with("workspace.version-details.change.")).unwrap().id.clone();
         assert_eq!((rect_of(h, LINK).top() - rect_of(h, &card).bottom()).round(), 43.0, "the link's line box under the last card");
@@ -790,8 +716,6 @@ fn the_link_names_a_listed_version_without_a_read_and_opens_it() {
     });
 }
 
-/// Not listed, the version before is read after the comparison, never beside it, so the details
-/// stay at the two reads a comparison takes; while only it is awaited the window wakes.
 #[test]
 fn a_version_before_not_listed_is_read_after_the_comparison() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -817,8 +741,6 @@ fn a_version_before_not_listed_is_read_after_the_comparison() {
     });
 }
 
-/// A failed read, an empty page and a page about another version each say so; its own Retry reads
-/// only that again and leaves the changes as they were.
 #[test]
 fn a_failed_read_of_the_version_before_is_said_and_retried_alone() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -843,8 +765,6 @@ fn a_failed_read_of_the_version_before_is_said_and_retried_alone() {
     });
 }
 
-/// Beside a failed comparison the changes' Retry stands for both, so there is one, and it reads
-/// both again; a read that ends without an answer has failed too.
 #[test]
 fn the_changes_retry_covers_the_version_before() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -862,8 +782,6 @@ fn the_changes_retry_covers_the_version_before() {
     });
 }
 
-/// The link's answer lands only on the two versions it is about: not on another version with the
-/// same one before it, nor on the same version with another one before it.
 #[test]
 fn a_link_answer_lands_only_on_the_two_versions_it_is_about() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -892,7 +810,6 @@ fn a_link_answer_lands_only_on_the_two_versions_it_is_about() {
     });
 }
 
-/// Another session lets the link's read go, so the new session's reads do not wait for it.
 #[test]
 fn a_new_session_does_not_wait_for_the_link_read_left() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -919,7 +836,6 @@ const COMPARED: &str = "workspace.change-view.compared";
 const SUMMARY: &str = "workspace.change-view.summary";
 const MARKED: &str = "Each difference is marked on the cards below.";
 
-/// Clicks the row of the change named `name` and frames until its read has answered.
 fn open_change(h: &mut Harness<'static, Shell>, name: &str) {
     let d = h.state().versions.changes.iter().find(|d| d.name.as_deref() == Some(name)).unwrap();
     let row = format!("workspace.versions.change.{}.{}", d.id, d.class.0);
@@ -927,18 +843,15 @@ fn open_change(h: &mut Harness<'static, Shell>, name: &str) {
     frames_until(h, |h| h.state().versions.element_reading.is_none() && !has_id(h, "workspace.change-view.loading"));
 }
 
-/// The sides of `id` with these cards and `fields`, and no lists.
 fn sided(id: Uuid, before: Option<ElementCard>, after: Option<ElementCard>, fields: Vec<CardField>) -> ElementSides {
     ElementSides { id, before, after, fields, lists: Default::default() }
 }
 
-/// The sides of an element called `name` on both sides of the comparison.
 fn both_sides(id: Uuid, name: &str) -> Result<Option<ElementSides>, String> {
     let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), own: Some(name.into()), worded_by: None };
     Ok(Some(sided(id, Some(card.clone()), Some(card), Vec::new())))
 }
 
-/// Puts a read of `id` about `key` under way, the test holding its answer.
 fn reading(h: &mut Harness<'static, Shell>, id: Uuid, key: Compared) -> std::sync::mpsc::Sender<Result<Option<crate::change_view::Sides>, String>> {
     let (tx, rx) = std::sync::mpsc::channel();
     let about = crate::version_details::about(h.state());
@@ -946,21 +859,17 @@ fn reading(h: &mut Harness<'static, Shell>, id: Uuid, key: Compared) -> std::syn
     tx
 }
 
-/// Lands `answer` as such a read.
 fn landed(h: &mut Harness<'static, Shell>, id: Uuid, key: Compared, answer: Result<Option<ElementSides>, String>) {
     reading(h, id, key).send(answer.map(|s| s.map(crate::change_view::Sides::Element))).unwrap();
     h.run_steps(1);
 }
 
-/// A schema added since the last version, opened; gives its id and what the list was compared at.
 fn element_open(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Uuid, Compared) {
     before_and_after(h, host);
     open_change(h, "shop");
     (h.state().versions.changes[0].id, h.state().versions.compared.clone().unwrap())
 }
 
-/// The frame copies the objects and builds no rows: the write of an edit, the working changes and
-/// an opened change's two sides are all built from that copy off the interface thread, and hold the edit.
 #[test]
 fn the_frame_builds_no_rows_for_writes_working_changes_or_their_sides() {
     in_both(|h, host| {
@@ -976,8 +885,6 @@ fn the_frame_builds_no_rows_for_writes_working_changes_or_their_sides() {
     });
 }
 
-/// Puts beside current work an unlimited natural too large for its column, so its rows cannot be
-/// built, and hands the session over already.
 fn unbuildable(h: &mut Harness<'static, Shell>) {
     let mut n = 0u64;
     let ids = Box::new(move || {
@@ -996,8 +903,6 @@ fn unbuildable(h: &mut Harness<'static, Shell>) {
     h.state_mut().session = Some(s);
 }
 
-/// Opens Compare on `c3` and answers its reads with `before`, all frames building no rows: the
-/// frame only copies current work, whose rows are built with the comparison.
 fn compared_off_the_frame(h: &mut Harness<'static, Shell>, host: &SavingHost, before: &Arc<Rows>) {
     let built = archforge_mof::rows::built_here();
     compared(h, "c3");
@@ -1009,8 +914,6 @@ fn compared_off_the_frame(h: &mut Harness<'static, Shell>, host: &SavingHost, be
     assert_eq!(archforge_mof::rows::built_here(), built, "no rows were built on the frame");
 }
 
-/// Compare builds no rows on the frame either, and rows that cannot be built land as the
-/// comparison's failure, with why, about the revision it took.
 #[test]
 fn the_frame_builds_no_rows_for_compare() {
     in_both(|h, host| {
@@ -1030,7 +933,6 @@ fn the_frame_builds_no_rows_for_compare() {
     });
 }
 
-/// A row opens its element in place of the details, reading nothing; the project's name closes it.
 #[test]
 fn a_working_change_opens_in_the_centre_without_a_read() {
     in_both(|h, host| {
@@ -1055,7 +957,6 @@ fn a_working_change_opens_in_the_centre_without_a_read() {
     });
 }
 
-/// Before the first version the header says there is nothing to compare with.
 #[test]
 fn before_the_first_version_the_header_says_so() {
     in_both_appearances(|theme| {
@@ -1068,8 +969,6 @@ fn before_the_first_version_the_header_says_so() {
     });
 }
 
-/// The line ends at the header's right margin, on the breadcrumb's line, is read out as it says,
-/// and in a narrow window is cut rather than reach the breadcrumb.
 #[test]
 fn the_compared_line_keeps_to_the_end_of_the_header() {
     in_both(|h, host| {
@@ -1086,7 +985,6 @@ fn the_compared_line_keeps_to_the_end_of_the_header() {
     });
 }
 
-/// It ends when the list drops it, a diagram or version takes the centre or the session changes.
 #[test]
 fn an_opened_element_ends_with_what_it_is_about() {
     in_both(|h, host| {
@@ -1115,7 +1013,6 @@ fn an_opened_element_ends_with_what_it_is_about() {
     });
 }
 
-/// A read lands only on what it is about; a failure for rows moved on waits, but their sides land.
 #[test]
 fn a_read_lands_only_on_what_it_is_about() {
     in_both(|h, host| {
@@ -1138,7 +1035,6 @@ fn a_read_lands_only_on_what_it_is_about() {
     });
 }
 
-/// A failed read says so beside Retry; a failed list closes nothing and has no Retry here.
 #[test]
 fn a_failure_is_said_and_never_taken_for_no_change() {
     in_both(|h, host| {
@@ -1158,7 +1054,6 @@ fn a_failure_is_said_and_never_taken_for_no_change() {
     });
 }
 
-/// An element with two rows is selected on both, and its pill comes from its sides, not a row.
 #[test]
 fn two_rows_of_one_element_open_it_once() {
     in_both(|h, host| {
@@ -1178,9 +1073,6 @@ fn two_rows_of_one_element_open_it_once() {
     });
 }
 
-/// A relationship that became another kind is said on its row as both kinds and the keyword its
-/// line writes now, never translated, after its name; one whose line writes none ends with its
-/// kind. In German too.
 #[test]
 fn a_conversion_is_said_on_its_row_as_both_kinds() {
     in_both(|h, host| {
@@ -1203,9 +1095,6 @@ fn a_conversion_is_said_on_its_row_as_both_kinds() {
     });
 }
 
-/// A diagram whose type changed is said on its row by both types, in the words of the kind that
-/// has them (AR-957), never as a tag's change (AR-956); a type no kind has, by its key. In German
-/// too.
 #[test]
 fn a_type_change_is_said_on_its_diagrams_row() {
     in_both(|h, host| {
@@ -1229,9 +1118,6 @@ fn a_type_change_is_said_on_its_diagrams_row() {
     });
 }
 
-/// A diagram that shows other values' types is said on its row by the values, never as a tag's
-/// change (AR-953): one by its name, several by their count, shown and hidden in one line. In German
-/// too.
 #[test]
 fn the_types_a_diagram_shows_are_said_on_its_row() {
     in_both(|h, host| {
@@ -1257,12 +1143,10 @@ fn the_types_a_diagram_shows_are_said_on_its_row() {
     });
 }
 
-/// The automation id of the link to `id`.
 fn related_link(id: Uuid) -> String {
     format!("workspace.change-view.related.{id}")
 }
 
-/// Lands the sides of the open shop as connected to `related`.
 fn land_related(h: &mut Harness<'static, Shell>, key: Compared, related: Vec<Uuid>) {
     let id = h.state().versions.element.as_ref().unwrap().row.id;
     let card = ElementCard { class: archforge_mof::toy::PACKAGE, name: Some("shop".into()), own: Some("shop".into()), worded_by: None };
@@ -1271,7 +1155,6 @@ fn land_related(h: &mut Harness<'static, Shell>, key: Compared, related: Vec<Uui
     h.run_steps(1);
 }
 
-/// Turns the wheel far over the control `over`, down when `down`.
 fn wheel(h: &mut Harness<'static, Shell>, over: &str, down: bool) {
     h.event(egui::Event::PointerMoved(rect_of(h, over).center()));
     let (unit, delta, modifiers) = (egui::MouseWheelUnit::Point, egui::vec2(0.0, if down { -40000.0 } else { 40000.0 }), egui::Modifiers::NONE);
@@ -1279,7 +1162,6 @@ fn wheel(h: &mut Harness<'static, Shell>, over: &str, down: bool) {
     h.run_steps(8);
 }
 
-/// Shop open among changes that hold warehouse too; gives warehouse's row and what the list was compared at.
 fn shop_and_warehouse(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Difference, Compared) {
     before_and_after(h, host);
     add_schema(h, "warehouse");
@@ -1290,12 +1172,10 @@ fn shop_and_warehouse(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Di
     (row, h.state().versions.compared.clone().unwrap())
 }
 
-/// What the header says the element is compared with.
 fn compared_with(h: &Harness<'static, Shell>) -> String {
     h.query_by_label_contains("Compared with").unwrap().accesskit_node().label().unwrap_or_default().to_string()
 }
 
-/// A link says what happened and opens that element in the same comparison, reading nothing.
 #[test]
 fn a_related_link_opens_its_element_in_the_same_comparison() {
     in_both(|h, host| {
@@ -1312,8 +1192,6 @@ fn a_related_link_opens_its_element_in_the_same_comparison() {
     });
 }
 
-/// Only what the list holds as a model's change gets a link; an element in two tables is one
-/// change, named from the side it is still on whichever row comes first, and a failed list offers none.
 #[test]
 fn only_a_listed_model_change_is_linked() {
     in_both(|h, host| {
@@ -1335,7 +1213,6 @@ fn only_a_listed_model_change_is_linked() {
     });
 }
 
-/// An element connected to nothing that differs has no card; a long list draws only what shows and scrolls to its end.
 #[test]
 fn related_rows_are_drawn_only_in_view() {
     in_both(|h, host| {
@@ -1356,9 +1233,6 @@ fn related_rows_are_drawn_only_in_view() {
     });
 }
 
-/// The keys reach a link out of view and bring it in: Tab from the way back finds the first after
-/// the wheel took it away, each Tab and Shift+Tab shows the one it reaches, the wheel may move away
-/// from it again and the keys still go on to its neighbours, and Enter still opens a link wheeled out of view.
 #[test]
 fn the_keys_reach_and_open_a_related_link_out_of_view() {
     use egui::Key::{Enter, Tab};
@@ -1404,7 +1278,6 @@ fn the_keys_reach_and_open_a_related_link_out_of_view() {
     });
 }
 
-/// Shop open with 120 related changes, far more than a page; gives the links in order and where the cards start.
 fn many_related(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Vec<String>, f32) {
     let (row, key) = shop_and_warehouse(h, host);
     let many: Vec<_> = (0..120u8).map(|n| Difference { id: Uuid([n + 1; 16]), ..row.clone() }).collect();
@@ -1414,8 +1287,6 @@ fn many_related(h: &mut Harness<'static, Shell>, host: &SavingHost) -> (Vec<Stri
     (many.iter().map(|d| related_link(d.id)).collect(), rect_of(h, SUMMARY).top())
 }
 
-/// How far the cards that start at `top` are scrolled: by the summary while it shows, else by a
-/// link that shows, 28 under the one before it, the first of `links` 28 under `first` unscrolled.
 fn cards_scroll(h: &Harness<'static, Shell>, top: f32, (links, first): (&[String], f32)) -> f32 {
     if has_id(h, SUMMARY) {
         return top - rect_of(h, SUMMARY).top();
@@ -1424,9 +1295,6 @@ fn cards_scroll(h: &Harness<'static, Shell>, top: f32, (links, first): (&[String
     first + 28.0 * (i + 1) as f32 - rect_of(h, link).top()
 }
 
-/// While a related link has the keyboard, Page Down and Page Up scroll the cards by what shows less
-/// a row and End and Home to their ends, the link keeping the keyboard; not with a menu open, the
-/// in-window menu bar's too, or with the control key as Windows and Linux send it.
 #[test]
 fn the_page_keys_scroll_the_cards_while_a_related_link_has_the_keyboard() {
     use egui::Key::{End, Home, PageDown, PageUp};
@@ -1456,7 +1324,6 @@ fn the_page_keys_scroll_the_cards_while_a_related_link_has_the_keyboard() {
         still(h, End, egui::Modifiers::NONE, "a menu open");
         assert!(h.state().panels.menu.is_some() && focused_on(h, &links[0]), "the menu stayed open over the link");
         h.state_mut().panels.menu = None;
-        // The in-window menu bar opened by F10 leaves the keyboard on the link; its keys are its own.
         h.state_mut().in_window_menu = true;
         key(h, egui::Key::F10, egui::Modifiers::NONE);
         assert!(h.state().menu_bar.open.is_some() && focused_on(h, &links[0]), "F10 opens the bar's first menu");
@@ -1468,11 +1335,6 @@ fn the_page_keys_scroll_the_cards_while_a_related_link_has_the_keyboard() {
     });
 }
 
-/// With nothing holding the keyboard, the keys scroll the cards as they scroll a version's changed
-/// items (AR-486): the arrows by a row, Page Down and Page Up by what shows less a row, End to the
-/// last link and Home to the top, each drawn in the frame that reads it, the Models tree hidden
-/// beside them holding none (AR-524). Not while another control or a dialog has them, with a menu
-/// open, the in-window menu bar's too, or with a modifier held.
 #[test]
 fn the_keys_scroll_the_cards_while_nothing_has_the_keyboard() {
     use egui::Key::{ArrowDown, ArrowUp, End, Home, PageDown, PageUp};
@@ -1487,7 +1349,6 @@ fn the_keys_scroll_the_cards_while_nothing_has_the_keyboard() {
             assert_eq!(cards_scroll(h, top, at), was, "{why}: {key_:?}");
         };
         assert!(h.ctx.memory(|m| m.focused().is_none()), "nothing has the keyboard");
-        // One frame for the press and the release: the frame that reads the key draws where it went.
         let once = |h: &mut Harness<'static, Shell>, key_| {
             let press = |pressed| egui::Event::Key { key: key_, physical_key: None, pressed, repeat: false, modifiers: NONE };
             h.input_mut().events.extend([press(true), press(false)]);
@@ -1509,7 +1370,6 @@ fn the_keys_scroll_the_cards_while_nothing_has_the_keyboard() {
                 still(h, key_, more, &format!("with {more:?}"));
             }
         }
-        // The Models tree does not show beside the cards, so it holds no keys there (AR-524).
         h.state_mut().explorer.focused = true;
         once(h, End);
         assert_eq!(cards_scroll(h, top, at), end, "the hidden tree has no keys");
@@ -1538,9 +1398,6 @@ fn the_keys_scroll_the_cards_while_nothing_has_the_keyboard() {
     });
 }
 
-/// A Page Down let go in the frame of the click that opens a menu of the in-window bar finds the
-/// frame's keys held from the window, as the bar opens over the cards, and leaves them where they
-/// were (AR-518), whether a related link or nothing has the keyboard (AR-486).
 #[test]
 fn a_page_key_with_the_click_that_opens_the_menu_bar_leaves_the_cards() {
     for linked in [false, true] {
@@ -1559,8 +1416,6 @@ fn a_page_key_with_the_click_that_opens_the_menu_bar_leaves_the_cards() {
     }
 }
 
-/// In a window of the least height, under a refusal long enough that the cards show less than two rows, Page
-/// Down still moves them a row, and Page Up back.
 #[test]
 fn a_page_key_moves_the_cards_at_least_a_row() {
     use egui::Key::{PageDown, PageUp};
@@ -1577,7 +1432,6 @@ fn a_page_key_moves_the_cards_at_least_a_row() {
             }
         }
         assert!(has_id(h, SUMMARY) && shows(h) < 64.0, "the cards show less than two rows");
-        // The cards start lower under the refusal, the links with them.
         let top = rect_of(h, SUMMARY).top();
         let at = (links.as_slice(), first + top - tall);
         h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(&links[0])));
@@ -1589,17 +1443,12 @@ fn a_page_key_moves_the_cards_at_least_a_row() {
     });
 }
 
-/// The ids a diagram comparison holds: the schema, the diagram, the boxes kept, gone, fresh and
-/// nested, the line and the box renamed.
 type Items = [String; 8];
 
-/// Runs the command `cmd` on the session; gives the id it answers with, if any.
 fn edit(h: &mut Harness<'static, Shell>, cmd: &str, args: serde_json::Value) -> String {
     h.state_mut().session.as_mut().unwrap().execute(cmd, &args).unwrap().value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Runs `test` once in each appearance, with Billing in the last version, these changes in current
-/// work and the box `fresh` opened from the list. Opening asks the host for nothing and leaves the session.
 fn diagram_compared(test: impl Fn(&mut Harness<'static, Shell>, &Items)) {
     in_both_appearances(|theme| {
         let (mut h, host) = versions_panel(theme);
@@ -1610,7 +1459,6 @@ fn diagram_compared(test: impl Fn(&mut Harness<'static, Shell>, &Items)) {
         let place = |h: &mut _, e: &str, x: i32, y: i32| {
             edit(h, "diagram.place", serde_json::json!({ "diagram": diagram, "element": e, "x": x, "y": y, "width": 200, "height": 120 }))
         };
-        // Only the Before side reaches far below, so fitting one side alone would differ.
         let (kept, renamed, gone) = (place(&mut h, &a, 300, 0), place(&mut h, &b, 560, 0), place(&mut h, &c, 0, 20000));
         versions_answer(&mut h, &host, Ok(crate::VersionsPage { versions: history(), more: false }));
         h.run_steps(2);
@@ -1620,8 +1468,6 @@ fn diagram_compared(test: impl Fn(&mut Harness<'static, Shell>, &Items)) {
         edit(&mut h, "sketch.class.rename", serde_json::json!({ "class": b, "name": "client" }));
         edit(&mut h, "diagram.unplace", serde_json::json!({ "nodes": [gone] }));
         let fresh = place(&mut h, &d, 560, 200);
-        // Far above every top-level box: it fits only if it is counted itself, and only below the
-        // canvas's least zoom.
         let nested = edit(&mut h, "diagram.note", serde_json::json!({ "diagram": diagram, "text": "check", "parent": kept, "x": 300, "y": -60000 }));
         let joins =
             edit(&mut h, "sketch.association.add", serde_json::json!({ "from": a, "to": d, "name": "joins", "from_role": "1", "to_role": "0..*" }));
@@ -1638,17 +1484,13 @@ fn diagram_compared(test: impl Fn(&mut Harness<'static, Shell>, &Items)) {
     });
 }
 
-/// Whether a shape `test` takes was painted.
 fn shape_painted(h: &Harness<'static, Shell>, test: &dyn Fn(&egui::Shape) -> bool) -> bool {
-    /// Whether `s`, or a shape it holds, is one `test` takes.
     fn walk(s: &egui::Shape, test: &dyn Fn(&egui::Shape) -> bool) -> bool {
         if let egui::Shape::Vec(v) = s { v.iter().any(|s| walk(s, test)) } else { test(s) }
     }
     h.output().shapes.iter().any(|c| walk(&c.shape, test))
 }
 
-/// A box that stayed is in the same place on both sides, however the canvas was last left, and
-/// the framing takes in what only one side holds.
 #[test]
 fn a_diagrams_two_sides_share_one_framing() {
     diagram_compared(|h, [_, _, kept, gone, fresh, nested, line, _]| {
@@ -1665,8 +1507,6 @@ fn a_diagrams_two_sides_share_one_framing() {
         let put = |h: &Harness<'static, Shell>, text: &str| {
             h.output().shapes.iter().any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == text && after.contains(t.pos)))
         };
-        // Then wide: a bend far right, and the near end's text put far left from that end, which is
-        // further than from the line's middle; then tall the same way, with the far end's text.
         edit(h, "diagram.unplace", serde_json::json!({ "nodes": [nested] }));
         edit(h, "diagram.route", serde_json::json!({ "edge": line, "points": [{ "x": 60000, "y": 100 }] }));
         edit(h, "diagram.label", serde_json::json!({ "edge": line, "kind": "from_end", "at": "source", "dx": -60000 }));
@@ -1682,7 +1522,6 @@ fn a_diagrams_two_sides_share_one_framing() {
     });
 }
 
-/// Each side marks what it holds that differs, nested boxes and lines too, and only that.
 #[test]
 fn each_side_of_a_diagram_marks_what_differs_on_it() {
     diagram_compared(|h, [_, _, kept, gone, fresh, nested, line, renamed]| {
@@ -1719,7 +1558,6 @@ fn each_side_of_a_diagram_marks_what_differs_on_it() {
         let mark = |h: &Harness<'static, Shell>, id: &str| rect_of(h, &format!("workspace.change-view.after.mark.{id}"));
         let (put, boxed) = (mark(h, fresh), rect_of(h, &format!("workspace.change-view.after.node.{fresh}")));
         assert!((put.left() - boxed.left()).abs() < 0.01 && put.bottom() < boxed.top(), "above its box, from its left: {put:?} {boxed:?}");
-        // So far right that the box is narrowed at the edge, and its label would run past it.
         let was = mark(h, renamed);
         edit(h, "diagram.move", serde_json::json!({ "nodes": [renamed], "dx": 200000, "dy": 0 }));
         list_still(h);
@@ -1728,8 +1566,6 @@ fn each_side_of_a_diagram_marks_what_differs_on_it() {
     });
 }
 
-/// The two sides move and zoom together by the keys of either, by plain keys only, and by the wheel
-/// over either; 0 fits them again, and so does opening the diagram again.
 #[test]
 fn a_diagrams_two_sides_move_together() {
     diagram_compared(|h, [_, _, kept, ..]| {
@@ -1770,8 +1606,6 @@ fn a_diagrams_two_sides_move_together() {
     });
 }
 
-/// Both sides of a diagram compared are drawn from their indexes, which hold each box where it is
-/// drawn: a frame fits them and marks what differs without measuring a box again (AR-946).
 #[test]
 fn a_diagrams_sides_are_drawn_without_measuring_a_box_again() {
     diagram_compared(|h, _| {
@@ -1782,8 +1616,6 @@ fn a_diagrams_sides_are_drawn_without_measuring_a_box_again() {
     });
 }
 
-/// A mark whose element differs too opens that element's change, by a click or by Enter once Tab
-/// has brought it into view; a mark whose element doesn't differ is no link.
 #[test]
 fn a_diagrams_marks_link_to_their_elements_changes() {
     diagram_compared(|h, [_, _, _, gone, _, _, line, renamed]| {
@@ -1819,8 +1651,6 @@ fn a_diagrams_marks_link_to_their_elements_changes() {
     });
 }
 
-/// Above the sides, what differs in the model and in the layout is said apart, and a side with
-/// nothing says so and that the other alone changed.
 #[test]
 fn a_diagrams_model_and_layout_changes_are_said_apart() {
     use archforge_notations::differences::{Apart, DiagramSides, Placed, Placing};
@@ -1835,7 +1665,6 @@ fn a_diagrams_model_and_layout_changes_are_said_apart() {
         let (model, layout) = (rect_of(h, "workspace.change-view.model"), rect_of(h, "workspace.change-view.layout"));
         assert!(model.right() < layout.left() && layout.bottom() < rect_of(h, BEFORE).top(), "side by side, above the sides");
         let (id, key) = (h.state().versions.element.as_ref().unwrap().row.id, h.state().versions.compared.clone().unwrap());
-        /// An item of a kept-apart difference named `name`.
         fn item<K>(kind: K, name: &str, line: bool) -> Placed<K> {
             Placed { id: Uuid([3; 16]), kind, name: Some(name.into()), line }
         }
@@ -1858,7 +1687,6 @@ fn a_diagrams_model_and_layout_changes_are_said_apart() {
         for words in ["Model, The model didn't change, Only the layout changed.", own] {
             assert_eq!(h.query_all_by_label(words).count(), 1, "{words}");
         }
-        // An empty diagram that came or went draws no box or line, and still says so.
         for (kind, own) in [
             (ChangeKind::Added, "This diagram was added, It has no boxes or lines yet."),
             (ChangeKind::Removed, "This diagram was removed, It had no boxes or lines."),
@@ -1875,7 +1703,6 @@ fn a_diagrams_model_and_layout_changes_are_said_apart() {
     });
 }
 
-/// A side the diagram is not on says so, the title says what happened to it, and a failed read names a diagram.
 #[test]
 fn a_side_the_diagram_is_not_on_says_so() {
     diagram_compared(|h, [shop, diagram, ..]| {
@@ -1901,14 +1728,12 @@ const COMPARE: &str = "workspace.version-details.compare";
 const COMPARE_CLOSE: &str = "workspace.version-compare.close";
 const SWAP: &str = "workspace.version-compare.swap";
 
-/// The Compare page of the version `row`, reached from its details.
 fn compared(h: &mut Harness<'static, Shell>, row: &str) {
     opened(h, row);
     tap(h, COMPARE);
     h.run_steps(1);
 }
 
-/// What the select of `side` holds, read off its own node: "Before, " is no row's name.
 fn holds(h: &Harness<'static, Shell>, side: &str) -> String {
     let wanted = format!("{side}, ");
     let mut nodes = h.query_all_by_label_contains(&wanted);
@@ -1918,8 +1743,6 @@ fn holds(h: &Harness<'static, Shell>, side: &str) -> String {
     node.accesskit_node().label().unwrap_or_default().to_string()
 }
 
-/// Compare shows the chosen version before current work, says the direction and reads nothing of
-/// its own.
 #[test]
 fn compare_opens_on_the_chosen_version_before_current_work() {
     in_both(|h, host| {
@@ -1934,7 +1757,6 @@ fn compare_opens_on_the_chosen_version_before_current_work() {
     });
 }
 
-/// A refusal from the details ends with them, and one said while the page shows is seen over it.
 #[test]
 fn compare_clears_an_old_refusal_and_shows_a_new_one() {
     in_both(|h, _| {
@@ -1950,17 +1772,12 @@ fn compare_clears_an_old_refusal_and_shows_a_new_one() {
     });
 }
 
-/// Swap reverses the pair each time it is pressed, the direction stays, and opening the page again
-/// starts from the default pair.
 #[test]
 fn swap_reverses_the_pair() {
     in_both(|h, host| {
         compared(h, "c3");
         let (before, after) = (holds(h, "Before"), holds(h, "After"));
         host.reads.lock().unwrap().clear();
-        // With its reads gone the comparison ends on its own thread. Until a frame has seen that it
-        // is still the one running, and the details opened again below would read nothing and
-        // take its failure, about the same two versions, as their own.
         frames_until(h, |h| h.state().versions.details_comparing.is_none());
         tap(h, SWAP);
         h.run_steps(1);
@@ -1979,8 +1796,6 @@ fn swap_reverses_the_pair() {
     });
 }
 
-/// The project's name closes the page; the rail gives the centre back and brings it again; a row,
-/// opening a diagram, another session or another project ends it.
 #[test]
 fn compare_gives_way_like_the_details() {
     in_both(|h, _| {
@@ -2011,13 +1826,11 @@ fn compare_gives_way_like_the_details() {
     });
 }
 
-/// What the Compare page has found: each difference's name and kind, or why it could not tell.
 fn found(h: &Harness<'static, Shell>) -> Option<Result<Vec<(String, ChangeKind)>, String>> {
     let found = &h.state().versions.compare_results.found.as_ref()?.1;
     Some(found.as_ref().map(|items| items.iter().map(|d| (d.name.clone().unwrap_or_default(), d.kind)).collect()).map_err(Clone::clone))
 }
 
-/// Adds a schema, opens Compare on `c3` and waits for the page's read. Gives the rows without the schema.
 fn page_reading(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Arc<Rows> {
     let (before, _) = before_and_after(h, host);
     compared(h, "c3");
@@ -2028,13 +1841,10 @@ fn page_reading(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Arc<Rows>
     before
 }
 
-/// Frames until the page holds `n` differences.
 fn found_many(h: &mut Harness<'static, Shell>, n: usize) {
     frames_until(h, |h| matches!(found(h), Some(Ok(items)) if items.len() == n));
 }
 
-/// Before is read once and current work is a snapshot, so the session stays. The window wakes for
-/// the answer and rests after it; Swap reverses what is found, and an edit is compared, without a read.
 #[test]
 fn a_version_is_compared_with_current_work_and_read_once() {
     in_both(|h, host| {
@@ -2055,9 +1865,6 @@ fn a_version_is_compared_with_current_work_and_read_once() {
     });
 }
 
-/// Two versions are both read at their revisions, Before first and one at a time, then compared.
-/// They never move, so an edit to current work reads and compares nothing again; Swap reverses what
-/// is found from the rows held, reading nothing.
 #[test]
 fn two_versions_are_read_one_at_a_time_and_compared() {
     in_both(|h, host| {
@@ -2085,9 +1892,6 @@ fn two_versions_are_read_one_at_a_time_and_compared() {
     });
 }
 
-/// `main` in use, `try-cancellations` with a latest version `t1`, and `empty` with none, as the
-/// Branches section has them. The list's row of `try-cancellations`, after the three versions and
-/// the heading.
 fn branched(h: &mut Harness<'static, Shell>, host: &SavingHost) -> String {
     let main = crate::BranchEntry {
         name: "main".into(),
@@ -2112,9 +1916,6 @@ fn branched(h: &mut Harness<'static, Shell>, host: &SavingHost) -> String {
     row_id(5)
 }
 
-/// Another branch is listed under its heading by its latest version, the branch in use and one
-/// without a version left out. Picked, it is read on its own line and compared with a version as
-/// two versions are: an edit to current work reads nothing again.
 #[test]
 fn another_branchs_latest_version_is_read_on_its_line_and_compared() {
     in_both(|h, host| {
@@ -2135,7 +1936,6 @@ fn another_branchs_latest_version_is_read_on_its_line_and_compared() {
         tap(h, SELECT_AFTER);
         assert!(at(h) == Some(5) && marked(h) == ["Try cancellations, Latest version"], "the list opens on the branch held, and marks it");
         tap(h, SELECT_AFTER);
-        // Renamed meanwhile: its own name is gone, so it is read by the name its version has now.
         let renamed = h.state_mut().versions.branches.iter_mut().flatten().find(|b| b.name == "try-cancellations").unwrap();
         (renamed.name, renamed.unsaved) = ("tried".into(), true);
         answer(host, "c3", Ok(before));
@@ -2150,14 +1950,11 @@ fn another_branchs_latest_version_is_read_on_its_line_and_compared() {
     });
 }
 
-/// The labels of the options a list marks as held.
 fn marked(h: &Harness<'static, Shell>) -> Vec<String> {
     let held = h.query_all_by_role(egui::accesskit::Role::ListBoxOption).filter(|n| n.accesskit_node().is_selected() == Some(true));
     held.map(|n| n.accesskit_node().label().unwrap_or_default().to_string()).collect()
 }
 
-/// Two branches with one latest version are two options: the one picked alone is marked and opened
-/// on, and it is read by its own name, which is still listed, never the other's.
 #[test]
 fn branches_sharing_a_version_stay_apart() {
     in_both(|h, host| {
@@ -2178,8 +1975,6 @@ fn branches_sharing_a_version_stay_apart() {
     });
 }
 
-/// Opens Compare on `c3` and the latest version of `try-cancellations`, once `c3` is read, with that
-/// branch's read under way.
 fn branch_reading(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     let before = page_reading(h, host);
     let other = branched(h, host);
@@ -2189,8 +1984,6 @@ fn branch_reading(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     frames_until(h, |_| asked(host) == ["t1"]);
 }
 
-/// Has `try-cancellations` renamed to `later`, or deleted, in the dialog. The branches are asked for again,
-/// and what is given answers that.
 fn branch_gone(h: &mut Harness<'static, Shell>, host: &SavingHost, delete: bool) -> impl FnOnce(&mut Harness<'static, Shell>) + use<> {
     *host.branch_now.lock().unwrap() = Some("main".to_string());
     h.run_steps(2);
@@ -2221,10 +2014,6 @@ fn branch_gone(h: &mut Harness<'static, Shell>, host: &SavingHost, delete: bool)
     }
 }
 
-/// Why a version could not be read gives commands that name branches as they were. Once one is renamed or
-/// deleted that is said no more: not what is said already, nor what the read under way then says when it
-/// fails, whether or not the person stopped the comparison and chose Retry before it did. The version is
-/// read again without being asked for, by the names of now, once they are known.
 #[test]
 fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
     in_both_appearances(|theme| {
@@ -2234,7 +2023,6 @@ fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
             host.version_reads.lock().unwrap().clear();
             host.reads.lock().unwrap().clear();
             let (h, host) = (&mut h, &*host);
-            // The branch renamed is the one read; the one deleted is named by a version of the branch in use.
             let version = if delete { "c3" } else { "t1" };
             if delete {
                 let _ = page_reading(h, host);
@@ -2250,7 +2038,6 @@ fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
                     fail();
                     frames_until(h, said);
                 }
-                // Asked for as the name was given away.
                 "not there" => {
                     answer(host, version, Err(crate::VersionReadError::Unavailable));
                     frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
@@ -2280,16 +2067,12 @@ fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
                 assert_eq!(holds(h, "After"), "After, Latest on later", "{case}");
             }
             assert!(!painted(h).iter().any(|t| t.to_lowercase().contains("try") && t.contains("cancellations")), "{case}: {:?}", painted(h));
-            // Why that one fails is said, as it is of the names of now.
             answer(host, version, Err(crate::VersionReadError::Failed("lost".into())));
             frames_until(h, |h| found(h) == Some(Err("lost".into())));
         }
     });
 }
 
-/// The branches may not be read again after a rename or a delete, and the list held then still has the old
-/// name. The branch renamed is read by the name the page holds, never by the old one. The one deleted has no
-/// other name, so it is asked for by its own once more, and the page says that it can't be shown.
 #[test]
 fn a_branch_renamed_or_deleted_is_read_though_the_branches_cannot_be() {
     for delete in [false, true] {
@@ -2297,7 +2080,6 @@ fn a_branch_renamed_or_deleted_is_read_though_the_branches_cannot_be() {
             branch_reading(h, host);
             answer(host, "t1", Err(crate::VersionReadError::Unavailable));
             frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
-            // The read of the branches ends without an answer.
             drop(branch_gone(h, host, delete));
             h.run_steps(3);
             assert!(painted_has(h, "The branches couldn't be read."), "{delete}: {:?}", painted(h));
@@ -2317,8 +2099,6 @@ fn a_branch_renamed_or_deleted_is_read_though_the_branches_cannot_be() {
     }
 }
 
-/// Rows do not depend on what a branch is called: those of a read under way as the branch is renamed are
-/// compared, and nothing is read again. What is compared already stays, whatever else is being read.
 #[test]
 fn rows_read_across_a_rename_are_compared() {
     in_both(|h, host| {
@@ -2327,7 +2107,6 @@ fn rows_read_across_a_rename_are_compared() {
         answer(host, "t1", Ok(rows_now(h)));
         found_many(h, 1);
         list_comes(h);
-        // Another pair's read may still be under way as the next branch is renamed.
         let of = (h.state().project.as_ref().unwrap().path.clone(), h.state().session_generation());
         let (_other, read) = std::sync::mpsc::channel();
         h.state_mut().versions.compare_results.reading = Some(Reading { of: of.clone(), version: "c2".into(), answer: read, outdated: false });
@@ -2337,8 +2116,6 @@ fn rows_read_across_a_rename_are_compared() {
     });
 }
 
-/// A name that is another branch's by now is not read: the branch listed with the version is, or the one
-/// held where none is listed with it, as one that has gone on since.
 #[test]
 fn a_branchs_name_given_to_another_is_not_read_for_it() {
     for (latest_of_other, on) in [(Some("t1"), "moved"), (None, "try-cancellations")] {
@@ -2360,8 +2137,6 @@ fn a_branchs_name_given_to_another_is_not_read_for_it() {
     }
 }
 
-/// A page of versions read while a branch is highlighted moves its row, not the highlight: Enter
-/// still picks the branch.
 #[test]
 fn a_page_read_under_the_highlight_keeps_it() {
     in_both(|h, host| {
@@ -2382,7 +2157,6 @@ fn a_page_read_under_the_highlight_keeps_it() {
     });
 }
 
-/// The keys pass over the Another branch heading both ways, and Enter picks a branch.
 #[test]
 fn the_keys_pass_over_the_branch_heading() {
     use egui::Key::{ArrowDown, ArrowUp, Enter};
@@ -2400,9 +2174,6 @@ fn the_keys_pass_over_the_branch_heading() {
     });
 }
 
-/// A version of no use to read again says it can't be shown, with why and no Retry, and one past
-/// the read budget is too large to compare. Against current work, an edit asks the host for nothing
-/// and compares nothing.
 #[test]
 fn a_version_that_cannot_be_read_says_so_without_retry() {
     use crate::VersionReadError::{Shape, TooLarge, Unavailable};
@@ -2423,8 +2194,6 @@ fn a_version_that_cannot_be_read_says_so_without_retry() {
     }
 }
 
-/// A comparison past its budget is too large, with no list and no count, and an edit does not spend
-/// the budget again; any other failure to classify is a failed comparison.
 #[test]
 fn a_comparison_past_its_budget_is_too_large() {
     use archforge_mof::compare::CompareError;
@@ -2448,7 +2217,6 @@ fn a_comparison_past_its_budget_is_too_large() {
     });
 }
 
-/// Stop is a stop until Retry: a read that fails after it, even for good, does not take its place.
 #[test]
 fn a_read_that_fails_after_stop_keeps_it_stopped() {
     in_both(|h, host| {
@@ -2463,8 +2231,6 @@ fn a_read_that_fails_after_stop_keeps_it_stopped() {
     });
 }
 
-/// While an edit is compared again, the earlier list stays with Stop above it, and Stop stops that
-/// comparison: it runs on with its answer dropped. Another pair's comparison offers no Stop here.
 #[test]
 fn stop_is_offered_above_an_earlier_answer() {
     in_both(|h, host| {
@@ -2491,14 +2257,10 @@ fn stop_is_offered_above_an_earlier_answer() {
     });
 }
 
-/// A comparison's failure past its budget, as its thread gives it.
 fn too_large_failure() -> Failure {
     Failure { why: "comparing these takes 2 steps, more than the 1 allowed".into(), origin: Origin::TooLarge }
 }
 
-/// Stop ends the wait, with nothing on hover, and nothing starts again until Retry, which compares the rows its read went
-/// on to hold. A comparison under way runs on with its answer dropped, and none other starts beside
-/// it: one still running at Retry is the one that lands.
 #[test]
 fn a_comparison_can_be_stopped_and_retried() {
     in_both(|h, host| {
@@ -2541,8 +2303,6 @@ fn a_comparison_can_be_stopped_and_retried() {
     }
 }
 
-/// Differences found in id order are grouped by area, model elements first, each area keeping that
-/// order: a diagram made between two schemas lists after both, its unnamed part after it.
 #[test]
 fn what_is_found_is_grouped_by_area() {
     in_both(|h, host| {
@@ -2565,7 +2325,6 @@ fn what_is_found_is_grouped_by_area() {
     });
 }
 
-/// Lands `answer` for `sides` at `revision`, the page kept from starting anything of its own.
 fn landing(h: &mut Harness<'static, Shell>, sides: (&str, bool), revision: u64, answer: Result<Arc<Vec<Difference>>, String>) {
     let (waiting, read) = std::sync::mpsc::channel();
     let (tx, comparison) = std::sync::mpsc::channel();
@@ -2579,9 +2338,6 @@ fn landing(h: &mut Harness<'static, Shell>, sides: (&str, bool), revision: u64, 
     drop(waiting);
 }
 
-/// An answer for rows that moved on still lands, or edits in a stream would hide every one; its
-/// failure does not, and neither does an answer for the other direction or another version. While
-/// one runs no other starts, and the window wakes for it.
 #[test]
 fn a_comparison_runs_alone_and_lands_only_on_its_sides() {
     in_both(|h, host| {
@@ -2607,7 +2363,6 @@ fn a_comparison_runs_alone_and_lands_only_on_its_sides() {
     });
 }
 
-/// A page waiting behind a comparison the details have left still wakes the window.
 #[test]
 fn a_page_waiting_its_turn_wakes_the_window() {
     in_both(|h, host| {
@@ -2618,9 +2373,6 @@ fn a_page_waiting_its_turn_wakes_the_window() {
     });
 }
 
-/// Once the list names the version before, the details rest with their read of it still under
-/// way; the page waiting its turn behind that read wakes the window, and once it is answered asks
-/// for its own on the frames it wakes, with no pointer moving.
 #[test]
 fn a_page_behind_a_read_the_details_no_longer_need_goes_on_by_itself() {
     in_both_listing(history()[..1].to_vec(), |h, host| {
@@ -2645,8 +2397,6 @@ fn a_page_behind_a_read_the_details_no_longer_need_goes_on_by_itself() {
     });
 }
 
-/// A failed read is a failure, not no differences; an edit does not read again but the other
-/// direction does, and a read that stops without an answer is a failure too.
 #[test]
 fn a_failed_read_waits_and_a_stopped_one_is_a_failure() {
     in_both(|h, host| {
@@ -2665,8 +2415,6 @@ fn a_failed_read_waits_and_a_stopped_one_is_a_failure() {
     });
 }
 
-/// A comparison that failed after its rows went as too large is no failed read: it stands at its
-/// own revision, and the next edit reads the version again and compares, without Retry.
 #[test]
 fn a_failed_comparison_of_rows_let_go_reads_again_on_an_edit() {
     in_both(|h, host| {
@@ -2687,9 +2435,6 @@ fn a_failed_comparison_of_rows_let_go_reads_again_on_an_edit() {
     });
 }
 
-/// A late answer about another version is dropped, failure or rows, and rows held are of one
-/// version: choosing another reads it, choosing the same one again nothing. Against nothing, the
-/// model's root is still no change.
 #[test]
 fn another_version_is_read_and_a_late_answer_dropped() {
     in_both(|h, host| {
@@ -2719,9 +2464,6 @@ fn another_version_is_read_and_a_late_answer_dropped() {
     });
 }
 
-/// Rows too large to hold go once compared, so the next edit reads them again. Held rows retry a
-/// failed comparison on the next edit. A page gone holds nothing, nor a session left, whose read runs
-/// to its end with nothing taking its answer.
 #[test]
 fn what_is_held_goes_when_too_large_or_left() {
     in_both(|h, host| {
@@ -2752,9 +2494,6 @@ fn what_is_held_goes_when_too_large_or_left() {
     });
 }
 
-/// The page's read is never let go before it answers; the details opened in place of a page gone
-/// read beside it at once, the host having room for both, and its late answer is dropped with its
-/// rows, nothing held.
 #[test]
 fn a_page_gone_leaves_its_read_to_end_and_frees_its_answer() {
     in_both(|h, host| {
@@ -2771,7 +2510,6 @@ fn a_page_gone_leaves_its_read_to_end_and_frees_its_answer() {
     });
 }
 
-/// A read lands only in the project it is of, though another's version has the same name.
 #[test]
 fn a_read_of_another_project_lands_nowhere() {
     in_both(|h, host| {
@@ -2786,9 +2524,6 @@ fn a_read_of_another_project_lands_nowhere() {
     });
 }
 
-/// The project closed and opened again at its path during the page's read is another session: the
-/// read's failure lands nowhere then, and the page opened again on that version reads it anew once
-/// that read ends, needing no Retry.
 #[test]
 fn a_read_from_before_the_project_opened_again_lands_nowhere() {
     in_both(|h, host| {
@@ -2814,15 +2549,12 @@ fn a_read_from_before_the_project_opened_again_lands_nowhere() {
     });
 }
 
-/// Answers every read asked for after the first, the page's, with `rows`.
 fn answer_all_but_the_first(host: &SavingHost, rows: &Arc<Rows>) {
     for (_, read) in host.reads.lock().unwrap().drain(1..) {
         let _ = read.send(Ok(rows.clone()));
     }
 }
 
-/// A page closed and opened again on its version during its read takes that read as it answers,
-/// asking the host for no second one.
 #[test]
 fn a_page_back_on_its_version_takes_the_read_under_way() {
     in_both(|h, host| {
@@ -2839,8 +2571,6 @@ fn a_page_back_on_its_version_takes_the_read_under_way() {
     });
 }
 
-/// However quickly pages open and close during one read, Compare has that one read under way: a
-/// page on another version waits for it, awake, and then reads its own.
 #[test]
 fn pages_opened_and_closed_during_a_read_never_read_twice_at_once() {
     in_both(|h, host| {
@@ -2865,8 +2595,6 @@ fn pages_opened_and_closed_during_a_read_never_read_twice_at_once() {
     });
 }
 
-/// A page gone wakes nothing for the read and comparison it leaves running; a page opened again on
-/// its sides takes the comparison.
 #[test]
 fn a_page_gone_rests_and_a_page_back_takes_its_comparison() {
     in_both(|h, host| {
@@ -2884,8 +2612,6 @@ fn a_page_gone_rests_and_a_page_back_takes_its_comparison() {
     });
 }
 
-/// Home and a project closed draw no rail, and what the page held goes all the same, its read's
-/// answer too as it comes, rows and all.
 #[test]
 fn leaving_the_project_lets_the_page_go() {
     let saved_and_closed = |s: &mut Shell| {
@@ -2915,7 +2641,6 @@ fn leaving_the_project_lets_the_page_go() {
     }
 }
 
-/// Leaves the project for Home, or with `home` false closes it saved, every closing answered.
 fn leave(h: &mut Harness<'static, Shell>, host: &SavingHost, home: bool) {
     if home {
         h.state_mut().go_home();
@@ -2932,9 +2657,6 @@ fn leave(h: &mut Harness<'static, Shell>, host: &SavingHost, home: bool) {
     assert!(h.state().project.is_none(), "left");
 }
 
-/// Home and a project closed draw no rail, and the details go all the same, their comparison or
-/// their read of the version before with them, so an answer that comes later lands nowhere and
-/// nothing wakes the window.
 #[test]
 fn leaving_the_project_lets_the_details_and_their_reads_go() {
     for (home, comparing) in [(true, true), (true, false), (false, true), (false, false)] {
@@ -2964,8 +2686,6 @@ fn leaving_the_project_lets_the_details_and_their_reads_go() {
     }
 }
 
-/// Home and a project closed draw no rail, and an opened change goes all the same, its sides and
-/// the read of them with it, so that read's answer lands nowhere and nothing wakes the window.
 #[test]
 fn leaving_the_project_lets_the_opened_change_go() {
     for home in [true, false] {
@@ -2984,7 +2704,6 @@ fn leaving_the_project_lets_the_opened_change_go() {
     }
 }
 
-/// The page and the details take turns at reading, as the host limits the reads under way.
 #[test]
 fn the_page_and_the_details_take_turns_at_reading() {
     in_both_listing(vec![history().remove(0)], |h, host| {
@@ -2998,8 +2717,6 @@ fn the_page_and_the_details_take_turns_at_reading() {
     });
 }
 
-/// While a version is in view, Compare pairs its version with the work set aside, not with the
-/// version shown: in what it finds and in the revision a failure is about.
 #[test]
 fn compare_takes_current_work_while_a_version_shows() {
     in_both(|h, host| {
@@ -3035,7 +2752,6 @@ fn compare_takes_current_work_while_a_version_shows() {
     });
 }
 
-/// Nothing is compared during an edit.
 #[test]
 fn an_edit_under_way_holds_the_comparison() {
     in_both(|h, host| {
@@ -3052,8 +2768,6 @@ fn an_edit_under_way_holds_the_comparison() {
 
 const COMPARE_LOADING: &str = "workspace.version-compare.loading";
 
-/// The page says how many differences there are and by area, and lists them in groups as cards;
-/// bars stand in until the first answer, and the band stays over all of it.
 #[test]
 fn the_differences_are_counted_and_grouped() {
     in_both(|h, host| {
@@ -3070,7 +2784,6 @@ fn the_differences_are_counted_and_grouped() {
     });
 }
 
-/// A list of other sides starts at its top.
 #[test]
 fn a_new_pair_lists_from_the_top() {
     in_both(|h, host| {
@@ -3087,10 +2800,6 @@ fn a_new_pair_lists_from_the_top() {
     });
 }
 
-/// With no control holding the keys, they scroll the list: the arrows by a card, Page Down by more,
-/// End to the last card and Home to the top. A focused control keeps them, and so does a panel's
-/// menu (AR-526) or a dialog (AR-523) that leaves the keyboard nowhere; the Models tree, hidden
-/// while the list shows, does not (AR-524).
 #[test]
 fn the_keys_scroll_the_list() {
     use egui::Key::{ArrowDown, ArrowUp, End, Home, PageDown, PageUp};
@@ -3119,7 +2828,6 @@ fn the_keys_scroll_the_list() {
         key(h, Home, egui::Modifiers::NONE);
         h.run_steps(1);
         assert!(offset(h) == 0.0 && has_id(h, &first));
-        // The Models tree does not show beside the page, so it holds no keys there (AR-524).
         h.state_mut().explorer.focused = true;
         key(h, End, egui::Modifiers::NONE);
         assert_eq!(offset(h), end, "the hidden tree has no keys");
@@ -3132,7 +2840,6 @@ fn the_keys_scroll_the_list() {
     });
 }
 
-/// A failure is said with Retry, and no count; Retry reads again.
 #[test]
 fn a_failed_comparison_on_the_page_is_said_and_retried() {
     in_both(|h, host| {
@@ -3146,8 +2853,6 @@ fn a_failed_comparison_on_the_page_is_said_and_retried() {
     });
 }
 
-/// Current work whose rows cannot be built is a failure on the page too: said, why on hover, no
-/// count, and Retry compares again.
 #[test]
 fn rows_that_cannot_be_built_are_said_on_the_page() {
     const FAILED: &str = "workspace.version-compare.failed";
@@ -3160,7 +2865,6 @@ fn rows_that_cannot_be_built_are_said_on_the_page() {
         h.event(egui::Event::PointerMoved(rect_of(h, FAILED).center()));
         h.run_steps(4);
         assert!(painted(h).iter().any(|t| t.contains("too large to store")), "{:?}", painted(h));
-        // An edit under way holds the comparison Retry asks for, so the bars show until it ends.
         h.state_mut().session.as_mut().unwrap().begin_interaction("sketch.package.add").unwrap();
         tap(h, "workspace.version-compare.retry");
         h.run_steps(1);
@@ -3170,7 +2874,6 @@ fn rows_that_cannot_be_built_are_said_on_the_page() {
     });
 }
 
-/// Skills are a group of their own, after model elements, and counted as skills.
 #[test]
 fn skills_are_listed_on_their_own() {
     in_both(|h, host| {
@@ -3191,8 +2894,6 @@ fn skills_are_listed_on_their_own() {
     });
 }
 
-/// Nothing to list is said in words: for a version and current work, for one version on both sides,
-/// which reads nothing, and for two versions alike.
 #[test]
 fn an_empty_result_and_two_versions_alike_are_said() {
     in_both(|h, host| {
@@ -3224,33 +2925,26 @@ fn an_empty_result_and_two_versions_alike_are_said() {
     });
 }
 
-/// A side of `name`, a schema.
 fn schema(name: &str) -> Option<ElementCard> {
     Some(ElementCard { class: archforge_mof::toy::PACKAGE, name: Some(name.into()), own: Some(name.into()), worded_by: None })
 }
 
-/// A field of the enumeration-typed Aggregation with these values.
 fn field(before: Option<Value>, after: Option<Value>, changed: bool) -> CardField {
     CardField { prop: archforge_mof::toy::PROPERTY_AGGREGATION, before, after, changed }
 }
 
-/// How many controls are named exactly `name`.
 fn named(h: &Harness<'static, Shell>, name: &str) -> usize {
     h.query_all_by_label(name).count()
 }
 
-/// The palette the test is drawn in.
 fn colours(h: &Harness<'static, Shell>) -> &'static crate::ux::Palette {
     crate::ux::palette(h.state().state.theme == ThemeKind::Dark)
 }
 
-/// Whether a rectangle exactly over the control `id` is filled with `fill`.
 fn filled(h: &Harness<'static, Shell>, id: &str, fill: crate::ux::Colour) -> bool {
     rect_shapes(h).iter().any(|(r, f, _)| *r == rect_of(h, id) && *f == egui::Color32::from(fill))
 }
 
-/// Each type of value is worded as a person says it, a click reads nothing, and a label or
-/// literal the metamodel does not give is Unknown, never a dropped row.
 #[test]
 fn values_are_worded_per_type_without_a_read() {
     in_both(|h, host| {
@@ -3283,7 +2977,6 @@ fn values_are_worded_per_type_without_a_read() {
     });
 }
 
-/// What differs has a sign and a tint on each card; a rename or a new kind marks the name.
 #[test]
 fn what_differs_is_marked_with_a_sign_and_a_tint() {
     in_both(|h, host| {
@@ -3307,7 +3000,6 @@ fn what_differs_is_marked_with_a_sign_and_a_tint() {
     });
 }
 
-/// A side the element is not on is a tinted card saying which, and each head names its side.
 #[test]
 fn a_side_without_the_element_is_a_tinted_card() {
     in_both(|h, host| {
@@ -3324,13 +3016,11 @@ fn a_side_without_the_element_is_a_tinted_card() {
     });
 }
 
-/// The summary says exactly this: painted once each and read whole.
 fn says(h: &Harness<'static, Shell>, head: &str, body: &str) {
     assert_eq!((painted_times(h, head), painted_times(h, body)), (1, 1), "{:?}", painted(h));
     assert_eq!(named(h, &format!("{head}, {body}")), 1, "read whole");
 }
 
-/// An element on one side says so, with nothing to count.
 #[test]
 fn the_summary_says_added_or_removed() {
     in_both(|h, host| {
@@ -3341,7 +3031,6 @@ fn the_summary_says_added_or_removed() {
     });
 }
 
-/// Each difference is counted and said in a whole sentence, the name and kind first, a same value not at all.
 #[test]
 fn the_summary_counts_and_says_each_difference() {
     in_both(|h, host| {
@@ -3358,7 +3047,6 @@ fn the_summary_counts_and_says_each_difference() {
     });
 }
 
-/// Past three differences the rest are counted, in the plural the number takes; three are all written out.
 #[test]
 fn the_summary_counts_what_it_does_not_write_out() {
     in_both(|h, host| {
@@ -3373,7 +3061,6 @@ fn the_summary_counts_what_it_does_not_write_out() {
     });
 }
 
-/// A property only one side's class has is said to be there alone, not to have been empty.
 #[test]
 fn the_summary_says_a_property_is_on_one_side_alone() {
     in_both(|h, host| {
@@ -3385,8 +3072,6 @@ fn the_summary_says_a_property_is_on_one_side_alone() {
     });
 }
 
-/// Unmarked cards on a listed change say only members or ownership changed; a failed list can't vouch
-/// for a change, and neither reads as nothing having changed.
 #[test]
 fn unmarked_cards_never_read_as_nothing_changed() {
     in_both(|h, host| {
@@ -3400,8 +3085,6 @@ fn unmarked_cards_never_read_as_nothing_changed() {
     });
 }
 
-/// Cards that read differently never read as the same: a value naming another object than it did
-/// was not renamed, and has no field that says so (AR-955).
 #[test]
 fn the_summary_says_what_a_card_made_of_other_words_shows() {
     in_both(|h, host| {
@@ -3412,7 +3095,6 @@ fn the_summary_says_what_a_card_made_of_other_words_shows() {
     });
 }
 
-/// A long value is cut in the sentence and whole on its card.
 #[test]
 fn the_summary_cuts_a_long_value() {
     in_both(|h, host| {
@@ -3425,7 +3107,6 @@ fn the_summary_cuts_a_long_value() {
     });
 }
 
-/// The summary sits as the frames place it: across both cards, above their eyebrows, on a surface.
 #[test]
 fn the_summary_sits_above_the_cards() {
     in_both(|h, host| {
@@ -3439,12 +3120,10 @@ fn the_summary_sits_above_the_cards() {
     });
 }
 
-/// The sides of `id`, called `name` on both sides, holding `lists` and no values.
 fn listed(id: Uuid, name: &str, lists: CardLists) -> Result<Option<ElementSides>, String> {
     Ok(Some(ElementSides { lists: Arc::new(lists), ..sided(id, schema(name), schema(name), Vec::new()) }))
 }
 
-/// A list of `kind` holding rows that say each `(words, change)`.
 fn list(kind: ListKind, rows: Vec<(Named, Option<ChangeKind>)>) -> CardList {
     let row = |(name, change)| ListRow {
         id: Uuid([7; 16]),
@@ -3458,7 +3137,6 @@ fn list(kind: ListKind, rows: Vec<(Named, Option<ChangeKind>)>) -> CardList {
     CardList { kind, rows: rows.into_iter().map(row).collect() }
 }
 
-/// Lists are headed and grouped; what came, went or differs carries a sign and a tint and says so.
 #[test]
 fn lists_are_headed_and_their_changes_marked() {
     in_both(|h, host| {
@@ -3499,7 +3177,6 @@ fn lists_are_headed_and_their_changes_marked() {
     });
 }
 
-/// What isn't named says so in words: an owner that can't be read, no owner, and a nameless row by its kind.
 #[test]
 fn a_missing_name_is_said_in_words() {
     in_both(|h, host| {
@@ -3515,8 +3192,6 @@ fn a_missing_name_is_said_in_words() {
     });
 }
 
-/// A relationship reads as what it joins to, after its role, or after its kind when it has none, with
-/// its far end's multiplicity, and says when this side has nothing at its far end.
 #[test]
 fn a_relationship_reads_as_what_it_joins_to() {
     in_both(|h, host| {
@@ -3543,8 +3218,6 @@ fn a_relationship_reads_as_what_it_joins_to() {
     });
 }
 
-/// An element reads in its notation's words: its kind, its features, and a nameless line by what it
-/// joins, whose words differing is no renaming.
 #[test]
 fn an_element_reads_in_its_notations_words() {
     in_both(|h, host| {
@@ -3559,10 +3232,6 @@ fn an_element_reads_in_its_notations_words() {
     });
 }
 
-/// A list of features is headed as the notation the shell registered names it, not as a fixed
-/// list: the sketch, registered after another notation, heads its attributes its own way, a list of a kind it has no heading for and
-/// one of a class no notation of the shell's holds are headed Members; a shell given no notation
-/// heads the attributes Members too.
 #[test]
 fn a_list_of_features_is_headed_by_its_notation() {
     in_both(|h, host| {
@@ -3588,7 +3257,6 @@ fn a_list_of_features_is_headed_by_its_notation() {
     });
 }
 
-/// A list far longer than the view draws only what shows, and scrolling reaches its last row.
 #[test]
 fn a_long_list_draws_only_rows_in_view() {
     in_both(|h, host| {
@@ -3614,8 +3282,6 @@ fn a_long_list_draws_only_rows_in_view() {
     });
 }
 
-/// Members and relationships that differ are counted beside the values, the same count however many rows hold it;
-/// a changed owner is said in words, past the sentences a summary cuts, and is no value in the count.
 #[test]
 fn the_summary_counts_members_and_says_the_owner() {
     in_both(|h, host| {
@@ -3650,7 +3316,6 @@ fn the_summary_counts_members_and_says_the_owner() {
     });
 }
 
-/// The cards scroll as one, a row level with itself across them.
 #[test]
 fn the_cards_scroll_as_one() {
     in_both(|h, host| {
@@ -3680,18 +3345,14 @@ fn the_cards_scroll_as_one() {
 const SELECT_BEFORE: &str = "workspace.version-compare.before";
 const SELECT_AFTER: &str = "workspace.version-compare.after";
 
-/// The id of row `n` of a select's list, 0 being current work.
 fn row_id(n: usize) -> String {
     format!("workspace.version-compare.list.row.{n}")
 }
 
-/// The row the keys are on, none with the list closed.
 fn at(h: &Harness<'static, Shell>) -> Option<usize> {
     crate::version_details::compare::highlight(h.state())
 }
 
-/// A select lists This branch, current work and each version, marks what it holds and reads
-/// nothing; a pick sets only its side and closes it, and a press elsewhere closes it too.
 #[test]
 fn a_select_lists_the_versions_and_a_pick_sets_its_side() {
     in_both(|h, host| {
@@ -3725,8 +3386,6 @@ fn a_select_lists_the_versions_and_a_pick_sets_its_side() {
     });
 }
 
-/// An earlier Archforge's name for a restore's kept work shows its time as the list says it, in the
-/// select's row and in the select that holds it, and never as stored.
 #[test]
 fn an_old_restore_name_shows_its_time_as_the_list_says_it() {
     let mut listed = history();
@@ -3745,8 +3404,6 @@ fn an_old_restore_name_shows_its_time_as_the_list_says_it() {
     });
 }
 
-/// The arrows stay in the list, Enter and Space pick or open, Esc closes, the keyboard stays on the
-/// select until a closed list lets Tab move on, and an open list keeps keys from the window behind.
 #[test]
 fn the_keyboard_moves_picks_closes_and_keeps_the_keys() {
     use egui::Key::{ArrowDown, ArrowUp, Enter, Escape, F10, Space, Tab};
@@ -3779,7 +3436,6 @@ fn the_keyboard_moves_picks_closes_and_keeps_the_keys() {
         assert!(h.state().menu_bar.open.is_some(), "and the bar's key is free again");
         press(h, Escape);
         tap(h, SELECT_BEFORE);
-        // Not by a press, which would close the list anyway: the native menu's Close has none.
         h.state_mut().close_project();
         frames_until(h, |h| h.state().project.is_none());
         press(h, F10);
@@ -3787,8 +3443,6 @@ fn the_keyboard_moves_picks_closes_and_keeps_the_keys() {
     });
 }
 
-/// A long list scrolls with the keys, reads the next page only when its end shows, says when that
-/// failed with Retry, adds what it read, and stops on an empty page whatever that says.
 #[test]
 fn the_list_reads_on_at_its_end_and_says_when_that_failed() {
     let press = |h: &mut Harness<'static, Shell>| key(h, egui::Key::ArrowDown, egui::Modifiers::NONE);
@@ -3824,14 +3478,12 @@ const ON_BANNER: &str = "workspace.banner.restore";
 const GO: &str = "restore-ask.restore";
 const CLOSE: &str = "restore-ask.close";
 
-/// Asks to restore the version `row` from its details.
 fn asking(h: &mut Harness<'static, Shell>, row: &str) {
     opened(h, row);
     tap(h, RESTORE);
     h.run_steps(2);
 }
 
-/// Answers the question open with Restore or Retry; the read answered, its job waits for the test.
 fn restoring(h: &mut Harness<'static, Shell>, host: &SavingHost, commit: &str) -> RestoreEnds {
     tap(h, GO);
     h.run_steps(3);
@@ -3840,14 +3492,12 @@ fn restoring(h: &mut Harness<'static, Shell>, host: &SavingHost, commit: &str) -
     host.restores.lock().unwrap().remove(0)
 }
 
-/// Answers every read of `commit`, a comparison's among them.
 fn answer_all(h: &Harness<'static, Shell>, host: &SavingHost, commit: &str) {
     while asked(host).iter().any(|c| c == commit) {
         answer(host, commit, Ok(rows_now(h)));
     }
 }
 
-/// Shows the version `row` from its details.
 fn viewing(h: &mut Harness<'static, Shell>, host: &SavingHost, row: &str) {
     opened(h, row);
     tap(h, VIEW);
@@ -3857,8 +3507,6 @@ fn viewing(h: &mut Harness<'static, Shell>, host: &SavingHost, row: &str) {
     assert_eq!(h.state().viewing(), Some(row));
 }
 
-/// The details ask before anything starts and say what the restore makes, unsaved work included;
-/// Cancel starts nothing, and the job is told the dates the question quotes.
 #[test]
 fn the_details_ask_first_and_say_what_a_restore_makes() {
     in_both(|h, host| {
@@ -3877,7 +3525,6 @@ fn the_details_ask_first_and_say_what_a_restore_makes() {
     });
 }
 
-/// The banner asks too, naming the version in view, and restoring ends the viewing first.
 #[test]
 fn the_banner_asks_and_restoring_ends_the_viewing() {
     in_both(|h, host| {
@@ -3890,8 +3537,6 @@ fn the_banner_asks_and_restoring_ends_the_viewing() {
     });
 }
 
-/// The last version with nothing unsaved is current work, and a version that can't be read can't
-/// be restored: neither is offered, in the details or the banner.
 #[test]
 fn restore_is_not_offered_for_current_work_or_an_unreadable_version() {
     in_both(|h, host| {
@@ -3913,7 +3558,6 @@ fn restore_is_not_offered_for_current_work_or_an_unreadable_version() {
 const BRANCH: &str = "workspace.version-details.branch";
 const BRANCH_ON_BANNER: &str = "workspace.banner.branch";
 
-/// Opens Start a branch here… with `start` on a project on `main`, and names the branch Fresh.
 fn branching(h: &mut Harness<'static, Shell>, host: &SavingHost, start: &str) {
     *host.branch_now.lock().unwrap() = Some("main".into());
     h.run_steps(1);
@@ -3923,7 +3567,6 @@ fn branching(h: &mut Harness<'static, Shell>, host: &SavingHost, start: &str) {
     h.run_steps(2);
 }
 
-/// Create on the dialog up; gives the branches the host was asked to make and where each starts.
 fn made_at(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, Option<String>)> {
     tap(h, "branch-ask.create");
     h.run_steps(2);
@@ -3931,8 +3574,6 @@ fn made_at(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, O
     names.into_iter().zip(host.branch_starts.lock().unwrap().iter().cloned()).collect()
 }
 
-/// The details start a branch at their version, named with its date and description; unsaved work
-/// shown is said to stay. Made, the dialog closes and the switch to the new branch starts.
 #[test]
 fn the_details_start_a_branch_at_their_version_and_switch_to_it() {
     in_both(|h, host| {
@@ -3950,8 +3591,6 @@ fn the_details_start_a_branch_at_their_version_and_switch_to_it() {
     });
 }
 
-/// The banner starts a branch at the version in view, saying viewing ends there; made, the switch
-/// leaves the version for the new branch.
 #[test]
 fn the_banner_starts_a_branch_and_viewing_ends_on_it() {
     in_both(|h, host| {
@@ -3968,8 +3607,6 @@ fn the_banner_starts_a_branch_and_viewing_ends_on_it() {
     });
 }
 
-/// A branch starts at any version that can be read, the last one too, in the details or the banner,
-/// and at none that can't; nor with no branches kept.
 #[test]
 fn start_a_branch_is_not_offered_on_an_unreadable_version() {
     in_both(|h, host| {
@@ -3990,10 +3627,6 @@ fn start_a_branch_is_not_offered_on_an_unreadable_version() {
     });
 }
 
-/// In every language the bundled faces draw, at the narrowest centre beside the explorer and at the
-/// least window width, the details' four actions wrap rather than pass the centre column's right
-/// edge, and what the details show under them starts below their last line. Japanese and Chinese
-/// draw with an installed family, which a test can't count on, and their labels are shorter.
 #[test]
 fn the_details_actions_wrap_inside_a_narrow_centre() {
     let actions = [VIEW, "workspace.version-details.compare", RESTORE, BRANCH];
@@ -4003,13 +3636,11 @@ fn the_details_actions_wrap_inside_a_narrow_centre() {
         opened(h, "c2");
         for language in crate::i18n::LANGUAGES.iter().filter(|l| !["ja", "zh-Hans"].contains(&l.code)) {
             h.state_mut().state.language = language.code.into();
-            // 796 leaves the centre its least width beside the explorer; 640 hides the explorer.
             for (width, explorer) in [(796.0, true), (640.0, false)] {
                 h.set_size(egui::vec2(width, 860.0));
                 h.run_steps(2);
                 assert_eq!(has_id(h, "workspace.versions.row.c2"), explorer, "{width}");
                 let left = rect_of(h, "workspace.version-details.close").left() - crate::version_details::MARGIN;
-                // The right rail's buttons sit 4 points inside it, and it starts where the centre ends.
                 let right = rect_of(h, "workspace.panels.agent").left() - 4.0;
                 for id in actions {
                     let at = rect_of(h, id);
@@ -4030,9 +3661,6 @@ fn the_details_actions_wrap_inside_a_narrow_centre() {
     });
 }
 
-/// A failure brings the question back saying what happened, with Retry unless the host says the
-/// version is the same as current work, which trying again can't change, the work kept or not; one
-/// before anything is written says that nothing changed.
 #[test]
 fn a_failure_comes_back_and_says_what_happened() {
     use crate::replace::JobFailure::{Failed, Same, WorkSaved};
@@ -4077,8 +3705,6 @@ fn a_failure_comes_back_and_says_what_happened() {
     });
 }
 
-/// A restore stopped as the project was changed outside says in its question why, and that the work was kept as
-/// a version when it was. The host itself says the change, so nothing of it is left as a failure of its own.
 #[test]
 fn a_restore_stopped_by_a_change_from_outside_says_so_in_its_question() {
     use crate::replace::JobFailure::{Failed, WorkSaved};
@@ -4098,9 +3724,6 @@ fn a_restore_stopped_by_a_change_from_outside_says_so_in_its_question() {
     });
 }
 
-/// A restore that fails behind another question says so, in the words it ended with, once that one
-/// closes and its project shows again; once another session has replaced the one it ended on, it
-/// is dropped.
 #[test]
 fn a_restore_failure_waits_for_the_question_up_when_it_ends() {
     use crate::close_ask::Ask;
@@ -4118,7 +3741,6 @@ fn a_restore_failure_waits_for_the_question_up_when_it_ends() {
         fail_behind_a_question(h);
         let tab = h.state().active.unwrap();
         h.state_mut().ask = None;
-        // Another ending meanwhile changes neither the failure's words nor the session it ended on.
         h.state_mut().give_up(Some("Later.".into()));
         h.state_mut().stash();
         h.run_steps(2);
@@ -4136,8 +3758,6 @@ fn a_restore_failure_waits_for_the_question_up_when_it_ends() {
     });
 }
 
-/// Save answered to another tab's question shows that tab and closes it: a restore failure kept
-/// meanwhile isn't shown over that tab's session, and is shown once its own session shows again.
 #[test]
 fn a_restore_failure_outlasts_saving_and_closing_another_tab() {
     use crate::close_ask::Ask;
@@ -4167,9 +3787,6 @@ fn a_restore_failure_outlasts_saving_and_closing_another_tab() {
     });
 }
 
-/// While a restore failure waits in another open project, no restore starts here: the details and
-/// the banner offer it off and say why, and a question asked before is refused with those words, so
-/// the failure is still told once its project shows again.
 #[test]
 fn a_restore_failure_kept_elsewhere_holds_restoring_back() {
     use crate::close_ask::Ask;
@@ -4209,8 +3826,6 @@ fn a_restore_failure_kept_elsewhere_holds_restoring_back() {
     });
 }
 
-/// With a Chat turn running, Restore asks about it next and Keep working ends it; typing goes
-/// nowhere behind the question, and Escape alone cancels it, with a modifier it does nothing.
 #[test]
 fn chat_still_asks_before_a_restore_and_keys_stay_with_the_question() {
     use crate::close_ask::Ask;

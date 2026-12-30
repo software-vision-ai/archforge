@@ -1,12 +1,3 @@
-//! A dependency drawn again between the same client and supplier reuses the one there is rather
-//! than adding a parallel one (AR-699): one match is selected with nothing changed and no undo
-//! step, several ask for a choice with nothing changed, none adds one; a stale choice is refused
-//! naming the current candidates; matching goes by identities in order, never by names. With a
-//! diagram and two of its nodes (AR-700), a new dependency gets its line there in the same step, a
-//! match the diagram shows is selected with nothing changed, one it does not show gets its line
-//! alone, and nodes that do not show the ends are refused with nothing changed. Across the steps:
-//! a source, a context or a match gone since is refused, unnamed candidates are told apart by their
-//! ids, and a line removed keeps its dependency while the dependency removed takes every line.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
@@ -16,8 +7,6 @@ use archforge_uml::{ALONE, registry};
 use serde_json::{Value as Json, json};
 type S = Session<Store, ProjectView>;
 
-/// A store over the core, the diagrams and UML, its ids counted up from `start` so two stores never
-/// share one.
 fn store(start: u64) -> Store {
     let mut n: u64 = start;
     let ids = Box::new(move || {
@@ -38,31 +27,26 @@ fn store(start: u64) -> Store {
     Store::new(universe, Box::new(slabs), ids)
 }
 
-/// A session over a store with the project's Model.
 fn session() -> S {
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// Runs `cmd`, which must succeed, and gives the id it made or named.
 fn run(s: &mut S, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// Runs `uml.dependency.add`, which must succeed, and gives its whole result.
 fn add(s: &mut S, p: Json) -> Json {
     s.execute("uml.dependency.add", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value
 }
 
-/// The session's model as the rows it would save, its revision and its undo step's name.
 fn state(s: &S) -> (String, archforge_engine::Revision, Option<String>) {
     let (tables, junctions) = tables();
     (format!("{:?}", archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()), s.token(), s.undo_label().map(str::to_string))
 }
 
-/// The tables and junctions of the core, the diagrams and UML, as a project stores them.
 fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Junction>) {
     (
         archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect(),
@@ -70,19 +54,14 @@ fn tables() -> (Vec<archforge_mof::schema::Table>, Vec<archforge_mof::schema::Ju
     )
 }
 
-/// The element the id `id` names in the session's model.
 fn obj(s: &S, id: &str) -> archforge_mof::Obj {
     s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
-/// The dependency `id` as a candidate: its id, name, client, supplier and an empty detail.
 fn candidate(id: &str, name: &str, client: &str, supplier: &str) -> Json {
     json!({ "id": id, "name": name, "client": client, "supplier": supplier, "detail": {} })
 }
 
-/// The session `built` reloaded as a project is, each dependency of `moved` joining the client to
-/// the supplier given with it instead, as a document of an earlier version may have dependencies
-/// parallel to one another, which no command makes now.
 fn reloaded_with(built: &S, moved: &[(&str, &str, &str)]) -> S {
     let (tables, junctions) = tables();
     let rows = archforge_mof::rows::snapshot(built.doc(), &tables, &junctions).unwrap();
@@ -103,10 +82,6 @@ fn reloaded_with(built: &S, moved: &[(&str, &str, &str)]) -> S {
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
-/// A dependency drawn again from the same client to the same supplier returns the one there is,
-/// selected, as the outcome `selected` with it as its only candidate: nothing in the model changes,
-/// no undo step is added, and its name and description stay, though another name is sent. Between
-/// two packages the same.
 #[test]
 fn one_match_is_selected_with_nothing_changed_and_no_undo_step() {
     let mut s = session();
@@ -130,10 +105,6 @@ fn one_match_is_selected_with_nothing_changed_and_no_undo_step() {
     assert_eq!(state(&s), before, "nothing changed between packages either");
 }
 
-/// No dependency joins the client to the supplier in that order, so one is added as before: the
-/// reverse direction, a realization of the same two, and a classifier of the same name elsewhere
-/// are no match, and no name decides one, `existing` sent as null too. Each result has its id, the
-/// outcome `created` and no candidates.
 #[test]
 fn the_reverse_direction_another_kind_or_the_same_names_elsewhere_add_a_new_dependency() {
     let mut s = session();
@@ -143,7 +114,6 @@ fn the_reverse_direction_another_kind_or_the_same_names_elsewhere_add_a_new_depe
     let other_order = run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Order" }));
     let dep = add(&mut s, json!({ "client": order, "supplier": priced, "name": "uses" }))["id"].as_str().unwrap().to_string();
     run(&mut s, "uml.realization.add", json!({ "class": other_order, "interface": priced }));
-    // An explicit null `existing` is no choice, as one left out.
     for (client, supplier) in [(&priced, &order), (&other_order, &priced)] {
         let out = add(&mut s, json!({ "client": client, "supplier": supplier, "name": "uses", "existing": null }));
         assert_eq!((&out["outcome"], &out["candidates"]), (&json!("created"), &json!([])), "{client} to {supplier}");
@@ -153,11 +123,6 @@ fn the_reverse_direction_another_kind_or_the_same_names_elsewhere_add_a_new_depe
     }
 }
 
-/// Several dependencies joining the client to the supplier, as an earlier version may have made,
-/// give the outcome `choiceRequired` with a null id and every candidate, same-named and unnamed
-/// ones told apart by their ids, with nothing changed, the selection included, and no undo step;
-/// `existing` then picks one, which is selected with nothing changed either, its reply listing it
-/// alone. The parallel ones are never merged.
 #[test]
 fn several_matches_need_a_choice_and_existing_picks_one_with_nothing_changed() {
     let mut built = session();
@@ -180,10 +145,6 @@ fn several_matches_need_a_choice_and_existing_picks_one_with_nothing_changed() {
     assert_eq!(s.view().selection, [obj(&s, &unnamed)]);
 }
 
-/// A choice under `existing` that no longer joins the client to the supplier, removed or reconnected
-/// since (its id living on), or that never did, is refused as a stale choice under `existing`,
-/// naming the ids of those that join them now, none when none does, with nothing changed; another
-/// is never picked in its place.
 #[test]
 fn a_stale_choice_is_refused_naming_the_current_candidates_with_nothing_changed() {
     let mut s = session();
@@ -193,7 +154,6 @@ fn a_stale_choice_is_refused_naming_the_current_candidates_with_nothing_changed(
     let other = add(&mut s, json!({ "client": product, "supplier": line }))["id"].as_str().unwrap().to_string();
     let gone = add(&mut s, json!({ "client": line, "supplier": order }))["id"].as_str().unwrap().to_string();
     run(&mut s, "element.remove", json!({ "ids": [gone] }));
-    // Offered for Line to Product, then reconnected to Line to Order: its id lives on, its pair not.
     let moved = add(&mut s, json!({ "client": line, "supplier": product }))["id"].as_str().unwrap().to_string();
     let at = s.token();
     let p =
@@ -222,8 +182,6 @@ fn a_stale_choice_is_refused_naming_the_current_candidates_with_nothing_changed(
     }
 }
 
-/// Every check a new dependency meets comes before the match: a name refused, the wrong end and a
-/// dependency on itself are refused though a dependency between them exists, with nothing changed.
 #[test]
 fn a_call_that_would_be_refused_is_refused_though_a_match_exists() {
     let mut s = session();
@@ -243,8 +201,6 @@ fn a_call_that_would_be_refused_is_refused_though_a_match_exists() {
     }
 }
 
-/// A stale choice among more candidates than a sentence names, as a damaged or old document may
-/// hold, names the first twelve and how many more; its reason holds them all.
 #[test]
 fn a_stale_choice_among_many_names_the_first_twelve_and_how_many_more() {
     let mut built = session();
@@ -264,16 +220,12 @@ fn a_stale_choice_among_many_names_the_first_twelve_and_how_many_more() {
     assert_eq!(error.reason, Some(Reason::StaleChoice { candidates: deps.iter().map(|d| d.as_str().into()).collect() }));
 }
 
-/// A dependency of one client and two suppliers, or of two clients and one supplier, as a loaded
-/// document may hold, joins no single pair: drawing one of its pairs again adds a dependency of its
-/// own and leaves those as they are.
 #[test]
 fn a_dependency_of_several_suppliers_or_clients_is_no_match_for_one_of_them() {
     let mut built = session();
     let sales = run(&mut built, "uml.package.add", json!({ "name": "sales" }));
     let [order, line, product] = ["Order", "Line", "Product"].map(|n| run(&mut built, "uml.class.add", json!({ "package": sales, "name": n })));
     let suppliers = add(&mut built, json!({ "client": order, "supplier": line, "name": "suppliers" }))["id"].as_str().unwrap().to_string();
-    // Order first among its clients, so only both together decide.
     let clients = add(&mut built, json!({ "client": order, "supplier": product, "name": "clients" }))["id"].as_str().unwrap().to_string();
     let (tables, junctions) = tables();
     let rows = archforge_mof::rows::snapshot(built.doc(), &tables, &junctions).unwrap();
@@ -298,9 +250,6 @@ fn a_dependency_of_several_suppliers_or_clients_is_no_match_for_one_of_them() {
     assert_eq!(ends(&s), before, "those of several ends as they were");
 }
 
-/// A dependency drawn again on a second diagram that shows both its ends, as the canvas draws it
-/// (the reuse, then its line, as one step), gets a line there for the same dependency, the first
-/// diagram's line left as it is; Undo takes back the second line alone.
 #[test]
 fn drawn_again_on_another_diagram_it_gets_a_line_there_for_the_same_dependency() {
     let mut s = session();
@@ -333,9 +282,6 @@ fn drawn_again_on_another_diagram_it_gets_a_line_there_for_the_same_dependency()
     assert_eq!(lines(&s), before, "Undo takes back the second line alone");
 }
 
-/// A package with the classes Order and Line, the ids of the package, the two classes, and of a
-/// structure diagram of the package placing each class once: the diagram and its Order and Line
-/// nodes.
 fn on_a_diagram(s: &mut S) -> ([String; 3], [String; 3]) {
     let sales = run(s, "uml.package.add", json!({ "name": "sales" }));
     let [order, line] = ["Order", "Line"].map(|n| run(s, "uml.class.add", json!({ "package": sales, "name": n })));
@@ -344,8 +290,6 @@ fn on_a_diagram(s: &mut S) -> ([String; 3], [String; 3]) {
     ([sales, order, line], [d, o, l])
 }
 
-/// The lines of the diagram `d`, each as its element, its two nodes and its labels' slots and
-/// places.
 fn lines_on(s: &S, d: &str) -> Vec<(archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj, Vec<(String, Value)>)> {
     use archforge_diagram::{diagram, edge, label};
     let st = s.doc();
@@ -363,14 +307,10 @@ fn lines_on(s: &S, d: &str) -> Vec<(archforge_mof::Obj, archforge_mof::Obj, arch
         .collect()
 }
 
-/// The number of dependencies in the session's model.
 fn dependencies(s: &S) -> usize {
     s.doc().alive().filter(|o| s.doc().class_of(*o).ok() == Some(archforge_uml::DEPENDENCY)).count()
 }
 
-/// A new dependency with a diagram and its client's and supplier's nodes is added with its line
-/// there, from the client's node to the supplier's, its name at the middle, as one undo step,
-/// `created` as without a diagram; Undo takes the dependency and its line back together.
 #[test]
 fn on_a_diagram_a_new_dependency_gets_its_named_line_in_the_same_undo_step() {
     let mut s = session();
@@ -387,8 +327,6 @@ fn on_a_diagram_a_new_dependency_gets_its_named_line_in_the_same_undo_step() {
     assert_eq!(s.undo_label(), before.2.as_deref());
 }
 
-/// A dependency drawn again on a diagram that shows it already is selected, as `selected` with its
-/// candidate `shown`: nothing changes, no undo step is added, and its line keeps its route.
 #[test]
 fn on_a_diagram_that_shows_the_match_it_is_selected_its_route_untouched() {
     let mut s = session();
@@ -411,9 +349,6 @@ fn on_a_diagram_that_shows_the_match_it_is_selected_its_route_untouched() {
     assert_eq!(s.view().selection, [obj(&s, &dep)], "selected");
 }
 
-/// A dependency drawn again on a diagram that does not show it gets its line there and nothing
-/// else, as `appearanceAdded` with its candidate not `shown` before, one undo step; Undo takes the
-/// line back and the model keeps its dependencies.
 #[test]
 fn on_a_diagram_that_does_not_show_the_match_only_its_line_is_added() {
     let mut s = session();
@@ -432,9 +367,6 @@ fn on_a_diagram_that_does_not_show_the_match_only_its_line_is_added() {
     assert_eq!(dependencies(&s), count, "the relationships as they were");
 }
 
-/// Several dependencies joining the client to the supplier, asked with a diagram that shows one,
-/// give `choiceRequired` with each candidate saying whether the diagram shows it, nothing changed;
-/// `existing` then picks the one not shown, whose line alone is added.
 #[test]
 fn several_matches_on_a_diagram_each_say_whether_it_shows_them() {
     let mut built = session();
@@ -460,10 +392,6 @@ fn several_matches_on_a_diagram_each_say_whether_it_shows_them() {
     assert_eq!(drawn, [obj(&s, &shown), obj(&s, &hidden)], "the chosen one's line added beside the other");
 }
 
-/// Nodes that do not show the client and the supplier, in that order, are refused as
-/// `diagram.connect` refuses them, and so are a diagram that is none, a node of another diagram,
-/// a node missing and nodes without a diagram: with no match, with one shown and with one not
-/// shown, with nothing changed and no line drawn.
 #[test]
 fn nodes_that_do_not_show_the_ends_are_refused_with_nothing_changed() {
     let mut s = session();
@@ -504,10 +432,6 @@ fn nodes_that_do_not_show_the_ends_are_refused_with_nothing_changed() {
     refused(&mut s, &order, &line, "a match shown");
 }
 
-/// A call whose source, context or match went since it was planned is refused with nothing changed,
-/// no line drawn and the selection kept, never answered from what is there now: a client or a
-/// supplier removed, a diagram removed, a node taken off its diagram, and a pick removed since,
-/// with the diagram given.
 #[test]
 fn a_source_a_context_or_a_match_gone_since_is_refused_with_nothing_changed() {
     let mut s = session();
@@ -539,10 +463,6 @@ fn a_source_a_context_or_a_match_gone_since_is_refused_with_nothing_changed() {
     assert_eq!(lines_on(&s, &d).len(), 1, "only {dep}'s line");
 }
 
-/// Two unnamed dependencies between the same two packages, as an earlier version may hold them, are
-/// two candidates with no name, told apart by their ids alone: the one picked is selected, not the
-/// first, though the one selected before was the other; renamed, it keeps its id and is still one
-/// of two, the name deciding no match, and neither was merged into the other.
 #[test]
 fn unnamed_candidates_between_packages_are_told_apart_and_picked_by_their_ids() {
     let mut built = session();
@@ -564,10 +484,6 @@ fn unnamed_candidates_between_packages_are_told_apart_and_picked_by_their_ids() 
     assert_eq!(dependencies(&s), 2, "neither merged");
 }
 
-/// A dependency shown on two diagrams loses one line when that line is removed, keeping its id,
-/// its other line and both ends, and drawn again there gets its line back as the same dependency;
-/// the dependency removed takes every line along and leaves its ends and their boxes, so drawn
-/// again it is a new one; Undo brings back the same id with both its lines.
 #[test]
 fn removing_a_line_keeps_its_dependency_and_removing_the_dependency_takes_every_line() {
     let mut s = session();

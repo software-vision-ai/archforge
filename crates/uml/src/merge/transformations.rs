@@ -1,37 +1,3 @@
-//! The general merge transformations T1–T4 (UML 2.5.1 §12.2.3.3; design, "General merge T1–T4"):
-//! how each result of a receiving package's merges is made, and where the references inside the
-//! result point.
-//!
-//! T1: an element without a match, receiving or merged, is copied into the result with what it
-//! owns. T2: elements that match outside the metatypes with merge rules of their own, and other
-//! than an operation's parameters, are exact copies, an n-ary association among them (C4 compares every two of them), so the result is the receiving element, or, with none,
-//! the copies' values, read from the first by UUID. T3: matching elements of a metatype with rules
-//! of its own are one result, which those rules combine. Every result is keyed by the contribution
-//! graph's structural key, with each element it is made of as a source, and traced by its
-//! provenance: nothing is keyed or traced a second time.
-//!
-//! T4: every reference held by a result's sources, or by what they own, is rewritten by its target:
-//! to the key of the result the target is a source of; a merged package to the receiving package,
-//! the results' context, which has no key, and the receiving package to itself; and a target
-//! outside the receiving package and the packages it merges to the authored target itself. A target
-//! held inside a result's element without a result of its own has no rewrite here: it is part of
-//! that element. A rule the receiving package owns stays itself (owner, 2026-12-02). Such are an
-//! association's own end the association rules do not map, a member of an interface or of any
-//! other result that does not merge its members, what an operation holds besides its parameters,
-//! and a merge. A class's or data type's attributes, operations, other members and nested
-//! classifiers, an operation's parameters and a binary association's own ends, are results of
-//! their own ([`classifiers`](super::classifiers), [`operations`](super::operations),
-//! [`associations`](super::associations)), so they are rewritten. A typed element's type that refers to no element, matched or owned by a result's
-//! element, has no rewrite either: it is `merge.integrity.dangling-type`, reported once the walk is
-//! done, in the order of the elements' UUIDs. Any other reference to no element fails the walk, as
-//! a store that cannot be read.
-//!
-//! The answer is the same in whatever order the store holds, adds or walks things: each object is
-//! walked once and each target looked up once, by UUID. Each object walked, each reference read and
-//! each step up from a target to its holders, or from a dangling type's element for its display
-//! path, spends one unit of the evaluation's budget, and reaching its cap fails the evaluation. Nothing in the store is changed: the result is a value
-//! built from it.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -45,30 +11,19 @@ use crate::effective::{LocalKey, Path};
 use crate::findings::FindingStatus;
 use crate::{namespace, typed_element};
 
-/// How a result is made from its elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Made {
-    /// T1: the one element, without a match, copied with what it owns.
     Copied(Uuid),
-    /// T2: exact copies, whose values the result takes from this one: the receiving element, or
-    /// with none the first merged one by UUID.
     Kept(Uuid),
-    /// T3: matching elements combined by their metatype's rules.
     Combined,
 }
 
-/// Where a reference inside the result points.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {
-    /// The result its authored target is a source of.
     Result(Arc<LocalKey>),
-    /// An authored element: the target itself outside the merge, or the receiving package.
     Authored(Uuid),
 }
 
-/// The transformed merges of one receiving package: the contribution graph; how each of its results
-/// is made, by the graph's index (none for the receiving package, the results' context); and the
-/// rewrite of each reference target met inside the result, by the target's UUID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transformed {
     pub contributions: Contributions,
@@ -76,8 +31,6 @@ pub struct Transformed {
     pub rewrites: BTreeMap<Uuid, Target>,
 }
 
-/// The transformed merges of `receiving`, read at the evaluation's revision. Findings of the
-/// matching and of dangling types go into `evaluation`, which every step spends from.
 pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>) -> Result<Transformed, MatchingError> {
     let graph = contributions(store, receiving, evaluation)?;
     let mut made = Vec::with_capacity(graph.matched.len());
@@ -111,8 +64,6 @@ pub fn transform(store: &Store, receiving: Obj, evaluation: &mut Evaluation<'_>)
     Ok(Transformed { contributions: graph, made, rewrites })
 }
 
-/// What T4 rewrites to: each result's sources with its key, the receiving package and the packages
-/// it merges, and the receiving package.
 pub(super) struct Scope {
     sources: BTreeMap<Uuid, Arc<LocalKey>>,
     context: BTreeSet<Uuid>,
@@ -120,7 +71,6 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    /// The scope of the contribution graph `graph`, read off its results and their keys, at no cost.
     pub(super) fn of(graph: &Contributions) -> Scope {
         let mut sources = BTreeMap::new();
         for (result, key) in graph.matched.iter().zip(&graph.keys) {
@@ -132,9 +82,6 @@ impl Scope {
         Scope { sources, context, receiving: root.and_then(|root| root.receiving.first().copied()) }
     }
 
-    /// The rewrite of `target`, as the module says: a step up to each of its holders, one unit
-    /// each, finds whether it is held inside the merge. None for one held inside a result's element,
-    /// but a rule the receiving package owns is itself in the result (owner, 2026-12-02).
     pub(super) fn target(&self, store: &Store, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<Option<Target>, MatchingError> {
         let uuid = store.uuid(target)?;
         if let Some(key) = self.sources.get(&uuid) {
@@ -159,9 +106,6 @@ impl Scope {
     }
 }
 
-/// The rewrite under way: the scope it rewrites to, each target looked up so far with its rewrite,
-/// none for one held inside a result's element, and each typed element met whose type dangles, by
-/// UUID.
 struct Rewrite<'s> {
     store: &'s Store,
     scope: Scope,
@@ -170,10 +114,6 @@ struct Rewrite<'s> {
 }
 
 impl Rewrite<'_> {
-    /// Walks `at`, one unit: what it owns goes on `work`, and each target it refers to, one unit
-    /// each, is looked up. The reference to its owner is where it sits, not a reference it holds,
-    /// and a type that refers to no element, a dangling one, is noted, with no rewrite. Any other
-    /// reference to no element fails the walk, as one the store cannot read.
     fn walk(&mut self, at: Obj, work: &mut Vec<Obj>, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         evaluation.spend(1)?;
         let (store, universe) = (self.store, self.store.universe());
@@ -199,7 +139,6 @@ impl Rewrite<'_> {
         Ok(())
     }
 
-    /// Finds the rewrite of `target` once, by the scope.
     fn look_up(&mut self, target: Obj, evaluation: &mut Evaluation<'_>) -> Result<(), MatchingError> {
         let uuid = self.store.uuid(target)?;
         if !self.found.contains_key(&uuid) {
@@ -210,8 +149,6 @@ impl Rewrite<'_> {
     }
 }
 
-/// The display path of `element`: the names of the elements holding it, from the top, and its own,
-/// each without a name by its UUID. Each step up costs one unit.
 fn held_path(store: &Store, element: Obj, evaluation: &mut Evaluation<'_>) -> Result<Path, MatchingError> {
     let (mut names, mut at) = (vec![shown(store, element, name(store, element)?)?], element);
     while let Some((holder, _)) = store.container(at)? {

@@ -1,15 +1,9 @@
-//! The types of a UML structure diagram as the shell shows them (AR-957): a class, package or
-//! object diagram (UML Annex A, B.3.2), each with its words and a sketch for its card on the New
-//! diagram dialog's type step, in the order and with the keys of `archforge_uml::STRUCTURE_TYPES`.
-
 use archforge_shell_api::i18n::tr;
 use archforge_shell_api::kinds::DiagramType;
 use egui::{Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ux::{self, Palette, types};
 
-/// The types of a UML structure diagram, the default first: `archforge_uml::STRUCTURE_TYPES`, each
-/// with its words and sketch.
 pub(crate) static TYPES: [DiagramType; 3] = [
     DiagramType {
         key: archforge_uml::CLASS_DIAGRAM_TYPE,
@@ -34,13 +28,10 @@ pub(crate) static TYPES: [DiagramType; 3] = [
     },
 ];
 
-/// A point of a sketch 190 px wide and 100 px tall, centred in `r`.
 fn at(r: Rect, x: f32, y: f32) -> egui::Pos2 {
     r.center() + vec2(x - 95.0, y - 50.0)
 }
 
-/// A card of a sketch: filled, edged, its name at its top left, a rule under the name; gives where
-/// the name went.
 fn card(paint: &Painter, p: &Palette, card: Rect, name: &str, rule: f32) -> Rect {
     paint.rect_filled(card, 5.0, p.surface);
     paint.rect_stroke(card, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -49,12 +40,10 @@ fn card(paint: &Painter, p: &Palette, card: Rect, name: &str, rule: f32) -> Rect
     named
 }
 
-/// A muted bar standing for a row of text, `w` wide, at `x`, `y` of `card`.
 fn bar(paint: &Painter, p: &Palette, card: Rect, x: f32, y: f32, w: f32) {
     paint.rect_filled(Rect::from_min_size(card.min + vec2(x, y), vec2(w, 3.0)), 1.5, p.text_muted);
 }
 
-/// Two classes joined by an association: Order with its attributes and operations, and Customer.
 fn classes(paint: &Painter, p: &Palette, r: Rect) {
     let order = Rect::from_min_size(at(r, 8.0, 15.0), vec2(84.0, 70.0));
     let customer = Rect::from_min_size(at(r, 122.0, 27.0), vec2(62.0, 46.0));
@@ -69,8 +58,6 @@ fn classes(paint: &Painter, p: &Palette, r: Rect) {
     paint.line_segment([pos2(order.right(), y), pos2(customer.left(), y)], Stroke::new(1.2, p.text_secondary));
 }
 
-/// Two packages, each a tab over its body, Sales importing Billing: a dashed arrow with an open
-/// head.
 fn packages(paint: &Painter, p: &Palette, r: Rect) {
     let mut bodies = [Rect::NOTHING; 2];
     for (i, (x, name)) in [(8.0, tr("Sales")), (110.0, tr("Billing"))].into_iter().enumerate() {
@@ -96,9 +83,6 @@ fn packages(paint: &Painter, p: &Palette, r: Rect) {
     paint.line_segment([pos2(to - 6.0, y + 4.0), pos2(to, y)], ink);
 }
 
-/// Two objects joined by a link, drawn as the object card is (H3): each name underlined with its
-/// class, the class in lighter ink, and one compartment of slots written `feature = value`, never
-/// the bars a class sketch shows for its members, so the card cannot be taken for a class.
 fn objects(paint: &Painter, p: &Palette, r: Rect) {
     let mut cards = [Rect::NOTHING; 2];
     let shop =

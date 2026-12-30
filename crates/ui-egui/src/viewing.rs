@@ -1,11 +1,3 @@
-//! Viewing an earlier version, without a screen (`docs/design/versioning.md`, sections 3 and 6): the
-//! version is read and built under the hold, the real session and its view are set aside untouched,
-//! and the version shows read-only in their place until the person goes back. While a version shows
-//! the model is not handed to the host and Save is refused. It opens on the diagram that was
-//! showing if it has it, otherwise its first. Showing another tab or Home, opening a project,
-//! closing the project shown and quitting all return to current work first, so the work set aside
-//! goes back to its own project. A step to another version takes no hold ([`crate::version_load`]).
-
 use archforge_mof::Uuid;
 use archforge_mof::rows::Rows;
 use archforge_notations::Session;
@@ -14,7 +6,6 @@ use crate::hold::HoldRefused;
 use crate::leaving::{Cleared, Leaving};
 use crate::{Shell, canvas, diagrams, explorer, panels};
 
-/// The version being viewed and everything set aside for going back.
 pub(crate) struct Viewing {
     commit: String,
     session: Session,
@@ -28,42 +19,32 @@ pub(crate) struct Viewing {
 }
 
 impl Viewing {
-    /// The commit of the version viewed.
     pub(crate) fn commit(&self) -> &str {
         &self.commit
     }
 
-    /// Whether the real work holds changes not yet saved.
     pub(crate) fn unsaved(&self) -> bool {
         self.session.is_dirty() || crate::typing_unkept(Some(&self.session), &self.panels, &self.canvas, &self.notation_states)
     }
 }
 
 impl Shell {
-    /// The version being viewed, if one is.
     pub fn viewing(&self) -> Option<&str> {
         self.viewing.as_deref().map(Viewing::commit)
     }
 
-    /// The person's own work: the session set aside while a version shows, otherwise the one shown.
     pub(crate) fn current_work(&self) -> Option<&Session> {
         self.viewing.as_ref().map(|v| &v.session).or(self.session.as_ref())
     }
 
-    /// Whether a version shows, so that looking at it is all that is on.
     pub(crate) fn looking_only(&self) -> bool {
         self.viewing.is_some()
     }
 
-    /// The version shown or being read to be shown: while there is one, what may change anything
-    /// is refused on the control channel.
     pub(crate) fn version_in_view(&self) -> Option<&str> {
         self.viewing().or_else(|| self.version_being_read())
     }
 
-    /// Starts viewing the version `commit`: the project is held while it is read and built, and it
-    /// shows once it has been. Refused while a version shows and as `Self::clear_to_leave` says.
-    /// A read that fails ends the hold and says why, with the real work as it was.
     pub fn view_version(&mut self, commit: &str) -> Result<(), HoldRefused> {
         if self.viewing.is_some() {
             return Err(HoldRefused::Another);
@@ -71,10 +52,6 @@ impl Shell {
         self.move_to_version(commit, None)
     }
 
-    /// Goes to the version `commit`, the chip then saying `label` of it when it has one. From current
-    /// work it enters under a hold, Chat's question first. From a version it is a step, with no hold
-    /// or question as no current work is left, and it ends a step still waiting for a read, which a
-    /// hold ends from current work. A refusal leaves what shows as it was.
     pub(crate) fn move_to_version(&mut self, commit: &str, label: Option<String>) -> Result<(), HoldRefused> {
         if self.viewing.is_some() {
             self.clear_to_leave(None)?;
@@ -89,16 +66,10 @@ impl Shell {
         Ok(())
     }
 
-    /// The version a step goes from: the one a step has asked for, otherwise the one in view.
     pub(crate) fn stepping_from(&self) -> Option<&str> {
         self.loads.wanted_commit().or_else(|| self.viewing())
     }
 
-    /// The version a step asked for has been read, as `rows`: it takes the place of the one in
-    /// view, on the diagram in view when it arrives if it has it, otherwise its first, and what
-    /// was set aside stays as it is. The notations' states start fresh, given what of theirs
-    /// belongs to the project ([`NotationStates::hand_over`](crate::notation_ui::NotationStates::hand_over)).
-    /// One that cannot be built changes nothing and gives why.
     pub(crate) fn show_step(&mut self, rows: &Rows, commit: String, label: Option<String>) -> Result<(), String> {
         let mut preview = self.build(rows)?;
         preview.set_read_only(true).map_err(|e| e.to_string())?;
@@ -118,7 +89,6 @@ impl Shell {
         Ok(())
     }
 
-    /// Holds the project and has `commit` read to be shown.
     fn read_to_view(&mut self, commit: &str, cleared: Cleared) -> Result<(), HoldRefused> {
         let (Some(_), Some(path)) = (&self.services.projects, self.project.as_ref().map(|p| p.path.clone())) else {
             return Err(HoldRefused::NoProject);
@@ -129,10 +99,6 @@ impl Shell {
         Ok(())
     }
 
-    /// The version read takes the session's place, and the real session and its view are set aside
-    /// as they are. The hold ends first, while the real session is in place, so that it gets back
-    /// the read-only state it had before the hold. It opens on the diagram showing, if it has it.
-    /// The notations' states set aside hand the version's fresh ones what belongs to the project.
     pub(crate) fn show_version(&mut self, mut preview: Session, commit: String) {
         if let Err(e) = preview.set_read_only(true) {
             self.give_up(Some(e.to_string()));
@@ -159,9 +125,6 @@ impl Shell {
         self.open_in_version(showing);
     }
 
-    /// Opens in the version just shown the diagram `showing` if it holds one by that id, otherwise
-    /// the first of its Diagrams list; without any its canvas stays empty. Nothing of the set-aside
-    /// view comes along, so a new tab fits the diagram as the version has it.
     fn open_in_version(&mut self, showing: Option<Uuid>) {
         let Some(store) = self.session.as_ref().map(Session::doc) else { return };
         let holds = |id: &Uuid| store.by_uuid(*id).is_some_and(|o| store.class_of(o).ok() == Some(archforge_diagram::DIAGRAM));
@@ -171,10 +134,6 @@ impl Shell {
         }
     }
 
-    /// Back to current work: what was set aside returns as it was, the notations' states given back
-    /// what belongs to the project by the version's. A version still being read is
-    /// dropped instead: its answer can then replace nothing and only goes into the cache. False
-    /// when neither applies. Any step on its way is called off.
     pub fn back_to_current_work(&mut self) -> bool {
         self.loads.call_off();
         if self.version_in_view().is_some() {
@@ -201,7 +160,6 @@ impl Shell {
         true
     }
 
-    /// Leaves a version that shows, before anything acts on the real project.
     pub(crate) fn leave_version(&mut self) {
         if self.viewing.is_some() {
             self.back_to_current_work();

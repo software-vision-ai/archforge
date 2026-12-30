@@ -1,13 +1,3 @@
-//! Drawing relationships on the ER canvas (from the design's
-//! `Popover / Cardinality`, the frame "ER · Properties · Relationship drawn" and the cards "Many
-//! to many picked", "Roles on lines" and "Column removed with its keys"): the Relationship tool
-//! drags a line from one entity to another, the cardinality popover beside the tool sets the ends
-//! and whether the relationship is identifying, and the pick stays for the next line. On release
-//! the relationship, its edge and its name label are one undo step; the foreign key comes with it
-//! when the parent already has a primary key (owner, 2026-10-29: drawing never blocks). A
-//! many-to-many line offers its mapping table; Delete removes a selected relationship and a toast
-//! offers Undo.
-
 use archforge_er::Cardinality;
 use archforge_er::figures::end_mark;
 use archforge_mof::{Obj, Uuid};
@@ -22,14 +12,11 @@ use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
-/// The popover's size and its rows.
 const POPOVER: Vec2 = vec2(330.0, 281.0);
 const CHOICE: Vec2 = vec2(64.0, 26.0);
 const CHOICE_PITCH: f32 = 76.0;
-/// The mapping table offer's size.
 const OFFER: Vec2 = vec2(300.0, 200.0);
 
-/// The cardinalities a new relationship gets, and whether it is identifying.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RelKind {
     pub from: Cardinality,
@@ -49,17 +36,14 @@ impl RelKind {
     }
 }
 
-/// The presets of the popover: one to many, one to one-or-more, one to zero-or-one, many to many.
 const PRESETS: [(Cardinality, Cardinality); 4] = [
     (Cardinality::ExactlyOne, Cardinality::ZeroOrMore),
     (Cardinality::ExactlyOne, Cardinality::OneOrMore),
     (Cardinality::ExactlyOne, Cardinality::ZeroOrOne),
     (Cardinality::ZeroOrMore, Cardinality::ZeroOrMore),
 ];
-/// The ends a row offers, in the design's order.
 const ENDS: [Cardinality; 4] = [Cardinality::ZeroOrOne, Cardinality::ExactlyOne, Cardinality::ZeroOrMore, Cardinality::OneOrMore];
 
-/// The offer to add a mapping table for a many-to-many relationship just drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappingOffer {
     pub relationship: Uuid,
@@ -67,8 +51,6 @@ pub struct MappingOffer {
     pub refused: Option<String>,
 }
 
-/// Runs a command for a line being drawn or offered; a refusal comes back in plain words
-/// ([`archforge_shell_api::panels::refusal`]).
 fn run(cx: &mut Ctx, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
     archforge_shell_api::panels::run_cx(cx, id, params)
 }
@@ -82,18 +64,15 @@ pub(crate) fn cardinality_word(c: Cardinality) -> &'static str {
     }
 }
 
-/// Whether a foreign key realises the relationship.
 #[cfg(feature = "snapshot")]
 pub fn has_foreign_key(store: &archforge_mof::Store, rel: Obj) -> bool {
     archforge_er::figures::has_foreign_key(store, rel)
 }
 
-/// A cardinality as the design writes it beside an end.
 pub(crate) fn cardinality_text(c: Cardinality) -> String {
     archforge_er::figures::cardinality_text(c).to_string()
 }
 
-/// Draws the ends of a short sample line over `fill`, as the popover's choices show them.
 #[allow(clippy::too_many_arguments, reason = "a sample is drawn from its ends, its ink and what it is drawn on")]
 pub(crate) fn sample_line(
     paint: &egui::Painter,
@@ -112,8 +91,6 @@ pub(crate) fn sample_line(
     archforge_shell_api::canvas::end_glyph_on(paint, p, b, a, end_mark(to), stroke, z, false, fill);
 }
 
-/// The relationship tool's icon: a line with the ends the tool draws, at the size the popover's
-/// samples show them, across its double-width button, over `fill`.
 pub(crate) fn tool_line(paint: &egui::Painter, p: &Palette, centre: Pos2, from: Cardinality, to: Cardinality, ink: ux::Colour, fill: ux::Colour) {
     let z = 0.7;
     let (a, b) = (centre - vec2(24.0, 0.0), centre + vec2(24.0, 0.0));
@@ -123,7 +100,6 @@ pub(crate) fn tool_line(paint: &egui::Painter, p: &Palette, centre: Pos2, from: 
     archforge_shell_api::canvas::end_glyph_on(paint, p, b, a, end_mark(Some(to)), stroke, z, false, fill);
 }
 
-/// The cardinality popover above the toolbar's Relationship chevron.
 pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect) {
     let paint = ui.painter().clone();
     let x = (anchor.center().x - POPOVER.x / 2.0).clamp(r.left() + 8.0, (r.right() - POPOVER.x - 8.0).max(r.left() + 8.0));
@@ -139,7 +115,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     let g = ux::galley(&paint, &readout, types::SMALL, p.text, None);
     paint.galley(pos2(m.right() - 16.0 - g.size().x, m.top() + 14.0), g, p.text.into());
     let mut next = kind;
-    // Three rows of four choices.
     let rows: [(&str, f32); 3] = [("Presets", 50.0), ("Start", 118.0), ("End", 186.0)];
     for (row, (label, ly)) in rows.iter().enumerate() {
         ux::text(&paint, at(16.0, *ly), &tr(label).to_uppercase(), types::EYEBROW, p.text_muted, Some(200.0));
@@ -176,7 +151,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             }
         }
     }
-    // Identifying: a solid sample and the switch.
     let iy = m.top() + 250.0;
     paint.line_segment([pos2(m.left() + 16.0, iy + 9.0), pos2(m.left() + 28.0, iy + 9.0)], Stroke::new(1.5, p.text_secondary));
     ux::text(&paint, pos2(m.left() + 40.0, iy), &tr("Identifying"), types::UI, p.text, Some(200.0));
@@ -198,8 +172,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     }
 }
 
-/// The line being drawn: from the source entity's border to the pointer, with the chosen ends,
-/// and a ring on the entity under the pointer.
 pub(crate) fn live_line(cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: View, from_node: Uuid, pointer: Pos2, target: Option<Rect>) {
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
@@ -236,10 +208,6 @@ pub(crate) fn live_line(cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: V
     }
 }
 
-/// Makes the relationship a finished drag asks for, with its edge and its name label as one undo
-/// step; the foreign key comes along when the parent has a primary key and neither table is
-/// without columns (one still to be shaped is not given key columns unasked). Selects the
-/// relationship; a many-to-many one opens the mapping table offer.
 pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     cx.canvas.notice = None;
     let kind = er(cx.notation_states).map(|er| er.relationship).unwrap_or_default();
@@ -255,7 +223,6 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         return;
     };
     let (Some(from_id), Some(to_id), Some(diagram_id)) = (store.uuid(from).ok(), store.uuid(to).ok(), store.uuid(d).ok()) else { return };
-    // The parent is the one side; its primary key decides whether the foreign key comes now.
     let parent = if archforge_er::rules::is_many(kind.from) && !archforge_er::rules::is_many(kind.to) { to } else { from };
     let has_columns = |e: Obj| {
         store.list(e, archforge_er::entity::ATTRIBUTE).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref).any(|a| store.is_alive(a))
@@ -278,7 +245,6 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         )?;
         let edge = e.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
         b.execute("diagram.label", &json!({ "edge": edge, "kind": "name", "at": "middle" }))?;
-        // The key columns the foreign key added stay in sight.
         crate::er_place::grow_to_fit(b, &[from_id, to_id])
     });
     match out {
@@ -297,7 +263,6 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     }
 }
 
-/// Opens the mapping table offer for a many-to-many relationship, named after its two tables.
 pub fn offer_mapping(cx: &mut Ctx, relationship: Uuid) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(rel) = store.by_uuid(relationship) else { return };
@@ -308,7 +273,6 @@ pub fn offer_mapping(cx: &mut Ctx, relationship: Uuid) {
     }
 }
 
-/// The mapping table offer, over the canvas: the design's card "Many to many picked".
 pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let Some(offer) = er(cx.notation_states).and_then(|er| er.mapping.clone()) else { return };
     let (from, to, chips) = match cx.session.as_ref().and_then(|s| s.doc().by_uuid(offer.relationship).map(|rel| (s.doc(), rel))) {
@@ -376,7 +340,6 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
     let mut x = m.right() - 16.0;
     let mut action: Option<bool> = None;
     for (id, label, primary) in [("workspace.mapping.add", tr("Add mapping table"), true), ("workspace.mapping.keep", tr("Keep the line"), false)] {
-        // Laid out in the ink it is drawn in: a galley keeps the colour it was laid out with.
         let ink = if primary { p.on_accent } else { p.text };
         let g = ux::galley(&paint, &label, types::SMALL, ink, None);
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, m.bottom() - 44.0), pos2(x, m.bottom() - 16.0));
@@ -415,9 +378,6 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
     }
 }
 
-/// Removes the relationships selected on the open diagram from the model and says so with Undo. Their
-/// foreign keys and the key columns those brought go with them, as the foreign key switch takes them
-/// off, all one undo step: a line deleted leaves no key behind that nothing draws.
 pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
     let Some(session) = cx.session.as_ref() else { return false };
     let store = session.doc();
@@ -441,7 +401,6 @@ pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
         }
         gone.push(rel);
     }
-    // A column two of the keys share is named once.
     let mut seen = std::collections::BTreeSet::new();
     let ids: Vec<String> = gone.into_iter().filter(|o| seen.insert(*o)).filter_map(|o| store.uuid(o).ok()).map(|u| u.to_string()).collect();
     let Some(session) = cx.session.as_mut() else { return false };
@@ -462,7 +421,6 @@ pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
     true
 }
 
-/// Every hover text to translate, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Presets", "Start", "End"].into_iter()

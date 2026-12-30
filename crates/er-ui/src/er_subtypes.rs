@@ -1,11 +1,3 @@
-//! A supertype's subtypes in Properties (from the design's panel
-//! state "Subtypes"): the Subtypes section lists the tables that are kinds of the selected one with
-//! an `ST` badge, the mapping and the key they share; `+` offers the schema's tables that can become
-//! a subtype; a row selects its table, its cross removes the generalization with the key it made.
-//! Under the rows: Complete, Disjoint, the Discriminator and the Mapping of the whole set, each
-//! applied at once through `er.entity.set-subtyping`. A selected generalization shows its
-//! supertype's section.
-
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Vec2, pos2, vec2};
 use serde_json::json;
@@ -18,14 +10,12 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, menu_cx, run_cx, section_cx, select_field_cx};
 use archforge_shell_api::widgets;
 
-/// The mappings as the select offers them: the engine's word and the label.
 pub(crate) const MAPPINGS: [(archforge_er::SubtypeMapping, &str); 3] = [
     (archforge_er::SubtypeMapping::TablePerType, "Table per type"),
     (archforge_er::SubtypeMapping::SingleTable, "Single table"),
     (archforge_er::SubtypeMapping::TablePerConcreteType, "Table per concrete type"),
 ];
 
-/// One subtype as the section lists it.
 pub struct SubtypeRow {
     pub generalization: Uuid,
     pub subtype: Uuid,
@@ -41,7 +31,6 @@ fn mapping_label(m: archforge_er::SubtypeMapping) -> String {
     MAPPINGS.iter().find(|(x, _)| *x == m).map(|(_, l)| tr(l)).unwrap_or_default()
 }
 
-/// The subtypes of `e`, in the schema's order.
 pub fn rows(store: &Store, e: Obj) -> Vec<SubtypeRow> {
     use archforge_er::rules as r;
     let mapping = mapping_label(r::mapping_of(store, e));
@@ -61,8 +50,6 @@ pub fn rows(store: &Store, e: Obj) -> Vec<SubtypeRow> {
         .collect()
 }
 
-/// The schema's tables that can become subtypes of `e`: not `e`, without a supertype, and not one
-/// of `e`'s supertypes.
 fn candidates(store: &Store, e: Obj) -> Vec<(Uuid, String)> {
     use archforge_er::rules as r;
     let Some(s) = r::schema_of(store, e) else { return Vec::new() };
@@ -76,7 +63,6 @@ fn candidates(store: &Store, e: Obj) -> Vec<(Uuid, String)> {
         .collect()
 }
 
-/// Runs `er.entity.set-subtyping` with the values given, then keeps the panel on `subject`.
 fn set_subtyping(cx: &mut Ctx, entity: Uuid, complete: bool, disjoint: bool, discriminator: Option<Uuid>, mapping: archforge_er::SubtypeMapping) {
     let params = json!({
         "entity": entity.to_string(),
@@ -91,15 +77,12 @@ fn set_subtyping(cx: &mut Ctx, entity: Uuid, complete: bool, disjoint: bool, dis
     }
 }
 
-/// Keeps the panel on `subject` after a command selected what it made.
 fn reselect(cx: &mut Ctx, subject: Uuid) {
     if let Err(e) = run_cx(cx, "view.select", json!({ "ids": [subject.to_string()] })) {
         cx.panels.notice = Some(e);
     }
 }
 
-/// The Subtypes section of supertype `e`, with the set's fields when it has subtypes; `keep` is
-/// what the panel shows, kept selected after a change. Gives the y under it.
 pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, e: Obj, e_id: Uuid, keep: Uuid) -> f32 {
     use archforge_er::rules as rr;
     let paint = ui.painter().clone();
@@ -117,7 +100,6 @@ pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: 
                 .collect();
             (
                 rows(store, e),
-                // Only while the menu is open: it walks every table's chain.
                 if cx.panels.menu == Some(menus::SUBTYPE_ADD) { candidates(store, e) } else { Vec::new() },
                 rr::subtyping_flags(store, e),
                 rr::discriminator_of(store, e).and_then(|a| store.uuid(a).ok()),
@@ -210,7 +192,6 @@ pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: 
             }
         }
     }
-    // The tables that can become subtypes, under the +.
     if cx.panels.menu == Some(menus::SUBTYPE_ADD) {
         if cands.is_empty() {
             cx.panels.menu = None;
@@ -235,7 +216,6 @@ pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: 
         match run_cx(cx, "er.generalization.remove", json!({ "generalization": g.to_string() })) {
             Ok(_) => {
                 cx.panels.notice = None;
-                // A removed generalization cannot stay selected; the supertype can.
                 reselect(cx, if keep == g { e_id } else { keep });
             }
             Err(err) => cx.panels.notice = Some(err),
@@ -246,12 +226,10 @@ pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: 
     y
 }
 
-/// A generalization's supertype, for its Properties.
 pub(crate) fn supertype_of_link(store: &Store, g: Obj) -> Option<Obj> {
     archforge_er::rules::generalization_parts(store, g).0
 }
 
-/// Every text of the tables, for the catalogue tests.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add subtype"].into_iter().chain(MAPPINGS.iter().map(|(_, l)| *l))

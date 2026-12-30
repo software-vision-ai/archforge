@@ -1,6 +1,3 @@
-//! The real `archforge-cli` binary against a live control channel: the MCP server bridged to it,
-//! and one-off requests with their exit codes. The child runs with its own home folder, so it
-//! finds the token this test's server writes there.
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::io::{BufRead, BufReader, Write};
@@ -10,11 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-/// A refusal in the shape the window gives one while a version is in view: its stable word, then
-/// a translated sentence. The sentence is this test's own, not the catalogue's.
 const REFUSED_WHILE_VIEWING: &str = "viewing: 翻訳された文";
 
-/// A fresh home folder for the child, and the settings folder it will look in.
 fn home(name: &str) -> (PathBuf, PathBuf) {
     let home = std::env::temp_dir().join(format!("archforge-cli-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
@@ -52,7 +46,6 @@ fn an_agent_drives_the_application_through_the_real_binary() {
     let server = archforge_control::Server::start(0, &settings, handler).unwrap();
     let port = server.port().to_string();
 
-    // The MCP server over the standard streams.
     let mut child = cli(&home).args(["mcp", "--bridge", &port]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
     let messages = [
@@ -74,12 +67,10 @@ fn an_agent_drives_the_application_through_the_real_binary() {
     assert_eq!(replies[2]["result"]["isError"], false);
     assert_eq!(seen.lock().unwrap()[0], ("engine.execute".to_string(), json!({ "command": "skill.remove", "params": { "skill": "s1" } })));
 
-    // One-off requests: 0 on success, 1 when the application refuses, 3 when nothing listens.
     let ok = cli(&home).args(["app", "document.inspect", "--port", &port]).output().unwrap();
     assert_eq!(ok.status.code(), Some(0));
     assert_eq!(serde_json::from_slice::<Value>(&ok.stdout).unwrap(), json!({ "open": true }));
     assert_eq!(cli(&home).args(["app", "engine.nope", "--port", &port]).output().unwrap().status.code(), Some(1));
-    // A refusal shows as the window words it, translated text included.
     let refused = cli(&home).args(["app", "app.save", "--port", &port]).output().unwrap();
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stderr).contains(REFUSED_WHILE_VIEWING), "{refused:?}");
@@ -87,12 +78,10 @@ fn an_agent_drives_the_application_through_the_real_binary() {
     let gone = cli(&home).args(["app", "document.inspect", "--port", &port]).output().unwrap();
     assert_eq!(gone.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&gone.stderr).contains("--control"));
-    // A usage error exits 2.
     assert_eq!(cli(&home).args(["app"]).output().unwrap().status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// Runs the real MCP server with `flags` against `port`, sends `messages` and gives the replies.
 fn session(home: &Path, port: &str, flags: &[&str], messages: &[Value]) -> Vec<Value> {
     let mut child = cli(home).args(["mcp", "--bridge", port]).args(flags).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
@@ -109,9 +98,6 @@ fn call(id: u64, name: &str, arguments: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } })
 }
 
-/// `--origin` set by the parent goes with every request beside the parameters, and nothing the
-/// agent sends changes it; `--read-only` refuses a change before it leaves the server; a bad
-/// origin is a usage error before any I/O.
 #[cfg(unix)]
 #[test]
 fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in_the_real_binary() {
@@ -132,10 +118,7 @@ fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in
         &["--origin", "Chat 1"],
         &[
             call(1, "skill_remove", json!({ "skill": "s1" })),
-            // An origin among the arguments is no argument of the tool.
             call(2, "execute_command", json!({ "command": "skill.remove", "params": { "skill": "s1" }, "origin": "Spoof" })),
-            // Through call_app it stays a parameter, which the window refuses as unknown; the
-            // request's own origin is still the command line's.
             call(3, "call_app", json!({ "method": "engine.execute", "params": { "command": "skill.remove", "origin": "Spoof" } })),
         ],
     );
@@ -143,7 +126,6 @@ fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in
     assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
     let text: Value = serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!((text["undo"].as_str(), text["origin"].as_str()), (Some("Chat 1: Remove skill"), Some("Chat 1")));
-    // Refused as a tool result naming the tool, the argument and the kind, whatever craft's wording.
     let refusal = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
     assert_eq!(replies[1]["result"]["isError"], true, "{}", replies[1]);
     assert!(["execute_command", "origin", "unknown"].iter().all(|part| refusal.contains(part)), "{}", replies[1]);
@@ -152,7 +134,6 @@ fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in
     assert!(got.iter().all(|(_, _, o)| o.as_deref() == Some("Chat 1")), "{got:?}");
     assert_eq!(got[1].1, json!({ "command": "skill.remove", "origin": "Spoof" }), "a parameter, never the request's origin");
 
-    // Read-only: only reads are listed, and a change is refused by name before it is sent.
     seen.lock().unwrap().clear();
     let replies = session(
         &home,
@@ -172,7 +153,6 @@ fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in
     let got = seen.lock().unwrap().clone();
     assert_eq!(got.iter().map(|(m, _, o)| (m.as_str(), o.clone())).collect::<Vec<_>>(), [("document.inspect", None)]);
 
-    // A bad origin exits 2 and says why.
     for bad in ["", "Chat\n1", " Chat", "Chat\u{202E}1"] {
         let out = cli(&home).args(["mcp", "--bridge", &port, "--origin", bad]).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{bad:?}");
@@ -182,8 +162,6 @@ fn the_origin_comes_from_the_command_line_alone_and_read_only_refuses_changes_in
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// A Chat conversation's token reaches the window through `--token-file`, with its own role; once
-/// revoked, its file is gone and the real binary exits 3. A relative path is a usage error.
 #[cfg(unix)]
 #[test]
 fn a_granted_token_file_reaches_the_window_until_it_is_revoked() {
@@ -198,7 +176,6 @@ fn a_granted_token_file_reaches_the_window_until_it_is_revoked() {
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(answer, json!({ "method": "document.inspect", "role": "ReadOnly", "origin": null }));
-    // Without the file, the settings folder's own token is looked for, and there is none.
     let out = cli(&home).args(["app", "document.inspect", "--port", &port]).output().unwrap();
     assert_eq!(out.status.code(), Some(3));
     drop(grant);

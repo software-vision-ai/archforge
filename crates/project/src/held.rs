@@ -1,44 +1,3 @@
-//! What makes a merge of two branches whole or refused, beside the metamodels' tables. Dolt merges
-//! row by row and knows no model, so what every branch keeps on its own is stored where a merge
-//! meets it:
-//!
-//! - [`PARTS`] has one row for every element, keyed by its id. Every column and every list that
-//!   refers to an element, and the owner of every list, does so by a foreign key to it
-//!   ([`reference`]), so a merge that would keep a reference to an element the other branch removed
-//!   is refused.
-//! - [`CLAIMS`] has one row for everything that may exist once ([`Claims`]), keyed by a digest of
-//!   what that is, with the element that has it. Two branches that each make one put two elements
-//!   in one row, which Dolt refuses.
-//! - An element's own row of [`PARTS`] also holds its place in the list that owns it: the owner, the
-//!   list and the rank among its entries, as one cell ([`archforge_mof::places`]). An addition to a
-//!   list that takes additions is a row of its own, so what two branches add merges, and an element two
-//!   branches put in two places is refused. An element a single property holds has an owner and no place.
-//! - [`ORDER`] has one row for each mark: of a list whose order, or whose content where it is decided
-//!   as a whole, two branches must not change differently, and of who owns whom.
-//! - An element's own row of [`PARTS`] holds one digest of its owner and its claim. Of two branches,
-//!   one may move an element and the other name it, or both may move it, apart: every other row then
-//!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the
-//!   element claims anything, as an element without a name claims none until the other branch names
-//!   it; and the two are one cell, as Dolt merges two cells of a row that each branch changed one of.
-//!   The claim is in it with its name as spelled, so a rename that changes only the case meets a
-//!   move as well: UML's package Types is known by its name exactly. What is claimed, in [`CLAIMS`],
-//!   ignores case. A name no claim is made of, as a dependency's, is in neither: no rule reads it
-//!   with the owner, so its rename and a move merge.
-//! - [`ANCHORS`] has that digest once more for every element of a class others may rest on
-//!   ([`archforge_mof::claims::Rest`]), and [`RESTS`] one row for every element that rests on one: the
-//!   other's id and digest, by a foreign key to the pair. The branch that renames or moves the other
-//!   changes the digest, so what another branch lets rest on it meanwhile refers to a pair that is no
-//!   more, and the merge is refused. Both tables stay small: an anchor is a package or a stereotype.
-//! - [`WORK`] has a random mark that every write of unsaved work changes ([`crate::work`]), so a merge
-//!   that changes the model meets work that is not saved, whichever tables the two are in.
-//!
-//! The digests, the claims and the rests are worked out of the rows written, by rules the metamodels
-//! give; nothing reads them back into a model. The rests are looked at again as a project opens
-//! ([`Rules::check_rests`]), as one that is wrong or missing lets a later merge through that must be
-//! refused. The places and the marks are read back: they are the only record of a list of parts. A
-//! claim's own row names its element without a foreign key: an element that goes, or claims something
-//! else, changes its row of [`PARTS`], so there is nothing left for one to refuse.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
@@ -49,45 +8,24 @@ use archforge_mof::rows::{Cell, MAX_NESTING, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{ClassId, NameKind, PropId, TypeRef, Universe, Uuid};
 
-/// The table of every element.
 pub(crate) const PARTS: &str = "model_part";
-/// Its columns: the element's id, the digest of its owner and its claim, its owner, and its place in
-/// the owner's list ([`place`]), both empty where it has none.
 pub(crate) const PART_COLUMNS: [(&str, &str); 4] =
     [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL"), (OWNER, "BINARY(16) NULL"), ("place", "VARBINARY(4177) NULL")];
-/// The most bytes of a place: the owner's id, the longest name of a list, the zero after it and the
-/// longest rank. [`PART_COLUMNS`] says it.
 pub(crate) const MAX_PLACE: usize = 16 + MAX_NAME + 1 + MAX_RANK;
-/// The longest name SQL takes.
 pub(crate) const MAX_NAME: usize = 64;
-/// The column that names an element's owner, or the one whose list it is.
 pub(crate) const OWNER: &str = "owner";
-/// The table of what may exist once.
 pub(crate) const CLAIMS: &str = "model_claim";
-/// Its columns: the claim, and the element that has it.
 pub(crate) const CLAIM_COLUMNS: [(&str, &str); 2] = [("claim", "BINARY(16) NOT NULL"), ("part", "BINARY(16) NOT NULL")];
-/// The table of the marks.
 pub(crate) const ORDER: &str = "model_order";
-/// Its columns: the element whose list it is, the list's name, and the mark. The mark of who owns
-/// whom is under the element nothing owns, with no list's name.
 pub(crate) const ORDER_COLUMNS: [(&str, &str); 3] =
     [(OWNER, "BINARY(16) NOT NULL"), ("list", "VARCHAR(64) NOT NULL"), ("mark", "BINARY(16) NOT NULL")];
-/// The table of the elements others may rest on.
 pub(crate) const ANCHORS: &str = "model_anchor";
-/// Its columns: the element's id, and its digest of [`PARTS`].
 pub(crate) const ANCHOR_COLUMNS: [(&str, &str); 2] = [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL")];
-/// The table of what rests on them.
 pub(crate) const RESTS: &str = "model_rest";
-/// Its columns: the element that rests, the one it rests on, and that one's digest.
 pub(crate) const REST_COLUMNS: [(&str, &str); 3] =
     [("part", "BINARY(16) NOT NULL"), ("on_part", "BINARY(16) NOT NULL"), ("on_digest", "BINARY(16) NOT NULL")];
-/// The table that says which work the model holds. It says nothing of the model, so a merge that is
-/// judged and two versions that are compared leave it out.
 pub(crate) const WORK: &str = "model_work";
-/// Its column: a mark no other work has. A merge of two versions can leave two.
 pub(crate) const WORK_COLUMNS: [(&str, &str); 1] = [("mark", "BINARY(16) NOT NULL")];
-/// The tables that hold a model together, each with its columns and how many of the first of them
-/// are its key.
 pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 6] = [
     (PARTS, &PART_COLUMNS, 1),
     (CLAIMS, &CLAIM_COLUMNS, 1),
@@ -96,27 +34,16 @@ pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 6] = [
     (RESTS, &REST_COLUMNS, 1),
     (WORK, &WORK_COLUMNS, 1),
 ];
-/// The columns of them that refer to an element.
 pub(crate) const TOGETHER_REFER: [(&str, &str); 4] = [(PARTS, OWNER), (ORDER, OWNER), (ANCHORS, ANCHOR_COLUMNS[0].0), (RESTS, REST_COLUMNS[0].0)];
-/// What the definition of the anchors says beside: a rest refers to an anchor with the digest it names
-/// ([`rests`]), so an anchor is found by the two as well.
 pub(crate) const ANCHOR_KEY: &str = "UNIQUE KEY `anchor_digest` (`id`, `owner_and_claim`)";
 
-/// How a project stores a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kept {
-    /// By the places of the elements it owns: it has no table.
     Places,
-    /// In a table of its own keyed by the owner and the element, as nobody sees an order. No position is
-    /// stored: the one an entry has in [`Rows`] is its number in the order of the elements' ids, as a
-    /// snapshot of the store gives it too.
     Set,
-    /// In a table of its own keyed by the owner and the position.
     Positions,
 }
 
-/// How the list `j` is stored; refused where two of its entries could not be told apart, or where the
-/// entries two branches each add would meet at one position.
 pub(crate) fn kept(universe: &Universe, rules: &ListRules, j: &Junction) -> Result<Kept, String> {
     let Some(prop) = universe.prop(j.prop) else { return Err(format!("{} has no property", j.name)) };
     if prop.is_composite {
@@ -130,28 +57,21 @@ pub(crate) fn kept(universe: &Universe, rules: &ListRules, j: &Junction) -> Resu
     }
 }
 
-/// An element's place: its owner, the list and the rank in it, as one cell. A name holds no zero, so
-/// the rank starts after the first one.
 fn place(owner: Uuid, list: &str, rank: &Rank) -> Cell {
     Cell::Bytes(owner.0.iter().copied().chain(list.bytes()).chain([0]).chain(rank.bytes().iter().copied()).collect())
 }
 
-/// The owner, the list's name and the rank a [`place`] says; none for bytes that are no place.
 pub(crate) fn read_place(bytes: &[u8]) -> Option<(Uuid, &[u8], Rank)> {
     let (owner, rest) = bytes.split_first_chunk::<16>()?;
     let end = rest.iter().position(|b| *b == 0).filter(|end| (1..=MAX_NAME).contains(end))?;
     Some((Uuid(*owner), rest.get(..end)?, Rank::new(rest.get(end + 1..)?)?))
 }
 
-/// A foreign key of the tables that hold a model, shown as a table's definition says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ForeignKey {
     pub(crate) name: String,
-    /// The table it is of.
     pub(crate) table: &'static str,
-    /// The table it refers to.
     pub(crate) to: &'static str,
-    /// Its columns, each with the one of the other table it refers to.
     pub(crate) columns: Vec<(&'static str, &'static str)>,
 }
 
@@ -164,34 +84,27 @@ impl fmt::Display for ForeignKey {
 }
 
 impl ForeignKey {
-    /// The index of its name that the database makes for it, as a table's definition says it. There is
-    /// none where the table has another that begins with the same columns.
     pub(crate) fn index(&self) -> String {
         let columns: Vec<String> = self.columns.iter().map(|(own, _)| format!("`{own}`")).collect();
         format!("KEY `{}` ({})", self.name, columns.join(", "))
     }
 }
 
-/// The foreign key that holds the elements `column` of `table` refers to. Its name is made of the
-/// two alone, so two branches that each make the table make one.
 pub(crate) fn reference(table: &'static str, column: &'static str) -> ForeignKey {
     let digest = Digest::of("reference").with(table.as_bytes()).with(column.as_bytes()).id();
     let name = format!("held_{}", digest.0.iter().map(|b| format!("{b:02x}")).collect::<String>());
     ForeignKey { name, table, to: PARTS, columns: vec![(column, PART_COLUMNS[0].0)] }
 }
 
-/// The foreign key that holds the anchor a rest names, with the digest it names.
 pub(crate) fn rests() -> ForeignKey {
     let columns = [REST_COLUMNS[1].0, REST_COLUMNS[2].0].into_iter().zip(ANCHOR_COLUMNS.map(|(name, _)| name)).collect();
     ForeignKey { name: "held_rests".into(), table: RESTS, to: ANCHORS, columns }
 }
 
-/// Whether the values of `prop` are elements.
 pub(crate) fn refers(universe: &Universe, prop: PropId) -> bool {
     universe.prop(prop).is_some_and(|p| matches!(p.ty, TypeRef::Class(_) | TypeRef::Any))
 }
 
-/// The rows of the tables of [`TOGETHER`] for a model.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Held {
     pub(crate) parts: Vec<[Cell; 4]>,
@@ -201,48 +114,33 @@ pub(crate) struct Held {
     pub(crate) rests: Vec<Rested>,
 }
 
-/// A row of [`ANCHORS`].
 pub(crate) type Anchor = [Uuid; 2];
-/// A row of [`RESTS`].
 pub(crate) type Rested = [Uuid; 3];
 
-/// The rules of a project's [`Claims`], found in its tables.
 #[derive(Debug)]
 pub(crate) struct Rules {
-    /// Beside each table of the schema.
     tables: Vec<TableRules>,
-    /// Beside each list.
     lists: Vec<ListRead>,
     entries: Vec<EntryRule>,
-    /// Beside each table, what its rows may rest on.
     rests: Vec<Option<RestRule>>,
-    /// The tables of the elements others may rest on.
     anchors: BTreeSet<usize>,
 }
 
-/// What is read of a list's rows.
 #[derive(Debug)]
 struct ListRead {
     name: &'static str,
     rule: ListRule,
-    /// The list of the same owners whose mark it has, by its name; its own unless it shares another's.
     marked_as: &'static str,
-    /// Whether its entries are elements.
     refers: bool,
-    /// Whether its owner owns them.
     owning: bool,
 }
 
-/// What is read of a table's rows.
 #[derive(Debug)]
 struct TableRules {
     name: &'static str,
     id: usize,
-    /// The columns that name an element, each with its name.
     refers: Vec<(usize, &'static str)>,
-    /// The columns that name an element the row's own owns.
     owned: Vec<usize>,
-    /// In the order they are tried.
     claims: Vec<Rule>,
 }
 
@@ -261,7 +159,6 @@ struct EntryRule {
     list: usize,
 }
 
-/// A [`Rest`] as it is read: the numbers are a table's or a column's.
 #[derive(Debug)]
 enum RestRule {
     Owner { name: usize, names: &'static [&'static str], on: BTreeSet<usize> },
@@ -277,7 +174,6 @@ impl RestRule {
     }
 }
 
-/// Where a [`Key`] is read: the numbers are a table's, a column's or a list table's.
 #[derive(Debug)]
 enum Place {
     Owner,
@@ -321,8 +217,6 @@ impl Named {
 }
 
 impl Rules {
-    /// `claims` found in `tables` and `junctions`; refused where a rule names a class without a
-    /// table or a property its class does not store, or is told apart from no other.
     pub(crate) fn new(universe: &Universe, tables: &[Table], junctions: &[Junction], claims: &Claims, lists: &ListRules) -> Result<Rules, String> {
         let find = Find { universe, tables, junctions };
         let owns = |p: PropId| universe.prop(p).is_some_and(|p| p.is_composite);
@@ -339,7 +233,6 @@ impl Rules {
             }
             let kind = claims.names.iter().find(|(class, _)| *class == t.class).map(|(_, kind)| *kind);
             if let (Some(kind), Some(name)) = (kind, universe.info(t.class).and_then(|i| i.name_prop)) {
-                // Two names are told apart by the property they are kept in too, as the store does.
                 let of = format!("name {} {} {}", find.metamodel(name.metamodel()), universe.prop_name(name), find.kind(kind));
                 rules.push(Rule { of, key: vec![Place::Owner, Place::Name(find.column(at, name)?)] });
             }
@@ -379,8 +272,6 @@ impl Rules {
         Ok(Rules { tables: out, lists, entries, rests, anchors })
     }
 
-    /// The rules as text, for the fingerprint of the tables they are written to, whose order the
-    /// numbers in it follow.
     pub(crate) fn describe(&self) -> String {
         let mut text = String::new();
         for (at, t) in self.tables.iter().enumerate() {
@@ -402,17 +293,10 @@ impl Rules {
         text
     }
 
-    /// The rank each entry of the list at `index` is written with.
     pub(crate) fn ranks(&self, rows: &Rows, index: usize) -> impl Iterator<Item = Rank> {
         ranks(self.lists.get(index).map_or(ListRule::Whole, |list| list.rule), rows, index)
     }
 
-    /// What `rows`, of the tables these rules were made for, hold. Of two elements that claim the
-    /// same, as a merge by an Archforge without claims or a file may leave them, the one of the lower
-    /// id has the claim: the same however the rows are ordered. Refused with the reason where a row
-    /// refers to an element, or a list has an owner, that is not among `rows`, or where an element
-    /// rests on one that is no anchor. The foreign keys would refuse it too, but the rows are written
-    /// without them (see `writing`).
     pub(crate) fn held(&self, rows: &Rows) -> Result<Held, String> {
         let model = Model::new(self, rows);
         model.whole(self)?;
@@ -454,18 +338,12 @@ impl Rules {
         let marked = |owner: Uuid, list: &str, mark: Mark| [Cell::Id(owner), Cell::Text(list.into()), Cell::Id(Uuid(mark.0))];
         let marks =
             self.lists.iter().zip(&rows.order.marks).flat_map(|(list, marks)| marks.iter().map(move |(o, mark)| marked(*o, list.name, *mark)));
-        // The one element nothing owns; of several, as a file may leave them, always the same.
         let top = rows.order.tree.and_then(|mark| Some((model.elements.iter().filter(|(_, e)| e.owner.is_none()).map(|(id, _)| *id).min()?, mark)));
         let order = marks.chain(top.map(|(top, mark)| marked(top, "", mark))).collect();
         let (anchors, rests) = self.rests(&model)?;
         Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect(), order, anchors, rests })
     }
 
-    /// Refused with the reason unless `rests`, as a project holds them, are what `model` says, and each
-    /// has its row among `anchors`: an element that rests without its row, a row of one that does not
-    /// rest or rests on something else, and one that names another digest than the anchor has now.
-    /// An anchor nothing rests on is not looked at: nothing would be wrong before the next write, which
-    /// makes it right.
     pub(crate) fn check_rests(&self, model: &Model, anchors: &BTreeSet<Anchor>, rests: &BTreeSet<Rested>) -> Result<(), String> {
         let now: BTreeSet<Rested> = self.rests(model)?.1.into_iter().collect();
         if let Some([part, on, _]) = now.difference(rests).next() {
@@ -480,8 +358,6 @@ impl Rules {
         }
     }
 
-    /// The rows of [`ANCHORS`] and [`RESTS`] of a model; refused where an element rests on one that is
-    /// no anchor.
     fn rests(&self, model: &Model) -> Result<(Vec<Anchor>, Vec<Rested>), String> {
         let (mut anchors, mut resting) = (Vec::new(), Vec::new());
         for (table, (rules, table_rows)) in self.tables.iter().zip(&model.rows.tables).enumerate() {
@@ -507,13 +383,11 @@ impl Rules {
     }
 }
 
-/// The digest of an element's owner and of what it claims, as spelled.
 fn digest(owner: Option<Uuid>, claimed: Option<Claimed>) -> Uuid {
     let spelled = claimed.map(|own| own.spelled.id());
     [owner, spelled].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0))).id()
 }
 
-/// Finds what a rule names in the tables.
 struct Find<'a> {
     universe: &'a Universe,
     tables: &'a [Table],
@@ -556,7 +430,6 @@ impl Find<'_> {
         Ok(EntryRule { of: c.of.to_string(), table, mark: self.column(table, c.mark)?, value: c.value, list: self.list(table, c.list)? })
     }
 
-    /// The column of the name of the elements of `table`.
     fn name(&self, table: usize) -> Result<usize, String> {
         let name = self.tables.get(table).and_then(|t| self.universe.info(t.class)?.name_prop);
         self.column(table, name.ok_or("a claim reads the name of a class without one")?)
@@ -583,19 +456,13 @@ impl Find<'_> {
     }
 }
 
-/// The rows of a model as its claims are read from them.
 pub(crate) struct Model<'a> {
     rows: &'a Rows,
     elements: HashMap<Uuid, Element>,
-    /// An element two rows say they own, if there is one: only one of them could be stored.
     twice: Option<Uuid>,
-    /// The one entry of each list a rule reads, by the list table and the owner; none for a list
-    /// of several.
     single: HashMap<(usize, Uuid), Option<Uuid>>,
 }
 
-/// The rank each entry of the list at `index`, of the rule `rule`, is written with: the one given
-/// with it, or its position's where not every entry was given one.
 fn ranks(rule: ListRule, rows: &Rows, index: usize) -> impl Iterator<Item = Rank> {
     let list = rows.junctions.get(index).map_or(&[][..], Vec::as_slice);
     let given = rows.order.ranks.get(index).filter(|ranks| ranks.len() == list.len());
@@ -610,14 +477,11 @@ struct Element {
     table: usize,
     row: usize,
     owner: Option<Uuid>,
-    /// The list that owns it, among the lists, and its rank there.
     place: Option<(usize, Rank)>,
 }
 
-/// A reference to an element that is not there.
 #[derive(Debug)]
 pub(crate) struct Gone {
-    /// The table that refers to it, or the list, by its name, where that has none.
     pub(crate) table: &'static str,
     column: &'static str,
     id: Uuid,
@@ -672,7 +536,6 @@ impl<'a> Model<'a> {
         Model { rows, elements, twice, single }
     }
 
-    /// The element that `id`, of `row`, rests on by `rule`; none when it rests on nothing.
     fn rests_on(&self, rule: &RestRule, id: Uuid, row: &[Cell]) -> Option<Uuid> {
         match rule {
             RestRule::Owner { name, names, on } => match row.get(*name)? {
@@ -690,8 +553,6 @@ impl<'a> Model<'a> {
         }
     }
 
-    /// Refused unless every element a row refers to, and the owner of every list, is there, and every
-    /// element has one owner at most.
     fn whole(&self, rules: &Rules) -> Result<(), String> {
         if let Some(twice) = self.twice {
             return Err(format!("{twice} is owned in two places"));
@@ -699,7 +560,6 @@ impl<'a> Model<'a> {
         self.gone(rules).map_or(Ok(()), |gone| Err(gone.to_string()))
     }
 
-    /// The first element that a row refers to, or that owns a list or has a mark, and that is not there.
     pub(crate) fn gone(&self, rules: &Rules) -> Option<Gone> {
         let there = |id: &Uuid| self.elements.contains_key(id);
         let gone = |table, column, id| Some(Gone { table, column, id });
@@ -731,7 +591,6 @@ impl<'a> Model<'a> {
         None
     }
 
-    /// What the element `id` of `row` claims by `rule`; none when it has not the rule's whole key.
     fn claim(&self, rule: &Rule, id: Uuid, row: &[Cell]) -> Option<Claimed> {
         let owner = |id: Uuid| self.elements.get(&id)?.owner;
         let mut claim = Claimed::of(&rule.of);
@@ -764,7 +623,6 @@ impl<'a> Model<'a> {
         Some(claim)
     }
 
-    /// The nearest element of the table `table` that `id` is in.
     fn within(&self, id: Uuid, table: usize) -> Option<Uuid> {
         std::iter::successors(self.elements.get(&id)?.owner, |up| self.elements.get(up)?.owner)
             .take(MAX_NESTING)
@@ -780,7 +638,6 @@ impl<'a> Model<'a> {
 }
 
 impl Rules {
-    /// The list tables whose one entry a rule reads.
     fn lists_read(&self) -> HashSet<usize> {
         let places = self.tables.iter().flat_map(|t| &t.claims).flat_map(|rule| &rule.key);
         let named = places.filter_map(|place| match place {
@@ -793,7 +650,6 @@ impl Rules {
     }
 }
 
-/// A claim, whose name is read whatever the case, and the same with its name as spelled.
 #[derive(Clone, Copy)]
 struct Claimed {
     claim: Digest,
@@ -825,8 +681,6 @@ fn id_at(row: &[Cell], column: usize) -> Option<Uuid> {
 mod tests {
     use super::*;
 
-    /// A place reads back as it was written, up to the longest name and rank, which fill the column
-    /// exactly; other bytes are no place.
     #[test]
     fn a_place_reads_back_as_written() {
         let owner = Uuid([7; 16]);

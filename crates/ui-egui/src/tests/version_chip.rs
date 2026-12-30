@@ -5,7 +5,6 @@ use crate::actions::{self, VERSIONS};
 
 const MOVE: [egui::Modifiers; 2] = [egui::Modifiers::NONE, egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT)];
 
-/// Runs `test` on an open project, once in each appearance.
 fn in_both(test: impl Fn(Harness<'static, Shell>, std::sync::Arc<SavingHost>)) {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, host) = saving_harness(Some(commerce()), None);
@@ -15,7 +14,6 @@ fn in_both(test: impl Fn(Harness<'static, Shell>, std::sync::Arc<SavingHost>)) {
     }
 }
 
-/// Answers every read of versions waiting with three, newest first.
 fn answer_versions(host: &SavingHost) {
     let v = |n: usize, description: Option<&str>, by_agent| crate::VersionEntry {
         hash: format!("h{n}"),
@@ -24,7 +22,6 @@ fn answer_versions(host: &SavingHost) {
         by_agent,
         ..Default::default()
     };
-    // The oldest is an earlier Archforge's name for a restore's kept work.
     let versions = vec![v(3, Some("Add status"), false), v(2, None, true), v(1, Some("Before restoring 2026-11-08T14:01:00Z"), false)];
     host.version_reads
         .lock()
@@ -33,7 +30,6 @@ fn answer_versions(host: &SavingHost) {
         .for_each(|read| drop(read.send(Ok(crate::VersionsPage { versions: versions.clone(), more: false }))));
 }
 
-/// Opens the list, from the chip's date while viewing, and answers its read with three versions, newest first.
 fn opened_list(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     if h.state().viewing().is_some() {
         let at = rect_of(h, "workspace.header.version").center();
@@ -48,12 +44,10 @@ fn opened_list(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.run_steps(3);
 }
 
-/// Whether the list is drawn.
 fn list_shows(h: &Harness<'static, Shell>) -> bool {
     ids(h).iter().any(|i| i == "workspace.header.version.row.0")
 }
 
-/// The chip says what shows, a click toggles the list, and its latest version reads as current work.
 #[test]
 fn the_chip_names_what_shows_and_the_list_says_what_each_version_is() {
     in_both(|mut h, host| {
@@ -73,7 +67,6 @@ fn the_chip_names_what_shows_and_the_list_says_what_each_version_is() {
     });
 }
 
-/// The keys move, view and close; a hold or the project going closes the list; a time reads local.
 #[test]
 fn the_keys_move_view_and_close() {
     in_both(|mut h, host| {
@@ -109,7 +102,6 @@ fn the_keys_move_view_and_close() {
         assert!(h.query_by_label("Viewing a version").is_some(), "no other version's date");
         h.state_mut().back_to_current_work();
         opened_list(&mut h, &host);
-        // Unsaved work, which Save makes a version of (with none it asks for nothing).
         h.state_mut().session.as_mut().unwrap().mark_unsaved();
         h.state_mut().save();
         host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::Failed("no".into()))).unwrap();
@@ -119,9 +111,6 @@ fn the_keys_move_view_and_close() {
     });
 }
 
-/// The list's arrows and Esc act alone: with a modifier they move and close nothing. Enter views
-/// with Shift or Alt too, never with Control or the command key. Esc alone closing it is
-/// `the_keys_move_view_and_close`'s.
 #[test]
 fn the_list_keys_act_only_alone() {
     in_both(|mut h, host| {
@@ -130,9 +119,7 @@ fn the_list_keys_act_only_alone() {
             key(&mut h, k, more);
             assert!(list_shows(&h), "{k:?} with {more:?}");
         }
-        // From current work, the first row, to the newest version, which Enter views.
         key(&mut h, egui::Key::ArrowDown, MOVE[0]);
-        // Enter keeps Shift and Alt, which the filter field would take to end its input.
         for more in &NOT_ALONE[2..] {
             key(&mut h, egui::Key::Enter, *more);
             assert!(list_shows(&h) && host.reads.lock().unwrap().is_empty(), "Enter with {more:?}");
@@ -142,7 +129,6 @@ fn the_list_keys_act_only_alone() {
     });
 }
 
-/// The keys and the action wait while a hold or any dialog is up.
 #[test]
 fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
     use crate::chat_delete::Ask;
@@ -172,7 +158,6 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
             })
         },
         &|s| {
-            // The dialog opens on a diagram the project holds.
             let session = s.session.as_mut().unwrap();
             let mut run = |cmd: &str, p: serde_json::Value| session.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
             let package = run("sketch.package.add", serde_json::json!({ "name": "sales" }));
@@ -192,7 +177,6 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
     }
 }
 
-/// However the project goes, or is held, the list closes with no read left waiting and stays closed.
 #[test]
 fn the_list_closes_on_every_way_the_project_goes() {
     let other = || crate::Opened { path: "/other".into(), ..Default::default() };
@@ -211,13 +195,11 @@ fn the_list_closes_on_every_way_the_project_goes() {
     }
 }
 
-/// Presses a step's keys, ⌥⌘ with the arrow `k` as a Mac sends them, and lets the window take them.
 fn press(h: &mut Harness<'static, Shell>, k: egui::Key) {
     key(h, k, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND | egui::Modifiers::ALT);
     h.run_steps(2);
 }
 
-/// Shows the version the window has just asked for.
 fn shown(h: &mut Harness<'static, Shell>, host: &SavingHost, hash: &str) {
     assert_eq!(host.reads.lock().unwrap().first().map(|r| r.0.clone()).as_deref(), Some(hash));
     let rows = rows_now(h);
@@ -226,7 +208,6 @@ fn shown(h: &mut Harness<'static, Shell>, host: &SavingHost, hash: &str) {
     h.run_steps(2);
 }
 
-/// That `hash`, read before, shows with no second read.
 #[track_caller]
 fn shown_kept(h: &mut Harness<'static, Shell>, host: &SavingHost, hash: &str) {
     h.run_steps(2);
@@ -234,8 +215,6 @@ fn shown_kept(h: &mut Harness<'static, Shell>, host: &SavingHost, hash: &str) {
     assert_eq!(h.state().viewing(), Some(hash));
 }
 
-/// From current work a step reads the 50 newest and goes to the first that differs; then it moves
-/// one at a time and stops at the ends; ⇧⌘H goes back. With unsaved work it goes to the latest.
 #[test]
 fn the_keys_step_through_the_versions() {
     in_both(|mut h, host| {
@@ -268,9 +247,6 @@ fn the_keys_step_through_the_versions() {
     });
 }
 
-/// ⌥⌘← and ⌥⌘→ step in both key shapes, a Mac's and that of Windows and Linux, and nothing near
-/// them does: not the arrow with the command key alone, with Shift more, with Alt alone, or with
-/// a Mac's Control more.
 #[test]
 fn the_step_keys_are_matched_exactly_in_both_key_shapes() {
     use egui::Key::{ArrowLeft, ArrowRight};
@@ -298,8 +274,6 @@ fn the_step_keys_are_matched_exactly_in_both_key_shapes() {
     }
 }
 
-/// A second press while the read is on its way is ignored, the window keeps waking, and a hold or
-/// another project drops the step; a finished save means reading again.
 #[test]
 fn a_step_waiting_for_its_read() {
     let routes: [&dyn Fn(&mut Shell); 2] = [&|s| s.begin_hold().unwrap(), &|s| s.project.as_mut().unwrap().path = "/another".into()];
@@ -323,7 +297,6 @@ fn a_step_waiting_for_its_read() {
         h.run_steps(3);
         shown(&mut h, &host, "h2");
         h.state_mut().back_to_current_work();
-        // Unsaved work, which Save makes a version of (with none it asks for nothing).
         h.state_mut().session.as_mut().unwrap().mark_unsaved();
         h.state_mut().save();
         host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
@@ -333,8 +306,6 @@ fn a_step_waiting_for_its_read() {
     });
 }
 
-/// A restore or a branch switch that has started means reading the versions again, whether it
-/// finished or failed after saving the work: no step goes through what was read before it.
 #[test]
 fn a_restore_or_a_branch_switch_means_reading_the_versions_again() {
     use crate::replace::JobFailure::WorkSaved;
@@ -367,8 +338,6 @@ fn a_restore_or_a_branch_switch_means_reading_the_versions_again() {
     }
 }
 
-/// The viewing chip steps, opens the list from its date and goes back; at an end a step is muted,
-/// does nothing and reads as unavailable.
 #[test]
 fn the_viewing_chip_steps_and_goes_back() {
     use egui_kittest::kittest::NodeT;
@@ -403,7 +372,6 @@ fn the_viewing_chip_steps_and_goes_back() {
     });
 }
 
-/// The versions `from..to`, newest first, each with a date of its own and a name to filter by.
 fn page(from: usize, to: usize, more: bool) -> crate::VersionsPage {
     let entry = |n: usize| crate::VersionEntry {
         hash: format!("v{n}"),
@@ -414,7 +382,6 @@ fn page(from: usize, to: usize, more: bool) -> crate::VersionsPage {
     crate::VersionsPage { versions: (from..to).map(entry).collect(), more }
 }
 
-/// Answers the reads waiting, the History panel's among them when a version has just shown.
 fn answer(h: &mut Harness<'static, Shell>, host: &SavingHost, reply: Result<crate::VersionsPage, String>) {
     let waiting = host.version_reads.lock().unwrap().drain(..).collect::<Vec<_>>();
     assert!(!waiting.is_empty(), "a read is waiting");
@@ -422,13 +389,11 @@ fn answer(h: &mut Harness<'static, Shell>, host: &SavingHost, reply: Result<crat
     h.run_steps(3);
 }
 
-/// Opens the list and answers its read with `first`.
 fn open_with(h: &mut Harness<'static, Shell>, host: &SavingHost, first: Result<crate::VersionsPage, String>) {
     key(h, egui::Key::H, MOVE[1]);
     answer(h, host, first);
 }
 
-/// Turns the wheel over the list to its end.
 fn wheel_to_end(h: &mut Harness<'static, Shell>) {
     h.event(egui::Event::PointerMoved(rect_of(h, "workspace.header.version.filter").center() + egui::vec2(0.0, 60.0)));
     h.event(egui::Event::MouseWheel {
@@ -441,8 +406,6 @@ fn wheel_to_end(h: &mut Harness<'static, Shell>) {
     h.run_steps(8);
 }
 
-/// A page's worth reads at once; the wheel scrolls the list alone and the page after comes when the
-/// end shows, one read at a time and the window awake for it; at the end of the history none follows.
 #[test]
 fn the_list_reads_on_as_its_end_comes_into_view() {
     in_both(|mut h, host| {
@@ -464,7 +427,6 @@ fn the_list_reads_on_as_its_end_comes_into_view() {
     });
 }
 
-/// The arrows bring the highlight into view and read on past the end of what shows.
 #[test]
 fn the_arrows_scroll_the_list() {
     in_both(|mut h, host| {
@@ -480,8 +442,6 @@ fn the_arrows_scroll_the_list() {
     });
 }
 
-/// A read that fails says which, keeps what was read, is not told as an empty list, asks nothing
-/// until Retry, and Retry reads what failed.
 #[test]
 fn a_failed_read_shows_its_row_and_retries() {
     in_both(|mut h, host| {
@@ -508,8 +468,6 @@ fn a_failed_read_shows_its_row_and_retries() {
     });
 }
 
-/// Typing narrows by what a row says, even with the keyboard taken off the field; nothing to pick
-/// is said once all is read; Enter then does nothing; closing lets the field and the keyboard go.
 #[test]
 fn the_filter_narrows_the_list() {
     in_both(|mut h, host| {
@@ -542,7 +500,6 @@ fn the_filter_narrows_the_list() {
     });
 }
 
-/// A filter that holds nothing yet reads on to the end: an empty page ends it, however it answers.
 #[test]
 fn a_filter_reads_on_until_the_history_ends() {
     in_both(|mut h, host| {
@@ -556,7 +513,6 @@ fn a_filter_reads_on_until_the_history_ends() {
     });
 }
 
-/// A chip whose read failed offers to read again rather than saying there is nothing older.
 #[test]
 fn a_failed_read_does_not_read_as_the_end_of_the_history() {
     use egui_kittest::kittest::NodeT;
@@ -574,7 +530,6 @@ fn a_failed_read_does_not_read_as_the_end_of_the_history() {
     });
 }
 
-/// A version that cannot be shown says why.
 #[test]
 fn a_refused_view_says_why() {
     in_both(|mut h, _host| {
@@ -584,10 +539,8 @@ fn a_refused_view_says_why() {
     });
 }
 
-/// What a step is refused with while an edit is under way.
 const EDITING: &str = "Finish or cancel your edit first.";
 
-/// Asks for ⌥⌘← with an edit under way, which refuses it; the edit is then called off.
 fn refused_step(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.state_mut().session.as_mut().unwrap().begin_interaction("sketch.package.add").unwrap();
     press(h, egui::Key::ArrowLeft);
@@ -598,8 +551,6 @@ fn refused_step(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.run_steps(2);
 }
 
-/// With no diagram open a refused step says why in the empty centre, and the step that then goes
-/// through takes the reason away, here and in the view set aside for coming back to.
 #[test]
 fn a_refused_step_says_why_with_no_diagram_open() {
     in_both(|mut h, host| {
@@ -615,7 +566,6 @@ fn a_refused_step_says_why_with_no_diagram_open() {
     });
 }
 
-/// A skill's tab in the centre says why as well, and a diagram says it once.
 #[test]
 fn a_refused_step_says_why_over_a_skill_and_once_over_a_diagram() {
     in_both(|mut h, host| {
@@ -632,8 +582,6 @@ fn a_refused_step_says_why_over_a_skill_and_once_over_a_diagram() {
     });
 }
 
-/// What was said about a diagram goes with the last tab, closed or its diagram removed, rather
-/// than staying on in the empty centre.
 #[test]
 fn a_notice_goes_with_the_last_diagram() {
     const SAID: &str = "About that diagram";
@@ -659,7 +607,6 @@ fn a_notice_goes_with_the_last_diagram() {
 
 type Way = (&'static str, fn(&mut Shell) -> Result<(), crate::hold::HoldRefused>);
 
-/// The ways of leaving current work, begun on `c1` or the branch `x`.
 fn ways() -> [Way; 5] {
     [
         ("view", |s| s.view_version("c1")),
@@ -670,7 +617,6 @@ fn ways() -> [Way; 5] {
     ]
 }
 
-/// That nothing has begun: no hold, no read, no restore job and no switch.
 #[track_caller]
 fn nothing_began(h: &Harness<'static, Shell>, host: &SavingHost, what: &str) {
     assert!(!h.state().is_held() && h.state().ask.is_none(), "{what}");
@@ -679,12 +625,10 @@ fn nothing_began(h: &Harness<'static, Shell>, host: &SavingHost, what: &str) {
 
 const ID: archforge_mof::Uuid = archforge_mof::Uuid([7; 16]);
 
-/// An edit left open between frames: a drawing of the sketch notation's under way on the canvas.
 fn draw(s: &mut Shell) {
     s.notation_states.own_mut::<SketchState>().unwrap().drawing = true;
 }
 
-/// Every way of leaving is refused for an open editor, drawing, drag or dialog, with nothing begun.
 #[test]
 fn an_open_editor_stops_every_way_of_leaving() {
     use crate::{
@@ -714,8 +658,6 @@ fn an_open_editor_stops_every_way_of_leaving() {
     }
 }
 
-/// Leaving closes a colour picker as Cancel does: a refusal keeps it, and one opened under the hold
-/// does not outlast the replacement.
 #[test]
 fn leaving_closes_a_colour_picker_and_a_refusal_keeps_it() {
     use crate::appearance::{Group, Picker};
@@ -736,8 +678,6 @@ fn leaving_closes_a_colour_picker_and_a_refusal_keeps_it() {
     });
 }
 
-/// A refusal leaves the version in view with its date, says why, and keeps the list open for the
-/// row to be tried again; a step that then goes clears the reason.
 #[test]
 fn a_refusal_keeps_the_version_and_the_list_and_says_why() {
     let words = Some(EDITING);
@@ -767,7 +707,6 @@ fn a_refusal_keeps_the_version_and_the_list_and_says_why() {
     });
 }
 
-/// A description being typed is written before leaving; one the model refuses stops it, kept and said.
 #[test]
 fn a_refused_description_stops_leaving_and_a_good_one_goes_first() {
     use crate::{hold::HoldRefused::Description, panels::DescriptionDraft};
@@ -791,14 +730,12 @@ fn a_refused_description_stops_leaving_and_a_good_one_goes_first() {
     }
 }
 
-/// A Chat turn running on a project a version can be read from.
 fn turn_running(theme: ThemeKind) -> (Harness<'static, Shell>, crate::chat_fixture::Rig, std::sync::Arc<SavingHost>) {
     let (mut h, rig, host, _) = chat_and_a_version(theme);
     ask_in_chat(&mut h, "A long question");
     (h, rig, host)
 }
 
-/// That the turn is left running, not stopped, with no question up.
 #[track_caller]
 fn turn_left_alone(h: &Harness<'static, Shell>, rig: &crate::chat_fixture::Rig, what: &str) {
     assert_eq!(
@@ -808,10 +745,6 @@ fn turn_left_alone(h: &Harness<'static, Shell>, rig: &crate::chat_fixture::Rig, 
     );
 }
 
-/// A Chat turn running asks before each way that can be replayed: Keep working leaves everything
-/// as it was, Stop and go on runs what was asked for and the hold stops the turn; a switch asks the
-/// host for its check once Chat has settled, so it has neither a read nor a restore here. Keys go to
-/// the question, not the composer behind it.
 #[test]
 fn a_chat_turn_running_asks_first_and_the_answer_decides() {
     use crate::{close_ask::Ask, hold::HoldRefused::ChatRunning, leaving::Leaving};
@@ -853,8 +786,6 @@ fn a_chat_turn_running_asks_first_and_the_answer_decides() {
     });
 }
 
-/// `begin_replacement` holds a receiver and a job that cannot wait for an answer: it never asks,
-/// and the hold stops the turn.
 #[test]
 fn a_replacement_settles_a_running_turn_without_asking() {
     in_both_appearances(|theme| {
@@ -865,8 +796,6 @@ fn a_replacement_settles_a_running_turn_without_asking() {
     });
 }
 
-/// The answer replays through the guards: an editor opened meanwhile refuses it where it is seen,
-/// nothing begins, the turn runs on, and the next try asks again.
 #[test]
 fn stop_and_go_on_goes_through_the_guards_again() {
     use crate::hold::HoldRefused::ChatRunning;
@@ -885,8 +814,6 @@ fn stop_and_go_on_goes_through_the_guards_again() {
     });
 }
 
-/// The chip's date goes with the question: Keep working leaves what the chip says, and Stop and go
-/// on says the date of the version it was asked about.
 #[test]
 fn the_question_carries_the_date_the_chip_will_say() {
     in_both_appearances(|theme| {
@@ -905,7 +832,6 @@ fn the_question_carries_the_date_the_chip_will_say() {
     });
 }
 
-/// A session replaced while the question is up takes it along: nothing is replayed over what shows now.
 #[test]
 fn a_session_replaced_takes_the_question_along() {
     in_both_appearances(|theme| {
@@ -918,11 +844,8 @@ fn a_session_replaced_takes_the_question_along() {
     });
 }
 
-/// Where the notice stands, the toast's card or the caption.
 const NOTICE: &str = "workspace.canvas.notice";
 
-/// Opens a diagram with its minimap folded, as frame V2.4 has it, and has a step refused over it;
-/// gives the canvas.
 fn refused_over_a_diagram(h: &mut Harness<'static, Shell>, host: &SavingHost) -> egui::Rect {
     let id = add_diagram(h, "Alpha");
     show_diagram(h, id);
@@ -931,9 +854,7 @@ fn refused_over_a_diagram(h: &mut Harness<'static, Shell>, host: &SavingHost) ->
     rect_of(h, "workspace.canvas")
 }
 
-/// The centres of the amber dots the last frame painted within `area`.
 fn amber_dots(h: &Harness<'static, Shell>, area: egui::Rect) -> Vec<egui::Pos2> {
-    /// Adds the centre of every circle filled `amber` under `s` to `out`.
     fn walk(s: &egui::Shape, amber: crate::ux::Colour, out: &mut Vec<egui::Pos2>) {
         match s {
             egui::Shape::Circle(c) if c.fill == egui::Color32::from(amber) => out.push(c.center),
@@ -948,9 +869,7 @@ fn amber_dots(h: &Harness<'static, Shell>, area: egui::Rect) -> Vec<egui::Pos2> 
     out
 }
 
-/// The colour the last frame painted `words` in.
 fn ink_of(h: &Harness<'static, Shell>, words: &str) -> Option<egui::Color32> {
-    /// The colour of the first text under `s` that reads `words`, if any does.
     fn walk(s: &egui::Shape, words: &str) -> Option<egui::Color32> {
         match s {
             egui::Shape::Text(t) if t.galley.text() == words => Some(t.galley.job.sections[0].format.color),
@@ -961,13 +880,10 @@ fn ink_of(h: &Harness<'static, Shell>, words: &str) -> Option<egui::Color32> {
     h.output().shapes.iter().find_map(|c| walk(&c.shape, words))
 }
 
-/// Where the last frame painted `words`.
 fn box_of(h: &Harness<'static, Shell>, words: &str) -> egui::Rect {
     text_boxes(h).into_iter().find(|(t, _)| t == words).map(|(_, r)| r).unwrap_or_else(|| panic!("{:?}", painted(h)))
 }
 
-/// A refused step is frame V2.4's toast: the card centred over the toolbar, the surface colour,
-/// the amber dot, the words in the text colour and read out as a status.
 #[test]
 fn a_refused_step_is_the_toast_over_the_toolbar() {
     in_both(|mut h, host| {
@@ -987,7 +903,6 @@ fn a_refused_step_is_the_toast_over_the_toolbar() {
     });
 }
 
-/// The toast stands at one place whatever the centre holds: nothing, a skill or a diagram.
 #[test]
 fn the_toast_stands_at_one_place_whatever_the_centre_holds() {
     in_both(|mut h, host| {
@@ -1003,7 +918,6 @@ fn the_toast_stands_at_one_place_whatever_the_centre_holds() {
     });
 }
 
-/// A long reason wraps inside the card, which grows upwards from the same foot, and is read whole.
 #[test]
 fn a_long_refused_step_wraps_inside_the_toast() {
     let long = "This reason takes several rows to say in the toast over the toolbar. ".repeat(4);
@@ -1023,7 +937,6 @@ fn a_long_refused_step_wraps_inside_the_toast() {
     });
 }
 
-/// In a narrower window the toast keeps clear of the minimap and inside the canvas.
 #[test]
 fn the_toast_keeps_clear_of_the_minimap() {
     in_both(|mut h, host| {
@@ -1038,8 +951,6 @@ fn the_toast_keeps_clear_of_the_minimap() {
     });
 }
 
-/// A toast with Undo at the same place, on the canvas or for a deleted conversation, stays
-/// readable: the refused step stands above it.
 #[test]
 fn the_toast_stands_above_a_toast_with_undo() {
     in_both(|mut h, host| {
@@ -1069,7 +980,6 @@ fn the_toast_stands_above_a_toast_with_undo() {
         h.run_steps(2);
         assert!(rect_of(&h, NOTICE).bottom() < rect_of(&h, "workspace.chat.toast").top(), "over the deleted conversation's toast");
         assert!(rect_of(&h, NOTICE).top() >= canvas.top());
-        // A deletion still under way with its toast closed keeps its row, and raises nothing.
         let (_answer, rx) = std::sync::mpsc::channel();
         let d = &mut h.state_mut().chats.deletions[0];
         (d.toast, d.stage) = (false, crate::chat_delete::Stage::Deleting { rx });
@@ -1078,7 +988,6 @@ fn the_toast_stands_above_a_toast_with_undo() {
     });
 }
 
-/// Stop and go on, refused once the question has gone, says why in the toast too.
 #[test]
 fn a_way_out_refused_after_the_question_is_the_toast() {
     in_both(|mut h, _| {
@@ -1089,8 +998,6 @@ fn a_way_out_refused_after_the_question_is_the_toast() {
     });
 }
 
-/// Anything else said after a refused step is the caption it always was, at the top left, and
-/// the same goes once the notice has ended: the toast is only ever the refusal it was raised for.
 #[test]
 fn what_is_said_after_a_refused_step_stays_the_caption() {
     const SAID: &str = "Already on this diagram";
@@ -1108,33 +1015,27 @@ fn what_is_said_after_a_refused_step_stays_the_caption() {
     });
 }
 
-/// Adds a diagram named `name` of a schema of its own, and gives its id.
 pub(super) fn add_diagram(h: &mut Harness<'static, Shell>, name: &str) -> archforge_mof::Uuid {
     let schema = crate::panels::run(h.state_mut(), "sketch.package.add", serde_json::json!({ "name": name })).unwrap()["id"].clone();
     let made = crate::panels::run(h.state_mut(), "diagram.add", serde_json::json!({ "kind": SKETCH, "element": schema, "name": name })).unwrap();
     made["id"].as_str().and_then(archforge_mof::Uuid::parse).unwrap()
 }
 
-/// Opens `id` in the centre and lets it draw.
 pub(super) fn show_diagram(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid) {
     crate::canvas::open(h.state_mut(), id);
     h.run_steps(3);
 }
 
-/// Shows the version `commit`, which reads as `rows`.
 fn enter(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: std::sync::Arc<archforge_mof::rows::Rows>, commit: &str) {
     start_viewing(h, commit);
     answer_read(h, host, Ok(rows));
     assert_eq!(h.state().viewing(), Some(commit));
 }
 
-/// What the centre shows: the tabs and the active one.
 fn centre(h: &Harness<'static, Shell>) -> (Vec<archforge_mof::Uuid>, Option<archforge_mof::Uuid>) {
     (h.state().canvas.tabs.clone(), h.state().canvas.active)
 }
 
-/// A version that has the diagram showing opens on it, in a tab of its own and fitted, and going
-/// back brings the tabs, the selection, the pan and the zoom as they were.
 #[test]
 fn a_version_opens_on_the_diagram_showing_and_going_back_restores_the_work() {
     in_both(|mut h, host| {
@@ -1157,7 +1058,6 @@ fn a_version_opens_on_the_diagram_showing_and_going_back_restores_the_work() {
     });
 }
 
-/// Entering opens what shows when the version arrives: a tab changed while it is read counts.
 #[test]
 fn a_version_opens_on_what_shows_when_it_arrives() {
     in_both(|mut h, host| {
@@ -1171,8 +1071,6 @@ fn a_version_opens_on_what_shows_when_it_arrives() {
     });
 }
 
-/// Where the version lacks what shows, or what shows is no diagram, its first diagram opens: the
-/// first in the list, not the latest made. With no diagram at all the canvas stays empty.
 #[test]
 fn a_version_without_what_shows_opens_its_first_diagram_or_nothing() {
     in_both(|mut h, host| {
@@ -1199,8 +1097,6 @@ fn a_version_without_what_shows_opens_its_first_diagram_or_nothing() {
     });
 }
 
-/// The step keys, the viewing chip's steps and the list each stay on the diagram in view in the
-/// version left, whatever current work has open.
 #[test]
 fn every_way_between_versions_stays_on_the_diagram_in_view() {
     in_both(|mut h, host| {
@@ -1229,8 +1125,6 @@ fn every_way_between_versions_stays_on_the_diagram_in_view() {
     });
 }
 
-/// A version with nothing in view carries nothing: the next opens its first diagram, not the one
-/// current work has open. A read dropped on the way carries nothing into the next either.
 #[test]
 fn nothing_is_carried_past_an_empty_view_or_a_dropped_read() {
     in_both(|mut h, host| {
@@ -1254,8 +1148,6 @@ fn nothing_is_carried_past_an_empty_view_or_a_dropped_read() {
     });
 }
 
-/// Viewing `v`, of 8 Nov, which holds neither schema; gives the rows of `b`, which holds the schema
-/// `b`, and of `c`, which holds `b` and `c`.
 fn stepping(h: &mut Harness<'static, Shell>, host: &SavingHost) -> [std::sync::Arc<archforge_mof::rows::Rows>; 2] {
     let earlier = rows_now(h);
     add_schema(h, "b");
@@ -1268,29 +1160,22 @@ fn stepping(h: &mut Harness<'static, Shell>, host: &SavingHost) -> [std::sync::A
     [b, c]
 }
 
-/// Steps to `commit` as the chip does, its date being `9 Nov <commit>`.
 fn step_to(h: &mut Harness<'static, Shell>, commit: &str) {
     assert!(crate::version_chip::view(h.state_mut(), commit.into(), format!("9 Nov {commit}")));
     h.run_steps(3);
 }
 
-/// That `commit` shows, holding the schemas `b` and `c` or not.
 #[track_caller]
 fn showing(h: &Harness<'static, Shell>, commit: &str, schemas: (bool, bool)) {
     let names = schema_names(h);
     assert_eq!((h.state().viewing(), (names.contains(&"b".to_string()), names.contains(&"c".to_string()))), (Some(commit), schemas));
 }
 
-/// That what the chip and the banner say is still the version of 8 Nov.
 #[track_caller]
 fn dated_as_before(h: &Harness<'static, Shell>) {
     assert!(crate::version_chip::read_only_words(h.state()).contains("8 Nov 14:02"));
 }
 
-/// A step takes no hold, wakes the window, and leaves the version, its date and its view until the
-/// next arrives, which shows with the notations' state fresh; what was set aside stays through it,
-/// the notations' own state among it. What a notation's state holds for the project goes with the
-/// view that shows: to the version, to the next, and back to current work.
 #[test]
 fn a_step_takes_no_hold_and_the_version_stays_until_the_next_arrives() {
     let mark = |h: &Harness<'static, Shell>| h.state().notation_states.own::<SketchState>().unwrap().mark;
@@ -1304,7 +1189,6 @@ fn a_step_takes_no_hold_and_the_version_stays_until_the_next_arrives() {
         assert_eq!(carried(&h), 7, "the project's part goes to the version's state");
         answer_versions(&host);
         h.run_steps(3);
-        // What a notation kept for the version in view is that session's: the next starts fresh.
         set(&mut h, 2);
         step_to(&mut h, "b");
         assert!(!h.state().is_held(), "no hold");
@@ -1322,8 +1206,6 @@ fn a_step_takes_no_hold_and_the_version_stays_until_the_next_arrives() {
     });
 }
 
-/// One read runs at a time, an answer overtaken never shows, and the newest asked for does, its
-/// read saved when it is the one already under way.
 #[test]
 fn an_answer_overtaken_never_shows_and_the_newest_asked_for_does() {
     in_both(|mut h, host| {
@@ -1340,8 +1222,6 @@ fn an_answer_overtaken_never_shows_and_the_newest_asked_for_does() {
     });
 }
 
-/// An answer overtaken goes into the cache unseen, so that stepping to it later reads nothing,
-/// and shows what it read, on the same one read path whether it is a step or an entry.
 #[test]
 fn an_answer_overtaken_is_kept_and_a_version_read_before_needs_no_second_read() {
     in_both(|mut h, host| {
@@ -1369,8 +1249,6 @@ fn an_answer_overtaken_is_kept_and_a_version_read_before_needs_no_second_read() 
     });
 }
 
-/// A restore or a branch switch empties the cache as it starts, and the read then under way
-/// neither fills it nor counts for a later step.
 #[test]
 fn a_restore_or_a_switch_empties_the_cache_and_the_read_under_way_stays_out() {
     let routes: [fn(&mut Shell); 2] = [|s| s.restore_version("v", "8 Nov").unwrap(), |s| s.switch_branch("other".into()).unwrap()];
@@ -1387,7 +1265,6 @@ fn a_restore_or_a_switch_empties_the_cache_and_the_read_under_way_stays_out() {
     }
 }
 
-/// An answer read for one project is not used for the same hash wanted of another: it is read again.
 #[test]
 fn an_answer_for_another_project_is_not_used_for_the_same_hash() {
     in_both(|mut h, host| {
@@ -1403,8 +1280,6 @@ fn an_answer_for_another_project_is_not_used_for_the_same_hash() {
     });
 }
 
-/// A read from before the cache was emptied is not used even for the version it read: it is read
-/// again, and only then shows.
 #[test]
 fn a_read_from_before_the_cache_was_emptied_is_read_again() {
     in_both(|mut h, host| {
@@ -1419,8 +1294,6 @@ fn a_read_from_before_the_cache_was_emptied_is_read_again() {
     });
 }
 
-/// A step that fails, or whose read is lost, stays on the version in view and says why; a read
-/// overtaken says nothing however it ends.
 #[test]
 fn a_failed_step_stays_on_the_version_in_view_and_says_why() {
     in_both(|mut h, host| {
@@ -1442,7 +1315,6 @@ fn a_failed_step_stays_on_the_version_in_view_and_says_why() {
     });
 }
 
-/// Stepping back to the version in view calls off the one asked for: its answer does not show.
 #[test]
 fn stepping_back_to_the_version_in_view_calls_off_the_one_asked_for() {
     in_both(|mut h, host| {
@@ -1457,8 +1329,6 @@ fn stepping_back_to_the_version_in_view_calls_off_the_one_asked_for() {
     });
 }
 
-/// The keys go from the version asked for, so two presses go two versions, and pressing back to
-/// the one in view calls the step off.
 #[test]
 fn the_keys_step_from_the_version_asked_for() {
     in_both(|mut h, host| {
@@ -1479,7 +1349,6 @@ fn the_keys_step_from_the_version_asked_for() {
     });
 }
 
-/// A hold, going back or the project going clears the step asked for, and its answer changes nothing.
 #[test]
 fn a_hold_or_going_back_clears_the_step_asked_for() {
     let routes: [fn(&mut Shell); 3] = [|s| s.begin_hold().unwrap(), |s| assert!(s.back_to_current_work()), Shell::clear_workspace];
@@ -1497,7 +1366,6 @@ fn a_hold_or_going_back_clears_the_step_asked_for() {
     }
 }
 
-/// A step between versions leaves no current work: a Chat turn is neither asked about nor stopped.
 #[test]
 fn a_step_leaves_a_chat_turn_alone() {
     in_both_appearances(|theme| {
@@ -1510,16 +1378,13 @@ fn a_step_leaves_a_chat_turn_alone() {
     });
 }
 
-/// The window at `width`, and the chip's rectangle there.
 fn chip_at(h: &mut Harness<'static, Shell>, width: f32) -> egui::Rect {
     h.set_size(egui::vec2(width, 860.0));
     h.run_steps(3);
     rect_of(h, "workspace.header.version")
 }
 
-/// The icon drawn centred on `centre`: its picture's rectangle, padding included.
 fn icon_at(h: &Harness<'static, Shell>, centre: egui::Pos2) -> Option<egui::Rect> {
-    /// The bounds of the first textured mesh under `s` centred on `centre`.
     fn walk(s: &egui::Shape, centre: egui::Pos2) -> Option<egui::Rect> {
         match s {
             egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() && m.calc_bounds().center().distance(centre) < 1.0 => {
@@ -1532,9 +1397,7 @@ fn icon_at(h: &Harness<'static, Shell>, centre: egui::Pos2) -> Option<egui::Rect
     h.output().shapes.iter().find_map(|c| walk(&c.shape, centre))
 }
 
-/// The size the first text reading `text` is painted at.
 fn text_size(h: &Harness<'static, Shell>, text: &str) -> Option<f32> {
-    /// The first font size under `s` of a text reading `text`.
     fn walk(s: &egui::Shape, text: &str) -> Option<f32> {
         match s {
             egui::Shape::Text(t) if t.galley.text() == text => t.galley.job.sections.first().map(|s| s.format.font_id.size),
@@ -1545,15 +1408,12 @@ fn text_size(h: &Harness<'static, Shell>, text: &str) -> Option<f32> {
     h.output().shapes.iter().find_map(|c| walk(&c.shape, text))
 }
 
-/// Whether the versions' clock is drawn at `centre`: its 14-point picture, not the plain clock's 17.
 fn versions_clock_at(h: &Harness<'static, Shell>, centre: egui::Pos2) -> bool {
     icon_at(h, centre).is_some_and(|r| r.width() < 17.0 + 2.0)
 }
 
-/// Whether the unsaved dot is drawn on the chip's icon.
 fn icon_dot(h: &Harness<'static, Shell>, chip: egui::Rect) -> bool {
     let p = crate::ux::palette(h.state().state.theme == ThemeKind::Dark);
-    /// Whether a 3-point circle of `fill` is drawn at `at` under `s`.
     fn walk(s: &egui::Shape, at: egui::Pos2, fill: crate::ux::Colour) -> bool {
         match s {
             egui::Shape::Circle(c) => c.center.distance(at) < 0.5 && c.fill == egui::Color32::from(fill) && (c.radius - 3.0).abs() < 0.01,
@@ -1564,8 +1424,6 @@ fn icon_dot(h: &Harness<'static, Shell>, chip: egui::Rect) -> bool {
     h.output().shapes.iter().any(|c| walk(&c.shape, chip.min + egui::vec2(24.0, 8.0), p.amber))
 }
 
-/// The label goes before search does: with room for search but not the whole chip, one icon beside
-/// it; without room for search, the icon against Help and no search. The tabs leave it room.
 #[test]
 fn the_chip_narrows_to_an_icon_before_search_hides() {
     in_both(|mut h, _host| {
@@ -1585,8 +1443,6 @@ fn the_chip_narrows_to_an_icon_before_search_hides() {
     });
 }
 
-/// At 640 the viewing chip is the icon, untinted, with a dot for work unsaved and no steps; its
-/// tooltip and accessible name say what it views, and a click opens the list.
 #[test]
 fn the_narrow_viewing_chip_names_the_version_it_shows() {
     in_both(|mut h, host| {
@@ -1621,7 +1477,6 @@ fn the_narrow_viewing_chip_names_the_version_it_shows() {
     });
 }
 
-/// Work left unsaved while a version shows puts the dot on the narrow chip, as on current work.
 #[test]
 fn the_narrow_chip_shows_a_dot_for_unsaved_work() {
     in_both(|mut h, host| {
@@ -1640,7 +1495,6 @@ fn the_narrow_chip_shows_a_dot_for_unsaved_work() {
     });
 }
 
-/// The whole chip at the design's measures: the clock with its arrow and the label at 12 points.
 #[test]
 fn the_chip_has_the_designs_clock_and_label_size() {
     in_both(|mut h, _host| {
@@ -1650,10 +1504,6 @@ fn the_chip_has_the_designs_clock_and_label_size() {
     });
 }
 
-/// A failure that may pass, the host's limit among them, marks no row; one that lasts marks its
-/// row, of the project shown only, and a newer Archforge's has no reason. Rows that cannot be built
-/// mark theirs too. Picking any of them stays on the version in view and says why; showing
-/// another version moves the session and keeps what is known.
 #[test]
 fn only_a_lasting_failure_marks_the_row() {
     use crate::VersionReadError::{Failed, Shape, Unavailable};
@@ -1693,7 +1543,6 @@ fn only_a_lasting_failure_marks_the_row() {
     });
 }
 
-/// Entering a version that cannot be read or built marks its row and leaves the work as it was.
 #[test]
 fn an_entry_that_fails_for_good_marks_the_row() {
     use crate::VersionReadError::Unavailable;
@@ -1711,8 +1560,6 @@ fn an_entry_that_fails_for_good_marks_the_row() {
     });
 }
 
-/// A host that gives no ids says nothing of a version's rows: entering or stepping still fails
-/// and says why, and no row is marked.
 #[test]
 fn a_host_without_ids_marks_no_row() {
     in_both(|mut h, host| {
@@ -1732,8 +1579,6 @@ fn a_host_without_ids_marks_no_row() {
     });
 }
 
-/// What is known of a version ends with the workspace and with a restore or a branch switch, as
-/// it holds of a branch; entering a version touches neither.
 #[test]
 fn a_reason_ends_when_the_branch_may_differ() {
     let enders: [fn(&mut Shell); 3] = [
@@ -1755,19 +1600,16 @@ fn a_reason_ends_when_the_branch_may_differ() {
     });
 }
 
-/// What a step past `from` to `to` says, of two of [`answer_versions`]'s dates.
 fn skip_words(h: &Harness<'static, Shell>, from: usize, to: usize) -> String {
     let clock = crate::chat_panel::clock(h.state());
     let date = |n: usize| crate::version_chip::when(&format!("2026-11-08T14:{n:02}:00Z"), clock);
     crate::i18n::fmt(&crate::i18n::tr("{from} can't be shown. Skipped to {to}."), &[("from", &date(from)), ("to", &date(to))])
 }
 
-/// Marks the version `hash` as one that can't be shown.
 fn mark(h: &mut Harness<'static, Shell>, hash: &str) {
     h.state_mut().versions.unavailable.insert(hash.into(), None);
 }
 
-/// Unsaved work, so that going older from current work starts at the newest version.
 fn unsaved_then_older(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     add_schema(h, "shop");
     press(h, egui::Key::ArrowLeft);
@@ -1775,7 +1617,6 @@ fn unsaved_then_older(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     h.run_steps(3);
 }
 
-/// That the toast says `words`, once.
 #[track_caller]
 fn toast_says(h: &Harness<'static, Shell>, words: &str) {
     assert_eq!(h.state().canvas.notice.as_deref(), Some(words));
@@ -1783,8 +1624,6 @@ fn toast_says(h: &Harness<'static, Shell>, words: &str) {
     assert_eq!(painted_times(h, words), 1, "{:?}", painted(h));
 }
 
-/// A step passes what can't be shown, either way and from current work, and says so only once it
-/// has arrived; with nothing else that way it goes nowhere, whichever end is unavailable.
 #[test]
 fn stepping_skips_what_cannot_be_shown_and_says_so_on_arrival() {
     in_both(|mut h, host| {
@@ -1816,7 +1655,6 @@ fn stepping_skips_what_cannot_be_shown_and_says_so_on_arrival() {
     });
 }
 
-/// Passing several, the words name the first; and all passed is nowhere to go.
 #[test]
 fn a_skip_past_several_names_the_first() {
     in_both(|mut h, host| {
@@ -1832,8 +1670,6 @@ fn a_skip_past_several_names_the_first() {
     });
 }
 
-/// What a step passed is said of that step alone: a read that fails or a person going back ends
-/// it, and the version showing later by another way says nothing of it.
 #[test]
 fn a_skip_that_never_arrives_is_not_said() {
     for gone_back in [false, true] {
@@ -1855,8 +1691,6 @@ fn a_skip_that_never_arrives_is_not_said() {
     }
 }
 
-/// Viewing `v1`, the last of the two versions read with older pages to read; the History panel's
-/// read answered too.
 fn at_the_end_of_what_is_read(h: &mut Harness<'static, Shell>, host: &SavingHost) {
     press(h, egui::Key::ArrowLeft);
     answer(h, host, Ok(page(0, 2, true)));
@@ -1864,14 +1698,10 @@ fn at_the_end_of_what_is_read(h: &mut Harness<'static, Shell>, host: &SavingHost
     answer(h, host, Ok(page(0, 2, true)));
 }
 
-/// The `after` of the last read of versions asked for.
 fn last_asked(host: &SavingHost) -> Option<String> {
     host.version_asks.lock().unwrap().last().unwrap().clone()
 }
 
-/// A step past what is read reads the next page and goes on, one step and one read however many
-/// presses; a step newer than the newest reads nothing, older pages or not; ‹ is live until the
-/// history has really ended.
 #[test]
 fn a_step_past_what_is_read_reads_on() {
     use egui::Key::{ArrowLeft, ArrowRight};
@@ -1903,8 +1733,6 @@ fn a_step_past_what_is_read_reads_on() {
     });
 }
 
-/// From a version further down than what is read, as History can reach, a step either way reads
-/// until it finds where it stands.
 #[test]
 fn a_step_from_a_version_not_read_yet_reads_until_it_is_found() {
     for (key, to) in [(egui::Key::ArrowRight, "v2"), (egui::Key::ArrowLeft, "v4")] {
@@ -1922,8 +1750,6 @@ fn a_step_from_a_version_not_read_yet_reads_until_it_is_found() {
     }
 }
 
-/// Before the first read has answered the end isn't known: ‹ is live, and a press is the step taken
-/// when the read that is already on its way answers.
 #[test]
 fn a_press_during_the_first_read_waits_for_it() {
     in_both(|mut h, host| {
@@ -1940,8 +1766,6 @@ fn a_press_during_the_first_read_waits_for_it() {
     });
 }
 
-/// Reading on passes whole pages of what can't be shown and names the first it passed; an empty
-/// page ends it, whatever it says.
 #[test]
 fn a_step_reads_on_past_pages_that_cannot_be_shown() {
     in_both(|mut h, host| {
@@ -1966,8 +1790,6 @@ fn a_step_reads_on_past_pages_that_cannot_be_shown() {
     });
 }
 
-/// A step whose read fails says so and stays; it isn't told as the end, the next press reads that
-/// page again and what was said ends as it starts. Words said by others are left alone.
 #[test]
 fn a_step_whose_read_fails_says_so_and_the_next_reads_again() {
     use crate::version_chip::failure_words;
@@ -1988,8 +1810,6 @@ fn a_step_whose_read_fails_says_so_and_the_next_reads_again() {
     });
 }
 
-/// With nothing read, the words are of the newest versions; a read that then finds none ends them,
-/// and so does a save, which makes what was read old.
 #[test]
 fn a_first_read_that_fails_says_so_and_its_words_end() {
     use crate::version_chip::failure_words;
@@ -2004,7 +1824,6 @@ fn a_first_read_that_fails_says_so_and_its_words_end() {
         press(&mut h, egui::Key::ArrowLeft);
         answer(&mut h, &host, Err("no".into()));
         toast_says(&h, &failure_words(true));
-        // Unsaved work, which Save makes a version of (with none it asks for nothing).
         h.state_mut().session.as_mut().unwrap().mark_unsaved();
         h.state_mut().save();
         host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
@@ -2013,7 +1832,6 @@ fn a_first_read_that_fails_says_so_and_its_words_end() {
     });
 }
 
-/// What covers the canvas says the failure too, as the toast there would go unseen.
 #[test]
 fn a_failed_step_is_said_over_a_versions_details() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2028,8 +1846,6 @@ fn a_failed_step_is_said_over_a_versions_details() {
     }
 }
 
-/// A step that waited is over once the person has moved, by going back or by a step the other way:
-/// its read then moves nothing and says nothing, whichever way it ends.
 #[test]
 fn a_step_waiting_ends_when_the_person_moves() {
     for reply in [Ok(page(2, 3, false)), Err("no".to_string())] {
@@ -2054,8 +1870,6 @@ fn a_step_waiting_ends_when_the_person_moves() {
     }
 }
 
-/// A step that waited stays over when the person comes back to where they asked it from: the read
-/// then takes them nowhere without another press.
 #[test]
 fn a_step_waiting_stays_over_after_leaving_and_coming_back() {
     in_both(|mut h, host| {
@@ -2070,7 +1884,6 @@ fn a_step_waiting_stays_over_after_leaving_and_coming_back() {
     });
 }
 
-/// Words said since the failure, which leave the toast's own field behind, outlast a new read.
 #[test]
 fn a_new_read_leaves_what_was_said_since_a_failed_step() {
     in_both(|mut h, host| {
@@ -2085,12 +1898,9 @@ fn a_new_read_leaves_what_was_said_since_a_failed_step() {
     });
 }
 
-/// The failed-load banner and its Retry, by the ids `versions` gives them.
 const LOAD_FAILED: &str = "workspace.versions.load.failed";
 const LOAD_RETRY: &str = "workspace.versions.load.retry";
 
-/// History open and listing a version, the read of `b` failed in a way that may pass, from `a`
-/// when `stepped` and otherwise from current work.
 fn load_failed(theme: ThemeKind, stepped: bool) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = versions_listed(theme, vec![version_row("a", None, (None, false), "2026-11-08T15:30:00Z")]);
     if stepped {
@@ -2109,8 +1919,6 @@ fn load_failed(theme: ThemeKind, stepped: bool) -> (Harness<'static, Shell>, std
     (h, host)
 }
 
-/// The banner's Retry reads the same version again and then says the date it was asked for with;
-/// failing again brings the banner back.
 #[test]
 fn the_load_banner_retries_the_same_version() {
     in_both_appearances(|theme| {
@@ -2129,7 +1937,6 @@ fn the_load_banner_retries_the_same_version() {
             assert_eq!(h.state().viewing(), Some("b"), "{theme:?}");
             assert!(crate::version_chip::read_only_words(h.state()).contains("9 Nov b"), "{theme:?}: its date");
         }
-        // A version asked for with no date does not take the date of one asked for before.
         let (mut h, host) = load_failed(theme, false);
         h.state_mut().view_version("c").unwrap();
         h.run_steps(3);
@@ -2138,8 +1945,6 @@ fn the_load_banner_retries_the_same_version() {
     });
 }
 
-/// Retry is a move too: a step waiting for a read is over, even when the retry fails and leaves the
-/// person where they asked the step from.
 #[test]
 fn a_retry_ends_a_step_waiting_for_a_read() {
     in_both_appearances(|theme| {
@@ -2156,7 +1961,6 @@ fn a_retry_ends_a_step_waiting_for_a_read() {
     });
 }
 
-/// A refused Retry leaves the banner up and says why as a step refused.
 #[test]
 fn a_refused_retry_leaves_the_banner() {
     in_both_appearances(|theme| {
@@ -2172,7 +1976,6 @@ fn a_refused_retry_leaves_the_banner() {
     });
 }
 
-/// Only a failure that may pass, of the project shown and for the version asked for, puts it up.
 #[test]
 fn only_a_failure_that_may_pass_offers_retry() {
     use crate::VersionReadError::{Failed, Shape, Unavailable};
@@ -2198,8 +2001,6 @@ fn only_a_failure_that_may_pass_offers_retry() {
     });
 }
 
-/// The banner ends with a step elsewhere or to what shows, going back, another entry, the project
-/// or branch going, and only then: ⇧⌘H with nothing in view moves nothing.
 #[test]
 fn the_load_banner_ends_on_every_path() {
     let enders: [(bool, fn(&mut Shell)); 7] = [
@@ -2228,8 +2029,6 @@ fn the_load_banner_ends_on_every_path() {
     });
 }
 
-/// The filter ignores capitals and accents (AR-747): *STRASSE* leaves the version described
-/// *Straße* alone in the list and *prufen* the one described *Prüfen*, so Enter views it.
 #[test]
 fn the_filter_ignores_capitals_and_accents() {
     for (typed, hash) in [("STRASSE", "v2"), ("prufen", "v1")] {

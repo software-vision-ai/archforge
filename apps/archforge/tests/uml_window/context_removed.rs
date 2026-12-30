@@ -1,7 +1,3 @@
-//! An agent changes the element a new UML use case diagram is to be of while New diagram is open
-//! (AR-993): removed, it is named, the name stays, and nothing is made until another is chosen; moved or
-//! renamed, it stays chosen. The dialogs of the other kinds take a new schema or package, as they did.
-
 use super::effective::cut_short;
 use super::toolbars::press;
 use super::use_case_contexts::{CREATE, OF, SIZE, doc, drawn, field, library, name, reopened, run, select, tap, to_details, typed, undo};
@@ -14,12 +10,10 @@ use serde_json::{Value as Json, json};
 const NAME: &str = "workspace.new-diagram.name";
 const NOTICE: &str = "workspace.new-diagram.notice";
 
-/// Runs an agent's command, which the window shows in its next frame.
 fn agent(h: &mut Harness<'static, Shell>, command: &str, params: Json) {
     archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
 }
 
-/// What the dialog says about Create.
 fn notice(h: &Harness<'static, Shell>) -> Option<String> {
     archforge_ui_egui::testing::said(h, NOTICE).map(|said| said.0)
 }
@@ -28,7 +22,6 @@ fn removed(called: &str) -> Option<String> {
     Some(format!("{called} was removed. Choose another context."))
 }
 
-/// The model's packages, by name, and its diagrams.
 fn holds(h: &Harness<'static, Shell>) -> (Vec<String>, Vec<(String, String)>) {
     let st = doc(h);
     let mut packages: Vec<String> =
@@ -37,9 +30,6 @@ fn holds(h: &Harness<'static, Shell>) -> (Vec<String>, Vec<(String, String)>) {
     (packages, drawn(st))
 }
 
-/// Create by a click on its button or by Enter in the name, which comes in the next frame drawn, none before
-/// it, as the tests' own keys have one: the click where the button was drawn last, as the dialog grows with
-/// what it says.
 fn create(h: &mut Harness<'static, Shell>, by_enter: bool) {
     if by_enter {
         h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(NAME)));
@@ -54,11 +44,6 @@ fn create(h: &mut Harness<'static, Shell>, by_enter: bool) {
     }
 }
 
-/// A package, a class, a nested class, an association class and an interface are each chosen, with the
-/// name suggested or one typed, and removed by an agent, or what holds them is. The name stays, the
-/// message says what is gone, by its row where another has that name, and Create makes neither a diagram
-/// nor a package. Another one chosen, the diagram is made of that, undone and redone in one step, and there
-/// when the project opens again.
 #[test]
 fn a_context_removed_is_never_swapped_for_another() {
     for (n, (chosen, gone, called)) in [
@@ -86,7 +71,6 @@ fn a_context_removed_is_never_swapped_for_another() {
             assert_eq!((name(&h), notice(&h)), (name_is.clone(), None), "{at}");
             agent(&mut h, "element.remove", json!({ "ids": [made[gone]] }));
             let before = holds(&h);
-            // Every other time Create is asked for in the very frame the dialog learns of it.
             if n % 2 == 0 {
                 h.run();
             }
@@ -99,7 +83,6 @@ fn a_context_removed_is_never_swapped_for_another() {
             }
             let shown = painted(&h);
             assert!(shown.iter().any(|t| t == "Choose a context"), "{at}: {shown:?}");
-            // Another, by the keys alone.
             tap(&mut h, Key::Enter);
             typed(&mut h, if gone == "Shop" { "loan" } else { "shop desk" });
             tap(&mut h, Key::Enter);
@@ -120,8 +103,6 @@ fn a_context_removed_is_never_swapped_for_another() {
     }
 }
 
-/// One chosen in place of the one removed is asked for again once it is gone too. Taking the removals back
-/// chooses nothing: what is there again is offered, and is chosen by the person.
 #[test]
 fn the_dialog_asks_again_and_an_undo_chooses_nothing() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -150,7 +131,6 @@ fn the_dialog_asks_again_and_an_undo_chooses_nothing() {
     assert_eq!(asks(&h), ("Drawer".into(), "Drawer · Class".into(), None));
     press(&mut h, CREATE);
     assert_eq!(drawn(doc(&h)), [("Drawer".to_string(), made["Drawer"].clone())]);
-    // Escape makes nothing in this state either.
     select(&mut h, &[&made["Desk"]]);
     to_details(&mut h);
     agent(&mut h, "element.remove", json!({ "ids": [made["Desk"]] }));
@@ -160,8 +140,6 @@ fn the_dialog_asks_again_and_an_undo_chooses_nothing() {
     assert_eq!((h.state().diagrams.new.is_none(), holds(&h)), (true, before));
 }
 
-/// Moved or renamed by an agent, the element stays the one chosen: the field says where it is and what it
-/// is called now, and the name goes along while it is the one suggested. What is made is of it.
 #[test]
 fn a_context_moved_or_renamed_stays_chosen() {
     for by_hand in [false, true] {
@@ -178,7 +156,6 @@ fn a_context_moved_or_renamed_stays_chosen() {
         agent(&mut h, "uml.package.rename", json!({ "package": made["Rooms"], "name": "Halls" }));
         h.run();
         assert_eq!((name(&h).as_str(), field(&h).as_str()), (first, "Desk · Class · Commerce platform › Services › Halls"));
-        // A package that goes leaves what it held to the one above it.
         agent(&mut h, "element.remove", json!({ "ids": [made["Rooms"]] }));
         h.run();
         assert_eq!((name(&h).as_str(), field(&h).as_str()), (first, "Desk · Class · Commerce platform › Services"));
@@ -191,9 +168,6 @@ fn a_context_moved_or_renamed_stays_chosen() {
     }
 }
 
-/// A number tells a class Chair apart in the list, as another holder's name and kind are its holder's name.
-/// A class whose name is that, `Chair (1)`, is then not the only one listed so: removed, it is called by its
-/// row.
 #[test]
 fn one_named_like_a_numbered_row_is_called_by_its_own_row() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -217,8 +191,6 @@ fn one_named_like_a_numbered_row_is_called_by_its_own_row() {
     assert_eq!((name(&h).as_str(), notice(&h)), ("Chair (1)", removed(row)));
 }
 
-/// An association class without a name is called by its ends, and the diagram a free name. Given a name, the
-/// very words it was called by too, it has one the diagram takes; taken away, the diagram has a free one again.
 #[test]
 fn the_name_suggested_is_the_first_one_an_element_gets() {
     for named in ["Desk → Loan", "Lending"] {
@@ -239,8 +211,6 @@ fn the_name_suggested_is_the_first_one_an_element_gets() {
     }
 }
 
-/// An ER and a structure diagram are of a new schema or package once theirs is removed, as they were:
-/// nothing is asked, the name stays, and Create makes both.
 #[test]
 fn the_other_kinds_take_a_new_one_as_they_did() {
     for (kind, add, new) in
@@ -273,8 +243,6 @@ fn the_other_kinds_take_a_new_one_as_they_did() {
     }
 }
 
-/// The field and the message are each language's own, and in every language the window's test fonts can
-/// draw both are shown whole and read out, in a small window too.
 #[test]
 fn the_context_removed_is_said_in_every_language() {
     let kinds = SCREENS.kinds();
@@ -285,7 +253,6 @@ fn the_context_removed_is_said_in_every_language() {
         assert!(words.why.contains("Loan"), "{}: {}", lang.code, words.why);
         let english = (words.ask == "Choose a context", words.why == "Loan was removed. Choose another context.");
         assert_eq!(english, (lang.code == "en", lang.code == "en"), "{}: {words:?}", lang.code);
-        // The test fonts hold no Japanese or Chinese glyph, and the toolkit draws no text without.
         if ["ja", "zh-Hans"].contains(&lang.code) {
             continue;
         }

@@ -1,11 +1,3 @@
-//! `archforge-cli`, Archforge's command-line tool (agent-control-surfaces §10.5, BP-CS-3): the MCP
-//! server an agent starts, bridged to the running application, and one-off requests to that
-//! application. Arguments are parsed by hand; an unknown verb or flag exits 2 before any I/O.
-//!
-//! Exit codes (BP-CS-6): 0 success, also for `--help`, `--version` and an output pipe closed after
-//! the work; 1 a failure the application or a command reported; 2 a usage error; 3 no application
-//! to reach (not running with `--control <port>`, or its token unreadable or not the current one).
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -42,8 +34,6 @@ fn port(text: Option<&String>) -> Result<u16, String> {
     text.parse::<u16>().ok().filter(|p| *p > 0).ok_or_else(|| format!("{text:?} is not a port (1 to 65535)"))
 }
 
-/// The path `--token-file` names: absolute, as Archforge gives it, so it never depends on the
-/// folder the tool was started in.
 fn token_file(text: Option<&String>) -> Result<PathBuf, String> {
     let text = text.ok_or("--token-file needs a path")?;
     let path = PathBuf::from(text);
@@ -99,7 +89,6 @@ fn parse(args: &[String]) -> Result<Verb, String> {
     }
 }
 
-/// The `mcp` verb's flags, in any order, each at most once.
 fn mcp(rest: &[String]) -> Result<Verb, String> {
     const TAKES: &str = "mcp takes --bridge <port> and optionally --token-file <path>, --compact, --read-only and --origin <label>";
     let (mut at, mut file, mut compact, mut read_only, mut origin) = (None, None, false, false, None);
@@ -117,8 +106,6 @@ fn mcp(rest: &[String]) -> Result<Verb, String> {
             }
             "--origin" if origin.is_none() => {
                 let label = rest.get(i + 1).ok_or("--origin needs a label")?;
-                // A flag after --origin is a label left out, never a label: `--origin --read-only`
-                // must not start a session that may change the model.
                 if label.starts_with("--") {
                     return Err(format!("--origin needs a label, not the flag {label}"));
                 }
@@ -138,20 +125,13 @@ fn mcp(rest: &[String]) -> Result<Verb, String> {
     Ok(Verb::Mcp { port, token_file: file, compact, read_only, origin })
 }
 
-/// The tools' backend in bridge mode: the token is read for every call, so the server can start
-/// before Archforge and goes on across its restarts, and a revoked token's file, gone, ends its
-/// access. The origin, set on the command line by the one who started the server, goes with every
-/// request beside its parameters; nothing an agent sends through the tools can set or change it.
 struct Bridge {
     settings: PathBuf,
     port: u16,
-    /// The file `--token-file` named, in place of the settings folder's `control-<port>.token`.
     token_file: Option<PathBuf>,
     origin: Option<String>,
 }
 
-/// The client for `port`, its token from `token_file` when one was named, else from the settings
-/// folder.
 fn client(settings: &Path, port: u16, token_file: Option<&Path>) -> Result<Client, CallError> {
     match token_file {
         Some(file) => Client::from_token_file(file, port),
@@ -160,7 +140,6 @@ fn client(settings: &Path, port: u16, token_file: Option<&Path>) -> Result<Clien
 }
 
 impl archforge_mcp::Backend for Bridge {
-    /// Sends one request with a client made for it, so the token is read afresh.
     fn call(&self, method: &str, params: Value) -> Result<Value, CallError> {
         client(&self.settings, self.port, self.token_file.as_deref())?
             .with_origin(self.origin.clone())
@@ -169,7 +148,6 @@ impl archforge_mcp::Backend for Bridge {
     }
 }
 
-/// Writes `text` and a line break to standard output; a closed pipe is not a failure.
 fn out(text: &str) -> Result<(), i32> {
     let mut o = std::io::stdout().lock();
     match writeln!(o, "{text}").and_then(|()| o.flush()) {
@@ -184,7 +162,6 @@ fn fail(text: &str, code: i32) -> i32 {
     code
 }
 
-/// The commands as a fresh project lists them, for the offline verbs.
 fn infos() -> Result<Vec<Value>, String> {
     let mut n: u128 = 0;
     let ids = Box::new(move || {
@@ -195,8 +172,6 @@ fn infos() -> Result<Vec<Value>, String> {
     session.registry().infos(&session.facts()).into_iter().map(|i| serde_json::to_value(i).map_err(|e| e.to_string())).collect()
 }
 
-/// The control methods the notations list beside their command tables (ADR 0006), as the MCP
-/// server's catalogue reads them.
 fn method_infos() -> Result<Vec<Value>, String> {
     archforge_notations::NOTATIONS.methods().map(|(_, m)| m.info().and_then(|i| serde_json::to_value(i).map_err(|e| e.to_string()))).collect()
 }
@@ -211,8 +186,6 @@ fn run(args: &[String]) -> i32 {
         Verb::Help => done(out(USAGE)),
         Verb::Version => done(out(&format!("archforge-cli {}", env!("CARGO_PKG_VERSION")))),
         Verb::Mcp { port, token_file, compact, read_only, origin } => {
-            // The tools come from the command table this build carries, so they are listed even
-            // before Archforge runs.
             let catalog = match (infos(), method_infos()) {
                 (Ok(all), Ok(methods)) => archforge_mcp::Catalog::new(&all, compact).methods(&methods).read_only(read_only),
                 (Err(e), _) | (_, Err(e)) => return fail(&e, 1),
@@ -271,7 +244,6 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
 
-    /// Every verb and flag parses as documented, and anything else is a usage error.
     #[test]
     fn arguments_are_parsed_by_hand_and_anything_unknown_is_a_usage_error() {
         assert_eq!(parse(&args(&["--help"])), Ok(Verb::Help));
@@ -288,7 +260,6 @@ mod tests {
             parse(&args(&["app", "engine.execute", "{\"command\":\"x\"}", "--port", "47000"])),
             Ok(Verb::App { method: "engine.execute".into(), params: json!({ "command": "x" }), port: 47000, token_file: None })
         );
-        // A granted token's file, by its absolute path.
         let file = "/home/a/.config/archforge/control-47000-0123456789abcdef.token";
         assert_eq!(
             parse(&args(&["mcp", "--bridge", "47000", "--token-file", file, "--read-only", "--origin", "Chat 1"])),
@@ -333,18 +304,15 @@ mod tests {
         }
         assert!(parse(&args(&["mcp", "--bridge", "1", "--origin", &"x".repeat(65)])).unwrap_err().contains("at most 64"));
         assert!(parse(&args(&["mcp", "--bridge", "1", "--origin", "Chat\u{202E}1"])).unwrap_err().contains("U+202E"));
-        // A usage error exits 2 before any I/O.
         assert_eq!(run(&args(&["frobnicate"])), 2);
         assert_eq!(run(&args(&["mcp", "--bridge", "1", "--origin", "Chat\t1"])), 2);
     }
 
     #[test]
     fn without_a_running_archforge_a_request_exits_3() {
-        // A port no Archforge listens on: its token file is missing.
         assert_eq!(run(&args(&["app", "document.inspect", "--port", "1"])), 3);
     }
 
-    /// A stand-in for the application that records the commands the tools ask for.
     struct Recorder(std::cell::RefCell<Vec<Value>>);
 
     impl archforge_mcp::Backend for Recorder {
@@ -355,7 +323,6 @@ mod tests {
         }
     }
 
-    /// The smallest value of a schema property's type.
     fn sample(p: &Value) -> Value {
         if let Some(first) = p["enum"].as_array().and_then(|e| e.first()) {
             return first.clone();
@@ -387,8 +354,6 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), tools.len(), "tool names are unique");
-        // Drive every command's tool with its required arguments: each reaches its own command, and
-        // the real engine takes the arguments the schema calls for (it may refuse their values).
         let rec = Recorder(std::cell::RefCell::new(Vec::new()));
         let mut n: u128 = 0;
         let ids = Box::new(move || {
@@ -429,7 +394,6 @@ mod tests {
         assert_eq!(rec.0.borrow().len(), driven);
     }
 
-    /// A stand-in for the application that records every request and answers it.
     struct Anything(std::cell::RefCell<Vec<(String, Value)>>);
 
     impl archforge_mcp::Backend for Anything {
@@ -439,7 +403,6 @@ mod tests {
         }
     }
 
-    /// Every tool's arguments as its schema requires them.
     fn required(tool: &Value) -> Value {
         let schema = &tool["inputSchema"];
         let args: serde_json::Map<String, Value> = schema["required"]
@@ -451,9 +414,6 @@ mod tests {
         Value::Object(args)
     }
 
-    /// `--read-only` over the real command table: the listing is the full one less every tool
-    /// whose hint is not read-only, and each of those is refused by name, with the arguments its
-    /// schema asks for, before anything reaches Archforge; every read still runs.
     #[test]
     fn a_read_only_server_refuses_every_tool_that_can_change_the_model() {
         let all = infos().unwrap();
@@ -463,8 +423,6 @@ mod tests {
             let listed = catalog.list();
             let listed = listed["tools"].as_array().unwrap();
             let reads: Vec<&Value> = full["tools"].as_array().unwrap().iter().filter(|t| t["annotations"]["readOnlyHint"] == true).collect();
-            // Compact, the reads stay listed (a client calls only what it was offered) beside
-            // search_tools.
             let offered: Vec<&Value> = listed.iter().filter(|t| t["name"] != "search_tools").collect();
             assert_eq!(offered, reads, "compact {compact}: the read-only listing is the full one's reads");
             assert_eq!(listed.iter().any(|t| t["name"] == "search_tools"), compact);
@@ -495,8 +453,6 @@ mod tests {
         }
     }
 
-    /// The offline listing is the command table of the notations a project holds, command for
-    /// command, each with its parameters.
     #[test]
     fn the_offline_listing_is_the_registry() {
         let all = infos().unwrap();

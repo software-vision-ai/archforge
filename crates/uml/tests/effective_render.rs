@@ -1,10 +1,3 @@
-//! Effective results rendered as the shared cards and lines (398-L2): identical authored and
-//! effective values give identical rows, a merged copy's included; a kind with no renderer, and a
-//! relationship of the package's own with an end outside, a generic read-only card with an
-//! `unsupportedRendering` finding; an unresolved type read "Type unresolved" through the shell's
-//! words, an absent one left absent; and every card, row and line mapped to its result's key and
-//! every source of it.
-
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{Card, Row, Text};
@@ -20,12 +13,10 @@ use archforge_uml::{
     multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element,
 };
 
-/// A UUID whose bytes are all `n`.
 fn id(n: u8) -> Uuid {
     Uuid([n; 16])
 }
 
-/// An empty store of the core, the diagrams and UML.
 fn store() -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = CompositeSlabs::new()
@@ -36,7 +27,6 @@ fn store() -> Store {
     Store::new(universe, Box::new(slabs), Box::new(|| Uuid([0; 16])))
 }
 
-/// An element `[n; 16]` of `kind` named `name`, held by `owner` under `prop` when given.
 fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj, archforge_mof::PropId)>) -> Obj {
     let e = st.create_with_uuid(kind, id(n)).unwrap();
     st.set(e, named_element::NAME, Value::str(name)).unwrap();
@@ -49,40 +39,31 @@ fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj,
     e
 }
 
-/// A merge `[n; 16]` of `merged` received by `receiving`.
 fn merge(st: &mut Store, n: u8, receiving: Obj, merged: Obj) {
     let m = st.create_with_uuid(PACKAGE_MERGE, id(n)).unwrap();
     st.set(m, package_merge::MERGED_PACKAGE, Value::Ref(merged)).unwrap();
     st.push(receiving, package::PACKAGE_MERGE, Value::Ref(m)).unwrap();
 }
 
-/// The result of the package `[n; 16]` of `st`, at revision 1 of history 1 of project 1.
 fn of(st: &Store, n: u8) -> EffectiveResult {
     let ctx = ResultContext { project: id(1), inspected: Inspected::Working { history: 1, revision: 1 }, package: id(n) };
     resolve(st, &ctx, &Limits::DESIGN, &mut Budget::new()).unwrap()
 }
 
-/// The shell's words as a test says them: in angle brackets, so a row shows it went through them.
 fn said(word: &'static str) -> String {
     format!("<{word}>")
 }
 
-/// The card of `rendered` whose result is made of the sources `sources`, with its place.
 fn card<'a>(rendered: &'a Rendered, sources: &[u8]) -> (usize, &'a Card) {
     let sources: Vec<Uuid> = sources.iter().map(|&n| id(n)).collect();
     let at = rendered.map.cards.iter().position(|c| c.card.key.local.sources() == sources).unwrap_or_else(|| panic!("a card of {sources:?}"));
     (at, &rendered.cards[at])
 }
 
-/// A plain row of `text`.
 fn row(text: String, underlined: bool) -> Row {
     Row { underlined, ..Row::plain(text) }
 }
 
-/// P1's Order has `+ total : Money [0..*]`, static, and `pay()`, and Money is a primitive type
-/// beside it; P2 merges P1, so P2's result holds a copy of each. The authored card's rows and the
-/// effective card's are the same, in P1's result and in P2's merged copy, whose type is the
-/// merges' result Money, each row mapped to its member and the contribution that makes it.
 #[test]
 fn identical_authored_and_effective_values_give_identical_rows() {
     let mut st = store();
@@ -119,10 +100,6 @@ fn identical_authored_and_effective_values_give_identical_rows() {
     }
 }
 
-/// P's instance specification `i` and actor Member (AR-1071), kinds with no card, and P's own
-/// dependency from its class A to Q's B, an end outside, are each a generic read-only card, their
-/// metatype, name and path, with an
-/// `unsupportedRendering` diagnostic about their sources, and no line.
 #[test]
 fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let mut st = store();
@@ -150,11 +127,6 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
 }
 
-/// R's package P's signal S, a kind with no card, keeps its attribute `x` as a row under its path,
-/// written as an attribute is; P's class A keeps its reception `ping`, a member with no row of its
-/// own, as a generic row of its metatype, name and path. Each path the window shows joins its names
-/// with ` › `; the findings agents read join them with `::`. Each row is mapped to its member, and
-/// each generic one is found: nothing a generic card holds disappears.
 #[test]
 fn a_generic_card_and_a_generic_row_keep_their_members() {
     let mut st = store();
@@ -177,10 +149,6 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     assert_eq!(found, [about(10, "R::P"), about(21, "R::P::A")]);
 }
 
-/// P's classes A, B and C, a binary association of A and B with an end A owns and an end the
-/// association owns, and an n-ary association of all three with ends it owns; P2 merges P. In P's
-/// result and in P2's every member record is a row of a card, mapped to it, none held by a
-/// relationship, and every association is a line or a card: none of their ends is lost.
 #[test]
 fn every_member_record_is_a_mapped_row() {
     let mut st = store();
@@ -220,9 +188,6 @@ fn every_member_record_is_a_mapped_row() {
     }
 }
 
-/// R merges P and each has A: `odd` typed Money in one and Gold in the other has no type a rule
-/// gives, read "Type unresolved" in the shell's words, never as no type; `bare`, untyped in both, is
-/// absent and shows no type.
 #[test]
 fn an_unresolved_type_reads_type_unresolved_and_an_absent_one_stays_absent() {
     let mut st = store();

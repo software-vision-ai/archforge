@@ -1,34 +1,24 @@
-//! What a screen reader says of the shell's controls (AR-899), beside the offscreen screens' test,
-//! which asks only that each has a name: the name is the one the interface shows, in states no
-//! screen shows too, and a control that is off says so.
-
 use super::*;
 use crate::testing::{said, unnamed};
 
-/// Nothing a screen reader reaches is without a name.
 fn all_named(h: &Harness<'static, Shell>, what: &str) {
     let unnamed = unnamed(h);
     assert!(unnamed.is_empty(), "{what}: a screen reader finds these controls with no name: {unnamed:?}");
 }
 
-/// Whether a dialog called `title` is up.
 pub(super) fn dialog_called(h: &Harness<'static, Shell>, title: &str) -> bool {
     use egui_kittest::kittest::Queryable as _;
     h.query_by_role_and_label(egui::accesskit::Role::Dialog, title).is_some()
 }
 
-/// What is said of a control that is on: its name, and nothing of being off.
 fn on(h: &Harness<'static, Shell>, id: &str) -> Option<String> {
     said(h, id).filter(|(_, off, _)| !off).map(|(name, ..)| name)
 }
 
-/// What is said of a control that is off, with why.
 fn off(name: &str, why: &str) -> Option<(String, bool, String)> {
     Some((name.to_string(), true, why.to_string()))
 }
 
-/// Home names a recent project by its name, in the list and the gallery, and a pinned folder by the
-/// folder's, never by the path, and what the host cannot do is off and says so. In light and dark.
 #[test]
 fn home_says_its_projects_by_name_and_what_is_off() {
     in_both_appearances(|theme| {
@@ -64,15 +54,11 @@ fn home_says_its_projects_by_name_and_what_is_off() {
         ] {
             assert_eq!(said(&h, id), off(words, later), "{theme:?}: {id}");
         }
-        // A card says the line it shows too, before why it is off.
         let (name, off, line) = said(&h, "home.start.open-project").unwrap();
         assert!(name == "Open a project" && off && line.ends_with(&format!(" · {later}")), "{theme:?}: {line}");
     });
 }
 
-/// Home's greeting, its headings and the lines under them are found by a screen reader, each at the
-/// place it is painted, and its controls by what they are: a button, a card that opens, a row, a link.
-/// In light and dark (AR-1020).
 #[test]
 fn home_says_its_texts_and_what_its_controls_are() {
     use egui::accesskit::Role;
@@ -119,7 +105,6 @@ fn home_says_its_texts_and_what_its_controls_are() {
     });
 }
 
-/// What a screen reader says a recorded control is, and whether it is on.
 fn state_of(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::Role, bool)> {
     use egui_kittest::kittest::NodeT as _;
     let id = crate::widgets::egui_id(id).accesskit_id();
@@ -128,8 +113,6 @@ fn state_of(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::R
     Some((node.role(), on))
 }
 
-/// A tab says whether it is the one shown, a switch whether it is on and a choice whether it is the
-/// one made, and says otherwise once another is picked. In light and dark (AR-1021).
 #[test]
 fn tabs_switches_and_choices_say_whether_they_are_on() {
     use egui::accesskit::Role::{Button, RadioButton, Switch, Tab};
@@ -173,8 +156,6 @@ fn tabs_switches_and_choices_say_whether_they_are_on() {
     });
 }
 
-/// New project's close button is called Close whether or not it can be used; while the project is
-/// created it and the others are off.
 #[test]
 fn new_project_s_buttons_keep_their_names_while_it_is_created() {
     let (mut h, _host) = creating_harness();
@@ -192,9 +173,6 @@ fn new_project_s_buttons_keep_their_names_while_it_is_created() {
     }
 }
 
-/// In Models a row's fold arrow and drag handle, a stop of the keyboard each, say what they do and to
-/// which element; the add menu's rows, and the delete dialog's buttons, are named by their words. In
-/// light and dark.
 #[test]
 fn models_says_its_row_parts_its_add_menu_and_its_delete_dialog() {
     in_both_appearances(|theme| {
@@ -231,8 +209,6 @@ fn models_says_its_row_parts_its_add_menu_and_its_delete_dialog() {
     });
 }
 
-/// Copy request, with nothing to copy yet, and what Chat holds back while a reply runs are off and say
-/// so, by their own names. In light and dark.
 #[test]
 fn copy_request_and_chat_s_controls_say_when_they_are_off() {
     in_both_appearances(|theme| {
@@ -258,7 +234,6 @@ fn copy_request_and_chat_s_controls_say_when_they_are_off() {
     });
 }
 
-/// Save version… is a dialog of that name. In light and dark.
 #[test]
 fn the_save_version_dialog_is_said_as_a_dialog_with_its_name() {
     in_both_appearances(|theme| {
@@ -272,10 +247,8 @@ fn the_save_version_dialog_is_said_as_a_dialog_with_its_name() {
     });
 }
 
-/// One of the shell's dialogs: the title it shows, and how it is opened over a workspace.
 type Opens = (&'static str, &'static dyn Fn(&mut Shell));
 
-/// The shell's dialogs that had no name (AR-1014).
 const DIALOGS: [Opens; 8] = {
     use crate::diagrams::{NewDiagram, Of, Step};
     [
@@ -314,9 +287,6 @@ const DIALOGS: [Opens; 8] = {
     ]
 };
 
-/// Each dialog is said as a dialog with the title it shows, and Tab, all the way round, stops only on
-/// its controls that can be used: never on its veil or frame, on nothing off, and on nothing behind
-/// it. Closed, it gives the keyboard back to what had it. In light and dark (AR-1014).
 #[test]
 fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
     const BEFORE: &str = "workspace.explorer.filter";
@@ -331,7 +301,6 @@ fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
             assert!(dialog_called(&h, title), "{theme:?}: a dialog called {title}");
             all_named(&h, title);
             let mut stops = std::collections::BTreeSet::new();
-            // On round the dialog, then back round it with Shift.
             for n in 0..60 {
                 key(&mut h, egui::Key::Tab, if n < 30 { egui::Modifiers::NONE } else { egui::Modifiers::SHIFT });
                 let Some(id) = h.ctx.memory(|m| m.focused()) else { continue };
@@ -346,22 +315,17 @@ fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             h.run();
             assert!(!dialog_called(&h, title), "{theme:?}: Escape closes {title}");
-            // The default-deletion dialog gives it to the row or canvas it was opened from (AR-656).
             assert!(title == "Delete Sales?" || focused_on(&h, BEFORE), "{theme:?} {title}: the keyboard is back where it was");
         }
     });
 }
 
-/// Opened from a row of Models the keyboard is on, no dialog lets a key through to the tree: Delete,
-/// Backspace, the arrows and F2 delete, select and rename nothing behind it. In light and dark
-/// (AR-1014).
 #[test]
 fn no_key_reaches_models_behind_a_dialog() {
     in_both_appearances(|theme| {
         for (title, open) in DIALOGS {
             let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
             let session = h.state_mut().session.as_mut().unwrap();
-            // On no diagram and holding nothing, so Delete in the tree asks nothing first.
             let mut add = |name: &str| {
                 let made = session.execute("sketch.package.add", &serde_json::json!({ "name": name })).unwrap().value["id"].clone();
                 made.as_str().unwrap().to_string()
@@ -388,9 +352,6 @@ fn no_key_reaches_models_behind_a_dialog() {
     });
 }
 
-/// A dialog closed by its own button gives the keyboard back too, though the button had it last; and
-/// a dialog over another gives it to that one's field, which gives it on as it closes. In light and
-/// dark (AR-1014).
 #[test]
 fn a_dialog_closed_by_its_button_or_over_another_gives_the_keyboard_back() {
     const BEFORE: &str = "workspace.explorer.filter";
@@ -416,7 +377,6 @@ fn a_dialog_closed_by_its_button_or_over_another_gives_the_keyboard_back() {
             assert!(!dialog_called(&h, title), "{theme:?}: {button} closes {title}");
             assert!(focused_on(&h, BEFORE), "{theme:?} {title}: the keyboard is back where it was");
         }
-        // About over Settings, as the native menu opens it.
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         focus_on(&mut h, BEFORE);
         crate::settings::open(h.state_mut());
@@ -432,7 +392,6 @@ fn a_dialog_closed_by_its_button_or_over_another_gives_the_keyboard_back() {
         key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
         h.run();
         assert!(!dialog_called(&h, "Settings") && focused_on(&h, BEFORE), "{theme:?}: and then where it was before both");
-        // Over the default-deletion dialog, which goes round its own controls, Tab is About's.
         let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
         DIALOGS[7].1(h.state_mut());
         h.run();
@@ -444,8 +403,6 @@ fn a_dialog_closed_by_its_button_or_over_another_gives_the_keyboard_back() {
     });
 }
 
-/// New project in a window so low that the dialog reaches into the title strip: a drag there moves
-/// the window, on the dialog as beside it, and one below the strip does not (AR-1014).
 #[test]
 fn new_project_s_strip_moves_the_window_where_the_dialog_reaches_it() {
     in_both_appearances(|theme| {

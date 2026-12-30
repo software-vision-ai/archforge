@@ -1,6 +1,3 @@
-//! The Model menu's window tests: the rows each notation's kind answers, the tools they arm and the
-//! elements they make.
-
 use archforge_shell_api::canvas::Tool;
 use archforge_ui_egui::actions::{available, label, run};
 use archforge_ui_egui::model_menu::sections as model_sections;
@@ -18,7 +15,6 @@ const ER_ROWS: [&str; 2] = ["model.entity", "model.relationship"];
 
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
-/// A project showing an empty class diagram, with the in-window bar.
 fn uml_sized(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     let mut h = workspace_harness(theme, size);
     h.state_mut().in_window_menu = true;
@@ -31,7 +27,6 @@ fn uml_sized(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
     h
 }
 
-/// A project showing an ER diagram, with the in-window bar.
 fn er(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, ..) = diagram_harness();
     (h.state_mut().state.theme, h.state_mut().in_window_menu) = (theme, true);
@@ -39,25 +34,21 @@ fn er(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// A key pressed and let go, with no modifier.
 fn menu_press(h: &mut Harness<'static, Shell>, key: egui::Key) {
     h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
     h.event(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
     h.run();
 }
 
-/// The menu open and the row the keys are on.
 fn menu_at(h: &Harness<'static, Shell>) -> (Option<&'static str>, Option<&'static str>) {
     (archforge_ui_egui::testing::open_menu(h.state()), archforge_ui_egui::testing::menu_row(h.state()))
 }
 
-/// Opens the Model menu and gives the actions of the rows it draws.
 fn drawn_rows(h: &mut Harness<'static, Shell>) -> Vec<String> {
     click_menu(h, "strip.menu.model");
     menu_ids(h).iter().filter_map(|i| i.strip_prefix("strip.menu.row.")).map(String::from).collect()
 }
 
-/// Each diagram's own kinds and the shared rows are listed, and only those; a skill's tab has no canvas.
 #[test]
 fn the_menu_lists_only_what_the_open_diagram_offers() {
     for theme in BOTH {
@@ -77,7 +68,6 @@ fn the_menu_lists_only_what_the_open_diagram_offers() {
     }
 }
 
-/// Runs `id` from the kinds given, with a popover open, and gives the canvas's tool and kinds after.
 fn armed_by(h: &mut Harness<'static, Shell>, id: &str, classifier: Classifier, relate: Relate) -> (Tool, Classifier, Relate) {
     let s = h.state_mut();
     s.canvas.tool = Tool::Select;
@@ -89,8 +79,6 @@ fn armed_by(h: &mut Harness<'static, Shell>, id: &str, classifier: Classifier, r
     (s.canvas.tool, uml_of(s).classifier, uml_of(s).relation)
 }
 
-/// Every kind of the tools' own lists has its row, which arms its tool with that kind, leaves the
-/// other tool's kind as it was and carries the list's name for it.
 #[test]
 fn every_row_arms_its_tool() {
     for theme in BOTH {
@@ -131,8 +119,6 @@ fn every_row_arms_its_tool() {
     }
 }
 
-/// Chosen from the bar, a row arms the tool and the next click on the canvas makes the element
-/// through the tool's own command; a row off takes no click; the keys reach the rows too.
 #[test]
 fn a_chosen_row_makes_its_element_as_the_tool_does() {
     for theme in BOTH {
@@ -159,16 +145,10 @@ fn a_chosen_row_makes_its_element_as_the_tool_does() {
     }
 }
 
-/// The ids of `rows`, by section.
 fn ids_of(rows: &[&[archforge_shell_api::kinds::ModelRow]]) -> Vec<Vec<&'static str>> {
     rows.iter().map(|section| section.iter().map(|row| row.key).collect()).collect()
 }
 
-/// Each notation's kind answers its own rows as data, by section in the menu's order: each row's
-/// id, its word and the tool it arms, with the choice of the tool's popover it makes first where
-/// the tool has one. The table of actions holds every kind's rows in the kinds' order, then the
-/// shared ones, each id once, none with keys or among the table's own actions, which alone Home's
-/// search lists.
 #[test]
 fn each_kind_answers_its_own_rows() {
     use archforge_shell_api::kinds::DiagramKind;
@@ -210,8 +190,6 @@ fn each_kind_answers_its_own_rows() {
         [[ER_ROWS.to_vec(), SHARED.to_vec()].concat(), [uml.concat(), SHARED.to_vec()].concat(), SHARED.to_vec()],
         "a UML use case diagram brings no rows of its own"
     );
-    // The data itself: each row's word, the tool it arms, whether it makes a choice first, and the
-    // kind it is of.
     let data: Vec<(&str, String, Tool, bool, Option<&str>)> = archforge_ui_egui::testing::model_rows(SCREENS.kinds())
         .into_iter()
         .map(|(kind, row)| (row.key, (row.word)(), row.tool, row.choice.is_some(), kind))
@@ -232,9 +210,6 @@ fn each_kind_answers_its_own_rows() {
     assert_eq!(data, wanted);
 }
 
-/// The menu's entries are made from the rows' data, whichever kind answers them: on a diagram of
-/// its kind, each row's label is its word and choosing it arms the tool it names, closing the
-/// toolbar's popover.
 #[test]
 fn the_entries_are_made_from_the_rows_data() {
     use archforge_shell_api::kinds::DiagramKind;

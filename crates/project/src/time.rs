@@ -1,6 +1,3 @@
-//! Timestamps for the settings, without a calendar crate.
-
-/// RFC 3339 in UTC, to the second, for seconds since 1970: the civil-from-days algorithm.
 pub fn timestamp(unix_seconds: u64) -> String {
     let days = unix_seconds / 86_400;
     let secs = unix_seconds % 86_400;
@@ -8,7 +5,6 @@ pub fn timestamp(unix_seconds: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
-/// The year, month and day of a day count since 1970-01-01, for days that are not negative.
 fn civil(days: u64) -> (u64, u64, u64) {
     let z = days + 719_468;
     let era = z / 146_097;

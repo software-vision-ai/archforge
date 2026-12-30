@@ -1,6 +1,3 @@
-//! A changed element or diagram opened in the centre (frames V1.1, V3.3 and V3.4 of page 09): its name, what happened
-//! to it, where, and its two sides. Those are built off the interface thread from rows already held, so a click reads nothing.
-
 mod cards;
 mod diagram;
 mod related;
@@ -23,27 +20,21 @@ use crate::ux::{self, Palette, types};
 use crate::version_details::{BAND, MARGIN, about, breadcrumb};
 use crate::versions::{Compared, State, base_held, kind_look, last_known, last_version, path_words, when, working_key};
 
-/// The two sides the centre shows: an element's cards, or a diagram's drawings.
 #[derive(Clone)]
 pub(crate) enum Sides {
     Element(ElementSides),
-    /// Behind a lock as a store can move between threads but not be shared; only the interface thread takes it.
     Diagram(Arc<Mutex<DiagramSides>>),
 }
 
-/// The changed element the centre shows, in the project and session it was opened in: its row, which
-/// speaks for it until its sides are known, and what was last read of them.
 pub(crate) struct OpenedElement {
     about: Option<(PathBuf, u64)>,
     pub(crate) row: Difference,
     read_of: Option<Compared>,
     found: Option<Result<Sides, String>>,
     scroll: TreeScroll,
-    /// The zoom and pan a diagram's two sides are drawn with once the person has moved either; none while they fit.
     nav: Option<(f32, egui::Vec2)>,
 }
 
-/// The one read of an element's two sides under way, and what it is about, in which project and session.
 pub(crate) struct ElementReading {
     pub(crate) about: Option<(PathBuf, u64)>,
     pub(crate) id: Uuid,
@@ -51,8 +42,6 @@ pub(crate) struct ElementReading {
     pub(crate) answer: Receiver<Result<Option<Sides>, String>>,
 }
 
-/// Opens the change `row` in place of a version's details and ends what was said of earlier work.
-/// Opening the one shown again keeps what was read of it, and fits a diagram's two sides again.
 pub(crate) fn open(shell: &mut Shell, row: Difference) {
     (shell.versions.details, shell.versions.selected, shell.canvas.notice) = (None, None, None);
     let about = about(shell);
@@ -63,9 +52,6 @@ pub(crate) fn open(shell: &mut Shell, row: Difference) {
     }
 }
 
-/// Lets go of the open element, its sides with it, and of the read of them with its answer still to
-/// come, once the project or session shown is another, or none is. Also once a frame before
-/// drawing, as Home and a project closed draw no rail to call [`keep`].
 pub(crate) fn let_go(shell: &mut Shell) {
     let about = about(shell);
     let v = &mut shell.versions;
@@ -77,9 +63,6 @@ pub(crate) fn let_go(shell: &mut Shell) {
     }
 }
 
-/// Once a frame: lets go of what belongs to another project or session, takes the answer, closes an
-/// element the list no longer holds, starts the next read and wakes the window while one is
-/// awaited. A failed list says nothing of the element: that closes nothing.
 pub(crate) fn keep(shell: &mut Shell, ctx: &egui::Context) {
     let_go(shell);
     take_answer(shell);
@@ -93,8 +76,6 @@ pub(crate) fn keep(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// Lands the read's answer on its own element and last version. Rows that have only moved on still
-/// show what they were, or edits would hide every answer; a failure or absence waits for the next read.
 fn take_answer(shell: &mut Shell) {
     let Some(reading) = &shell.versions.element_reading else { return };
     let answer = match reading.answer.try_recv() {
@@ -117,15 +98,12 @@ fn take_answer(shell: &mut Shell) {
     }
 }
 
-/// Keeps what a read found, or why it could not tell, with what it was about.
 fn land(v: &mut State, key: Compared, found: Result<Sides, String>) {
     if let Some(o) = v.element.as_mut() {
         (o.read_of, o.found) = (Some(key), Some(found));
     }
 }
 
-/// Builds the open element's sides off the interface thread when none runs and they are not of the
-/// rows of now; the last version's rows are waited for, as the list asks for them.
 fn start_read(shell: &mut Shell) {
     let Some(key) = working_key(shell) else { return };
     let v = &shell.versions;
@@ -137,7 +115,6 @@ fn start_read(shell: &mut Shell) {
     let about = about(shell);
     let repair = shell.open_repair();
     let v = &mut shell.versions;
-    // The frame only copies the objects; their rows are built with the sides.
     let frozen = session.doc().freeze();
     let (tx, rx) = channel();
     let read = move || {
@@ -156,8 +133,6 @@ fn start_read(shell: &mut Shell) {
     }
 }
 
-/// Draws the open element in `r` while Versions is the explorer; false leaves `r` to the canvas. Under
-/// the header: why it could not be read, bars, or its two cards.
 pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> bool {
     let v = &shell.versions;
     let Some(o) = v.element.as_ref().filter(|_| shell.state.explorer == Explorer::SourceControl) else { return false };
@@ -166,7 +141,6 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -
     let found = o.found.clone().or_else(|| v.compare_failed.clone().map(Err));
     let clock = crate::chat_panel::clock(shell);
     let listed = |h: &String| v.page.iter().flat_map(|l| &l.versions).find(|e| e.hash == *h);
-    // A read that failed compared nothing, so the header names no version.
     let against = o.read_of.as_ref().filter(|_| !retry).and_then(|key| match &key.0 {
         None => Some(tr("There is no version to compare with yet.")),
         Some(hash) => listed(hash).map(|e| fmt(&tr("Compared with the version of {when}"), &[("when", &when(&e.date, clock))])),
@@ -214,13 +188,10 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -
     true
 }
 
-/// What the centre says when a read of a change in `area` fails.
 fn failed_words(area: Area) -> String {
     if area == Area::Diagram { tr("This diagram couldn't be compared.") } else { tr("This element couldn't be compared.") }
 }
 
-/// The name, path words and change the header says: of `sides` once known, of `row` until then. The change
-/// comes from the sides, as a change of table is one change, not the two rows the list has for it.
 fn heading(row: &Difference, sides: Option<&Sides>) -> (Option<String>, String, Option<ChangeKind>) {
     let kind = |before: bool, after: bool| match (before, after) {
         (false, _) => ChangeKind::Added,
@@ -240,7 +211,6 @@ fn heading(row: &Difference, sides: Option<&Sides>) -> (Option<String>, String, 
     }
 }
 
-/// The title from `y` with the pill beside it and the path under it, read whole on hover; gives where the next part starts.
 fn title(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (r, y): (Rect, f32), (name, path): (&str, &str), kind: Option<ChangeKind>) -> f32 {
     let (left, width, paint) = (r.left() + MARGIN, (r.width() - 2.0 * MARGIN).max(0.0), ui.painter().clone());
     let look = kind.map(|k| kind_look(k, p));

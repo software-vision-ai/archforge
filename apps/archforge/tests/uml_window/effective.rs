@@ -1,24 +1,3 @@
-//! Effective contents on a UML structure diagram's tab (399-A): the toggle enters and leaves them,
-//! the band says what shows, each tab keeps its own views, and only the active tab asks for them;
-//! the result's cards are drawn, fitted into view on the first entry (399-C1), with its lines and
-//! each card's origin, and a card or a line is selected by the pointer or the keyboard apart from
-//! the authored selection (399-C2). Under the band the canvas says how the request stands when it
-//! draws no current result (399-E1): updating, an empty package, a scene past the canvas's limits,
-//! or no result, with Try again only where asking again may finish; a model invalid as stored and
-//! an import cycle without one stable answer each in their own words (399-E2). The band says how
-//! far the result is verified and lists each type no rule gives, whatever is selected (399-E2).
-//! Properties shows the result selected, with where it comes from and each source's contribution as
-//! the published result has them, a page at a time, and nothing of the authored diagram to edit
-//! while none is selected (399-D), and under a row no rule gives a type what each source alone
-//! gives it (399-E2). Open editable source goes to a diagram that shows the source, or shows it in
-//! Models and Properties, and Return to Effective contents comes back to the result as it was left
-//! (399-H). A change of the project's revision while they show updates them to the revision shown,
-//! the selection and the keyboard's focus following a result that outlasts it, and the alternatives
-//! Properties shows with it, and a result that comes too late shows nowhere (399-F). While a version
-//! shows, the band names it and says it is read only, its sources open read only in the version's
-//! own tabs, its result is kept by its commit apart from current work's, and leaving it calls off
-//! what its tabs asked for (399-J).
-
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -36,9 +15,7 @@ use serde_json::json;
 
 use super::*;
 
-// What a frame of a large result costs, measured (not run by default).
 mod frames;
-// The story's acceptance journeys, end to end over these helpers (399-M).
 mod journeys;
 
 const TOGGLE: &str = "workspace.canvas.effective.toggle";
@@ -50,24 +27,16 @@ const REFRESHING: &str = "workspace.canvas.effective.refreshing";
 const UNAVAILABLE: &str = "workspace.canvas.effective.unavailable";
 const RETRY: &str = "workspace.canvas.effective.retry";
 const VERIFICATION: &str = "workspace.canvas.effective.verification";
-/// What the id of a result's card or line starts with, the tab's id and the result's word following.
 const RESULT: &str = "workspace.canvas.effective.result";
-/// What a model the resolver refuses says (399-E1), which neither an invalid model nor an
-/// unsettled resolution says.
 const UNRESOLVABLE: &str = "This package's effective contents cannot be worked out from the model as it is. The authored diagram is unchanged.";
-/// What the canvas says while a request updates (design E4).
 const UPDATING: [&str; 2] = ["Refreshing effective contents…", "Updating the whole package. You can continue navigating or leave this view."];
-/// What it says after a failure that asking again may finish (design E6).
 const STOPPED: [&str; 2] =
     ["Could not update effective contents", "The calculation stopped before completion. Try again or return to the authored diagram."];
 
-/// The id a command made.
 fn id(v: serde_json::Value) -> Uuid {
     Uuid::parse(v["id"].as_str().unwrap()).unwrap()
 }
 
-/// A project whose package Sales holds Order and Invoice, placed on Sales's own diagram, which is
-/// open: gives the harness, Sales, its diagram and the two cards.
 fn sales_open(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, [Uuid; 2]) {
     let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
     let (_, _, sales, sales_d) = first_and_sales(&mut h);
@@ -83,43 +52,35 @@ fn sales_open(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, [Uuid; 
     (h, sales, sales_d, cards)
 }
 
-/// Selects `ids`, as a click on them would.
 fn select(h: &mut Harness<'static, Shell>, ids: &[Uuid]) {
     let ids: Vec<String> = ids.iter().map(Uuid::to_string).collect();
     archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": ids })).unwrap();
     h.run();
 }
 
-/// What is selected, by id.
 fn selection(h: &Harness<'static, Shell>) -> Vec<Uuid> {
     let s = h.state().session.as_ref().unwrap();
     s.view().selection.iter().filter_map(|o| s.doc().uuid(*o).ok()).collect()
 }
 
-/// The canvas's pan and zoom.
 fn view(h: &Harness<'static, Shell>) -> (egui::Vec2, f32) {
     (h.state().canvas.pan, h.state().canvas.zoom)
 }
 
-/// Sets the canvas's pan and zoom, as a drag and a pinch would, and draws them.
 fn set_view(h: &mut Harness<'static, Shell>, (pan, zoom): (egui::Vec2, f32)) {
     (h.state_mut().canvas.pan, h.state_mut().canvas.zoom) = (pan, zoom);
     h.run();
 }
 
-/// Whether the tab `tab` shows Effective contents.
 fn effective(h: &Harness<'static, Shell>, tab: Uuid) -> bool {
     h.state().canvas.effective.get(&tab).is_some_and(|v| matches!(v.showing, Showing::Effective { .. }))
 }
 
-/// Presses the toggle.
 fn toggle(h: &mut Harness<'static, Shell>) {
     let at = rect_of(h, TOGGLE).center();
     click(h, at);
 }
 
-/// Draws frames until the active tab has a result published, UML's worker answering on its own
-/// thread; gives the texts the last frame painted.
 fn published(h: &mut Harness<'static, Shell>) -> Vec<String> {
     let tab = h.state().canvas.active.unwrap();
     for _ in 0..2000 {
@@ -132,25 +93,17 @@ fn published(h: &mut Harness<'static, Shell>) -> Vec<String> {
     panic!("no result published");
 }
 
-/// The band's path: the text painted after its heading.
 fn band_path(texts: &[String]) -> &str {
     let at = texts.iter().position(|t| t == HEADING).unwrap_or_else(|| panic!("no heading in {texts:?}"));
     &texts[at + 1]
 }
 
-/// Sales's path as the model's root names it.
 fn sales_path(h: &Harness<'static, Shell>) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     let root = archforge_uml::commands::model(st).unwrap();
     format!("{} › Sales", archforge_core::name_of(st, root))
 }
 
-/// 399-A, in light and dark: the toggle on Sales's own diagram enters Effective contents. Nothing is
-/// selected, the authored cards are gone, and the band is painted and recorded: what shows, Sales's
-/// path once the result is published, and the scope sentence naming the diagram. The first entry
-/// shows the result fitted into view, never the authored view. Leaving puts back the authored pan,
-/// zoom and selection; entering again, the effective pan and zoom last left, which the result
-/// published to that entry does not fit again. Neither makes an undo step nor changes the revision.
 #[test]
 fn entering_and_leaving_effective_contents_keeps_each_view() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -163,7 +116,6 @@ fn entering_and_leaving_effective_contents_keeps_each_view() {
         toggle(&mut h);
         assert!(effective(&h, sales_d), "{theme:?}: entered");
         assert_eq!(selection(&h), Vec::<Uuid>::new(), "{theme:?}: nothing selected");
-        // UML's worker may publish within the toggle's own frames: the view is read once fitted.
         fitted(&mut h);
         let first = view(&h);
         assert_ne!(first, authored, "{theme:?}: the first entry's view its own");
@@ -193,8 +145,6 @@ fn entering_and_leaving_effective_contents_keeps_each_view() {
     }
 }
 
-/// 399-A, in light and dark: a card removed from the diagram while Effective contents show, as an
-/// agent or another view may, is no longer selected on the way back; the other card is.
 #[test]
 fn leaving_effective_contents_selects_what_the_diagram_still_has() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -209,10 +159,6 @@ fn leaving_effective_contents_selects_what_the_diagram_still_has() {
     }
 }
 
-/// UML's own resolver, each job held until the gate it gives opens, which answers with the model
-/// as it was asked of, and the revisions the jobs that answered were asked at, in the order they
-/// answered. With `heed`, a job cancelled while held ends at once as cancelled; without, it waits
-/// all the same, so a request replaced or left still answers, late.
 fn gated(h: &mut Harness<'static, Shell>, heed: bool) -> (Arc<AtomicBool>, Arc<Mutex<Vec<Inspected>>>) {
     let (gate, answered) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
     let (open, log) = (Arc::clone(&gate), Arc::clone(&answered));
@@ -231,12 +177,10 @@ fn gated(h: &mut Harness<'static, Shell>, heed: bool) -> (Arc<AtomicBool>, Arc<M
     (gate, answered)
 }
 
-/// The revision the project shows now, as UML's worker asks at it.
 fn shown_now(h: &Harness<'static, Shell>) -> Inspected {
     h.state().session.as_ref().unwrap().token().into()
 }
 
-/// Runs `command` with `params` as an agent's `engine.execute` does.
 fn agent(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) {
     let request = archforge_ui_egui::control::ControlRequest {
         method: "engine.execute".into(),
@@ -252,13 +196,6 @@ fn agent(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Val
     archforge_ui_egui::control::answer_request(h.state_mut(), &request).unwrap();
 }
 
-/// 399-A, 399-F, in light and dark (design E4): the band's path is the one the last published
-/// result read, and the tab follows the model's revision. Sales renamed Retail while it shows
-/// Effective contents makes it ask again: it updates, saying so over the last scene, which no
-/// screen reader is offered as current, with Sales's path kept in the band, until the result for
-/// the revision shown publishes Retail's path. An agent's change does the same: Order renamed
-/// Purchase by `engine.execute` updates the tab, and the next result draws Purchase in Order's
-/// place.
 #[test]
 fn a_change_while_effective_contents_show_updates_them_to_the_revision_shown() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -293,10 +230,6 @@ fn a_change_while_effective_contents_show_updates_them_to_the_revision_shown() {
     }
 }
 
-/// 399-A, in light and dark: entering needs an inline edit finished or cancelled, and the toggle never applies one
-/// unasked. A name typed in place on a card stays open through the press, with its text and its
-/// keyboard: the refusal is said, and the model, its undo history and the authored view are as
-/// they were.
 #[test]
 fn entering_effective_contents_with_a_name_typed_in_place_is_refused() {
     let typed = |h: &Harness<'static, Shell>| h.state().canvas.rename.as_ref().map(|r| r.text.clone());
@@ -313,7 +246,6 @@ fn entering_effective_contents_with_a_name_typed_in_place_is_refused() {
             let st = h.state().session.as_ref().unwrap().doc();
             archforge_core::name_of(st, st.by_uuid(order).unwrap()).to_string()
         };
-        // The name opens selected, so what is typed replaces it.
         h.event(egui::Event::Text("Purchase".into()));
         h.run();
         assert_eq!(typed(&h).as_deref(), Some("Purchase"), "{theme:?}: typed in place");
@@ -324,25 +256,18 @@ fn entering_effective_contents_with_a_name_typed_in_place_is_refused() {
         assert_eq!(typed(&h).as_deref(), Some("Purchase"), "{theme:?}: the field still open with its text");
         assert_eq!((name(&h), history(&h)), ("Order".to_string(), before), "{theme:?}: applied nowhere, no undo step");
         assert!(!effective(&h, sales_d) && !ids(&h).iter().any(|i| i == STATUS), "{theme:?}: still the authored view");
-        // The keyboard is the field's again: what is typed next lands in it.
         h.event(egui::Event::Text("s".into()));
         h.run();
         assert_eq!(typed(&h).as_deref(), Some("Purchases"), "{theme:?}: the keyboard back in the field");
     }
 }
 
-/// Presses the toggle from the keyboard, focused and Enter pressed: no press on the canvas comes
-/// with it.
 fn toggle_by_keys(h: &mut Harness<'static, Shell>) {
     h.get_by_label("Effective contents").focus();
     h.run();
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
 }
 
-/// In light and dark: entering Effective contents closes the canvas's context menus, as a press on
-/// the canvas does. Entered from the keyboard, so that no press closes them first, neither a card's
-/// menu nor UML's menu of generalization lines is open or marked open while the result shows, the
-/// next press on a result's card selects it, and leaving brings neither menu back.
 #[test]
 fn entering_effective_contents_closes_the_canvas_context_menus() {
     let menu_rows = |h: &Harness<'static, Shell>| {
@@ -380,13 +305,9 @@ fn entering_effective_contents_closes_the_canvas_context_menus() {
     }
 }
 
-/// 399-A (Q9): each tab keeps its own Effective contents and only the active tab asks for them, so
-/// the worker's pending request is always the active tab's package. A tab that leaves cancels its
-/// request only when no other tab shows the same package: two diagrams of Sales share one request.
 #[test]
 fn only_the_active_tab_asks_and_leaving_cancels_only_what_no_other_tab_shows() {
     let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
-    // A resolver that answers only when cancelled, so each request stays pending.
     uml_of_mut(h.state_mut()).effective = Worker::new(|_, cancel| {
         let started = std::time::Instant::now();
         while !cancel.load(std::sync::atomic::Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
@@ -430,24 +351,17 @@ fn only_the_active_tab_asks_and_leaving_cancels_only_what_no_other_tab_shows() {
 
 const READ_ONLY: &str = "Effective contents are read only; nothing was changed.";
 
-/// The model with its layout, and the history: what any change would move.
 fn history(h: &Harness<'static, Shell>) -> (u64, u64, Option<String>, Option<String>) {
     let s = h.state().session.as_ref().unwrap();
     (s.doc().changes(), s.revision(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string))
 }
 
-/// The element the card `node` shows, and its name now.
 fn shown_by(h: &Harness<'static, Shell>, node: Uuid) -> (Uuid, String) {
     let st = h.state().session.as_ref().unwrap().doc();
     let element = st.get(st.by_uuid(node).unwrap(), archforge_diagram::node::ELEMENT).unwrap().as_ref().unwrap();
     (st.uuid(element).unwrap(), archforge_core::name_of(st, element))
 }
 
-/// 399-B, in light and dark: on a tab showing Effective contents nothing done on the canvas changes
-/// the model, its layout or its history, even with a tool that makes things forced on. A press and
-/// a drag with such a tool, the keys that edit with a source revealed in Models selected, an element
-/// let go from Models, a Model menu row and an Appearance change are each refused in one sentence,
-/// and Select is the tool again.
 #[test]
 fn what_the_effective_canvas_would_change_is_refused() {
     use archforge_shell_api::canvas::Tool;
@@ -495,8 +409,6 @@ fn what_the_effective_canvas_would_change_is_refused() {
     }
 }
 
-/// 399-B, in light and dark: a source revealed while Effective contents show edits as anywhere:
-/// Order selected from Models and renamed in Properties is renamed, in one undo step.
 #[test]
 fn a_source_revealed_in_properties_edits_in_one_step() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -518,7 +430,6 @@ fn a_source_revealed_in_properties_edits_in_one_step() {
     }
 }
 
-/// 399-B: an agent's change applies while the tab shows Effective contents.
 #[test]
 fn an_agents_change_applies_while_effective_contents_show() {
     let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
@@ -530,10 +441,6 @@ fn an_agents_change_applies_while_effective_contents_show() {
     assert!(effective(&h, sales_d), "still Effective contents");
 }
 
-/// 399-B (Decision 7), in light and dark: Undo on a tab showing Effective contents is no edit of
-/// the result. It undoes the last authored step on the project's history, a notice names the step
-/// and the source path it touched, and the tab asks again for the revision it left: Updating, the
-/// band keeping the path last published. Redo alike.
 #[test]
 fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -542,7 +449,6 @@ fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
         archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": order.to_string(), "name": "Purchase" })).unwrap();
         toggle(&mut h);
         let path = band_path(&published(&mut h)).to_string();
-        // From here a resolver that answers only when cancelled, so a request asked stays pending.
         uml_of_mut(h.state_mut()).effective = Worker::new(|_, cancel| {
             let started = std::time::Instant::now();
             while !cancel.load(std::sync::atomic::Ordering::Relaxed) && started.elapsed() < std::time::Duration::from_secs(60) {
@@ -565,13 +471,10 @@ fn undo_on_effective_contents_steps_the_history_and_names_what_it_touched() {
     }
 }
 
-/// 399-B: pan and zoom stay the canvas's while it shows Effective contents, refusing nothing: the
-/// wheel pans, a pinch zooms and the Pan tool drags the view.
 #[test]
 fn pan_and_zoom_work_on_effective_contents() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
     toggle(&mut h);
-    // The first result is fitted into view (399-C1) before the view the gestures move is read.
     fitted(&mut h);
     let centre = rect_of(&h, "workspace.canvas").center();
     h.event(egui::Event::PointerMoved(centre));
@@ -590,23 +493,16 @@ fn pan_and_zoom_work_on_effective_contents() {
     assert_eq!(h.state().canvas.notice, None, "nothing refused");
 }
 
-/// Runs `command` with `params` on the open project; gives the id it made, if any.
 fn made(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) -> Uuid {
     let s = h.state_mut().session.as_mut().unwrap();
     id(s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e:?}")).value)
 }
 
-/// The project state's revision, as the package relationship commands expect it.
 fn expected(h: &Harness<'static, Shell>) -> serde_json::Value {
     let at = h.state().session.as_ref().unwrap().token();
     json!({ "history": at.history, "revision": at.revision })
 }
 
-/// The E2 fixture (FigCraft E2 116087, 116297): Sales holds Order, with placedAt : Date and
-/// total() : Money, placed on Sales's own diagram, and Invoice, with number : String, placed
-/// nowhere; Sales merges Shared, whose Order has id : Integer, and imports Finance, which holds
-/// Money with amount : Real. Date is the root's own primitive type, outside the result. Gives the
-/// harness and Sales's diagram, open.
 fn whole_package(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
     let (mut h, sales, sales_d, [order, invoice]) = sales_open(theme);
     let (classes, root) = {
@@ -638,8 +534,6 @@ fn whole_package(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
     (h, sales_d)
 }
 
-/// What the open diagram holds as stored: each node's id with its place and size, the revision and
-/// the undo step offered.
 fn authored(h: &Harness<'static, Shell>) -> (Vec<(String, (f64, f64, f64, f64))>, u64, Option<String>) {
     let s = h.state().session.as_ref().unwrap();
     let d = s.doc().by_uuid(h.state().canvas.active.unwrap()).unwrap();
@@ -650,8 +544,6 @@ fn authored(h: &Harness<'static, Shell>) -> (Vec<(String, (f64, f64, f64, f64))>
     (nodes.collect(), revision(h), s.undo_label().map(str::to_string))
 }
 
-/// Draws frames until the active tab's first scene is published and fitted into view; gives the
-/// texts the last frame painted wholly inside the canvas, with their boxes.
 fn fitted(h: &mut Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     let tab = h.state().canvas.active.unwrap();
     for _ in 0..2000 {
@@ -671,7 +563,6 @@ fn fitted(h: &mut Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     panic!("no scene fitted");
 }
 
-/// The box of the text `t` painted, the first painted.
 fn boxed<'a>(texts: &'a [(String, egui::Rect)], t: &str) -> &'a egui::Rect {
     texts
         .iter()
@@ -680,12 +571,6 @@ fn boxed<'a>(texts: &'a [(String, egui::Rect)], t: &str) -> &'a egui::Rect {
         .unwrap_or_else(|| panic!("{t} not painted in {:?}", texts.iter().map(|(s, _)| s).collect::<Vec<_>>()))
 }
 
-/// 399-C1, in light and dark (FigCraft E2): Effective contents draw the whole package's cards, each
-/// as an authored card is drawn: the combined Order with Shared's id beside Sales's placedAt and
-/// total(), Invoice, placed on no diagram, and Money, imported, on the theme's card surface. The
-/// first entry fits them into the canvas between the band and the toolbar. The authored diagram is
-/// left as it was:
-/// its nodes, their places and sizes, the revision and the undo step, and leaving draws it again.
 #[test]
 fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -731,9 +616,6 @@ fn the_whole_package_is_drawn_as_cards_fitted_into_view() {
     }
 }
 
-/// 399-C1, in light and dark: a package Sales holds is drawn as a package card, a nested scope its
-/// result never flattens: its name in its body under a tab joined to the card's top left, as an
-/// authored package shown by its name alone, with no eyebrow; the class it holds is not drawn.
 #[test]
 fn a_nested_package_is_drawn_as_a_package_card() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -760,7 +642,6 @@ fn a_nested_package_is_drawn_as_a_package_card() {
     }
 }
 
-/// The authored pan and zoom the active tab set aside on entering Effective contents.
 fn aside(h: &Harness<'static, Shell>) -> (egui::Vec2, f32) {
     let tab = h.state().canvas.active.unwrap();
     match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
@@ -769,10 +650,6 @@ fn aside(h: &Harness<'static, Shell>) -> (egui::Vec2, f32) {
     }
 }
 
-/// 399-C1, in light and dark: View ▸ Whole diagram, while Effective contents show, fits their
-/// result, never the authored diagram: after the view was moved off every card, each comes back
-/// wholly inside the canvas, at the view the first entry fitted. The authored diagram's nodes, the
-/// revision and the authored view set aside stay as they were, and leaving brings that view back.
 #[test]
 fn whole_diagram_in_effective_contents_fits_the_result() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -796,7 +673,6 @@ fn whole_diagram_in_effective_contents_fits_the_result() {
     }
 }
 
-/// Searches for `query` and goes to the first thing found, as Enter in the search does.
 fn searched(h: &mut Harness<'static, Shell>, query: &str) {
     archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
     h.run();
@@ -805,14 +681,6 @@ fn searched(h: &mut Harness<'static, Shell>, query: &str) {
     assert!(!h.state().home_search.open, "the search went to {query}");
 }
 
-/// In light and dark (the E2 fixture, with Payment in Payments, a package Sales holds): an element
-/// the search finds while Effective contents show brings the result that holds it to the centre of
-/// the canvas, readable, and selects it there, each from a view moved off every card: Order, whose
-/// result combines Sales's and Shared's, Money, imported, and Payment by the Payments card, the
-/// result that holds what holds it. Nothing authored is selected and the authored view set aside,
-/// the authored diagram and the revision stay as they were. Date, the root's own, outside the
-/// result, changes nothing, Payments still selected where it was, and the canvas says it is not
-/// among them, by its path.
 #[test]
 fn an_element_searched_in_effective_contents_brings_the_result_that_holds_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -850,9 +718,6 @@ fn an_element_searched_in_effective_contents_brings_the_result_that_holds_it() {
     }
 }
 
-/// An element the search finds while something authored is selected in Effective contents, a
-/// source revealed from Models in the result's place, selects the result that holds it all the
-/// same: what was authored is let go, the result picked stays selected frames after.
 #[test]
 fn an_element_searched_with_something_authored_selected_selects_the_result_that_holds_it() {
     let (mut h, _) = whole_package(ThemeKind::Light);
@@ -869,7 +734,6 @@ fn an_element_searched_with_something_authored_selected_selects_the_result_that_
     assert!(said_selected(&h, "Class · Order · Local + Merged"), "Order said selected");
 }
 
-/// How the active tab's request last read, which it keeps.
 fn reading(h: &Harness<'static, Shell>) -> Standing {
     let tab = h.state().canvas.active.unwrap();
     match &h.state().canvas.effective[&tab].showing {
@@ -878,8 +742,6 @@ fn reading(h: &Harness<'static, Shell>) -> Standing {
     }
 }
 
-/// Draws frames until the active tab's request no longer reads as updating, UML's worker answering
-/// on its own thread; gives the texts the last frame painted.
 fn answered(h: &mut Harness<'static, Shell>) -> Vec<String> {
     for _ in 0..2000 {
         h.run();
@@ -892,12 +754,10 @@ fn answered(h: &mut Harness<'static, Shell>) -> Vec<String> {
     panic!("the request never answered");
 }
 
-/// Which of what the canvas says of the request the last frame recorded, by id.
 fn said(h: &Harness<'static, Shell>) -> Vec<String> {
     ids(h).into_iter().filter(|i| [EMPTY, REFRESHING, UNAVAILABLE, RETRY].contains(&i.as_str())).collect()
 }
 
-/// UML's own resolver, which answers with `scene` in place of the one it arranged.
 fn drawn_as(scene: Scene) -> Worker {
     Worker::new(move |job, cancel| {
         let mut resolved = resolve_frozen(&archforge_notations::NOTATIONS, job, cancel)?;
@@ -906,8 +766,6 @@ fn drawn_as(scene: Scene) -> Worker {
     })
 }
 
-/// 399-E1 in German, in light and dark (design E5): a limit writes its count and its cap with the
-/// language's digit grouping, 50.001 and 50.000.
 #[test]
 fn a_limit_groups_its_numbers_as_the_language_does() {
     let failure = Failure::Limit(LimitReached { resource: Resource::ResultRecords, attempted: 50_001, cap: 50_000 });
@@ -926,14 +784,6 @@ fn a_limit_groups_its_numbers_as_the_language_does() {
     }
 }
 
-/// 399-E1, in light and dark: a failure says what asking again can do (design E5, E6). Time run
-/// out or work that could not run says the calculation stopped and offers Try again, its findings
-/// unavailable; a limit names what reached it, reading the model, its nesting, the calculation or
-/// the result, then what it counts, the count and the cap in the language's digit groups, a model
-/// the resolver refuses says it gives none, and a model whose copy for the calculation does not
-/// build says it could not be read, none of them with Try again and each not verified. The band
-/// keeps the heading, and leaving gives back the authored diagram as it was: its cards where they
-/// were, the selection, no undo step and the same revision.
 #[test]
 fn each_failure_says_what_asking_again_can_do() {
     let limit = |resource, attempted, cap| LimitReached { resource, attempted, cap };
@@ -1009,9 +859,6 @@ fn each_failure_says_what_asking_again_can_do() {
     }
 }
 
-/// 399-E1 in French, in light and dark (design E5): a limit's sentence agrees with what it counts,
-/// whatever its gender and whatever reached the limit, the units of work and the lines of a view
-/// (feminine) as the levels of nesting (masculine), its numbers grouped with no-break spaces.
 #[test]
 fn a_limit_reads_right_in_french_whatever_it_counts() {
     #[rustfmt::skip]
@@ -1037,8 +884,6 @@ fn a_limit_reads_right_in_french_whatever_it_counts() {
     }
 }
 
-/// 399-E1, in light and dark (design E3): a package with no effective contents publishes an empty
-/// result, which says so under its path, offers no Try again and looks like no failure.
 #[test]
 fn an_empty_package_says_it_has_no_effective_contents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1061,9 +906,6 @@ fn an_empty_package_says_it_has_no_effective_contents() {
     }
 }
 
-/// 399-E1, in light and dark: a result past the canvas's limits is published, so the band shows its
-/// path and its members stay pageable, but no cards are drawn: the canvas says Canvas limit reached
-/// with the result's counts and the cap passed, and offers no Try again.
 #[test]
 fn a_scene_past_the_canvas_limits_gives_its_counts_and_keeps_the_members_pageable() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1089,12 +931,6 @@ fn a_scene_past_the_canvas_limits_gives_its_counts_and_keeps_the_members_pageabl
     }
 }
 
-/// 399-E1, in light and dark: after a result is published, a request that fails or updates never
-/// shows it as current: only its path stays in the band, and the canvas says the request stopped,
-/// with Try again. Try again asks once for the package as the project shows it now and says it is
-/// updating, without Try again, so pressing again starts no other request; once it answers, the
-/// new result shows. Nor do its findings (399-E2): the band says they are unavailable after the
-/// failure and pending while updating, and the new result's own once it answers.
 #[test]
 fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
     const REAL: u8 = 0;
@@ -1102,7 +938,6 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
     const HOLD: u8 = 2;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, _, _) = sales_open(theme);
-        // UML's own resolver, failing past its deadline or held until told otherwise when asked to.
         let mode = Arc::new(AtomicU8::new(REAL));
         let told = Arc::clone(&mode);
         uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
@@ -1124,7 +959,6 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         );
         assert!(said(&h).is_empty(), "{theme:?}: the scene says nothing");
         verified_said(&h, "No unresolved checks");
-        // A change made on the authored diagram, so entering again resolves anew; it fails.
         toggle(&mut h);
         let invoice = named(&h, archforge_uml::CLASS, "Invoice");
         archforge_ui_egui::testing::run(h.state_mut(), "uml.class.rename", json!({ "class": invoice.to_string(), "name": "Bill" })).unwrap();
@@ -1151,7 +985,6 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
         click(&mut h, at);
         click(&mut h, at);
         assert_eq!(uml_of(h.state()).effective.pending(Requester::View).map(|(n, c)| (n, c.package)), Some(asked), "{theme:?}: the same request");
-        // At most one job for the package, queued or already running, never a queue of retries.
         let counts = uml_of(h.state()).effective.counts();
         assert!(counts.queued + counts.running <= 1, "{theme:?}: one job at most: {counts:?}");
         mode.store(REAL, Ordering::SeqCst);
@@ -1167,20 +1000,14 @@ fn trying_again_updates_once_and_never_shows_the_old_result_as_current() {
     }
 }
 
-/// A result checked and finding nothing, nothing left unsettled.
 fn checked() -> Verification {
     Verification { checks: Checks::NoViolations, unresolved: Vec::new(), unsettled: Vec::new(), unsettled_total: 0 }
 }
 
-/// The words the band reads out for how far the result is verified, recorded as [`VERIFICATION`].
 fn verified_said(h: &Harness<'static, Shell>, words: &str) {
     read_out(h, words, VERIFICATION);
 }
 
-/// A project opened from rows whose stored merges close a cycle, as `merge_projects` in the models'
-/// tests stores one: Sales and Shared each hold Order and merge each other, the merge back added
-/// as no edit adds it; Sales's own diagram shows Sales's Order and is open. Gives the harness,
-/// Sales's diagram and Order's card.
 fn cycle_opened(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid) {
     let notations = &archforge_notations::NOTATIONS;
     let (tables, junctions) = notations.storage();
@@ -1197,7 +1024,6 @@ fn cycle_opened(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid) {
     let merge = json!({ "receiving_package": sales.to_string(), "merged_package": shared.to_string(),
         "expected_revision": { "history": at.history, "revision": at.revision } });
     run(&mut s, "uml.package-merge.add", merge);
-    // The merge back takes an id of a later moment than the session's.
     let rows = archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut st = notations.store(Box::new(|| Uuid::v7(1_761_670_900_000, [9; 10]))).unwrap();
     archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
@@ -1212,11 +1038,6 @@ fn cycle_opened(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid) {
     (h, sales_d, card)
 }
 
-/// 399-E2, in light and dark (design E14): a project whose stored merges close a cycle, Sales's
-/// own diagram open with Order on it and selected, says on entering that the model is invalid and
-/// what it breaks, in other words than a model the resolver refuses, with no Try again, and that
-/// the result is not verified; leaving gives back the authored diagram, its card where it was and
-/// the selection.
 #[test]
 fn a_model_invalid_as_stored_says_so_and_keeps_the_authored_contents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1243,12 +1064,6 @@ fn a_model_invalid_as_stored_says_so_and_keeps_the_authored_contents() {
     }
 }
 
-/// 399-E2, in light and dark: A imports Shared and B, B imports A back and D, and Shared and D each
-/// hold an Order, so either could be A's: the cycle leaves no stable answer. Entering A's own
-/// diagram says the effective contents are unresolved, how many elements the cycles leave
-/// unsettled and the first, and that this is a case that cannot be settled, not an error in the
-/// model, in other words than a model the resolver refuses or an invalid one, with no Try again;
-/// leaving gives back the authored diagram.
 #[test]
 fn an_import_cycle_without_one_stable_answer_says_it_cannot_be_settled() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1284,11 +1099,6 @@ fn an_import_cycle_without_one_stable_answer_says_it_cannot_be_settled() {
     }
 }
 
-/// Sales's own diagram open with Order and Invoice on it ([`sales_open`]), Sales merging Shared,
-/// whose Order gives `amount` the type Money of the package Lib where Sales's Order gives it none,
-/// and neither gives `note` one. With `violated`, each Order also has `id`, Shared's static, which
-/// breaks a merge rule about what the packages hold. Gives the harness, Sales's diagram and the
-/// cards.
 fn merging_sales(theme: ThemeKind, violated: bool) -> (Harness<'static, Shell>, Uuid, [Uuid; 2]) {
     let (mut h, sales, sales_d, cards) = sales_open(theme);
     let order = named(&h, archforge_uml::CLASS, "Order");
@@ -1321,9 +1131,6 @@ fn merging_sales(theme: ThemeKind, violated: bool) -> (Harness<'static, Shell>, 
     (h, sales_d, cards)
 }
 
-/// What the band says of Order's `amount` in Sales merging Shared ([`merging_sales`]): no rule
-/// gives it a type, Sales's Order giving none and Shared's Lib's Money, each source by the
-/// classifier that owns it, by the paths the result read.
 fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
     let model = sales_path(h).trim_end_matches(" › Sales").to_string();
     format!(
@@ -1331,18 +1138,8 @@ fn amount_unresolved(h: &Harness<'static, Shell>) -> String {
     )
 }
 
-/// How the check of Order's `amount` in Sales merging Shared ([`merging_sales`]) that could not be
-/// evaluated is worded, as the Problems section words it: the merge rule on matching typed
-/// elements' types, by its clause, before the sources it names.
 const AMOUNT_UNCHECKED: &str = "Package merge rule UML 2.5.1 §12.2.3.3 C6 could not be checked: ";
 
-/// 399-E2, in light and dark (design E2): a result some of whose checks could not be evaluated
-/// says, in its band, that it is not fully verified and how many checks are unresolved, `amount`'s
-/// type one, the merge's own validity, which only repeats it, none; and names each type no rule
-/// gives with what each source gives, a source giving none said as none;
-/// a type absent from every source is no unresolved type and is not named. It says so whatever is
-/// selected: after the selection changes by a command, a click on the empty canvas and Select all,
-/// the band reads the same.
 #[test]
 fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_selected() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1389,7 +1186,6 @@ fn a_result_not_fully_verified_says_how_many_checks_are_unresolved_whatever_is_s
     }
 }
 
-/// UML's Effective contents as a tab asks them, each read of a request counted.
 #[derive(Default)]
 struct Counted(std::sync::atomic::AtomicUsize);
 
@@ -1422,7 +1218,6 @@ impl archforge_shell_api::effective::EffectiveContents for Counted {
     }
 }
 
-/// Has the active tab, which shows Effective contents, ask them of a [`Counted`] from here on.
 fn counting(h: &mut Harness<'static, Shell>) -> &'static Counted {
     let counted: &'static Counted = Box::leak(Box::default());
     let tab = h.state().canvas.active.unwrap();
@@ -1433,17 +1228,10 @@ fn counting(h: &mut Harness<'static, Shell>) -> &'static Counted {
     counted
 }
 
-/// What Properties last read of the result selected, as it holds it.
 fn listed(h: &Harness<'static, Shell>) -> Arc<Inspection> {
     h.state().panels.inspected.as_ref().and_then(|r| r.inspection.clone()).expect("Properties read a result")
 }
 
-/// A result published is read once, however many frames draw it: its request is not read again,
-/// so how far it is verified is not worked out again, and Properties lists Order's sources as it
-/// read them (399-D), the band still saying how far it is verified. A change of revision asks
-/// again, read until the next result publishes, and that one is read once too. The counter goes in
-/// after the toggle asked, whose own frames may already have read the first result, so only the
-/// revision asked after it must be read.
 #[test]
 fn frames_read_a_published_result_once_until_the_revision_changes() {
     let (mut h, ..) = merging_sales(ThemeKind::Light, false);
@@ -1478,10 +1266,6 @@ fn frames_read_a_published_result_once_until_the_revision_changes() {
     assert_eq!(counted.reads(), again, "the next result read once too");
 }
 
-/// 399-E2, in light and dark (design E2, E3): a result with a known violation, the property rule
-/// `id` breaks (the merge's own validity, which only repeats it, not counted), says so in place of
-/// its unresolved checks, and still names the type no rule gives; a result with neither says no
-/// check is unresolved.
 #[test]
 fn known_violations_dominate_unresolved_checks() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1509,10 +1293,6 @@ fn known_violations_dominate_unresolved_checks() {
     }
 }
 
-/// Sales merging Shared, whose Orders each hold a constraint named `positive` with another
-/// expression, a check UML cannot evaluate, on Sales's open diagram; gives the check as the
-/// Problems section words it: the merge rule on constraints, by its clause, and the two
-/// constraints by their paths, joined by ` › `.
 fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     let (mut h, sales, _, _) = sales_open(theme);
     let order = named(&h, archforge_uml::CLASS, "Order");
@@ -1535,10 +1315,6 @@ fn constraints_merged(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
     (h, check)
 }
 
-/// 399-E2, in light and dark (design E2): the constraints of [`constraints_merged`] say through
-/// UML's own resolver that the result is not fully verified with one unresolved check, the merge's
-/// own validity, which only repeats it, not counted, worded for Properties, and lists no unresolved
-/// type.
 #[test]
 fn one_constraint_that_cannot_be_evaluated_is_one_unresolved_check() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1555,11 +1331,6 @@ fn one_constraint_that_cannot_be_evaluated_is_one_unresolved_check() {
     }
 }
 
-/// FigCraft E2, in light and dark (design "Validation state and edit contract"): while the result
-/// is not fully verified, Properties lists each check that could not be evaluated under a section
-/// counting them, as the Problems section words it, with no result selected and under the sources
-/// of the one selected; a screen reader reads the list by its section, each check in its
-/// description. A result whose checks leave none unresolved lists no such section.
 #[test]
 fn properties_lists_each_unresolved_check_of_a_result_not_fully_verified() {
     const UNRESOLVED: &str = "workspace.canvas.effective.unresolved";
@@ -1586,10 +1357,6 @@ fn properties_lists_each_unresolved_check_of_a_result_not_fully_verified() {
     }
 }
 
-/// 399-E1 with 399-B and 399-C1, in light and dark: after an Undo, while the tab asks for the
-/// revision it left, the cards last drawn stay on the canvas under the words that say the contents
-/// are refreshing, with the band's path last published, so they never read as current, nor do
-/// their findings (399-E2); once that request fails, they go, and only the path stays in the band.
 #[test]
 fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1599,7 +1366,6 @@ fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
         toggle(&mut h);
         boxed(&fitted(&mut h), "Purchase");
         let path = band_path(&painted(&h)).to_string();
-        // From here a resolver held until told to fail past its deadline.
         let fail = Arc::new(AtomicU8::new(0));
         let told = Arc::clone(&fail);
         uml_of_mut(h.state_mut()).effective = Worker::new(move |_, cancel| {
@@ -1633,8 +1399,6 @@ fn the_last_cards_stay_under_the_refreshing_words_until_a_failure_drops_them() {
     }
 }
 
-/// The E2 fixture, with Document in Sales, placed nowhere, which Invoice specializes: the result's
-/// one line, from Invoice to Document. Gives the harness and Sales's diagram, open.
 fn invoice_is_a_document(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
     let (mut h, sales_d) = whole_package(theme);
     let sales = named(&h, archforge_uml::PACKAGE, "Sales");
@@ -1645,7 +1409,6 @@ fn invoice_is_a_document(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid) {
     (h, sales_d)
 }
 
-/// The scene published to the active tab, and the result selected in it.
 fn scene(h: &Harness<'static, Shell>) -> (Arc<dyn Arranged>, Option<Key>) {
     let tab = h.state().canvas.active.unwrap();
     match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
@@ -1656,7 +1419,6 @@ fn scene(h: &Harness<'static, Shell>) -> (Arc<dyn Arranged>, Option<Key>) {
     }
 }
 
-/// The key of the scene's card named `name`, and its place in the drawing order.
 fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     let (scene, _) = scene(h);
     let cards = scene.cards();
@@ -1664,26 +1426,20 @@ fn card_key(h: &Harness<'static, Shell>, name: &str) -> (Key, usize) {
     (cards[at].key.clone(), at)
 }
 
-/// The cards of `scene` where the canvas shows them, its arrangement wrapped into rows as wide as
-/// the canvas (AR-893).
 fn cards_shown(h: &Harness<'static, Shell>, scene: &Arc<dyn Arranged>) -> Vec<archforge_shell_api::effective::ResultCard> {
     archforge_ui_egui::testing::effective_cards(scene, rect_of(h, "workspace.canvas"))
 }
 
-/// How the canvas maps the scene's diagram units to the screen.
 fn screen(h: &Harness<'static, Shell>) -> archforge_shell_api::canvas::View {
     archforge_shell_api::canvas::View { origin: rect_of(h, "workspace.canvas").min, pan: h.state().canvas.pan, zoom: h.state().canvas.zoom }
 }
 
-/// The scene's card named `name` on the screen.
 fn card_on_screen(h: &Harness<'static, Shell>, name: &str) -> egui::Rect {
     let (scene, _) = scene(h);
     let place = cards_shown(h, &scene).into_iter().find(|c| c.card.title.text() == name).unwrap_or_else(|| panic!("no card {name}")).place;
     screen(h).rect(&place)
 }
 
-/// The scene's one line: its key, and its ends and middle on the screen, from its source to its
-/// target, routed straight between its cards' borders.
 fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
     let (scene, _) = scene(h);
     let (cards, lines) = (cards_shown(h, &scene), scene.lines());
@@ -1694,17 +1450,13 @@ fn line_on_screen(h: &Harness<'static, Shell>) -> (Key, [egui::Pos2; 3]) {
     (lines[0].key.clone(), [first, first.lerp(last, 0.5), last])
 }
 
-/// The distance from `at` to the segment from `a` to `b`.
 fn off_segment(a: egui::Pos2, b: egui::Pos2, at: egui::Pos2) -> f32 {
     let ab = b - a;
     let t = if ab.length_sq() > 0.0 { ((at - a).dot(ab) / ab.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
     (a + ab * t).distance(at)
 }
 
-/// Whether the last frame stroked a segment, in `colour` when given, passing within a pixel of
-/// `at`; with how the shape holding it was closed, so an end mark's outline tells from the line.
 fn stroked_at(h: &Harness<'static, Shell>, at: egui::Pos2, colour: Option<egui::Color32>) -> Vec<bool> {
-    /// Collects under `s` whether each stroked shape passing by `at` is closed.
     fn walk(s: &egui::Shape, at: egui::Pos2, colour: Option<egui::Color32>, out: &mut Vec<bool>) {
         let inked = |c: egui::Color32| colour.is_none_or(|want| c == want);
         match s {
@@ -1727,13 +1479,10 @@ fn stroked_at(h: &Harness<'static, Shell>, at: egui::Pos2, colour: Option<egui::
     out
 }
 
-/// Whether the screen reader's node named `label` says it is selected; panics when there is none.
 fn said_selected(h: &Harness<'static, Shell>, label: &str) -> bool {
     h.get_by_label(label).accesskit_node().data().is_selected() == Some(true)
 }
 
-/// What the authored view holds and has set aside: the selection by id, the selection set aside
-/// while Effective contents show, the revision and the undo step offered.
 fn authored_selection(h: &Harness<'static, Shell>) -> (Vec<Uuid>, Option<Vec<Uuid>>, u64, Option<String>) {
     let tab = h.state().canvas.active.unwrap();
     let aside = match h.state().canvas.effective.get(&tab).map(|v| &v.showing) {
@@ -1743,10 +1492,6 @@ fn authored_selection(h: &Harness<'static, Shell>) -> (Vec<Uuid>, Option<Vec<Uui
     (selection(h), aside, revision(h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string))
 }
 
-/// 399-C2, in light and dark (FigCraft E2): the scene's line from Invoice to the Document it
-/// specializes is drawn as an authored generalization is, along its route with its hollow triangle
-/// at Document, under the cards. Each card has where its result comes from written over it, in the
-/// notation's words: Order "Local + Merged", Invoice "Local", Money "Imported".
 #[test]
 fn the_scenes_lines_and_each_cards_origin_are_drawn() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1769,10 +1514,6 @@ fn the_scenes_lines_and_each_cards_origin_are_drawn() {
     }
 }
 
-/// Sales's own diagram, open, over a package whose result draws a line of each adornment: Order
-/// bills Invoice, a named association, beside Order's unnamed dependency on Invoice; Customer's
-/// association with Order, qualified at Customer's end by number : Integer; and Sales's packages
-/// Billing, which imports Ledger and privately imports Archive, and Ledger, which merges Archive.
 fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
     let (mut h, sales, _, _) = sales_open(theme);
     let sales = sales.to_string();
@@ -1794,8 +1535,6 @@ fn adorned(theme: ThemeKind) -> Harness<'static, Shell> {
     h
 }
 
-/// The middle on the screen of the scene's line from the card named `from` to the one named `to`,
-/// routed straight between their borders; panics when there is none.
 fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
     let (scene, _) = scene(h);
     let (cards, lines) = (cards_shown(h, &scene), scene.lines());
@@ -1807,13 +1546,6 @@ fn middle_of(h: &Harness<'static, Shell>, from: &str, to: &str) -> egui::Pos2 {
     first.lerp(last, 0.5)
 }
 
-/// In light and dark: a result line is drawn with the adornments an authored line of its
-/// relationship has. The import writes «import» at its middle, the private import «access», the
-/// merge «merge», and bills its name; Customer's association has a qualifier box against Customer's
-/// card holding number : Integer, on the surface and framed in the line's ink. A screen reader names
-/// each line by its kind, its ends and where it comes from, so bills and the dependency, both from
-/// Order to Invoice, read apart, and the private import is the Package access its line shows, as
-/// the authored canvas names it.
 #[test]
 fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1854,12 +1586,6 @@ fn a_result_line_shows_its_keyword_name_and_qualifiers_and_says_its_kind() {
     }
 }
 
-/// 399-C2, in light and dark: a click with Select on Order's card selects Order's result by its
-/// key, the notation's own, which names it to the screen reader as selected with where it comes
-/// from, and rings the card in the accent; a click on Invoice selects Invoice instead, and one
-/// on the line, the line. A click on neither selects nothing. The authored selection is never
-/// touched: none while Effective contents show, the one set aside kept, no undo step and the
-/// revision unchanged, and leaving puts the authored selection back.
 #[test]
 fn clicking_a_card_or_a_line_selects_its_key_and_leaves_the_authored_selection() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1906,9 +1632,6 @@ fn clicking_a_card_or_a_line_selects_its_key_and_leaves_the_authored_selection()
     }
 }
 
-/// 399-C2, in light and dark: the keyboard reaches each card and line in view in turn, the cards
-/// first in their drawing order, and selects what it reaches: Tab moves on, Shift+Tab back, and a
-/// screen reader's focus selects as Tab does. The authored selection is never touched.
 #[test]
 fn the_keyboard_selects_each_card_and_line_in_turn() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1938,10 +1661,6 @@ fn the_keyboard_selects_each_card_and_line_in_turn() {
     }
 }
 
-/// 399-C2, in light and dark: what is selected goes with the result it was selected in, and a
-/// result keeps its key in the next. After Address is added to Sales, which puts it before the
-/// imported Money in the drawing order, leaving and entering again publishes another result, in
-/// which nothing is selected and Money keeps its key where its place moved.
 #[test]
 fn the_selection_goes_with_its_result_and_keys_outlast_it() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -1979,15 +1698,11 @@ fn the_selection_goes_with_its_result_and_keys_outlast_it() {
     }
 }
 
-/// The result selected on the active tab, as `Showing::selected` gives it whatever the request
-/// stands at.
 fn selected(h: &Harness<'static, Shell>) -> Option<Key> {
     let tab = h.state().canvas.active.unwrap();
     h.state().canvas.effective.get(&tab).and_then(|v| v.showing.selected().cloned())
 }
 
-/// Presses Tab until the keyboard's focus comes back to a widget it reached before, a whole turn
-/// of the window, asserting at each stop that nothing is selected on the active tab.
 fn tab_round_selects_nothing(h: &mut Harness<'static, Shell>, what: &str) {
     let mut reached = Vec::new();
     for _ in 0..400 {
@@ -2002,13 +1717,6 @@ fn tab_round_selects_nothing(h: &mut Harness<'static, Shell>, what: &str) {
     panic!("{what}: the keyboard's focus never came round");
 }
 
-/// 399-C2 with 399-E1 and 399-F, in light and dark: only the scene published is picked in. After an
-/// Undo, while the tab asks for the revision it left, the last scene stays drawn under the
-/// refreshing words, its line dimmed to the same 40 % as its cards; nothing is selected in it,
-/// Order, selected before and held, included; neither a click on one of its cards nor a whole turn
-/// of Tab selects anything, and a screen reader finds none of its cards or its line. After a
-/// failure nothing is selected either. Once Try again publishes another result, Order, held all
-/// along, is selected there as its counterpart, and a click there picks again, by key.
 #[test]
 fn only_the_scene_published_is_picked_in() {
     const REAL: u8 = 0;
@@ -2024,7 +1732,6 @@ fn only_the_scene_published_is_picked_in() {
         let (first, _) = scene(&h);
         click(&mut h, order_card.center());
         assert_eq!(selected(&h), Some(order.clone()), "{theme:?}: Order selected in the scene published");
-        // From here UML's own resolver, held until told to answer or to fail past its deadline.
         let mode = Arc::new(AtomicU8::new(HOLD));
         let told = Arc::clone(&mode);
         uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
@@ -2072,11 +1779,6 @@ fn only_the_scene_published_is_picked_in() {
     }
 }
 
-/// 399-C2 with 399-B, in light and dark: a click with Select on a card picks it and is refused
-/// nothing. A press there with a tool that makes things is refused, as anywhere on the canvas:
-/// Select is the tool again, and nothing is picked. A key that would edit the result the keyboard
-/// brought into focus is refused alike, the result still selected. The model, its layout and its
-/// history never change.
 #[test]
 fn a_pick_is_no_edit_and_an_edit_of_a_result_is_refused() {
     use archforge_shell_api::canvas::Tool;
@@ -2117,10 +1819,6 @@ fn a_pick_is_no_edit_and_an_edit_of_a_result_is_refused() {
     }
 }
 
-/// 399-C2, in light and dark: where a line's end meets its card, the card is picked, as a press on
-/// the authored canvas finds a node before a line (`Grid::hit`). A click one unit inside Invoice's
-/// border, right on the end of its line to Document and within the line's reach, picks Invoice;
-/// one unit outside, on the line, picks the line.
 #[test]
 fn where_a_line_meets_its_card_the_card_is_picked() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2146,11 +1844,6 @@ fn where_a_line_meets_its_card_the_card_is_picked() {
     }
 }
 
-/// AR-890, in light and dark: the words over a card that say where its result comes from are the
-/// card's to click. A click on "Local + Merged" over Order's card, clear of the card itself,
-/// selects Order as a click on the card does, and Properties lists Order's sources. Only the words
-/// are the card's: the line where it comes into Document, level with Document's "Local" and beside
-/// it, is still the line's.
 #[test]
 fn a_click_on_a_cards_origin_selects_its_result() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2177,9 +1870,6 @@ fn a_click_on_a_cards_origin_selects_its_result() {
     }
 }
 
-/// 399-C2: the words over each card that say where its result comes from read alike in French,
-/// one gender for all: Invoice, Sales's own, is "Local", as Order is "Local + Fusionné", never the
-/// metamodel's "Locale"; Money is "Importé".
 #[test]
 fn the_origin_words_agree_in_french() {
     let (mut h, _) = invoice_is_a_document(ThemeKind::Light);
@@ -2198,12 +1888,6 @@ fn the_origin_words_agree_in_french() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// In light and dark: a screen reader names each result card by its kind as Models words it, never
-/// by its eyebrow, so an interface's and an enumeration's cards read "Interface" and "Enumeration",
-/// with no guillemets, as a class's reads "Class". Each card and line is a control of its own for
-/// automation, at the card's place or along the line, its id the tab's and its result's: a card's
-/// result by its source, a line's by its relationship, and its accessible node is the one named for
-/// it.
 #[test]
 fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2247,8 +1931,6 @@ fn each_result_is_named_by_its_kind_and_has_an_automation_id_of_its_own() {
     }
 }
 
-/// What a screen reader finds of the scene's results, in order: each stop's name, whether it says
-/// it is selected, and whether it has the keyboard's focus.
 fn stops_said(h: &Harness<'static, Shell>) -> Vec<(String, bool, bool)> {
     h.query_all_by_role(egui::accesskit::Role::ListBoxOption)
         .map(|n| {
@@ -2258,8 +1940,6 @@ fn stops_said(h: &Harness<'static, Shell>) -> Vec<(String, bool, bool)> {
         .collect()
 }
 
-/// The scene's results in the order the keyboard reaches them, the cards first: each one's key
-/// and the name a screen reader gives its stop.
 fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
     let said: Vec<String> = stops_said(h).into_iter().map(|(name, ..)| name).collect();
     let (scene_now, _) = scene(h);
@@ -2275,7 +1955,6 @@ fn results_in_turn(h: &Harness<'static, Shell>) -> Vec<(Key, String)> {
     cards.iter().map(card).chain(lines.iter().map(line)).collect()
 }
 
-/// Presses Tab until the keyboard reaches the scene's first result.
 fn tab_into_the_scene(h: &mut Harness<'static, Shell>, theme: ThemeKind) {
     let mut tabs = 0;
     while selected(h).is_none() {
@@ -2285,8 +1964,6 @@ fn tab_into_the_scene(h: &mut Harness<'static, Shell>, theme: ThemeKind) {
     }
 }
 
-/// Asserts that the keyboard's focus is on the result `want` of `results`, which is the one
-/// selected and the one a screen reader says is selected, and the only one.
 fn focused_and_selected(h: &Harness<'static, Shell>, results: &[(Key, String)], want: usize, what: &str) {
     let (key, name) = &results[want];
     assert_eq!(selected(h).as_ref(), Some(key), "{what}: {name} selected");
@@ -2297,9 +1974,6 @@ fn focused_and_selected(h: &Harness<'static, Shell>, results: &[(Key, String)], 
     assert_eq!(h.state().canvas.notice, None, "{what}: nothing refused");
 }
 
-/// 399-C2, in light and dark: with a result in the keyboard's focus, the arrows move among the
-/// scene's results in the order Tab reaches them, and what they reach is selected, as a screen
-/// reader is told: Down and Right to the next, Up and Left back.
 #[test]
 fn the_arrows_move_among_the_results_and_select_what_they_reach() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2324,8 +1998,6 @@ fn the_arrows_move_among_the_results_and_select_what_they_reach() {
     }
 }
 
-/// 399-C2, in light and dark: the arrows stop at the ends of the scene's results. Up and Left on
-/// the first card leave it in focus and selected; Down and Right on the line, the last, leave it.
 #[test]
 fn the_arrows_stop_at_the_ends_of_the_results() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2349,9 +2021,6 @@ fn the_arrows_stop_at_the_ends_of_the_results() {
     }
 }
 
-/// 399-C2, in light and dark: the arrows never take the keyboard's focus out of the scene. From
-/// each result, each arrow leaves the focus on a result, the one selected; Tab still leaves the
-/// scene. With no result in focus, after a click on neither, an arrow is refused as before.
 #[test]
 fn the_arrows_never_leave_the_results() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2387,9 +2056,6 @@ fn the_arrows_never_leave_the_results() {
     }
 }
 
-/// 399-C2, in light and dark: a click picks over the result in the keyboard's focus. With the line
-/// in focus, a click one unit inside Invoice, where the line's end meets it, picks Invoice, and
-/// Invoice stays selected; the line's stop keeps no focus.
 #[test]
 fn a_click_picks_over_the_result_in_focus() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2421,17 +2087,14 @@ fn a_click_picks_over_the_result_in_focus() {
     }
 }
 
-/// The automation id of Properties' list of a result's sources, and the stem of each source's.
 const SOURCES: &str = "workspace.canvas.effective.sources";
 const SOURCE: &str = "workspace.canvas.effective.source";
 
-/// The model root's name, which every path starts with.
 fn root_name(h: &Harness<'static, Shell>) -> String {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_core::name_of(st, archforge_uml::commands::model(st).unwrap())
 }
 
-/// The class named `name` in the package named `package`.
 fn class_in(h: &Harness<'static, Shell>, package: &str, name: &str) -> Uuid {
     let st = h.state().session.as_ref().unwrap().doc();
     let package = st.by_uuid(named(h, archforge_uml::PACKAGE, package)).unwrap();
@@ -2440,14 +2103,12 @@ fn class_in(h: &Harness<'static, Shell>, package: &str, name: &str) -> Uuid {
     st.uuid(o).unwrap()
 }
 
-/// Shows Properties, enters Effective contents and draws frames until the scene is fitted.
 fn inspecting(h: &mut Harness<'static, Shell>) {
     h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
     toggle(h);
     fitted(h);
 }
 
-/// Clicks the scene's card named `name`, which selects its result; gives its key.
 fn pick_card(h: &mut Harness<'static, Shell>, name: &str) -> Key {
     let at = card_on_screen(h, name).center();
     click(h, at);
@@ -2456,36 +2117,28 @@ fn pick_card(h: &mut Harness<'static, Shell>, name: &str) -> Key {
     want
 }
 
-/// What the scene answers Properties for the result selected, its sources listed to the end of
-/// their `pages`th page.
 fn inspected(h: &Harness<'static, Shell>, pages: usize) -> Inspection {
     let (scene, selected) = scene(h);
     scene.inspect(&selected.expect("a result selected"), pages).expect("the scene shows the result")
 }
 
-/// A source of a result, as the scene answers it, at `path` as Properties shows it, its names
-/// joined by ` › `.
 fn source(id: Uuid, origin: &str, path: &str, contributions: &[&str]) -> Source {
     let contributions = contributions.iter().map(|c| Contribution { text: c.to_string(), alternative: None }).collect();
     Source { id, origin: origin.into(), path: path.split(" › ").map(String::from).collect(), contributions }
 }
 
-/// Whether the last frame painted `want` one after the other, nothing between.
 fn painted_in_turn(h: &Harness<'static, Shell>, want: &[&str]) -> bool {
     painted(h).windows(want.len()).any(|run| run.iter().zip(want).all(|(t, w)| t == w))
 }
 
-/// The automation ids the last frame recorded under Properties' fields.
 fn properties_fields(h: &Harness<'static, Shell>) -> Vec<String> {
     ids(h).into_iter().filter(|id| id.starts_with("workspace.properties.")).collect()
 }
 
-/// The kind the last frame recorded the control `id` as.
 fn kind_of(h: &Harness<'static, Shell>, id: &str) -> &'static str {
     h.state().widgets().iter().find(|w| w.id == id).unwrap_or_else(|| panic!("no control {id}")).kind
 }
 
-/// Scrolls Properties to its end.
 fn to_the_end(h: &mut Harness<'static, Shell>) {
     for _ in 0..3 {
         h.state_mut().panels.scroll = f32::MAX;
@@ -2493,13 +2146,6 @@ fn to_the_end(h: &mut Harness<'static, Shell>) {
     }
 }
 
-/// 399-D, in light and dark (FigCraft E2): Properties shows the result selected in Effective
-/// contents, read only, never the authored diagram: Order's name, "Effective result · Read only",
-/// its two sources in words, each by its path, with what it gives the result under it, Sales's
-/// own Order with placedAt and total() and Shared's merged Order with id; Money, imported from
-/// Finance, with amount; the line from Invoice to Document, Sales's own. The list and each source,
-/// with the button that will open it, are recorded under stable ids and named for a screen reader
-/// by where they come from and their paths, described by what they give.
 #[test]
 fn properties_lists_each_source_of_the_result_selected() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2539,13 +2185,6 @@ fn properties_lists_each_source_of_the_result_selected() {
     }
 }
 
-/// 399-D (judge change 1) with 399-F: the paths Properties shows are those the published result was
-/// resolved with, never the live model's. Shared renamed Common and Sales's Order Purchase, which
-/// Models shows, while the next result is held: the tab updates, the result published before still
-/// reads Sales::Order and Shared::Order, and no live name shows in the scene or Properties. Once the
-/// next result publishes, Sales's Purchase no longer merges Common's Order, so the merged Order has
-/// no one counterpart there: nothing is selected, the canvas says so, and Properties lists nothing
-/// of the old scene's sources.
 #[test]
 fn the_sources_paths_are_the_published_results_not_the_live_models() {
     let (mut h, _) = whole_package(ThemeKind::Light);
@@ -2566,7 +2205,6 @@ fn the_sources_paths_are_the_published_results_not_the_live_models() {
     assert!(matches!(reading(&h), Standing::Updating { .. }), "the change updates the tab: {:?}", reading(&h));
     assert_eq!(class_in(&h, "Common", "Order"), before.sources.sources[1].id, "the live model renamed Shared");
     assert_eq!(published.inspect(&picked, 1), Some(before), "the result published before reads as it was resolved");
-    // Models, at the left, shows the live model.
     let right = rect_of(&h, "workspace.canvas").left();
     let shown: Vec<String> = text_boxes(&h).into_iter().filter(|(_, at)| at.left() >= right).map(|(t, _)| t).collect();
     assert!(!shown.iter().any(|t| t.contains("Common") || t.contains("Purchase")), "no live name in the scene or Properties: {shown:?}");
@@ -2581,11 +2219,6 @@ fn the_sources_paths_are_the_published_results_not_the_live_models() {
     assert!(!painted(&h).iter().any(|t| old.contains(t)), "nothing of the old scene's sources: {:?}", painted(&h));
 }
 
-/// 399-D with 399-F: Properties follows the selection to its counterpart. Order picked lists
-/// Sales::Order and Shared::Order; Shared renamed Common, Sales's Order still merging Common's, so
-/// the next result's Order is the counterpart of the one picked: it stays selected, and Properties
-/// lists its sources as that result has them, Sales::Order and Common::Order, and nothing of the old
-/// scene's, Shared::Order.
 #[test]
 fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     let (mut h, _) = whole_package(ThemeKind::Light);
@@ -2617,8 +2250,6 @@ fn properties_lists_the_sources_of_the_selected_results_counterpart() {
     assert!(!painted(&h).contains(&old), "nothing of the old scene's sources: {:?}", painted(&h));
 }
 
-/// Adds the packages P001… named by `numbers` under the root, each holding a class Order, and has
-/// Sales merge each: Sales's Order then has a source in each, and its own, last by path.
 fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops::RangeInclusive<usize>) {
     for n in numbers {
         let package = made(h, "uml.package.add", json!({ "name": format!("P{n:03}") }));
@@ -2629,10 +2260,6 @@ fn merge_orders(h: &mut Harness<'static, Shell>, sales: Uuid, numbers: std::ops:
     h.run();
 }
 
-/// 399-D (398-G): Order's sources come a page of 100 at a time, with their count. Merged from 99
-/// packages, its 100 fill one page, Sales's own last, and nothing follows; merged from 100, the
-/// first page lists 100 of 101 without Sales's own, and Show more lists the rest under them. Picked
-/// again after another while Properties was hidden, it lists its first page again.
 #[test]
 fn the_sources_come_a_hundred_at_a_time() {
     let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
@@ -2678,10 +2305,6 @@ fn the_sources_come_a_hundred_at_a_time() {
     assert!(ids(&h).contains(&format!("{SOURCES}.more")), "the rest to show again");
 }
 
-/// 399-D: the pages Show more lists belong to the tab they were listed on. Hub holds Order and
-/// merges a hundred packages, each with an Order, and Sales and Billing each import Hub, so the
-/// Order each one's tab selects is one result by its key, with 101 sources. Billing's Order picked,
-/// then Sales's, listed to its end: back on Billing's tab, Properties lists Billing's first page.
 #[test]
 fn another_tab_lists_its_first_page_of_a_result_with_the_same_key() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -2718,19 +2341,15 @@ fn another_tab_lists_its_first_page_of_a_result_with_the_same_key() {
     assert!(ids(&h).contains(&format!("{SOURCES}.more")), "Billing's first page, the rest to show");
 }
 
-/// The sources Properties listed in the last frame, by their rows' automation ids.
 fn rows_listed(h: &Harness<'static, Shell>) -> usize {
     ids(h).iter().filter(|id| id.starts_with(&format!("{SOURCE}.")) && !id.ends_with(".open")).count()
 }
 
-/// Has `receiving` merge `merged`.
 fn merge(h: &mut Harness<'static, Shell>, receiving: Uuid, merged: Uuid) {
     let merge = json!({ "receiving_package": receiving.to_string(), "merged_package": merged.to_string(), "expected_revision": expected(h) });
     made(h, "uml.package-merge.add", merge);
 }
 
-/// 399-D: a source merged two ways is one row and counted once. Sales merges A and B, each merging
-/// Base, and each holds an Order: Base's comes by A and by B, and the heading counts the four rows.
 #[test]
 fn a_source_merged_two_ways_is_one_row_counted_once() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
@@ -2754,8 +2373,6 @@ fn a_source_merged_two_ways_is_one_row_counted_once() {
     assert_eq!(rows_listed(&h), 4);
 }
 
-/// 399-D: a source imported two ways is one row and counted once. Sales imports Finance and Hub,
-/// which imports Finance publicly: Money comes by both.
 #[test]
 fn a_source_imported_two_ways_is_one_row_counted_once() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
@@ -2780,10 +2397,6 @@ fn a_source_imported_two_ways_is_one_row_counted_once() {
     assert_eq!(rows_listed(&h), 1);
 }
 
-/// 399-D (398-G): sources are paged by source, not by route. Sales merges A1 and B1, both merging
-/// M1, which merges A2 and B2, and so on to M7, which holds an Order: it comes by 128 ways, more
-/// than a page of routes holds, and is still one row, after which Sales's own follows on the same
-/// page, and nothing more.
 #[test]
 fn a_source_reached_more_ways_than_a_page_holds_is_one_row() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
@@ -2810,9 +2423,6 @@ fn a_source_reached_more_ways_than_a_page_holds_is_one_row() {
     assert!(!ids(&h).contains(&format!("{SOURCES}.more")), "nothing more");
 }
 
-/// 399-D: a result selected stays selected over a switch to another tab and back, though each
-/// tab's opening selects its diagram: Sales's Order picked on its Effective contents, then First's
-/// tab header clicked and Sales's, and Properties still shows Order's sources.
 #[test]
 fn a_result_selected_outlasts_a_switch_to_another_tab_and_back() {
     let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
@@ -2836,8 +2446,6 @@ fn a_result_selected_outlasts_a_switch_to_another_tab_and_back() {
     assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 1"]), "and shown in Properties");
 }
 
-/// 399-D (FigCraft E9), in light and dark: in Properties at its narrowest a source's long path wraps
-/// onto lines of its own, whole, never cut short, beside the button that will open it.
 #[test]
 fn a_long_path_wraps_whole_in_a_narrow_panel() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2861,12 +2469,6 @@ fn a_long_path_wraps_whole_in_a_narrow_panel() {
     }
 }
 
-/// 399-D, in light and dark: with no result selected in Effective contents, Properties offers
-/// nothing of the authored diagram to edit, with nothing selected or with the tab's own diagram
-/// selected, as Diagrams selects it; it says how to see a result's sources. A result picked takes
-/// the place of what was selected; a source revealed from Models takes the result's, and shows and
-/// edits as anywhere (399-B). Leaving, with a result selected or none, brings back the diagram the
-/// tab's opening selected, its Name, Package and Type with it.
 #[test]
 fn with_no_result_selected_properties_offers_nothing_to_edit() {
     let diagram_fields = ["workspace.properties.name", "workspace.properties.schema", "workspace.properties.type"].map(String::from).to_vec();
@@ -2903,10 +2505,6 @@ fn with_no_result_selected_properties_offers_nothing_to_edit() {
     }
 }
 
-/// 399-D, in light and dark (design E4): while the tab updates over its last scene, dimmed, nothing
-/// is selected, so Properties shows nothing of the result selected before: Order's sources give way
-/// to how to see a result's sources, with nothing to edit. Once the next result is published, a
-/// click lists them again.
 #[test]
 fn properties_shows_no_result_while_the_tab_updates() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -2914,7 +2512,6 @@ fn properties_shows_no_result_while_the_tab_updates() {
         inspecting(&mut h);
         pick_card(&mut h, "Order");
         assert!(painted_in_turn(&h, &["Order", "Effective result · Read only", "Sources · 2"]), "{theme:?}: Order's sources");
-        // From here UML's own resolver, held until told to answer.
         let held = Arc::new(AtomicU8::new(1));
         let told = Arc::clone(&held);
         uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
@@ -2939,9 +2536,6 @@ fn properties_shows_no_result_while_the_tab_updates() {
     }
 }
 
-/// 399-D: over repaints with nothing changed, Properties keeps what it read of the result it lists
-/// instead of reading it again: the published scene stays the one scene while it stands. Another
-/// page reads it again.
 #[test]
 fn properties_keeps_what_it_read_of_a_result_over_repaints() {
     let (mut h, sales_d) = invoice_is_a_document(ThemeKind::Light);
@@ -2960,9 +2554,6 @@ fn properties_keeps_what_it_read_of_a_result_over_repaints() {
     assert!(!Arc::ptr_eq(&first, &read(&h)), "another page reads it again");
 }
 
-/// 399-D: a result the keyboard picks lists its first page, as a click does, even while Properties
-/// is hidden. Order, reached by Tab and the arrows, lists two pages; with Skills shown, an arrow to
-/// the next result and one back pick Order again, and Properties lists its first page.
 #[test]
 fn a_result_the_keyboard_picks_lists_its_first_page() {
     let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
@@ -2994,9 +2585,6 @@ fn a_result_the_keyboard_picks_lists_its_first_page() {
     assert_eq!(h.state().panels.sources, Some((sales_d, order, 1)), "its first page");
 }
 
-/// 399-D: with the keyboard's focus on a result, an element the person selects, as Models does,
-/// takes the result's place and keeps it: the focus leaves the result, which is not picked again,
-/// and Properties shows the element.
 #[test]
 fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -3012,13 +2600,6 @@ fn an_element_selected_while_a_result_has_the_focus_keeps_its_place() {
     assert!(properties_fields(&h).contains(&"workspace.properties.name".to_string()), "the element's Properties");
 }
 
-/// 399-D, in light and dark: an agent's selection never takes the place of a result the person
-/// picked; the person's own pick in Models does. With the keyboard on Order, an agent's
-/// `uml.class.add` of Address, which selects it, updates the tab as any edit does, saying so, with
-/// Address selected nowhere; the next result keeps Order selected, in the keyboard's
-/// focus and listed in Properties with its source, and draws Address. An agent's `view.select` of
-/// Invoice leaves Order as it is too. A press on Address's row in Models then puts Address in
-/// Order's place: Properties shows it, and the focus leaves the result.
 #[test]
 fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_does() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3056,7 +2637,6 @@ fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_d
         }
         kept(&h, "after the agent's view.select");
         let address = class_in(&h, "Sales", "Address");
-        // Models opened down to Address, as presses on its folds open it.
         let folds: Vec<Uuid> = {
             let st = h.state().session.as_ref().unwrap().doc();
             let mut at = st.by_uuid(address).unwrap();
@@ -3079,11 +2659,6 @@ fn an_agents_selection_never_takes_a_picked_results_place_but_a_pick_in_models_d
     }
 }
 
-/// 399-D: an agent's request that opens or adds another diagram never switches the tab, so the
-/// result the person picked stays selected there. With Order picked on Sales's Effective tab, an
-/// agent's `view.open-diagram` of First, then its `diagram.add` of Shipping, which selects
-/// Shipping, leave Sales's tab active with Order selected, nothing authored, and Order's source
-/// listed in Properties.
 #[test]
 fn an_agent_opening_another_diagram_keeps_the_picked_result_on_its_tab() {
     let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
@@ -3106,10 +2681,6 @@ fn an_agent_opening_another_diagram_keeps_the_picked_result_on_its_tab() {
     kept(&h, "after the agent's diagram.add");
 }
 
-/// 399-D: a result shown generically shows its metatype and its sources. Sales's Order depends on
-/// Ledger, in a package Sales neither owns nor imports: the dependency, Sales's, is a generic card,
-/// and Properties says it is a Dependency, read only, from Sales by its path, its card's path row
-/// no contribution.
 #[test]
 fn a_generic_result_shows_its_metatype_and_its_sources() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -3134,20 +2705,17 @@ const LEAVE: &str = "workspace.canvas.effective.leave";
 const RETAINED: &str = "workspace.canvas.effective.retained";
 const NO_DIAGRAM: &str = "No diagram shows this source, so it is shown in Models and Properties.";
 
-/// Presses Open editable source on the source `source` of the result selected.
 fn open_source(h: &mut Harness<'static, Shell>, source: Uuid) {
     let at = rect_of(h, &format!("{SOURCE}.{source}.open")).center();
     click(h, at);
     h.run();
 }
 
-/// Places the class `class` on the diagram `d`; gives the node that shows it there.
 fn place(h: &mut Harness<'static, Shell>, d: Uuid, class: Uuid) -> Uuid {
     let at = json!({ "diagram": d.to_string(), "element": class.to_string(), "x": 120, "y": 160, "width": 200, "height": 120 });
     made(h, "diagram.place", at)
 }
 
-/// Whether the card of the class `class` on the active tab's diagram is at the canvas's centre.
 fn centred(h: &Harness<'static, Shell>, class: Uuid) -> bool {
     let st = h.state().session.as_ref().unwrap().doc();
     let d = st.by_uuid(h.state().canvas.active.unwrap());
@@ -3157,13 +2725,10 @@ fn centred(h: &Harness<'static, Shell>, class: Uuid) -> bool {
     (card.center() - canvas.center()).length() < 2.0
 }
 
-/// What stays as it was over a navigation: the revision and the undo step offered.
 fn history_now(h: &Harness<'static, Shell>) -> (u64, Option<String>) {
     (revision(h), h.state().session.as_ref().unwrap().undo_label().map(str::to_string))
 }
 
-/// The E2 fixture with Shared's Order placed on Shared's own diagram, Shared's default, which has
-/// no tab: gives the harness, Sales's diagram, open, Shared's diagram and Shared's Order.
 fn shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, Uuid) {
     let (mut h, sales_d) = whole_package(theme);
     let shared = named(&h, archforge_uml::PACKAGE, "Shared");
@@ -3174,13 +2739,6 @@ fn shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, Uuid
     (h, sales_d, shared_d, order)
 }
 
-/// 399-H, in light and dark (FigCraft E7): Open editable source on Order's merged source opens
-/// Shared's diagram, which shows it and had no tab, in a tab of its own, with Shared's Order
-/// selected; Sales's tab keeps showing the result. Shared's tab offers Return to Effective contents,
-/// named for Sales's diagram, and says Sales remains open in them. Return shows the result again at
-/// the pan and zoom it was left with, the result still selected. Opening the source again focuses
-/// Shared's tab, never a second one, and Sales's tab header is a way back too, to the same view.
-/// None of it makes an undo step or changes the revision.
 #[test]
 fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3201,7 +2759,6 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
         assert!(centred(&h, order), "{theme:?}: its card brought to the centre");
         assert!(effective(&h, sales_d) && !effective(&h, shared_d), "{theme:?}: Sales's tab still shows the result");
         assert_eq!(kind_of(&h, RETURN), "button", "{theme:?}");
-        // Named for the tab it goes back to.
         h.get_by_label("Return to Effective contents · Sales");
         let said = "Editing the authored source. Sales remains open in Effective contents.";
         assert!(painted(&h).contains(&said.to_string()), "{theme:?}");
@@ -3224,10 +2781,6 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
     }
 }
 
-/// 399-H, in light and dark: Open editable source brings the source's own card to the centre, not
-/// the middle of its diagram. Shared's Order shares Shared's diagram with four other cards, at the
-/// top left of them: opened from the result, its card is at the canvas's centre, where fitting the
-/// diagram into view would put the middle of all five.
 #[test]
 fn open_editable_source_centres_its_card_among_several() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3248,10 +2801,6 @@ fn open_editable_source_centres_its_card_among_several() {
     }
 }
 
-/// 399-H (Decision 23): a tab whose diagram shows the source while it shows Effective contents
-/// itself is focused back on its authored diagram first, the source selected there. Shared's
-/// diagram, open on its own Effective contents, then Sales's: Open editable source on Shared's
-/// Order shows Shared's tab, no longer showing them.
 #[test]
 fn a_tab_showing_effective_contents_is_focused_on_its_authored_diagram() {
     let (mut h, sales_d, shared_d, order) = shared_placed(ThemeKind::Light);
@@ -3270,19 +2819,12 @@ fn a_tab_showing_effective_contents_is_focused_on_its_authored_diagram() {
     assert!(effective(&h, sales_d), "Sales's tab still shows the result");
 }
 
-/// The words the tab of the diagram `d` shows, its pieces in the order they are drawn.
 fn tab_said(h: &Harness<'static, Shell>, d: Uuid) -> String {
     texts_in(h, rect_of(h, &format!("workspace.tabs.{d}"))).into_iter().map(|(t, _)| t).collect()
 }
 
-/// What Properties says on Shared's tab, opened from Sales's Effective contents, of where its edits go.
 const EDITS_GO: &str = "Changes here update the authored model. Return to Sales to inspect the refreshed effective contents.";
 
-/// 399-H, in light and dark (FigCraft E7): a tab showing Effective contents says so after its
-/// diagram's name, to the eye and to a screen reader, whether it is the active tab or not. The tab
-/// a source opens on says its name alone, and Properties there says, above the source's fields,
-/// that its changes update the authored model and that Sales's tab shows them refreshed. Back on
-/// Sales's tab the note goes, and once Sales's tab leaves Effective contents it is its name alone.
 #[test]
 fn a_tab_showing_effective_contents_says_so_and_its_sources_tab_says_where_edits_go() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3312,9 +2854,6 @@ fn a_tab_showing_effective_contents_says_so_and_its_sources_tab_says_where_edits
     }
 }
 
-/// 399-H, in light and dark: a source no diagram shows is selected in Models and Properties, both
-/// shown, and the canvas says why; no tab opens and nothing is placed for it. Shared's Order is
-/// placed nowhere.
 #[test]
 fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3337,9 +2876,6 @@ fn a_source_no_diagram_shows_is_shown_in_models_and_properties() {
     }
 }
 
-/// 399-H in German, in light and dark: the sentences that say a source is shown in Models and
-/// Properties name the two places in the dative, "in den Modellen und Eigenschaften": for Shared's
-/// Order, which no diagram shows, and for Sales's Order, which only this diagram shows.
 #[test]
 fn the_sentences_naming_models_and_properties_read_right_in_german() {
     let shown = "daher wird sie in den Modellen und Eigenschaften angezeigt.";
@@ -3362,11 +2898,6 @@ fn the_sentences_naming_models_and_properties_read_right_in_german() {
 
 const CHOOSER: &str = "workspace.canvas.effective.chooser";
 
-/// The E12 fixture (FigCraft E12 126712, 127165): the E2 fixture with Shared's Order placed on
-/// Shared details, Shared's, then on Integration detail, the model root's, neither open; Shared's
-/// own diagram, its default, does not show it. Sales's tab shows its Effective contents with
-/// Order's result selected. Gives the harness, Sales's diagram, the two diagrams that show Shared's
-/// Order, each with the node that shows it there, and Shared's Order.
 fn several_show(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, [(Uuid, Uuid); 2], Uuid) {
     let (mut h, sales_d) = whole_package(theme);
     let order = class_in(&h, "Shared", "Order");
@@ -3387,24 +2918,14 @@ fn several_show(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, [(Uuid, Uui
     (h, sales_d, shown, order)
 }
 
-/// The id of the chooser's row for the diagram `d`.
 fn choice_row(d: Uuid) -> String {
     format!("{CHOOSER}.row.{d}")
 }
 
-/// Whether the chooser is drawn.
 fn choosing(h: &Harness<'static, Shell>) -> bool {
     ids(h).iter().any(|i| i.starts_with(CHOOSER))
 }
 
-/// 399-I, in light and dark (FigCraft E12): Open editable source on a source several diagrams
-/// show, none of them open or its package's default, goes nowhere yet and opens the chooser among
-/// them: titled, then the source and the path of what holds it, then that no suitable diagram is
-/// already open; each diagram a row by its name and the path of what it is of, in the order given;
-/// and Cancel, named for a screen reader. Picking Shared details opens it in a tab of its own, Shared's
-/// Order selected and its card centred, as a sole match would: the chooser goes, Sales's tab still
-/// shows the result and the new tab offers the way back. None of it makes an undo step or changes
-/// the revision.
 #[test]
 fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3448,22 +2969,16 @@ fn a_source_several_diagrams_show_opens_a_chooser_among_them() {
     }
 }
 
-/// Where the chooser stands: its parts, with its card's margin.
 fn chooser_at(h: &Harness<'static, Shell>) -> egui::Rect {
     let parts: Vec<egui::Rect> = ids(h).iter().filter(|i| i.starts_with(CHOOSER)).map(|i| rect_of(h, i)).collect();
     parts.iter().fold(parts[0], |all, r| all.union(*r)).expand(8.0)
 }
 
-/// Pans the scene so the card of the result named `name` stands at the middle of `at`.
 fn card_to(h: &mut Harness<'static, Shell>, name: &str, at: egui::Rect) {
     let view = (h.state().canvas.pan + (at.center() - card_on_screen(h, name).center()), h.state().canvas.zoom);
     set_view(h, view);
 }
 
-/// 399-I, in light and dark, at 1440 × 900 (FigCraft E12 126712, 127165): the chooser covers
-/// neither the result selected nor the words over its card saying where it comes from. Order's
-/// card, panned to where the chooser opened, moves left clear of it as it opens again.
-/// Each row holds its diagram's name at its left and the path of what that is of at its right.
 #[test]
 fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_path() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3496,12 +3011,6 @@ fn the_chooser_keeps_clear_of_the_result_selected_and_ends_each_row_with_its_pat
     }
 }
 
-/// 399-I, in light and dark, at 1024 × 768 with Models folded away (FigCraft E12, AR-893): the
-/// chooser makes room for the result selected where the canvas draws it, wrapped to another row.
-/// Money, shown on two diagrams, wraps under Order; panned to where the chooser opened, its card
-/// and the words over it move left as the chooser opens again, clear of it or, on a canvas with
-/// less room beside the chooser than the card takes, as far as the band's margin inside the
-/// canvas's left.
 #[test]
 fn the_chooser_keeps_clear_of_a_result_the_canvas_wraps_to_another_row() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3545,11 +3054,6 @@ fn the_chooser_keeps_clear_of_a_result_the_canvas_wraps_to_another_row() {
     }
 }
 
-/// 399-I, in light and dark (FigCraft E12): the chooser makes room each time it opens, however it
-/// last closed. Opened on Order's merged source, Shared details is picked, which opens it in a tab
-/// of its own; Return goes back to Sales's tab and Shared details' tab is closed. With Order panned
-/// to where the chooser stood, the chooser opens again and Order's card and its origin move clear of
-/// it again.
 #[test]
 fn the_chooser_makes_room_each_time_it_opens_however_it_last_closed() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3583,14 +3087,6 @@ fn the_chooser_makes_room_each_time_it_opens_however_it_last_closed() {
     }
 }
 
-/// 399-I: the chooser takes the arrows, Enter and Escape before anything else does. Opened by the
-/// pointer, the canvas keeping the keys from the click on Order's card, the canvas takes none of
-/// them: an arrow walks the chooser and is not refused as an edit, and Escape closes the chooser
-/// alone. Opened by Enter on Open editable source, which keeps the keyboard's focus, the arrows
-/// walk its rows and move nothing else: neither the focus nor the result selected. Escape closes it,
-/// the tab, its view and the result selected as they were. Opened again, no row is reached; Enter
-/// picks the row the arrows reach, Integration detail, which opens with Shared's Order selected,
-/// and never presses Open editable source again.
 #[test]
 fn the_chooser_takes_the_arrows_enter_and_escape_first() {
     use egui::Key::{ArrowDown, ArrowUp, Enter, Escape};
@@ -3633,11 +3129,6 @@ fn the_chooser_takes_the_arrows_enter_and_escape_first() {
     assert_eq!(selection(&h), vec![order]);
 }
 
-/// 399-I, in light and dark (Decision 23): a tab that comes to show the source while the chooser is
-/// open is a row marked Already open, at its end and in its accessible name, and the sentence that
-/// no suitable diagram is already open goes; picking it focuses that tab, never a second one. Third,
-/// the root's diagram, is open in a tab without Shared's Order; it comes to show it by Undo of its
-/// removal, or by an agent's place.
 #[test]
 fn an_open_tab_that_comes_to_show_the_source_is_marked_already_open() {
     const NONE_OPEN: &str = "No suitable diagram is already open.";
@@ -3686,9 +3177,6 @@ fn an_open_tab_that_comes_to_show_the_source_is_marked_already_open() {
     }
 }
 
-/// 399-I: Cancel closes the chooser and changes nothing: the tab, the tabs, the view, the result
-/// selected, the authored selection and the history as they were. A press outside it, on another
-/// card, closes it alike and selects nothing: the press only closes it.
 #[test]
 fn cancel_or_a_press_outside_closes_the_chooser_and_keeps_the_view_and_the_selection() {
     let (mut h, _, _, order) = several_show(ThemeKind::Light);
@@ -3723,12 +3211,6 @@ fn cancel_or_a_press_outside_closes_the_chooser_and_keeps_the_view_and_the_selec
     assert_eq!(now(&h), before, "{other} not selected");
 }
 
-/// 399-I, in light and dark (Decision 23): a diagram that stops showing the source while the
-/// chooser is open goes from its rows, and the chooser says why, never another diagram in its
-/// place, though Shared details, the one left, would open alone. While the result updates after
-/// that change (399-F), the rows are off and the chooser says so, so nothing is picked from a
-/// result the window no longer shows; once it publishes, Shared details picked opens. Integration
-/// detail stops showing Shared's Order.
 #[test]
 fn a_diagram_that_no_longer_shows_the_source_goes_from_the_choices() {
     const DROPPED: &str = "A diagram no longer shows this source and is no longer offered.";
@@ -3737,7 +3219,6 @@ fn a_diagram_that_no_longer_shows_the_source_goes_from_the_choices() {
         let (mut h, sales_d, [(details, _), (integration, node)], order) = several_show(theme);
         open_source(&mut h, order);
         let tabs = h.state().canvas.tabs.clone();
-        // From here UML's own resolver, held until told to answer.
         let held = Arc::new(AtomicU8::new(1));
         let told = Arc::clone(&held);
         uml_of_mut(h.state_mut()).effective = Worker::new(move |job, cancel| {
@@ -3773,9 +3254,6 @@ fn a_diagram_that_no_longer_shows_the_source_goes_from_the_choices() {
     }
 }
 
-/// 399-I: with no diagram left that shows the source, the chooser closes and the source goes where
-/// the rule sends it without a choice: after a change, nowhere, the result updating first, which the
-/// canvas says. Neither Shared details nor Integration detail shows Shared's Order any more.
 #[test]
 fn with_no_diagram_left_the_chooser_closes_and_the_result_updates_first() {
     let (mut h, sales_d, [(_, first), (_, second)], order) = several_show(ThemeKind::Light);
@@ -3789,11 +3267,6 @@ fn with_no_diagram_left_the_chooser_closes_and_the_result_updates_first() {
     assert_eq!(h.state().canvas.notice.as_deref(), Some(said));
 }
 
-/// 399-H, in light and dark (Decision 23, "Originating tab"): a source only the tab's own diagram
-/// shows is selected in Models and Properties, and Leave Effective contents is offered under the
-/// band, which shows it there: Sales's Order, on Sales's diagram alone. The scene, moved up to just
-/// under the band, moves down from under the offer, none of it hidden there (399-L). Leaving shows Sales's Order selected, its card
-/// brought to the canvas's centre; neither makes an undo step.
 #[test]
 fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -3801,7 +3274,6 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         let order = class_in(&h, "Sales", "Order");
         inspecting(&mut h);
         pick_card(&mut h, "Order");
-        // The scene moved up to just under the band, where the offer will show.
         let band = [STATUS, SCOPE, VERIFICATION].map(|id| rect_of(&h, id).bottom()).into_iter().fold(f32::MIN, f32::max);
         let top = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text()).top()).fold(f32::INFINITY, f32::min);
         let (pan, zoom) = view(&h);
@@ -3814,7 +3286,6 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
         assert_eq!(h.state().state.explorer, archforge_shell_api::state::Explorer::Models, "{theme:?}");
         assert_eq!(kind_of(&h, LEAVE), "button", "{theme:?}: Leave Effective contents offered");
         assert!(painted(&h).contains(&"Only this diagram shows this source, so it is shown in Models and Properties.".to_string()), "{theme:?}");
-        // 399-L: the scene moved down from under the offer, its cards and what they say clear of it.
         let offer = rect_of(&h, "workspace.canvas.effective.leave.said").union(rect_of(&h, LEAVE)).expand(12.0);
         let canvas = rect_of(&h, "workspace.canvas");
         for card in scene(&h).0.cards() {
@@ -3836,15 +3307,6 @@ fn a_source_only_this_diagram_shows_offers_to_leave_effective_contents() {
     }
 }
 
-/// AR-892 with AR-893, in light and dark: a scene moved up to just under the band moves down from
-/// under the Leave offer and never shrinks below 100 %, and no card or what it says lies under the
-/// offer. The whole package at 1440 × 1000 fits between the offer and the toolbar at 100 %, its rows
-/// wrapped again to the narrower canvas Models leaves as opening the source unfolds it: every card
-/// stays in view and nothing reaches the toolbar, and zoomed in to 125 % it shrinks only as far as
-/// its rows, as the canvas shows them, need. Sales's Order holding thirty more attributes does not
-/// fit there at 100 %, at 1440 × 900 nor at 1024 × 768, where Models unfolds beside Properties and
-/// so narrows the canvas under a band that wraps taller: the scene shows from its top left, just
-/// under the offer, and the rest is a pan away.
 #[test]
 fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
     let cases = [
@@ -3864,8 +3326,6 @@ fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
             sized(&mut h, size, true);
             inspecting(&mut h);
             let case = format!("{size:?} {more} more at {zoomed} {theme:?}");
-            // Order picked by its header, which shows at 100 % where its middle may lie under the
-            // toolbar.
             let head = card_on_screen(&h, "Order");
             click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
             assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{case}: Order selected");
@@ -3915,19 +3375,12 @@ fn a_scene_moved_from_under_the_leave_offer_stays_clear_of_it_at_100_percent() {
     }
 }
 
-/// The canvas toolbar's pill as painted in `theme`: the smallest rectangle on the theme's surface
-/// around its Select tool that is wider than a few tools.
 fn toolbar(h: &Harness<'static, Shell>, theme: ThemeKind) -> egui::Rect {
     let (select, surface) = (rect_of(h, "workspace.tools.select"), archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).surface.into());
     let pills = rect_shapes(h).into_iter().filter(|(r, fill, _)| *fill == surface && r.contains_rect(select) && r.width() > 4.0 * select.width());
     pills.map(|(r, _, _)| r).min_by(|a, b| a.area().total_cmp(&b.area())).expect("the toolbar painted")
 }
 
-/// 399-H with 399-F: a source removed since the result was read goes nowhere and selects nothing:
-/// the result updates first. Shared's Order, on Shared's diagram, is removed while Sales's tab shows
-/// the result that lists it; the tab asks for the result again in the next frame, before Properties
-/// draws, so nothing is selected in it while it updates and no Open editable source is offered: no
-/// tab opens and the selection stays as it was. The result read anew no longer lists it.
 #[test]
 fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     let (mut h, sales_d, _, order) = shared_placed(ThemeKind::Light);
@@ -3955,10 +3408,6 @@ fn a_source_removed_since_goes_nowhere_and_the_result_updates() {
     assert!(inspected(&h, 1).sources.sources.iter().all(|s| s.id != order), "the result read anew no longer lists it");
 }
 
-/// 399-H with 399-F (Decision 22): an edit on the tab an editable source was opened on changes the
-/// revision, so Return to Effective contents finds Sales's tab asking for its result again. It
-/// shows updating over the result read before, then the result the edit made, at the pan and zoom
-/// it was left with and never fitted into view again, the result selected there its counterpart.
 #[test]
 fn return_after_an_edit_on_the_source_updates_at_the_view_left() {
     let (mut h, sales_d, shared_d, order) = shared_placed(ThemeKind::Light);
@@ -3995,8 +3444,6 @@ fn return_after_an_edit_on_the_source_updates_at_the_view_left() {
     assert_eq!(scene(&h).1, Some(result), "the result selected follows its counterpart");
 }
 
-/// Draws frames until `done` holds, UML's worker answering on its own thread; panics, saying
-/// `what` never came, after ten seconds.
 fn until(h: &mut Harness<'static, Shell>, what: &str, done: impl Fn(&Harness<'static, Shell>) -> bool) {
     for _ in 0..2000 {
         h.run();
@@ -4008,8 +3455,6 @@ fn until(h: &mut Harness<'static, Shell>, what: &str, done: impl Fn(&Harness<'st
     panic!("{what} never came");
 }
 
-/// Draws frames until UML's worker has picked up the request pending, so it runs to its end: one
-/// still waiting is dropped, never run, once another replaces it or its tab lets it go.
 fn picked_up(h: &mut Harness<'static, Shell>) {
     until(h, "the worker picking up the request", |h| {
         let counts = uml_of(h.state()).effective.counts();
@@ -4017,7 +3462,6 @@ fn picked_up(h: &mut Harness<'static, Shell>) {
     });
 }
 
-/// The request the active tab holds.
 fn request_held(h: &Harness<'static, Shell>) -> u64 {
     let tab = h.state().canvas.active.unwrap();
     match h.state().canvas.effective[&tab].showing {
@@ -4026,7 +3470,6 @@ fn request_held(h: &Harness<'static, Shell>) -> u64 {
     }
 }
 
-/// The result the active tab holds while no scene published shows, for the next to select.
 fn held(h: &Harness<'static, Shell>) -> Option<Key> {
     let tab = h.state().canvas.active.unwrap();
     match &h.state().canvas.effective[&tab].showing {
@@ -4035,9 +3478,6 @@ fn held(h: &Harness<'static, Shell>) -> Option<Key> {
     }
 }
 
-/// 399-F ("Background calculation"): an edit while a request is pending supersedes it and the tab
-/// stays updating, never failed: no Try again, and a request asked again at the revision shown.
-/// Once that answers, its result shows, with the edit in it.
 #[test]
 fn an_edit_while_a_request_is_pending_stays_updating_until_the_current_result() {
     let (mut h, _, _, _) = sales_open(ThemeKind::Light);
@@ -4059,9 +3499,6 @@ fn an_edit_while_a_request_is_pending_stays_updating_until_the_current_result() 
     assert!(h.query_by_label("Class · Bill · Local").is_some(), "with the edit in it");
 }
 
-/// 399-F ("Background calculation": two requests finish out of order): the result of a request
-/// asked before an edit, which answers after the request for the edit was asked, never shows. Each
-/// scene published has Address, added by the edit, and both requests answered, the earlier first.
 #[test]
 fn a_result_for_an_earlier_revision_never_shows_once_a_later_one_is_asked() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
@@ -4090,9 +3527,6 @@ fn a_result_for_an_earlier_revision_never_shows_once_a_later_one_is_asked() {
     assert_eq!(*answered_at.lock().unwrap(), vec![earlier, later], "the earlier answered too, after the later was asked");
 }
 
-/// 399-F (399-B's Undo, Decision 7), in light and dark: what Effective contents show after an Undo
-/// is the revision it left. Order renamed Purchase while they show draws Purchase; Undo draws Order
-/// again, from a result asked at the revision shown after the Undo; Redo draws Purchase.
 #[test]
 fn after_an_undo_effective_contents_show_the_revision_it_left() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4115,10 +3549,6 @@ fn after_an_undo_effective_contents_show_the_revision_it_left() {
     }
 }
 
-/// 399-F, in light and dark (Decision 13): the result selected is held while the tab updates,
-/// apart from the scene, selected nowhere, and the next result keeps it only by its counterpart
-/// there. Invoice selected, then renamed Bill, stays selected as Bill, said selected, with nothing
-/// said; Bill removed leaves nothing selected, and the canvas says the selected result changed.
 #[test]
 fn the_selection_follows_its_counterpart_or_the_canvas_says_it_changed() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4151,12 +3581,6 @@ fn the_selection_follows_its_counterpart_or_the_canvas_says_it_changed() {
     }
 }
 
-/// 399-F, in light and dark: the keyboard's stop on a result is its key, so the focus stays on a
-/// result that outlasts a change. Money reached by Tab keeps the focus once Address, added to
-/// Sales, has moved Money's place in the drawing order and the next result is published, and is
-/// the same stop to a screen reader; Tab then moves on from Money in the new order. Escape then
-/// lets the focus go, and in the same scene it stays let go: only a scene published since gives it
-/// back.
 #[test]
 fn the_keyboard_focus_stays_on_a_result_that_outlasts_a_change() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4176,8 +3600,6 @@ fn the_keyboard_focus_stays_on_a_result_that_outlasts_a_change() {
         assert!(h.get_by_label(money_said).is_focused(), "{theme:?}: focused");
         let stop = h.get_by_label(money_said).accesskit_node().id();
         gate.store(false, Ordering::SeqCst);
-        // Address is added and the selection it makes let go, so nothing selected since takes the
-        // result's place (399-D).
         let sales = named(&h, archforge_uml::PACKAGE, "Sales");
         let s = h.state_mut().session.as_mut().unwrap();
         s.execute("uml.class.add", &json!({ "package": sales.to_string(), "name": "Address" })).unwrap();
@@ -4204,11 +3626,6 @@ fn the_keyboard_focus_stays_on_a_result_that_outlasts_a_change() {
     }
 }
 
-/// 399-C2 with 399-F: the keyboard's stops are a tab's own. Sales detail, a second diagram of Sales,
-/// shows Sales's Effective contents with nothing selected; on Sales's own tab Tab reaches the first
-/// result and Down the next, Invoice, which a screen reader is told is selected in that very frame;
-/// Sales detail then shown with no click, as finding it or the Diagrams panel's keyboard opens it
-/// (`canvas::open`), has nothing in focus and nothing selected, as the user left it.
 #[test]
 fn the_keyboard_focus_never_carries_into_another_tab() {
     let theme = ThemeKind::Light;
@@ -4229,7 +3646,6 @@ fn the_keyboard_focus_never_carries_into_another_tab() {
     assert!(results[1].1.contains("Invoice"), "Invoice the second stop: {results:?}");
     tab_into_the_scene(&mut h, theme);
     focused_and_selected(&h, &results, 0, "the first result in focus");
-    // The press alone, one frame: Invoice is said selected in the frame it is picked.
     h.key_down(egui::Key::ArrowDown);
     h.step();
     let said: Vec<(bool, bool)> = stops_said(&h).into_iter().map(|(_, selected, focused)| (selected, focused)).collect();
@@ -4248,10 +3664,6 @@ fn the_keyboard_focus_never_carries_into_another_tab() {
     assert!(stops_said(&h).iter().all(|s| !s.1 && !s.2), "no stop in focus or said selected: {:?}", stops_said(&h));
 }
 
-/// Sales's tab showing its Effective contents with the keyboard on Order's card, then Invoice
-/// renamed Bill, so the tab updates on a request held until the gate opens, its job heeding no
-/// cancel, so it answers late whatever happens meanwhile. Gives the harness, Sales's diagram, the
-/// gate and the revisions the jobs answered at.
 fn updating_with_the_keyboard_on_order() -> (Harness<'static, Shell>, Uuid, Arc<AtomicBool>, Arc<Mutex<Vec<Inspected>>>) {
     let (mut h, _, sales_d, _) = sales_open(ThemeKind::Light);
     let (gate, answered_at) = gated(&mut h, false);
@@ -4275,11 +3687,6 @@ fn updating_with_the_keyboard_on_order() -> (Harness<'static, Shell>, Uuid, Arc<
     (h, sales_d, gate, answered_at)
 }
 
-/// 399-F ("Background calculation"), Decision 7: a result that comes once its tab left Effective
-/// contents, once the tab closed or once its project closed opens nothing and takes no focus. Left:
-/// the tab stays on the authored diagram, the tabs, the one shown and the focus as they were, and
-/// entering again selects nothing and leaves the focus where it was. Closed: no tab comes back.
-/// The project closed: nothing opens.
 #[test]
 fn a_result_that_comes_after_its_tab_left_or_closed_or_its_project_closed_opens_nothing() {
     let focused = |h: &Harness<'static, Shell>| h.ctx.memory(|m| m.focused());
@@ -4331,10 +3738,6 @@ fn a_result_that_comes_after_its_tab_left_or_closed_or_its_project_closed_opens_
     }
 }
 
-/// 399-F (Q9, after 399-A): a tab put in a deleted default's place cancels the request of the tab
-/// it replaces as a tab closing does, there and then. Sales's own diagram, showing its Effective
-/// contents while they update, deleted with Sales detail as its replacement: Sales detail takes
-/// Sales's tab and Sales's request is cancelled, not left to lapse once the revision moved on.
 #[test]
 fn a_default_deleted_for_its_replacement_cancels_its_tabs_request() {
     let (mut h, sales, sales_d, _) = sales_open(ThemeKind::Light);
@@ -4354,10 +3757,6 @@ fn a_default_deleted_for_its_replacement_cancels_its_tabs_request() {
     assert!(matches!(progress, Progress::Failed(Failure::Cancelled)), "its request cancelled, not {progress:?}");
 }
 
-/// 399-F: a project parked while its tab updates calls off the request, and showing the project
-/// again asks again rather than say the calculation stopped. Home shown while Sales's tab updates,
-/// then Sales's project again: the tab still updates, with no Try again, on a request of its own,
-/// and publishes once that answers.
 #[test]
 fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
     let (mut h, _, sales_d, _) = sales_open(ThemeKind::Light);
@@ -4378,11 +3777,6 @@ fn a_project_shown_again_asks_again_for_what_its_tab_was_updating() {
     assert!(matches!(reading(&h), Standing::Published { drawing: Drawing::Scene(_), .. }), "published: {:?}", reading(&h));
 }
 
-/// 399-E1 with 399-F, in light and dark (design E4): while a change updates the tab, the last scene
-/// stays drawn at 40 %, its cards' fill and its line alike, and the words that say it is refreshing
-/// sit on a panel of their own over it, in the canvas's full surface, so they never read as part
-/// of the scene. Words said with no scene under them, as on entering, have no panel. Once the next
-/// result is published, its scene is drawn at full strength, with nothing said over it.
 #[test]
 fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4425,11 +3819,6 @@ fn a_change_dims_the_last_scene_under_the_refreshing_words_on_their_panel() {
     }
 }
 
-/// 399-F (Fit::Stale), in light and dark: View ▸ Whole diagram taken while a change updates fits the
-/// last scene, dimmed, and the next result published is fitted again, unless the view moved
-/// meanwhile. Address added to Sales grows the scene: with the view left as the fit made it, the
-/// result with Address is fitted as View ▸ Whole diagram fits it afterwards; with the view moved
-/// after the fit, it stays where it was moved.
 #[test]
 fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4479,12 +3868,6 @@ fn whole_diagram_while_updating_fits_the_next_result_unless_the_view_moved() {
     }
 }
 
-/// 399-E2, in light and dark (FigCraft E2): Properties says what each source alone gives a row
-/// whose type no rule settles, under that row. Sales merging Shared ([`merging_sales`]), Order
-/// selected: under Sales's own Order, `amount` is "Type unresolved" and that source gives no type;
-/// under Shared's merged Order, it gives Lib's Money, by the path the result read. `note`, which no
-/// source types, is an absent type, said with no alternative. A screen reader hears each
-/// alternative after its row.
 #[test]
 fn properties_says_what_each_source_gives_a_type_no_rule_settles() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4510,7 +3893,6 @@ fn properties_says_what_each_source_gives_a_type_no_rule_settles() {
     }
 }
 
-/// The attribute named `name` that the class `class` owns.
 fn attribute_of(h: &Harness<'static, Shell>, class: Uuid, name: &str) -> Uuid {
     let st = h.state().session.as_ref().unwrap().doc();
     let class = st.by_uuid(class).unwrap();
@@ -4519,14 +3901,6 @@ fn attribute_of(h: &Harness<'static, Shell>, class: Uuid, name: &str) -> Uuid {
     st.uuid(o.unwrap_or_else(|| panic!("no attribute {name}"))).unwrap()
 }
 
-/// 399-E2 with 399-F, in light and dark (Decision 13): what Properties says each source alone gives
-/// a type no rule settles is the published result's own, never an earlier one's. Sales merging
-/// Shared ([`merging_sales`]) with Cash in Lib too, Order selected: Shared's Order gives `amount`
-/// Lib's Money. Shared's `amount` typed Cash instead: while the tab updates over the dimmed last
-/// scene, Properties lists no result and says no alternative, and the band says the findings are
-/// pending, none of the last result's as current; once the next result publishes, Order, kept by
-/// its counterpart, says Shared's Order gives Cash, and Money no more. Sales's own `amount` typed
-/// Cash too: a rule settles it, and neither source says anything under `amount : Cash`.
 #[test]
 fn the_alternatives_properties_shows_follow_the_counterpart_into_the_next_result() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4578,12 +3952,8 @@ fn the_alternatives_properties_shows_follow_the_counterpart_into_the_next_result
 }
 
 const REVISION: &str = "workspace.canvas.effective.revision";
-/// The date the version c1 is picked with, as the version list names it.
 const DATE: &str = "7 Nov 12:40";
 
-/// The fixture of [`shared_placed`] kept as the version c1, which then shows, picked as the version
-/// of [`DATE`], on Sales's diagram (399-J): gives the harness, Sales's diagram, Shared's diagram and
-/// Shared's Order, which the version holds by the same ids.
 fn viewing_shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uuid, Uuid) {
     let (mut h, sales_d, shared_d, order) = shared_placed(theme);
     let host = Arc::new(SavingHost::default());
@@ -4596,11 +3966,6 @@ fn viewing_shared_placed(theme: ThemeKind) -> (Harness<'static, Shell>, Uuid, Uu
     (h, sales_d, shared_d, order)
 }
 
-/// 399-J, in light and dark (FigCraft E10): Effective contents on a version shown say which version,
-/// that it is read only and that its sources stay in it, in the scope sentence's place, under the
-/// heading and the path, which stay, and the band's status says it to a screen reader with them;
-/// how far the result is verified stays under it. The version shown with no date says an earlier
-/// version.
 #[test]
 fn the_band_names_the_version_shown_and_says_it_is_read_only() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4614,7 +3979,6 @@ fn the_band_names_the_version_shown_and_says_it_is_read_only() {
         assert!(recorded.contains(&REVISION.to_string()) && !recorded.contains(&SCOPE.to_string()), "{theme:?}");
         let said = format!("{HEADING} · {} · Version of 7 Nov 12:40 · Read only · Sources stay in this version.", sales_path(&h));
         h.get_by_label(&said);
-        // How far the result is verified stays its own status, under the version's line (399-E2).
         let (line, checked) = (rect_of(&h, REVISION), rect_of(&h, VERIFICATION));
         assert!(checked.top() >= line.bottom(), "{theme:?}: verified under the version's line");
     }
@@ -4630,15 +3994,6 @@ fn the_band_names_the_version_shown_and_says_it_is_read_only() {
     assert!(texts.contains(&"An earlier version · Read only · Sources stay in this version.".to_string()), "{texts:?}");
 }
 
-/// 399-J, in light and dark (FigCraft E11, Decisions 22 and 23): on a version shown, a source opens
-/// in the version's own tabs, read only, never in current work. Each source of Order offers Open
-/// read-only source; Shared's opens Shared's diagram of the version in a tab of its own, Order
-/// selected, the version still shown, under the sentence that names the version and that Sales
-/// remains open in Effective contents. Delete and Properties' name change nothing there. Return to
-/// Effective contents shows Sales's result again, Order still selected; Sales's own Order, which
-/// only Sales's diagram shows, offers Leave Effective contents, which shows it there, in the version.
-/// Back on current work its tabs are as they were: Sales's on its authored diagram, no tab of
-/// Shared's and no way back.
 #[test]
 fn a_versions_sources_open_read_only_in_the_version() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4686,10 +4041,6 @@ fn a_versions_sources_open_read_only_in_the_version() {
     }
 }
 
-/// 399-J, in light and dark (FigCraft E11): on a version shown, Properties on the tab a source
-/// opened in says under the source's name what it is, which version and that it is read only, and
-/// nothing of where edits go, as none do; the sentence under the path stays the one that names the
-/// tab Return goes back to. Back on the result, Properties' caption is the result's again.
 #[test]
 fn a_versions_source_says_in_properties_which_version_it_is_read_from() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4710,13 +4061,6 @@ fn a_versions_source_says_in_properties_which_version_it_is_read_from() {
     }
 }
 
-/// 399-J with 399-I, in light and dark (FigCraft E11, E12): on a version shown, the chooser offers
-/// the diagrams of that version alone. The E12 fixture is kept as the version c1; current work then
-/// places Shared's Order on a third diagram, Later detail. In the version, Open read-only source on
-/// Shared's Order opens the chooser among Shared details and Integration detail, exactly those, in
-/// that order. Picking Shared details opens it in the version's own tab, read only: Order selected,
-/// the sentence under the path naming the version, Delete and Properties' name changing nothing.
-/// Back on current work none of it shows: no chooser, no tab of Shared details, Sales's tab as it was.
 #[test]
 fn a_versions_chooser_offers_only_the_versions_diagrams() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4779,14 +4123,6 @@ fn a_versions_chooser_offers_only_the_versions_diagrams() {
     }
 }
 
-/// 399-J: a version's result is kept by its commit, never by the session's history, which each
-/// viewing numbers anew, and is never shared with current work's, though both hold the same model;
-/// leaving the version drops what its tabs showed. Counted by the jobs UML's worker runs: Sales's
-/// result on current work is one; the version opens on Sales's authored diagram, and its result is
-/// another; back on current work, Sales's tab shows current work's result as it was left, and
-/// entering again shows it with no job; the version shown again opens on its authored diagram, and
-/// its own result shows again with no job, the tab having asked at the new viewing's revision, as
-/// every tab follows its revision (399-F), and not asking again.
 #[test]
 fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     let (mut h, sales_d) = whole_package(ThemeKind::Light);
@@ -4802,7 +4138,6 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     let view = |h: &mut Harness<'static, Shell>| {
         assert!(archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), DATE.into()));
         h.run_steps(3);
-        // A version read before is built again from the copy the project keeps, with no read of the host.
         if !host.reads.lock().unwrap().is_empty() {
             answer_read(h, &host, Ok(rows.clone()));
         }
@@ -4839,8 +4174,6 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     assert_ne!(first, second, "each viewing numbers its history anew");
     let reread = shown(&mut h);
     assert!(Arc::ptr_eq(&reread, &version) && jobs.load(Ordering::SeqCst) == 2, "kept by its commit");
-    // The tab asked at this viewing's revision (399-F), which no result was resolved at, and the
-    // commit's result answered it; with the revision unchanged it never asks again.
     let asked = |h: &Harness<'static, Shell>| match h.state().canvas.effective.get(&sales_d).map(|v| &v.showing) {
         Some(Showing::Effective { revision, request: Some(request), .. }) => (revision.history, *request),
         other => panic!("not asked: {other:?}"),
@@ -4852,11 +4185,6 @@ fn a_versions_result_is_kept_by_its_commit_apart_from_current_works() {
     assert!(Arc::ptr_eq(&scene(&h).0, &version) && jobs.load(Ordering::SeqCst) == 2, "still the commit's result");
 }
 
-/// 399-J ("Background calculation": obsolete work is cancelled after leaving the view): a version
-/// left while its tab updates calls off the tab's request within the frames leaving it draws, and
-/// its job stops, freeing the worker's lane, though nothing shown next shows Effective contents.
-/// Stepping from c1 to c2 calls off c1's; Back to current work calls off c2's, current work showing
-/// Sales's authored diagram; c1 shown again asks again on entering, and publishes.
 #[test]
 fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
     let (mut h, sales_d, _, _) = shared_placed(ThemeKind::Light);
@@ -4867,7 +4195,6 @@ fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
     let show = |h: &mut Harness<'static, Shell>, commit: &str| {
         assert!(archforge_ui_egui::testing::view_version(h.state_mut(), commit.into(), DATE.into()));
         h.run_steps(3);
-        // A version read before is built again from the copy the project keeps, with no read of the host.
         if !host.reads.lock().unwrap().is_empty() {
             answer_read(h, &host, Ok(rows.clone()));
         }
@@ -4884,7 +4211,6 @@ fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
     let called_off = |h: &Harness<'static, Shell>, request: u64, what: &str| {
         let progress = uml_of(h.state()).effective.progress(request);
         assert!(matches!(progress, Progress::Failed(Failure::Cancelled | Failure::Expired)), "{what}: called off, not {progress:?}");
-        // With no frame drawn: the gate is shut, so only the job's cancel flag ends it.
         for _ in 0..2000 {
             let counts = uml_of(h.state()).effective.counts();
             if counts.queued + counts.running == 0 {
@@ -4912,14 +4238,12 @@ fn leaving_a_version_calls_off_its_tabs_request_and_frees_the_worker() {
     published(&mut h);
 }
 
-/// The rows of the card named `name` in `scene`, in the card's order.
 fn rows_on(scene: &Arc<dyn Arranged>, name: &str) -> Vec<String> {
     let cards = scene.cards();
     let card = cards.iter().find(|c| c.card.title.text() == name).unwrap_or_else(|| panic!("no card {name}"));
     card.card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
 }
 
-/// How the view of the tab `tab`, which shows Effective contents, stands to its scenes.
 fn fit_of(h: &Harness<'static, Shell>, tab: Uuid) -> Fit {
     match &h.state().canvas.effective[&tab].showing {
         Showing::Effective { fit, .. } => *fit,
@@ -4927,7 +4251,6 @@ fn fit_of(h: &Harness<'static, Shell>, tab: Uuid) -> Fit {
     }
 }
 
-/// The node that shows `element` on the diagram `d`.
 fn node_on_diagram(h: &Harness<'static, Shell>, element: Uuid, d: Uuid) -> Uuid {
     let st = h.state().session.as_ref().unwrap().doc();
     let on = |n: &archforge_mof::Obj| archforge_diagram::diagram_of(st, *n).and_then(|on| st.uuid(on).ok()) == Some(d);
@@ -4935,12 +4258,6 @@ fn node_on_diagram(h: &Harness<'static, Shell>, element: Uuid, d: Uuid) -> Uuid 
     st.uuid(nodes.into_iter().find(on).unwrap_or_else(|| panic!("{element} not on {d}"))).unwrap()
 }
 
-/// 399-K, in light and dark (Decision 8, layout case 1): the result is laid out anew, never on the
-/// authored places, and the authored diagram stays exactly as stored. Sales's diagram holds Order
-/// and Invoice, joined by a line with two waypoints; the result adds Money, imported, and Shared's
-/// id on Order. The result's Order is not where its authored card is, and the model's rows (each
-/// node's place and size, the line's waypoints, every appearance setting) and the history are the
-/// same while the result shows and after leaving.
 #[test]
 fn the_result_is_laid_out_anew_and_the_authored_layout_never_moves() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -4977,14 +4294,6 @@ fn the_result_is_laid_out_anew_and_the_authored_layout_never_moves() {
     }
 }
 
-/// 399-K, in light and dark (Decision 8, layout case 3): leaving Effective contents after an edit
-/// made through a source link keeps the edit and shows the authored diagram as it is now, never a
-/// copy kept from entering. Sales's Order is on Shared's diagram too, and its card on Sales's
-/// diagram is selected when Effective contents are entered. Open editable source on Sales's Order
-/// goes to Shared's diagram, where Order gains note : String, and Return shows the result with it.
-/// Leaving puts back the authored pan and zoom and Order's card, still selected, now drawn with the
-/// row; the model and the history are as the edit left them. Entering again shows the effective
-/// pan and zoom left: they outlast the round trip.
 #[test]
 fn leaving_after_an_edit_through_a_source_keeps_the_edit() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5028,13 +4337,6 @@ fn leaving_after_an_edit_through_a_source_keeps_the_edit() {
     }
 }
 
-/// 399-K, in light and dark (Decision 7 journey 3, Decision 22: edit, undo, return): an edit made on
-/// the tab an editable source was opened on, then undone there, brings the revision's number back,
-/// and Return to Effective contents asks for the result again all the same: an Undo is a change of
-/// revision, never a reuse by a number that came back. Sales's tab shows updating over the result
-/// read before, then the result the Undo left, Order's rows as they were, at the pan and zoom it
-/// was left with and never fitted again, with Order still selected, the band keeping Sales's path
-/// and scope.
 #[test]
 fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5081,9 +4383,7 @@ fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
     }
 }
 
-/// The texts the last frame painted cut short, each as it was laid out whole.
 pub(crate) fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
-    /// Collects the texts of `s` and of the shapes it holds that were cut short into `out`.
     fn walk(s: &egui::Shape, out: &mut Vec<String>) {
         match s {
             egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_string()),
@@ -5096,7 +4396,6 @@ pub(crate) fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
     out
 }
 
-/// The window at `size`, with Models folded away or not, as the workspace's columns then stand.
 fn sized(h: &mut Harness<'static, Shell>, size: egui::Vec2, folded: bool) {
     h.set_size(size);
     h.state_mut().state.explorer_collapsed = folded;
@@ -5105,8 +4404,6 @@ fn sized(h: &mut Harness<'static, Shell>, size: egui::Vec2, folded: bool) {
     }
 }
 
-/// The automation id of what has the keyboard's focus, or what a screen reader names it for a stop
-/// recorded under none, with the name a screen reader gives it; none with nothing in focus.
 fn in_focus(h: &Harness<'static, Shell>) -> Option<(String, String)> {
     let focused = h.ctx.memory(|m| m.focused())?;
     let node = h.query_by(|n| n.is_focused())?;
@@ -5115,8 +4412,6 @@ fn in_focus(h: &Harness<'static, Shell>) -> Option<(String, String)> {
     Some((id.unwrap_or_else(|| format!("unrecorded: {name}")), name))
 }
 
-/// Presses Tab until `stop` says the keyboard's focus is where it should be, at most `most` times;
-/// gives what each press reached, by [`in_focus`].
 fn tab_until(h: &mut Harness<'static, Shell>, most: usize, stop: impl Fn(&str) -> bool) -> Vec<(String, String)> {
     let mut reached = Vec::new();
     for _ in 0..most {
@@ -5131,12 +4426,6 @@ fn tab_until(h: &mut Harness<'static, Shell>, most: usize, stop: impl Fn(&str) -
     panic!("Tab never got there: {reached:?}");
 }
 
-/// 399-L, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away as E9 has
-/// it, the band keeps its heading whole and wraps Sales's long path onto lines of its own, whole,
-/// the package's name at its end, never cut; at 900 wide, Models open, the heading wraps whole too,
-/// where it was cut. Properties lists Order's eleven sources, more than its body shows: Tab from
-/// Properties' own control reaches each source's Open editable source in turn, named, each brought
-/// into view as it is reached, beside its source, the body scrolling under them.
 #[test]
 fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions() {
     let long = "Sales, international fulfilment and returns coordination";
@@ -5166,7 +4455,6 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
         let opens: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with(SOURCE) && i.ends_with(".open")).collect();
         let total = inspected(&h, 1).sources.total;
         assert!(total == 11 && opens.len() < total, "{theme:?}: more sources than the body shows: {opens:?}");
-        // From Properties' own control before its body; Tab through the scene picks each result.
         h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id("workspace.panel.collapse")));
         h.run();
         let mut reached = Vec::new();
@@ -5194,11 +4482,6 @@ fn at_1024_by_768_the_band_wraps_whole_and_the_sources_scroll_to_their_actions()
     }
 }
 
-/// AR-893, in light and dark (FigCraft E9): in a window of 1024 × 768, Models folded away and
-/// Properties shown as E9 has them, the whole package's cards wrap into rows as wide as the canvas
-/// lets them and are fitted at 100 % or more: Order and Invoice side by side, Money under them,
-/// every card's name painted whole in view, under the band and above the toolbar. At 1440 × 900
-/// they keep the one row they were arranged in, at 100 %.
 #[test]
 fn at_1024_by_768_the_cards_wrap_into_rows_at_a_readable_zoom() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5226,9 +4509,6 @@ fn at_1024_by_768_the_cards_wrap_into_rows_at_a_readable_zoom() {
     }
 }
 
-/// AR-879, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models open, Properties
-/// keeps its place beside it. Order's result selected, each of its two sources has its Open
-/// editable source on screen in Properties' body, right of the canvas, with Models' tree left of it.
 #[test]
 fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5253,13 +4533,6 @@ fn at_1024_by_768_models_open_keeps_the_sources_and_their_actions_in_properties(
     }
 }
 
-/// AR-903, in light and dark (FigCraft E9): in a window of 1024 × 768 with Models and Properties
-/// both open, the canvas at its least width, the band says all it says at full width. Sales merging
-/// Shared leaves `amount`'s type unsettled: the scope sentence, how far the result is verified and
-/// that line are each painted whole in the canvas, wrapped onto as many rows as they take, none cut.
-/// The band grows to hold them and the room it makes grows with it: the scene is fitted under it,
-/// and with Sales's Order opened as a source the Leave offer shows under it and the scene under the
-/// offer.
 #[test]
 fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5281,8 +4554,6 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
         let below = band(&h);
         let cards: Vec<_> = scene(&h).0.cards().iter().map(|c| card_on_screen(&h, &c.card.title.text())).collect();
         assert!(cards.iter().all(|c| c.top() > below), "{theme:?}: the scene fitted under the band: {cards:?} {below}");
-        // Order picked by its header, which shows at 100 % where its middle may lie under the
-        // toolbar.
         let head = card_on_screen(&h, "Order");
         click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
         assert_eq!(scene(&h).1, Some(card_key(&h, "Order").0), "{theme:?}: Order selected");
@@ -5296,12 +4567,6 @@ fn at_the_canvas_least_width_the_band_says_all_it_says_at_full_width() {
     }
 }
 
-/// AR-908, in light and dark (FigCraft E7): in a window of 1024 × 768 with Models and Properties
-/// both open, the canvas at its least width, Shared's tab opened from Sales's result shows Return to
-/// Effective contents, the toggle and the path bar apart, all three in the canvas, no two of their
-/// rectangles meeting: the path, with no room for it beside the other two, goes under them, and the
-/// sentence that Sales remains open under it. A press on each control takes it: Return shows
-/// Sales's result again, and the toggle on Shared's tab shows Shared's own Effective contents.
 #[test]
 fn at_the_canvas_least_width_return_the_toggle_and_the_path_stand_apart() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5311,8 +4576,6 @@ fn at_the_canvas_least_width_return_the_toggle_and_the_path_stand_apart() {
         inspecting(&mut h);
         let canvas = rect_of(&h, "workspace.canvas");
         assert!(canvas.width() <= 330.0, "{theme:?}: the canvas at its least width: {canvas:?}");
-        // Order picked by its header, which shows at 100 % where its middle may lie under the
-        // toolbar.
         let head = card_on_screen(&h, "Order");
         click(&mut h, egui::pos2(head.center().x, head.top() + 20.0));
         open_source(&mut h, order);
@@ -5338,10 +4601,6 @@ fn at_the_canvas_least_width_return_the_toggle_and_the_path_stand_apart() {
     }
 }
 
-/// AR-879, in light and dark (Decision 23): in a window of 1024 × 768 with Models folded, Open
-/// editable source on Shared's Order, which no diagram shows, unfolds Models and keeps Properties
-/// beside it: the source's row in Models, left of the canvas, and its own Properties, right of it,
-/// both on screen, and the canvas says why.
 #[test]
 fn at_1024_by_768_a_source_no_diagram_shows_ends_in_models_and_properties_both() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -5365,15 +4624,6 @@ fn at_1024_by_768_a_source_no_diagram_shows_ends_in_models_and_properties_both()
     }
 }
 
-/// 399-L, in light and dark: the keyboard's way through Effective contents, each stop named. Tab
-/// goes from the tab's header to the toggle, then to the band, named by what it shows and over
-/// which path, then to each result in the scene in turn, never to the canvas itself, then on
-/// through the canvas's tools to Properties. There Money, the last result reached and so the one
-/// selected, lists its source with Open editable source, which the keyboard reaches before the
-/// source's row and which says which source it opens: Imported, and its path. Enter there opens
-/// Finance's diagram, which shows Money, in a tab of its own; Tab there reaches Return to Effective
-/// contents next after the toggle, named for Sales, and Enter on it shows Sales's result again,
-/// Money still selected.
 #[test]
 fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_back() {
     use egui::{Key, Modifiers as M};
@@ -5398,7 +4648,6 @@ fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_bac
         assert_eq!(reached[2..2 + stops.len()], stops[..], "{theme:?}: then each result in turn");
         assert!(reached.iter().all(|(id, name)| id != "workspace.canvas" && !name.is_empty()), "{theme:?}: each named: {reached:?}");
         assert_eq!(reached.last().unwrap().1, "Open editable source", "{theme:?}");
-        // Reached before its row, it says which source it opens.
         let said = h.query_by(|n| n.is_focused()).and_then(|n| n.accesskit_node().description().map(|d| d.to_string()));
         assert_eq!(said, Some(format!("Imported · {} › Finance › Money", root_name(&h))), "{theme:?}: described by its source");
         assert_eq!(selected(&h).as_ref(), Some(&results.last().unwrap().0), "{theme:?}: Money selected");
@@ -5415,9 +4664,6 @@ fn the_keyboard_goes_from_the_toggle_to_the_band_the_results_the_sources_and_bac
     }
 }
 
-/// 399-L, in light and dark: Escape lets go of the result selected, picked by a click or reached by
-/// Tab: nothing is selected in the scene and Properties says how to see a result's sources; the
-/// authored selection set aside stays as it was, and nothing is refused.
 #[test]
 fn escape_lets_go_of_the_result_selected() {
     let hint = "Select a result to see its sources.".to_string();
@@ -5437,11 +4683,6 @@ fn escape_lets_go_of_the_result_selected() {
     }
 }
 
-/// 399-L, in light and dark: ⌥⌘G, which groups generalizations into a set on an authored diagram,
-/// is refused on Effective contents in the read-only sentence, as every other key that would change
-/// the model is, with a result selected or none, and with a result's stop or the band in the
-/// keyboard's focus, where Delete, Backspace, ⌘Enter and ⇧⌘Enter are refused too; none of it
-/// changes anything.
 #[test]
 fn a_notations_own_chord_is_refused_on_effective_contents() {
     use egui::{Key, Modifiers as M};
@@ -5477,9 +4718,6 @@ fn a_notations_own_chord_is_refused_on_effective_contents() {
     }
 }
 
-/// 399-L, in light and dark: a line of what the result leaves unsettled too long for its three rows
-/// in the band at its widest is cut there, and says itself whole on hover. Sales merging Shared, Shared and Lib
-/// named at length, leaves `amount`'s type unsettled.
 #[test]
 fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
     let (shared, lib) =
@@ -5511,9 +4749,6 @@ fn an_unsettled_line_cut_in_the_band_says_itself_whole_on_hover() {
     }
 }
 
-/// 399-L, in light and dark: no overlay is left catching the canvas's keys once the chooser closes.
-/// Opened by a click and closed by Escape, it leaves Order's result selected; then Delete is refused
-/// as on any result, Escape lets go of the result, and Tab reaches the scene's results again.
 #[test]
 fn once_the_chooser_closes_the_canvas_has_its_keys_again() {
     use egui::{Key, Modifiers as M};
@@ -5533,9 +4768,6 @@ fn once_the_chooser_closes_the_canvas_has_its_keys_again() {
     }
 }
 
-/// 399-L: a path reads by its names, each whole, joined by ` › ` as every path is, never split where
-/// a name holds `::`: Sales named Sales::EU shows so on the band's path, and in the path of Order's
-/// source in Properties, as a screen reader is told it too.
 #[test]
 fn a_name_holding_colons_stays_whole_in_each_path() {
     let (mut h, sales, _, _) = sales_open(ThemeKind::Light);
@@ -5549,8 +4781,6 @@ fn a_name_holding_colons_stays_whole_in_each_path() {
     h.get_by_label(&format!("Local · {path}"));
 }
 
-/// A note left open on another diagram is not drawn while the tab shows Effective contents, so it
-/// takes no Escape there: the key gives up the attribute begun in Properties (AR-1022).
 #[test]
 fn a_note_open_on_another_diagram_takes_no_escape_from_properties() {
     let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
