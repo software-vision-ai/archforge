@@ -337,6 +337,11 @@ colour for its name.
   version's details takes its place, when you close its tab, and when you go to Home or another project.
   Text that fits is taken, as one undo step. Refused text is dropped, and the reason shows at the top left
   of what you see then. After Home or another project, it shows when you come back.
+- The same goes when an agent removes the diagram, or takes the box off it. When the element itself is
+  removed, the text goes with it.
+- While Archforge loads another version, such text waits, and the diagram keeps the old name until the loading
+  is over. Then the text goes into your current work. When you switched to another branch or restored a version,
+  it isn't written, and Archforge shows you what you had typed.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object

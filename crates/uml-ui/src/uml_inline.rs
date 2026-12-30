@@ -9,6 +9,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::canvas::{CARD_ROW, DETAIL_ZOOM, View};
 use archforge_shell_api::cx::{Ctx, Request};
 use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::notation_ui::EndedText;
 use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
@@ -309,26 +310,12 @@ fn cancel(cx: &mut Ctx) {
 
 fn commit(cx: &mut Ctx, next: bool) {
     let Some(mut inline) = uml(cx.notation_states).and_then(|uml| uml.inline.clone()) else { return };
-    if inline.edit.target.is_none() && inline.edit.name.trim().is_empty() && inline.ty.trim().is_empty() {
+    if blank(&inline) {
         cancel(cx);
         return;
     }
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    match resolve(store, &inline) {
-        Ok(ty) => inline.edit.ty = ty,
-        Err(e) => {
-            inline.refused = Some(e);
-            inline.field = InlineField::Type;
-            inline.focus = next;
-            if let Some(uml) = uml_mut(cx.notation_states) {
-                uml.inline = Some(inline);
-            }
-            return;
-        }
-    }
-    let (cmd, params) = crate::uml_panel::command_of(&inline.edit);
-    match crate::uml_panel::write_in_sight(cx, &inline.edit, cmd, params) {
-        Ok(_) => {
+    match write(cx, &mut inline) {
+        Ok(()) => {
             cx.canvas.notice = None;
             if next && inline.edit.target.is_none() {
                 let (class, kind) = (inline.edit.class, inline.edit.kind);
@@ -339,9 +326,9 @@ fn commit(cx: &mut Ctx, next: bool) {
                 cancel(cx);
             }
         }
-        Err(e) => {
-            inline.refused = Some(e);
-            inline.field = InlineField::Name;
+        Err((field, why)) => {
+            inline.refused = Some(why);
+            inline.field = field;
             inline.focus = next;
             if let Some(uml) = uml_mut(cx.notation_states) {
                 uml.inline = Some(inline);
@@ -350,16 +337,33 @@ fn commit(cx: &mut Ctx, next: bool) {
     }
 }
 
-pub(crate) fn end_away_from(cx: &mut Ctx, shown: Option<Uuid>) {
-    if uml(cx.notation_states).and_then(|uml| uml.inline.as_ref()).is_none_or(|inline| shown == Some(inline.diagram)) {
-        return;
+fn blank(inline: &InlineMember) -> bool {
+    inline.edit.target.is_none() && inline.edit.name.trim().is_empty() && inline.ty.trim().is_empty()
+}
+
+fn write(cx: &mut Ctx, inline: &mut InlineMember) -> Result<(), (InlineField, String)> {
+    if let Some(session) = cx.session.as_ref() {
+        inline.edit.ty = resolve(session.doc(), inline).map_err(|why| (InlineField::Type, why))?;
     }
-    let focused = cx.canvas.focused;
-    commit(cx, false);
-    if let Some(refused) = uml_mut(cx.notation_states).and_then(|uml| uml.inline.take()).and_then(|inline| inline.refused) {
-        cx.canvas.notice = Some(refused);
+    let (cmd, params) = crate::uml_panel::command_of(&inline.edit);
+    crate::uml_panel::write_in_sight(cx, &inline.edit, cmd, params).map(|_| ()).map_err(|why| (InlineField::Name, why))
+}
+
+fn on_its_card(cx: &Ctx, inline: &InlineMember, shown: Option<Uuid>) -> bool {
+    let drawn = |store: &Store| draft(inline, store).and_then(|(class, ..)| card_node(cx, store, class)).is_some();
+    shown == Some(inline.diagram) && cx.session.as_ref().is_some_and(|s| drawn(s.doc()))
+}
+
+pub(crate) fn end_away_from(cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
+    let away = uml(cx.notation_states).and_then(|uml| uml.inline.as_ref()).is_some_and(|inline| !on_its_card(cx, inline, shown));
+    let ended = uml_mut(cx.notation_states).and_then(|uml| uml.inline.take_if(|_| away));
+    if cx.panels.menu == Some(menus::INLINE_TYPE) && uml(cx.notation_states).is_none_or(|uml| uml.inline.is_none()) {
+        cx.panels.menu = None;
     }
-    cx.canvas.focused = focused;
+    let mut inline = ended.filter(|inline| !blank(inline))?;
+    let typed = [&inline.edit.name, &inline.ty].map(|text| text.trim()).into_iter().filter(|text| !text.is_empty());
+    let text = typed.collect::<Vec<_>>().join(": ");
+    Some(EndedText { text, take: Box::new(move |cx| write(cx, &mut inline).map_err(|(_, why)| why)) })
 }
 
 fn to_properties(cx: &mut Ctx) {

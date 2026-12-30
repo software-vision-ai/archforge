@@ -371,6 +371,7 @@ str		A change arrived after the branch changed, so it was not written.	A change 
 str		The opening stopped without an answer	The opening stopped without an answer
 str		Chat did not finish in time, so nothing was changed.	Chat did not finish in time, so nothing was changed.
 str		The reading stopped without an answer, so nothing was changed.	The reading stopped without an answer, so nothing was changed.
+str		This was typed while another version was loading, so it was not written: “{text}”	This was typed while another version was loading, so it was not written: “{text}”
 str		The change did not finish, so the project is as it was.	The change did not finish, so the project is as it was.
 str		Archforge could not tell whether the last change finished. Nothing more was written. Close the project and reopen it.	Archforge could not tell whether the last change finished. Nothing more was written. Close the project and reopen it.
 str		The project shown changed after this request was sent, so it was not run. Look at what is shown now and send it again.	The project shown changed after this request was sent, so it was not run. Look at what is shown now and send it again.

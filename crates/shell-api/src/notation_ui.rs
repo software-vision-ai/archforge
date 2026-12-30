@@ -271,6 +271,11 @@ impl MenuId {
     }
 }
 
+pub struct EndedText {
+    pub text: String,
+    pub take: Box<dyn FnOnce(&mut Ctx) -> Result<(), String>>,
+}
+
 pub trait NotationUi: Sync {
     fn metamodel(&self) -> u16;
 
@@ -439,8 +444,9 @@ pub trait NotationUi: Sync {
         let _ = (cx, ui);
         false
     }
-    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) {
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
         let _ = (cx, shown);
+        None
     }
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {
         let _ = ui;

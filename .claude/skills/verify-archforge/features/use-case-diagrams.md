@@ -145,7 +145,10 @@ the same actor stands on any number of them.
   project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it.
   Refused text is dropped, and the reason stands at the top left of what shows then, after Home or another project
   once the project shows again. The field does not open again with its diagram. An n-ary association or a link
-  still being drawn ends too. While a field is open, another version cannot be picked, "Finish or cancel your edit
+  still being drawn ends too. A member's type menu closes with its field. When an agent removes the diagram or
+  takes the figure off it, the text is taken as well, and with the element it goes unsaid. While another version
+  loads, the text waits and is taken into current work; after a switch to another branch or a Restore it is not
+  written, and the notice quotes it. While a field is open, another version cannot be picked, "Finish or cancel your edit
   first.", and a name, a note's text, a member or an editor of Properties that is out of sight is shown again: the
   diagram moves to it, or Models or Properties opens. Ctrl+Z in an open name field undoes only what was typed since
   it was opened for this element.

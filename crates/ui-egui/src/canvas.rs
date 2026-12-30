@@ -113,7 +113,9 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     if std::mem::take(&mut shell.canvas.reopen_pending)
         && let Some(id) = shell.canvas.active
     {
+        let said = shell.canvas.notice.take();
         open(shell, id);
+        shell.canvas.notice = shell.canvas.notice.take().or(said);
     }
     let tabs = Rect::from_min_size(r.min, vec2(r.width(), TABS));
     let canvas_rect = Rect::from_min_max(pos2(r.left(), tabs.bottom()), r.max);

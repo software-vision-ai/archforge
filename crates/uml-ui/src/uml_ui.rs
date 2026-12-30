@@ -17,7 +17,7 @@ use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
-    Added, Agent, ChatKind, Detail, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
+    Added, Agent, ChatKind, Detail, EndedText, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
 
 fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
@@ -1495,13 +1495,13 @@ impl NotationUi for UmlUi {
         crate::uml_sets::chord_pressed(cx, ui)
     }
 
-    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) {
-        crate::uml_inline::end_away_from(cx, shown);
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
         if shown.is_none()
             && let Some(uml) = uml_mut(cx.notation_states)
         {
             (uml.nary, uml.link) = (None, None);
         }
+        crate::uml_inline::end_away_from(cx, shown)
     }
 
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {

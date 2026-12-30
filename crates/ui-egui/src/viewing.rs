@@ -104,7 +104,9 @@ impl Shell {
             self.give_up(Some(e.to_string()));
             return;
         }
-        self.end_hold();
+        crate::editing::end_away_from(self, None);
+        let typed = self.finish_hold();
+        let refused = crate::editing::take(self, typed);
         let showing = self.canvas.active;
         let Some(session) = self.session.take() else { return };
         let mut set_aside = std::mem::replace(&mut self.notation_states, crate::notation_ui::NotationStates::new(self.notation_uis));
@@ -123,6 +125,9 @@ impl Shell {
         self.session = Some(preview);
         self.session_replaced();
         self.open_in_version(showing);
+        if refused.is_some() {
+            self.canvas.notice = refused;
+        }
     }
 
     fn open_in_version(&mut self, showing: Option<Uuid>) {

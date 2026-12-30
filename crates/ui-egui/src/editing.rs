@@ -10,10 +10,14 @@ pub(crate) use archforge_shell_api::editing::Action;
 pub use archforge_shell_api::editing::{Corner, ElementMenu, Gesture, NodeRename, NoteEdit, diagrams_showing};
 pub(crate) use archforge_shell_api::editing::{ask_delete_cx, element_of, hit, nodes_of, select_cx, unit_rect, unplace_cx, uuid};
 use archforge_shell_api::editing::{ask_delete_of, remove_or_ask_cx};
+use archforge_shell_api::kinds::{DiagramKind, kind_of};
+use archforge_shell_api::notation_ui::EndedText;
+use archforge_shell_api::panels::run_cx;
 
 use crate::canvas::{CARD_FIRST_ROW, CARD_HEADER, CARD_ROW, Tool, View};
+use crate::cx::Ctx;
 use crate::home::{control, named_control};
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
@@ -887,15 +891,8 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
 
 fn commit_note(shell: &mut Shell, entered: bool) {
     let Some(edit) = shell.canvas.note_edit.clone() else { return };
-    let current = shell.session.as_ref().and_then(|s| {
-        s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
-    });
-    if current.is_some_and(|now| !edit.retyped(&now)) {
-        shell.canvas.note_edit = None;
-        return;
-    }
-    match crate::panels::run(shell, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })) {
-        Ok(_) => shell.canvas.note_edit = None,
+    match if note_retyped(shell, &edit) { shell.cx(|cx| take_note(cx, &edit)) } else { Ok(()) } {
+        Ok(()) => shell.canvas.note_edit = None,
         Err(e) => {
             if let Some(ne) = shell.canvas.note_edit.as_mut() {
                 ne.refused = Some(e);
@@ -903,6 +900,17 @@ fn commit_note(shell: &mut Shell, entered: bool) {
             }
         }
     }
+}
+
+fn note_retyped(shell: &Shell, edit: &NoteEdit) -> bool {
+    let now = shell.session.as_ref().and_then(|s| {
+        s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
+    });
+    edit.retyped(&now.unwrap_or_default())
+}
+
+fn take_note(cx: &mut Ctx, edit: &NoteEdit) -> Result<(), String> {
+    run_cx(cx, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })).map(|_| ())
 }
 
 fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: f32) {
@@ -951,17 +959,8 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
 
 fn commit_rename(shell: &mut Shell, entered: bool) {
     let Some(r) = shell.canvas.rename.clone() else { return };
-    let current = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
-    if current.is_some_and(|now| !r.retyped(&now)) {
-        shell.canvas.rename = None;
-        return;
-    }
-    let kind = shell.session.as_ref().and_then(|s| {
-        let d = s.doc().by_uuid(r.node).and_then(|n| archforge_diagram::diagram_of(s.doc(), n))?;
-        crate::kinds::kind_of(shell, s.doc(), d)
-    });
-    let Some(kind) = kind else { return };
-    match shell.cx(|cx| kind.rename(cx, r.element, r.text.trim())) {
+    let kinds = shell.kinds;
+    match if name_retyped(shell, &r) { shell.cx(|cx| take_name(cx, kinds, &r)) } else { Ok(()) } {
         Ok(()) => shell.canvas.rename = None,
         Err(e) => {
             if let Some(rename) = shell.canvas.rename.as_mut() {
@@ -972,33 +971,59 @@ fn commit_rename(shell: &mut Shell, entered: bool) {
     }
 }
 
+fn name_retyped(shell: &Shell, r: &NodeRename) -> bool {
+    let now = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
+    r.retyped(&now.unwrap_or_default())
+}
+
+fn take_name(cx: &mut Ctx, kinds: &[&'static dyn DiagramKind], r: &NodeRename) -> Result<(), String> {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Ok(()) };
+    let name = r.text.trim();
+    let drawn_on = store.by_uuid(r.node).and_then(|n| archforge_diagram::diagram_of(store, n));
+    if let Some(kind) = drawn_on.and_then(|d| kind_of(kinds, store, d)) {
+        return kind.rename(cx, r.element, name);
+    }
+    let named = store.by_uuid(r.element).and_then(|e| crate::notation_ui::of(cx.notation_uis, store, e)?.rename(store, e));
+    let Some((cmd, key)) = named else { return Ok(()) };
+    run_cx(cx, cmd, json!({ key: r.element.to_string(), "name": name })).map(|_| ())
+}
+
+pub(crate) fn take(shell: &mut Shell, ended: Vec<EndedText>) -> Option<String> {
+    let refused: Vec<String> = shell.cx(|cx| ended.into_iter().filter_map(|text| (text.take)(cx).err()).collect());
+    (!refused.is_empty()).then(|| refused.join("\n"))
+}
+
+pub(crate) fn not_written(ended: &[EndedText]) -> Option<String> {
+    let said = tr("This was typed while another version was loading, so it was not written: “{text}”");
+    let lost: Vec<String> = ended.iter().filter(|ended| !ended.text.is_empty()).map(|ended| fmt(&said, &[("text", &ended.text)])).collect();
+    (!lost.is_empty()).then(|| lost.join("\n"))
+}
+
 pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
     let away = |node: Uuid| {
         let store = shell.session.as_ref().map(|s| s.doc());
         store.is_some_and(|s| shown.is_none() || s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != shown)
     };
-    let name = shell.canvas.rename.as_ref().is_some_and(|r| away(r.node));
-    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| away(n.node));
-    if name {
-        commit_rename(shell, false);
-        if let Some(refused) = shell.canvas.rename.take().and_then(|r| r.refused) {
-            shell.canvas.notice = Some(refused);
-        }
+    let name = shell.canvas.rename.take_if(|r| away(r.node));
+    let note = shell.canvas.note_edit.take_if(|n| away(n.node));
+    let mut ended = Vec::new();
+    if let Some(name) = name.filter(|r| name_retyped(shell, r)) {
+        let kinds = shell.kinds;
+        ended.push(EndedText { text: name.text.trim().to_string(), take: Box::new(move |cx| take_name(cx, kinds, &name)) });
     }
-    if note {
-        commit_note(shell, false);
-        if let Some(refused) = shell.canvas.note_edit.take().and_then(|n| n.refused) {
-            shell.canvas.notice = Some(refused);
-        }
+    if let Some(note) = note.filter(|n| note_retyped(shell, n)) {
+        ended.push(EndedText { text: note.text.trim().to_string(), take: Box::new(move |cx| take_note(cx, &note)) });
     }
     let shown = shown.and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
     if std::mem::replace(&mut shell.drawn_diagram, shown) != shown {
         (shell.canvas.gesture, shell.canvas.minimap_drag) = (None, None);
     }
     let uis = shell.notation_uis;
-    shell.cx(|cx| {
-        uis.iter().for_each(|ui| ui.end_away_from(cx, shown));
-    });
+    shell.cx(|cx| ended.extend(uis.iter().filter_map(|ui| ui.end_away_from(cx, shown))));
+    let free = shell.holding.when_free(ended);
+    if let Some(refused) = take(shell, free) {
+        shell.canvas.notice = Some(refused);
+    }
 }
 
 pub(crate) fn unplace(shell: &mut Shell, nodes: Vec<Uuid>) {
@@ -1771,7 +1796,7 @@ fn remove_lines_here(shell: &mut Shell, d: Obj) {
 
 pub fn retain_valid(state: &mut crate::canvas::State, store: &Store) {
     let alive = |id: &Uuid| store.by_uuid(*id).is_some_and(|o| store.is_alive(o));
-    if state.rename.as_ref().is_some_and(|r| !alive(&r.node) || !alive(&r.element)) {
+    if state.rename.as_ref().is_some_and(|r| !alive(&r.element)) {
         state.rename = None;
     }
     if state.note_edit.as_ref().is_some_and(|ne| !alive(&ne.node)) {

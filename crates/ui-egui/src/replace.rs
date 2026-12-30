@@ -407,7 +407,10 @@ impl Shell {
             tab.close_error = Some(crate::CloseError::Said(why.clone()));
         }
         self.save_error = Some(why);
-        self.holding.keep_until_closed();
+        let typed = self.holding.keep_until_closed();
+        if let Some(refused) = crate::editing::take(self, typed) {
+            self.canvas.notice = Some(refused);
+        }
         Stage::Unknown
     }
 
@@ -429,6 +432,13 @@ impl Shell {
         self.session = Some(session);
         self.notation_states.history_replaced();
         self.session_replaced();
-        self.end_hold();
+        crate::editing::end_away_from(self, crate::canvas::drawn_diagram(self));
+        if let Some(session) = &self.session {
+            crate::canvas::retain_valid(&mut self.canvas, session.doc());
+        }
+        let typed = self.finish_hold();
+        if let Some(lost) = crate::editing::not_written(&typed) {
+            self.canvas.notice = Some(lost);
+        }
     }
 }

@@ -372,6 +372,7 @@ str		A change arrived after the branch changed, so it was not written.	ブラン
 str		The opening stopped without an answer	開く処理が応答なしで終了しました
 str		Chat did not finish in time, so nothing was changed.	チャットが時間内に完了しなかったため、何も変更していません。
 str		The reading stopped without an answer, so nothing was changed.	読み取りが応答なしで止まったため、何も変更していません。
+str		This was typed while another version was loading, so it was not written: “{text}”	別のバージョンの読み込み中に入力されたため、書き込まれませんでした：「{text}」
 str		The change did not finish, so the project is as it was.	変更は完了しなかったため、プロジェクトは元のままです。
 str		Archforge could not tell whether the last change finished. Nothing more was written. Close the project and reopen it.	最後の変更が完了したかどうかを確認できませんでした。これ以上は書き込んでいません。プロジェクトを閉じて、開き直してください。
 str		The project shown changed after this request was sent, so it was not run. Look at what is shown now and send it again.	このリクエストの送信後に表示中のプロジェクトが変わったため、実行しませんでした。現在の表示を確認して、もう一度送信してください。
