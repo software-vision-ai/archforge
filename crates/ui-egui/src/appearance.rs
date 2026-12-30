@@ -511,6 +511,7 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
     let size = vec2(240.0, 12.0 + 140.0 + 10.0 + 14.0 + 12.0 + FIELD + 10.0 + FIELD + 12.0);
     let left = (anchor.right() - size.x).clamp(panel.left() + 8.0, (panel.right() - size.x - 8.0).max(panel.left() + 8.0));
     let card = ux::drop_rect(ui, anchor, left, size);
+    shell.panels.draws_menu();
     let (apply, cancel) = ux::overlay(ui, widgets::egui_id("workspace.appearance.picker.layer"), card, |ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, card, 8.0, p.shadow);

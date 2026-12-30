@@ -432,22 +432,7 @@ pub fn drop_rect(ui: &egui::Ui, anchor: Rect, left: f32, size: egui::Vec2) -> Re
     if below.bottom() > window.bottom() - 8.0 && above.top() >= window.top() + 8.0 { above } else { below }
 }
 
-fn overlaid_id() -> egui::Id {
-    crate::widgets::egui_id("archforge.overlaid")
-}
-
-pub fn overlaid(ctx: &egui::Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(overlaid_id())).is_some_and(|drawn| drawn + 1 >= pass)
-}
-
 pub fn overlay<R>(ui: &egui::Ui, id: egui::Id, r: Rect, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let pass = ui.ctx().cumulative_pass_nr();
-    ui.ctx().data_mut(|d| d.insert_temp(overlaid_id(), pass));
-    floating(ui, id, r, add)
-}
-
-pub fn floating<R>(ui: &egui::Ui, id: egui::Id, r: Rect, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let ctx = ui.ctx().clone();
     let layer = egui::LayerId::new(egui::Order::Foreground, id);
     let state = egui::AreaState {

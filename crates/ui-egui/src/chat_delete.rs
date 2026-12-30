@@ -677,7 +677,7 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let left = (r.center().x - width / 2.0).min(right - width).max(r.left() + edge);
     let m = Rect::from_min_size(pos2(left, bottom - height), vec2(width, height));
     let p2 = *p;
-    let over = ux::floating(ui, widgets::egui_id("workspace.chat.toast.layer"), m, |ui| {
+    let over = ux::overlay(ui, widgets::egui_id("workspace.chat.toast.layer"), m, |ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p2.shadow);
         paint.rect_filled(m, 8.0, p2.text);

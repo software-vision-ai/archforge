@@ -43,6 +43,7 @@ pub struct State {
     pub name: Option<NameEdit>,
     pub menu: Option<MenuId>,
     menu_at_start: bool,
+    menu_drawn: bool,
     menu_out_of_sight: bool,
     pub menu_unanswered: Option<MenuId>,
     pub escape_elsewhere: bool,
@@ -319,11 +320,11 @@ pub fn keys_at_start(ui: &egui::Ui) -> Option<egui::Id> {
 }
 
 impl State {
-    pub fn begin_frame(&mut self, menu_drawn: bool) {
+    pub fn begin_frame(&mut self) {
         if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
             self.close_menu();
         }
-        self.menu_out_of_sight = self.menu_at_start && !menu_drawn;
+        self.menu_out_of_sight = self.menu_at_start && !std::mem::take(&mut self.menu_drawn);
         self.menu_at_start = self.menu.is_some() || self.picker.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
@@ -335,6 +336,10 @@ impl State {
 
     pub fn menu_open_this_frame(&self) -> bool {
         self.menu_open() || (self.menu_at_start && !self.menu_out_of_sight)
+    }
+
+    pub fn draws_menu(&mut self) {
+        self.menu_drawn = true;
     }
 
     pub fn close_menu(&mut self) {
@@ -656,7 +661,7 @@ pub fn editable_select_cx(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui
         }
     }
     if cx.panels.menu == Some(c.menu)
-        && let Some(k) = ux::overlay(ui, widgets::egui_id(&format!("{}.menu.layer", c.id)), list, |ui| combo_menu(cx, ui, p, field, list, c))
+        && let Some(k) = menu_layer(cx, ui, &format!("{}.menu", c.id), list, |cx, ui| combo_menu(cx, ui, p, field, list, c))
     {
         out = ComboOut::Pick(k);
     }
@@ -699,6 +704,11 @@ fn combo_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, c
         cx.panels.menu = None;
     }
     picked
+}
+
+pub fn menu_layer<R>(cx: &mut Ctx, ui: &egui::Ui, id: &str, r: Rect, add: impl FnOnce(&mut Ctx, &mut egui::Ui) -> R) -> R {
+    cx.panels.draws_menu();
+    ux::overlay(ui, widgets::egui_id(&format!("{id}.layer")), r, |ui| add(cx, ui))
 }
 
 pub fn menu_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
@@ -790,7 +800,7 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         unseen,
         ..MenuRows::default()
     };
-    let picked = ux::overlay(ui, widgets::egui_id(&format!("{id}.layer")), m, |ui| {
+    let picked = menu_layer(cx, ui, id, m, |cx, ui| {
         let paint = ui.painter().clone();
         menu_card(&paint, p, m);
         let under = Rect::from_min_max(pos2(m.left(), m.top() + head), m.max);
@@ -838,7 +848,7 @@ struct MenuRows<'a> {
 
 fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, rows: MenuRows<'_>, wanted: f32) -> Option<usize> {
     let r = menu_rect(ui, anchor, vec2(menu_width(ui, anchor, wanted), 8.0 + rows.items.len() as f32 * MENU_ROW), 8.0 + MENU_ROW);
-    ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), r, |ui| {
+    menu_layer(cx, ui, id, r, |cx, ui| {
         menu_card(ui.painter(), p, r);
         menu_body(cx, ui, p, &[anchor, r], r, id, rows)
     })

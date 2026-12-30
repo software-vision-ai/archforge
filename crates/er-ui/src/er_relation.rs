@@ -11,7 +11,7 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{
-    FIELD, FieldOut, PAD, ROW, check_cx, control_cx, edit_field_cx, focus_ring, name_field_cx, run_cx, section_cx, select_field_cx,
+    FIELD, FieldOut, PAD, ROW, check_cx, control_cx, edit_field_cx, focus_ring, menu_layer, name_field_cx, run_cx, section_cx, select_field_cx,
 };
 
 const END_BUTTON: Vec2 = vec2(40.0, 26.0);
@@ -654,9 +654,7 @@ fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items:
     let height = 8.0 + items.len() as f32 * 30.0 + heading_h;
     let width = anchor.width().max(200.0);
     let m = ux::drop_rect(ui, anchor, anchor.right() - width, vec2(width, height));
-    ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
-        menu_body(cx, ui, p, anchor, m, id, items, heading, heading_h)
-    })
+    menu_layer(cx, ui, id, m, |cx, ui| menu_body(cx, ui, p, anchor, m, id, items, heading, heading_h))
 }
 
 #[allow(clippy::too_many_arguments)]

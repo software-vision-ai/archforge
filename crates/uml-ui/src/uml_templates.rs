@@ -8,7 +8,7 @@ use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
-use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx, text_field_cx};
+use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, menu_layer, run_cx, section_cx, select_field_cx, text_field_cx};
 
 const ID: &str = "workspace.properties.class.templateParameter";
 
@@ -378,7 +378,7 @@ fn kind_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, cu
         field.bottom() + 4.0
     };
     let m = Rect::from_min_size(pos2(left, top), vec2(width, height));
-    let picked = ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
+    let picked = menu_layer(cx, ui, id, m, |cx, ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);

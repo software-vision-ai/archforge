@@ -165,7 +165,7 @@ the same actor stands on any number of them.
   pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open, no key
   reaches the diagram or the rows. While a menu of the toolbar is open, such as More tools, none reaches the rows.
   A menu that no longer shows holds no keys: with the colour picker left open and Properties opened by keyboard,
-  Escape still gives up the card of a new attribute. Enter held down in the filter or the search selects the row and
+  Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects. Enter held down in the filter or the search selects the row and
   does not open its name. A click on a dialog, on the dimmed window around it, on the list of the search or of the
   versions, or on the menu of a row of Models leaves the keys where they were.
 
