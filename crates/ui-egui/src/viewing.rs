@@ -158,7 +158,7 @@ impl Shell {
         self.save_error = v.save_error;
         self.explorer = v.explorer;
         self.diagrams = v.diagrams;
-        let refused = v.refused.filter(|why| self.canvas.notice.as_ref() == Some(why));
+        let refused = v.refused.filter(|why| self.canvas.notice.as_ref().is_some_and(|said| said.starts_with(why)));
         self.canvas = v.canvas;
         if refused.is_some() {
             self.canvas.notice = refused;

@@ -975,6 +975,59 @@ fn a_reason_said_on_a_version_goes_back_with_the_person_unless_it_was_put_away()
     }
 }
 
+fn reason(what: &str) -> String {
+    let mut t = typing(what);
+    fill(&mut t.h, what, true);
+    press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+    notice(&t.h).expect("refused")
+}
+
+#[test]
+fn a_reason_is_read_beside_the_word_that_a_version_was_skipped() {
+    let mut lost = Vec::new();
+    let steps = |h: &mut Window| key(h, Key::ArrowLeft, Modifiers::COMMAND | Modifiers::ALT);
+    for (what, home) in KINDS.into_iter().flat_map(|what| [false, true].map(|home| (what, home))) {
+        let (why, case) = (reason(what), format!("{what}, Home clicked meanwhile {home}"));
+        let mut t = typing(what);
+        tap(&mut t.h, Key::Escape);
+        let host = std::sync::Arc::new(SavingHost::default());
+        t.h.state_mut().services.projects = Some(host.clone());
+        t.h.run_steps(2);
+        let rows = rows_now(&t.h);
+        steps(&mut t.h);
+        let reply = host.version_reads.lock().unwrap().pop().expect("the versions are read");
+        let versions = ["2026-11-06T15:05:00Z", "2026-11-05T15:05:00Z"].map(|date| version_row(date, None, (None, false), date)).into();
+        reply.send(Ok(archforge_ui_egui::VersionsPage { versions, more: false })).unwrap();
+        t.h.run_steps(3);
+        answer_read(&mut t.h, &host, Err(archforge_ui_egui::VersionReadError::Unavailable));
+        steps(&mut t.h);
+        t.h.run_steps(2);
+        open_field(&mut t, what);
+        fill(&mut t.h, what, true);
+        if home {
+            press(&mut t.h, "workspace.header.home");
+        }
+        answer_read(&mut t.h, &host, Ok(rows));
+        t.h.run_steps(3);
+        if home {
+            press(&mut t.h, "workspace.header.project.0");
+        } else {
+            assert_eq!(t.h.state().viewing(), Some("2026-11-05T15:05:00Z"), "{case}: skipped to");
+            let said = notice(&t.h).unwrap_or_default();
+            let both = said.contains(&why) && said.contains("can't be shown. Skipped to");
+            if !both || super::models::painted_whole(&t.h, &said).is_none() {
+                lost.push(format!("{case}: the version says {said:?}, not {why:?}"));
+            }
+            assert!(t.h.state_mut().back_to_current_work(), "{case}");
+        }
+        t.h.run_steps(3);
+        if notice(&t.h).as_ref() != Some(&why) || !reads(&t.h) {
+            lost.push(format!("{case}: current work says {:?}, not {why:?}", notice(&t.h)));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
 #[test]
 fn a_text_typed_in_a_hold_that_only_closing_ends_is_dropped_with_a_word() {
     let mut lost = Vec::new();

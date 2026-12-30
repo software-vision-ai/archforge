@@ -144,7 +144,9 @@ the same actor stands on any number of them.
   details takes the diagram's place, when its tab is closed, the last one too, and on the way to Home or another
   project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it. Refused
   text is dropped, and the reason stands at the top left of what shows then, after Home or another project once the
-  project shows again. A double click on what shows next leaves the reason there. It goes when another tab opens or
+  project shows again. When a step skipped a version that can't be shown, the reason stands above the toolbar of the
+  version it went to, over the words that say so, and goes back to current work without them. A double click on what
+  shows next leaves the reason there. It goes when another tab opens or
   when the next name, note or member is opened for typing, a name in Models too, or as Name in Properties is typed. A
   skill's tab starts lower while the reason needs more than one line. The field does not open again with its diagram.
   An n-ary association or a link still being drawn ends too. A member's type menu closes with its field. When an agent
