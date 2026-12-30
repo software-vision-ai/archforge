@@ -171,7 +171,8 @@ the same actor stands on any number of them.
   version list and a dialog, and closes once a result is chosen there or a diagram is created, so what is selected
   then has the keys. F10 closes it. Enter held down in the filter or the search selects the row and
   does not open its name. A click on a dialog, on the dimmed window around it, on the list of the search or of the
-  versions, or on the menu of a row of Models leaves the keys where they were.
+  versions, on the menu of a row of Models, or on the title strip and the header with its search, version and
+  Settings leaves the keys where they were.
 
 ## How to get to it (user POV)
 
@@ -452,6 +453,9 @@ package.
     then Delete: the question comes again and the figure is still there. The same with Settings (ctrl+comma) and
     `settings.close`. Click the figure, press Shift+Delete, click `workspace.explorer.delete.cancel` and press Delete:
     the figure goes off the diagram; undo.
+  - The header: click the row of `Member`, click `workspace.header.version` and press Escape, then F2:
+    `workspace.explorer.rename` opens. Escape. Click the row of `Member`, click `workspace.tools.grid`, then F2:
+    `workspace.canvas.rename` opens. Escape, and click the grid button again.
   - The filter: click the figure, click `workspace.explorer.filter`, type `Member`, press Enter, then Delete: the
     question comes (`workspace.explorer.delete.cancel`). Cancel: the figure is still there. F2 opens the name in
     Models; Escape. The same with Escape in place of Enter after the filter's text. Then type `Desk` as the filter

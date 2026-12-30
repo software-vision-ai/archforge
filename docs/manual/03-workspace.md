@@ -328,7 +328,7 @@ colour for its name.
 - What is selected decides whether the diagram or **Models** gets the arrow keys, Enter, Delete, F2 and
   Select all. What the search or an agent selects on the open diagram needs no click on the canvas first.
   After you click in **Models** or use its filter field, the row selected there gets them, also when the
-  diagram shows the same element. While several things are selected, or a note, a line or anything else
+  diagram shows the same element. A click on the header, the menu bar or a dialog changes nothing about that. While several things are selected, or a note, a line or anything else
   without a row in **Models**, the diagram gets them. An element that the open diagram does not show keeps
   the arrow keys, Delete and F2 in **Models** until you click the canvas, and so does any element with a row
   there while a skill is open. While a menu of **Properties** or **Chat**, **More tools** or **More** (…)

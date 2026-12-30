@@ -739,10 +739,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         commit_rename(shell);
         shell.explorer.rename = None;
     }
-    let on_menu = shell.menu_bar.pressed;
     let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.any_pressed()));
     let on_window = |at| ui.ctx().layer_id_at(at) == Some(ui.layer_id());
-    if !on_menu && pressed.is_some_and(|at| !r.contains(at) && on_window(at)) {
+    if pressed.is_some_and(|at| at.y >= r.top() && !r.contains(at) && on_window(at)) {
         shell.explorer.focused = false;
     }
     let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click()).accessible_name(tr("Models"));
