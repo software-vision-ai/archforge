@@ -14,19 +14,33 @@ pub(crate) struct Cleared(());
 
 impl Shell {
     pub(crate) fn editing(&self) -> bool {
-        let (c, e) = (&self.canvas, &self.explorer);
-        let canvas = c.rename.is_some() || c.note_edit.is_some() || c.gesture.is_some() || c.minimap_drag.is_some();
-        canvas
-            || e.rename.is_some()
-            || e.dragging.is_some()
-            || panels::editing(&self.panels, &self.notation_states)
-            || version_chip::dialog_open(self)
+        let typing = self.canvas.rename.is_some() || self.canvas.note_edit.is_some() || self.explorer.rename.is_some();
+        typing || self.dragging_drawing_or_asked() || panels::editing(&self.panels, &self.notation_states)
+    }
+
+    fn dragging_drawing_or_asked(&self) -> bool {
+        let dragging = self.canvas.gesture.is_some() || self.canvas.minimap_drag.is_some() || self.explorer.dragging.is_some();
+        dragging || self.notation_states.drawing() || version_chip::dialog_open(self)
     }
 
     pub(crate) fn end_refusal_with_its_edit(&mut self) {
-        if !self.canvas.refused_by_edit || self.editing() {
+        if self.canvas.refused_by_edit && !self.editing() {
+            self.take_refusal_back();
+        }
+    }
+
+    pub(crate) fn end_refusal_out_of_sight(&mut self) {
+        if !self.canvas.refused_by_edit || self.edit_to_show || self.field_to_show.is_some() {
             return;
         }
+        if self.dragging_drawing_or_asked() || self.registry.edit_in_sight() || crate::editing::field_in_sight(self) {
+            self.canvas.refused_edit_seen = true;
+        } else if self.canvas.refused_edit_seen {
+            self.take_refusal_back();
+        }
+    }
+
+    fn take_refusal_back(&mut self) {
         self.canvas.refused_by_edit = false;
         if self.canvas.notice_is_refused_step() {
             self.canvas.say_refused_step(None);

@@ -448,6 +448,11 @@ package.
     `workspace.explorers.diagrams`: Models opens with its field. The same with
     `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.skills`: Properties opens
     with the editor.
+  - The message goes as its field goes out of sight: on `Lending` leave the refused name open, pick the saved
+    version, and scroll the canvas until the figure is gone. `workspace.canvas.notice` goes, and the version does
+    not show. Pick the version again: the message and the field are back. The same with
+    `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.properties`, which folds it.
+    Escape ends each.
   - A field covered: on `Lending` double click the note, empty it and scroll the canvas until its field lies inside
     `workspace.minimap`. Pick the saved version and close the list with Escape: the message shows
     (`workspace.canvas.notice`), and in `ui.inspect` the rect of `workspace.canvas.note` meets neither that nor

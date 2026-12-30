@@ -274,7 +274,7 @@ come back. Before a version shows, Archforge makes sure nothing is left half don
 
 | When | What happens |
 |---|---|
-| A name or note is open for typing, or you are drawing or dragging something | The version doesn't show, and Archforge says *Finish or cancel your edit first.* If the open field is out of sight or covered, Archforge moves the diagram to show it, or opens **Models** or **Properties**, whichever holds it; while you drag something, only once you let go. Finish or cancel the edit: the message goes, and you can try again |
+| A name or note is open for typing, or you are drawing or dragging something | The version doesn't show, and Archforge says *Finish or cancel your edit first.* If the open field is out of sight or covered, Archforge moves the diagram to show it, or opens **Models** or **Properties**, whichever holds it; while you drag something, only once you let go. Finish or cancel the edit: the message goes, and you can try again. The message also goes when you put the field out of sight, for example when you scroll the diagram or fold **Properties**. The edit stays open, and the next step it stops shows the field and the message again |
 | You were typing a description in Properties | It is written to the model first. If the model refuses it, the version doesn't show and the reason is said |
 | Chat is changing the model | Archforge asks *Chat is still changing the model. Stop it and go on?* **Stop and go on** ends its reply, keeping what it has written so far, and shows the version; **Keep working** leaves everything as it was |
 | A restore or another change of the whole project is under way | The version doesn't show, and Archforge says *Wait for the change under way to finish.* |

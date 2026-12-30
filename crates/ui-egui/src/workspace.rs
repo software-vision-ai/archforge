@@ -153,6 +153,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         crate::diagrams::new_dialog(shell, ui, &p);
         crate::diagram_delete::dialog(shell, ui, &p);
         crate::notation_ui::dialogs(shell, ui, &p);
+        shell.end_refusal_out_of_sight();
         if shell.explorer.takers() != takers {
             shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
         }

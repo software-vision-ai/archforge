@@ -918,10 +918,10 @@ fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: 
     let paint = ui.painter().clone();
     let field = rect.shrink(6.0 * z);
     paint.rect_filled(field, 2.0 * z, p.surface);
-    widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.note", "field", field);
+    widgets::record_visible(ui, &mut shell.registry, NOTE, "field", field);
     let Some(ne) = shell.canvas.note_edit.as_mut() else { return };
     let fresh = std::mem::take(&mut ne.opened);
-    let id = widgets::egui_id("workspace.canvas.note");
+    let id = widgets::egui_id(NOTE);
     if fresh && ne.refused.is_none() {
         widgets::forget_typing(ui.ctx(), id);
     }
@@ -1429,7 +1429,9 @@ fn bring_into_view(shell: &mut Shell, node: Uuid, field: Option<Rect>, room: Rec
     }
 }
 
-const FIELDS: [&str; 4] = ["workspace.canvas.rename", "workspace.canvas.note", "workspace.canvas.member.name", "workspace.canvas.member.type"];
+const NOTE: &str = "workspace.canvas.note";
+
+const FIELDS: [&str; 4] = ["workspace.canvas.rename", NOTE, "workspace.canvas.member.name", "workspace.canvas.member.type"];
 
 const OVER_THE_CANVAS: [&str; 8] = [
     "workspace.canvas.notice",
@@ -1442,10 +1444,14 @@ const OVER_THE_CANVAS: [&str; 8] = [
     "workspace.canvas.effective.return",
 ];
 
+fn recorded<'a>(shell: &'a Shell, ids: &'a [&str]) -> impl Iterator<Item = Rect> + 'a {
+    let entries = shell.registry.entries().iter().filter(|e| ids.contains(&e.id.as_str()));
+    entries.map(|e| Rect::from_min_max(pos2(e.rect[0], e.rect[1]), pos2(e.rect[2], e.rect[3])))
+}
+
 fn over_the_canvas(shell: &Shell, canvas: Rect) -> Vec<Rect> {
-    let recorded = shell.registry.entries().iter().filter(|e| OVER_THE_CANVAS.contains(&e.id.as_str()));
-    let recorded = recorded.map(|e| Rect::from_min_max(pos2(e.rect[0], e.rect[1]), pos2(e.rect[2], e.rect[3])));
-    recorded.chain(crate::canvas::toolbar_box(shell, canvas)).chain(crate::version_chip::list_box(shell)).collect()
+    let over = recorded(shell, &OVER_THE_CANVAS).chain(crate::canvas::toolbar_box(shell, canvas));
+    over.chain(crate::version_chip::list_box(shell)).collect()
 }
 
 fn fits(part: Rect, room: Rect) -> bool {
@@ -1460,6 +1466,22 @@ fn beside(room: Rect, over: Rect) -> Vec<Rect> {
     sides.into_iter().filter(Rect::is_positive).collect()
 }
 
+fn clear_of(part: Rect, over: &[Rect]) -> Vec<Rect> {
+    over.iter().fold(vec![part], |parts, over| parts.into_iter().flat_map(|part| beside(part, *over)).collect())
+}
+
+fn drawn(shell: &Shell, id: &str) -> Option<Rect> {
+    shell.egui.read_response(widgets::egui_id(id)).map(|field| field.rect)
+}
+
+pub(crate) fn field_in_sight(shell: &Shell) -> bool {
+    let Some(canvas) = drawn(shell, "workspace.canvas") else { return false };
+    let over = over_the_canvas(shell, canvas);
+    let long_note = shell.registry.drew_since(0, widgets::egui_id(NOTE)).then(|| drawn(shell, NOTE)).flatten();
+    let mut fields = recorded(shell, &FIELDS).chain(long_note);
+    fields.any(|field| clear_of(field.intersect(canvas), &over).iter().any(Rect::is_positive))
+}
+
 pub(crate) fn show_field(shell: &mut Shell) {
     if shell.egui.input(|i| i.pointer.any_down()) {
         shell.edit_to_show |= shell.field_to_show.take().is_some();
@@ -1471,10 +1493,9 @@ pub(crate) fn show_field(shell: &mut Shell) {
         return;
     }
     let Some(node) = shell.field_to_show.take() else { return };
-    let drawn = |id: &str| shell.egui.read_response(widgets::egui_id(id)).map(|field| field.rect);
-    let Some(canvas) = drawn("workspace.canvas") else { return };
+    let Some(canvas) = drawn(shell, "workspace.canvas") else { return };
     let whole = |row: Rect, field: Rect| if row.union(field).width() <= canvas.width() { row.union(field) } else { row };
-    let Some(field) = FIELDS.iter().filter_map(|id| drawn(id)).reduce(whole) else { return };
+    let Some(field) = FIELDS.iter().filter_map(|id| drawn(shell, id)).reduce(whole) else { return };
     let over = if shell.canvas.notice_is_refused_step() { over_the_canvas(shell, canvas) } else { Vec::new() };
     let typed_in = shell.egui.memory(|m| FIELDS.iter().any(|id| m.has_focus(widgets::egui_id(id))));
     let caret = shell.egui.output(|o| o.ime.as_ref().map(|ime| ime.cursor_rect)).filter(|_| typed_in);
@@ -1483,9 +1504,8 @@ pub(crate) fn show_field(shell: &mut Shell) {
     if in_sight && !over.iter().any(|over| over.intersects(field)) {
         return;
     }
-    let free = over.iter().fold(vec![canvas], |rooms, over| rooms.into_iter().flat_map(|room| beside(room, *over)).collect());
     let better = |a: &Rect, b: &Rect| fits(field, *a).cmp(&fits(field, *b)).then(a.area().total_cmp(&b.area()));
-    let room = free.into_iter().max_by(better).unwrap_or(canvas);
+    let room = clear_of(canvas, &over).into_iter().max_by(better).unwrap_or(canvas);
     let size = field.size().min(room.size());
     let start = caret.map_or(field.min, |caret| field.min.max(caret.max - size));
     let (away, from) = (-canvas.min.to_vec2(), shell.canvas.pan);
