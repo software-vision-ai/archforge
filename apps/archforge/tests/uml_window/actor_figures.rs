@@ -1959,27 +1959,35 @@ fn an_actor_found_by_the_search_has_its_keys_where_it_shows() {
     }
 }
 
-#[test]
-fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
-    let ends = |h: &Window| match uml_of(h.state()).nary.as_ref() {
+pub(super) fn ends(h: &Window) -> usize {
+    match uml_of(h.state()).nary.as_ref() {
         Some(uml_nary::Nary::Draft { ends, .. }) => ends.len(),
         _ => 0,
-    };
+    }
+}
+
+pub(super) fn drawing(clicked: usize) -> (Window, BTreeMap<&'static str, String>, String) {
+    let Actors { mut h, made, .. } = actors(ThemeKind::Light);
+    let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
+    let d = run(&mut h, "diagram.add", of);
+    let [book, film] = ["Book", "Film"].map(|name| run(&mut h, "uml.class.add", json!({ "name": name, "package": made["Services"] })));
+    let cards = [(&made["Loan"], 100, 100), (&book, 400, 100), (&film, 100, 400)].map(|(class, x, y)| place(&mut h, &d, class, x, y));
+    open(&mut h, &d);
+    uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+    h.run();
+    for card in &cards[..clicked] {
+        let at = rect_of(&h, &node_id(card)).center();
+        click(&mut h, at);
+    }
+    assert_eq!(ends(&h), clicked);
+    (h, made, book)
+}
+
+#[test]
+fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
     for pressed in [Key::Backspace, Key::Delete] {
-        let Actors { mut h, made, .. } = actors(ThemeKind::Light);
-        let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
-        let d = run(&mut h, "diagram.add", of);
-        let book = run(&mut h, "uml.class.add", json!({ "name": "Book", "package": made["Services"] }));
-        let cards = [(&made["Loan"], 100), (&book, 400)].map(|(class, x)| place(&mut h, &d, class, x, 100));
-        open(&mut h, &d);
-        uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
-        h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
-        h.run();
-        for card in &cards {
-            let at = rect_of(&h, &node_id(card)).center();
-            click(&mut h, at);
-        }
-        assert_eq!(ends(&h), 2);
+        let (mut h, made, book) = drawing(2);
         let tree = rect_of(&h, &row(&made["Loan"]));
         let below = egui::pos2(tree.center().x, rect_of(&h, "workspace.canvas").bottom() - 30.0);
         click(&mut h, below);

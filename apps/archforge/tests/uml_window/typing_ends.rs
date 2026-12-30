@@ -257,3 +257,11 @@ fn a_refusal_to_leave_brings_the_open_field_into_sight() {
         assert!(clear_to_leave(h.state_mut(), None).is_ok(), "{case}: Escape cancels it");
     }
 }
+
+#[test]
+fn a_drawing_ends_as_a_version_s_details_cover_it() {
+    let (mut h, ..) = super::actor_figures::drawing(2);
+    assert!(clear_to_leave(h.state_mut(), None).is_err(), "a drawing in sight is an edit");
+    details(&mut h);
+    assert_eq!((super::actor_figures::ends(&h), clear_to_leave(h.state_mut(), None)), (0, Ok(())));
+}
