@@ -1,4 +1,7 @@
-use super::actor_figures::{Actors, RENAME, Window, empty, figures, id, node_id, note, notice, open, place, read, retype, revision, undo_label};
+use super::actor_figures::{
+    Actors, RENAME, Window, empty, ends, figures, id, node_id, note, notice, open, place, read, retype, revision, undo_label,
+};
+use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold, other_branch};
 use super::toolbars::press;
 use super::use_case_contexts::{at as object, doc, run, tap, typed, undo};
 use super::*;
@@ -9,6 +12,7 @@ use serde_json::json;
 
 const NOTE: &str = "workspace.canvas.note";
 const MEMBER: &str = "workspace.canvas.member.name";
+const KINDS: [&str; 4] = ["actor", "class", "note", "member"];
 
 struct Typing {
     h: Window,
@@ -47,21 +51,42 @@ fn typing(what: &str) -> Typing {
         }
     };
     open(&mut h, &here);
+    let mut t = Typing { h, here, node, element, skill, result, package: made["Services"].clone() };
+    open_field(&mut t, what);
+    t
+}
+
+fn open_field(t: &mut Typing, what: &str) {
     if what == "member" {
-        assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, id(&element), uml_panel::MemberKind::Attribute, None)));
-        h.run_steps(2);
+        let class = id(&t.element);
+        assert!(archforge_ui_egui::testing::cx(t.h.state_mut(), |cx| uml_inline::open(cx, class, uml_panel::MemberKind::Attribute, None)));
+        t.h.run_steps(2);
     } else {
-        let at = rect_of(&h, &node_id(&node)).center();
+        let at = rect_of(&t.h, &node_id(&t.node)).center();
         if what == "note" {
-            double_click(&mut h, at);
+            double_click(&mut t.h, at);
         } else {
-            click(&mut h, at);
-            tap(&mut h, Key::F2);
+            click(&mut t.h, at);
+            tap(&mut t.h, Key::F2);
         }
     }
-    let t = Typing { h, here, node, element, skill, result, package: made["Services"].clone() };
     assert!(fields(&t.h), "{what}: open");
-    t
+}
+
+fn fill(h: &mut Window, what: &str, refused: bool) {
+    if what == "member" {
+        typed(h, "rating");
+        if refused {
+            tap(h, Key::Tab);
+            typed(h, "Currency");
+        }
+    } else {
+        retype(h, if refused { " " } else { "rating" });
+    }
+}
+
+fn enter(h: &mut Window, what: &str) {
+    key(h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
 }
 
 fn fields(h: &Window) -> bool {
@@ -117,23 +142,15 @@ const WAYS: [(&str, Way); 5] = [
 
 #[test]
 fn a_text_still_typed_ends_whatever_takes_the_place_of_its_diagram() {
-    for (what, (way, go)) in ["actor", "class", "note", "member"].into_iter().flat_map(|what| WAYS.map(|way| (what, way))) {
+    for (what, (way, go)) in KINDS.into_iter().flat_map(|what| WAYS.map(|way| (what, way))) {
         for refused in [false, true] {
             for entered in [false, true] {
                 let mut t = typing(what);
                 let case = format!("{what}, {way}, refused {refused}, entered {entered}");
                 let was = text(&mut t, what);
-                if what == "member" {
-                    typed(&mut t.h, "rating");
-                    if refused {
-                        tap(&mut t.h, Key::Tab);
-                        typed(&mut t.h, "Currency");
-                    }
-                } else {
-                    retype(&mut t.h, if refused { " " } else { "rating" });
-                }
+                fill(&mut t.h, what, refused);
                 if entered {
-                    key(&mut t.h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+                    enter(&mut t.h, what);
                 }
                 go(&mut t);
                 t.h.run_steps(3);
@@ -163,7 +180,7 @@ fn a_text_still_typed_ends_whatever_takes_the_place_of_its_diagram() {
 
 #[test]
 fn a_text_taken_as_a_skill_shows_is_unsaved_work() {
-    for what in ["actor", "class", "note", "member"] {
+    for what in KINDS {
         let mut t = typing(what);
         t.h.state_mut().session.as_mut().unwrap().mark_saved().unwrap();
         retype(&mut t.h, "rating");
@@ -199,12 +216,8 @@ fn refused(what: &str) -> Typing {
 }
 
 fn refuse(h: &mut Window, what: &str) {
-    retype(h, if what == "member" { "rating" } else { " " });
-    if what == "member" {
-        tap(h, Key::Tab);
-        typed(h, "Currency");
-    }
-    key(h, Key::Enter, if what == "note" { Modifiers::COMMAND } else { Modifiers::NONE });
+    fill(h, what, true);
+    enter(h, what);
     assert!(fields(h), "{what}: refused");
 }
 
@@ -384,4 +397,304 @@ fn a_drawing_ends_as_a_version_s_details_cover_it() {
     assert!(clear_to_leave(h.state_mut(), None).is_err(), "a drawing in sight is an edit");
     details(&mut h);
     assert_eq!((super::actor_figures::ends(&h), clear_to_leave(h.state_mut(), None)), (0, Ok(())));
+}
+
+fn drawn_with_enter(h: &mut Window, cards: &[String]) -> bool {
+    tap(h, Key::Escape);
+    uml_of_mut(h.state_mut()).relation = uml_relate::Relate::NAry;
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("relationship");
+    h.run();
+    for card in cards {
+        let at = rect_of(h, &node_id(card)).center();
+        click(h, at);
+    }
+    assert_eq!(ends(h), cards.len());
+    tap(h, Key::Enter);
+    ends(h) == 0
+}
+
+#[test]
+fn the_type_menu_goes_with_its_field() {
+    let unpressed: [(&str, Way); 4] = [
+        ("a skill's tab shown by an agent", |t| open(&mut t.h, &t.skill.clone())),
+        ("a tab with Effective contents shown by an agent", |t| open(&mut t.h, &t.result.clone())),
+        ("its class removed", |t| _ = run(&mut t.h, "element.remove", json!({ "ids": [t.element] }))),
+        ("its card taken off the diagram", |t| _ = run(&mut t.h, "diagram.unplace", json!({ "nodes": [t.node] }))),
+    ];
+    let mut left = Vec::new();
+    for (way, go) in WAYS.into_iter().chain(unpressed) {
+        let mut t = typing("member");
+        let cards = [("Book", 600, 200), ("Film", 300, 500), ("Guide", 600, 360)].map(|(name, x, y)| {
+            let class = run(&mut t.h, "uml.class.add", json!({ "name": name, "package": t.package }));
+            place(&mut t.h, &t.here, &class, x, y)
+        });
+        fill(&mut t.h, "member", true);
+        press(&mut t.h, "workspace.canvas.member.type.menu");
+        assert!(t.h.state().panels.menu.is_some(), "{way}: the menu is open");
+        go(&mut t);
+        t.h.run_steps(3);
+        if fields(&t.h) || t.h.state().panels.menu.is_some() {
+            left.push(format!("{way}: {:?}", t.h.state().panels.menu));
+        }
+        t.h.state_mut().services.projects = None;
+        t.h.state_mut().state.show_explorer(Explorer::Models);
+        open(&mut t.h, &t.here.clone());
+        if !drawn_with_enter(&mut t.h, &cards) {
+            left.push(format!("{way}: Enter does not finish a drawing"));
+        }
+    }
+    assert!(left.is_empty(), "{left:#?}");
+}
+
+const ANOTHER: [&str; 2] = ["another version", "another branch"];
+
+fn held(what: &str, ending: &str) -> (Typing, std::sync::Arc<SavingHost>) {
+    let mut t = typing(what);
+    tap(&mut t.h, Key::Escape);
+    let host = std::sync::Arc::new(SavingHost::default());
+    t.h.state_mut().services.projects = Some(host.clone());
+    begin_hold(
+        &mut t.h,
+        match ending {
+            "another version" => "a version not read",
+            "another branch" => "a switch refused",
+            same => same,
+        },
+    );
+    open_field(&mut t, what);
+    (t, host)
+}
+
+fn over(t: &mut Typing, host: &SavingHost, ending: &str, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
+    match ending {
+        "another version" => answer_read(&mut t.h, host, Ok(rows)),
+        "another branch" => other_branch(&mut t.h, host, rows),
+        same => end_hold(&mut t.h, host, same),
+    }
+    assert!(!t.h.state().is_held(), "{ending}");
+}
+
+#[test]
+fn a_text_typed_while_the_project_is_held_is_taken_when_the_hold_is_over() {
+    let mut lost = Vec::new();
+    for (what, ending) in KINDS.into_iter().flat_map(|what| ENDS_AS_IT_WAS.into_iter().chain(ANOTHER).map(move |ending| (what, ending))) {
+        for refused in [false, true] {
+            for (entered, stays) in [(false, false), (true, false), (false, true)] {
+                if stays && ending != "another version" {
+                    continue;
+                }
+                let case = format!("{what}, {ending}, refused {refused}, entered {entered}, its diagram in sight {stays}");
+                let (mut t, host) = held(what, ending);
+                let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+                fill(&mut t.h, what, refused);
+                if entered {
+                    enter(&mut t.h, what);
+                }
+                if !stays {
+                    press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+                    t.h.run_steps(2);
+                    let now = (fields(&t.h), notice(&t.h), text(&mut t, what));
+                    if now != (false, None, was.clone()) {
+                        lost.push(format!("{case}: out of sight and held, {now:?}"));
+                    }
+                }
+                over(&mut t, &host, ending, rows);
+                let why = notice(&t.h);
+                let elsewhere = ending == "another branch";
+                let said = why.as_ref().is_some_and(|why| painted(&t.h).contains(why) && why.contains("rating") == elsewhere);
+                if said != if elsewhere { !refused || what == "member" } else { refused } || said != why.is_some() {
+                    lost.push(format!("{case}: said {why:?}"));
+                }
+                if clear_to_leave(t.h.state_mut(), None).is_err() || fields(&t.h) {
+                    lost.push(format!("{case}: still being typed"));
+                }
+                if ending == "another version" {
+                    assert!(t.h.state_mut().back_to_current_work(), "{case}");
+                    t.h.run_steps(3);
+                }
+                let now = text(&mut t, what);
+                let taken = !refused && !elsewhere;
+                if now != if taken { "rating" } else { was.as_str() } {
+                    lost.push(format!("{case}: {now:?}"));
+                } else if taken {
+                    undo(&mut t.h);
+                    assert_eq!(text(&mut t, what), was, "{case}: one undo step");
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_text_typed_for_what_another_branch_lacks_does_not_vanish_unsaid() {
+    let mut lost = Vec::new();
+    for what in KINDS {
+        for gone in ["the element", "the diagram"] {
+            for stays in [false, true] {
+                let case = format!("{what}, {gone}, its diagram in sight {stays}");
+                let (mut t, host) = held(what, "another branch");
+                let mut there = archforge_ui_egui::testing::build_session(t.h.state(), &rows_now(&t.h)).unwrap();
+                match (gone, what) {
+                    ("the element", "note") => there.execute("diagram.unplace", &json!({ "nodes": [t.node] })),
+                    ("the element", _) => there.execute("element.remove", &json!({ "ids": [t.element] })),
+                    _ => there.execute("diagram.remove", &json!({ "diagram": t.here })),
+                }
+                .unwrap();
+                let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+                let rows = archforge_mof::rows::snapshot(there.doc(), &tables, &junctions).unwrap();
+                fill(&mut t.h, what, false);
+                if !stays {
+                    press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+                }
+                over(&mut t, &host, "another branch", std::sync::Arc::new(rows));
+                if clear_to_leave(t.h.state_mut(), None).is_err() || fields(&t.h) {
+                    lost.push(format!("{case}: still being typed"));
+                }
+                let why = notice(&t.h);
+                let taken = gone == "the diagram" && what != "note" && text(&mut t, what) == "rating";
+                if taken || !why.as_ref().is_some_and(|why| why.contains("rating") && painted(&t.h).contains(why)) {
+                    lost.push(format!("{case}: taken {taken}, said {why:?}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_text_typed_while_the_project_is_held_is_kept_as_the_project_is_left() {
+    let mut lost = Vec::new();
+    for what in KINDS {
+        for refused in [false, true] {
+            for stays in [false, true] {
+                let case = format!("{what}, refused {refused}, its diagram in sight {stays}");
+                let (mut t, host) = held(what, "a switch refused");
+                let was = text(&mut t, what);
+                fill(&mut t.h, what, refused);
+                if !stays {
+                    press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+                }
+                t.h.state_mut().go_home();
+                t.h.run_steps(2);
+                assert!(t.h.state().active.is_some(), "{case}: leaving waits for the hold");
+                end_hold(&mut t.h, &host, "a switch refused");
+                assert!(t.h.state().active.is_none(), "{case}: left");
+                t.h.state_mut().activate(0);
+                t.h.run_steps(3);
+                let (now, why) = (text(&mut t, what), notice(&t.h));
+                if fields(&t.h) || now != if refused { was.as_str() } else { "rating" } || why.is_some() != refused {
+                    lost.push(format!("{case}: {now:?}, said {why:?}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_text_typed_in_a_hold_that_only_closing_ends_is_dropped_with_a_word() {
+    let mut lost = Vec::new();
+    for what in KINDS {
+        for before in [true, false] {
+            let case = format!("{what}, out of sight before the answer {before}");
+            let (mut t, host) = held(what, "another branch");
+            let (rows, was) = (rows_now(&t.h), text(&mut t, what));
+            fill(&mut t.h, what, false);
+            if before {
+                press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+            }
+            let ends = host.switches.lock().unwrap().remove(0);
+            ends.check.send(Ok(rows)).unwrap();
+            t.h.steps(4);
+            drop(ends);
+            t.h.steps(4);
+            assert!(t.h.state().is_held(), "{case}");
+            if !before {
+                press(&mut t.h, &format!("workspace.tabs.{}", t.skill));
+            }
+            t.h.run_steps(3);
+            let why = notice(&t.h);
+            if fields(&t.h) || text(&mut t, what) != was || !why.as_ref().is_some_and(|why| painted(&t.h).contains(why)) {
+                lost.push(format!("{case}: said {why:?}"));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_text_that_waits_for_the_hold_is_no_edit_to_finish() {
+    for what in KINDS {
+        let (mut t, _host) = held(what, "a switch refused");
+        fill(&mut t.h, what, false);
+        open(&mut t.h, &t.result.clone());
+        for effective in [false, true] {
+            press(&mut t.h, "workspace.canvas.effective.toggle");
+            t.h.run_steps(3);
+            let said = painted(&t.h).iter().any(|words| words == "Finish or cancel your edit first.");
+            assert!(!fields(&t.h) && !said && t.h.state().canvas.inspecting_effective() == effective, "{what}, {effective}: {:?}", notice(&t.h));
+        }
+    }
+}
+
+#[test]
+fn a_text_typed_on_what_an_agent_takes_away_is_taken() {
+    let mut lost = Vec::new();
+    for what in ["actor", "class", "member"] {
+        for (gone, alone) in [("its diagram", false), ("its diagram", true), ("its figure", false)] {
+            for (refused, entered) in [(false, false), (true, false), (true, true)] {
+                let case = format!("{what}, {gone}, the only tab {alone}, refused {refused}, entered {entered}");
+                let mut t = typing(what);
+                if alone {
+                    let here = id(&t.here);
+                    for other in t.h.state().canvas.tabs.clone().into_iter().filter(|tab| *tab != here) {
+                        archforge_ui_egui::canvas::close_tab(t.h.state_mut(), other);
+                    }
+                    t.h.run();
+                }
+                let was = text(&mut t, what);
+                fill(&mut t.h, what, refused);
+                if entered {
+                    enter(&mut t.h, what);
+                }
+                if gone == "its diagram" {
+                    run(&mut t.h, "diagram.remove", json!({ "diagram": t.here }));
+                } else {
+                    run(&mut t.h, "diagram.unplace", json!({ "nodes": [t.node] }));
+                }
+                t.h.run_steps(3);
+                let (now, why) = (text(&mut t, what), notice(&t.h));
+                if fields(&t.h) || now != if refused { was.as_str() } else { "rating" } {
+                    lost.push(format!("{case}: {now:?}"));
+                }
+                if why.is_some() != refused || why.as_ref().is_some_and(|why| !painted(&t.h).contains(why)) {
+                    lost.push(format!("{case}: said {why:?}"));
+                }
+                if clear_to_leave(t.h.state_mut(), None).is_err() {
+                    lost.push(format!("{case}: still being typed"));
+                }
+                if now == "rating" {
+                    undo(&mut t.h);
+                    assert_eq!(text(&mut t, what), was, "{case}: one undo step");
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_text_typed_for_an_element_an_agent_removes_goes_with_it() {
+    for what in KINDS {
+        let mut t = typing(what);
+        fill(&mut t.h, what, false);
+        if what == "note" {
+            run(&mut t.h, "diagram.unplace", json!({ "nodes": [t.node] }));
+        } else {
+            run(&mut t.h, "element.remove", json!({ "ids": [t.element] }));
+        }
+        t.h.run_steps(3);
+        assert_eq!((fields(&t.h), notice(&t.h), clear_to_leave(t.h.state_mut(), None)), (false, None, Ok(())), "{what}");
+    }
 }
