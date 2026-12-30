@@ -1456,6 +1456,53 @@ fn a_line_that_waits_for_an_answer_is_kept_by_the_menu_bar() {
     }
 }
 
+#[test]
+fn a_question_that_waits_has_the_keys_until_it_is_put_away() {
+    for (line, leaves, answer, _) in WAITING {
+        for by in ["the search", "an agent", "an agent after the search"] {
+            for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+                let case = format!("{line}, a package chosen by {by}, {pressed:?}");
+                let Packages { mut h, shop, .. } = a_package_diagram();
+                leaves(&mut h);
+                h.run_steps(2);
+                if by != "an agent" {
+                    found(&mut h, if by == "the search" { "Shop" } else { "Loan" });
+                }
+                if by != "the search" {
+                    select(&mut h, &[&shop]);
+                    h.run_steps(2);
+                }
+                assert!(has_id(&h, answer) && selected(&h) == [shop.clone()], "{case}: it waits");
+                does_nothing(&mut h, pressed, &case);
+                assert!(has_id(&h, answer), "{case}: it still waits");
+                tap(&mut h, Key::Escape);
+                h.run_steps(2);
+                assert!(!has_id(&h, answer), "{case}: put away");
+                if by == "the search" && selected(&h) == [shop.clone()] {
+                    acts_on_the_row(&mut h, &shop, pressed, &format!("{case}, the question put away"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_of_models_pressed_while_a_question_waits_puts_it_away_and_has_the_keys() {
+    for (line, leaves, answer, _) in WAITING {
+        for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+            let case = format!("{line}, {pressed:?}");
+            let Packages { mut h, shop, .. } = a_package_diagram();
+            leaves(&mut h);
+            h.run_steps(2);
+            assert!(has_id(&h, answer), "{case}: it waits");
+            press(&mut h, &row(&shop));
+            h.run_steps(2);
+            assert!(!has_id(&h, answer), "{case}: put away");
+            acts_on_the_row(&mut h, &shop, pressed, &case);
+        }
+    }
+}
+
 const COLOUR_CODE: &str = "workspace.appearance.picker.code";
 
 fn colour_code(h: &Window) -> Option<String> {

@@ -502,6 +502,126 @@ fn a_message_that_an_edit_is_open_leaves_a_diagram_whose_field_is_clear_where_it
     assert!(moved.is_empty(), "{moved:#?}");
 }
 
+fn pointer(h: &mut Window, at: egui::Pos2, button: Option<(egui::PointerButton, bool)>) {
+    h.event(match button {
+        Some((button, pressed)) => egui::Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE },
+        None => egui::Event::PointerMoved(at),
+    });
+    h.run_steps(2);
+}
+
+fn on_the_diagram(h: &Window, at: egui::Pos2) -> egui::Vec2 {
+    let canvas = &h.state().canvas;
+    (at - rect_of(h, "workspace.canvas").min - canvas.pan) / canvas.zoom
+}
+
+fn slides_as_refused(h: &mut Window, button: egui::PointerButton, from: egui::Pos2, refuses: impl FnOnce(&mut Window)) -> f32 {
+    let step = egui::vec2(20.0, -20.0);
+    pointer(h, from, None);
+    pointer(h, from, Some((button, true)));
+    pointer(h, from + step, None);
+    pointer(h, from + step * 2.0, None);
+    let under_the_mouse = on_the_diagram(h, from + step * 2.0);
+    refuses(h);
+    assert!(painted_has(h, "Finish or cancel your edit first."), "{:?}", notice(h));
+    let slid = (on_the_diagram(h, from + step * 2.0) - under_the_mouse).length();
+    pointer(h, from + step * 3.0, None);
+    pointer(h, from + step * 3.0, Some((button, false)));
+    h.run_steps(4);
+    slid
+}
+
+fn older_version(h: &mut Window) {
+    archforge_ui_egui::testing::view_version(h.state_mut(), "c1".into(), "yesterday".into());
+    h.run_steps(3);
+}
+
+#[test]
+fn a_step_refused_during_a_drag_shows_the_field_once_the_button_is_up() {
+    let mut wrong = Vec::new();
+    for (what, field) in FIELDS {
+        for drags in ["a card", "the diagram by the middle button", "the diagram by the tool Pan"] {
+            let mut t = refused(what);
+            let minimap = rect_of(&t.h, "workspace.minimap").center();
+            puts(&mut t.h, field, minimap);
+            let middle = on_the_diagram(&t.h, rect_of(&t.h, "workspace.canvas").center());
+            let card = note(&mut t.h, &t.here, (middle.x as i32 - 100, middle.y as i32));
+            t.h.run_steps(2);
+            if drags.ends_with("Pan") {
+                t.h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Pan;
+            }
+            let from = rect_of(&t.h, &node_id(&card)).center();
+            let button = if drags.ends_with("button") { egui::PointerButton::Middle } else { egui::PointerButton::Primary };
+            let was = node_bounds(&t.h, &card);
+            let slid = slides_as_refused(&mut t.h, button, from, older_version);
+            if slid > 1.0 {
+                wrong.push(format!("{what}, {drags}: the diagram slid by {slid} under the mouse"));
+            }
+            let (now, moved) = (node_bounds(&t.h, &card), if drags == "a card" { 60.0 } else { 0.0 });
+            assert!((now.x - was.x - moved).abs() < 1.0 && (now.y - was.y + moved).abs() < 1.0, "{what}, {drags}: {was:?} {now:?}");
+            assert_eq!(covers(&t.h, row_of(&t.h, field)), Vec::<&str>::new(), "{what}, {drags}: the field shows once the button is up");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn an_older_version_read_as_a_card_is_dragged_leaves_the_card_under_the_mouse() {
+    let mut t = refused("actor");
+    let host = std::sync::Arc::new(SavingHost::default());
+    t.h.state_mut().services.projects = Some(host.clone());
+    t.h.run_steps(2);
+    host.version_reads.lock().unwrap().clear();
+    let minimap = rect_of(&t.h, "workspace.minimap").center();
+    puts(&mut t.h, RENAME, minimap);
+    let middle = on_the_diagram(&t.h, rect_of(&t.h, "workspace.canvas").center());
+    let card = note(&mut t.h, &t.here, (middle.x as i32 - 100, middle.y as i32));
+    t.h.run_steps(2);
+    key(&mut t.h, Key::ArrowLeft, Modifiers::COMMAND | Modifiers::ALT);
+    let from = rect_of(&t.h, &node_id(&card)).center();
+    let slid = slides_as_refused(&mut t.h, egui::PointerButton::Primary, from, |h| {
+        let reply = host.version_reads.lock().unwrap().pop().expect("the versions are read");
+        let versions = ["2026-11-06T15:05:00Z", "2026-11-05T15:05:00Z"].map(|date| version_row(date, None, (None, false), date)).into();
+        reply.send(Ok(archforge_ui_egui::VersionsPage { versions, more: false })).unwrap();
+        h.run_steps(3);
+    });
+    assert!(slid < 1.0, "the diagram slid by {slid} under the mouse");
+    assert_eq!(covers(&t.h, row_of(&t.h, RENAME)), Vec::<&str>::new(), "the field shows once the button is up");
+}
+
+#[test]
+fn a_step_refused_during_a_drag_opens_models_or_properties_once_the_button_is_up() {
+    let mut wrong = Vec::new();
+    for edit in ["a name in Models", "a new attribute in Properties"] {
+        let mut t = typing("class");
+        tap(&mut t.h, Key::Escape);
+        let field = if edit.ends_with("Models") {
+            press(&mut t.h, &super::actors::row(&t.element));
+            tap(&mut t.h, Key::F2);
+            retype(&mut t.h, " ");
+            tap(&mut t.h, Key::Enter);
+            press(&mut t.h, "workspace.explorers.models");
+            "workspace.explorer.rename"
+        } else {
+            t.h.state_mut().state.show_panel(Panel::Properties);
+            press(&mut t.h, &node_id(&t.node));
+            press(&mut t.h, "workspace.properties.attributes.add");
+            press(&mut t.h, "workspace.panels.properties");
+            t.h.set_size(egui::vec2(800.0, 900.0));
+            "workspace.properties.member.name"
+        };
+        t.h.run_steps(3);
+        assert!(!has_id(&t.h, field), "{edit}: out of sight");
+        let from = rect_of(&t.h, &node_id(&t.node)).center();
+        let slid = slides_as_refused(&mut t.h, egui::PointerButton::Primary, from, older_version);
+        if slid > 1.0 {
+            wrong.push(format!("{edit}: the diagram slid by {slid} under the mouse"));
+        }
+        assert!(has_id(&t.h, field), "{edit}: shown once the button is up");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn a_field_with_no_room_beside_what_lies_over_the_canvas_shows_where_typing_goes() {
     let mut covered = Vec::new();
@@ -938,6 +1058,41 @@ fn an_old_reason_goes_as_the_next_text_is_typed() {
             if let Some(why) = notice(&t.h) {
                 stay.push(format!("{what}, typed on the way out: {leaving}: {why}"));
             }
+        }
+    }
+    assert!(stay.is_empty(), "{stay:#?}");
+}
+
+#[test]
+fn an_old_reason_goes_as_a_name_is_typed_in_models_or_in_properties() {
+    let mut stay = Vec::new();
+    for (by, opens) in [
+        ("F2 in Models", (|h, _| tap(h, Key::F2)) as fn(&mut Window, &str)),
+        ("a click on its row", |h, row| press(h, row)),
+        ("the menu of its row", |h, row| {
+            let at = rect_of(h, row).center();
+            right_click(h, at);
+            press(h, "workspace.explorer.contextMenu.rename");
+        }),
+        ("Name in Properties", |h, _| press(h, "workspace.properties.name")),
+    ] {
+        let mut t = typing("actor");
+        fill(&mut t.h, "actor", true);
+        let other = structure(&mut t.h, &t.package, "Another");
+        open(&mut t.h, &other);
+        let row = super::actors::row(&t.element);
+        press(&mut t.h, &row);
+        t.h.state_mut().state.show_panel(Panel::Properties);
+        t.h.run_steps(30);
+        assert!(reads(&t.h) && !fields(&t.h), "{by}: the reason shows");
+        opens(&mut t.h, &row);
+        t.h.run_steps(2);
+        retype(&mut t.h, "Reader");
+        tap(&mut t.h, Key::Enter);
+        t.h.run_steps(3);
+        assert_eq!(text(&mut t, "actor"), "Reader", "{by}");
+        if let Some(why) = notice(&t.h) {
+            stay.push(format!("{by}: {why}"));
         }
     }
     assert!(stay.is_empty(), "{stay:#?}");
