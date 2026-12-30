@@ -875,3 +875,123 @@ fn a_text_typed_for_an_element_an_agent_removes_goes_with_it() {
         assert_eq!((fields(&t.h), notice(&t.h), clear_to_leave(t.h.state_mut(), None)), (false, None, Ok(())), "{what}");
     }
 }
+
+fn reads(h: &Window) -> bool {
+    notice(h).is_some_and(|why| has_id(h, "workspace.canvas.notice") && painted(h).contains(&why))
+}
+
+#[test]
+fn a_double_click_on_what_shows_next_leaves_the_reason() {
+    let mut lost = Vec::new();
+    for what in KINDS {
+        for way in ["a skill's tab", "a tab with Effective contents", "another diagram's tab", "a row of Diagrams"] {
+            let mut t = typing(what);
+            tap(&mut t.h, Key::Escape);
+            let (package, here) = (t.package.clone(), t.here.clone());
+            let other = structure(&mut t.h, &package, "Another");
+            let to = match way {
+                "a skill's tab" => format!("workspace.tabs.{}", t.skill),
+                "a tab with Effective contents" => format!("workspace.tabs.{}", t.result),
+                "another diagram's tab" => {
+                    open(&mut t.h, &other);
+                    open(&mut t.h, &here);
+                    format!("workspace.tabs.{other}")
+                }
+                _ => {
+                    t.h.state_mut().state.show_explorer(Explorer::Diagrams);
+                    t.h.run_steps(2);
+                    format!("workspace.diagrams.row.{other}")
+                }
+            };
+            open_field(&mut t, what);
+            fill(&mut t.h, what, true);
+            let at = rect_of(&t.h, &to).center();
+            double_click(&mut t.h, at);
+            t.h.run_steps(3);
+            assert!(!fields(&t.h) && t.h.state().canvas.active != Some(id(&here)), "{what}, {way}: ended");
+            if !reads(&t.h) {
+                lost.push(format!("{what}, {way}"));
+            }
+            open(&mut t.h, &here);
+            assert_eq!(notice(&t.h), None, "{what}, {way}: a third tab clears it");
+        }
+    }
+    assert!(lost.is_empty(), "nothing says why the text is gone: {lost:#?}");
+}
+
+#[test]
+fn an_old_reason_goes_as_the_next_text_is_typed() {
+    let mut stay = Vec::new();
+    for what in KINDS {
+        for leaving in [false, true] {
+            let mut t = typing(what);
+            fill(&mut t.h, what, true);
+            home_and_back(&mut t.h);
+            assert!(reads(&t.h) && !fields(&t.h), "{what}: the reason shows on the way back");
+            open_field(&mut t, what);
+            fill(&mut t.h, what, false);
+            if !leaving {
+                enter(&mut t.h, what);
+            }
+            home_and_back(&mut t.h);
+            assert_eq!(text(&mut t, what), "rating", "{what}, typed on the way out: {leaving}");
+            if let Some(why) = notice(&t.h) {
+                stay.push(format!("{what}, typed on the way out: {leaving}: {why}"));
+            }
+        }
+    }
+    assert!(stay.is_empty(), "{stay:#?}");
+}
+
+fn home_and_back(h: &mut Window) {
+    h.state_mut().go_home();
+    h.run_steps(2);
+    h.state_mut().activate(0);
+    h.run_steps(3);
+}
+
+fn under(h: &Window, why: &str) -> Vec<String> {
+    fn texts(s: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match s {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+            _ => {}
+        }
+    }
+    let area = super::models::painted_whole(h, why).expect("the reason reads whole");
+    let mut through = Vec::new();
+    for c in &h.output().shapes {
+        if let egui::Shape::Rect(r) = &c.shape
+            && r.fill.is_opaque()
+            && c.clip_rect.intersect(r.rect).contains_rect(area)
+        {
+            through.clear();
+        }
+        let mut said = Vec::new();
+        texts(&c.shape, &mut said);
+        through.extend(said.into_iter().filter(|(words, at)| words != why && at.intersect(c.clip_rect).intersects(area)).map(|(words, _)| words));
+    }
+    through
+}
+
+#[test]
+fn nothing_shows_through_the_reason_on_a_diagram_or_its_effective_contents() {
+    for (theme, width) in [ThemeKind::Light, ThemeKind::Dark].into_iter().flat_map(|theme| [1440.0, 1100.0].map(|width| (theme, width))) {
+        for effective in [true, false] {
+            let mut t = typing("actor");
+            t.h.state_mut().state.theme = theme;
+            t.h.set_size(egui::vec2(width, 900.0));
+            super::actors::added(&mut t.h, &t.package, "Guest");
+            let other = structure(&mut t.h, &t.package, "Another");
+            let under_it = note(&mut t.h, &other, (300, 200));
+            retype(&mut t.h, "Guest");
+            open(&mut t.h, if effective { &t.result } else { &other });
+            let why = notice(&t.h).expect("refused");
+            if !effective {
+                let by = rect_of(&t.h, "workspace.canvas.notice").min - rect_of(&t.h, &node_id(&under_it)).min;
+                super::actor_figures::wheel(&mut t.h, by - egui::vec2(12.0, 12.0));
+            }
+            assert_eq!(under(&t.h, &why), Vec::<String>::new(), "{theme:?}, {width}, effective {effective}: {why}");
+        }
+    }
+}

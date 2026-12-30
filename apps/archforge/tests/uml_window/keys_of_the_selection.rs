@@ -1848,3 +1848,43 @@ fn enter_held_down_on_another_control_opens_no_name_in_models() {
         assert_eq!(selected(&h), [loan], "{on}: its row stays selected");
     }
 }
+
+fn on_effective_contents() -> (Window, [String; 3]) {
+    let Drawn { a: Actors { mut h, made, .. }, .. } = drawn();
+    let d = structure(&mut h, &made["Services"], "Classes");
+    let card = place(&mut h, &d, &made["Loan"], 300, 200);
+    let skill = run(&mut h, "skill.add", json!({ "name": "Rules", "body": "Be kind." }));
+    open(&mut h, &skill);
+    open(&mut h, &d);
+    press(&mut h, "workspace.canvas.effective.toggle");
+    h.run_steps(3);
+    assert!(has_id(&h, "workspace.canvas.effective.status") && !h.state().canvas.focused);
+    (h, [made["Loan"].clone(), card, skill])
+}
+
+#[test]
+fn what_an_agent_selects_has_the_keys_in_models_while_effective_contents_show() {
+    for pressed in [Key::Delete, Key::F2, Key::ArrowDown, Key::ArrowUp] {
+        let (mut h, [loan, ..]) = on_effective_contents();
+        select(&mut h, &[&loan]);
+        h.run_steps(2);
+        acts_on_the_row(&mut h, &loan, pressed, &format!("{pressed:?}"));
+        assert_eq!(h.state().canvas.notice, None, "{pressed:?}: nothing refused");
+    }
+}
+
+#[test]
+fn effective_contents_keep_the_keys_once_they_were_clicked() {
+    for pressed in [Key::Delete, Key::F2, Key::ArrowDown] {
+        let (mut h, [loan, card, skill]) = on_effective_contents();
+        canvas_click(&mut h);
+        select(&mut h, &[&loan]);
+        h.run_steps(2);
+        let was = bounds(&h, &card);
+        does_nothing(&mut h, pressed, &format!("{pressed:?}"));
+        assert_eq!(bounds(&h, &card), was, "{pressed:?}");
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("Effective contents are read only; nothing was changed."), "{pressed:?}");
+        open(&mut h, &skill);
+        acts_on_the_row(&mut h, &loan, Key::Delete, &format!("{pressed:?}, then a skill"));
+    }
+}
