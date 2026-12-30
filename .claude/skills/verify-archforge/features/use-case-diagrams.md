@@ -166,7 +166,8 @@ the same actor stands on any number of them.
   reaches the diagram or the rows. While a menu of the toolbar is open, such as More tools, none reaches the rows.
   A menu that no longer shows holds no keys: with the colour picker left open and Properties opened by keyboard,
   Escape still gives up the card of a new attribute. Enter held down in the filter or the search selects the row and
-  does not open its name.
+  does not open its name. A click on a dialog, on the dimmed window around it, on the list of the search or of the
+  versions, or on the menu of a row of Models leaves the keys where they were.
 
 ## How to get to it (user POV)
 
@@ -442,6 +443,11 @@ package.
     `Member`.
   - A row of Models: click the figure, then the row of `Member`. Enter opens `workspace.explorer.rename` and no
     `workspace.canvas.rename`. Escape, then Down: another row is selected, and the figure stays where it is.
+  - A dialog: click the row of `Member` and press Delete. Click `workspace.explorer.delete.cancel`, then press F2:
+    `workspace.explorer.rename` opens. Escape. Press Delete and click the dimmed canvas: the question stays. Escape,
+    then Delete: the question comes again and the figure is still there. The same with Settings (ctrl+comma) and
+    `settings.close`. Click the figure, press Shift+Delete, click `workspace.explorer.delete.cancel` and press Delete:
+    the figure goes off the diagram; undo.
   - The filter: click the figure, click `workspace.explorer.filter`, type `Member`, press Enter, then Delete: the
     question comes (`workspace.explorer.delete.cancel`). Cancel: the figure is still there. F2 opens the name in
     Models; Escape. The same with Escape in place of Enter after the filter's text. Then type `Desk` as the filter
