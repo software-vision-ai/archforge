@@ -153,8 +153,8 @@ the same actor stands on any number of them.
   Properties that is out of sight is shown again: the diagram moves to it, or Models or Properties opens. Ctrl+Z in an
   open name field undoes only what was typed since it was opened for this element.
 - UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
-  Select all (AR-1083). After a click in Models or in its filter, its selected row gets them, also when the
-  diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
+  Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them,
+  also when the diagram shows the element. Tab that only passes the filter leaves them where they were. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
   nothing then, and an arrow selects the first row. Several figures, a note, a note's link, a line without a row
   there, and an element whose row the filter hides leave them to the diagram. With nothing selected, Enter still
   finishes a drawing after a click beside the rows, and Select all needs a click on the canvas first. What the

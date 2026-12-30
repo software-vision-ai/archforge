@@ -890,7 +890,7 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         .desired_width(inner.width());
     let resp = ui.put(inner, edit);
     let _ = resp.clone().accessible_name(tr("Filter models…"));
-    if resp.gained_focus() {
+    if resp.is_pointer_button_down_on() || resp.clicked() || resp.changed() {
         shell.explorer.focused = true;
     }
     if resp.lost_focus() {
