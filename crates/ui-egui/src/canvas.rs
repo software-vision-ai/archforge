@@ -1575,7 +1575,7 @@ pub(crate) fn has_keys(shell: &Shell) -> bool {
 }
 
 pub(crate) fn shows_selected(shell: &Shell) -> bool {
-    active_diagram(shell).is_some_and(|d| crate::editing::selects_here(shell, d))
+    drawn_diagram(shell).is_some_and(|d| crate::editing::selects_here(shell, d))
 }
 
 pub(crate) const MORE: &str = "toolbar.more";

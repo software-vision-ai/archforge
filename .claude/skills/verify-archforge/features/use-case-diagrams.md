@@ -163,21 +163,23 @@ the same actor stands on any number of them.
   or an agent selects on the diagram needs no such click, also after a skill's tab. An element that the open diagram
   does not show has the arrows, Delete and F2 in Models once the search finds it, also after a click in Properties,
   and once an agent selects it unless the canvas was clicked last: then they do nothing. While a skill shows, the
-  element selected has them in Models. What Delete took off its diagram stays in the model when Delete is pressed
-  again, until Models is clicked. While a menu or the colour picker of the right panels is open, Chat's included, or
-  More tools or More of the toolbar, no key reaches the diagram or the rows. While another menu of the toolbar is
-  open, such as the relationships, none reaches the rows. With More, the colour picker or Chat's agent and model
-  open, Select all in the Edit menu and its shortcut still select everything on the diagram; with More tools open they
-  are off. A menu that no longer shows holds no keys: with the colour picker left open and Properties opened by
-  keyboard, Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects. Escape
-  closes the menu with the agent and model of Chat, as it closes More tools. With both open, the first Escape closes
-  only More tools. A menu stays open behind the search, the version list and a dialog, and closes once a result is
-  chosen in the search or a diagram is created, so what is selected then has the keys. A dependency that asks for its
-  new supplier, or a link that asks for its association, keeps its question and the keys through a choice in the
-  search. F10 and Escape after it leave it open, and Backspace then still deletes in the code of the colour picker.
-  Tab that only passes the filter of Models leaves the keys where they were. Enter held down on another control, such
-  as the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on a dialog, on
-  the dimmed window around it, on the list of the search or of the versions, on the menu of a row of Models, or on the
+  element selected has them in Models. While Effective contents show, it has them there too unless the canvas was
+  clicked last, which then says that they are read only. What Delete took off its diagram stays in the model when
+  Delete is pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open,
+  Chat's included, or More tools or More of the toolbar, no key reaches the diagram or the rows. While another menu of
+  the toolbar is open, such as the relationships, none reaches the rows. With More, the colour picker or Chat's agent
+  and model open, Select all in the Edit menu and its shortcut still select everything on the diagram; with More tools
+  open they are off. A menu that no longer shows holds no keys: with the colour picker left open and Properties opened
+  by keyboard, Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects.
+  Escape closes the menu with the agent and model of Chat, as it closes More tools. With both open, the first Escape
+  closes only More tools. A menu stays open behind the search, the version list and a dialog, and closes once a result
+  is chosen in the search or a diagram is created, so what is selected then has the keys. A dependency that asks for
+  its new supplier, or a link that asks for its association, keeps its question and the keys through a choice in the
+  search. F10 and Escape after it leave an open menu open, and Backspace then still deletes in the code of the colour
+  picker. Tab that only passes the filter of Models leaves the keys where they were. Enter held down on another
+  control, such as the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on
+  a dialog, on the dimmed window around it, on the list of the search or of the versions, on the menu of a row of
+  Models, or on the
   title strip and the header with its search, version and Settings leaves the keys where they were.
 
 ## How to get to it (user POV)
@@ -489,6 +491,10 @@ package.
   - An element that no diagram shows: find it with ctrl+k and press Enter. F2 opens its name in Models, and after
     Escape, Down selects another row. The same after a click on an empty part of Properties, and with `Member`
     selected while the tab of `Rules` shows.
+  - Effective contents: click the tab of `Rules` and then of `Result`, on which `Desk` stands as well, and select
+    `Desk` with `view.select`. F2 opens its name in Models, Down selects another row, and Delete asks or deletes as
+    from its row. Click an empty part of the canvas, select `Desk` again and press Delete: "Effective contents are
+    read only; nothing was changed."
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

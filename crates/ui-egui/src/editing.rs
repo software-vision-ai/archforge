@@ -1695,9 +1695,6 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if !escape && (walked || crate::explorer::has_keys(shell)) {
         return;
     }
-    if delete && here {
-        crate::explorer::leaves_its_diagram(shell);
-    }
     if shell.canvas.inspecting_effective() {
         if escape {
             crate::effective_view::deselect(shell);
@@ -1707,6 +1704,9 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             }
             return;
         }
+    }
+    if delete && here {
+        crate::explorer::leaves_its_diagram(shell);
     }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
