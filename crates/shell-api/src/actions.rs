@@ -34,8 +34,16 @@ fn plain(held: &Modifiers) -> bool {
 }
 
 pub fn take_plain(input: &mut egui::InputState, key: Key) -> bool {
+    take_held(input, key, plain)
+}
+
+pub fn take_with_any_modifiers(input: &mut egui::InputState, key: Key) -> bool {
+    take_held(input, key, |_| true)
+}
+
+fn take_held(input: &mut egui::InputState, key: Key, held: fn(&Modifiers) -> bool) -> bool {
     let before = input.events.len();
-    input.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && plain(modifiers)));
+    input.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && held(modifiers)));
     input.events.len() != before
 }
 

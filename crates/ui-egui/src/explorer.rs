@@ -1019,12 +1019,6 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     }
 }
 
-fn taken(input: &mut egui::InputState, key: egui::Key) -> bool {
-    let before = input.events.len();
-    input.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key));
-    input.events.len() != before
-}
-
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], at: Option<usize>, view: f32) {
     let focused = shell.explorer.focused;
     let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
@@ -1035,7 +1029,8 @@ fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], at: Option<usize>, v
             crate::actions::take_plain(i, egui::Key::ArrowRight),
             at.is_some()
                 && (i.key_pressed(egui::Key::F2) || focused && (crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter))),
-            at.is_some() && (taken(i, egui::Key::Delete) | taken(i, egui::Key::Backspace)),
+            at.is_some()
+                && (crate::actions::take_with_any_modifiers(i, egui::Key::Delete) | crate::actions::take_with_any_modifiers(i, egui::Key::Backspace)),
         )
     });
     let went = match at {
