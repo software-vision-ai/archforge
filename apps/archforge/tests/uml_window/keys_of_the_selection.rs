@@ -1208,3 +1208,404 @@ fn a_press_beside_models_takes_the_keys_from_its_row_once_no_dialog_shows() {
         }
     }
 }
+
+const VISIBILITY: &str = "workspace.properties.class.visibility";
+const SEARCH: &str = "workspace.header.search";
+const VERSIONS: &str = "workspace.header.version";
+
+#[test]
+fn select_all_of_the_edit_menu_takes_everything_with_a_menu_left_open_out_of_sight() {
+    for (menu, panel, next) in [(OWN_COLOUR, Panel::Appearance, Panel::Properties), (VISIBILITY, Panel::Properties, Panel::Appearance)] {
+        let (mut h, [_, _, card, _]) = a_class_on_its_diagram(panel);
+        h.state_mut().in_window_menu = true;
+        press(&mut h, &node_id(&card));
+        press(&mut h, menu);
+        h.run_steps(2);
+        assert!(menu_open(&h), "{menu}");
+        h.state_mut().state.show_panel(next);
+        h.run_steps(3);
+        press(&mut h, "strip.menu.edit");
+        press(&mut h, &format!("strip.menu.row.{SELECT_ALL}"));
+        h.run_steps(2);
+        assert_eq!(selected(&h).len(), 2, "{menu}: the class and the note");
+    }
+}
+
+struct Packages {
+    h: Window,
+    d: String,
+    card: String,
+    loan: String,
+    shop: String,
+}
+
+fn shows_panel(h: &mut Window, panel: Panel, opens: &str) {
+    h.state_mut().state.show_panel(panel);
+    h.run_steps(2);
+    press(h, opens);
+}
+
+fn opens_the_menu_of_a_conversation(h: &mut Window) {
+    use archforge_ui_egui::chat_fixture::{history, rig};
+    let rig = rig(h.state_mut(), true);
+    history(h.state_mut(), &rig).unwrap();
+    h.run_steps(2);
+    opens_the_menu_of(h, "workspace.chat.history.0");
+}
+
+fn opens_the_agent_and_model_menu(h: &mut Window) {
+    archforge_ui_egui::chat_fixture::rig(h.state_mut(), true);
+    archforge_ui_egui::ai_agents::look(h.state_mut());
+    archforge_ui_egui::chat_fixture::settle(h.state_mut());
+    h.run_steps(3);
+    press(h, AGENT_AND_MODEL);
+}
+
+fn opens_the_rest_of_the_toolbar(h: &mut Window) {
+    h.set_size(egui::vec2(1000.0, 900.0));
+    h.run_steps(3);
+    press(h, REST_OF_THE_TOOLBAR);
+}
+
+fn opens_the_menu_of_a_diagram(h: &mut Window) {
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+    h.run_steps(2);
+    let shown = h.state().canvas.active.unwrap();
+    opens_the_menu_of(h, &format!("workspace.diagrams.row.{shown}"));
+}
+
+fn opens_the_menu_of_the_card(h: &mut Window) {
+    let card = ids(h).into_iter().find(|id| id.strip_prefix("workspace.canvas.node.").is_some_and(|node| !node.contains('.'))).unwrap();
+    opens_the_menu_of(h, &card);
+}
+
+const MENUS: [(&str, Opens, &str); 9] = [
+    ("More tools", |h| press(h, MORE_TOOLS), "workspace.tools.more-tools.model.class"),
+    ("the rest of the toolbar", opens_the_rest_of_the_toolbar, "workspace.tools.arrange"),
+    ("Chat's agent and model", opens_the_agent_and_model_menu, "workspace.chat.badge.0"),
+    ("the menu of a conversation", opens_the_menu_of_a_conversation, "workspace.chat.history.menu.open"),
+    ("the visibility in Properties", |h| shows_panel(h, Panel::Properties, VISIBILITY), "workspace.properties.class.visibility.0"),
+    ("the colour picker", |h| shows_panel(h, Panel::Appearance, OWN_COLOUR), "workspace.appearance.picker.code"),
+    ("the menu of a diagram", opens_the_menu_of_a_diagram, "workspace.diagrams.contextMenu.delete"),
+    ("the menu of a card", opens_the_menu_of_the_card, "workspace.canvas.menu.remove"),
+    ("the + of Models", |h| press(h, "workspace.explorer.add"), "workspace.explorer.add.actor"),
+];
+
+fn a_package_diagram() -> Packages {
+    let (Actors { mut h, made, .. }, _) = figures(ThemeKind::Light);
+    let [loan, shop] = ["Loan", "Shop"].map(|name| made[name].clone());
+    let d = structure(&mut h, &made["Services"], "Packages");
+    let card = place(&mut h, &d, &loan, 300, 200);
+    run(&mut h, "diagram.set-type", json!({ "diagram": d, "type": archforge_uml::PACKAGE_DIAGRAM_TYPE }));
+    open(&mut h, &d);
+    h.state_mut().in_window_menu = true;
+    h.run_steps(3);
+    Packages { h, d, card, loan, shop }
+}
+
+fn a_card_selected_and_then((menu, opens, shows): (&str, Opens, &str)) -> Packages {
+    let mut packages = a_package_diagram();
+    press(&mut packages.h, &node_id(&packages.card));
+    opens(&mut packages.h);
+    packages.h.run_steps(2);
+    assert!(has_id(&packages.h, shows), "{menu}");
+    packages
+}
+
+#[test]
+fn what_the_search_selects_has_the_keys_though_a_menu_was_open() {
+    for menu in MENUS {
+        for only_in_models in [false, true] {
+            for pressed in [Key::ArrowDown, Key::F2, Key::Delete] {
+                let case = format!("{}, only Models shows it: {only_in_models}, {pressed:?}", menu.0);
+                let Packages { mut h, d, card, shop, .. } = a_card_selected_and_then(menu);
+                found(&mut h, if only_in_models { "Shop" } else { "Loan" });
+                assert!(!has_id(&h, menu.2), "{case}: closed");
+                if only_in_models {
+                    acts_on_the_row(&mut h, &shop, pressed, &case);
+                } else {
+                    acts_on_the_diagram(&mut h, &d, std::slice::from_ref(&card), pressed, &case);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn what_the_search_selects_has_the_keys_though_a_menu_of_the_diagram_was_open() {
+    use archforge_mof::Uuid;
+    use archforge_shell_api::relationship_reuse::{Chooser, ID as REUSE};
+    use archforge_uml_ui::snapshot::uml_supplier::Pending;
+    let id = |id: &str| Uuid::parse(id).unwrap();
+    type Leaves<'a> = &'a dyn Fn(&mut Window, [Uuid; 3]);
+    let menus: [(&str, Leaves<'_>); 2] = [
+        ("workspace.canvas.dependency.create.owner", &|h, [diagram, node, source]| {
+            let store = h.state().session.as_ref().unwrap().doc();
+            let package = store.container(store.by_uuid(source).unwrap()).unwrap().unwrap().0;
+            let package = store.uuid(package).unwrap();
+            uml_of_mut(h.state_mut()).supplier = Some(Pending { source, node, diagram, package, at: (500.0, 300.0) });
+        }),
+        (REUSE, &|h, [diagram, node, _]| {
+            let (title, kind) = ("Dependency".to_string(), "dependency");
+            let of = Chooser { title, kind, candidates: Vec::new(), reason: None, restore: Vec::new(), diagram, source: node, target: node };
+            h.state_mut().canvas.reuse = Some(of);
+        }),
+    ];
+    for (menu, leaves) in menus {
+        let Packages { mut h, d, card, loan, .. } = a_package_diagram();
+        press(&mut h, &node_id(&card));
+        leaves(&mut h, [&d, &card, &loan].map(|of| id(of)));
+        h.run_steps(2);
+        assert!(has_id(&h, menu), "{menu}");
+        found(&mut h, "Loan");
+        assert!(!has_id(&h, menu), "{menu}: closed");
+        acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, menu);
+    }
+}
+
+#[test]
+fn the_menu_bar_opened_by_keyboard_closes_a_menu_left_open_as_a_click_on_it_does() {
+    for menu in MENUS {
+        let Packages { mut h, d, card, .. } = a_card_selected_and_then(menu);
+        tap(&mut h, Key::F10);
+        h.run_steps(3);
+        assert!(!has_id(&h, menu.2) && actions::available(h.state(), SELECT_ALL), "{}: closed, and Select all can be chosen", menu.0);
+        tap(&mut h, Key::Escape);
+        h.run_steps(2);
+        acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, menu.0);
+    }
+}
+
+#[test]
+fn a_menu_left_open_behind_a_list_or_a_dialog_closes_with_the_next_escape() {
+    let searching = |h: &Window| h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id("workspace.header.search.input")));
+    let overs: [(&str, (Key, Modifiers), &dyn Fn(&Window) -> bool); 3] = [
+        ("the search", (Key::K, Modifiers::COMMAND), &searching),
+        ("the version list", (Key::H, CTRL_SHIFT), &|h| has_id(h, "workspace.header.version.filter")),
+        ("Settings", (Key::Comma, Modifiers::COMMAND), &|h| h.state().settings.is_some()),
+    ];
+    for (over, keys, shows) in overs {
+        for menu in MENUS {
+            let case = format!("{over} over {}", menu.0);
+            let Packages { mut h, d, card, .. } = a_card_selected_and_then(menu);
+            key(&mut h, keys.0, keys.1);
+            h.run_steps(3);
+            assert!(shows(&h), "{case}");
+            for open in [true, false] {
+                tap(&mut h, Key::Escape);
+                h.run_steps(2);
+                assert!(!shows(&h) && has_id(&h, menu.2) == open, "{case}: first what lies over it, then the menu");
+            }
+            tap(&mut h, Key::Escape);
+            acts_on_the_diagram(&mut h, &d, &[card], Key::ArrowDown, &case);
+        }
+    }
+}
+
+#[test]
+fn a_diagram_created_by_keyboard_closes_a_menu_left_open() {
+    for menu in MENUS {
+        let Packages { mut h, d, .. } = a_card_selected_and_then(menu);
+        open_new_diagram(h.state_mut(), archforge_uml::STRUCTURE_DIAGRAM);
+        h.run_steps(3);
+        for id in ["workspace.new-diagram.continue", "workspace.new-diagram.continue", "workspace.new-diagram.create"] {
+            if has_id(&h, id) {
+                h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(id)));
+                h.run_steps(2);
+                tap(&mut h, Key::Enter);
+                h.run_steps(3);
+            }
+        }
+        let shown = h.state().canvas.active.unwrap().to_string();
+        assert!(h.state().diagrams.new.is_none() && shown != d, "{}: another diagram shows", menu.0);
+        assert!(!has_id(&h, menu.2), "{}: closed once a diagram is created", menu.0);
+    }
+}
+
+#[test]
+fn escape_closes_the_agent_and_model_menu_of_chat_alone() {
+    for by_keyboard in [false, true] {
+        for pressed in [Key::ArrowDown, Key::F2, Key::Delete] {
+            let case = format!("opened by keyboard: {by_keyboard}, {pressed:?}");
+            let (mut h, _) = a_row_clicked_and_then(AGENT_AND_MODEL, false);
+            if by_keyboard {
+                press(&mut h, AGENT_AND_MODEL);
+                h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(AGENT_AND_MODEL)));
+                h.run_steps(2);
+                tap(&mut h, Key::Enter);
+                h.run_steps(2);
+            }
+            assert!(shows(&h, AGENT_AND_MODEL), "{case}");
+            tap(&mut h, Key::Escape);
+            h.run_steps(2);
+            assert!(!shows(&h, AGENT_AND_MODEL), "{case}: closed");
+            let [loan] = &selected(&h)[..] else { panic!("{case}: its row stays selected") };
+            acts_on_the_row(&mut h, loan, pressed, &case);
+        }
+    }
+    let Packages { mut h, .. } = a_package_diagram();
+    opens_the_agent_and_model_menu(&mut h);
+    tab_to(&mut h, "workspace.chat.badge.1");
+    tap(&mut h, Key::Escape);
+    h.run_steps(2);
+    let on_its_button = h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(AGENT_AND_MODEL)));
+    assert!(!shows(&h, AGENT_AND_MODEL) && on_its_button, "from one of its rows the keyboard goes back to its button");
+}
+
+#[test]
+fn escape_closes_the_agent_and_model_menu_before_it_puts_the_tool_away() {
+    use archforge_shell_api::canvas::Tool;
+    let Packages { mut h, .. } = a_package_diagram();
+    press(&mut h, "workspace.tools.note");
+    opens_the_agent_and_model_menu(&mut h);
+    h.run_steps(2);
+    for then in [Tool::Note, Tool::Select] {
+        tap(&mut h, Key::Escape);
+        h.run_steps(2);
+        assert!(!shows(&h, AGENT_AND_MODEL) && h.state().canvas.tool == then, "first the menu, then the tool in hand");
+    }
+}
+
+#[test]
+fn an_open_menu_of_chat_or_the_toolbar_keeps_the_keys_from_the_diagram() {
+    for (menu, opens, shows) in &MENUS[..3] {
+        for canvas_first in [false, true] {
+            for pressed in [Key::ArrowDown, Key::ArrowRight, Key::F2, Key::Delete, Key::Backspace] {
+                let case = format!("{menu}, the canvas clicked before: {canvas_first}, {pressed:?}");
+                let Packages { mut h, loan, .. } = a_package_diagram();
+                if canvas_first {
+                    canvas_click(&mut h);
+                }
+                press(&mut h, &row(&loan));
+                opens(&mut h);
+                h.run_steps(2);
+                does_nothing(&mut h, pressed, &case);
+                assert!(has_id(&h, shows), "{case}: still open");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_press_on_the_title_strip_or_the_header_leaves_the_row_of_models_its_keys() {
+    let empty_part = |h: &Window, beside: &str| rect_of(h, beside).left_center() - egui::vec2(8.0, 0.0);
+    let on = |h: &Window, id: &str| rect_of(h, id).center();
+    type At<'a> = &'a dyn Fn(&Window) -> egui::Pos2;
+    let presses: [(&str, At<'_>); 8] = [
+        ("the search field", &|h| on(h, SEARCH)),
+        ("the version chip", &|h| on(h, VERSIONS)),
+        ("Settings", &|h| on(h, "workspace.header.account")),
+        ("About", &|h| on(h, "workspace.header.help")),
+        ("the project's own tab", &|h| on(h, "workspace.header.project.0")),
+        ("an empty part of the header", &|h| empty_part(h, VERSIONS)),
+        ("the switch of appearance", &|h| on(h, "strip.theme")),
+        ("an empty part of the title strip", &|h| empty_part(h, "strip.theme")),
+    ];
+    for (press_on, at) in presses {
+        for pressed in [Key::F2, Key::Delete] {
+            let case = format!("{press_on}, {pressed:?}");
+            let Drawn { a: Actors { mut h, member, .. }, .. } = drawn();
+            press(&mut h, &row(&member));
+            let at = at(&h);
+            click(&mut h, at);
+            h.run_steps(2);
+            tap(&mut h, Key::Escape);
+            h.run_steps(2);
+            acts_on_the_row(&mut h, &member, pressed, &case);
+        }
+    }
+}
+
+#[test]
+fn a_press_on_the_tabs_or_the_toolbar_takes_the_keys_from_the_row_of_models() {
+    type At = fn(&Window, &str) -> egui::Pos2;
+    let presses: [(&str, At); 3] = [
+        ("an empty part of the tabs", |h, lending| rect_of(h, &format!("workspace.tabs.{lending}")).right_center() + egui::vec2(60.0, 0.0)),
+        ("the grid button", |h, _| rect_of(h, "workspace.tools.grid").center()),
+        ("the select tool", |h, _| rect_of(h, "workspace.tools.select").center()),
+    ];
+    for (press_on, at) in presses {
+        for pressed in [Key::F2, Key::Delete, Key::ArrowDown] {
+            let Drawn { a: Actors { mut h, member, lending, .. }, figure, .. } = drawn();
+            press(&mut h, &row(&member));
+            let at = at(&h, &lending);
+            click(&mut h, at);
+            acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &format!("{press_on}, {pressed:?}"));
+        }
+    }
+}
+
+fn tab_to(h: &mut Window, id: &str) {
+    let wanted = archforge_ui_egui::widgets::egui_id(id);
+    for _ in 0..400 {
+        if h.ctx.memory(|m| m.has_focus(wanted)) {
+            return;
+        }
+        tap(h, Key::Tab);
+    }
+    panic!("Tab never comes to {id}");
+}
+
+#[test]
+fn tab_past_the_filter_leaves_the_keys_to_the_figure_clicked() {
+    for pressed in [Key::ArrowDown, Key::F2, Key::Delete] {
+        let Drawn { a: Actors { mut h, lending, .. }, figure, .. } = drawn();
+        press(&mut h, &node_id(&figure));
+        for id in [FILTER, "workspace.properties.name"] {
+            tab_to(&mut h, id);
+        }
+        tap(&mut h, Key::Enter);
+        h.run_steps(2);
+        acts_on_the_diagram(&mut h, &lending, &[figure], pressed, &format!("{pressed:?}"));
+    }
+}
+
+#[test]
+fn what_is_typed_in_the_filter_reached_with_tab_gives_the_row_found_the_keys() {
+    for pressed in [Key::F2, Key::Delete] {
+        let Drawn { a: Actors { mut h, member, .. }, figure, .. } = drawn();
+        press(&mut h, &node_id(&figure));
+        tab_to(&mut h, FILTER);
+        typed(&mut h, "Member");
+        tap(&mut h, Key::Enter);
+        acts_on_the_row(&mut h, &member, pressed, &format!("{pressed:?}"));
+    }
+}
+
+#[test]
+fn enter_held_down_on_another_control_opens_no_name_in_models() {
+    let controls: [(&str, Opens); 5] = [
+        ("the name in Properties", |h| {
+            tab_to(h, "workspace.properties.name");
+            typed(h, "due");
+        }),
+        ("a new attribute", |h| {
+            tab_to(h, "workspace.properties.attributes.add");
+            tap(h, Key::Enter);
+            h.run_steps(3);
+            typed(h, "due");
+        }),
+        ("Chat's agent and model", |h| {
+            opens_the_agent_and_model_menu(h);
+            tab_to(h, "workspace.chat.badge.1");
+        }),
+        ("the rest of the toolbar", |h| {
+            opens_the_rest_of_the_toolbar(h);
+            tab_to(h, "workspace.tools.grid");
+        }),
+        ("Settings", |h| {
+            key(h, Key::Comma, Modifiers::COMMAND);
+            h.run_steps(2);
+            tab_to(h, "settings.close");
+        }),
+    ];
+    for (on, reaches) in controls {
+        let Packages { mut h, loan, .. } = a_package_diagram();
+        h.state_mut().state.show_panel(Panel::Properties);
+        press(&mut h, &row(&loan));
+        reaches(&mut h);
+        hold_down(&mut h, Key::Enter, |h| assert!(!has_id(h, NAME_IN_MODELS), "{on}"));
+        let_go(&mut h, Key::Enter);
+        assert_eq!(selected(&h), [loan], "{on}: its row stays selected");
+    }
+}
