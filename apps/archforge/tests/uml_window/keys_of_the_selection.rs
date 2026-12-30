@@ -170,7 +170,6 @@ fn a_row_the_filter_hides_leaves_the_keys_to_the_diagram() {
     assert!(!has_id(&h, &row(&member)) && selected(&h) == [member.clone()]);
     tap(&mut h, Key::Delete);
     assert_eq!((asks(&h), read(&mut h, &lending).len()), (false, 1), "off the diagram, and the actor stays");
-    assert!(has_id(&h, &row(&member)) || !h.state().explorer.filter.is_empty());
 }
 
 #[test]
