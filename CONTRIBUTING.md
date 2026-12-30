@@ -16,17 +16,17 @@ come one at a time. Small, focused changes are the easiest to review.
 2. Make one focused change, with a test that fails without it.
 3. For a change to the user interface, look at it: `cargo xtask shot` and `cargo xtask shot dark`
    write screenshots under `plan/shots/`.
-4. Run the gate, `cargo xtask ci`, until it is green.
+4. Bring in the newest `main` and commit, then run the gate, `cargo xtask ci`, until it is green.
 5. Open a pull request. Describe what changed, why, and how you checked it; attach before and after
-   screenshots for interface changes. The Gate workflow (`.github/workflows/gate.yml`) runs the
-   same `cargo xtask ci` on the pull request, and a pull request merges only when that run is green.
+   screenshots for interface changes. GitHub does not run the gate on a pull request. Run it again
+   after every repair, before you push. A maintainer runs it on the last commit before the merge.
 
 ## The night run
 
 The Night run (`.github/workflows/night.yml`) tests `main` once a night with everything the gate
 leaves out because it takes too long: the long runs with new seeds, and the measurements, in release
-against the newest release on the same machine. It runs the gate once more as well. No pull request
-waits for it.
+against the newest release on the same machine. It also runs the gate, through
+`.github/workflows/gate.yml`, which nothing else starts by itself. No pull request waits for it.
 
 - **A long run** is a test whose name starts with `long_run_`, marked `#[ignore = "a long run"]`. It
   reads its first seed from `LONG_SEED` and its rounds from `LONG_ROUNDS`, and its own default for the
@@ -60,7 +60,7 @@ Pull requests get AI review in two tiers:
 
 The Rust version lives in one place: `rust-toolchain.toml` at the repository's root, with the
 formatter, the lints and the web target the gate needs. rustup reads it wherever cargo runs in the
-checkout, so the gate on your machine, the Gate workflow and the release jobs build with the same
+checkout, so the gate on your machine, the Night run and the release jobs build with the same
 compiler, whatever your default toolchain is; the first cargo command installs it. Use the cargo
 rustup provides: one from a package manager ignores the file.
 
