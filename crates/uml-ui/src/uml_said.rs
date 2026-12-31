@@ -16,6 +16,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "primitive type" => tr_ctx("refusal", "a primitive type"),
         "actor" => tr_ctx("refusal", "an actor"),
         "use case" => tr_ctx("refusal", "a use case"),
+        "component" => tr_ctx("refusal", "a component"),
         "package" => tr_ctx("refusal", "a package"),
         "profile" => tr_ctx("refusal", "a profile"),
         "stereotype" => tr_ctx("refusal", "a stereotype"),

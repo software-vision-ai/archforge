@@ -188,14 +188,55 @@ fn a_component_owns_a_use_case_and_offers_one() {
     st.create(archforge_core::MODEL).unwrap();
     let root = u::commands::ensure_root(&mut st).unwrap();
     let kiosk = put(&mut st, root, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
-    let kiosk = id_of(&st, kiosk);
+    let (kiosk, root) = (id_of(&st, kiosk), id_of(&st, root));
     let mut s = over(st);
     let lend = add(&mut s, &kiosk, "Lend a book");
     run(&mut s, "uml.use-case.subject.add", json!({ "use_case": lend, "subject": kiosk }));
     let g = goal(&mut s, &lend);
-    assert_eq!((g["owner"]["id"].as_str(), g["subjects"][0]["id"].as_str()), (Some(kiosk.as_str()), Some(kiosk.as_str())));
+    let named = json!({ "id": kiosk, "kind": "component", "name": "Kiosk" });
+    assert_eq!((&g["owner"], &g["subjects"]), (&named, &json!([named])));
+    let class = run(&mut s, "uml.class.add", json!({ "package": root, "name": "Desk" }));
+    let e = s.execute("uml.association.add", &json!({ "from": class, "to": kiosk })).unwrap_err();
+    assert!(e.to_string().contains("a component"), "{e}");
     run(&mut s, "element.remove", json!({ "ids": [lend] }));
     assert!(goals(&mut s, json!({})).is_empty());
+}
+
+#[test]
+fn an_agent_reads_the_kind_of_every_element_that_may_own_a_use_case() {
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let root = u::commands::ensure_root(&mut st).unwrap();
+    let may_own: Vec<ClassId> = st.universe().classes().filter(|c| use_cases::is_owning_classifier(&st, *c)).collect();
+    let kinds: Vec<(ClassId, String)> = may_own
+        .into_iter()
+        .filter(|c| !st.universe().class(*c).unwrap().is_abstract)
+        .map(|c| (c, archforge_diagram::class_words(&st, c).replace(' ', "_")))
+        .collect();
+    let owners: Vec<String> = kinds
+        .iter()
+        .map(|(class, kind)| {
+            let owner = put(&mut st, root, u::package::PACKAGED_ELEMENT, *class, kind);
+            id_of(&st, owner)
+        })
+        .collect();
+    let mut s = over(st);
+    let goals: Vec<String> = owners.iter().map(|owner| add(&mut s, owner, "Lend a book")).collect();
+    let mut wanted: Vec<&str> = kinds.iter().map(|(_, kind)| kind.as_str()).collect();
+    let owned: Vec<Json> = goals.iter().map(|g| goal(&mut s, g)["owner"]["kind"].clone()).collect();
+    assert_eq!(owned, wanted);
+    assert!(["component", "signal", "state_machine", "node", "association_class", "use_case"].iter().all(|k| wanted.contains(k)), "{wanted:?}");
+    let offered = read(&mut s, "uml.use-case.owners", json!({ "use_case": goals[0] }))["owners"].clone();
+    let mut offered: Vec<&str> = offered
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| owners.contains(&o["id"].as_str().unwrap().to_string()))
+        .map(|o| o["kind"].as_str().unwrap())
+        .collect();
+    offered.sort_unstable();
+    wanted.sort_unstable();
+    assert_eq!(offered, wanted);
 }
 
 #[test]

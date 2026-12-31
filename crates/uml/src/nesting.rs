@@ -293,7 +293,8 @@ fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
 }
 
 pub(crate) fn entry(store: &Store, c: Obj) -> Json {
-    json!({ "id": uuid_of(store, c).unwrap_or_default(), "kind": what(store, c).replace(' ', "_"), "name": name_of(store, c) })
+    let kind = crate::contexts::kind_word(store, c).replace(' ', "_");
+    json!({ "id": uuid_of(store, c).unwrap_or_default(), "kind": kind, "name": name_of(store, c) })
 }
 
 fn nested_list(ctx: &mut C<'_>, p: &Params) -> R {

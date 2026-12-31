@@ -56,16 +56,18 @@ pub fn problem(store: &Store, o: Obj) -> Option<String> {
     let why = crate::profiles::library_problem(store, o).or_else(|| crate::templates::parameter_element_problem(store, o)).unwrap_or_else(|| {
         let name = Some(name_of(store, o)).filter(|n| !n.trim().is_empty()).or_else(|| uuid_of(store, o).ok()).unwrap_or_default();
         match store.class_of(o) {
-            Ok(class) if !takes(class) => format!("{name} is {}", with_article(&kind_word(store, o, class))),
+            Ok(class) if !takes(class) => format!("{name} is {}", with_article(&kind_word(store, o))),
             _ => format!("{name} is no element of the model's own"),
         }
     });
     Some(format!("a UML use case diagram is of {} of the model; {why}", kinds_said()))
 }
 
-pub(crate) fn kind_word(store: &Store, o: Obj, class: ClassId) -> String {
-    let known = crate::commands::what(store, o);
-    if known == "element" { archforge_diagram::class_words(store, class) } else { known.to_string() }
+pub(crate) fn kind_word(store: &Store, o: Obj) -> String {
+    match (crate::commands::what(store, o), store.class_of(o)) {
+        ("element", Ok(class)) => archforge_diagram::class_words(store, class),
+        (known, _) => known.to_string(),
+    }
 }
 
 pub fn all(store: &Store) -> Vec<Obj> {

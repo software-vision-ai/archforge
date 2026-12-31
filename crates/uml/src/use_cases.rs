@@ -100,8 +100,7 @@ pub fn problem_text(store: &Store, name: &str, owner: Obj, problem: OwnerProblem
         OwnerProblem::Itself => format!("{name} cannot own itself"),
         OwnerProblem::Inside => format!("{on} lies inside {name}: owning {name} would make a cycle"),
         OwnerProblem::OwnsNone => {
-            let kind = store.class_of(owner).map(|class| crate::contexts::kind_word(store, owner, class)).unwrap_or_default();
-            format!("{on} is {} and owns no use cases; {OWNERS}", with_article(&kind))
+            format!("{on} is {} and owns no use cases; {OWNERS}", with_article(&crate::contexts::kind_word(store, owner)))
         }
         OwnerProblem::UmlOwn => crate::profiles::library_problem(store, owner).unwrap_or_default(),
         OwnerProblem::Parameter => crate::templates::parameter_element_problem(store, owner).unwrap_or_default(),
@@ -241,7 +240,7 @@ fn subject_add(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let class = ctx.doc.class_of(subject).map_err(fail)?;
     if !can_be_subject(class) {
-        let kind = with_article(&crate::contexts::kind_word(ctx.doc, subject, class));
+        let kind = with_article(&crate::contexts::kind_word(ctx.doc, subject));
         let said = format!("{} is {kind}, which offers no use cases; a subject is a class or a component", name_or_id(ctx.doc, subject));
         return Err(refuse_unseen("subject", said));
     }

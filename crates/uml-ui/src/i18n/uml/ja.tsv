@@ -117,6 +117,7 @@ str	refusal	a data type	データ型
 str	refusal	a primitive type	プリミティブ型
 str	refusal	an actor	アクター
 str	refusal	a use case	ユースケース
+str	refusal	a component	コンポーネント
 str	refusal	a package	パッケージ
 str	refusal	a profile	プロファイル
 str	refusal	a stereotype	ステレオタイプ

@@ -117,6 +117,7 @@ str	refusal	a data type	un tipo de datos
 str	refusal	a primitive type	un tipo primitivo
 str	refusal	an actor	un actor
 str	refusal	a use case	un caso de uso
+str	refusal	a component	un componente
 str	refusal	a package	un paquete
 str	refusal	a profile	un perfil
 str	refusal	a stereotype	un estereotipo

@@ -710,7 +710,8 @@ classifier of the model in its `ownedUseCase`, which its kind alone decides (`us
 that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
 change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
 answer to whether an element may own it, `problem_text` says why not and `candidates` lists every element that could; the
-commands that add, move and list owners all read them. A move changes the owner alone, and is refused for itself, for an
+commands that add, move and list owners all read them. A read gives an owner and a subject with its kind in words, `component`
+or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
 owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
 UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member
 of `CLASSIFIERS`, so it types nothing and joins no relationship, object, template, constraint or skill, and the

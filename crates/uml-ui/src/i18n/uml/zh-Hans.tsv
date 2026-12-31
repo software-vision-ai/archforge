@@ -117,6 +117,7 @@ str	refusal	a data type	数据类型
 str	refusal	a primitive type	基本类型
 str	refusal	an actor	参与者
 str	refusal	a use case	用例
+str	refusal	a component	组件
 str	refusal	a package	包
 str	refusal	a profile	配置文件
 str	refusal	a stereotype	构造型

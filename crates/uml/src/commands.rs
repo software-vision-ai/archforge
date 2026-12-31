@@ -279,6 +279,7 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == PRIMITIVE_TYPE => "primitive type",
         Some(c) if c == crate::ACTOR => "actor",
         Some(c) if c == crate::USE_CASE => "use case",
+        Some(c) if c == crate::COMPONENT => "component",
         Some(c) if c == PACKAGE => "package",
         Some(c) if c == crate::ENUMERATION_LITERAL => "literal",
         Some(c) if c == crate::GENERALIZATION_SET => "generalization set",

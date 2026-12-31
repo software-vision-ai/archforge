@@ -432,9 +432,10 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     use archforge_uml::{PACKAGE_IMPORT, VisibilityKind, named_element, package_import};
     let _tc = context();
     let (public, private) = (VisibilityKind::Public.index(), VisibilityKind::Private.index());
-    for (language, import, access, refused) in
-        [("en", "Package import", "Package access", "a package import"), ("de", "Paketimport", "Paketzugriff", "ein Paketimport")]
-    {
+    for (language, import, access, refused, component) in [
+        ("en", "Package import", "Package access", "a package import", "a component"),
+        ("de", "Paketimport", "Paketzugriff", "ein Paketimport", "eine Komponente"),
+    ] {
         set_language(language);
         let by = |class, prop, literal| UmlUi.kind_word_by(class, prop, literal);
         assert_eq!(by(PACKAGE_IMPORT, package_import::VISIBILITY, private).as_deref(), Some(access), "{language}");
@@ -442,6 +443,7 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
         assert_eq!(by(PACKAGE_IMPORT, named_element::VISIBILITY, private), None, "{language}: another property");
         assert_eq!(by(archforge_uml::CLASS, package_import::VISIBILITY, private), None, "{language}: another class");
         assert_eq!(UmlUi.a_kind("package import").as_deref(), Some(refused), "{language}");
+        assert_eq!(UmlUi.a_kind("component").as_deref(), Some(component), "{language}");
     }
     set_language("en");
 }
