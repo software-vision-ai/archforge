@@ -615,13 +615,24 @@ fn a_name_stays_inside_the_curve_at_every_size() {
     assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
-#[test]
-fn an_ellipse_holds_a_name_in_any_script_the_same_at_any_zoom() {
+fn names_in_an_ellipse(rounds: (u64, u64, usize)) {
     let (Goals { mut h, lend, .. }, [node, _]) = ellipses(ThemeKind::Light);
     with_many_scripts(&mut h);
     h.state_mut().canvas.minimap_open = false;
     let name = |h: &mut Window, name: &str| renamed(h, &lend, name);
-    names_at_random_in(&mut h, &node, (4096, 500, 3), &name, &|h| strays(h, &node).first().map(|_| "out of the curve"));
+    names_at_random_in(&mut h, &node, rounds, &name, &|h| strays(h, &node).first().map(|_| "out of the curve"));
+}
+
+#[test]
+fn an_ellipse_holds_a_name_in_any_script_the_same_at_any_zoom() {
+    names_in_an_ellipse((4096, 500, 3));
+}
+
+#[test]
+#[ignore = "a long run"]
+fn long_run_names_in_an_ellipse() {
+    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    names_in_an_ellipse((given("LONG_SEED").unwrap_or(4096), given("LONG_ROUNDS").unwrap_or(20_000), 5));
 }
 
 #[test]

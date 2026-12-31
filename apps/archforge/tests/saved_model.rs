@@ -447,7 +447,7 @@ fn an_actor_moved_and_described_is_there_when_the_project_is_opened_again() {
 }
 
 #[test]
-fn an_actors_figures_are_saved_and_opened_again_where_they_stand() {
+fn figures_on_use_case_diagrams_are_saved_and_opened_again_where_they_stand() {
     let env = Env::new("actor-figures");
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Figures", "test", &timestamp(1_761_670_800)).unwrap();
@@ -456,26 +456,35 @@ fn an_actors_figures_are_saved_and_opened_again_where_they_stand() {
     let mut s = model();
     let library = run(&mut s, "uml.package.add", json!({ "name": "Library" }));
     let member = run(&mut s, "uml.actor.add", json!({ "package": library, "name": "Member" }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": library, "name": "Kiosk" }));
+    let lend = run(&mut s, "uml.use-case.add", json!({ "owner": kiosk, "name": "Lend a book" }));
     let made = ["Lending", "Returns"].map(|name| {
         let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": library, "name": name }));
-        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": member, "x": 40, "y": 60 }));
-        (d, node)
+        let place = |s: &mut Session, element: &str, y: i32| run(s, "diagram.place", json!({ "diagram": d, "element": element, "x": 40, "y": y }));
+        let nodes = [place(&mut s, &member, 60), place(&mut s, &lend, 360)];
+        (d, nodes)
     });
-    let [(lending, node), (returns, _)] = &made;
+    let [(lending, nodes), (returns, _)] = &made;
     let note = run(&mut s, "diagram.note", json!({ "diagram": lending, "text": "Ask", "x": 400, "y": 60 }));
-    run(&mut s, "diagram.link-note", json!({ "diagram": lending, "note": note, "target": node }));
-    run(&mut s, "diagram.move", json!({ "nodes": [node], "dx": 25, "dy": -10 }));
-    run(&mut s, "diagram.resize", json!({ "node": node, "width": 260, "height": 201 }));
-    run(&mut s, "diagram.style", json!({ "ids": [node], "stroke": "#AA0000", "fill": "#FFEEDD", "text": "#0000AA", "line": 4 }));
+    for node in nodes {
+        run(&mut s, "diagram.link-note", json!({ "diagram": lending, "note": note, "target": node }));
+        run(&mut s, "diagram.move", json!({ "nodes": [node], "dx": 25, "dy": -10 }));
+        run(&mut s, "diagram.resize", json!({ "node": node, "width": 260, "height": 201 }));
+        run(&mut s, "diagram.style", json!({ "ids": [node], "stroke": "#AA0000", "fill": "#FFEEDD", "text": "#0000AA", "line": 4 }));
+    }
+    run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": library }));
     let read = |s: &mut Session| [lending, returns].map(|d| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value);
     let before = read(&mut s);
-    let figure = &before[0]["nodes"][0];
-    assert_eq!((&figure["x"], &figure["width"], &figure["element"]), (&json!(65.0), &json!(260.0), &json!(member)), "{figure}");
+    for (figure, element) in before[0]["nodes"].as_array().unwrap().iter().zip([&member, &lend]) {
+        assert_eq!((&figure["x"], &figure["width"], &figure["element"]), (&json!(65.0), &json!(260.0), &json!(element)), "{figure}");
+    }
     assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Figures").expect("a project with figures opens");
     assert_eq!(read(&mut back), before);
     let actors = back.execute("uml.actor.list", &json!({})).unwrap().value;
     assert_eq!(actors["actors"].as_array().unwrap().len(), 1, "one actor");
+    let goals = back.execute("uml.use-case.list", &json!({ "owner": library })).unwrap().value;
+    assert_eq!(goals["use_cases"].as_array().unwrap().len(), 1, "one use case, where it was moved");
 }
 
 #[test]
