@@ -671,8 +671,8 @@ package.
     press Enter: `uml.use-case.list` gives it in `Services`, `diagram.get` one node more of 240 by 92 with its middle at
     the spot, `document.inspect` "Add use case" as `undo` and the use case as selection. One `$V app engine.undo '{}'`
     takes both back.
-  - The owner is a class: click `workspace.new-use-case.owner`, type `kiosk class`, one row `… › Services › Kiosk`; Down
-    and Enter pick it. Type a name and click `workspace.new-use-case.create`: the row is under `Kiosk` in Models, the
+  - The owner is a class: click `workspace.new-use-case.owner`, type `kiosk class`, one row `… › Services › Kiosk`,
+    which Enter picks. Type a name and click `workspace.new-use-case.create`: the row is under `Kiosk` in Models, the
     ellipse is on `Goals`, and one undo takes both.
   - The list: it has `Kinds`, `Member` and `Lend a book` too, and no built-in type. Type `drawer`: `… › Desk (Package) ›
     Drawer` and `… › Desk (Class) › Drawer`. Type `use case`: the use cases alone.
