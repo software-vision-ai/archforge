@@ -72,6 +72,22 @@ fn new_inside(h: &mut Harness<'static, Shell>, id: &str) -> Vec<(String, bool, S
     .collect()
 }
 
+fn room_under_the_last_row(h: &Harness<'static, Shell>) -> f32 {
+    let rows = ids(h).into_iter().filter(|id| id.starts_with(&format!("{NEW}."))).map(|id| rect_of(h, &id));
+    let last = rows.max_by(|a, b| a.bottom().total_cmp(&b.bottom())).expect("a row");
+    let lists =
+        rect_shapes(h).into_iter().map(|(rect, ..)| rect).filter(|rect| rect.contains_rect(last) && rect.x_range() == last.x_range().expand(4.0));
+    lists.map(|rect| rect.bottom()).min_by(f32::total_cmp).expect("the list") - last.bottom()
+}
+
+fn inks(h: &Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
+    let texts = h.output().shapes.iter().filter_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.galley.mesh_bounds.translate(t.pos.to_vec2()))),
+        _ => None,
+    });
+    texts.collect()
+}
+
 fn write(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     press(h, id);
     key(h, Key::A, Modifiers::COMMAND);
@@ -196,6 +212,7 @@ fn a_use_case_is_made_inside_every_element_that_may_own_one() {
                 Some(why) => [row_of("use-case", true, "")].into_iter().chain(four.map(|key| row_of(key, false, why))).collect(),
             };
             assert_eq!(offered, wanted, "{theme:?}");
+            assert_eq!(room_under_the_last_row(&h), 4.0, "{theme:?}: no line without a row under it");
             let before = revision(&h);
             press(&mut h, &format!("{NEW}.use-case"));
             assert_eq!((revision(&h), undo_label(&h).as_deref()), (before + 1, Some("Add use case")), "{theme:?}: one step");
@@ -278,6 +295,10 @@ fn a_name_refused_keeps_its_field_open_and_one_shared_with_another_kind_is_taken
             tap(&mut h, Key::Enter);
             assert_eq!(open_name(&h), Some((renew.clone(), name.to_string(), Some(why.to_string()))), "{theme:?}");
             read_out(&h, why, NOTICE);
+            let inks = inks(&h);
+            let refusal = inks.iter().find(|(text, _)| text == why).expect("the refusal is drawn").1;
+            let under: Vec<_> = inks.iter().filter(|(text, ink)| text != why && ink.intersects(refusal)).collect();
+            assert!(under.is_empty(), "{theme:?}: {why} lies over {under:?}");
             assert_eq!(goals(&mut h, &desk), ["Lend a book", "Renew a loan"], "{theme:?}");
             tap(&mut h, Key::Escape);
             write(&mut h, NAME, name);

@@ -1039,7 +1039,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         r.fresh = false;
     }
     if let Some(why) = &r.refused {
-        let area = ux::text(&paint, pos2(field.left(), field.bottom() + 4.0), why, types::CAPTION, p.amber, Some(field.width()));
+        let area = ux::text(&paint, field.left_bottom(), why, types::CAPTION, p.amber, Some(field.width()));
         widgets::announce(ui, &mut shell.registry, "workspace.explorer.rename.notice", area, why);
     }
     let has_keys = out.response.has_focus() || out.response.lost_focus();
@@ -1388,10 +1388,10 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
         })
         .unwrap_or_default();
     let kinds_n = inside.as_ref().map_or(0, |i| i.kinds.len());
-    let split = inside.as_ref().and_then(|i| i.split).unwrap_or(kinds_n);
+    let split = Some(inside.as_ref().and_then(|i| i.split).unwrap_or(kinds_n)).filter(|split| *split < sub_rows.len());
     let right = m.right() + 4.0 + CONTEXT_WIDTH <= ui.ctx().content_rect().right() - 8.0;
     let beside = pos2(if right { m.right() + 4.0 } else { m.left() - 4.0 - CONTEXT_WIDTH }, m.top());
-    let sub = Placed::new(ui, "workspace.explorer.contextMenu.sub.layer", beside, CONTEXT_WIDTH, 26.0, Some(split), &sub_rows);
+    let sub = Placed::new(ui, "workspace.explorer.contextMenu.sub.layer", beside, CONTEXT_WIDTH, 26.0, split, &sub_rows);
     let keys = if menu.fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
     if pressed_beside(ui, &menu, if menu.list && !sub_rows.is_empty() { m.union(sub.m) } else { m }) {
         return;
