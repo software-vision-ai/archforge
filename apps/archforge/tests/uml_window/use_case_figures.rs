@@ -908,6 +908,60 @@ fn a_note_is_linked_to_an_ellipse() {
 }
 
 #[test]
+fn a_link_let_go_beside_the_curve_joins_nothing() {
+    in_both_appearances(|theme| {
+        let (Goals { mut h, lending, .. }, [node, _]) = ellipses(theme);
+        let note = note(&mut h, &lending, (320, 340));
+        let middle = rect_of(&h, "workspace.canvas").center();
+        for zoom in [0.6, 1.0, 1.5] {
+            h.state_mut().canvas.zoom = zoom;
+            h.run();
+            moved_under(&mut h, &node, middle);
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                for (part, joins) in [(0.88, false), (0.72, false), (0.69, true)] {
+                    let how = format!("{theme:?} at {zoom}, {part} of the way to the corner {x}, {y}");
+                    h.state_mut().canvas.notice = None;
+                    select(&mut h, &[&note]);
+                    let (handle, card) = (rect_of(&h, "workspace.canvas.adorn.link").center(), rect_of(&h, &node_id(&node)));
+                    drag(&mut h, handle, card.center() + card.size() / 2.0 * part * egui::vec2(x, y));
+                    let (says, made) = (notice(&h), lines(&mut h, &lending));
+                    if joins {
+                        assert_eq!((says, made.len()), (None, 1), "{how}");
+                        undo(&mut h);
+                    } else {
+                        let nowhere = "Drop the link on an element or a relationship's line".to_string();
+                        assert_eq!((says, made), (Some(nowhere), vec![]), "{how}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_wide_border_leaves_room_in_a_small_ellipse() {
+    in_both_appearances(|theme| {
+        let (Goals { mut h, .. }, [node, _]) = ellipses(theme);
+        agent(&mut h, "diagram.style", json!({ "ids": [node], "line": 8 }));
+        for (width, height, zoom, drawn) in [
+            (240.0, 92.0, 1.0, 8.0),
+            (240.0, 92.0, 0.5, 4.0),
+            (240.0, 50.0, 1.0, 5.0),
+            (30.0, 240.0, 1.0, 3.0),
+            (20.0, 20.0, 1.0, 2.0),
+            (20.0, 20.0, 2.0, 4.0),
+            (20.0, 20.0, 0.4, 1.0),
+        ] {
+            resized(&mut h, &node, width, height);
+            h.state_mut().canvas.zoom = zoom;
+            h.run();
+            let is = curve(&h, &node).width;
+            assert!((is - drawn).abs() < 0.01, "{theme:?}: {width} by {height} at {zoom} has a border of {is}, not {drawn}");
+        }
+    });
+}
+
+#[test]
 fn deleting_a_use_case_on_diagrams_asks_first() {
     in_both_appearances(|theme| {
         let (Goals { mut h, lend, .. }, nodes) = ellipses(theme);

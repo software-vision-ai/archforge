@@ -529,6 +529,11 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
                     r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && r.x + r.width < at.x + at.width + 1e-3 && r.y + r.height < at.y + at.height + 1e-3;
                 assert!(inside, "{round}: {r:?} in {at:?}");
             }
+            for (across, down) in (0..49).map(|i| [i % 7, i / 7].map(|i| 0.01 + 0.98 * f64::from(i) / 6.0)).map(|[x, y]| (x, y)) {
+                let in_curve = (2.0 * across - 1.0).hypot(2.0 * down - 1.0) <= 1.0;
+                let reached = grid.reaches(*n, at.x + at.width * across, at.y + at.height * down);
+                assert_eq!(reached, *n != nodes[3] || in_curve, "{round}: {across}, {down} of {at:?}");
+            }
             let [from, to] = *grid.line(*out).unwrap() else { panic!("a straight line") };
             assert_eq!(grid.line(*back).unwrap(), [to, from], "{round}: the same line both ways");
             if grid.fills(*n) {
