@@ -1053,6 +1053,32 @@ str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’i
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Sujets · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Aucun système n’offre encore ce cas d’utilisation. Ses sujets sont les classes et les composants qui l’offrent.
+str		Choose an owner	Choisir un propriétaire
+str		{name} was removed. Choose another owner.	{name} a été supprimé. Choisissez un autre propriétaire.
+str		name taken	nom déjà pris
+str		Move	Déplacer
+str		Move {name}	Déplacer {name}
+str		Cannot move {name}	Impossible de déplacer {name}
+str		Current owner	Propriétaire actuel
+str		New owner	Nouveau propriétaire
+str		Proposed owner	Propriétaire proposé
+str		Choose owner	Choisir le propriétaire
+str		A use case cannot own itself. Choose a package or another classifier outside this use case.	Un cas d’utilisation ne peut pas être son propre propriétaire. Choisissez un paquetage ou un autre classificateur en dehors de ce cas d’utilisation.
+str		{owner} is inside this use case, so it cannot own it. Choose a package or another classifier outside this use case.	{owner} se trouve dans ce cas d’utilisation et ne peut donc pas en être le propriétaire. Choisissez un paquetage ou un autre classificateur en dehors de ce cas d’utilisation.
+str		{owner} already has a use case named {name}. Choose another owner.	{owner} a déjà un cas d’utilisation nommé {name}. Choisissez un autre propriétaire.
+str		{owner} is a built-in type and cannot own a use case. Choose another owner.	{owner} est un type intégré et ne peut pas posséder de cas d’utilisation. Choisissez un autre propriétaire.
+str		{owner} cannot own a use case. Choose another owner.	{owner} ne peut pas posséder de cas d’utilisation. Choisissez un autre propriétaire.
+str		{owner} owns this use case already. Choose another owner.	{owner} possède déjà ce cas d’utilisation. Choisissez un autre propriétaire.
+str		{name} will remain a subject.	{name} restera un sujet.
+str		{names} will remain subjects.	{names} resteront des sujets.
+str		Its {n} subjects will remain subjects.	Ses {n} sujets resteront des sujets.
+str		Deleting {owner} will also delete this use case.	Supprimer {owner} supprimera aussi ce cas d’utilisation.
+plural		Deleting {owner} will also delete this use case from {n} diagram.	Supprimer {owner} supprimera aussi ce cas d’utilisation de {n} diagramme.|Supprimer {owner} supprimera aussi ce cas d’utilisation de {n} diagrammes.
+plural		{n} use case inside this one will be deleted with it.	{n} cas d’utilisation à l’intérieur de celui-ci sera supprimé avec lui.|{n} cas d’utilisation à l’intérieur de celui-ci seront supprimés avec lui.
+str		Deleting {owner} will move this use case up to {package}.	Supprimer {owner} fera remonter ce cas d’utilisation dans {package}.
+str		{owner} cannot be deleted while {package} also has a use case named {name}.	Impossible de supprimer {owner} tant que {package} a aussi un cas d’utilisation nommé {name}.
+str		{owner} can never be deleted.	{owner} ne peut jamais être supprimé.
+str		The use case was removed, so nothing was moved.	Le cas d’utilisation a été supprimé, donc rien n’a été déplacé.
 str		No object is an instance of {name}.	Aucun objet n’est une instance de {name}.
 str		Overlapping	Chevauchant
 str		Remove from set	Retirer de l'ensemble

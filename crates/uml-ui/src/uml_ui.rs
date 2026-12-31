@@ -1023,6 +1023,9 @@ impl NotationUi for UmlUi {
     }
 
     fn drop_on(&self, store: &Store, dragged: Obj, target: Obj) -> Option<(&'static str, serde_json::Value)> {
+        if class(store, dragged)? == archforge_uml::USE_CASE {
+            return crate::uml_move_use_case::drop_on(store, dragged, target);
+        }
         let on_classifier = class(store, target).is_some_and(archforge_uml::is_classifier);
         let to = match class(store, target)? {
             c if c == archforge_uml::PACKAGE => target,
@@ -1050,6 +1053,10 @@ impl NotationUi for UmlUi {
     }
 
     fn run_drop(&self, cx: &mut Ctx, cmd: &'static str, params: serde_json::Value) -> Result<(), String> {
+        if cmd == crate::uml_move_use_case::COMMAND {
+            crate::uml_move_use_case::dropped(cx, &params);
+            return Ok(());
+        }
         let moved = cx.session.as_ref().filter(|_| cmd == "uml.package.move").and_then(|s| {
             let store = s.doc();
             let of = |key: &str| store.by_uuid(Uuid::parse(params.get(key)?.as_str()?)?);
@@ -1062,6 +1069,9 @@ impl NotationUi for UmlUi {
     }
 
     fn drop_refused(&self, store: &Store, dragged: Obj, target: Obj) -> bool {
+        if class(store, dragged) == Some(archforge_uml::USE_CASE) {
+            return crate::uml_move_use_case::drop_refused(store, dragged, target);
+        }
         let to = match class(store, target) {
             Some(c) if c == archforge_uml::PACKAGE => target,
             Some(c) if archforge_uml::is_classifier(c) => match archforge_uml::nesting::home_package(store, target) {
@@ -1559,6 +1569,7 @@ impl NotationUi for UmlUi {
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
         crate::uml_new_actor::draw(cx, ui, p);
+        crate::uml_move_use_case::draw(cx, ui, p);
     }
 }
 

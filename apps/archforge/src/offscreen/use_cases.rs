@@ -4,12 +4,20 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 3] = [Screen::WorkspaceUseCases, Screen::WorkspaceUseCaseNewInside, Screen::WorkspaceUseCaseFigures];
+pub(super) const SCREENS: [Screen; 6] = [
+    Screen::WorkspaceUseCases,
+    Screen::WorkspaceUseCaseNewInside,
+    Screen::WorkspaceUseCaseFigures,
+    Screen::WorkspaceUseCaseOwners,
+    Screen::WorkspaceMoveUseCase,
+    Screen::WorkspaceCannotMoveUseCase,
+];
+const MOVED: [Screen; 3] = [Screen::WorkspaceUseCaseOwners, Screen::WorkspaceMoveUseCase, Screen::WorkspaceCannotMoveUseCase];
 
 const KINDS: &str = "Reminder kinds";
 
 pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &Value, screen: Screen) -> Result<(), String> {
-    let services = services.to_string();
+    let (services, moved) = (services.to_string(), MOVED.contains(&screen));
     let mut run = |command: &str, params: Value| testing::run(shell, command, params).map(|made| made["id"].clone());
     let listed = |classes: Value, name: &str| {
         let classes = classes["classes"].as_array().cloned().unwrap_or_default();
@@ -23,10 +31,15 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     let scan = run("uml.use-case.add", json!({ "owner": check, "name": "Scan the book" }))?;
     run("element.describe", json!({ "element": scan, "text": "The reader holds the book's code under the scanner." }))?;
     let desk = listed(testing::run(shell, "uml.class.list", json!({ "package": services }))?, "Desk")?;
-    for subject in [&desk, &kiosk] {
-        testing::run(shell, "uml.use-case.subject.add", json!({ "use_case": scan, "subject": subject }))?;
+    for (goal, subject) in [(&scan, &desk), (&scan, &kiosk), (&lend, &desk), (&lend, &kiosk)].into_iter().take(if moved { 4 } else { 2 }) {
+        testing::run(shell, "uml.use-case.subject.add", json!({ "use_case": goal, "subject": subject }))?;
     }
-    if screen == Screen::WorkspaceUseCaseFigures {
+    if moved {
+        let other =
+            testing::run(shell, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": services, "name": "Desk services" }))?;
+        testing::run(shell, "diagram.place", json!({ "diagram": other["id"], "element": lend, "x": 120, "y": 120 }))?;
+    }
+    if moved || screen == Screen::WorkspaceUseCaseFigures {
         figures(shell, &services, member, [&lend, &check])?;
     }
     let selected = if screen == Screen::WorkspaceUseCases { &scan } else { &lend };
@@ -51,7 +64,22 @@ fn figures(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&V
     Ok(())
 }
 
-pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
+    if MOVED.contains(&screen) {
+        versions::click(h, "workspace.properties.use-case.owner")?;
+        if screen != Screen::WorkspaceUseCaseOwners {
+            let owner = if screen == Screen::WorkspaceMoveUseCase { "Services Kiosk Class" } else { "Lend a book" };
+            h.event(Event::Text(owner.into()));
+            h.run();
+            h.key_press(egui::Key::Enter);
+            h.run();
+        }
+        h.event(Event::PointerGone);
+        h.run();
+    }
+    if screen != Screen::WorkspaceUseCaseNewInside {
+        return Ok(());
+    }
     let store = h.state().session.as_ref().ok_or("no project is open")?.doc();
     let kinds = store.alive().find(|o| archforge_core::name_of(store, *o) == KINDS).and_then(|o| store.uuid(o).ok());
     let row = format!("workspace.explorer.row.{}", kinds.ok_or("the enumeration")?);

@@ -168,22 +168,33 @@ pub fn hold_keyboard(ui: &egui::Ui, id: egui::Id) {
 }
 
 pub fn frame(ui: &egui::Ui, p: &Palette, id: &str, window: Rect, size: Vec2, title: &str, line: &str) -> Rect {
+    let dialog = card(ui, p, id, window, size, title);
+    let drawn = ux::galley(ui.painter(), line, types::SMALL, p.text_secondary, Some((size.x - 40.0).max(0.0)));
+    let at = Rect::from_min_size(dialog.min + vec2(20.0, LINE_AT), drawn.size());
+    let said = widgets::name_text(ui.interact(at, widgets::egui_id(&format!("{id}.step")), Sense::hover()), line);
+    if drawn.elided {
+        said.on_hover_text(line);
+    }
+    ui.painter().galley(at.min, drawn, p.text_secondary.into());
+    dialog
+}
+
+pub const LINE_AT: f32 = 46.0;
+
+pub fn card(ui: &egui::Ui, p: &Palette, id: &str, window: Rect, size: Vec2, title: &str) -> Rect {
     let paint = ui.painter();
     let centre = window.center() - vec2(0.0, ((size.y - window.height()) / 2.0).max(0.0));
     let dialog = Rect::from_center_size(centre, size);
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    let width = Some((size.x - 40.0).max(0.0));
-    let drawn = ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, width);
-    ui.interact(drawn, widgets::egui_id(&format!("{id}.title")), Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
-    let drawn = ux::galley(paint, line, types::SMALL, p.text_secondary, width);
-    let at = Rect::from_min_size(dialog.min + vec2(20.0, 46.0), drawn.size());
-    let said = widgets::name_text(ui.interact(at, widgets::egui_id(&format!("{id}.step")), Sense::hover()), line);
-    if drawn.elided {
-        said.on_hover_text(line);
+    let set = ux::galley(paint, title, types::CARD_TITLE, p.text, Some((size.x - 40.0).max(0.0)));
+    let (cut, drawn) = (set.elided, Rect::from_min_size(dialog.min + vec2(20.0, 20.0), set.size()));
+    paint.galley(drawn.min, set, p.text.into());
+    let heading = ui.interact(drawn, widgets::egui_id(&format!("{id}.title")), Sense::hover());
+    heading.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
+    if cut {
+        heading.on_hover_text(title);
     }
-    paint.galley(at.min, drawn, p.text_secondary.into());
     dialog
 }

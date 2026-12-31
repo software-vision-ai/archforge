@@ -326,7 +326,7 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
         h.state_mut().state.show_explorer(Explorer::Models);
         h.state_mut().state.show_panel(Panel::Properties);
         for (owner, says) in
-            owners.iter().zip(["Component · {}Kiosk", "Activity · {}Sort returns", "Interaction · {}Greeting", "Element · {}Book is due"])
+            owners.iter().zip(["{}Kiosk · Component", "{}Sort returns · Activity", "{}Greeting · Interaction", "{}Book is due · Element"])
         {
             let owned = goal(&mut h, owner, "Lend a book");
             select(&mut h, &[&owned]);
@@ -340,15 +340,13 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
         let shown = painted(&h);
         let path = "Commerce platform › Services › Desk › Scan the book";
         let none = "No system offers this use case yet.";
-        for text in ["Read the code", "Name", "Owner", "Description", "Use case · Scan the book", "Subjects · 0"] {
+        for text in ["Read the code", "Name", "Owner", "Description", "Subjects · 0"] {
             assert!(shown.iter().any(|t| t == text), "{theme:?}: {text} in {shown:?}");
         }
         assert!(kind_line(&h, path), "{theme:?}: {shown:?}");
         assert!(shown.concat().contains(none), "{theme:?}: {shown:?}");
-        assert_eq!((said(&h, OWNER).unwrap().0, unnamed(&h)), (format!("Owner: Use case · {path}"), vec![]), "{theme:?}");
+        assert_eq!((said(&h, OWNER).unwrap().0, unnamed(&h)), (format!("Owner: {path} · Use case"), vec![]), "{theme:?}");
         let before = rows_now(&h);
-        press(&mut h, OWNER);
-        assert!(!ids(&h).iter().any(|id| id.starts_with(&format!("{OWNER}."))) && h.state().panels.menu.is_none(), "{theme:?}: not picked here");
         let subjects = [&made["Shop.Desk"], &made["Drawer"], kiosk];
         for subject in subjects {
             agent(&mut h, "uml.use-case.subject.add", json!({ "use_case": inner, "subject": subject }));
@@ -375,12 +373,14 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
         agent(&mut h, "uml.use-case.rename", json!({ "use_case": outer, "name": "Scan" }));
         agent(&mut h, "uml.use-case.move", json!({ "use_case": outer, "owner": made["Shop"] }));
         select(&mut h, &[&inner]);
-        assert_eq!(said(&h, OWNER).unwrap().0, "Owner: Use case · Commerce platform › Shop › Scan", "{theme:?}: an agent moved its owner");
+        assert_eq!(said(&h, OWNER).unwrap().0, "Owner: Commerce platform › Shop › Scan · Use case", "{theme:?}: an agent moved its owner");
         focus(&mut h, DESCRIPTION);
         tap(&mut h, Key::Tab);
         assert!(has_keyboard(&h, NAME), "{theme:?}");
         tap(&mut h, Key::Tab);
-        assert!(has_keyboard(&h, &format!("{SUBJECT}.{}", made["Shop.Desk"])), "{theme:?}: Owner is no control yet");
+        assert!(has_keyboard(&h, OWNER), "{theme:?}");
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, &format!("{SUBJECT}.{}", made["Shop.Desk"])), "{theme:?}");
         tap(&mut h, Key::Enter);
         assert_eq!(selection(&h), [at(doc(&h), &made["Shop.Desk"])], "{theme:?}: by the keyboard");
     });
@@ -416,13 +416,14 @@ fn a_use_case_is_only_read_in_an_older_version_and_during_a_hold() {
         let earlier = rows_now(&h);
         agent(&mut h, "uml.use-case.rename", json!({ "use_case": lend, "name": "Renew a loan" }));
         select(&mut h, &[&lend]);
-        let only_read = |h: &mut Harness<'static, Shell>, what: &str, name: &str| {
+        let only_read = |h: &mut Harness<'static, Shell>, what: &str, name: &str, owner: &str| {
             let before = rows_now(h);
             let shown = painted(h);
-            for text in [name, "Class · Desk", "Books go out.", "Subjects · 1", "Loan"] {
+            for text in [name, "Books go out.", "Subjects · 1", "Loan"] {
                 assert!(shown.iter().any(|t| t == text), "{theme:?}: {what}: {text} in {shown:?}");
             }
             assert!(kind_line(h, "Commerce platform › Services › Desk"), "{theme:?}: {what}: {shown:?}");
+            assert_eq!(said(h, OWNER).unwrap().0, format!("Owner: {owner}"), "{theme:?}: {what}");
             for id in [NAME, DESCRIPTION] {
                 let place = rect_of(h, id).center();
                 click(h, place);
@@ -433,7 +434,7 @@ fn a_use_case_is_only_read_in_an_older_version_and_during_a_hold() {
             assert_eq!(rows_now(h), before, "{theme:?}: {what}");
         };
         begin_hold(&mut h, "a version not read");
-        only_read(&mut h, "held", "Renew a loan");
+        only_read(&mut h, "held", "Renew a loan", "Commerce platform › Services › Desk · Class");
         end_hold(&mut h, &host, "a version not read");
         start_viewing(&mut h, "c1");
         answer_read(&mut h, &host, Ok(earlier));
@@ -445,7 +446,9 @@ fn a_use_case_is_only_read_in_an_older_version_and_during_a_hold() {
         h.run();
         press(&mut h, &row(&lend));
         h.run_steps(3);
-        only_read(&mut h, "older", "Lend a book");
+        only_read(&mut h, "older", "Lend a book", "Class · Commerce platform › Services › Desk");
+        press(&mut h, OWNER);
+        assert!(h.state().panels.menu.is_none(), "{theme:?}: no owner is picked in an older version");
         let place = rect_of(&h, &row(&lend)).center();
         right_click(&mut h, place);
         assert!(!ids(&h).iter().any(|id| id.starts_with(NEW)), "{theme:?}: nothing is made in an older version");
@@ -483,12 +486,12 @@ fn the_search_finds_a_use_case_by_its_name_and_opens_every_owner() {
 }
 
 #[test]
-fn a_use_cases_row_let_go_on_another_row_goes_nowhere() {
+fn another_kinds_row_let_go_on_a_use_case_goes_nowhere() {
     let (mut h, made) = models_in(ThemeKind::Light, SIZE);
     let lend = goal(&mut h, &made["Services"], "Lend a book");
     let member = run(&mut h, "uml.actor.add", json!({ "package": made["Rooms"], "name": "Member" }));
     let before = rows_now(&h);
-    for (from, to) in [(&lend, &made["Shop"]), (&made["Loan"], &lend), (&member, &lend), (&made["Rooms"], &lend)] {
+    for (from, to) in [(&made["Loan"], &lend), (&member, &lend), (&made["Rooms"], &lend)] {
         let (from, to) = (rect_of(&h, &row(from)).center(), rect_of(&h, &row(to)).center());
         drag(&mut h, from, to);
         assert_eq!(rows_now(&h), before);
