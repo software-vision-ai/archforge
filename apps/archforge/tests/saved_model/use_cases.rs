@@ -59,6 +59,7 @@ fn a_use_case_with_all_it_holds_is_saved_moved_and_opened_again() {
     let (mut s, made) = full(&schema);
     let lend = &made["Lend a book"];
     let before = listed(&mut s);
+    let held = |g: &Json| ["subjects", "extension_points", "includes", "extends"].map(|key| g[key].as_array().unwrap().len());
     assert_eq!(before["use_cases"].as_array().unwrap().len(), 4);
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Use cases").expect("it opens");
     assert_eq!(listed(&mut back), before);
@@ -69,11 +70,16 @@ fn a_use_case_with_all_it_holds_is_saved_moved_and_opened_again() {
         assert_eq!(listed(&mut back), moved);
         let goal = moved["use_cases"].as_array().unwrap().iter().find(|g| g["id"] == json!(lend)).unwrap().clone();
         assert_eq!(goal["path"], json!(named));
-        let counts = ["subjects", "extension_points", "includes", "extends"].map(|key| goal[key].as_array().unwrap().len());
-        assert_eq!(counts, [2, 2, 1, 1]);
+        assert_eq!(held(&goal), [2, 2, 1, 1]);
     }
     let diagrams = back.execute("diagram.list", &json!({ "element": lend })).unwrap().value;
     assert_eq!(diagrams.as_array().unwrap().len(), 1, "{diagrams}");
+    back.execute("element.remove", &json!({ "ids": [lend] })).unwrap();
+    let left = listed(&mut back);
+    let mut back = save_and_reopen(&env, &schema, &path, back.doc(), "Without the one extended").expect("it opens without it");
+    assert_eq!(listed(&mut back), left);
+    let goals: Vec<_> = left["use_cases"].as_array().unwrap().iter().map(|g| (g["name"].as_str().unwrap(), held(g))).collect();
+    assert_eq!(goals, [("Check the card", [0; 4]), ("Renew a loan", [0, 1, 0, 0])], "what named it went along");
 }
 
 #[test]

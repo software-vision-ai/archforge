@@ -6,8 +6,9 @@ use crate::{
     EXTENSION_END, GENERALIZATION, GENERALIZATION_SET, INSTANCE_SPECIFICATION, INTERFACE_REALIZATION, OPERATION, PACKAGE_IMPORT, PACKAGE_MERGE,
     PARAMETER, PRIMITIVE_TYPE, PROFILE_APPLICATION, PROPERTY, REALIZATION, SLOT, SUBSTITUTION, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION,
     USAGE, association, behaviored_classifier, class, classifier, classifier_template_parameter, comment, constraint, data_type, dependency, element,
-    enumeration, expression, generalization, generalization_set, instance_specification, instance_value, interface, namespace, opaque_expression,
-    operation, package, property, redefinable_template_signature, slot, template_binding, template_signature, templateable_element, use_case,
+    enumeration, expression, extend, generalization, generalization_set, instance_specification, instance_value, interface, namespace,
+    opaque_expression, operation, package, property, redefinable_template_signature, slot, template_binding, template_signature,
+    templateable_element, use_case,
 };
 
 pub const LISTS: &[(PropId, ListRule)] = &[
@@ -45,6 +46,7 @@ pub const LISTS: &[(PropId, ListRule)] = &[
     (dependency::SUPPLIER, ListRule::Whole),
     (element::OWNED_COMMENT, ListRule::Whole),
     (expression::OPERAND, ListRule::Whole),
+    (extend::EXTENSION_LOCATION, ListRule::Whole),
     (generalization::GENERALIZATION_SET, ListRule::Whole),
     (generalization_set::GENERALIZATION, ListRule::Whole),
     (instance_specification::CLASSIFIER, ListRule::Whole),
