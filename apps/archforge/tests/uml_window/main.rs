@@ -31,6 +31,7 @@ mod large_snapshot;
 mod links;
 mod model_menu;
 mod models;
+mod new_actor;
 mod new_diagram;
 mod objects;
 mod panels;

@@ -1,0 +1,890 @@
+use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold, other_branch};
+use super::actors::{added, agent};
+use super::effective::cut_short;
+use super::toolbars::press;
+use super::use_case_contexts::{SIZE, doc, library, prepared, reopened, run, select, tap, typed, undo};
+use super::*;
+use archforge_mof::Uuid;
+use archforge_shell_api::canvas::Tool;
+use archforge_ui_egui::actions::available;
+use archforge_ui_egui::i18n::tr;
+use archforge_ui_egui::testing::{menu_row, said, unnamed};
+use archforge_uml::{STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM};
+use egui::{Event, ImeEvent, Key, Modifiers, Pos2, vec2};
+use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
+
+const TOOL: &str = "workspace.tools.actor";
+const NAME: &str = "workspace.new-actor.name";
+const PACKAGE: &str = "workspace.new-actor.package";
+const CREATE: &str = "workspace.new-actor.create";
+const CANCEL: &str = "workspace.new-actor.cancel";
+const NAME_REFUSED: &str = "workspace.new-actor.name.refused";
+const PACKAGE_REFUSED: &str = "workspace.new-actor.package.refused";
+const HELD: &str = "workspace.new-actor.held";
+
+const SERVICES: &str = "Commerce platform › Services";
+const ROOMS: &str = "Commerce platform › Services › Rooms";
+const SHOP: &str = "Commerce platform › Shop";
+
+type Made = BTreeMap<&'static str, String>;
+
+fn diagram_of(h: &mut Harness<'static, Shell>, element: &str, name: &str) -> String {
+    let d = run(h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": element, "name": name }));
+    archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
+    h.run();
+    d
+}
+
+fn use_cases_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, Made, String) {
+    let (mut h, made) = library(theme, size);
+    let d = diagram_of(&mut h, &made["Services"], "Goals");
+    select(&mut h, &[]);
+    (h, made, d)
+}
+
+fn use_cases(theme: ThemeKind) -> (Harness<'static, Shell>, Made, String) {
+    use_cases_in(theme, SIZE)
+}
+
+fn free_spot(h: &Harness<'static, Shell>) -> Pos2 {
+    let canvas = rect_of(h, "workspace.canvas");
+    canvas.center() + canvas.size() * vec2(-0.1, 0.15)
+}
+
+fn open_form(h: &mut Harness<'static, Shell>) -> Pos2 {
+    let spot = free_spot(h);
+    press(h, TOOL);
+    assert_eq!(h.state().canvas.tool, Tool::Place("actor"));
+    click(h, spot);
+    assert!(is_open(h), "the form opens: {:?}", h.state().canvas.notice);
+    spot
+}
+
+fn is_open(h: &Harness<'static, Shell>) -> bool {
+    ids(h).iter().any(|id| id == NAME)
+}
+
+fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
+    h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
+}
+
+fn value(h: &Harness<'static, Shell>, id: &str) -> String {
+    use egui_kittest::kittest::NodeT as _;
+    let id = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
+    let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).expect("it is drawn");
+    node.accesskit_node().value().unwrap_or_default()
+}
+
+fn name(h: &Harness<'static, Shell>) -> String {
+    value(h, NAME)
+}
+
+fn package(h: &Harness<'static, Shell>) -> String {
+    let (said, ..) = said(h, PACKAGE).unwrap();
+    said.strip_prefix("Package: ").unwrap_or_else(|| panic!("{said:?}")).to_string()
+}
+
+fn selected_text(h: &Harness<'static, Shell>) -> String {
+    let state = egui::TextEdit::load_state(&h.ctx, archforge_ui_egui::widgets::egui_id(NAME)).unwrap();
+    let range = state.cursor.char_range().unwrap().as_sorted_char_range();
+    name(h).chars().skip(range.start.0).take(range.end.0 - range.start.0).collect()
+}
+
+fn actors(h: &mut Harness<'static, Shell>) -> Vec<(String, String)> {
+    let answer = agent(h, "uml.actor.list", json!({}));
+    let path = |a: &Json| a["path"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect::<Vec<_>>().join(" › ");
+    answer["actors"].as_array().unwrap().iter().map(|a| (path(a), a["name"].as_str().unwrap().to_string())).collect()
+}
+
+fn figures(h: &mut Harness<'static, Shell>, diagram: &str) -> Vec<(String, f64, f64, f64, f64)> {
+    let answer = agent(h, "diagram.get", json!({ "diagram": diagram }));
+    let side = |n: &Json, key: &str| n[key].as_f64().unwrap();
+    let nodes = answer["nodes"].as_array().unwrap();
+    nodes.iter().map(|n| (n["title"].as_str().unwrap_or_default().into(), side(n, "x"), side(n, "y"), side(n, "width"), side(n, "height"))).collect()
+}
+
+fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
+    h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
+}
+
+fn taken(name: &str) -> String {
+    format!("There is an actor named {name} already. You can drag it in from Models.")
+}
+
+fn rows(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
+    use egui_kittest::kittest::NodeT as _;
+    let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
+    let said: Vec<(egui::Rect, String)> =
+        h.root().children_recursive().filter(items).map(|n| (n.rect(), n.accesskit_node().label().unwrap_or_default())).collect();
+    let row = |id: &String| id.strip_prefix(&format!("{PACKAGE}.")).is_some_and(|n| n.parse::<usize>().is_ok());
+    let at = |id: &str| said.iter().find(|(place, _)| place.contains(rect_of(h, id).center())).map(|(_, said)| said.clone());
+    ids(h).into_iter().filter(row).map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
+}
+
+fn offered(h: &Harness<'static, Shell>) -> Vec<String> {
+    rows(h).into_iter().map(|(_, said)| said).collect()
+}
+
+fn pick(h: &mut Harness<'static, Shell>, path: &str) {
+    press(h, PACKAGE);
+    let rows = rows(h);
+    let (id, _) = rows.iter().find(|(_, said)| said == path).unwrap_or_else(|| panic!("no {path}: {rows:?}"));
+    press(h, &id.clone());
+}
+
+fn as_before(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, label: &Option<String>, at: &str) {
+    assert!(*rows_now(h) == *rows, "{at}: the model is as it was");
+    assert_eq!(undo_label(h), *label, "{at}: and so is the undo list");
+}
+
+fn back_on_the_canvas(h: &Harness<'static, Shell>, at: &str) {
+    assert!(!is_open(h), "{at}: the form is closed");
+    let canvas = &h.state().canvas;
+    assert_eq!((canvas.tool, canvas.focused), (Tool::Select, true), "{at}");
+    assert_eq!(h.ctx.memory(|m| m.focused()), None, "{at}: no field has the keyboard");
+}
+
+#[test]
+fn a_click_a_name_and_create_make_one_actor_with_its_figure() {
+    in_both_appearances(|theme| {
+        for by_enter in [true, false] {
+            let at = format!("{theme:?}, by Enter {by_enter}");
+            let (mut h, made, d) = use_cases(theme);
+            let (rows, label) = (rows_now(&h), undo_label(&h));
+            let spot = open_form(&mut h);
+            for text in ["New actor", "A role played by a person or an external system.", "Name", "Package", "Create", "Cancel"] {
+                assert!(painted_has(&h, text), "{at}: {text} in {:?}", painted(&h));
+            }
+            assert_eq!((name(&h), selected_text(&h), package(&h)), ("Actor 1".into(), "Actor 1".into(), SERVICES.into()), "{at}");
+            assert!(has_keyboard(&h, NAME), "{at}");
+            as_before(&h, &rows, &label, &at);
+            typed(&mut h, "Member");
+            assert_eq!(name(&h), "Member", "{at}: typing replaces the name suggested");
+            if by_enter {
+                tap(&mut h, Key::Enter);
+            } else {
+                press(&mut h, CREATE);
+            }
+            back_on_the_canvas(&h, &at);
+            assert_eq!(actors(&mut h), [(SERVICES.to_string(), "Member".to_string())], "{at}");
+            let all = figures(&mut h, &d);
+            let [(title, _, _, width, height)] = &all[..] else { panic!("{at}: one figure, {all:?}") };
+            assert_eq!((title.as_str(), *width, *height), ("Member", archforge_uml::ACTOR_SIZE.0, archforge_uml::ACTOR_SIZE.1), "{at}");
+            let drawn = rect_of(&h, &node_ids(&h)[0]).center();
+            assert!((drawn - spot).length() <= 1.5, "{at}: the figure is where the click was, {drawn:?} for {spot:?}");
+            let member = named(&h, archforge_uml::ACTOR, "Member");
+            assert_eq!(selection(&h), [doc(&h).by_uuid(member).unwrap()], "{at}: it is selected");
+            assert_eq!(undo_label(&h).as_deref(), Some("Add actor"), "{at}");
+            tap(&mut h, Key::ArrowDown);
+            assert_eq!(figures(&mut h, &d)[0].2, all[0].2 + 1.0, "{at}: the canvas has the keys");
+            undo(&mut h);
+            let mut again = reopened(&h);
+            assert_eq!(actors(&mut again), [(SERVICES.to_string(), "Member".to_string())], "{at}: opened again");
+            undo(&mut h);
+            as_before(&h, &rows, &label, &format!("{at}, undone"));
+            assert!(alive_in(&h, Uuid::parse(&made["Services"]).unwrap()));
+        }
+    });
+}
+
+#[test]
+fn the_figure_is_where_the_click_was_on_a_canvas_zoomed_and_scrolled() {
+    for zoom in [0.5, 1.7] {
+        let (mut h, _, d) = use_cases(ThemeKind::Light);
+        let canvas = &mut h.state_mut().canvas;
+        (canvas.zoom, canvas.pan) = (zoom, canvas.pan + vec2(-333.0, 214.0));
+        h.run();
+        let spot = open_form(&mut h);
+        typed(&mut h, "Member");
+        tap(&mut h, Key::Enter);
+        assert_eq!(figures(&mut h, &d).len(), 1, "{zoom}");
+        let drawn = rect_of(&h, &node_ids(&h)[0]).center();
+        assert!((drawn - spot).length() <= 1.0 + zoom, "{zoom}: {drawn:?} for {spot:?}");
+    }
+}
+
+#[test]
+fn a_person_and_an_external_system_are_made_alike() {
+    in_both_appearances(|theme| {
+        let (mut h, _, d) = use_cases(theme);
+        let elements = |h: &Harness<'static, Shell>| doc(h).alive().count();
+        let mut grew = Vec::new();
+        for (i, called) in ["Member", "Notification service"].into_iter().enumerate() {
+            let before = elements(&h);
+            let spot = rect_of(&h, "workspace.canvas").center() + vec2(-250.0 + 300.0 * i as f32, 90.0);
+            press(&mut h, TOOL);
+            click(&mut h, spot);
+            let controls: Vec<String> = ids(&h).into_iter().filter(|id| id.starts_with("workspace.new-actor.")).collect();
+            assert_eq!(controls.len(), 4, "{theme:?}: a name, a package and two buttons, {controls:?}");
+            typed(&mut h, called);
+            tap(&mut h, Key::Enter);
+            grew.push(elements(&h) - before);
+        }
+        assert_eq!(grew, [2, 2], "{theme:?}: an actor and its figure each time");
+        let all = figures(&mut h, &d);
+        let sizes: Vec<_> = all.iter().map(|(title, _, _, width, height)| (title.as_str(), *width, *height)).collect();
+        let (width, height) = archforge_uml::ACTOR_SIZE;
+        assert_eq!(sizes[0], ("Member", width, height), "{theme:?}");
+        assert_eq!((sizes[1].0, sizes[1].2, all.len()), ("Notification service", height, 2), "{theme:?}: {sizes:?}");
+    });
+}
+
+#[test]
+fn escape_and_cancel_make_nothing() {
+    in_both_appearances(|theme| {
+        for way in ["Escape", "Cancel", "Space on Cancel"] {
+            let at = format!("{theme:?}, {way}");
+            let (mut h, _, _) = use_cases(theme);
+            let (rows, label) = (rows_now(&h), undo_label(&h));
+            open_form(&mut h);
+            typed(&mut h, "Member");
+            match way {
+                "Escape" => tap(&mut h, Key::Escape),
+                "Cancel" => press(&mut h, CANCEL),
+                _ => {
+                    (0..3).for_each(|_| tap(&mut h, Key::Tab));
+                    assert!(has_keyboard(&h, CANCEL), "{at}");
+                    tap(&mut h, Key::Space);
+                }
+            }
+            back_on_the_canvas(&h, &at);
+            as_before(&h, &rows, &label, &at);
+            open_form(&mut h);
+            assert_eq!((name(&h), selected_text(&h)), ("Actor 1".into(), "Actor 1".into()), "{at}: it starts afresh");
+        }
+    });
+}
+
+#[test]
+fn an_empty_name_is_refused_under_the_name() {
+    in_both_appearances(|theme| {
+        for by_enter in [true, false] {
+            let at = format!("{theme:?}, by Enter {by_enter}");
+            let (mut h, _, _) = use_cases(theme);
+            let (rows, label) = (rows_now(&h), undo_label(&h));
+            open_form(&mut h);
+            tap(&mut h, Key::Backspace);
+            assert_eq!(name(&h), "", "{at}: the name suggested can be taken away and stays away");
+            let create = |h: &mut Harness<'static, Shell>| if by_enter { tap(h, Key::Enter) } else { press(h, CREATE) };
+            create(&mut h);
+            read_out(&h, "A name can't be empty.", NAME_REFUSED);
+            assert!(is_open(&h) && has_keyboard(&h, NAME), "{at}");
+            let (field, why, below) = (rect_of(&h, NAME), rect_of(&h, NAME_REFUSED), rect_of(&h, PACKAGE));
+            assert!(field.bottom() < why.top() && why.bottom() < below.top(), "{at}: {field:?} {why:?} {below:?}");
+            as_before(&h, &rows, &label, &at);
+            typed(&mut h, "Member");
+            assert!(!ids(&h).iter().any(|id| id == NAME_REFUSED), "{at}: the refusal was of the empty name");
+            create(&mut h);
+            assert_eq!(actors(&mut h).len(), 1, "{at}");
+        }
+    });
+}
+
+#[test]
+fn a_name_an_actor_has_is_refused_with_the_hint_about_models() {
+    in_both_appearances(|theme| {
+        let (mut h, made, d) = use_cases(theme);
+        added(&mut h, &made["Services"], "Member");
+        select(&mut h, &[]);
+        let (rows, label) = (rows_now(&h), undo_label(&h));
+        open_form(&mut h);
+        typed(&mut h, "member");
+        tap(&mut h, Key::Enter);
+        read_out(&h, &taken("Member"), NAME_REFUSED);
+        assert!(is_open(&h) && has_keyboard(&h, NAME), "{theme:?}");
+        assert_eq!(cut_short(&h), Vec::<String>::new(), "{theme:?}: the reason is whole");
+        as_before(&h, &rows, &label, &format!("{theme:?}"));
+        assert_eq!(figures(&mut h, &d).len(), 0, "{theme:?}");
+        let refused = |h: &Harness<'static, Shell>| ids(h).iter().any(|id| id == NAME_REFUSED);
+        pick(&mut h, SHOP);
+        assert_eq!((refused(&h), name(&h).as_str()), (false, "member"), "{theme:?}: no actor of Shop has it");
+        pick(&mut h, SERVICES);
+        assert!(refused(&h), "{theme:?}: the same name in the same package is refused still");
+        let member = named(&h, archforge_uml::ACTOR, "Member").to_string();
+        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Reader" }));
+        assert!(!refused(&h), "{theme:?}: the name is free now");
+        press(&mut h, CREATE);
+        assert_eq!(actors(&mut h).len(), 2, "{theme:?}");
+    });
+}
+
+#[test]
+fn a_typed_name_that_an_agent_takes_meanwhile_is_refused_the_same() {
+    in_both_appearances(|theme| {
+        let (mut h, made, d) = use_cases(theme);
+        open_form(&mut h);
+        typed(&mut h, "Member");
+        added(&mut h, &made["Services"], "Member");
+        assert_eq!((name(&h).as_str(), has_keyboard(&h, NAME)), ("Member", true), "{theme:?}: a typed name stays");
+        let rows = rows_now(&h);
+        tap(&mut h, Key::Enter);
+        read_out(&h, &taken("Member"), NAME_REFUSED);
+        assert!(*rows_now(&h) == *rows && figures(&mut h, &d).is_empty(), "{theme:?}: no second actor and no figure");
+        typed(&mut h, " of the club");
+        tap(&mut h, Key::Enter);
+        assert_eq!(figures(&mut h, &d).len(), 1, "{theme:?}");
+    });
+}
+
+#[test]
+fn the_actor_goes_into_the_package_picked() {
+    in_both_appearances(|theme| {
+        let (mut h, made, d) = use_cases(theme);
+        run(&mut h, "uml.package.add", json!({ "name": "Rooms", "parent": made["Shop"] }));
+        select(&mut h, &[]);
+        open_form(&mut h);
+        press(&mut h, PACKAGE);
+        let rooms_of_shop = format!("{SHOP} › Rooms");
+        assert_eq!(offered(&h), ["Commerce platform", SERVICES, ROOMS, SHOP, &rooms_of_shop], "{theme:?}");
+        tap(&mut h, Key::Escape);
+        typed(&mut h, "x");
+        press(&mut h, NAME);
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        typed(&mut h, "Member");
+        pick(&mut h, &rooms_of_shop);
+        assert_eq!((package(&h), name(&h)), (rooms_of_shop.clone(), "Member".into()), "{theme:?}");
+        press(&mut h, CREATE);
+        assert_eq!(actors(&mut h), [(rooms_of_shop, "Member".to_string())], "{theme:?}");
+        assert_eq!(figures(&mut h, &d).len(), 1, "{theme:?}: on the diagram of Services");
+    });
+}
+
+#[test]
+fn on_a_diagram_of_a_class_the_nearest_package_is_chosen() {
+    let (mut h, made) = prepared(ThemeKind::Light, SIZE);
+    for (element, package_of_it) in [("Desk", SERVICES), ("Drawer", SERVICES), ("Rooms.Services", ROOMS), ("Shop.Desk", SHOP), ("Shop", SHOP)] {
+        diagram_of(&mut h, &made[element], element);
+        open_form(&mut h);
+        assert_eq!(package(&h), package_of_it, "{element}");
+        tap(&mut h, Key::Enter);
+        let last = actors(&mut h);
+        assert!(last.iter().any(|(path, _)| path == package_of_it), "{element}: {last:?}");
+    }
+}
+
+#[test]
+fn the_suggested_name_is_free_in_the_chosen_package() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = use_cases(theme);
+        added(&mut h, &made["Services"], "Actor 1");
+        added(&mut h, &made["Shop"], "Actor 2");
+        added(&mut h, &made["Shop"], "actor 1");
+        select(&mut h, &[]);
+        open_form(&mut h);
+        assert_eq!((name(&h), selected_text(&h)), ("Actor 2".into(), "Actor 2".into()), "{theme:?}");
+        added(&mut h, &made["Services"], "Actor 2");
+        assert_eq!((name(&h), selected_text(&h)), ("Actor 3".into(), "Actor 3".into()), "{theme:?}: an agent took it");
+        pick(&mut h, ROOMS);
+        assert_eq!(name(&h), "Actor 1", "{theme:?}");
+        pick(&mut h, SHOP);
+        assert_eq!(name(&h), "Actor 3", "{theme:?}");
+        press(&mut h, CREATE);
+        assert!(actors(&mut h).contains(&(SHOP.to_string(), "Actor 3".to_string())), "{theme:?}");
+    });
+}
+
+#[test]
+fn a_typed_name_is_never_replaced() {
+    let composing = |t: &str| Event::Ime(ImeEvent::Preedit { text: t.into(), active_range_chars: None });
+    let ways: [(&str, Vec<Event>, &str); 5] = [
+        ("typed", vec![Event::Text("Guest".into())], "Guest"),
+        ("pasted over itself", vec![Event::Paste("Actor 1".into())], "Actor 1"),
+        ("composed", vec![composing("カイ"), Event::Ime(ImeEvent::Commit("会員".into()))], "会員"),
+        ("being composed", vec![composing("カイイン")], "カイイン"),
+        (
+            "one letter more",
+            vec![Event::Key { key: Key::End, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }, Event::Text("0".into())],
+            "Actor 10",
+        ),
+    ];
+    for (way, events, is) in ways {
+        let (mut h, made, _) = use_cases(ThemeKind::Light);
+        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        open_form(&mut h);
+        events.into_iter().for_each(|e| h.event(e));
+        h.run();
+        assert_eq!(name(&h), is, "{way}");
+        added(&mut h, &made["Services"], is);
+        assert_eq!(name(&h), is, "{way}: an agent took it");
+        if way != "being composed" {
+            pick(&mut h, SHOP);
+            assert_eq!((package(&h).as_str(), name(&h).as_str()), (SHOP, is), "{way}: another package");
+            press(&mut h, CREATE);
+            assert!(actors(&mut h).contains(&(SHOP.to_string(), is.to_string())), "{way}");
+        }
+    }
+}
+
+#[test]
+fn a_package_removed_meanwhile_is_named_and_asks_for_another() {
+    in_both_appearances(|theme| {
+        let (mut h, made, d) = use_cases(theme);
+        open_form(&mut h);
+        typed(&mut h, "Member");
+        pick(&mut h, ROOMS);
+        agent(&mut h, "element.remove", json!({ "ids": [made["Rooms"]] }));
+        let why = format!("{ROOMS} was removed. Choose another package.");
+        read_out(&h, &why, PACKAGE_REFUSED);
+        assert_eq!((name(&h).as_str(), package(&h).as_str()), ("Member", "Choose a package"), "{theme:?}");
+        assert_eq!(cut_short(&h), Vec::<String>::new(), "{theme:?}");
+        for by_enter in [true, false] {
+            if by_enter {
+                press(&mut h, NAME);
+                tap(&mut h, Key::Enter);
+            } else {
+                press(&mut h, CREATE);
+            }
+            assert!(is_open(&h) && has_keyboard(&h, PACKAGE), "{theme:?}: it asks for a package");
+            assert_eq!(actors(&mut h), [], "{theme:?}");
+        }
+        undo(&mut h);
+        assert_eq!(package(&h), "Choose a package", "{theme:?}: it picks none itself, not even the same one");
+        pick(&mut h, SHOP);
+        assert_eq!((name(&h).as_str(), package(&h).as_str()), ("Member", SHOP), "{theme:?}");
+        press(&mut h, CREATE);
+        assert_eq!(actors(&mut h), [(SHOP.to_string(), "Member".to_string())], "{theme:?}");
+        assert_eq!(figures(&mut h, &d).len(), 1, "{theme:?}");
+    });
+}
+
+#[test]
+fn a_diagram_removed_meanwhile_closes_the_form_and_says_so() {
+    in_both_appearances(|theme| {
+        for another in [true, false] {
+            let at = format!("{theme:?}, another open {another}");
+            let (mut h, made, d) = use_cases(theme);
+            if another {
+                diagram_of(&mut h, &made["Shop"], "Shop goals");
+                archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
+                h.run();
+            }
+            open_form(&mut h);
+            typed(&mut h, "Member");
+            press(&mut h, PACKAGE);
+            agent(&mut h, "diagram.remove", json!({ "diagram": d }));
+            back_on_the_canvas(&h, &at);
+            let removed = "The diagram was removed, so no actor was made.";
+            assert_eq!(h.state().canvas.notice.as_deref(), Some(removed), "{at}");
+            read_out(&h, removed, "workspace.canvas.notice");
+            assert_eq!(actors(&mut h), [], "{at}");
+            tap(&mut h, Key::Enter);
+            undo(&mut h);
+            assert!(!is_open(&h) && actors(&mut h).is_empty(), "{at}: it stays closed");
+        }
+    });
+}
+
+#[test]
+fn a_diagram_an_agent_opens_meanwhile_changes_nothing_in_the_form() {
+    in_both_appearances(|theme| {
+        for then in ["another diagram", "a structure diagram", "the tab closed"] {
+            let at = format!("{theme:?}, {then}");
+            let (mut h, made, d) = use_cases(theme);
+            let other = match then {
+                "the tab closed" => None,
+                "another diagram" => Some(run(&mut h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": made["Shop"], "name": "Other" }))),
+                _ => Some(run(&mut h, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": made["Shop"], "name": "Other" }))),
+            };
+            let spot = open_form(&mut h);
+            typed(&mut h, "Mem");
+            match &other {
+                Some(other) => archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(other).unwrap()),
+                None => archforge_ui_egui::canvas::close_tab(h.state_mut(), Uuid::parse(&d).unwrap()),
+            }
+            h.run();
+            assert!(is_open(&h) && has_keyboard(&h, NAME), "{at}");
+            typed(&mut h, "ber");
+            tap(&mut h, Key::Enter);
+            back_on_the_canvas(&h, &at);
+            assert_eq!(actors(&mut h), [(SERVICES.to_string(), "Member".to_string())], "{at}");
+            if let Some(other) = &other {
+                assert_eq!(figures(&mut h, other).len(), 0, "{at}");
+            }
+            archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
+            h.run();
+            assert_eq!(figures(&mut h, &d).len(), 1, "{at}");
+            assert!(then == "the tab closed" || (rect_of(&h, &node_ids(&h)[0]).center() - spot).length() < 2.0, "{at}");
+        }
+    });
+}
+
+#[test]
+fn what_an_agent_does_leaves_the_form_as_it_is() {
+    let (mut h, made, d) = use_cases(ThemeKind::Light);
+    open_form(&mut h);
+    typed(&mut h, "Member");
+    press(&mut h, PACKAGE);
+    typed(&mut h, "serv");
+    assert_eq!(offered(&h), [SERVICES, ROOMS]);
+    let steps: [(&str, &str, Json); 5] = [
+        ("a class", "uml.class.add", json!({ "package": made["Shop"], "name": "Till" })),
+        ("a selection", "view.select", json!({ "ids": [made["Desk"]] })),
+        ("a removal", "element.remove", json!({ "ids": [made["Loan"]] })),
+        ("a note", "diagram.note", json!({ "diagram": d, "text": "Ask", "x": 0, "y": 0 })),
+        ("a package renamed", "uml.package.rename", json!({ "package": made["Services"], "name": "Service desk" })),
+    ];
+    for (what, command, params) in steps {
+        agent(&mut h, command, params);
+        assert!(is_open(&h) && !rows(&h).is_empty(), "{what}: the form and its list stay");
+    }
+    let session = |h: &mut Harness<'static, Shell>, redo: bool| {
+        let s = h.state_mut().session.as_mut().unwrap();
+        if redo {
+            s.redo().unwrap()
+        } else {
+            s.undo().unwrap()
+        };
+        h.run();
+    };
+    for redo in [false, true] {
+        session(&mut h, redo);
+        assert!(is_open(&h) && !rows(&h).is_empty(), "redo {redo}");
+    }
+    tap(&mut h, Key::Escape);
+    assert_eq!((name(&h).as_str(), package(&h).as_str()), ("Member", "Commerce platform › Service desk"));
+    press(&mut h, CREATE);
+    assert_eq!(figures(&mut h, &d).iter().filter(|(title, ..)| title == "Member").count(), 1);
+}
+
+#[test]
+fn while_the_project_is_busy_create_waits_and_says_why() {
+    in_both_appearances(|theme| {
+        for ending in ENDS_AS_IT_WAS {
+            let at = format!("{theme:?}, {ending}");
+            let (mut h, _, _) = use_cases(theme);
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            open_form(&mut h);
+            typed(&mut h, "Member");
+            let rows = rows_now(&h);
+            begin_hold(&mut h, ending);
+            read_out(&h, "The project is busy", HELD);
+            assert!(said(&h, CREATE).unwrap().1, "{at}: Create is off");
+            for id in [PACKAGE, CANCEL, NAME] {
+                tap(&mut h, Key::Tab);
+                assert!(has_keyboard(&h, id), "{at}: {id}");
+            }
+            tap(&mut h, Key::Enter);
+            press(&mut h, CREATE);
+            assert!(is_open(&h) && *rows_now(&h) == *rows, "{at}: it does nothing");
+            end_hold(&mut h, &host, ending);
+            assert_eq!((is_open(&h), name(&h).as_str(), said(&h, CREATE).unwrap().1), (true, "Member", false), "{at}");
+            assert!(!ids(&h).iter().any(|id| id == HELD), "{at}");
+            tap(&mut h, Key::Enter);
+            assert_eq!(actors(&mut h), [(SERVICES.to_string(), "Member".to_string())], "{at}");
+        }
+    });
+}
+
+#[test]
+fn an_older_version_sets_the_form_aside_until_current_work_is_back() {
+    let (mut h, _, d) = use_cases(ThemeKind::Light);
+    let host = std::sync::Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let there = rows_now(&h);
+    press(&mut h, TOOL);
+    begin_hold(&mut h, "a version read");
+    let spot = free_spot(&h);
+    click(&mut h, spot);
+    typed(&mut h, "Member");
+    read_out(&h, "The project is busy", HELD);
+    host.reads.lock().unwrap().remove(0).1.send(Ok(there.clone())).unwrap();
+    h.steps(4);
+    assert!(h.state().viewing().is_some() && !is_open(&h), "the version is shown without it");
+    assert!(!available(h.state(), "model.actor"));
+    assert!(h.state_mut().back_to_current_work());
+    h.run();
+    assert_eq!((name(&h).as_str(), has_keyboard(&h, NAME), *rows_now(&h) == *there), ("Member", true, true));
+    tap(&mut h, Key::Enter);
+    assert_eq!((figures(&mut h, &d).len(), is_open(&h)), (1, false));
+}
+
+#[test]
+fn a_switch_of_branch_or_project_closes_the_form() {
+    let (mut h, _, _) = use_cases(ThemeKind::Light);
+    let host = std::sync::Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let there = rows_now(&h);
+    open_form(&mut h);
+    begin_hold(&mut h, "a switch refused");
+    other_branch(&mut h, &host, there.clone());
+    assert!(!is_open(&h) && *rows_now(&h) == *there, "another branch");
+
+    let (mut h, _) = saving_harness(Some(commerce()), None);
+    let root = run(&mut h, "uml.model.root", json!({}));
+    diagram_of(&mut h, &root, "Goals");
+    open_form(&mut h);
+    let other = archforge_ui_egui::Opened { name: "Other".into(), path: "/tmp/Other.archforge".into(), ..Default::default() };
+    h.state_mut().open_project(other);
+    h.run_steps(8);
+    assert!(!is_open(&h), "another project");
+    h.state_mut().open_project(commerce());
+    h.run_steps(8);
+    assert!(!is_open(&h), "and back");
+}
+
+#[test]
+fn a_click_beside_the_form_does_nothing() {
+    in_both_appearances(|theme| {
+        let (mut h, _, d) = use_cases(theme);
+        open_form(&mut h);
+        let rows = rows_now(&h);
+        let form = rect_of(&h, NAME).union(rect_of(&h, CREATE)).expand(24.0);
+        let canvas = rect_of(&h, "workspace.canvas");
+        click(&mut h, canvas.left_top() + vec2(20.0, 80.0));
+        assert_eq!(selected_text(&h), "Actor 1", "{theme:?}: the name suggested is still replaced by typing");
+        typed(&mut h, "Member");
+        for beside in [canvas.left_top() + vec2(20.0, 80.0), rect_of(&h, TOOL).center(), form.center_top() - vec2(0.0, 40.0), Pos2::new(3.0, 3.0)] {
+            assert!(!form.contains(beside));
+            click(&mut h, beside);
+            assert_eq!((is_open(&h), has_keyboard(&h, NAME)), (true, true), "{theme:?}: {beside:?}");
+        }
+        typed(&mut h, "s");
+        assert_eq!((name(&h).as_str(), *rows_now(&h) == *rows), ("Members", true), "{theme:?}: what was typed stays");
+        press(&mut h, PACKAGE);
+        click(&mut h, canvas.left_top() + vec2(20.0, 80.0));
+        assert_eq!((is_open(&h), offered(&h).len(), has_keyboard(&h, PACKAGE)), (true, 0, true), "{theme:?}: only the list closes");
+        press(&mut h, CREATE);
+        assert_eq!(figures(&mut h, &d).len(), 1, "{theme:?}");
+    });
+}
+
+#[test]
+fn the_package_list_works_by_its_keys() {
+    in_both_appearances(|theme| {
+        let (mut h, _, _) = use_cases(theme);
+        let rows = rows_now(&h);
+        open_form(&mut h);
+        typed(&mut h, "Member");
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, PACKAGE), "{theme:?}");
+        tap(&mut h, Key::Space);
+        assert_eq!(offered(&h).len(), 4, "{theme:?}: Space opens it");
+        typed(&mut h, "platform sho");
+        assert_eq!(offered(&h), [SHOP], "{theme:?}");
+        tap(&mut h, Key::Escape);
+        assert_eq!((is_open(&h), offered(&h).len(), package(&h).as_str()), (true, 0, SERVICES), "{theme:?}: Escape closes only the list");
+        tap(&mut h, Key::Enter);
+        assert_eq!(offered(&h).len(), 4, "{theme:?}: it opens whole again");
+        typed(&mut h, "serv");
+        tap(&mut h, Key::ArrowDown);
+        tap(&mut h, Key::Enter);
+        assert_eq!((is_open(&h), offered(&h).len(), package(&h).as_str()), (true, 0, ROOMS), "{theme:?}");
+        assert!(*rows_now(&h) == *rows, "{theme:?}: Enter did not press Create too");
+        assert_eq!((name(&h).as_str(), has_keyboard(&h, PACKAGE)), ("Member", true), "{theme:?}: nothing was typed into the name");
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, CREATE), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert_eq!(actors(&mut h), [(ROOMS.to_string(), "Member".to_string())], "{theme:?}");
+    });
+}
+
+#[test]
+fn keys_pressed_in_one_frame_do_what_they_do_one_by_one() {
+    let press = |key| [true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    let (mut h, _, _) = use_cases(ThemeKind::Light);
+    open_form(&mut h);
+    let text = |text: &str| vec![Event::Text(text.into())];
+    let [tab, enter, escape] = [Key::Tab, Key::Enter, Key::Escape].map(|key| press(key).to_vec());
+    let [down, up] = press(Key::Space);
+    let space = vec![down, Event::Text(" ".into()), up];
+    let events = [text("Member"), tab.clone(), space, text("shop"), enter.clone(), tab, enter.clone(), escape, enter].concat();
+    h.input_mut().events.extend(events);
+    h.run();
+    assert_eq!((is_open(&h), actors(&mut h)), (false, vec![(SHOP.to_string(), "Member".to_string())]));
+}
+
+fn wheel(h: &mut Harness<'static, Shell>, at: Pos2, dy: f32) {
+    h.event(Event::PointerMoved(at));
+    let (unit, phase, source) = (egui::MouseWheelUnit::Point, egui::TouchPhase::Move, egui::MouseWheelSource::Wheel);
+    h.event(Event::MouseWheel { unit, delta: vec2(0.0, dy), modifiers: Modifiers::NONE, phase, source });
+    h.run();
+}
+
+#[test]
+fn the_mouse_and_the_keys_take_turns_on_a_long_list_in_a_small_window() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = use_cases_in(theme, vec2(800.0, 500.0));
+        let mut parent = made["Services"].clone();
+        for depth in 0..40 {
+            parent = run(
+                &mut h,
+                "uml.package.add",
+                json!({ "name": format!("Services {depth}"), "parent": if depth % 8 == 0 { &made["Services"] } else { &parent } }),
+            );
+        }
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        select(&mut h, &[]);
+        open_form(&mut h);
+        let window = egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 500.0));
+        press(&mut h, PACKAGE);
+        tap(&mut h, Key::ArrowDown);
+        tap(&mut h, Key::ArrowDown);
+        let first = offered(&h);
+        let under = (h.state().canvas.pan, h.state().canvas.zoom, h.state().diagrams.scroll.clone());
+        let list = rows(&h).iter().map(|(id, _)| rect_of(&h, id)).reduce(egui::Rect::union).unwrap();
+        assert!(window.contains_rect(list), "{theme:?}: {list:?}");
+        for x in [list.left() + 4.0, list.center().x, list.right() - 4.0] {
+            wheel(&mut h, egui::pos2(x, list.center().y), -120.0);
+        }
+        rest(&mut h);
+        assert_ne!(offered(&h), first, "{theme:?}: the wheel scrolls the list");
+        assert_eq!((h.state().canvas.pan, h.state().canvas.zoom, h.state().diagrams.scroll.clone()), under, "{theme:?}: and nothing under it");
+        tap(&mut h, Key::Enter);
+        assert_eq!(package(&h), SERVICES, "{theme:?}: Enter picks the row the keys are on");
+
+        press(&mut h, PACKAGE);
+        wheel(&mut h, list.center(), -200.0);
+        rest(&mut h);
+        let (id, path) = rows(&h)[2].clone();
+        press(&mut h, &id);
+        assert_eq!((package(&h), has_keyboard(&h, PACKAGE)), (path.clone(), true), "{theme:?}");
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, CREATE), "{theme:?}: Tab goes on from there");
+        tap(&mut h, Key::Enter);
+        assert_eq!(actors(&mut h), [(path, "Actor 1".to_string())], "{theme:?}");
+    });
+}
+
+#[test]
+fn tab_walks_the_form_and_never_leaves_it() {
+    let (mut h, _, _) = use_cases(ThemeKind::Light);
+    open_form(&mut h);
+    for id in [PACKAGE, CREATE, CANCEL, NAME, PACKAGE] {
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, id), "{id}");
+    }
+    for id in [NAME, CANCEL, CREATE] {
+        key(&mut h, Key::Tab, Modifiers::SHIFT);
+        assert!(has_keyboard(&h, id), "back to {id}");
+    }
+    for key in [Key::ArrowDown, Key::ArrowUp, Key::ArrowLeft, Key::ArrowRight] {
+        tap(&mut h, key);
+        assert!([NAME, PACKAGE, CREATE, CANCEL].iter().any(|id| has_keyboard(&h, id)), "{key:?}");
+    }
+}
+
+#[test]
+fn a_question_over_the_form_takes_the_keys_until_it_is_answered() {
+    let (mut h, _) = saving_harness(Some(commerce()), None);
+    let root = run(&mut h, "uml.model.root", json!({}));
+    diagram_of(&mut h, &root, "Goals");
+    open_form(&mut h);
+    typed(&mut h, "Member");
+    let rows = rows_now(&h);
+    h.state_mut().request_quit();
+    h.run();
+    assert!(h.state().ask.is_some(), "unsaved changes are asked about");
+    for key in [Key::Tab, Key::Tab, Key::Escape] {
+        assert!(!has_keyboard(&h, NAME), "{key:?}");
+        tap(&mut h, key);
+    }
+    assert!(h.state().ask.is_none() && is_open(&h), "Escape closes the question alone");
+    assert!(has_keyboard(&h, NAME) && *rows_now(&h) == *rows);
+    tap(&mut h, Key::Enter);
+    assert_eq!(actors(&mut h).iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["Member"]);
+}
+
+#[test]
+fn a_name_open_in_place_ends_before_the_tool_is_picked() {
+    in_both_appearances(|theme| {
+        for (text, refused) in [("Reader", false), ("Guest", true)] {
+            let at = format!("{theme:?}, {text}");
+            let (mut h, made, d) = use_cases(theme);
+            let member = added(&mut h, &made["Services"], "Member");
+            added(&mut h, &made["Services"], "Guest");
+            run(&mut h, "diagram.place", json!({ "diagram": d, "element": member, "x": 0, "y": 0 }));
+            let figure = rect_of(&h, &node_ids(&h)[0]).center();
+            double_click(&mut h, figure);
+            assert!(h.state().canvas.rename.is_some(), "{at}: the name is open in place");
+            key(&mut h, Key::A, Modifiers::COMMAND);
+            typed(&mut h, text);
+            press(&mut h, TOOL);
+            let open = h.state().canvas.rename.as_ref().map(|r| (r.text.clone(), r.refused.is_some()));
+            assert_eq!(open, refused.then(|| (text.to_string(), true)), "{at}");
+            assert_eq!(
+                archforge_core::name_of(doc(&h), super::use_case_contexts::at(doc(&h), &member)),
+                if refused { "Member" } else { text },
+                "{at}"
+            );
+        }
+    });
+}
+
+#[test]
+fn escape_before_the_click_puts_the_tool_down() {
+    let (mut h, _, _) = use_cases(ThemeKind::Light);
+    let (rows, label) = (rows_now(&h), undo_label(&h));
+    press(&mut h, TOOL);
+    assert_eq!(h.state().canvas.tool, Tool::Place("actor"));
+    tap(&mut h, Key::Escape);
+    assert_eq!(h.state().canvas.tool, Tool::Select);
+    let spot = free_spot(&h);
+    click(&mut h, spot);
+    assert!(!is_open(&h));
+    as_before(&h, &rows, &label, "put down");
+}
+
+#[test]
+fn the_model_menu_picks_the_same_tool() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = use_cases(theme);
+        h.state_mut().in_window_menu = true;
+        h.run();
+        click_menu(&mut h, "strip.menu.model");
+        assert!(painted_has(&h, "Actor"), "{theme:?}: {:?}", painted(&h));
+        tap(&mut h, Key::ArrowDown);
+        assert_eq!(menu_row(h.state()), Some("model.actor"), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert_eq!(h.state().canvas.tool, Tool::Place("actor"), "{theme:?}");
+        let spot = free_spot(&h);
+        click(&mut h, spot);
+        assert!(is_open(&h), "{theme:?}");
+        assert!(!available(h.state(), "model.actor"), "{theme:?}: a form is open");
+        tap(&mut h, Key::Escape);
+        assert!(available(h.state(), "model.actor"), "{theme:?}");
+        h.state_mut().session.as_mut().unwrap().set_read_only(true).unwrap();
+        for row in ["model.actor", "model.note"] {
+            assert!(!available(h.state(), row), "{theme:?}: {row} while the project is busy");
+        }
+        h.state_mut().session.as_mut().unwrap().set_read_only(false).unwrap();
+        let structure = run(&mut h, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": made["Shop"], "name": "Classes" }));
+        archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&structure).unwrap());
+        h.run();
+        assert!(!ids(&h).iter().any(|id| id == TOOL), "{theme:?}: a structure diagram has no Actor tool");
+    });
+}
+
+#[test]
+fn the_form_is_whole_in_every_language_and_a_small_window() {
+    for lang in archforge_ui_egui::i18n::LANGUAGES {
+        for size in [SIZE, vec2(640.0, 420.0)] {
+            let (mut h, made, _) = use_cases_in(ThemeKind::Light, size);
+            added(&mut h, &made["Services"], "Member");
+            select(&mut h, &[]);
+            h.state_mut().state.explorer_collapsed = true;
+            h.state_mut().state.panel_collapsed = true;
+            h.run();
+            open_form(&mut h);
+            typed(&mut h, "Member");
+            tap(&mut h, Key::Enter);
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            h.run();
+            let at = format!("{}, {size:?}", lang.code);
+            let refused = said(&h, NAME_REFUSED).unwrap().0;
+            let words = [tr("New actor"), tr("A role played by a person or an external system."), tr("Name"), tr("Package"), tr("Create"), refused];
+            let (shown, cut) = (painted(&h), cut_short(&h));
+            for word in &words {
+                assert!(shown.contains(word) && !cut.contains(word), "{at}: {word} in {shown:?}, cut: {cut:?}");
+            }
+            assert!(lang.code == "en" || (words[0] != "New actor" && !words[5].contains("Models")), "{at}: {words:?}");
+            assert_eq!(unnamed(&h), Vec::<String>::new(), "{at}");
+            let window = egui::Rect::from_min_size(Pos2::ZERO, size);
+            let controls = [NAME, NAME_REFUSED, PACKAGE, CANCEL, CREATE].map(|id| rect_of(&h, id));
+            assert!(controls.iter().all(|r| window.contains_rect(*r)), "{at}: {controls:?}");
+            assert!(controls[3].right() < controls[4].left() && controls[2].bottom() < controls[4].top(), "{at}: {controls:?}");
+        }
+    }
+}

@@ -1,5 +1,6 @@
 use archforge_mof::{Obj, Store};
 use archforge_shell_api::cx::Ctx;
+use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::tr;
 use archforge_shell_api::notation_ui::{Detail, Subject};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, name_field_cx, problems_section_cx, run_cx};
@@ -11,6 +12,11 @@ use crate::uml_state::menus;
 use crate::ux::Palette;
 
 pub(crate) const OWNER_ID: &str = "workspace.properties.actor.owner";
+
+pub(crate) fn free_name(store: &Store, package: Obj) -> Option<String> {
+    let taken = archforge_uml::actors::actors(store, package).into_iter().map(|actor| archforge_core::name_of(store, actor));
+    fresh_name("Actor", taken, false)
+}
 
 fn owner_path(store: &Store, actor: Obj) -> Vec<String> {
     archforge_uml::commands::package_of(store, actor).map(|p| package_parts(store, p)).unwrap_or_default()

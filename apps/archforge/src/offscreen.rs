@@ -1,5 +1,6 @@
 mod drawn_links;
 mod link_objects;
+mod new_actor;
 #[cfg(test)]
 mod object_figures;
 mod object_picker;
@@ -80,6 +81,8 @@ screens! {
     "workspace-actors" => WorkspaceActors,
     "workspace-actor-properties" => WorkspaceActorProperties,
     "workspace-actor-figures" => WorkspaceActorFigures,
+    "workspace-new-actor" => WorkspaceNewActor,
+    "workspace-new-actor-name-taken" => WorkspaceNewActorNameTaken,
     "workspace-packages" => WorkspacePackages,
     "workspace-inside-package" => WorkspaceInsidePackage,
     "workspace-effective" => WorkspaceEffective,
@@ -334,6 +337,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if slot_editor::SCREENS.contains(&screen) {
         slot_editor::reach(&mut harness, screen)?;
+    }
+    if new_actor::SCREENS.contains(&screen) {
+        new_actor::reach(&mut harness, screen)?;
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;
@@ -781,7 +787,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_use_case_diagram(&mut shell)?;
     }
-    if matches!(screen, Screen::WorkspaceActors | Screen::WorkspaceActorProperties | Screen::WorkspaceActorFigures) {
+    let actors = [Screen::WorkspaceActors, Screen::WorkspaceActorProperties, Screen::WorkspaceActorFigures];
+    if actors.contains(&screen) || new_actor::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
         let member = sample_actors(&mut shell, services)?;

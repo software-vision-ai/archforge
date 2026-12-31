@@ -1,14 +1,15 @@
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_shell_api::canvas::Drawing;
+use archforge_shell_api::canvas::{Drawing, Tool};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone};
+use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone, ToolUse};
 use archforge_shell_api::widgets::Registry;
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
 use crate::uml_actor_draw;
 use crate::uml_classifier::Classifier;
+use crate::uml_new_actor;
 use crate::uml_ui::{UmlKind, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
 
@@ -36,11 +37,11 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn tools(&self) -> &'static [KindTool] {
-        &[]
+        &[KindTool { key: uml_new_actor::TOOL, icon: &icons::ACTOR, hint: "Actor", use_: ToolUse::Place, chevron: None, also: &[], wide: false }]
     }
 
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
-        &[]
+        &[&[ModelRow { key: "model.actor", word: || tr("Actor"), tool: Tool::Place(uml_new_actor::TOOL), choice: None }]]
     }
 
     fn word(&self) -> String {
@@ -153,7 +154,9 @@ impl DiagramKind for UmlUseCaseKind {
         archforge_shell_api::editing::place_with_lines_cx(cx, d, actor, at, None, &[], &archforge_uml::UmlNotation, &tr("Place actor"));
     }
 
-    fn place(&self, _: &mut Ctx, _: &'static str, _: Obj, _: f64, _: f64) {}
+    fn place(&self, cx: &mut Ctx, _: &'static str, d: Obj, x: f64, y: f64) {
+        uml_new_actor::open(cx, d, (x, y));
+    }
 
     fn connect(&self, _: &mut Ctx, _: &'static str, _: Obj, _: Uuid, _: Uuid) {}
 

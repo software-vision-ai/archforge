@@ -595,6 +595,13 @@ str		Place package	Colocar paquete
 str		Add object	Añadir objeto
 str		Place object	Colocar objeto
 str		Place actor	Colocar actor
+str		Add actor	Añadir actor
+str		New actor	Nuevo actor
+str		A role played by a person or an external system.	Un rol que desempeña una persona o un sistema externo.
+str		You can drag it in from Models.	Puede arrastrarlo desde Modelos.
+str		Choose a package	Elija un paquete
+str		{name} was removed. Choose another package.	{name} se eliminó. Elija otro paquete.
+str		The diagram was removed, so no actor was made.	El diagrama se eliminó, así que no se creó ningún actor.
 str		Parent package	Paquete superior
 str		Default diagram of {package}: {diagram}	Diagrama predeterminado de {package}: {diagram}
 str		Choose…	Elegir…
@@ -1270,6 +1277,7 @@ str	access	model.primitive-type	P
 str	access	model.package	Q
 str	access	model.object	X
 str	access	model.object-link	W
+str	access	model.actor	A
 str	access	model.relate.association	O
 str	access	model.relate.directed	A
 str	access	model.relate.aggregation	G

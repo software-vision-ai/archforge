@@ -81,10 +81,12 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 
 **Model** holds what the diagram tools make. Choosing a row picks that tool on the canvas's toolbar,
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
-draw the relationship. **Note** is always listed; the rest follow the open diagram: **Link note**
-and **Entity** and **Relationship** on an ER diagram; on a UML structure diagram **Link note**, the
-kinds of the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship
-tool; on a UML use case diagram **Link note**, as its actors come from **Models**.
+draw the relationship. **Actor** asks for a name and a package first, see [Actors on a use case
+diagram](05-uml-class-model.md#actors-on-a-use-case-diagram). **Note** is always listed; the rest
+follow the open diagram: **Link note** and **Entity** and **Relationship** on an ER diagram; on a
+UML structure diagram **Link note**, the kinds of the classifier tool, **Package**, **Object**,
+**Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor** and **Link
+note**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -213,7 +215,7 @@ type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo
 one package need different names, whatever the capitals; an actor may be named like a class beside it
 or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
 relationship. Drag an actor's row onto a package to move it there, or onto a class to move it into that
-class's package. Drag it onto a UML use case diagram to show the actor there, see
+class's package. Drag it onto a UML use case diagram to show the actor there, or make a new one there, see
 [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram). See also
 [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
 

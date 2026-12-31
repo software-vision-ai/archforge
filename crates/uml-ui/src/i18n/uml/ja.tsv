@@ -595,6 +595,13 @@ str		Place package	パッケージを配置
 str		Add object	オブジェクトを追加
 str		Place object	オブジェクトを配置
 str		Place actor	アクターを配置
+str		Add actor	アクターを追加
+str		New actor	新しいアクター
+str		A role played by a person or an external system.	人または外部システムが担う役割です。
+str		You can drag it in from Models.	モデルからドラッグして配置できます。
+str		Choose a package	パッケージを選択
+str		{name} was removed. Choose another package.	{name} は削除されました。別のパッケージを選んでください。
+str		The diagram was removed, so no actor was made.	図が削除されたため、アクターは作成されませんでした。
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
 str		Choose…	選択…
@@ -1270,6 +1277,7 @@ str	access	model.primitive-type	P
 str	access	model.package	K
 str	access	model.object	X
 str	access	model.object-link	W
+str	access	model.actor	A
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A
