@@ -2,6 +2,7 @@ use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{Detail, Inside, Row, Subject, Tree};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, name_field_cx, path_field_cx, problems_section_cx, section_cx, select_element_cx};
 use archforge_shell_api::widgets::row_name;
@@ -9,8 +10,8 @@ use archforge_uml::{nesting, use_cases};
 use egui::{Rect, pos2, vec2};
 use serde_json::json;
 
-use crate::uml_classifier::Classifier;
 use crate::uml_profiles::made_in_place;
+use crate::uml_use_case::face;
 use crate::ux::{self, Icon, Palette, icons, types};
 
 pub(crate) const KIND: &str = "use-case";
@@ -86,11 +87,8 @@ struct SubjectRow {
 
 fn subject_rows(store: &Store, goal: Obj) -> Vec<SubjectRow> {
     let row = |s: Obj| {
-        let (kind, icon) = match Classifier::of(store, s) {
-            Some(kind) => (kind.word(), kind.icon()),
-            None => (tr("Component"), &icons::COMPONENT),
-        };
-        Some(SubjectRow { id: store.uuid(s).ok()?, name: name(store, s), kind, icon, path: owner_path(store, s) })
+        let OwnerFace { icon, word } = face(store, s);
+        Some(SubjectRow { id: store.uuid(s).ok()?, name: name(store, s), kind: word, icon, path: owner_path(store, s) })
     };
     use_cases::subjects(store, goal).into_iter().filter_map(row).collect()
 }
@@ -98,7 +96,7 @@ fn subject_rows(store: &Store, goal: Obj) -> Vec<SubjectRow> {
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
     let (Some(goal), Some(store)) = (subject.obj, cx.session.as_ref().map(|s| s.doc())) else { return };
     let owner = nesting::owner_of(store, goal);
-    let owner_kind = owner.and_then(|o| crate::uml_ui::words_of(store, o)).map(|w| w.word).unwrap_or_default();
+    let owner_kind = owner.map(|o| face(store, o).word).unwrap_or_default();
     let (path, subjects) = (owner_path(store, goal), subject_rows(store, goal));
     let at = pos2(r.left() + PAD, y);
     let width = (r.width() - 2.0 * PAD).max(0.0);

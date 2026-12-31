@@ -318,12 +318,22 @@ fn a_name_refused_keeps_its_field_open_and_one_shared_with_another_kind_is_taken
 fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
     in_both_appearances(|theme| {
         let (h, made) = models_in(theme, SIZE);
-        let mut kiosk = String::new();
+        let mut owners = Vec::new();
         let mut h = with_store(&h, theme, SIZE, |st| {
-            kiosk = put(st, &made["Services"], u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
+            let kinds = [(u::COMPONENT, "Kiosk"), (u::ACTIVITY, "Sort returns"), (u::INTERACTION, "Greeting"), (u::SIGNAL, "Book is due")];
+            owners.extend(kinds.map(|(class, name)| put(st, &made["Services"], u::package::PACKAGED_ELEMENT, class, name)));
         });
         h.state_mut().state.show_explorer(Explorer::Models);
         h.state_mut().state.show_panel(Panel::Properties);
+        for (owner, says) in
+            owners.iter().zip(["Component · {}Kiosk", "Activity · {}Sort returns", "Interaction · {}Greeting", "Element · {}Book is due"])
+        {
+            let owned = goal(&mut h, owner, "Lend a book");
+            select(&mut h, &[&owned]);
+            let says = says.replace("{}", "Commerce platform › Services › ");
+            assert_eq!(said(&h, OWNER).unwrap().0, format!("Owner: {says}"), "{theme:?}");
+        }
+        let kiosk = &owners[0];
         let outer = goal(&mut h, &made["Desk"], "Scan the book");
         let inner = goal(&mut h, &outer, "Read the code");
         press(&mut h, &row(&inner));
@@ -339,7 +349,7 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
         let before = rows_now(&h);
         press(&mut h, OWNER);
         assert!(!ids(&h).iter().any(|id| id.starts_with(&format!("{OWNER}."))) && h.state().panels.menu.is_none(), "{theme:?}: not picked here");
-        let subjects = [&made["Shop.Desk"], &made["Drawer"], &kiosk];
+        let subjects = [&made["Shop.Desk"], &made["Drawer"], kiosk];
         for subject in subjects {
             agent(&mut h, "uml.use-case.subject.add", json!({ "use_case": inner, "subject": subject }));
         }
@@ -355,7 +365,7 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
             reached_in_properties(&mut h, &id);
             press(&mut h, &id);
             assert_eq!(selection(&h), [at(doc(&h), subject)], "{theme:?}: {says}");
-            if *subject != kiosk {
+            if subject != kiosk {
                 assert!(ids(&h).contains(&row(subject)), "{theme:?}: {says}: its row shows");
             }
             select(&mut h, &[&inner]);
