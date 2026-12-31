@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 2] = [Screen::WorkspaceUseCases, Screen::WorkspaceUseCaseNewInside];
+pub(super) const SCREENS: [Screen; 3] = [Screen::WorkspaceUseCases, Screen::WorkspaceUseCaseNewInside, Screen::WorkspaceUseCaseFigures];
 
 const KINDS: &str = "Reminder kinds";
 
@@ -26,12 +26,29 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     for subject in [&desk, &kiosk] {
         testing::run(shell, "uml.use-case.subject.add", json!({ "use_case": scan, "subject": subject }))?;
     }
+    if screen == Screen::WorkspaceUseCaseFigures {
+        figures(shell, &services, member, [&lend, &check])?;
+    }
     let selected = if screen == Screen::WorkspaceUseCases { &scan } else { &lend };
     testing::run(shell, "view.select", json!({ "ids": [selected] }))?;
     let opened = [&check, &kiosk, member].map(|id| id.as_str().and_then(archforge_mof::Uuid::parse));
     shell.explorer.expanded.extend(opened.into_iter().flatten());
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+fn figures(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&Value; 2]) -> Result<(), String> {
+    let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
+    let long = "Remind the members of the reading club of every book that is due back this week or overdue";
+    let remind = testing::run(shell, "uml.use-case.add", json!({ "owner": services, "name": long }))?["id"].clone();
+    let note = testing::run(shell, "diagram.get", json!({ "diagram": diagram }))?["nodes"][0]["id"].clone();
+    for (element, x, y) in [(member, 120, 300), (lend, 360, 240), (check, 360, 380), (&remind, 70, 440)] {
+        let node = testing::run(shell, "diagram.place", json!({ "diagram": diagram, "element": element, "x": x, "y": y }))?["id"].clone();
+        if element == lend {
+            testing::run(shell, "diagram.link-note", json!({ "diagram": diagram, "note": note, "target": node }))?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
