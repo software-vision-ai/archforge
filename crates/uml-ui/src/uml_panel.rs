@@ -9,6 +9,7 @@ use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
+use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
     self, FIELD, PAD, PATH_SEP, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx,
@@ -743,11 +744,27 @@ pub(crate) fn package_select(
     path: &[String],
     menu: MenuId,
 ) -> Rect {
+    owner_select(cx, ui, p, at, width, id, label, path, "", menu)
+}
+
+#[allow(clippy::too_many_arguments, reason = "a select is drawn at its place, from its label and what is chosen")]
+pub(crate) fn owner_select(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    at: egui::Pos2,
+    width: f32,
+    id: &str,
+    label: &str,
+    path: &[String],
+    kind: &str,
+    menu: MenuId,
+) -> Rect {
     let was_open = cx.panels.menu == Some(menu);
     if was_open {
         crate::uml_object_pick::take_keys(cx, ui);
     }
-    let field = archforge_shell_api::panels::path_select_field_cx(cx, ui, p, at, width, id, label, path, menu);
+    let field = panels::owner_select_field_cx(cx, ui, p, at, width, id, label, path, kind, menu);
     if cx.panels.menu == Some(menu) && !was_open {
         crate::uml_object_pick::open(cx);
         ui.memory_mut(|m| m.request_focus(widgets::egui_id(id)));
@@ -756,34 +773,105 @@ pub(crate) fn package_select(
     field
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OwnerRow {
+    pub id: Uuid,
+    pub path: Vec<String>,
+    pub face: Option<OwnerFace>,
+}
+
+impl OwnerRow {
+    pub(crate) fn kind(&self) -> &str {
+        self.face.as_ref().map_or("", |face| face.word.as_str())
+    }
+
+    fn said(&self) -> String {
+        widgets::row_name([self.path.join(PATH_SEP).as_str(), self.kind()])
+    }
+
+    fn matches(&self, wanted: &Typed) -> bool {
+        wanted.in_any(&self.path.iter().map(String::as_str).chain([self.kind()]).collect::<Vec<_>>())
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Left {
+    of: Vec<Uuid>,
+    ids: Vec<String>,
+    paths: Vec<Vec<String>>,
+    items: Vec<String>,
+    kinds: Vec<String>,
+    icons: Vec<&'static ux::Icon>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct OwnerList {
+    rows: Vec<OwnerRow>,
+    narrowed: Option<(String, Left)>,
+}
+
+impl OwnerList {
+    pub(crate) fn of(rows: Vec<OwnerRow>) -> OwnerList {
+        OwnerList { rows, narrowed: None }
+    }
+
+    pub(crate) fn row(&self, id: Uuid) -> Option<&OwnerRow> {
+        self.rows.iter().find(|row| row.id == id)
+    }
+
+    fn left(&self, by: &str) -> Left {
+        let wanted = Typed::words(&by.replace(['›', '·'], " "));
+        let mut left = Left::default();
+        for row in self.rows.iter().filter(|row| row.matches(&wanted)) {
+            left.of.push(row.id);
+            left.ids.push(row.id.to_string());
+            left.items.push(row.path.join(PATH_SEP));
+            left.paths.push(row.path.clone());
+            left.kinds.push(row.kind().to_string());
+            left.icons.extend(row.face.as_ref().map(|face| face.icon));
+        }
+        left
+    }
+
+    pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
+        let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
+        let (_, left) = match self.narrowed.take().filter(|(by, _)| *by == filter) {
+            Some(kept) => self.narrowed.insert(kept),
+            None => self.narrowed.insert((filter.clone(), self.left(&filter))),
+        };
+        if changed {
+            panels::menu_reach(cx.panels, id, (!filter.is_empty() && !left.of.is_empty()).then_some(0));
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        }
+        let line = if filter.is_empty() { tr("Type to filter") } else { fmt(&tr("Filter: {text}"), &[("text", &filter)]) };
+        let menu = panels::Filtered {
+            line: &line,
+            typed: !filter.is_empty(),
+            items: &left.items,
+            ids: &left.ids,
+            item_parts: &left.paths,
+            notes: &left.kinds,
+            notes_kept: true,
+            icons: &left.icons,
+            widest: panels::widest(ui, p, self.rows.iter().map(OwnerRow::said)),
+            none: &tr("No matches"),
+            ..panels::Filtered::default()
+        };
+        match panels::menu_held_cx(cx, ui, p, field, id, &menu) {
+            panels::Headed::Picked(row) => left.of.get(row).copied(),
+            panels::Headed::Open | panels::Headed::Closed { .. } => None,
+        }
+    }
+}
+
+pub(crate) fn package_rows(store: &Store) -> Vec<OwnerRow> {
+    let row = |package| Some(OwnerRow { id: store.uuid(package).ok()?, path: package_parts(store, package), face: None });
+    archforge_uml::commands::all_packages(store).into_iter().filter_map(row).collect()
+}
+
 pub(crate) fn package_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
-    let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
-    let store = cx.session.as_ref()?.doc();
-    let packages = archforge_uml::commands::all_packages(store).into_iter();
-    let packages: Vec<(Uuid, Vec<String>)> = packages.filter_map(|pk| Some((store.uuid(pk).ok()?, package_parts(store, pk)))).collect();
-    let widest = panels::widest(ui, p, packages.iter().map(|(_, path)| path.join(PATH_SEP)));
-    let wanted = Typed::words(&filter.replace(PATH_SEP.trim(), " "));
-    let left = packages.into_iter().filter(|(_, path)| wanted.in_any(&path.iter().map(String::as_str).collect::<Vec<_>>()));
-    let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = left.unzip();
-    if changed {
-        panels::menu_reach(cx.panels, id, (!filter.is_empty() && !ids.is_empty()).then_some(0));
-        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    }
-    let line = if filter.is_empty() { tr("Type to filter") } else { fmt(&tr("Filter: {text}"), &[("text", &filter)]) };
-    let menu = panels::Filtered {
-        line: &line,
-        typed: !filter.is_empty(),
-        items: &paths.iter().map(|path| path.join(PATH_SEP)).collect::<Vec<_>>(),
-        ids: &ids.iter().map(Uuid::to_string).collect::<Vec<_>>(),
-        item_parts: &paths,
-        widest,
-        none: &tr("No matches"),
-        ..panels::Filtered::default()
-    };
-    match panels::menu_held_cx(cx, ui, p, field, id, &menu) {
-        panels::Headed::Picked(row) => ids.get(row).copied(),
-        panels::Headed::Open | panels::Headed::Closed { .. } => None,
-    }
+    let rows = package_rows(cx.session.as_ref()?.doc());
+    OwnerList::of(rows).menu(cx, ui, p, field, id)
 }
 
 pub fn path_parts<T: Copy + Eq + std::hash::Hash>(start: T, parent: impl Fn(T) -> Option<T>, name: impl Fn(T) -> String) -> Vec<String> {

@@ -3,13 +3,15 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::OwnerFace;
-use archforge_shell_api::notation_ui::{Detail, Inside, Row, Subject, Tree};
+use archforge_shell_api::notation_ui::{Detail, Inside, NotationUi, Row, Subject, Tree};
+use archforge_shell_api::owner_names::{Offer, OwnerNames};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, name_field_cx, path_field_cx, problems_section_cx, section_cx, select_element_cx};
 use archforge_shell_api::widgets::row_name;
 use archforge_uml::{nesting, use_cases};
 use egui::{Rect, pos2, vec2};
 use serde_json::json;
 
+use crate::uml_panel::OwnerRow;
 use crate::uml_profiles::made_in_place;
 use crate::uml_use_case::face;
 use crate::ux::{self, Icon, Palette, icons, types};
@@ -32,6 +34,16 @@ pub(crate) fn offer() -> (&'static str, String, &'static Icon) {
 
 pub(crate) fn free_name(store: &Store, owner: Obj) -> Option<String> {
     fresh_name("Use case", use_cases::owned(store, owner).into_iter().map(|goal| name(store, goal)), false)
+}
+
+pub(crate) fn owner_rows(uis: &[&'static dyn NotationUi], store: &Store, owners: Vec<Obj>) -> Vec<OwnerRow> {
+    let names = OwnerNames::read(uis, store, owners, Some(face));
+    let row = |offer: &Offer| {
+        let face = offer.face.as_ref()?;
+        let shown = OwnerFace { icon: face.icon, word: names.word(face).to_string() };
+        Some(OwnerRow { id: offer.id, path: names.path(offer), face: Some(shown) })
+    };
+    names.offers.iter().filter_map(row).collect()
 }
 
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<Inside> {

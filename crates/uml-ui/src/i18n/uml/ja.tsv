@@ -611,6 +611,11 @@ str		You can drag it in from Models.	モデルからドラッグして配置で�
 str		Choose a package	パッケージを選択
 str		{name} was removed. Choose another package.	{name} は削除されました。別のパッケージを選んでください。
 str		The diagram was removed, so no actor was made.	図が削除されたため、アクターは作成されませんでした。
+str		Add use case	ユースケースを追加
+str		New use case	新しいユースケース
+str		Choose an owner	所有者を選択
+str		{name} was removed. Choose another owner.	{name} は削除されました。別の所有者を選んでください。
+str		The diagram was removed, so no use case was made.	図が削除されたため、ユースケースは作成されませんでした。
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
 str		Choose…	選択…
@@ -1290,6 +1295,7 @@ str	access	model.package	K
 str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
+str	access	model.use-case	U
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

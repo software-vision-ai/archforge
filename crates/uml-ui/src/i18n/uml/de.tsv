@@ -611,6 +611,11 @@ str		You can drag it in from Models.	Sie können ihn aus Modelle hineinziehen.
 str		Choose a package	Paket wählen
 str		{name} was removed. Choose another package.	{name} wurde entfernt. Wählen Sie ein anderes Paket.
 str		The diagram was removed, so no actor was made.	Das Diagramm wurde entfernt, daher wurde kein Akteur angelegt.
+str		Add use case	Anwendungsfall hinzufügen
+str		New use case	Neuer Anwendungsfall
+str		Choose an owner	Besitzer wählen
+str		{name} was removed. Choose another owner.	{name} wurde entfernt. Wählen Sie einen anderen Besitzer.
+str		The diagram was removed, so no use case was made.	Das Diagramm wurde entfernt, daher wurde kein Anwendungsfall angelegt.
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…
@@ -1290,6 +1295,7 @@ str	access	model.package	P
 str	access	model.object	J
 str	access	model.object-link	W
 str	access	model.actor	A
+str	access	model.use-case	W
 str	access	model.relate.association	O
 str	access	model.relate.directed	G
 str	access	model.relate.aggregation	A

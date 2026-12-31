@@ -43,9 +43,12 @@ AR-993; its figures, `uml_figures`, each a `Figure`, the one table of the step t
 takes what is seen, dragged from Models,
 moved, resized, renamed on its name and selected like any card, AR-1073; a use case on it as an ellipse with its name
 inside, broken by `archforge_diagram::figure::inscribed` at the widths the font has at a zoom of 1, its `CardPart` in the shape
-of the curve, so that a press beside it is the canvas's, AR-973; its Actor tool, whose click opens New actor,
-`uml_new_actor`, AR-972: the form's name, suggested or typed, and its package, chosen or gone, followed in the model on
-each frame, and one undo step for the actor and its figure once Create is pressed) and the UML structure diagram's kind
+of the curve, so that a press beside it is the canvas's, AR-973; its Actor and Use case tools, whose click opens one form,
+`uml_new_element`, New actor (AR-972) or New use case (AR-973), what differs between the two in one `Kind` each: the words,
+the ids, the command and who may own one, a package for an actor, any package or classifier for a use case. The form's name,
+suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
+its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, takes its rows, each a path with a kind and an icon
+where the elements offered are of several kinds, and is the list every package select opens too) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
