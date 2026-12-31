@@ -12,6 +12,7 @@ pub mod kinds;
 pub mod menu_bar;
 pub mod menu_filter;
 pub mod notation_ui;
+pub mod owner_names;
 pub mod panels;
 pub mod problems;
 pub mod relationship_reuse;

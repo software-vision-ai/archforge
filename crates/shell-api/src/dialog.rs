@@ -178,7 +178,12 @@ pub fn frame(ui: &egui::Ui, p: &Palette, id: &str, window: Rect, size: Vec2, tit
     let drawn = ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, width);
     ui.interact(drawn, widgets::egui_id(&format!("{id}.title")), Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
-    let drawn = ux::text(paint, dialog.min + vec2(20.0, 46.0), line, types::SMALL, p.text_secondary, width);
-    widgets::name_text(ui.interact(drawn, widgets::egui_id(&format!("{id}.step")), Sense::hover()), line);
+    let drawn = ux::galley(paint, line, types::SMALL, p.text_secondary, width);
+    let at = Rect::from_min_size(dialog.min + vec2(20.0, 46.0), drawn.size());
+    let said = widgets::name_text(ui.interact(at, widgets::egui_id(&format!("{id}.step")), Sense::hover()), line);
+    if drawn.elided {
+        said.on_hover_text(line);
+    }
+    paint.galley(at.min, drawn, p.text_secondary.into());
     dialog
 }
