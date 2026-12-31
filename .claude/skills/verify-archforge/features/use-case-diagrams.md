@@ -233,7 +233,8 @@ Use cases are in the model, with rows in Models and Properties of their own.
   text's colour belong to that one ellipse; the name is the use case's, so a rename shows on every diagram at once.
   What lies beside the curve is the canvas's for a click, a drag, the menu, a frame, a hover and a drop alike, and what
   else shows there, a note or another figure, is taken there. A note's link ends at the curve. A double click, F2 and
-  Properties all rename, and a name taken or blank is refused in the ellipse. Delete takes the ellipse off its diagram;
+  Properties all rename. A name taken or blank is refused in the ellipse, with the reason on a card of its own under the
+  field, or above it near the canvas's lower edge, the toolbar and the minimap. Delete takes the ellipse off its diagram;
   Shift+Delete and "Delete from the model…" ask first and take it off all, with the use cases inside it. A move to
   another owner leaves every ellipse and every link of a note as it is. Each of these is one undo step. Arrange lays
   ellipses and actors out. An earlier version shows its ellipses to look at only, and a comparison draws an ellipse as
@@ -638,7 +639,9 @@ package.
     Drag one again: "Already on this diagram", and its ellipse is selected. On a UML structure diagram:
     `workspace.canvas.notice` says "A diagram of this kind does not show Lend a book."
   - Rename: double click the ellipse, type `check A BOOK out` where its owner has that name, and Enter: the reason is
-    under the field in the ellipse. Escape, then F2, a new name and Enter: both diagrams, Models and Properties have it.
+    on a card under the field, whole and readable on any fill, in both themes and at 50, 100 and 200 %. Just above the
+    toolbar, the minimap or the canvas's lower edge the card is above the field. Escape, then F2, a new name and Enter:
+    both diagrams, Models and Properties have it.
   - Look: in Appearance set the fill, the border's colour, width and the text's colour: the ellipse and its name on
     `Goals` alone.
   - Size: drag a handle to make it small, wide and tall. The name breaks anew inside the curve; a long one ends in "…"

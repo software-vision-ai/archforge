@@ -330,6 +330,105 @@ fn a_name_typed_in_the_ellipse_is_refused_there() {
     });
 }
 
+fn reason(h: &Window) -> (egui::Rect, Option<egui::Rect>) {
+    fn flat<'a>(s: &'a egui::Shape, out: &mut Vec<&'a egui::Shape>) {
+        match s {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| flat(s, out)),
+            s => out.push(s),
+        }
+    }
+    let why = h.state().canvas.rename.as_ref().and_then(|r| r.refused.clone()).expect("a reason");
+    let mut all = Vec::new();
+    h.output().shapes.iter().for_each(|c| flat(&c.shape, &mut all));
+    let text = |s: &egui::Shape| match s {
+        egui::Shape::Text(t) if t.galley.text() == why => Some(t.galley.rect.translate(t.pos.to_vec2())),
+        _ => None,
+    };
+    let (i, at) = all.iter().enumerate().find_map(|(i, s)| Some((i, text(s)?))).expect("the reason is drawn");
+    let tint = Color32::from(palette(h.state().state.theme.is_dark()).amber_tint);
+    let card = all[i.saturating_sub(2)..i].iter().find_map(|s| match s {
+        egui::Shape::Rect(r) if r.fill == tint => Some(r.rect),
+        _ => None,
+    });
+    (at, card)
+}
+
+fn moved_under(h: &mut Window, node: &str, to: egui::Pos2) {
+    let by = to - rect_of(h, &node_id(node)).center();
+    h.state_mut().canvas.pan += by;
+    h.run();
+}
+
+#[test]
+fn a_reason_in_the_ellipse_reads_on_a_card_of_its_own() {
+    in_both_appearances(|theme| {
+        let (Goals { mut h, made, .. }, [node, _]) = ellipses(theme);
+        goal(&mut h, &made["Services"], "Reserve a book for the reading club");
+        agent(&mut h, "diagram.style", json!({ "ids": [node], "fill": "#1F2A45" }));
+        let canvas = rect_of(&h, "workspace.canvas");
+        let [tools, map] = [rect_of(&h, "workspace.tools.select"), rect_of(&h, "workspace.minimap")];
+        let places = [
+            ("in the middle", canvas.center(), false, 5.0),
+            ("at the lower edge", egui::pos2(canvas.left() + 200.0, canvas.bottom() - 30.0), true, 40.0),
+            ("over the toolbar", egui::pos2(tools.left() + 100.0, tools.top() - 40.0), true, 5.0),
+            ("over the minimap", egui::pos2(map.center().x, map.top() - 30.0), true, 5.0),
+            ("at the right edge", egui::pos2(canvas.right() - 60.0, canvas.top() + 200.0), false, 5.0),
+            ("at the left edge", egui::pos2(canvas.left() + 60.0, canvas.top() + 200.0), false, 5.0),
+            ("at the upper edge", egui::pos2(canvas.center().x, canvas.top() + 30.0), false, 5.0),
+        ];
+        for zoom in [0.5, 1.0, 2.0] {
+            for (place, to, above, near) in places {
+                let how = format!("{theme:?} at {zoom}, {place}");
+                h.state_mut().canvas.zoom = zoom;
+                h.run();
+                moved_under(&mut h, &node, to);
+                double_click(&mut h, to);
+                retype(&mut h, "Reserve a book for the reading club");
+                tap(&mut h, Key::Enter);
+                moved_under(&mut h, &node, to);
+                let ((text, card), field) = (reason(&h), rect_of(&h, RENAME));
+                let card = card.unwrap_or_else(|| panic!("{how}: no ground under {text:?}"));
+                assert!(card.contains_rect(text), "{how}: {text:?} on {card:?}");
+                assert!(canvas.contains_rect(card), "{how}: {card:?} in {canvas:?}");
+                assert!(!card.intersects(field), "{how}: {card:?} leaves {field:?} free");
+                assert!(card.top() - field.bottom() < near && field.top() - card.bottom() < near, "{how}: {card:?} beside {field:?}");
+                assert_eq!(card.bottom() < field.top(), above, "{how}: {card:?}, {field:?}");
+                let tools = ids_of(&h).into_iter().filter(|id| id.starts_with("workspace.tools."));
+                let over: Vec<_> = tools.map(|id| rect_of(&h, &id)).chain([map]).filter(|r| r.intersects(card)).collect();
+                assert!(over.is_empty(), "{how}: {card:?} behind {over:?}");
+                tap(&mut h, Key::Escape);
+            }
+        }
+    });
+}
+
+#[test]
+fn a_reason_beside_a_shape_that_is_no_curve_stays_as_it_was() {
+    in_both_appearances(|theme| {
+        let Goals { mut h, made, lending, .. } = goals(theme);
+        let class = |h: &mut Window, name: &str| run(h, "uml.class.add", json!({ "package": made["Services"], "name": name }));
+        let (reader, shelf) = (added(&mut h, &made["Services"], "Reader"), class(&mut h, "Shelf"));
+        added(&mut h, &made["Services"], "Taken");
+        class(&mut h, "Taken");
+        let classes = diagram(&mut h, STRUCTURE_DIAGRAM, &made["Services"], "Classes");
+        for (d, element) in [(&lending, &reader), (&classes, &shelf)] {
+            open(&mut h, d);
+            let node = place(&mut h, d, element, 300, 200);
+            h.run();
+            let card = rect_of(&h, &node_id(&node));
+            click(&mut h, card.center_top() + egui::vec2(0.0, 12.0));
+            tap(&mut h, Key::F2);
+            retype(&mut h, "Taken");
+            tap(&mut h, Key::Enter);
+            let ((text, ground), field) = (reason(&h), rect_of(&h, RENAME));
+            let zoom = h.state().canvas.zoom;
+            assert_eq!(ground, None, "{theme:?}");
+            assert!(text.min.distance(field.left_bottom() + egui::vec2(0.0, 4.0 * zoom)) < 1.0, "{theme:?}: {text:?} under {field:?}");
+            tap(&mut h, Key::Escape);
+        }
+    });
+}
+
 #[test]
 fn a_name_open_when_the_ellipse_goes_closes() {
     type Way = fn(&Goals, &str) -> (&'static str, Json);
