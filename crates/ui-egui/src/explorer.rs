@@ -1140,6 +1140,7 @@ struct Placed<'a> {
     m: Rect,
     head: f32,
     split: Option<usize>,
+    high: f32,
     rows: &'a [MenuRow],
 }
 
@@ -1147,16 +1148,18 @@ impl<'a> Placed<'a> {
     fn new(ui: &egui::Ui, layer: &str, at: egui::Pos2, width: f32, head: f32, split: Option<usize>, rows: &'a [MenuRow]) -> Self {
         let window = ui.ctx().content_rect();
         let line = if split.is_some() { CONTEXT_LINE } else { 0.0 };
-        let size = vec2(width, 8.0 + head + rows.len() as f32 * CONTEXT_ROW + line);
+        let around = 8.0 + head + line;
+        let high = ((window.height() - 16.0 - around) / rows.len().max(1) as f32).floor().clamp(1.0, CONTEXT_ROW);
+        let size = vec2(width, around + rows.len() as f32 * high);
         let x = at.x.min(window.right() - size.x - 8.0).max(window.left() + 8.0);
         let y = at.y.min(window.bottom() - size.y - 8.0).max(window.top() + 8.0);
-        Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, rows }
+        Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, high, rows }
     }
 
     fn row(&self, i: usize) -> Rect {
         let line = if self.split.is_some_and(|split| split <= i) { CONTEXT_LINE } else { 0.0 };
-        let top = self.m.top() + 4.0 + self.head + i as f32 * CONTEXT_ROW + line;
-        Rect::from_min_size(pos2(self.m.left() + 4.0, top), vec2(self.m.width() - 8.0, CONTEXT_ROW))
+        let top = self.m.top() + 4.0 + self.head + i as f32 * self.high + line;
+        Rect::from_min_size(pos2(self.m.left() + 4.0, top), vec2(self.m.width() - 8.0, self.high))
     }
 
     fn moved_onto(&self, ui: &egui::Ui) -> Option<&'a MenuRow> {
@@ -1313,15 +1316,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
     let mut rows: Vec<(MenuRow, ContextAct)> = Vec::new();
     if let Some(inside) = &inside {
         rows.push((
-            MenuRow {
-                id: NEW.into(),
-                label: inside.word.clone(),
-                detail: "▸".into(),
-                live: inside.why_not.is_none(),
-                deletes: false,
-                why: inside.why_not.clone(),
-                icon: None,
-            },
+            MenuRow { id: NEW.into(), label: inside.word.clone(), detail: "▸".into(), live: true, deletes: false, why: None, icon: None },
             ContextAct::Inside,
         ));
     }
@@ -1380,13 +1375,13 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
                 why: None,
                 icon: Some(*icon),
             });
-            let refused = inside.refused.iter().map(|(key, word, why)| MenuRow {
-                id: format!("{NEW}.{key}"),
-                label: word.clone(),
-                detail: why.clone(),
+            let refused = inside.refused.iter().map(|not| MenuRow {
+                id: format!("{NEW}.{}", not.key),
+                label: not.word.clone(),
+                detail: not.note.clone(),
                 live: false,
                 deletes: false,
-                why: Some(why.clone()),
+                why: Some(not.why.clone()),
                 icon: None,
             });
             kinds.chain(refused).collect()

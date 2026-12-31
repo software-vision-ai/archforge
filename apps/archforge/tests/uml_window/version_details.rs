@@ -107,6 +107,53 @@ fn a_comparison_calls_an_actor_added_renamed_or_removed_an_actor() {
 }
 
 #[test]
+fn a_comparison_calls_every_change_of_a_use_case_a_use_case() {
+    use serde_json::json;
+    for (language, word) in [("en", "Use case"), ("de", "Anwendungsfall")] {
+        in_both_appearances(|theme| {
+            let (mut h, host) = versions_panel(theme);
+            h.state_mut().state.language = language.into();
+            let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+            let desk = edit(&mut h, "uml.class.add", json!({ "package": library, "name": "Desk" }));
+            let goal = |h: &mut _, name: &str| edit(h, "uml.use-case.add", json!({ "owner": library, "name": name }));
+            let [renamed, moved, described, offered, removed] = ["Lend", "Renew", "Return", "Reserve", "Sort"].map(|name| goal(&mut h, name));
+            versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+            h.run_steps(2);
+            let rows = rows_now(&h);
+            answer_read(&mut h, &host, Ok(rows));
+            super::compared(&mut h);
+            let added = goal(&mut h, "Pay a fine");
+            edit(&mut h, "uml.use-case.rename", json!({ "use_case": renamed, "name": "Lend a book" }));
+            edit(&mut h, "uml.use-case.move", json!({ "use_case": moved, "owner": desk }));
+            edit(&mut h, "element.describe", json!({ "element": described, "text": "Books come back." }));
+            edit(&mut h, "uml.use-case.subject.add", json!({ "use_case": offered, "subject": desk }));
+            edit(&mut h, "element.remove", json!({ "ids": [removed] }));
+            list_still(&mut h);
+            let all = archforge_ui_egui::testing::changes(h.state()).to_vec();
+            assert!(!all.iter().any(|r| r.id.to_string() == desk), "{theme:?}: the class it moved into and that offers one is not listed");
+            for (id, side, name) in [
+                (&added, "after", "Pay a fine"),
+                (&renamed, "after", "Lend a book"),
+                (&moved, "after", "Renew"),
+                (&offered, "after", "Reserve"),
+                (&removed, "before", "Sort"),
+            ] {
+                let rows: Vec<_> = all.iter().filter(|r| r.id.to_string() == *id).cloned().collect();
+                let [row] = &rows[..] else { panic!("{language} {theme:?}: {name} once: {rows:?}") };
+                archforge_ui_egui::testing::open_change(h.state_mut(), row.clone());
+                h.run_steps(2);
+                let shown = format!("workspace.change-view.{side}.name");
+                frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, &shown));
+                assert!(h.query_all_by_label_contains(&format!("{word}, {name}")).count() > 0, "{language} {theme:?}: {name}");
+            }
+            let paths: Vec<Vec<String>> = all.iter().filter(|r| r.name.as_deref() == Some("Books come back.")).map(|r| r.path.clone()).collect();
+            assert!(matches!(&paths[..], [path] if path.last().is_some_and(|name| name == "Return")), "{language} {theme:?}: {paths:?}");
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+#[test]
 fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
     use serde_json::json;
     in_both_appearances(|theme| {

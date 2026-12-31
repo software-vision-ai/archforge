@@ -9,6 +9,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::{Ctx, Request};
 use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::notation_ui::{Inside, NotInside};
 use archforge_shell_api::panels::{PAD, PATH_SEP, ROW, control_cx, menu_layer, run_cx, section_cx};
 use archforge_shell_api::state::Explorer;
 
@@ -317,7 +318,7 @@ pub(crate) fn nested_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     if rows.is_empty() {
-        let none = fmt(&tr("None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds."), &[("name", &own)]);
+        let none = fmt(&tr("None yet. Add one here or from Models ▸ New inside {name}."), &[("name", &own)]);
         let g = ux::galley_rows(&paint, &none, types::CAPTION, p.text_muted, Some(width), 3);
         let tall = g.size().y;
         paint.galley(pos2(r.left() + PAD, y + 4.0), g, p.text_muted.into());
@@ -351,26 +352,26 @@ pub(crate) fn nested_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
     y + 10.0
 }
 
-pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notation_ui::Inside> {
+pub(crate) fn inside(store: &Store, o: Obj) -> Option<Inside> {
     let kind = Classifier::of(store, o)?;
     if archforge_uml::members::is_built_in(store, o) {
         return None;
     }
     let owner = name(store, o);
-    let why_not = (!owns(store, o)).then(|| {
-        fmt(
+    let mut kinds = vec![crate::uml_use_cases::offer()];
+    let refused = if owns(store, o) {
+        kinds.splice(0..0, KINDS.iter().map(|k| (k.key(), k.word(), k.icon())));
+        let note = tr("not inside a class");
+        vec![NotInside { key: "package", word: tr("Package"), note: note.clone(), why: note }]
+    } else {
+        let why = fmt(
             &tr("{name} is {kind}, which owns no classifiers: only a class, an interface or an association class does."),
             &[("name", &owner), ("kind", &a_kind(kind))],
-        )
-    });
-    Some(archforge_shell_api::notation_ui::Inside {
-        word: fmt(&tr("New inside {name}"), &[("name", &owner)]),
-        heading: fmt(&tr("New inside {name}"), &[("name", &owner)]),
-        kinds: KINDS.iter().map(|k| (k.key(), k.word(), k.icon())).collect(),
-        refused: vec![("package", tr("Package"), tr("not inside a class"))],
-        why_not,
-        split: None,
-    })
+        );
+        KINDS.iter().map(|k| NotInside { key: k.key(), word: k.word(), note: String::new(), why: why.clone() }).collect()
+    };
+    let word = fmt(&tr("New inside {name}"), &[("name", &owner)]);
+    Some(Inside { heading: word.clone(), word, kinds, refused, split: None })
 }
 
 fn a_kind(kind: Classifier) -> String {

@@ -367,8 +367,12 @@ fn the_other_kinds_lists_are_as_they_were() {
     }
 }
 
-pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
-    let (h, mut made) = library(theme, size);
+pub(super) fn with_store(
+    h: &Harness<'static, Shell>,
+    theme: ThemeKind,
+    size: egui::Vec2,
+    change: impl FnOnce(&mut Store),
+) -> Harness<'static, Shell> {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let mut n = 1_u64 << 32;
     let ids = Box::new(move || {
@@ -378,26 +382,39 @@ pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, 
         Uuid::v7(1_761_670_800_000, r)
     });
     let mut st = archforge_notations::NOTATIONS.store(ids).unwrap().with_rules(Default::default());
-    archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
-    let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
-    let mut put = |owner: &str, prop, class, name: &'static str| {
-        let o = st.create(class).unwrap();
-        st.set(o, u::named_element::NAME, Value::str(name)).unwrap();
-        st.push(at(&st, owner), prop, Value::Ref(o)).unwrap();
-        made.insert(name, st.uuid(o).unwrap().to_string());
-        made[name].clone()
-    };
-    let kiosk = put(&services, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
-    let lend = put(&kiosk, u::component::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
-    put(&services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
-    put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
-    let shift = put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
-    let region = st.create(u::REGION).unwrap();
-    st.push(at(&st, &shift), u::state_machine::REGION, Value::Ref(region)).unwrap();
-    let subject = Value::Ref(at(&st, &kiosk));
-    st.push(at(&st, &lend), u::use_case::SUBJECT, subject).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows_now(h), &tables, &junctions).unwrap();
+    change(&mut st);
     let rows = std::sync::Arc::new(archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap());
-    (workspace_of(Some(rows), theme, size), made)
+    workspace_of(Some(rows), theme, size)
+}
+
+pub(super) fn put(st: &mut Store, owner: &str, prop: archforge_mof::PropId, class: archforge_mof::ClassId, name: &str) -> String {
+    let o = st.create(class).unwrap();
+    st.set(o, u::named_element::NAME, Value::str(name)).unwrap();
+    st.push(at(st, owner), prop, Value::Ref(o)).unwrap();
+    st.uuid(o).unwrap().to_string()
+}
+
+pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
+    let (h, mut made) = library(theme, size);
+    let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
+    let h = with_store(&h, theme, size, |st| {
+        let mut put = |st: &mut Store, owner: &str, prop, class, name: &'static str| {
+            let id = put(st, owner, prop, class, name);
+            made.insert(name, id.clone());
+            id
+        };
+        let kiosk = put(st, &services, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
+        let lend = put(st, &kiosk, u::component::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
+        put(st, &services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
+        put(st, &desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
+        let shift = put(st, &desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
+        let region = st.create(u::REGION).unwrap();
+        st.push(at(st, &shift), u::state_machine::REGION, Value::Ref(region)).unwrap();
+        let subject = Value::Ref(at(st, &kiosk));
+        st.push(at(st, &lend), u::use_case::SUBJECT, subject).unwrap();
+    });
+    (h, made)
 }
 
 pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {

@@ -4838,7 +4838,11 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let p42 = st.by_uuid(ids["p42"]).unwrap();
     assert_eq!(UmlUi.parents(st, p42), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
+    assert_eq!(
+        offers,
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        "+ adds into its package"
+    );
 }
 
 #[test]
@@ -5230,7 +5234,11 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let link = st.by_uuid(ids["p00-p01"]).unwrap();
     assert_eq!(UmlUi.parents(st, link), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
+    assert_eq!(
+        offers,
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        "+ adds into its package"
+    );
 }
 
 #[test]

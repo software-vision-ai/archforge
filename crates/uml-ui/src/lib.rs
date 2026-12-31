@@ -37,6 +37,7 @@ mod uml_supplier;
 mod uml_templates;
 mod uml_ui;
 mod uml_use_case;
+mod uml_use_cases;
 mod uml_values;
 mod ux;
 

@@ -50,6 +50,7 @@ mod unkept;
 mod use_case_contexts;
 mod use_case_diagrams;
 mod use_case_properties;
+mod use_cases;
 mod version_chip;
 mod version_details;
 mod words;

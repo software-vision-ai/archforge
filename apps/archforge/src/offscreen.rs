@@ -9,6 +9,7 @@ mod slot_editor;
 mod slot_paths;
 mod structure_guide;
 mod uml_samples;
+mod use_cases;
 mod versions;
 
 use archforge_er_ui::snapshot::er_state::er_mut;
@@ -83,6 +84,8 @@ screens! {
     "workspace-actor-figures" => WorkspaceActorFigures,
     "workspace-new-actor" => WorkspaceNewActor,
     "workspace-new-actor-name-taken" => WorkspaceNewActorNameTaken,
+    "workspace-use-cases" => WorkspaceUseCases,
+    "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
     "workspace-packages" => WorkspacePackages,
     "workspace-inside-package" => WorkspaceInsidePackage,
     "workspace-effective" => WorkspaceEffective,
@@ -340,6 +343,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if new_actor::SCREENS.contains(&screen) {
         new_actor::reach(&mut harness, screen)?;
+    }
+    if screen == Screen::WorkspaceUseCaseNewInside {
+        use_cases::reach(&mut harness)?;
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;
@@ -788,7 +794,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_use_case_diagram(&mut shell)?;
     }
     let actors = [Screen::WorkspaceActors, Screen::WorkspaceActorProperties, Screen::WorkspaceActorFigures];
-    if actors.contains(&screen) || new_actor::SCREENS.contains(&screen) {
+    if actors.contains(&screen) || new_actor::SCREENS.contains(&screen) || use_cases::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
         let member = sample_actors(&mut shell, services)?;
@@ -798,6 +804,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         }
         if screen == Screen::WorkspaceActorFigures {
             sample_actor_figures(&mut shell, services, &member)?;
+        }
+        if use_cases::SCREENS.contains(&screen) {
+            use_cases::sample(&mut shell, services, &member, screen)?;
         }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {

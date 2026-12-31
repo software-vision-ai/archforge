@@ -12389,7 +12389,6 @@ impl crate::notation_ui::NotationUi for WordsUi {
             heading: "Words".into(),
             kinds: Vec::new(),
             refused: Vec::new(),
-            why_not: Some("The words hold nothing.".into()),
             split: None,
         })
     }

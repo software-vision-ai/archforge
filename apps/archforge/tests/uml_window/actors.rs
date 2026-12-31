@@ -658,7 +658,7 @@ fn one_row_of_a_menu_is_marked_by_the_keys_or_by_the_pointer() {
     h.step();
     assert_eq!((filled(&h, &menu), marked(&h).as_deref()), (vec!["actor".to_string()], Some("Actor")), "the pointer moved");
     tap(&mut h, Key::ArrowDown);
-    assert_eq!(filled(&h, &menu), ["object"], "on from there, the pointer resting");
+    assert_eq!(filled(&h, &menu), ["use-case"], "on from there, the pointer resting");
     point(&mut h, actor + egui::vec2(3.0, 0.0));
     tap(&mut h, Key::Enter);
     assert_eq!(open_name(&h).expect("the marked row").1, "Actor 1");
@@ -733,6 +733,7 @@ fn a_menu_the_keys_open_has_its_first_row_marked() {
     in_both_appearances(|theme| {
         let (mut h, made) = models(theme);
         let kinds = run(&mut h, "uml.enumeration.add", json!({ "package": made["Services"], "name": "Kinds" }));
+        let daily = run(&mut h, "uml.literal.add", json!({ "enumeration": kinds, "name": "Daily" }));
         let before = revision(&h);
         for opens in [Key::Enter, Key::Space] {
             at_row(&mut h, &made["Services"]);
@@ -748,7 +749,9 @@ fn a_menu_the_keys_open_has_its_first_row_marked() {
         key(&mut h, Key::F10, egui::Modifiers::SHIFT);
         assert_eq!(shows(&h), "row newInside", "{theme:?}: the pointer rests where Rename came to stand");
         menu_by_keys(&mut h, &kinds);
-        assert_eq!(shows(&h), "row rename", "{theme:?}: an enumeration holds nothing");
+        assert_eq!(shows(&h), "row newInside", "{theme:?}: an enumeration holds use cases");
+        menu_by_keys(&mut h, &daily);
+        assert_eq!(shows(&h), "row rename", "{theme:?}: a literal holds nothing");
         at_row(&mut h, &made["Services"]);
         let both = pressed(Key::F10, egui::Modifiers::SHIFT).into_iter().chain(pressed(Key::Enter, egui::Modifiers::NONE));
         in_one_frame(&mut h, both);
@@ -992,7 +995,7 @@ fn the_pointer_marks_the_row_that_stands_there_now() {
 }
 
 #[test]
-fn the_plus_shows_all_it_offers_in_a_low_window() {
+fn the_plus_and_new_inside_show_all_they_offer_in_a_low_window() {
     let (mut h, made) = models(ThemeKind::Light);
     let kinds = run(&mut h, "uml.enumeration.add", json!({ "package": made["Services"], "name": "Kinds" }));
     let plus = format!("{PLUS}.");
@@ -1009,10 +1012,9 @@ fn the_plus_shows_all_it_offers_in_a_low_window() {
                 plus_by_pointer(&mut h, on);
                 assert_eq!(shows(&h), "add -", "{case}: the click that opens it picks nothing");
                 let rows = rows_in(&h, &plus);
-                let whole = |(_, row): &&(String, egui::Rect)| row.height() == 30.0 && window.contains_rect(*row);
-                let cut: Vec<_> = rows.iter().filter(|row| !whole(row)).map(|(id, _)| id.as_str()).collect();
-                let high = 8.0 + rows.len() as f32 * 30.0;
-                assert_eq!(cut, if high + 16.0 > window.height() { vec!["folder"] } else { vec![] }, "{case}");
+                let high = ((window.height() - 24.0) / rows.len() as f32).floor().min(30.0);
+                assert_eq!(rows.last().map(|(id, _)| id.as_str()), Some("folder"), "{case}: every row is there");
+                assert!(high >= 25.0 && rows.iter().all(|(_, row)| row.height() == high && window.contains_rect(*row)), "{case}: {high} {rows:?}");
                 assert!(rows.iter().all(|(_, row)| !row.intersects(button)), "{case}: over its button");
                 click(&mut h, button.center());
                 assert_eq!((shows(&h).as_str(), revision(&h)), ("closed", before), "{case}: a second click");
@@ -1025,6 +1027,14 @@ fn the_plus_shows_all_it_offers_in_a_low_window() {
                 assert_eq!(open_name(&h).map(|open| open.1).as_deref(), Some("Package 1"), "{case}: the last one");
                 tap(&mut h, Key::Escape);
                 agent_history(&mut h, "undo");
+                select(&mut h, &[on]);
+                menu_by_pointer(&mut h, on);
+                press(&mut h, "workspace.explorer.contextMenu.newInside");
+                let inside = rows_in(&h, NEW_LIST);
+                assert!(inside.iter().any(|(id, _)| id == "use-case"), "{case}: {inside:?}");
+                assert!(inside.iter().all(|(_, row)| row.height() >= 24.0 && window.contains_rect(*row)), "{case}: New inside {inside:?}");
+                tap(&mut h, Key::Escape);
+                tap(&mut h, Key::Escape);
             }
         }
     }
@@ -1335,7 +1345,7 @@ fn enter_held_down_on_a_result_picks_nothing_in_a_menu_left_open() {
     let (mut h, made) = models(ThemeKind::Light);
     let member = added(&mut h, &made["Services"], "Member");
     menu_by_keys(&mut h, &member);
-    goes(&mut h, "an actor's menu", &[(Press(Key::ArrowDown), "row delete")]);
+    goes(&mut h, "an actor's menu", &[(Press(Key::ArrowDown), "row rename"), (Press(Key::ArrowDown), "row delete")]);
     let before = revision(&h);
     archforge_ui_egui::testing::open_home_search(h.state_mut(), "catalogue");
     h.run();

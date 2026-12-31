@@ -121,6 +121,7 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             "uml.primitive-type.add",
             "association classes, an association between two classes that is a class with its own attributes and operations",
             "uml.association-class.add",
+            "use cases, the goals that the system lets its actors reach",
             "ER diagrams",
             "agent access",
             "undo",
@@ -415,6 +416,70 @@ fn an_agent_places_an_actor_on_use_case_diagrams() {
     asked("diagram_unplace", json!({ "nodes": [node(&goals[0])[0]["id"]] })).unwrap();
     assert_eq!((node(&goals[0]), node(&goals[1])[0]["title"].clone()), (json!([]), json!("Buyer")), "off one diagram alone");
     assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
+}
+
+#[test]
+fn an_agent_makes_moves_and_offers_use_cases() {
+    let (session, sales, overview, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let reply = call(&catalog, name, args);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
+    let desk = id("uml_class_add", json!({ "package": sales, "name": "Desk" }));
+    let buyer = id("uml_actor_add", json!({ "package": sales, "name": "Buyer" }));
+    let buy = id("uml_use_case_add", json!({ "owner": sales, "name": "Buy" }));
+    let pay = id("uml_use_case_add", json!({ "owner": buy, "name": "Pay" }));
+    asked("element_describe", json!({ "element": pay, "text": "By card." })).unwrap();
+    asked("uml_use_case_subject_add", json!({ "use_case": pay, "subject": desk })).unwrap();
+    let goals = id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": sales, "name": "Goals" }));
+    let before = agent.0.borrow().token();
+    for (tool, args, why) in [
+        ("uml_use_case_add", json!({ "owner": sales, "name": "BUY" }), "Sales has a use case named Buy already"),
+        ("uml_use_case_add", json!({ "owner": sales, "name": " " }), "the name is empty"),
+        ("uml_use_case_add", json!({ "owner": goals, "name": "Rent" }), "Goals is a diagram and owns no use cases"),
+        ("uml_use_case_add", json!({ "name": "Rent" }), "owner"),
+        ("uml_use_case_rename", json!({ "use_case": buyer, "name": "Rent" }), "is an actor, not a use case"),
+        ("uml_use_case_move", json!({ "use_case": buy, "owner": pay }), "Pay lies inside Buy"),
+        ("uml_use_case_subject_add", json!({ "use_case": buy, "subject": buyer }), "is an actor"),
+        ("uml_use_case_subject_remove", json!({ "use_case": buy, "subject": desk }), "Desk is no subject of Buy"),
+        ("uml_attribute_add", json!({ "class": desk, "name": "by", "type": buy }), "is a use case"),
+        ("uml_classifier_set_owner", json!({ "classifier": buy, "owner": desk }), "is a use case"),
+        ("diagram_place", json!({ "diagram": overview, "element": buy, "x": 0, "y": 0 }), "a uml.structure diagram does not show a use case"),
+        ("diagram_place", json!({ "diagram": goals, "element": buy, "x": 0, "y": 0 }), "a uml.use-case diagram does not show a use case"),
+    ] {
+        let refused = asked(tool, args).unwrap_err();
+        assert!(refused.contains(why), "{tool}: {refused}");
+    }
+    assert_eq!(agent.0.borrow().token(), before, "nothing changed");
+    let owners = asked("uml_use_case_owners", json!({ "use_case": buy })).unwrap()["owners"].clone();
+    let allowed = |o: &Value| owners.as_array().unwrap().iter().find(|row| row["id"] == *o).map(|row| row["allowed"].clone());
+    assert_eq!([allowed(&desk), allowed(&buyer), allowed(&pay)], [Some(json!(true)), Some(json!(true)), None], "{owners}");
+    asked("uml_use_case_rename", json!({ "use_case": buy, "name": "Order" })).unwrap();
+    asked("uml_use_case_move", json!({ "use_case": buy, "owner": desk })).unwrap();
+    let listed = asked("uml_use_case_list", json!({ "owner": buy })).unwrap()["use_cases"].clone();
+    assert_eq!(
+        listed,
+        json!([{
+            "id": pay, "name": "Pay", "description": "By card.",
+            "owner": { "id": buy, "name": "Order", "kind": "use_case" }, "path": ["Model", "Sales", "Desk", "Order"],
+            "subjects": [{ "id": desk, "name": "Desk", "kind": "class" }], "extension_points": [], "includes": [], "extends": [],
+        }])
+    );
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    let refused = call(&read_only, "uml_use_case_add", json!({ "owner": sales, "name": "Rent" }));
+    assert_eq!(refused["error"]["code"], json!(archforge_mcp::READ_ONLY));
+    assert!(call(&read_only, "uml_use_case_list", json!({}))["result"]["content"][0]["text"].as_str().unwrap().contains("By card."));
+    asked("element_remove", json!({ "ids": [desk] })).unwrap();
+    assert_eq!(asked("uml_use_case_list", json!({})).unwrap()["use_cases"], json!([]), "gone with the class that owned them");
 }
 
 fn uuid(text: &str) -> archforge_mof::Uuid {
