@@ -16,7 +16,7 @@ aiming at every class, attribute, operation or association below) and whose comm
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
-OwnerProblem}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+OwnerProblem, owner_removal, OwnerRemoval, move_strands}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -709,8 +709,11 @@ bindings stay as they were, and none is added to the new owner's diagram.
 classifier of the model in its `ownedUseCase`, which its kind alone decides (`use_cases::is_owning_classifier`: every class
 that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
 change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
-answer to whether an element may own it, `problem_text` says why not and `candidates` lists every element that could; the
-commands that add, move and list owners all read them. A read gives an owner and a subject with its kind in words, `component`
+answer to whether an element may own it, `problem_text` says why not and `candidates` lists every element that could, those inside it
+with why not, which `uml.use-case.owners` leaves out; the commands that add, move and list owners all read them. `owner_removal`
+says what deleting an owner would do to a use case it has: the owner is never deleted (the root, Types), takes it along, moves it
+up, or stays while the package above has a use case of its name. `move_strands` is the refusal of a move that would cost a
+stereotype inside it its profile. A read gives an owner and a subject with its kind in words, `component`
 or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
 owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
 UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member

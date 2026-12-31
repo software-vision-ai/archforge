@@ -3,7 +3,7 @@
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
-use archforge_uml::use_cases::{self, OwnerProblem};
+use archforge_uml::use_cases::{self, OwnerProblem, OwnerRemoval};
 use archforge_uml::{
     self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE, USE_CASE_DIAGRAM, applications, constraints, contexts, members, nesting, registry,
 };
@@ -781,6 +781,9 @@ fn the_owners_of_a_use_case_are_listed_with_what_stands_against_them() {
     assert_eq!(current, [&json!(f.services)]);
     let found = use_cases::owner_problem(st, Some(obj(st, &f.lend)), "Lend a book", obj(st, &f.kiosk));
     assert_eq!(found, Some(OwnerProblem::NameTaken(obj(st, &theirs))));
+    let beside_them: Vec<(Obj, Option<OwnerProblem>)> = use_cases::candidates(st, obj(st, &f.lend));
+    let further: Vec<Obj> = beside_them.iter().filter(|(_, p)| *p == Some(OwnerProblem::Inside)).map(|(o, _)| *o).collect();
+    assert_eq!((beside_them.len(), further.iter().all(|o| inside.contains(o))), (rows.len() + inside.len(), true), "a person sees those inside it");
     let ids: Vec<String> = given.into_iter().collect();
     for id in ids {
         let allowed = !wanted.iter().any(|(refused, _)| *refused == id);
@@ -863,6 +866,67 @@ fn a_package_removed_hands_its_use_cases_up() {
     assert_eq!(said(&goal(&mut s, &theirs)), "Library/Services/Kiosk/Lend a book");
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "undo brings the package and its use case back");
+}
+
+#[test]
+fn what_deleting_an_owner_does_to_its_use_case_is_known_before() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": desk }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Kiosk" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": kiosk, "name": "slots", "type": "Integer" }));
+    let drawer = run(&mut s, "uml.nested.add", json!({ "owner": kiosk, "kind": "class", "name": "Kiosk" }));
+    let made = classifiers(&mut s, &inner);
+    let root = u::commands::root_package(s.doc()).unwrap();
+    let types = members::types_package(s.doc()).unwrap();
+    let [root, types] = [root, types].map(|p| id_of(s.doc(), p));
+    let outer = add(&mut s, &services, "Run the desk");
+    let lend = add(&mut s, &outer, "Lend a book");
+    let scan = add(&mut s, &lend, "Scan a card");
+    let clash = add(&mut s, &desk, "lend a book");
+    let mut owners: Vec<(&str, Option<&str>)> = vec![(&kiosk, None), (&drawer, None), (&outer, None), (&root, None), (&types, None)];
+    owners.extend(made.iter().map(|(_, id)| (id.as_str(), None)));
+    owners.extend([(services.as_str(), Some(root.as_str())), (&inner, Some(&desk))]);
+    for (owner, up) in owners {
+        let [goal, place] = [&lend, owner].map(|id| obj(s.doc(), id));
+        let expected = use_cases::owner_removal(s.doc(), goal, place);
+        let start = picture(s.doc());
+        run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": owner }));
+        assert_eq!(use_cases::owner_removal(s.doc(), goal, place), expected, "the move changes nothing about it");
+        let deleted = s.execute("element.remove", &json!({ "ids": [owner] }));
+        let now = |s: &S, id: &str| s.doc().by_uuid(Uuid::parse(id).unwrap()).filter(|o| s.doc().is_alive(*o));
+        let held = |s: &S| now(s, &lend).and_then(|g| nesting::owner_of(s.doc(), g)).map(|o| id_of(s.doc(), o));
+        match expected {
+            OwnerRemoval::Never => {
+                let Err(EngineError::Failed { error, .. }) = deleted else { panic!("{owner} stays") };
+                assert!(matches!(error.reason, Some(Reason::RootPackageKept | Reason::TypesPackageKept)), "{error:?}");
+                assert!([&root, &types].contains(&&owner.to_string()));
+            }
+            OwnerRemoval::TakesItAlong => {
+                deleted.unwrap();
+                assert_eq!((now(&s, &lend), now(&s, &scan), up), (None, None, None), "{owner} takes it and what is inside it along");
+            }
+            OwnerRemoval::MovesItUp(to) => {
+                deleted.unwrap();
+                assert_eq!((held(&s), Some(id_of(s.doc(), to)).as_deref()), (up.map(String::from), up), "{owner} hands it up");
+            }
+            OwnerRemoval::NameTakenAbove(to) => {
+                let Err(EngineError::Failed { error, .. }) = deleted else { panic!("{owner} stays") };
+                assert_eq!((error.reason, up), (taken("lend a book"), Some(id_of(s.doc(), to).as_str())));
+                assert!(now(&s, &clash).is_some() && owner == inner);
+            }
+        }
+        while picture(s.doc()) != start {
+            s.undo().unwrap();
+        }
+    }
+    let found = |s: &S, owner: &str| use_cases::owner_removal(s.doc(), obj(s.doc(), &lend), obj(s.doc(), owner));
+    assert_eq!(found(&s, &inner), OwnerRemoval::NameTakenAbove(obj(s.doc(), &desk)));
+    run(&mut s, "element.remove", json!({ "ids": [clash] }));
+    assert_eq!(found(&s, &inner), OwnerRemoval::MovesItUp(obj(s.doc(), &desk)));
+    run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": desk }));
+    assert_eq!(found(&s, &inner), OwnerRemoval::MovesItUp(obj(s.doc(), &desk)), "its own name above is no other's");
 }
 
 #[test]
