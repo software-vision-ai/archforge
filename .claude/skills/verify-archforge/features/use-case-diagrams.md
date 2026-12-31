@@ -3,7 +3,8 @@
 A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
 lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
 group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, and notes;
-the same actor stands on any number of them.
+the same actor stands on any number of them. Use cases are in the model, with rows in Models and Properties of
+their own, and no diagram shows them yet.
 
 ## Sub-features
 
@@ -25,7 +26,7 @@ the same actor stands on any number of them.
 - UC-5: the canvas has Select, Pan, Actor (UC-24), Note, Link note and the view tools, and no line
   type of its own. Notes are added, moved, linked to an actor's figure, undone and redone. Anything but an
   actor dragged in from Models is refused in a sentence on the canvas, which names it as Models does, and
-  `diagram.place` refuses it too.
+  `diagram.place` refuses it too. The row of a use case cannot be dragged yet.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -206,6 +207,20 @@ the same actor stands on any number of them.
   asks for another package when the one chosen is not there, and closes with the same words when its diagram is not.
   Another project and Home show without it, and its own project has it again. An older version is shown without it,
   and current work has it again.
+- UC-25: use cases in Models (AR-973). A use case has one row, under the package, classifier, actor or use case that
+  owns it, at any depth, with the ellipse as its icon: after a package's actors, and before a class's nested
+  classifiers and members. New on a package and New inside on every other element that may own one offer Use case,
+  also where nothing nests: an enumeration, a data type and a primitive type list the four nested kinds greyed with
+  the reason. **+** makes one in the package of what is selected. The name is ready to type, `Use case 1` or the next
+  free number; one that another use case of the owner has, in any case, is refused under the field, and one that a
+  class or a use case elsewhere has is taken. The search
+  finds one by its name, with `Use case · ` and the path of every owner. The question before an owner goes names the
+  use cases that go along; a package hands its own up. A dragged row takes no drop. In a low window the rows of the
+  menus of Models get lower, so that all of them show.
+- UC-26: a use case in Properties, and what an agent does with it (AR-973). The panel shows the name, the
+  description, the owner with its kind and path, which is not picked there, and the subjects, each a row that selects
+  it. An agent moves it to another owner and sets its subjects, and the panel, the row and a use case diagram of it
+  follow. A change of it is one row, the use case's, under Working changes and in a comparison.
 
 ## How to get to it (user POV)
 
@@ -213,7 +228,9 @@ the same actor stands on any number of them.
 - Diagrams explorer (left rail, first icon) → **+** beside "UML use case diagrams".
 - An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
   the canvas for a new one.
-- Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP.
+- A use case: right click a package in Models → New ▸ Use case, or a classifier, an actor or a use case → New inside
+  … ▸ Use case.
+- Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` tools.
 
 ## Driving it with verify-archforge
 
@@ -362,7 +379,7 @@ package.
   shows with its first row marked, and nothing is made. With **+** open by a click, Shift+F10 closes it and
   opens the menu of the row selected. Give `Desk` an attribute: Shift+F10 on its row marks nothing, as
   **Delete from model** alone can be picked there, and Enter deletes nothing; Down marks it. In a window
-  1440 x 400 with the interface at 120% and 130%, **+** on `Services` shows every row down to Package beside
+  1440 x 400 with the interface at 120% and 130%, **+** on `Services` shows every row down to Folder beside
   its button, and a second click on **+** closes it with nothing added. With two
   `Interlibrary loan coordinator` in packages `Counter` under `Customer relationship North` and `Customer
   relationship South`, each row shows its whole path in a window of 1280, and the list grows to the left
@@ -577,6 +594,26 @@ package.
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` for the
   figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
+
+- Use cases in Models (UC-25): a package `Services` with the class `Desk`, the enumeration `Kinds` and the actor
+  `Member`. Right click `Services` (`workspace.explorer.row.<Services>`), `workspace.explorer.contextMenu.newInside` →
+  `.newInside.use-case`: `Use case 1` with its name open; type `Lend a book` and Enter. The same on `Desk`, `Kinds`,
+  `Member` and on `Lend a book` itself, each under its owner. On `Kinds` the menu has Use case, then Class, Interface,
+  Enumeration and Data type greyed, and resting on one says why. On `Services` type `lend A BOOK` for a second one: the
+  field stays with the reason under it, and `Desk` in its place is taken. `$V exec uml.use-case.list '{}'` gives all
+  with their paths. Search one: `Use case · ` and its path; Enter opens every owner and selects its row. Fold all, and
+  drag a row onto another package: nothing changes. Shift+F10 on a row, by the keys alone, makes one too. Delete
+  `Desk`: the question names its use cases; Cancel, then delete it and undo, and they are back under the same ids. In
+  a window 1440 x 400 with the interface at 130%, **+** and New inside show every row.
+- A use case in Properties (UC-26): click the row of one inside `Desk`. `Use case · … › Services › Desk`, Name,
+  Description, Owner and `Subjects · 0`, with the sentence that no system offers it yet. Type a description and Enter,
+  and a new name and Enter; `uml.use-case.list` has both. `$V exec uml.use-case.subject.add` with `Desk`: the row of
+  `Desk` stands there at once, and a click on it selects `Desk`. `uml.use-case.move` to `Services` and to
+  `Member`: the row, the owner and the path follow, the description and the subject stay, and each is one undo
+  step. Make a use case diagram of it with `diagram.add`: its Context has the new path after each move. `diagram.place` of
+  a use case is refused on every kind of diagram, "a uml.use-case diagram does not show a use case". Save, close and
+  reopen: all of it is there. Save a version, change one, and Working changes has one row for it. The offscreen
+  screens `workspace-use-cases` and `workspace-use-case-new-inside` show the rows, Properties and the menu.
 
 ## Gotchas
 

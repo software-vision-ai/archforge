@@ -631,8 +631,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   never marks the model: its status and findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, `uml.use-case`, a UML use case diagram, or `er`, an ER diagram of a schema. A
-  UML use case diagram is of a package, a model, a class, an association class, an interface, a
-  component, a use case, an activity, an interaction or a state machine, wherever the model holds it; a
+  UML use case diagram is of a package, a model, a class, an association class, an interface, a use
+  case, a component, an activity, an interaction or a state machine, wherever the model holds it; a
   component and those after it come from projects another tool made, as Archforge does not make them
   yet. `diagram_add` refuses anything else, saying what the element is. The diagram shows
   actors and notes for now: `diagram_place` puts an actor of any package on it and refuses any other
@@ -1318,13 +1318,29 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   its name. `uml_actor_list` lists one package's own actors, or without a package those of the whole
   model, each with its id, name, description, package and `path`: the names of the packages that hold
   it, from the root package down. `uml_package_list` counts each package's `actors`. An actor is no
-  classifier here: given as a type, an object's classifier, an end of a relationship, an owner, a
-  constrained element or an element for a stereotype, it is refused, saying it is an actor.
+  classifier here: given as a type, an object's classifier, an end of a relationship, an owner of a
+  classifier, a constrained element or an element for a stereotype, it is refused, saying it is an actor.
   `diagram_place` shows it on a UML use case diagram as a stick figure with its name below, once on each
   diagram and on as many of them as needed; `diagram_get` gives its node with the actor's id as `element`
   and its name as `title`. `diagram_move`, `diagram_resize`, `diagram_style` and `diagram_arrange` change
   that one diagram, `diagram_unplace` takes the figure off it and keeps the actor, and a batch of
   `uml_actor_add` and `diagram_place` is one undo step. Every other kind of diagram refuses an actor.
+- **Use cases**: `uml_use_case_add` makes a use case, a goal that the system lets its actors reach, in the
+  `owner` it always needs: a package, a class, an interface, an enumeration, a data type, a primitive type,
+  an association class, a component, an actor or another use case. A built-in type, a stereotype, an
+  association that is no class and anything else is refused, saying what it is. No two use cases of one owner
+  share a name, whatever the case. `uml_use_case_rename` renames one, `element_describe` describes it, and
+  `element_remove` removes it with the use cases inside it. `uml_use_case_move` gives it another owner in one
+  undo step and changes nothing else about it: its id, its description, its subjects and the use cases inside
+  it stay. A move into itself, into a use case inside it or to an owner that has one of its name is refused.
+  `uml_use_case_owners` lists every element that could own it, each `allowed` or with the `reason` why not.
+  `uml_use_case_subject_add` and `uml_use_case_subject_remove` say which classes and components offer it, its
+  subjects; they never change its owner, and a move never changes them. `uml_use_case_list` lists the use
+  cases of one owner, or without an owner those of the whole model, each with its id, name, description, owner,
+  `path` from the root package down to its owner, subjects, extension points, includes and extends.
+  `uml_package_list` counts each package's own `use_cases`. A use case is no classifier here, as an actor is
+  none, and it is refused in the same places, saying it is a use case. No diagram shows one yet, so
+  `diagram_place` refuses it on every kind of diagram.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

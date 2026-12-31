@@ -2328,7 +2328,7 @@ nothing changes, and the canvas asks you to choose an existing package.
   type, a primitive type and an association class in the same package need different names.
 - Names are told apart by kind, as UML does, and compared without case. Two elements of one kind
   in one owner need different names: two classifiers, two packages, two attributes, two
-  operations, two literals, two parameters, two generalization sets or two actors. Elements of
+  operations, two literals, two parameters, two generalization sets, two actors or two use cases. Elements of
   different kinds may share a name: a package may hold a package *Billing* beside a class *Billing*,
   or a class *Member* beside an actor *Member*, and a class
   may have an attribute *total* and an operation *total()*. Relationships, constraints and
@@ -2337,7 +2337,7 @@ nothing changes, and the canvas asks you to choose an existing package.
   under the attribute's row, or in **Properties** for a role.
 - Every class, interface, enumeration, data type and primitive type you made is offered once
   wherever you choose a type. Associations, association classes included, are not types, and neither
-  are actors: the type menu does not list them, and a type typed on a card does not find them. What a type types keeps
+  are actors and use cases: the type menu does not list them, and a type typed on a card does not find them. What a type types keeps
   it when you rename it or move it to another package, and loses it when you delete it, until you
   undo.
 - If one of your types has the same name as a built-in type (say you made your own *Integer*),
@@ -2351,7 +2351,7 @@ nothing changes, and the canvas asks you to choose an existing package.
 - A project made before the root package existed gets one when it opens: its top-level packages
   move into it, as one step you can undo.
 - **Models**' **+**, with a package or an element in it selected, offers **Class**, **Interface**,
-  **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Object** and **Package**, and
+  **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Use case**, **Object** and **Package**, and
   **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or
   onto another package's row to move it.
 - An actor's **Properties** hold its **Name**, its **Description** and its **Owner**, the package it
@@ -2360,6 +2360,31 @@ nothing changes, and the canvas asks you to choose an existing package.
   a package does the same, and onto a class it moves into that class's package. The actor stays the
   same one, with its description. When the other package has an actor of that name, the move is
   refused, the reason shows, and the actor stays where it was.
+
+### Use cases in the model
+
+A *use case* is a goal that the system lets somebody reach, such as *Lend a book* or *Pay a fine*. For now
+use cases are in **Models**, in the search and in **Properties**; no diagram shows them yet.
+
+- **Owner.** One element owns each use case: a package, a class, an interface, an enumeration, a data type,
+  a primitive type, an association class, an actor or another use case. A built-in type, a stereotype and
+  an association that is no class own none.
+- **Make one.** Right-click the owner in **Models** (or select it and press ⇧F10) and choose **New ▸ Use
+  case** on a package, or **New inside Desk ▸ Use case** on a class *Desk* or any other owner. Its name is
+  ready to type. **+** in **Models** adds one to the package of what is selected.
+- **Name.** Two use cases of one owner need different names, whatever the capitals. A use case may be
+  named like a class beside it, or like a use case of another owner.
+- **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, and its
+  **Subjects**. **Owner** only shows where the use case is. To move it, ask an agent, see
+  [Working with an agent](07-agents.md).
+- **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
+  both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
+  select it. An agent adds and removes subjects.
+- **Delete one** from its row in **Models**. The use cases inside it go along, and so do the UML use case
+  diagrams of any of them.
+
+A use case is no type. It takes no part in a relationship, an object, a template, a constraint or a
+stereotype yet, and it carries no skills.
 
 ### Actors on a use case diagram
 
@@ -2628,9 +2653,10 @@ rather than held by a package.
 - **Make one.** Right-click a class in **Models** (or select it and press ⇧F10) and choose **New
   inside Order ▸**, then **Class**, **Interface**, **Enumeration** or **Data type**. The new
   classifier appears under *Order* with its name ready to type. **Package** is listed but disabled:
-  a package never goes inside a class. The class's **Properties** offer the same kinds under
+  a package never goes inside a class. The class's **Properties** offer the same four kinds under
   **Nested classifiers**, whose **+** names the new one in **Models** too. An enumeration, a data
-  type or a primitive type owns no classifiers, so their **New inside** is disabled with the reason.
+  type or a primitive type owns no classifiers, so these four are disabled in its **New inside**, with
+  the reason. **Use case** is in the menu of all of them, see [Use cases in the model](#use-cases-in-the-model).
 - **In Models** a nested classifier is listed under its owner, before the owner's attributes and
   operations, with a muted *nested* after its name. **Show in diagram**, **Rename** and **Delete
   from model** are in the same menu.
@@ -3266,12 +3292,15 @@ Deleting from the model:
   every diagram. The two elements it joined stay, with everything they hold.
 - Deleting a class or an interface takes its interface realizations with it, and the classifiers
   it nests with theirs.
+- Deleting a class, an interface, an enumeration, a data type, a primitive type, an association class, an
+  actor or a use case takes the use cases inside it along, at any depth. The question names them. A use case that
+  only has the class as a subject stays, without that subject.
 - Deleting a generalization takes it out of its generalization sets, and a set left with no member
   goes with it.
 - Deleting an association class takes its ends, attributes and operations with it. Removing a
   class at either end takes the association class along.
 - Deleting a package first moves what it holds into the package around it, then deletes the
-  package. Its classifiers with their members, its actors, the packages inside it, the relationships it holds
+  package. Its classifiers with their members, its actors, its use cases, the packages inside it, the relationships it holds
   between elements that stay, and its UML structure diagrams move up; the diagrams join those of
   the package around it, whose default diagram stays. The package goes with its default diagram's
   binding, its own constraints, the stereotypes applied to it and the relationships at it, as the
@@ -3319,6 +3348,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
+| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models** and found by the search. An agent moves them and sets their subjects. No diagram shows them yet, and extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

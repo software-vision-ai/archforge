@@ -30,6 +30,10 @@ Manual: `docs/manual/07-agents.md`.
 - AA-9: the actor tools make, rename, move and list actors in a package: `uml_actor_add`,
   `uml_actor_rename`, `uml_actor_move` and `uml_actor_list`, with `element_describe` describing one and
   `element_remove` taking it (UC-19 and UC-20 of [use-case-diagrams.md](use-case-diagrams.md)).
+- AA-10: the use case tools make, rename, move and list use cases in the element that owns each, say who could own
+  one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
+  `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
+  and UC-26 there).
 
 ## How to get to it (user POV)
 
@@ -95,6 +99,16 @@ Preconditions: a run with a project open.
   `uml.package.list` stays empty, and so do `uml.actor.list`, `uml.link.list`,
   `uml.generalization-set.list` and `uml.object.findings` with `{}`. With an id that no package has,
   `uml.actor.list` is refused.
+- AA-10, use cases, through `$V exec` with a project open: in a package Library with a class Desk and an actor Member,
+  `uml.use-case.add {"owner": <Library>, "name": "Lend"}` answers its id, one undo step `Add use case`. Add `Scan` to
+  Lend. `uml.use-case.list {"owner": <Lend>}` gives Scan alone, with its `owner`, and `path`
+  `["<project>", "Library", "Lend"]`. Refused, changing nothing: a second `lend` in Library, "Library has a use case
+  named Lend already"; a name of spaces; no `owner`; a diagram or a built-in type as the owner; Lend moved into Scan,
+  "Scan lies inside Lend"; Member as a subject, "is an actor, which offers no use cases"; Lend as an attribute's
+  `type`. `uml.use-case.owners {"use_case": <Lend>}` lists Library as `current` and Desk and Member as `allowed`.
+  `uml.use-case.subject.add` with Desk, then `uml.use-case.move` to Desk: Scan, the subject and the ids stay.
+  `element.remove {"ids": [<Desk>]}` takes both along, and undo brings them back. With `--read-only`, `tools/list` has
+  `uml_use_case_list` and `uml_use_case_owners` and none of the others.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and
