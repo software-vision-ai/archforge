@@ -6,6 +6,7 @@ use archforge_uml::{class, enumeration, package};
 
 use super::*;
 
+mod goals;
 mod resting;
 pub(super) mod same_step;
 
@@ -141,6 +142,16 @@ impl<'a> Line<'a> {
             }
             if let Some(to) = of(st, "to") {
                 st.push(to, package::PACKAGED_ELEMENT, Value::Ref(element))?;
+            }
+            if let Some(points) = p["points"].as_array() {
+                let located = archforge_uml::extend::EXTENSION_LOCATION;
+                while !st.list(element, located)?.is_empty() {
+                    st.remove_at(element, located, 0)?;
+                }
+                for point in points {
+                    let point = st.by_uuid(Uuid::parse(point.as_str().unwrap()).unwrap()).unwrap();
+                    st.push(element, located, Value::Ref(point))?;
+                }
             }
             Ok(())
         })

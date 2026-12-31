@@ -3,7 +3,9 @@ use archforge_uml as u;
 
 use super::*;
 
-fn full(schema: &ModelSchema) -> (Session, BTreeMap<&'static str, String>) {
+const BEFORE_USE_CASES: &str = "ec10a90c07449e4e";
+
+pub(super) fn full(schema: &ModelSchema) -> (Session, Named) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Library", ids(0)).unwrap();
     let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
     let mut made = BTreeMap::from([("Services", services.clone())]);
@@ -18,7 +20,7 @@ fn full(schema: &ModelSchema) -> (Session, BTreeMap<&'static str, String>) {
     }
     s.execute("element.describe", &json!({ "element": made["Lend a book"], "text": "A member takes a book home." })).unwrap();
     run(&mut s, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Lend a book"], "name": "Lending" }));
-    let mut st = archforge_notations::NOTATIONS.store(ids(1 << 32)).unwrap();
+    let mut st = archforge_notations::NOTATIONS.store(ids(1 << 30)).unwrap();
     rows::restore(&mut st, &rows_of(s.doc(), schema), schema.tables(), &schema.junctions()).unwrap();
     let [lend, check, renew] = ["Lend a book", "Check the card", "Renew a loan"].map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());
     let mut put = |owner: Obj, list: PropId, class: ClassId, name: &str, to: Option<(PropId, Obj)>| {
@@ -42,7 +44,10 @@ fn full(schema: &ModelSchema) -> (Session, BTreeMap<&'static str, String>) {
     for (extend, at) in extends {
         st.push(extend, u::extend::EXTENSION_LOCATION, Value::Ref(at)).unwrap();
     }
-    (archforge_notations::NOTATIONS.session_from_rows(&rows_of(&st, schema), ids(1 << 33)).unwrap(), made)
+    for (name, o) in [("expired", points[0]), ("too many", points[1]), ("extend", extends[1].0)] {
+        made.insert(name, st.uuid(o).unwrap().to_string());
+    }
+    (archforge_notations::NOTATIONS.session_from_rows(&rows_of(&st, schema), ids(1 << 31)).unwrap(), made)
 }
 
 fn listed(s: &mut Session) -> Json {
@@ -95,7 +100,7 @@ fn a_project_from_before_use_cases_takes_one() {
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Before").expect("it opens");
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     let mut c = working(&project);
-    c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (EARLIER_MODELS.last().unwrap(),)).unwrap();
+    c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (BEFORE_USE_CASES,)).unwrap();
     let tables: Vec<String> = c.query("SHOW TABLES LIKE '%use\\_case%'").unwrap();
     assert!(tables.is_empty(), "no table of use cases is there before the first one: {tables:?}");
     drop(c);
