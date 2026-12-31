@@ -201,8 +201,11 @@ the same actor stands on any number of them.
   the canvas the keyboard, and a click beside the form does nothing. What an agent does leaves the form open: when
   it opens another diagram, Create still puts the figure on the one clicked; when it removes the package chosen,
   the form names it and asks for another; only when it removes the diagram does the form close, and the canvas says
-  so. While the project is busy, Create is off and the form says why. A switch of branch or project closes it. An
-  older version is shown without it, and current work has it again.
+  so. While the project is busy, Create is off and the form says why. The form stays, with what was typed and the list
+  of packages as it was, when another branch or a restored version takes the model's place: it goes on in that model,
+  asks for another package when the one chosen is not there, and closes with the same words when its diagram is not.
+  Another project and Home show without it, and its own project has it again. An older version is shown without it,
+  and current work has it again.
 
 ## How to get to it (user POV)
 
@@ -559,6 +562,12 @@ package.
     `run.env`), open an older version (`workspace.header.version.row.<n>`) and click the canvas: the form is there,
     `workspace.new-actor.held` says "The project is busy" and Create is off. After `kill -CONT` the version shows
     without the form. "Back to current work" brings it back as it was, and Create works.
+  - Another branch: pick the tool, stop Dolt the same way, pick another branch in **Versions ▸ Switch branch…**, click
+    the canvas and type `Member`. After `kill -CONT` the form is there with `Member`, Create makes the actor on that
+    branch, and the first branch has none. With `Goals` not on that branch, the form is gone and the canvas says so.
+  - Another project: with a second project open in a tab, do the same, and before you click the canvas, click that tab.
+    The app remembers the click. After `kill -CONT` the second project shows without the form. Click the first tab: the
+    form is there with `Member` and the keyboard, Create works, and the second project has no actor.
   - Click the dimmed canvas, then type a name: it replaces the one suggested. Click there again: the form stays with
     the name. Open a name in place with F2, type a name that is taken and click the tool: the field stays with its
     reason, as with the Class tool.

@@ -274,7 +274,9 @@ impl NotationState for UmlState {
         self.nary = None;
         self.nary_menu = None;
         self.link = None;
-        self.new_actor = None;
+        if let Some(form) = &mut self.new_actor {
+            form.set_aside();
+        }
         self.effective.park();
     }
 
@@ -282,7 +284,10 @@ impl NotationState for UmlState {
         self.nav.forget();
         self.effective.clear();
         let was = std::mem::take(self);
+        let picker = if was.new_actor.is_some() { was.picker } else { Default::default() };
         *self = UmlState {
+            picker,
+            new_actor: was.new_actor,
             relation: was.relation,
             classifier: was.classifier,
             nav: was.nav,

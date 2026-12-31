@@ -82,9 +82,14 @@ pub struct NewActor {
     package: Package,
     refused: Option<Refused>,
     menu: MenuKept,
+    was_aside: bool,
 }
 
 impl NewActor {
+    pub(crate) fn set_aside(&mut self) {
+        self.was_aside = true;
+    }
+
     fn follow(&mut self, store: &Store, ctx: &egui::Context) {
         let Package::Chosen { id, path } = &mut self.package else { return };
         let Some(package) = store.by_uuid(*id) else {
@@ -148,6 +153,7 @@ pub(crate) fn open(cx: &mut Ctx, d: Obj, at: (f64, f64)) {
         package: Package::Chosen { id, path: package_parts(store, package) },
         refused: None,
         menu: MenuKept::default(),
+        was_aside: false,
     };
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.new_actor = Some(form);
@@ -175,11 +181,11 @@ fn create(cx: &mut Ctx, form: &NewActor, package: Uuid) -> Result<(), EngineErro
 }
 
 pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(mut form) = uml_mut(cx.notation_states).and_then(|uml| uml.new_actor.take()) else {
         ui.data_mut(|d| d.remove::<TextEditState>(egui_id(NAME)));
         return;
     };
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     if store.by_uuid(form.diagram).is_none() {
         cx.canvas.notice = Some(tr("The diagram was removed, so no actor was made."));
         dialog::one_at_a_time(ui.ctx(), None);
@@ -197,6 +203,12 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         ui.painter().rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, egui_id(&format!("{ID}.veil")));
         let own = ui.memory(|m| m.allows_interaction(ui.layer_id()));
+        if std::mem::take(&mut form.was_aside) {
+            ui.data_mut(|d| d.remove::<TextEditState>(egui_id(NAME)));
+            if own {
+                give_keyboard(ui, egui_id(NAME), &form.name);
+            }
+        }
         cx.panels.swap_menu(&mut form.menu);
         let open = body(cx, ui, &p, window, &title, &mut form, own);
         cx.panels.swap_menu(&mut form.menu);
