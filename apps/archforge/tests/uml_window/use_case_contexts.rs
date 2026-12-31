@@ -302,44 +302,119 @@ fn typing_narrows_context_and_escape_closes_the_list_first() {
     assert_eq!(drawn(doc(&h)), []);
 }
 
+fn two_of_every_kind(h: &mut Harness<'static, Shell>, package: &str) -> Vec<String> {
+    let class = |h: &mut _, name: &str| run(h, "uml.class.add", json!({ "package": package, "name": name }));
+    let (desk, loan) = (class(h, "Desk"), class(h, "Loan"));
+    let lends = run(h, "uml.association.add", json!({ "from": desk, "to": loan, "name": "lends" }));
+    let object = |h: &mut _, name: &str, of: &str| run(h, "uml.object.add", json!({ "package": package, "name": name, "classifiers": [of] }));
+    let ends = [object(h, "front desk", &desk), object(h, "first loan", &loan)];
+    let mut holders = Vec::new();
+    for round in ["early", "late"] {
+        let named = |kind: &str| format!("{kind} {round}");
+        let mut kinds = [
+            ("uml.package.add", json!({ "parent": package, "name": named("Package") })),
+            ("uml.profile.add", json!({ "package": package, "name": named("Profile") })),
+            ("uml.actor.add", json!({ "package": package, "name": named("Actor") })),
+            ("uml.use-case.add", json!({ "owner": package, "name": named("Goal") })),
+            ("uml.class.add", json!({ "package": package, "name": named("Class") })),
+            ("uml.interface.add", json!({ "package": package, "name": named("Interface") })),
+            ("uml.enumeration.add", json!({ "package": package, "name": named("Enumeration") })),
+            ("uml.data-type.add", json!({ "package": package, "name": named("Data type") })),
+            ("uml.primitive-type.add", json!({ "package": package, "name": named("Primitive type") })),
+            ("uml.association-class.add", json!({ "from": desk, "to": loan, "name": named("Association class") })),
+            ("uml.object.add", json!({ "package": package, "name": named("Object"), "classifiers": [desk] })),
+            ("uml.link.add", json!({ "association": lends, "ends": ends })),
+        ];
+        if round == "early" {
+            kinds.reverse();
+        }
+        for (cmd, params) in kinds {
+            let made = run(h, cmd, params);
+            if cmd == "uml.class.add" {
+                let special = run(h, "uml.generalization.add", json!({ "specific": made, "general": loan }));
+                run(h, "uml.generalization-set.add", json!({ "generalizations": [special], "name": named("Set") }));
+            }
+            if !["uml.profile.add", "uml.object.add", "uml.link.add"].contains(&cmd) {
+                holders.push(made);
+            }
+        }
+    }
+    holders
+}
+
+fn goals_and_classes_inside(h: &mut Harness<'static, Shell>, owner: &str, depth: usize) {
+    let nests = [u::CLASS, u::INTERFACE, u::ASSOCIATION_CLASS].contains(&doc(h).class_of(at(doc(h), owner)).unwrap());
+    let inside = |kind: &str| format!("{kind} at {depth} in {}", &owner[owner.len() - 6..]);
+    if nests {
+        run(h, "uml.attribute.add", json!({ "class": owner, "name": "number" }));
+        let nested = run(h, "uml.nested.add", json!({ "owner": owner, "kind": "class", "name": inside("Class") }));
+        if depth > 1 {
+            goals_and_classes_inside(h, &nested, depth - 1);
+        }
+    }
+    let goal = run(h, "uml.use-case.add", json!({ "owner": owner, "name": inside("Goal") }));
+    if depth > 1 {
+        goals_and_classes_inside(h, &goal, depth - 1);
+    }
+}
+
 #[test]
 fn context_lists_what_can_have_one_in_the_order_of_models() {
-    let (mut h, made) = library(ThemeKind::Light, SIZE);
-    for (cmd, name) in [("uml.enumeration.add", "State"), ("uml.data-type.add", "Money"), ("uml.primitive-type.add", "Count")] {
-        run(&mut h, cmd, json!({ "package": made["Services"], "name": name }));
+    let mut h = workspace_harness(ThemeKind::Light, SIZE);
+    let everything = run(&mut h, "uml.package.add", json!({ "name": "Everything" }));
+    for holder in two_of_every_kind(&mut h, &everything) {
+        if doc(&h).class_of(at(doc(&h), &holder)) == Ok(u::PACKAGE) {
+            run(&mut h, "uml.class.add", json!({ "package": holder, "name": "Kiosk" }));
+        }
+        goals_and_classes_inside(&mut h, &holder, 3);
     }
-    run(&mut h, "uml.association.add", json!({ "from": made["Desk"], "to": made["Loan"], "name": "lends" }));
-    run(&mut h, "uml.object.add", json!({ "package": made["Shop"], "name": "front desk", "classifiers": [made["Desk"]] }));
-    let profile = run(&mut h, "uml.profile.add", json!({ "name": "Persistence" }));
-    run(&mut h, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
-    run(&mut h, "uml.template-parameter.add", json!({ "classifier": made["Loan"], "name": "T" }));
-    run(&mut h, "uml.nested.add", json!({ "owner": made["Loan"], "kind": "interface", "name": "Terms" }));
-    run(&mut h, "uml.nested.add", json!({ "owner": made["Loan"], "kind": "enumeration", "name": "Length" }));
     select(&mut h, &[]);
-    let expanded = doc(&h).alive().filter_map(|o| doc(&h).uuid(o).ok()).collect();
-    let mut state = archforge_ui_egui::explorer::State::default();
-    state.expanded = expanded;
-    let shown = archforge_ui_egui::testing::models_rows(archforge_ui_egui::testing::notation_uis(h.state()), doc(&h), &state);
     let st = doc(&h);
-    let kinds = [(u::PACKAGE, "Package"), (u::CLASS, "Class"), (u::ASSOCIATION_CLASS, "Association class"), (u::INTERFACE, "Interface")];
+    let mut state = archforge_ui_egui::explorer::State::default();
+    state.expanded = st.alive().filter_map(|o| st.uuid(o).ok()).collect();
+    let shown = archforge_ui_egui::testing::models_rows(archforge_ui_egui::testing::notation_uis(h.state()), st, &state);
+    let top = shown.iter().find(|r| r.obj == at(st, &everything)).unwrap().depth;
+    let held = |r: &&archforge_shell_api::notation_ui::Row| r.depth == top + 1 && st.container(r.obj).unwrap().unwrap().0 == at(st, &everything);
+    let mut kinds: Vec<&str> = shown.iter().filter(held).map(|r| r.kind).collect();
+    let classes = ["class", "class", "generalization-set", "generalization-set"];
+    let early = ["association-class", "primitive-type", "data-type", "enumeration", "interface", "class"];
+    let late = ["class", "interface", "enumeration", "data-type", "primitive-type", "association-class"];
+    let before = ["package", "package", "profile", "profile", "actor", "actor", "use-case", "use-case"];
+    let after = ["object", "object", "object", "object", "link", "link"];
+    assert_eq!(kinds, [&before[..], &classes, &early, &late, &after].concat());
+    kinds.sort_unstable();
+    kinds.dedup();
+    assert_eq!(kinds.len(), 13, "every kind Models has a row for in a package: {kinds:?}");
+    let packages: Vec<Obj> = shown.iter().filter(|r| r.kind == "package").map(|r| r.obj).collect();
+    assert_eq!(u::commands::all_packages(st), packages, "lists by package go by the same order");
+
+    let words = [
+        (u::PACKAGE, "Package"),
+        (u::CLASS, "Class"),
+        (u::ASSOCIATION_CLASS, "Association class"),
+        (u::INTERFACE, "Interface"),
+        (u::USE_CASE, "Use case"),
+    ];
     let mut wanted: Vec<String> = Vec::new();
+    let mut contexts = Vec::new();
     for row in &shown {
-        let Some((o, word)) = st.by_uuid(row.id).and_then(|o| Some((o, kinds.iter().find(|k| st.class_of(o).ok() == Some(k.0))?.1))) else {
-            continue;
-        };
-        let mut path = vec![archforge_core::name_of(st, o)];
-        let mut holder = st.container(o).unwrap().map(|(c, _)| c);
+        let Some((_, word)) = words.iter().find(|(class, _)| st.class_of(row.obj) == Ok(*class)) else { continue };
+        let mut path = vec![archforge_core::name_of(st, row.obj)];
+        let mut holder = st.container(row.obj).unwrap().map(|(c, _)| c);
         while let Some(c) = holder.filter(|c| st.class_of(*c).ok() != Some(archforge_core::MODEL)) {
             path.insert(0, archforge_core::name_of(st, c));
             holder = st.container(c).unwrap().map(|(c, _)| c);
         }
         wanted.push(format!("{} · {word}", path.join(" › ")));
+        contexts.push(row.obj);
     }
-    assert_eq!(wanted.len(), 12, "{wanted:?}");
-    wanted.push("New package".into());
+    assert_eq!(u::contexts::all(st), contexts, "the whole list against the whole tree");
+    let deepest = wanted.iter().map(|w| w.matches(" › ").count()).max();
+    assert_eq!((deepest, wanted.iter().any(|w| w.contains("Class at 2") && w.contains("Goal at 1"))), (Some(5), true), "{wanted:?}");
     to_details(&mut h);
     press(&mut h, OF);
-    assert_eq!(said(&h), wanted);
+    let painted = said(&h);
+    assert!(painted.len() > 12 && wanted.starts_with(&painted), "{painted:?}");
 }
 
 #[test]
@@ -367,8 +442,12 @@ fn the_other_kinds_lists_are_as_they_were() {
     }
 }
 
-pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
-    let (h, mut made) = library(theme, size);
+pub(super) fn with_store(
+    h: &Harness<'static, Shell>,
+    theme: ThemeKind,
+    size: egui::Vec2,
+    change: impl FnOnce(&mut Store),
+) -> Harness<'static, Shell> {
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let mut n = 1_u64 << 32;
     let ids = Box::new(move || {
@@ -378,26 +457,39 @@ pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, 
         Uuid::v7(1_761_670_800_000, r)
     });
     let mut st = archforge_notations::NOTATIONS.store(ids).unwrap().with_rules(Default::default());
-    archforge_mof::rows::restore(&mut st, &rows_now(&h), &tables, &junctions).unwrap();
-    let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
-    let mut put = |owner: &str, prop, class, name: &'static str| {
-        let o = st.create(class).unwrap();
-        st.set(o, u::named_element::NAME, Value::str(name)).unwrap();
-        st.push(at(&st, owner), prop, Value::Ref(o)).unwrap();
-        made.insert(name, st.uuid(o).unwrap().to_string());
-        made[name].clone()
-    };
-    let kiosk = put(&services, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
-    let lend = put(&kiosk, u::component::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
-    put(&services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
-    put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
-    let shift = put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
-    let region = st.create(u::REGION).unwrap();
-    st.push(at(&st, &shift), u::state_machine::REGION, Value::Ref(region)).unwrap();
-    let subject = Value::Ref(at(&st, &kiosk));
-    st.push(at(&st, &lend), u::use_case::SUBJECT, subject).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows_now(h), &tables, &junctions).unwrap();
+    change(&mut st);
     let rows = std::sync::Arc::new(archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap());
-    (workspace_of(Some(rows), theme, size), made)
+    workspace_of(Some(rows), theme, size)
+}
+
+pub(super) fn put(st: &mut Store, owner: &str, prop: archforge_mof::PropId, class: archforge_mof::ClassId, name: &str) -> String {
+    let o = st.create(class).unwrap();
+    st.set(o, u::named_element::NAME, Value::str(name)).unwrap();
+    st.push(at(st, owner), prop, Value::Ref(o)).unwrap();
+    st.uuid(o).unwrap().to_string()
+}
+
+pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
+    let (h, mut made) = library(theme, size);
+    let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
+    let h = with_store(&h, theme, size, |st| {
+        let mut put = |st: &mut Store, owner: &str, prop, class, name: &'static str| {
+            let id = put(st, owner, prop, class, name);
+            made.insert(name, id.clone());
+            id
+        };
+        let kiosk = put(st, &services, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
+        let lend = put(st, &kiosk, u::component::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
+        put(st, &services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
+        put(st, &desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
+        let shift = put(st, &desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
+        let region = st.create(u::REGION).unwrap();
+        st.push(at(st, &shift), u::state_machine::REGION, Value::Ref(region)).unwrap();
+        let subject = Value::Ref(at(st, &kiosk));
+        st.push(at(st, &lend), u::use_case::SUBJECT, subject).unwrap();
+    });
+    (h, made)
 }
 
 pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {

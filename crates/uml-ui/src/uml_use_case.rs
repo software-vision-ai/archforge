@@ -15,7 +15,7 @@ use crate::ux::{Icon, Palette, icons};
 
 pub struct UmlUseCaseKind;
 
-fn context_face(store: &Store, o: Obj) -> OwnerFace {
+pub(crate) fn face(store: &Store, o: Obj) -> OwnerFace {
     if let Some(kind) = Classifier::of(store, o) {
         return OwnerFace { icon: kind.icon(), word: kind.word() };
     }
@@ -26,7 +26,9 @@ fn context_face(store: &Store, o: Obj) -> OwnerFace {
         Some(archforge_uml::ACTIVITY) => (&icons::ACTIVITY, tr("Activity")),
         Some(archforge_uml::INTERACTION) => (&icons::INTERACTION, tr("Interaction")),
         Some(archforge_uml::STATE_MACHINE) => (&icons::STATE_MACHINE, tr("State machine")),
-        _ => (&icons::PACKAGE, tr("Package")),
+        Some(archforge_uml::ACTOR) => (&icons::ACTOR, tr("Actor")),
+        Some(archforge_uml::PACKAGE) => (&icons::PACKAGE, tr("Package")),
+        _ => (&icons::PACKAGE, tr("Element")),
     };
     OwnerFace { icon, word }
 }
@@ -104,7 +106,7 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
-        Some(context_face)
+        Some(face)
     }
 
     fn owner_gone(&self, called: &str) -> Option<OwnerGone> {

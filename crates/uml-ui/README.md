@@ -8,7 +8,11 @@ bodies and editors for members, ends, constraints, qualifiers, template paramete
 nested classifiers, generalization sets, profiles and the stereotypes applied, its actors, rows of
 their package after the packages it holds and before its classifiers, made, renamed and deleted
 there, which the search finds by name with their whole path (AR-1071), dragged onto the package or the class
-they go to, with Properties for their name, description and Owner (AR-1072), its objects, rows
+they go to, with Properties for their name, description and Owner (AR-1072), its use cases
+(`uml_use_cases`, AR-973), rows of the package or classifier that owns them, after a package's actors and before a
+classifier's nested classifiers and members, at any depth, made by `+` in a package and by New inside in every element that may own one,
+found by name with their whole path, with Properties for their name, description, Owner, which is read and not picked,
+and their subjects, each a row that selects it, and no drop for a dragged one yet, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept

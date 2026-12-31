@@ -24,15 +24,12 @@ pub(crate) fn home_of(store: &Store, l: Obj) -> Option<Obj> {
     is_plain_link(store, l).then(|| archforge_uml::commands::package_of(store, l)).flatten()
 }
 
-pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    links::links(store, package)
-        .into_iter()
-        .filter(|l| is_plain_link(store, *l))
-        .filter_map(|l| {
-            let label = links::row_text(store, l);
-            if t.matches(&label) { t.row(l, depth, "link", &icons::LINK, label) } else { None }
-        })
-        .collect()
+pub(crate) fn row(store: &Store, l: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
+    if !is_plain_link(store, l) {
+        return None;
+    }
+    let label = links::row_text(store, l);
+    if t.matches(&label) { t.row(l, depth, "link", &icons::LINK, label) } else { None }
 }
 
 pub(crate) fn shown_by(store: &Store, o: Obj) -> Option<Obj> {

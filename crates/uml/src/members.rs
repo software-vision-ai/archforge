@@ -296,6 +296,7 @@ fn types_nothing(class: ClassId) -> Option<&'static str> {
     match class {
         c if c == crate::STEREOTYPE || c == crate::EXTENSION => Some("it is applied to elements"),
         c if c == crate::ACTOR => Some("it is a role outside the system"),
+        c if c == crate::USE_CASE => Some("it is a goal, not a kind of value"),
         _ => None,
     }
 }

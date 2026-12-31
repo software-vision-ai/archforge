@@ -1039,7 +1039,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         r.fresh = false;
     }
     if let Some(why) = &r.refused {
-        let area = ux::text(&paint, pos2(field.left(), field.bottom() + 4.0), why, types::CAPTION, p.amber, Some(field.width()));
+        let area = ux::text(&paint, field.left_bottom(), why, types::CAPTION, p.amber, Some(field.width()));
         widgets::announce(ui, &mut shell.registry, "workspace.explorer.rename.notice", area, why);
     }
     let has_keys = out.response.has_focus() || out.response.lost_focus();
@@ -1140,6 +1140,7 @@ struct Placed<'a> {
     m: Rect,
     head: f32,
     split: Option<usize>,
+    high: f32,
     rows: &'a [MenuRow],
 }
 
@@ -1147,16 +1148,18 @@ impl<'a> Placed<'a> {
     fn new(ui: &egui::Ui, layer: &str, at: egui::Pos2, width: f32, head: f32, split: Option<usize>, rows: &'a [MenuRow]) -> Self {
         let window = ui.ctx().content_rect();
         let line = if split.is_some() { CONTEXT_LINE } else { 0.0 };
-        let size = vec2(width, 8.0 + head + rows.len() as f32 * CONTEXT_ROW + line);
+        let around = 8.0 + head + line;
+        let high = ((window.height() - 16.0 - around) / rows.len().max(1) as f32).floor().clamp(1.0, CONTEXT_ROW);
+        let size = vec2(width, around + rows.len() as f32 * high);
         let x = at.x.min(window.right() - size.x - 8.0).max(window.left() + 8.0);
         let y = at.y.min(window.bottom() - size.y - 8.0).max(window.top() + 8.0);
-        Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, rows }
+        Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, high, rows }
     }
 
     fn row(&self, i: usize) -> Rect {
         let line = if self.split.is_some_and(|split| split <= i) { CONTEXT_LINE } else { 0.0 };
-        let top = self.m.top() + 4.0 + self.head + i as f32 * CONTEXT_ROW + line;
-        Rect::from_min_size(pos2(self.m.left() + 4.0, top), vec2(self.m.width() - 8.0, CONTEXT_ROW))
+        let top = self.m.top() + 4.0 + self.head + i as f32 * self.high + line;
+        Rect::from_min_size(pos2(self.m.left() + 4.0, top), vec2(self.m.width() - 8.0, self.high))
     }
 
     fn moved_onto(&self, ui: &egui::Ui) -> Option<&'a MenuRow> {
@@ -1313,15 +1316,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
     let mut rows: Vec<(MenuRow, ContextAct)> = Vec::new();
     if let Some(inside) = &inside {
         rows.push((
-            MenuRow {
-                id: NEW.into(),
-                label: inside.word.clone(),
-                detail: "▸".into(),
-                live: inside.why_not.is_none(),
-                deletes: false,
-                why: inside.why_not.clone(),
-                icon: None,
-            },
+            MenuRow { id: NEW.into(), label: inside.word.clone(), detail: "▸".into(), live: true, deletes: false, why: None, icon: None },
             ContextAct::Inside,
         ));
     }
@@ -1380,23 +1375,23 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
                 why: None,
                 icon: Some(*icon),
             });
-            let refused = inside.refused.iter().map(|(key, word, why)| MenuRow {
-                id: format!("{NEW}.{key}"),
-                label: word.clone(),
-                detail: why.clone(),
+            let refused = inside.refused.iter().map(|not| MenuRow {
+                id: format!("{NEW}.{}", not.key),
+                label: not.word.clone(),
+                detail: not.note.clone(),
                 live: false,
                 deletes: false,
-                why: Some(why.clone()),
+                why: Some(not.why.clone()),
                 icon: None,
             });
             kinds.chain(refused).collect()
         })
         .unwrap_or_default();
     let kinds_n = inside.as_ref().map_or(0, |i| i.kinds.len());
-    let split = inside.as_ref().and_then(|i| i.split).unwrap_or(kinds_n);
+    let split = Some(inside.as_ref().and_then(|i| i.split).unwrap_or(kinds_n)).filter(|split| *split < sub_rows.len());
     let right = m.right() + 4.0 + CONTEXT_WIDTH <= ui.ctx().content_rect().right() - 8.0;
     let beside = pos2(if right { m.right() + 4.0 } else { m.left() - 4.0 - CONTEXT_WIDTH }, m.top());
-    let sub = Placed::new(ui, "workspace.explorer.contextMenu.sub.layer", beside, CONTEXT_WIDTH, 26.0, Some(split), &sub_rows);
+    let sub = Placed::new(ui, "workspace.explorer.contextMenu.sub.layer", beside, CONTEXT_WIDTH, 26.0, split, &sub_rows);
     let keys = if menu.fresh { MenuKeys::default() } else { MenuKeys::take(ui) };
     if pressed_beside(ui, &menu, if menu.list && !sub_rows.is_empty() { m.union(sub.m) } else { m }) {
         return;

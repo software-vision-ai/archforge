@@ -15,7 +15,8 @@ with their attributes and operations; skills on packages, classes, attributes an
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
-case; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
+OwnerProblem}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -125,8 +126,14 @@ component, a use case, an activity, an interaction or a state machine by its exa
 words, which the agents' instructions and the manual say too), wherever the model
 holds it, but neither the hidden UML library's elements nor what a template parameter owns; `problem` why another element is
 none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
-`is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go), `nesting::{specs, nested,
-nested_within, classifier_owner, owner_of, home_package, owner_chain, qualified_name, names_under, classifier_clash,
+`is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go),
+`order::in_models` (AR-973: what an element holds itself in the order Models shows it, the one place that says that order, which
+the Models tree and `contexts::all` both read: packages, profiles, actors, use cases, classifiers each with the generalization
+sets of its specializations after it, literals, attributes, operations, the other generalization sets, objects and links, those of
+one place as the model stores them; what Models has no row for, as a component or a state machine, stands with the
+classifiers. A list by package, as `objects::instances_of`, is no such list: it gives a package's own before those of the
+packages in it), `nesting::{specs, nested,
+nested_within, held, held_within, classifier_owner, owner_of, owners, home_package, owner_chain, qualified_name, names_under, classifier_clash,
 owner_problem, problem_text, candidates, can_own, can_nest, is_nested, OwnerProblem, OWNERS, NESTABLE, KINDS, NO_OWNERS}` (AR-132:
 `uml.nested.add`, `uml.classifier.set-owner`, `uml.nested.list`, `uml.classifier.owners`; a class, an interface, an
 enumeration or a data type in a class's, an interface's or an association class's `nestedClassifier`, its home package its
@@ -338,7 +345,7 @@ in its `name` slot, its ends moved by `uml.relationship.reconnect`; a classifier
 while the binding stays (`argument_removal_problem`, which gives the refusal and its reason typed); gone with its bound element or its template), `commands::going_with` (the relationships that go with classifiers, an association class's own
 among them, the bindings they own, and the bindings to a template), `names::{kind, clash, CLASSIFIER}` (AR-208: which elements may share a
 name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
-property, an operation, a parameter, a literal, a generalization set and an actor each one of their own, relationships and constraints
+property, an operation, a parameter, a literal, a generalization set, an actor and a use case each one of their own, relationships and constraints
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
 one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
 `archforge_mof::claims`: a template parameter's name in its template, an object's slot for a feature, one relationship of a
@@ -388,7 +395,7 @@ text read by the feature's type as a stereotype's is, as many as its upper bound
 fewer than its lower bound taken, as an object says what is known of it, or null alone, `[null]`, an explicit null no text
 says; a feature typed by a class, an interface or an association class of the model takes objects, as `object_type` says
 (AR-955): those `candidates` gives, which Properties lists to pick from (AR-963), the instances of the type by the rule a
-link's end has, in Models' order, each by its id
+link's end has, by package as `objects::instances_of` gives them, each by its id
 or by the name it alone has among them, whatever the case, kept as an InstanceValue, so it says the object's name of the day,
 one object given twice being one value however it is given; it gives the object's id, the slot's and the values as the list does; the slot is edited in place, it and each value whose
 metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no
@@ -496,7 +503,7 @@ one whose rows ask what they did keeps its size, one made larger by hand keeps i
 sized itself, as drawing a line does, is sized once, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
-association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
+association classes of two ends among them, by package in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and keep it as it is, its bends and the notes linked to it,
 when they clear one, `link.end.line` at that end until it is set again, which sets it as a direct set from the object whose card the line is
@@ -517,7 +524,7 @@ that side where its diagram shows none of it; while a
 binary link drawn on a diagram has another end of another shape, `reconnect` writes the end and leaves every drawing of the link as it is,
 its bends and the notes linked to it, the line `link.end.line` until that end is set too, which moves it onto both ends' cards; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
-takes at an end, in Models' order),
+takes at an end, by package as `objects::instances_of` gives them),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -697,6 +704,22 @@ alone. `uml.package.list` gives each package's `path`, the names of its owners f
 as its card's `owner_path` (AR-564). `uml.package.move` changes a package's owner alone (Decision
 26, AR-567): every appearance stays where it is under its id, with its notes' links, the default
 bindings stay as they were, and none is added to the new owner's diagram.
+
+**Use cases** (AR-973). A use case is a UML `UseCase` that one element owns: a package in its `packagedElement`, or a
+classifier of the model in its `ownedUseCase`, which its kind alone decides (`use_cases::is_owning_classifier`: every class
+that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
+change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
+answer to whether an element may own it, `problem_text` says why not and `candidates` lists every element that could; the
+commands that add, move and list owners all read them. A read gives an owner and a subject with its kind in words, `component`
+or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
+owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
+UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member
+of `CLASSIFIERS`, so it types nothing and joins no relationship, object, template, constraint or skill, and the
+`uml.nested.*` and `uml.classifier.*` commands do not take it. What walks what a classifier holds reads
+`nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
+classifiers alone; `nesting::owners` gives all owners of an element from the root down, whichever way each holds the next.
+Removing a classifier removes the use cases inside it at any depth with the includes and extends at them; removing a
+package hands them up. No diagram shows one yet.
 
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`

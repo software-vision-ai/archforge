@@ -384,6 +384,7 @@ fn the_project_opens_by_the_rule_the_commands_ask() {
         archforge_uml::GENERALIZATION_SET,
         archforge_uml::INSTANCE_SPECIFICATION,
         archforge_uml::ACTOR,
+        archforge_uml::USE_CASE,
     ];
     for c in own {
         assert_eq!(NOTATIONS.name_kind(c), Some(NameKind::Class(c)), "{}", u.class_name(c));

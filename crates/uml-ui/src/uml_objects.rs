@@ -11,6 +11,7 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
+use archforge_shell_api::widgets::row_name;
 
 pub(crate) const TOOL: &str = "object";
 const TOOL_CARD_WIDTH: f64 = 180.0;
@@ -131,11 +132,7 @@ pub(crate) fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     is_object(store, object).then(|| archforge_uml::commands::package_of(store, object)).flatten()
 }
 
-pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    objects::objects(store, package).into_iter().flat_map(|o| object_rows(store, o, depth, t)).collect()
-}
-
-fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+pub(crate) fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut under = Vec::new();
     if t.filtering() || t.open(o) {
         for s in objects::slots(store, o) {
@@ -329,6 +326,40 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "a row is drawn at its place, from its name, its path and what it is called aloud")]
+pub(crate) fn placed_row(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    row: Rect,
+    id: &str,
+    icon: &ux::Icon,
+    label: &str,
+    path: &[String],
+    said: &str,
+) -> egui::Response {
+    let paint = ui.painter();
+    let resp = control_cx(cx, ui, id, "row", row, true).accessible_name(said);
+    if resp.contains_pointer() {
+        paint.rect_filled(row, 6.0, p.page);
+    }
+    let mid = row.center().y;
+    ux::icon_mid(paint, pos2(row.left() + 17.0, mid), icon, p.text_secondary);
+    let room = (row.width() - 44.0).max(0.0);
+    let label_room = if path.is_empty() {
+        room
+    } else {
+        let path = ux::galley(paint, &path.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
+        (room - path - 8.0).max(room * 0.6)
+    };
+    let shown = ux::text_mid(paint, row.left() + 34.0, mid, label, types::UI, p.text, Some(label_room));
+    let rest = row.right() - 10.0 - (shown.right() + 8.0);
+    if !path.is_empty() && rest > 24.0 {
+        ux::text_mid_front(paint, shown.right() + 8.0, mid, path, PATH_SEP, types::UI, p.text_muted, rest);
+    }
+    resp
+}
+
 pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, classifier: Obj) -> f32 {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let home = archforge_uml::nesting::home_package(store, classifier);
@@ -352,26 +383,9 @@ pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rec
     }
     for (id, header, package) in &rows {
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
-        let said = package.as_ref().map_or_else(|| header.clone(), |parts| format!("{header} · {}", parts.join(PATH_SEP)));
-        let resp = control_cx(cx, ui, &format!("{INSTANCE_ROW_ID}.{id}"), "row", row, true).accessible_name(said);
-        if resp.contains_pointer() {
-            paint.rect_filled(row, 6.0, p.page);
-        }
-        let mid = row.center().y;
-        ux::icon_mid(&paint, pos2(row.left() + 17.0, mid), &icons::OBJECT, p.text_secondary);
-        let room = (width - 44.0).max(0.0);
-        let header_room = package.as_ref().map_or(room, |parts| {
-            let path = ux::galley(&paint, &parts.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
-            (room - path - 8.0).max(room * 0.6)
-        });
-        let shown = ux::text_mid(&paint, row.left() + 34.0, mid, header, types::UI, p.text, Some(header_room));
-        if let Some(parts) = package {
-            let rest = row.right() - 10.0 - (shown.right() + 8.0);
-            if rest > 24.0 {
-                ux::text_mid_front(&paint, shown.right() + 8.0, mid, parts, PATH_SEP, types::UI, p.text_muted, rest);
-            }
-        }
-        if resp.clicked() {
+        let path = package.as_deref().unwrap_or_default();
+        let said = row_name([header.as_str(), &path.join(PATH_SEP)]);
+        if placed_row(cx, ui, p, row, &format!("{INSTANCE_ROW_ID}.{id}"), &icons::OBJECT, header, path, &said).clicked() {
             archforge_shell_api::panels::select_element_cx(cx, *id);
         }
         y += ROW;

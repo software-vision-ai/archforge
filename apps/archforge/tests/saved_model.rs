@@ -29,6 +29,8 @@ mod merging;
 mod outside;
 #[path = "saved_model/random.rs"]
 mod random;
+#[path = "saved_model/use_cases.rs"]
+mod use_cases;
 #[path = "saved_model/way_back.rs"]
 mod way_back;
 
@@ -186,7 +188,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     }
 }
 
-const CURRENT: &str = "ec10a90c07449e4e";
+const CURRENT: &str = "f6395c0df6a06762";
 
 const ER_ALONE: &str = "8c7ee9a29f10f219";
 

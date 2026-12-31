@@ -1,0 +1,132 @@
+use archforge_mof::{Obj, Store, Uuid};
+use archforge_shell_api::cx::Ctx;
+use archforge_shell_api::explorer::fresh_name;
+use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::kinds::OwnerFace;
+use archforge_shell_api::notation_ui::{Detail, Inside, Row, Subject, Tree};
+use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, name_field_cx, path_field_cx, problems_section_cx, section_cx, select_element_cx};
+use archforge_shell_api::widgets::row_name;
+use archforge_uml::{nesting, use_cases};
+use egui::{Rect, pos2, vec2};
+use serde_json::json;
+
+use crate::uml_profiles::made_in_place;
+use crate::uml_use_case::face;
+use crate::ux::{self, Icon, Palette, icons, types};
+
+pub(crate) const KIND: &str = "use-case";
+const OWNER_ID: &str = "workspace.properties.use-case.owner";
+const SUBJECT_ID: &str = "workspace.properties.use-case.subject";
+
+fn name(store: &Store, o: Obj) -> String {
+    archforge_core::name_of(store, o)
+}
+
+fn owner_path(store: &Store, o: Obj) -> Vec<String> {
+    nesting::owners(store, o).into_iter().map(|owner| name(store, owner)).collect()
+}
+
+pub(crate) fn offer() -> (&'static str, String, &'static Icon) {
+    (KIND, tr("Use case"), &icons::USE_CASE_DIAGRAM)
+}
+
+pub(crate) fn free_name(store: &Store, owner: Obj) -> Option<String> {
+    fresh_name("Use case", use_cases::owned(store, owner).into_iter().map(|goal| name(store, goal)), false)
+}
+
+pub(crate) fn inside(store: &Store, o: Obj) -> Option<Inside> {
+    let class = store.class_of(o).ok()?;
+    if class != archforge_uml::ACTOR && class != archforge_uml::USE_CASE {
+        return None;
+    }
+    let word = fmt(&tr("New inside {name}"), &[("name", &name(store, o))]);
+    Some(Inside { heading: word.clone(), word, kinds: vec![offer()], refused: Vec::new(), split: None })
+}
+
+pub(crate) fn add_inside(cx: &mut Ctx, owner: Obj) -> Option<Result<Uuid, String>> {
+    let store = cx.session.as_ref()?.doc();
+    let id = store.uuid(owner).ok()?;
+    let Some(fresh) = free_name(store, owner) else { return Some(Err(tr("No free name is left"))) };
+    Some(made_in_place(cx, "uml.use-case.add", json!({ "owner": id.to_string(), "name": fresh }), fresh))
+}
+
+pub(crate) fn goal_rows(store: &Store, goal: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    holder_rows(store, goal, depth, t, (KIND, &icons::USE_CASE_DIAGRAM))
+}
+
+fn rows(store: &Store, owner: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    use_cases::owned(store, owner).into_iter().flat_map(|goal| goal_rows(store, goal, depth, t)).collect()
+}
+
+pub(crate) fn holder_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>, (kind, icon): (&'static str, &'static Icon)) -> Vec<Row> {
+    let held = if t.filtering() || t.open(o) { rows(store, o, depth.saturating_add(1), t) } else { Vec::new() };
+    let label = name(store, o);
+    if !t.matches(&label) && held.is_empty() {
+        return Vec::new();
+    }
+    let expandable = if t.filtering() { !held.is_empty() } else { !use_cases::owned(store, o).is_empty() };
+    let expanded = expandable && t.open(o);
+    let mut out: Vec<Row> = t.row(o, depth, kind, icon, label).map(|row| Row { expandable, expanded, ..row }).into_iter().collect();
+    if expanded {
+        out.extend(held);
+    }
+    out
+}
+
+pub(crate) fn detail(store: &Store, goal: Obj) -> Detail {
+    Detail { kind: tr("Use case"), way: owner_path(store, goal), sep: PATH_SEP }
+}
+
+struct SubjectRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    icon: &'static Icon,
+    path: Vec<String>,
+}
+
+fn subject_rows(store: &Store, goal: Obj) -> Vec<SubjectRow> {
+    let row = |s: Obj| {
+        let OwnerFace { icon, word } = face(store, s);
+        Some(SubjectRow { id: store.uuid(s).ok()?, name: name(store, s), kind: word, icon, path: owner_path(store, s) })
+    };
+    use_cases::subjects(store, goal).into_iter().filter_map(row).collect()
+}
+
+pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
+    let (Some(goal), Some(store)) = (subject.obj, cx.session.as_ref().map(|s| s.doc())) else { return };
+    let owner = nesting::owner_of(store, goal);
+    let owner_kind = owner.map(|o| face(store, o).word).unwrap_or_default();
+    let (path, subjects) = (owner_path(store, goal), subject_rows(store, goal));
+    let at = pos2(r.left() + PAD, y);
+    let width = (r.width() - 2.0 * PAD).max(0.0);
+    name_field_cx(cx, ui, p, at, width, subject, "uml.use-case.rename", "use_case");
+    let below_name = at + vec2(0.0, 17.0 + FIELD + 12.0);
+    let field = path_field_cx(cx, ui, p, below_name, width, OWNER_ID, &tr("Owner"), &owner_kind, &path);
+    let y = subjects_section(cx, ui, p, r, field.bottom() + 16.0, &subjects);
+    problems_section_cx(cx, ui, p, r, y, goal);
+}
+
+fn subjects_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, subjects: &[SubjectRow]) -> f32 {
+    let title = fmt(&tr("Subjects · {n}"), &[("n", &subjects.len().to_string())]);
+    let mut y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
+    let width = (r.width() - 2.0 * PAD).max(0.0);
+    if subjects.is_empty() {
+        let none = tr("No system offers this use case yet. Its subjects are the classes and components that offer it.");
+        let g = ux::galley_rows(ui.painter(), &none, types::CAPTION, p.text_muted, Some(width), 4);
+        let tall = g.size().y;
+        ui.painter().galley(pos2(r.left() + PAD, y + 4.0), g, p.text_muted.into());
+        y += tall + 14.0;
+    }
+    for s in subjects {
+        let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
+        let said = row_name([s.name.as_str(), &s.kind, &s.path.join(PATH_SEP)]);
+        let resp = crate::uml_objects::placed_row(cx, ui, p, row, &format!("{SUBJECT_ID}.{}", s.id), s.icon, &s.name, &s.path, &said);
+        if resp.on_hover_text(&said).clicked() {
+            select_element_cx(cx, s.id);
+        }
+        y += ROW;
+    }
+    cx.registry.reach_past(y);
+    y + 10.0
+}

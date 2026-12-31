@@ -116,6 +116,8 @@ str	refusal	an enumeration	枚举
 str	refusal	a data type	数据类型
 str	refusal	a primitive type	基本类型
 str	refusal	an actor	参与者
+str	refusal	a use case	用例
+str	refusal	a component	组件
 str	refusal	a package	包
 str	refusal	a profile	配置文件
 str	refusal	a stereotype	构造型
@@ -134,6 +136,7 @@ str		Built-in types carry no skills	内置类型不带技能
 str		Types keeps the built-in types, so it stays while it holds them	Types 存放内置类型，因此在存放它们期间会保留
 str		Generalization sets carry no skills	泛化集不带技能
 str		Actors carry no skills	参与者不带技能
+str		Use cases carry no skills	用例不带技能
 str		every class	所有类
 str		every interface	所有接口
 str		every enumeration	所有枚举
@@ -192,6 +195,7 @@ str		Class · model, in every diagram	类 · 模型，在每个图中
 str		Interface · model, in every diagram	接口 · 模型，在每个图中
 str		Enumeration · model, in every diagram	枚举 · 模型，在每个图中
 str		Actor · model	参与者 · 模型
+str		Use case · model	用例 · 模型
 str		Data type · model, in every diagram	数据类型 · 模型，在每个图中
 str		Primitive type · model, in every diagram	基本类型 · 模型，在每个图中
 str		Association class · model, in every diagram	关联类 · 模型，在每个图中
@@ -200,6 +204,7 @@ str		On this class · {n}	此类上 · {n}
 str		On this interface · {n}	此接口上 · {n}
 str		On this enumeration · {n}	在此枚举上 · {n}
 str		On this actor · {n}	在此参与者上 · {n}
+str		On this use case · {n}	在此用例上 · {n}
 str		On this data type · {n}	在此数据类型上 · {n}
 str		On this primitive type · {n}	在此基本类型上 · {n}
 str		On this package · {n}	此包上 · {n}
@@ -209,6 +214,7 @@ str		This class	此类
 str		This interface	此接口
 str		This enumeration	此枚举
 str		This actor	此参与者
+str		This use case	此用例
 str		This data type	此数据类型
 str		This primitive type	此基本类型
 str		This package	此包
@@ -268,6 +274,8 @@ str		Nested classifiers · {n}	嵌套分类器 · {n}
 str		Add nested classifier	添加嵌套分类器
 plural		{n} nested classifier goes with it: {names}.	{n} 个嵌套分类器将一并删除：{names}。
 plural		{n} nested classifier goes with them: {names}.	{n} 个嵌套分类器将一并删除：{names}。
+plural		{n} use case goes with it: {names}.	{n} 个用例将一并删除：{names}。
+plural		{n} use case goes with them: {names}.	{n} 个用例将一并删除：{names}。
 plural		{n} use case diagram goes with it: {names}.	{n} 个用例图将一并删除：{names}。
 plural		{n} use case diagram goes with them: {names}.	{n} 个用例图将一并删除：{names}。
 plural		{n} UML structure diagram goes with it: {names}.	{n} 个UML结构图将一并删除：{names}。
@@ -277,7 +285,7 @@ plural		{n} value goes with them: {names}.	{n} 个值将一并删除：{names}�
 plural		{n} default value goes with it: {names}.	{n} 个默认值将一并删除：{names}。
 plural		{n} default value goes with them: {names}.	{n} 个默认值将一并删除：{names}。
 plural		{n} diagram moves to {parent}.	{n} 个图将移至 {parent}。
-str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加；两者提供相同的种类。
+str		None yet. Add one here or from Models ▸ New inside {name}.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加。
 str		New	新建
 str		New in {name}	在 {name} 中新建
 str	uml	Profile	配置文件
@@ -1042,6 +1050,8 @@ str		The text pasted is too long and was left out. A value has at most {n} chara
 str		+ {n} more values	+ 另 {n} 个值
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
 str		Instances · {n}	实例 · {n}
+str		Subjects · {n}	主题 · {n}
+str		No system offers this use case yet. Its subjects are the classes and components that offer it.	尚无系统提供此用例。其主题是提供它的类和组件。
 str		No object is an instance of {name}.	没有对象是 {name} 的实例。
 str		Overlapping	重叠
 str		Remove from set	从集合中移除
@@ -1078,6 +1088,7 @@ plural		{n} class	{n} 个类
 plural		{n} interface	{n} 个接口
 plural		{n} enumeration	{n} 个枚举
 plural		{n} actor	{n} 个参与者
+plural		{n} use case	{n} 个用例
 plural		{n} data type	{n} 个数据类型
 plural		{n} package	{n} 个包
 plural		{n} attribute	{n} 个属性

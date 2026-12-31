@@ -432,9 +432,10 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
     use archforge_uml::{PACKAGE_IMPORT, VisibilityKind, named_element, package_import};
     let _tc = context();
     let (public, private) = (VisibilityKind::Public.index(), VisibilityKind::Private.index());
-    for (language, import, access, refused) in
-        [("en", "Package import", "Package access", "a package import"), ("de", "Paketimport", "Paketzugriff", "ein Paketimport")]
-    {
+    for (language, import, access, refused, component) in [
+        ("en", "Package import", "Package access", "a package import", "a component"),
+        ("de", "Paketimport", "Paketzugriff", "ein Paketimport", "eine Komponente"),
+    ] {
         set_language(language);
         let by = |class, prop, literal| UmlUi.kind_word_by(class, prop, literal);
         assert_eq!(by(PACKAGE_IMPORT, package_import::VISIBILITY, private).as_deref(), Some(access), "{language}");
@@ -442,6 +443,7 @@ fn a_package_import_is_worded_by_its_visibility_in_the_chosen_language() {
         assert_eq!(by(PACKAGE_IMPORT, named_element::VISIBILITY, private), None, "{language}: another property");
         assert_eq!(by(archforge_uml::CLASS, package_import::VISIBILITY, private), None, "{language}: another class");
         assert_eq!(UmlUi.a_kind("package import").as_deref(), Some(refused), "{language}");
+        assert_eq!(UmlUi.a_kind("component").as_deref(), Some(component), "{language}");
     }
     set_language("en");
 }
@@ -4838,7 +4840,11 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let p42 = st.by_uuid(ids["p42"]).unwrap();
     assert_eq!(UmlUi.parents(st, p42), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
+    assert_eq!(
+        offers,
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        "+ adds into its package"
+    );
 }
 
 #[test]
@@ -5230,7 +5236,11 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let link = st.by_uuid(ids["p00-p01"]).unwrap();
     assert_eq!(UmlUi.parents(st, link), vec![st.by_uuid(ids["Crowd"]).unwrap(), root], "revealed, its package path opens");
     let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
-    assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "object", "package"], "+ adds into its package");
+    assert_eq!(
+        offers,
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        "+ adds into its package"
+    );
 }
 
 #[test]

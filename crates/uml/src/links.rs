@@ -238,11 +238,11 @@ pub(crate) fn at_any(store: &Store, objects: impl IntoIterator<Item = Obj>) -> B
 }
 
 pub fn links_of(store: &Store, o: Obj) -> Vec<Obj> {
-    crate::objects::in_models_order(store, &at(store, o).collect())
+    crate::objects::by_package(store, &at(store, o).collect())
 }
 
 pub fn all_links(store: &Store) -> Vec<Obj> {
-    crate::objects::in_models_order(store, &store.alive().filter(|o| is_link(store, *o)).collect())
+    crate::objects::by_package(store, &store.alive().filter(|o| is_link(store, *o)).collect())
 }
 
 pub fn row_text(store: &Store, l: Obj) -> String {
@@ -327,7 +327,7 @@ fn takes(store: &Store, end: Obj, classifiers: &[Obj]) -> bool {
 
 pub fn candidates(store: &Store, end: Obj) -> Vec<Obj> {
     let fits = |o: &Obj| crate::objects::is_object(store, *o) && takes(store, end, &crate::objects::classifiers_of(store, *o));
-    crate::objects::in_models_order(store, &store.alive().filter(fits).collect())
+    crate::objects::by_package(store, &store.alive().filter(fits).collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

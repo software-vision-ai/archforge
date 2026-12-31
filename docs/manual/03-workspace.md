@@ -221,6 +221,18 @@ class's package. Drag it onto a UML use case diagram to show the actor there, or
 
 <!-- picture: workspace-actors light | Models with the package Services open: the package Loans, then the actors Member and Student member, then the class Desk; Member selected, its Properties on the right -->
 
+A *use case* is a goal that the system lets somebody reach, such as *Lend a book*. It has a row under the
+package or the element that owns it, with the icon of an ellipse: in a package after the actors, in a
+class before its nested classifiers and its members. **New ▸ Use case** on a package adds *Use case 1*, or
+the next free number, its name ready to type. **New inside Desk ▸ Use case** does the same on a class
+*Desk*, and on any interface, enumeration, data type, primitive type, association class, actor or use case.
+**+** adds one to the package of what is selected. Two use cases of one owner need different names, whatever
+the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. A row cannot be
+dragged to another owner or onto a diagram yet. See also
+[Use cases in the model](05-uml-class-model.md#use-cases-in-the-model).
+
+<!-- picture: workspace-use-cases light | Models with use cases under the package Services, the actor Member, the class Kiosk and the use case Check a book out; Scan the book selected, with its owner and its two subjects in Properties -->
+
 A package's objects are rows of the package, after its classifiers and generalization sets. Each
 row reads as the object's header: `don : Person` for an object named don of the class Person,
 `: Person` for one without a name, `jim : Person, Employee` for one of two classes, and `:` for one
@@ -379,7 +391,8 @@ where they live. A diagram says beside its name what it is, such as *Class diagr
 It finds an object by its header and a link by its ends, as their rows in Models read:
 *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
 beside its name what it is and its path, *Actor · Commerce platform › Services*, so two actors of
-one name are told apart. The list grows as wide as its longest path needs. Only a path that the window
+one name are told apart, and a use case says the same with every element that owns it, *Use case · Commerce
+platform › Services › Kiosk*. The list grows as wide as its longest path needs. Only a path that the window
 has no room for loses its front, *Actor · … › East branch*: rest the pointer on the row to read it whole.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
@@ -418,7 +431,7 @@ These are different, and Archforge keeps them apart:
 - **⇧Delete**, or **Delete from the model…** in a box's right-click menu, **deletes the element from
   the model**, from every diagram. With several boxes selected, ⇧Delete deletes them together.
   Archforge asks first and names what goes with them, such as a table's keys, or a class's
-  relationships and use case diagrams. If something else goes by the time you answer, for example
+  relationships, use cases and use case diagrams. If something else goes by the time you answer, for example
   because an agent works on the model, **Delete** says what goes now and asks once more.
 - Deleting a row in **Models** deletes the element from the model; Archforge asks first when the
   element is on a diagram or takes other elements with it.

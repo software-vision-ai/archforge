@@ -300,6 +300,16 @@ fn a_use_case_diagram_is_of_nothing_else() {
 }
 
 #[test]
+fn what_models_has_no_row_for_stands_with_the_classifiers() {
+    let st = prepared();
+    let names: Vec<String> = contexts::all(&st).into_iter().skip(1).map(|o| archforge_core::name_of(&st, o)).collect();
+    let packages = ["Package", "Model"];
+    let class = ["UseCase", "Class", "Lend a book", "Greeting", "Shift", "Drawer", "AssociationClass", "Interface"];
+    let component = ["Component", "Return a book", "Slot", "Reader", "Sorting", "Activity", "Interaction", "StateMachine"];
+    assert_eq!(names, [&packages[..], &class, &component].concat());
+}
+
+#[test]
 fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     let mut s = session();
     let root = run(&mut s, "uml.model.root", json!({}));

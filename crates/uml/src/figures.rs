@@ -17,7 +17,6 @@ use crate::{
 pub const MAX_PARAMETERS: usize = 8;
 pub(crate) const MAX_ROW: usize = 200;
 pub const MAX_CARD_ROWS: usize = 500;
-const MAX_OWNERS: usize = 256;
 
 fn capped(items: Vec<Obj>, room: &mut usize, hidden: &mut usize, row: impl Fn(Obj) -> Row) -> Vec<Row> {
     let shown = items.len().min(*room);
@@ -1221,13 +1220,5 @@ fn package_card(store: &Store, p: Obj) -> Card {
 }
 
 pub(crate) fn owner_path(store: &Store, p: Obj) -> Vec<String> {
-    let mut owners = Vec::new();
-    let mut at = p;
-    while owners.len() < MAX_OWNERS {
-        let Some(owner) = crate::commands::package_of(store, at) else { break };
-        owners.push(name(store, owner));
-        at = owner;
-    }
-    owners.reverse();
-    owners
+    crate::nesting::owners(store, p).into_iter().map(|o| name(store, o)).collect()
 }

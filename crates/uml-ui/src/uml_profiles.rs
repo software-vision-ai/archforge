@@ -200,7 +200,6 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
             heading,
             kinds: vec![("stereotype", tr("Stereotype"), &icons::STEREOTYPE)],
             refused: Vec::new(),
-            why_not: None,
             split: None,
         });
     }
@@ -211,15 +210,9 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
         vec![(PACKAGE_KINDS[0], tr("Package"), &icons::PACKAGE), (PACKAGE_KINDS[1], tr_ctx("uml", "Profile"), &icons::PROFILE)];
     kinds.extend(Classifier::ALL.iter().map(|k| (k.key(), k.word(), k.icon())));
     kinds.push((ACTOR_KIND, tr("Actor"), &icons::ACTOR));
+    kinds.push(crate::uml_use_cases::offer());
     kinds.push((OBJECT_KIND, tr("Object"), &icons::OBJECT));
-    Some(archforge_shell_api::notation_ui::Inside {
-        word: tr("New"),
-        heading,
-        kinds,
-        refused: Vec::new(),
-        why_not: None,
-        split: Some(PACKAGE_KINDS.len()),
-    })
+    Some(archforge_shell_api::notation_ui::Inside { word: tr("New"), heading, kinds, refused: Vec::new(), split: Some(PACKAGE_KINDS.len()) })
 }
 
 pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String>> {
@@ -269,7 +262,7 @@ pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String
     Some(made_in_place(cx, cmd, params(&stem), stem))
 }
 
-fn made_in_place(cx: &mut Ctx, cmd: &str, params: serde_json::Value, fresh: String) -> Result<Uuid, String> {
+pub(crate) fn made_in_place(cx: &mut Ctx, cmd: &str, params: serde_json::Value, fresh: String) -> Result<Uuid, String> {
     let out = run_cx(cx, cmd, params)?;
     let id = out.get("id").and_then(|v| v.as_str()).and_then(Uuid::parse).ok_or_else(|| tr("The model could not be opened"))?;
     if let Some(store) = cx.session.as_ref().map(|s| s.doc())

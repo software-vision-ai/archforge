@@ -115,6 +115,8 @@ str	refusal	an enumeration	an enumeration
 str	refusal	a data type	a data type
 str	refusal	a primitive type	a primitive type
 str	refusal	an actor	an actor
+str	refusal	a use case	a use case
+str	refusal	a component	a component
 str	refusal	a package	a package
 str	refusal	a profile	a profile
 str	refusal	a stereotype	a stereotype
@@ -133,6 +135,7 @@ str		Built-in types carry no skills	Built-in types carry no skills
 str		Types keeps the built-in types, so it stays while it holds them	Types keeps the built-in types, so it stays while it holds them
 str		Generalization sets carry no skills	Generalization sets carry no skills
 str		Actors carry no skills	Actors carry no skills
+str		Use cases carry no skills	Use cases carry no skills
 str		every class	every class
 str		every interface	every interface
 str		every enumeration	every enumeration
@@ -191,6 +194,7 @@ str		Class · model, in every diagram	Class · model, in every diagram
 str		Interface · model, in every diagram	Interface · model, in every diagram
 str		Enumeration · model, in every diagram	Enumeration · model, in every diagram
 str		Actor · model	Actor · model
+str		Use case · model	Use case · model
 str		Data type · model, in every diagram	Data type · model, in every diagram
 str		Primitive type · model, in every diagram	Primitive type · model, in every diagram
 str		Association class · model, in every diagram	Association class · model, in every diagram
@@ -199,6 +203,7 @@ str		On this class · {n}	On this class · {n}
 str		On this interface · {n}	On this interface · {n}
 str		On this enumeration · {n}	On this enumeration · {n}
 str		On this actor · {n}	On this actor · {n}
+str		On this use case · {n}	On this use case · {n}
 str		On this data type · {n}	On this data type · {n}
 str		On this primitive type · {n}	On this primitive type · {n}
 str		On this package · {n}	On this package · {n}
@@ -208,6 +213,7 @@ str		This class	This class
 str		This interface	This interface
 str		This enumeration	This enumeration
 str		This actor	This actor
+str		This use case	This use case
 str		This data type	This data type
 str		This primitive type	This primitive type
 str		This package	This package
@@ -267,6 +273,8 @@ str		Nested classifiers · {n}	Nested classifiers · {n}
 str		Add nested classifier	Add nested classifier
 plural		{n} nested classifier goes with it: {names}.	{n} nested classifier goes with it: {names}.|{n} nested classifiers go with it: {names}.
 plural		{n} nested classifier goes with them: {names}.	{n} nested classifier goes with them: {names}.|{n} nested classifiers go with them: {names}.
+plural		{n} use case goes with it: {names}.	{n} use case goes with it: {names}.|{n} use cases go with it: {names}.
+plural		{n} use case goes with them: {names}.	{n} use case goes with them: {names}.|{n} use cases go with them: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} use case diagram goes with it: {names}.|{n} use case diagrams go with it: {names}.
 plural		{n} use case diagram goes with them: {names}.	{n} use case diagram goes with them: {names}.|{n} use case diagrams go with them: {names}.
 plural		{n} UML structure diagram goes with it: {names}.	{n} UML structure diagram goes with it: {names}.|{n} UML structure diagrams go with it: {names}.
@@ -276,7 +284,7 @@ plural		{n} value goes with them: {names}.	{n} value goes with them: {names}.|{n
 plural		{n} default value goes with it: {names}.	{n} default value goes with it: {names}.|{n} default values go with it: {names}.
 plural		{n} default value goes with them: {names}.	{n} default value goes with them: {names}.|{n} default values go with them: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagram moves to {parent}.|{n} diagrams move to {parent}.
-str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.
+str		None yet. Add one here or from Models ▸ New inside {name}.	None yet. Add one here or from Models ▸ New inside {name}.
 str		New	New
 str		New in {name}	New in {name}
 str	uml	Profile	Profile
@@ -1041,6 +1049,8 @@ str		The text pasted is too long and was left out. A value has at most {n} chara
 str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
+str		Subjects · {n}	Subjects · {n}
+str		No system offers this use case yet. Its subjects are the classes and components that offer it.	No system offers this use case yet. Its subjects are the classes and components that offer it.
 str		No object is an instance of {name}.	No object is an instance of {name}.
 str		Overlapping	Overlapping
 str		Remove from set	Remove from set
@@ -1077,6 +1087,7 @@ plural		{n} class	{n} class|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} enumeration|{n} enumerations
 plural		{n} actor	{n} actor|{n} actors
+plural		{n} use case	{n} use case|{n} use cases
 plural		{n} data type	{n} data type|{n} data types
 plural		{n} package	{n} package|{n} packages
 plural		{n} attribute	{n} attribute|{n} attributes

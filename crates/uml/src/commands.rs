@@ -61,7 +61,7 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
 }
 
 pub(crate) fn has_classifier(f: &Facts<'_, Store, ProjectView>, asked: impl Fn(ClassId) -> bool, why: &'static str) -> Result<(), &'static str> {
-    let named = |c| c == crate::ACTOR || asked(c);
+    let named = |c| c == crate::ACTOR || c == crate::USE_CASE || asked(c);
     if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(named)) { Ok(()) } else { Err(why) }
 }
 
@@ -278,6 +278,8 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == DATA_TYPE => "data type",
         Some(c) if c == PRIMITIVE_TYPE => "primitive type",
         Some(c) if c == crate::ACTOR => "actor",
+        Some(c) if c == crate::USE_CASE => "use case",
+        Some(c) if c == crate::COMPONENT => "component",
         Some(c) if c == PACKAGE => "package",
         Some(c) if c == crate::ENUMERATION_LITERAL => "literal",
         Some(c) if c == crate::GENERALIZATION_SET => "generalization set",
@@ -566,7 +568,7 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
                 "classes": classes(store, pkg).len(), "interfaces": interfaces(store, pkg).len(),
                 "enumerations": enumerations(store, pkg).len(), "data_types": data_types(store, pkg).len(),
                 "primitive_types": primitive_types(store, pkg).len(), "association_classes": association_classes(store, pkg).len(),
-                "actors": crate::actors::actors(store, pkg).len(),
+                "actors": crate::actors::actors(store, pkg).len(), "use_cases": crate::use_cases::owned(store, pkg).len(),
                 "findings": store.uuid(pkg).map_or(Json::Array(Vec::new()), |u| crate::findings::about(&found, u)),
             })
         })
@@ -669,9 +671,9 @@ pub(crate) fn classifiers_within(store: &Store, pkg: Obj) -> Vec<Obj> {
         if !seen.insert(p) {
             continue;
         }
-        for c in classifiers(store, p) {
+        for c in held(store, p).into_iter().filter(|c| store.class_of(*c).is_ok_and(|c| crate::use_cases::is_owning_classifier(store, c))) {
             out.push(c);
-            out.extend(crate::nesting::nested_within(store, c));
+            out.extend(crate::nesting::held_within(store, c));
         }
         stack.extend(subpackages(store, p).into_iter().rev());
     }
@@ -858,7 +860,7 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
         let mut seen: std::collections::BTreeSet<Obj> = queue.iter().copied().collect();
         while let Some(c) = queue.pop() {
             let tag = if named.contains(&c) { Some(c) } else { holder_of(c) };
-            for n in crate::nesting::nested(store, c) {
+            for n in crate::nesting::held(store, c) {
                 if seen.insert(n) {
                     queue.push(n);
                 }
@@ -878,7 +880,7 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
             if !spread.insert(c) {
                 continue;
             }
-            early.extend(crate::nesting::nested(store, c));
+            early.extend(crate::nesting::held(store, c));
             for r in related(c) {
                 if held.contains_key(&r) && crossing.insert(r) && store.class_of(r).ok() == Some(ASSOCIATION_CLASS) {
                     early.push(r);
@@ -918,6 +920,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::PACKAGE_MERGE,
         INSTANCE_SPECIFICATION,
         crate::ACTOR,
+        crate::USE_CASE,
     ];
     let incident = at_packages_going(store, objs);
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);
@@ -928,7 +931,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         return Err(refused);
     }
     let taken = with.iter().copied().filter(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS));
-    let taken = taken.flat_map(|r| std::iter::once(r).chain(crate::nesting::nested_within(store, r)));
+    let taken = taken.flat_map(|r| std::iter::once(r).chain(crate::nesting::held_within(store, r)));
     let gone_classifiers: std::collections::BTreeSet<Obj> = gone_classes.iter().copied().chain(taken).collect();
     let named: Vec<Obj> = incident.iter().chain(&with).chain(objs).copied().collect();
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
@@ -1005,8 +1008,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let mut objs: Vec<Obj> = incident.into_iter().chain(objs.iter().copied().filter(|o| !first.contains(o))).collect();
     let nested: Vec<Obj> = objs
         .iter()
-        .filter(|o| store.is_alive(**o) && store.class_of(**o).is_ok_and(crate::is_classifier))
-        .flat_map(|o| crate::nesting::nested_within(store, *o))
+        .filter(|o| store.is_alive(**o) && store.class_of(**o).is_ok_and(|c| crate::use_cases::is_owning_classifier(store, c)))
+        .flat_map(|o| crate::nesting::held_within(store, *o))
         .collect();
     for n in nested {
         if !objs.contains(&n) {
@@ -1046,7 +1049,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let mut classes: Vec<Obj> = Vec::new();
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         match store.class_of(*o).ok() {
-            Some(c) if crate::is_classifier(c) => classes.push(*o),
+            Some(c) if crate::use_cases::is_owning_classifier(store, c) => classes.push(*o),
             Some(c) if c == PACKAGE => classes.extend(classifiers_within(store, *o)),
             _ => {}
         }
@@ -1145,9 +1148,9 @@ fn going_for_constraints(store: &Store, objs: &[Obj]) -> (std::collections::BTre
     let mut classes = std::collections::BTreeSet::new();
     for o in objs.iter().copied().filter(|o| store.is_alive(*o)) {
         match store.class_of(o).ok() {
-            Some(c) if crate::is_classifier(c) => {
+            Some(c) if crate::use_cases::is_owning_classifier(store, c) => {
                 classes.insert(o);
-                classes.extend(crate::nesting::nested_within(store, o));
+                classes.extend(crate::nesting::held_within(store, o));
             }
             Some(c) if c == PACKAGE && package_of(store, o).is_none() => classes.extend(classifiers_within(store, o)),
             _ => {}
@@ -1178,7 +1181,7 @@ pub fn going_with(store: &Store, classes: &[Obj]) -> Vec<Obj> {
     let mut queue: Vec<Obj> = classes.to_vec();
     let mut out = Vec::new();
     while let Some(c) = queue.pop() {
-        for n in crate::nesting::nested(store, c) {
+        for n in crate::nesting::held(store, c) {
             if seen.insert(n) {
                 queue.push(n);
             }

@@ -125,6 +125,37 @@ fn the_context_follows_the_model_and_the_diagrams_name_stays() {
 }
 
 #[test]
+fn a_diagram_of_a_use_case_follows_it_to_every_owner_and_opens_its_row() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let member = run(&mut h, "uml.actor.add", json!({ "package": made["Shop"], "name": "Member" }));
+    let lend = run(&mut h, "uml.use-case.add", json!({ "owner": made["Services"], "name": "Lend a book" }));
+    let scan = run(&mut h, "uml.use-case.add", json!({ "owner": lend, "name": "Scan the book" }));
+    let d = diagram_of(&mut h, &scan, "Goals");
+    assert_eq!(context(&h), "Commerce platform › Services › Lend a book › Scan the book · Use case");
+    let moves = |goal: &str, owner: &str| ("uml.use-case.move", json!({ "use_case": goal, "owner": owner }));
+    for ((cmd, params), now) in [
+        (moves(&lend, &made["Drawer"]), "Services › Desk › Drawer › Lend a book › Scan the book"),
+        (moves(&lend, &member), "Shop › Member › Lend a book › Scan the book"),
+        (("uml.use-case.rename", json!({ "use_case": lend, "name": "Borrow" })), "Shop › Member › Borrow › Scan the book"),
+        (moves(&scan, &made["Shop.Desk"]), "Shop › Desk › Scan the book"),
+        (moves(&scan, &made["Rooms"]), "Services › Rooms › Scan the book"),
+    ] {
+        run(&mut h, cmd, params);
+        select(&mut h, &[&d]);
+        assert_eq!((context(&h), name_of_diagram(&h)), (format!("Commerce platform › {now} · Use case"), "Goals".into()), "{cmd}");
+        press(&mut h, SHOW);
+        assert!(shown_in_models(&h, &scan), "{now}: its row, every owner opened");
+        assert!(doc(&h).by_uuid(archforge_mof::Uuid::parse(&d).unwrap()).is_some_and(|d| doc(&h).is_alive(d)), "{now}: the diagram stays");
+        h.state_mut().explorer.expanded.clear();
+        select(&mut h, &[&d]);
+    }
+    undo(&mut h);
+    undo(&mut h);
+    select(&mut h, &[&d]);
+    assert_eq!(context(&h), "Commerce platform › Shop › Member › Borrow › Scan the book · Use case", "undone");
+}
+
+#[test]
 fn the_diagram_is_renamed_and_its_context_is_not() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
     diagram_of(&mut h, &made["Desk"], "Desk");

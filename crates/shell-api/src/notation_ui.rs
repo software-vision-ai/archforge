@@ -25,9 +25,15 @@ pub struct Inside {
     pub word: String,
     pub heading: String,
     pub kinds: Vec<(&'static str, String, &'static Icon)>,
-    pub refused: Vec<(&'static str, String, String)>,
-    pub why_not: Option<String>,
+    pub refused: Vec<NotInside>,
     pub split: Option<usize>,
+}
+
+pub struct NotInside {
+    pub key: &'static str,
+    pub word: String,
+    pub note: String,
+    pub why: String,
 }
 
 pub struct Entry {

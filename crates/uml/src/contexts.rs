@@ -3,9 +3,7 @@ use std::collections::{BTreeSet, HashSet};
 use archforge_mof::{ClassId, Obj, Store, TypeRef};
 
 use crate::commands::{model, name_of, uuid_of, with_article};
-use crate::{
-    ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, PROFILE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE,
-};
+use crate::{ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE};
 
 pub const KINDS: [(ClassId, &str); 10] = [
     (PACKAGE, "package"),
@@ -58,26 +56,18 @@ pub fn problem(store: &Store, o: Obj) -> Option<String> {
     let why = crate::profiles::library_problem(store, o).or_else(|| crate::templates::parameter_element_problem(store, o)).unwrap_or_else(|| {
         let name = Some(name_of(store, o)).filter(|n| !n.trim().is_empty()).or_else(|| uuid_of(store, o).ok()).unwrap_or_default();
         match store.class_of(o) {
-            Ok(class) if !takes(class) => format!("{name} is {}", with_article(&kind_word(store, o, class))),
+            Ok(class) if !takes(class) => format!("{name} is {}", with_article(&kind_word(store, o))),
             _ => format!("{name} is no element of the model's own"),
         }
     });
     Some(format!("a UML use case diagram is of {} of the model; {why}", kinds_said()))
 }
 
-fn kind_word(store: &Store, o: Obj, class: ClassId) -> String {
-    let known = crate::commands::what(store, o);
-    if known != "element" {
-        return known.to_string();
+pub(crate) fn kind_word(store: &Store, o: Obj) -> String {
+    match (crate::commands::what(store, o), store.class_of(o)) {
+        ("element", Ok(class)) => archforge_diagram::class_words(store, class),
+        (known, _) => known.to_string(),
     }
-    let mut out = String::new();
-    for c in store.universe().class_name(class).chars() {
-        if c.is_uppercase() && !out.is_empty() {
-            out.push(' ');
-        }
-        out.extend(c.to_lowercase());
-    }
-    out
 }
 
 pub fn all(store: &Store) -> Vec<Obj> {
@@ -97,13 +87,7 @@ pub fn all(store: &Store) -> Vec<Obj> {
         if !holders.contains(&o) {
             continue;
         }
-        let mut within = store.owned_elements(o).unwrap_or_default();
-        within.sort_by_key(|x| match class(*x) {
-            Some(c) if c == PACKAGE || c == MODEL => 0,
-            Some(c) if c == PROFILE => 1,
-            _ => 2,
-        });
-        stack.extend(within.into_iter().rev());
+        stack.extend(crate::order::in_models(store, o).into_iter().rev());
     }
     out
 }

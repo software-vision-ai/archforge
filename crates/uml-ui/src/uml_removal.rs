@@ -75,6 +75,15 @@ pub(crate) fn consequences(uis: &[&'static dyn NotationUi], store: &Store, taken
         };
         said.push(naming(&line, &names));
     }
+    let goals: Vec<Obj> = along.iter().copied().filter(|o| store.class_of(*o).ok() == Some(archforge_uml::USE_CASE)).collect();
+    if !goals.is_empty() {
+        let names: Vec<String> = goals.iter().map(|g| nesting::qualified_name(store, *g)).collect();
+        let line = match one {
+            true => trn("{n} use case goes with it: {names}.", "{n} use cases go with it: {names}.", count(goals.len())),
+            false => trn("{n} use case goes with them: {names}.", "{n} use cases go with them: {names}.", count(goals.len())),
+        };
+        said.push(naming(&line, &names));
+    }
     if kept_back(store, taken) {
         said.extend(rules_said(store, taken));
     }

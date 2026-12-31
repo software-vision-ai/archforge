@@ -11,8 +11,8 @@ use crate::matches::{Kind, Reuse, existing_matches};
 use crate::package_relationships::Checks;
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
-    PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, generalization, interface_realization,
-    package, property, substitution, typed_element,
+    PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, extend, generalization, include,
+    interface_realization, package, property, substitution, typed_element, use_case,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -211,6 +211,8 @@ pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
             dependency::SUPPLIER,
             interface_realization::CONTRACT,
             interface_realization::IMPLEMENTING_CLASSIFIER,
+            include::ADDITION,
+            extend::EXTENDED_CASE,
         ]
         .contains(&prop)
         {
@@ -222,6 +224,8 @@ pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
     }
     out.extend(list(store, c, classifier::GENERALIZATION));
     out.extend(list(store, c, behaviored_classifier::INTERFACE_REALIZATION));
+    out.extend(list(store, c, use_case::INCLUDE));
+    out.extend(list(store, c, use_case::EXTEND));
     out.extend(crate::bindings::bindings_of(store, c));
     out.extend(crate::templates::bindings_to(store, c));
     out.sort();

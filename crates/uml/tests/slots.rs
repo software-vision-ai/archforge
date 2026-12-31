@@ -909,7 +909,7 @@ fn a_value_of_an_interface_is_an_object_of_a_class_realizing_it() {
 }
 
 #[test]
-fn the_objects_a_feature_takes_are_the_instances_of_its_type_in_models_order() {
+fn the_objects_a_feature_takes_are_the_instances_of_its_type_by_package() {
     let mut k = kennel();
     let first = run(&mut k.s, "uml.package.add", json!({ "name": "Annex", "parent": k.p }));
     let zoe = run(&mut k.s, "uml.object.add", json!({ "package": first, "name": "zoe", "classifiers": [k.person] }));
