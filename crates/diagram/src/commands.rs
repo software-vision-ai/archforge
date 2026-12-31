@@ -9,8 +9,8 @@ use serde_json::{Value as Json, json};
 use crate::figure::CardTitle;
 use crate::rules::{self, MAX_DEPTH, MAX_LABELS, MAX_LINE, MAX_NAME, MAX_TEXT, MAX_WAYPOINTS, real, text};
 use crate::{
-    DIAGRAM, DiagramView, EDGE, LABEL, LabelPlace, NODE, POINT, Routing, STYLE, a_diagram, diagram, diagram_of, edge, label, node, node_tree, point,
-    style, with_article,
+    DIAGRAM, DiagramView, EDGE, LABEL, LabelPlace, NODE, POINT, Routing, STYLE, a_diagram, class_words, diagram, diagram_of, edge, label, node,
+    node_tree, point, style, with_article,
 };
 
 type C<'a, V> = Ctx<'a, Store, V>;
@@ -140,7 +140,7 @@ fn check_size(side: &'static str, v: f64) -> Result<(), CommandError> {
 }
 
 fn a_class(store: &Store, class: ClassId) -> String {
-    with_article(&store.universe().class_name(class).to_lowercase())
+    with_article(&class_words(store, class))
 }
 
 fn kind_of(store: &Store, d: Obj) -> String {

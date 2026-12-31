@@ -9,8 +9,8 @@ use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
     ACTOR, ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
-    PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, VisibilityKind, association, class, dependency, feature, literal_integer, literal_unlimited_natural,
-    multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element,
+    PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, USE_CASE, VisibilityKind, association, class, classifier, dependency, feature, literal_integer,
+    literal_unlimited_natural, multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element, use_case,
 };
 
 fn id(n: u8) -> Uuid {
@@ -106,6 +106,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let [p, q] = [(1, "P"), (2, "Q")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
     element(&mut st, INSTANCE_SPECIFICATION, 10, "i", Some((p, package::PACKAGED_ELEMENT)));
     element(&mut st, ACTOR, 13, "Member", Some((p, package::PACKAGED_ELEMENT)));
+    element(&mut st, USE_CASE, 14, "Lend", Some((p, package::PACKAGED_ELEMENT)));
     let a = element(&mut st, CLASS, 11, "A", Some((p, package::PACKAGED_ELEMENT)));
     let b = element(&mut st, CLASS, 20, "B", Some((q, package::PACKAGED_ELEMENT)));
     let uses = element(&mut st, DEPENDENCY, 12, "uses", Some((p, package::PACKAGED_ELEMENT)));
@@ -113,7 +114,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     st.push(uses, dependency::SUPPLIER, Value::Ref(b)).unwrap();
     let result = of(&st, 1);
     let rendered = render(&st, &result, &mut Budget::new(), &said).unwrap();
-    for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses"), (13, "Actor", "Member")] {
+    for (n, metatype, name) in [(10, "InstanceSpecification", "i"), (12, "Dependency", "uses"), (13, "Actor", "Member"), (14, "UseCase", "Lend")] {
         let (at, generic) = card(&rendered, &[n]);
         assert_eq!((&generic.eyebrow, &*generic.title.text()), (&Text::Plain(metatype.into()), name), "{name}");
         assert_eq!(generic.compartments, vec![vec![row("P".into(), false)]], "{name}: its path");
@@ -122,7 +123,7 @@ fn an_unsupported_kind_is_a_generic_card_with_a_finding() {
     let found: Vec<_> =
         rendered.findings.iter().map(|f| (f.rule, f.status, f.subjects.to_vec(), f.paths.iter().map(ToString::to_string).collect())).collect();
     let about = |n: u8| ("unsupportedRendering", FindingStatus::Diagnostic, vec![id(n)], vec!["P".to_string()]);
-    assert_eq!(found, [about(10), about(13), about(12)]);
+    assert_eq!(found, [about(10), about(13), about(14), about(12)]);
     assert!(rendered.lines.is_empty() && rendered.map.lines.is_empty(), "a relationship with an end outside is not drawn");
     assert_eq!(card(&rendered, &[11]).1.eyebrow, Text::said("Class"), "A has its own card");
 }
@@ -147,6 +148,36 @@ fn a_generic_card_and_a_generic_row_keep_their_members() {
     let found: Vec<_> = rendered.findings.iter().map(|f| (f.rule, f.subjects.to_vec(), f.paths.iter().map(ToString::to_string).collect())).collect();
     let about = |n: u8, path: &str| ("unsupportedRendering", vec![id(n)], vec![path.to_string()]);
     assert_eq!(found, [about(10, "R::P"), about(21, "R::P::A")]);
+}
+
+#[test]
+fn a_use_case_inside_a_classifier_is_a_generic_card_merged_with_its_like() {
+    let mut st = store();
+    let [p1, p2] = [(1, "P1"), (2, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    for (package, n) in [(p1, 10), (p2, 20)] {
+        let kiosk = element(&mut st, CLASS, n, "Kiosk", Some((package, package::PACKAGED_ELEMENT)));
+        let lend = element(&mut st, USE_CASE, n + 1, "Lend", Some((kiosk, classifier::OWNED_USE_CASE)));
+        st.push(lend, use_case::SUBJECT, Value::Ref(kiosk)).unwrap();
+    }
+    let lend = st.by_uuid(id(21)).unwrap();
+    element(&mut st, USE_CASE, 22, "Scan", Some((lend, classifier::OWNED_USE_CASE)));
+    merge(&mut st, 30, p2, p1);
+    for (package, kiosk, lend, inside) in [(1, &[10][..], &[11][..], None), (2, &[10, 20], &[11, 21], Some(22))] {
+        let rendered = render(&st, &of(&st, package), &mut Budget::new(), &said).unwrap();
+        let kiosk = card(&rendered, kiosk).1;
+        assert_eq!((&kiosk.eyebrow, &kiosk.compartments), (&Text::said("Class"), &vec![vec![], vec![]]), "P{package}");
+        let mut goals = vec![(lend, "Lend", format!("P{package} › Kiosk"))];
+        let inside: Vec<u8> = inside.into_iter().collect();
+        if !inside.is_empty() {
+            goals.push((&inside, "Scan", format!("P{package} › Kiosk › Lend")));
+        }
+        assert_eq!((rendered.cards.len(), rendered.findings.len()), (goals.len() + 1, goals.len()), "P{package}");
+        for (sources, name, path) in goals {
+            let goal = card(&rendered, sources).1;
+            assert_eq!((&goal.eyebrow, &*goal.title.text()), (&Text::Plain("UseCase".into()), name), "P{package}");
+            assert_eq!(goal.compartments, vec![vec![row(path, false)]], "P{package}: {name}");
+        }
+    }
 }
 
 #[test]

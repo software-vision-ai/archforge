@@ -25,7 +25,7 @@ pub use generated::slabs::DiagramSlabs;
 pub use grid::{Grid, Hit, Rect};
 pub use project::{
     KeptResult, Notation, OpenProblem, OpenStep, PreviewTokens, ProjectView, RESULTS_KEPT, Removed, SpentToken, Standing, TOKENS_KEPT, a_diagram,
-    of_class_problem, with_article,
+    class_words, of_class_problem, with_article,
 };
 pub use route::{Way, route};
 

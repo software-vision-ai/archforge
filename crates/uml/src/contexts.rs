@@ -65,19 +65,9 @@ pub fn problem(store: &Store, o: Obj) -> Option<String> {
     Some(format!("a UML use case diagram is of {} of the model; {why}", kinds_said()))
 }
 
-fn kind_word(store: &Store, o: Obj, class: ClassId) -> String {
+pub(crate) fn kind_word(store: &Store, o: Obj, class: ClassId) -> String {
     let known = crate::commands::what(store, o);
-    if known != "element" {
-        return known.to_string();
-    }
-    let mut out = String::new();
-    for c in store.universe().class_name(class).chars() {
-        if c.is_uppercase() && !out.is_empty() {
-            out.push(' ');
-        }
-        out.extend(c.to_lowercase());
-    }
-    out
+    if known == "element" { archforge_diagram::class_words(store, class) } else { known.to_string() }
 }
 
 pub fn all(store: &Store) -> Vec<Obj> {

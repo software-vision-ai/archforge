@@ -94,6 +94,7 @@ pub mod slots;
 pub mod templates;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod use_cases;
 pub mod values;
 
 use std::sync::Arc;
@@ -459,6 +460,7 @@ pub fn specs() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
     let modules = [
         commands::specs,
         actors::specs,
+        use_cases::specs,
         members::specs,
         relations::specs,
         package_relationships::specs,

@@ -1,0 +1,339 @@
+use std::collections::BTreeSet;
+
+use archforge_diagram::ProjectView;
+use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, always};
+use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value, name_key};
+use serde_json::{Value as Json, json};
+
+use crate::applications::name_or_id;
+use crate::commands::{
+    a_what, all_packages, check_name, classifiers_within, detach, element_of, fail, has_packages, id_of, live_element_of, members, name_of, packages,
+    refuse, refuse_for, refuse_unseen, set_name, text, uuid_of, what, with_article,
+};
+use crate::nesting::{entry, held_within, owner_of};
+use crate::{ASSOCIATION, CLASS, CLASSIFIER, COMPONENT, PACKAGE, STEREOTYPE, USE_CASE, classifier, package, use_case};
+
+type C<'a> = Ctx<'a, Store, ProjectView>;
+type R = Result<Json, CommandError>;
+
+const OWNERS: &str = "a package, a classifier of the model's own, an actor or another use case does";
+
+pub fn is_owning_classifier(store: &Store, class: ClassId) -> bool {
+    let is = |of| store.universe().conforms(class, TypeRef::Class(of));
+    is(CLASSIFIER) && !is(STEREOTYPE) && (is(CLASS) || !is(ASSOCIATION))
+}
+
+fn list_of(store: &Store, owner: Obj) -> Option<PropId> {
+    match store.class_of(owner).ok()? {
+        PACKAGE => Some(package::PACKAGED_ELEMENT),
+        c => is_owning_classifier(store, c).then_some(classifier::OWNED_USE_CASE),
+    }
+}
+
+pub fn owned(store: &Store, owner: Obj) -> Vec<Obj> {
+    list_of(store, owner).map(|list| members(store, owner, list, USE_CASE)).unwrap_or_default()
+}
+
+pub fn classifier_owner(store: &Store, o: Obj) -> Option<Obj> {
+    store.container(o).ok().flatten().filter(|(_, list)| *list == classifier::OWNED_USE_CASE).map(|(owner, _)| owner)
+}
+
+pub fn all(store: &Store) -> Vec<Obj> {
+    owners(store).into_iter().flat_map(|o| owned(store, o)).collect()
+}
+
+fn owners(store: &Store) -> Vec<Obj> {
+    let classifiers = packages(store).into_iter().flat_map(|p| classifiers_within(store, p));
+    all_packages(store).into_iter().chain(classifiers).collect()
+}
+
+pub fn can_be_subject(class: ClassId) -> bool {
+    class == CLASS || class == COMPONENT
+}
+
+pub fn subjects(store: &Store, goal: Obj) -> Vec<Obj> {
+    let mut out = named(store, goal, use_case::SUBJECT);
+    out.sort_by_key(|s| (name_key(&name_of(store, *s)), store.uuid(*s).ok()));
+    out
+}
+
+fn named(store: &Store, goal: Obj, list: PropId) -> Vec<Obj> {
+    store.list(goal, list).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|o| store.is_alive(*o)).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerProblem {
+    Itself,
+    Inside,
+    OwnsNone,
+    UmlOwn,
+    Parameter,
+    BuiltIn,
+    NameTaken(Obj),
+}
+
+pub fn owner_problem(store: &Store, goal: Option<Obj>, name: &str, owner: Obj) -> Option<OwnerProblem> {
+    if goal == Some(owner) {
+        return Some(OwnerProblem::Itself);
+    }
+    if crate::profiles::library_problem(store, owner).is_some() {
+        return Some(OwnerProblem::UmlOwn);
+    }
+    if crate::templates::is_parameter_element(store, owner) {
+        return Some(OwnerProblem::Parameter);
+    }
+    if crate::members::is_built_in(store, owner) {
+        return Some(OwnerProblem::BuiltIn);
+    }
+    if list_of(store, owner).is_none() {
+        return Some(OwnerProblem::OwnsNone);
+    }
+    if goal.is_some_and(|g| store.contains(g, owner)) {
+        return Some(OwnerProblem::Inside);
+    }
+    crate::names::clash(store, owner, USE_CASE, name, goal).map(OwnerProblem::NameTaken)
+}
+
+pub fn problem_text(store: &Store, name: &str, owner: Obj, problem: OwnerProblem) -> String {
+    let on = name_or_id(store, owner);
+    match problem {
+        OwnerProblem::Itself => format!("{name} cannot own itself"),
+        OwnerProblem::Inside => format!("{on} lies inside {name}: owning {name} would make a cycle"),
+        OwnerProblem::OwnsNone => {
+            let kind = store.class_of(owner).map(|class| crate::contexts::kind_word(store, owner, class)).unwrap_or_default();
+            format!("{on} is {} and owns no use cases; {OWNERS}", with_article(&kind))
+        }
+        OwnerProblem::UmlOwn => crate::profiles::library_problem(store, owner).unwrap_or_default(),
+        OwnerProblem::Parameter => crate::templates::parameter_element_problem(store, owner).unwrap_or_default(),
+        OwnerProblem::BuiltIn => format!("{on} is a built-in type, which never changes and owns no use cases; {OWNERS}"),
+        OwnerProblem::NameTaken(s) => format!("{on} has {} named {} already", a_what(store, s), name_of(store, s)),
+    }
+}
+
+fn owner_refusal(store: &Store, name: &str, owner: Obj, problem: OwnerProblem, taken_key: &str) -> CommandError {
+    let said = problem_text(store, name, owner, problem);
+    match problem {
+        OwnerProblem::Itself | OwnerProblem::Inside | OwnerProblem::OwnsNone => refuse_unseen("owner", said),
+        OwnerProblem::UmlOwn => crate::profiles::library_refusal(store, "owner", owner).unwrap_or_else(|| refuse_unseen("owner", said)),
+        OwnerProblem::Parameter => match crate::templates::parameter_element_why(store, owner) {
+            Some(why) => refuse_for("owner", why),
+            None => refuse_unseen("owner", said),
+        },
+        OwnerProblem::BuiltIn => refuse("owner", said).because(Reason::BuiltInKept { name: name_of(store, owner) }),
+        OwnerProblem::NameTaken(s) => refuse(taken_key, said).because(Reason::NameTaken { kind: what(store, s), name: name_of(store, s) }),
+    }
+}
+
+pub fn candidates(store: &Store, goal: Obj) -> Vec<(Obj, Option<OwnerProblem>)> {
+    let name = name_of(store, goal);
+    let inside: BTreeSet<Obj> = held_within(store, goal).into_iter().collect();
+    let offered = owners(store).into_iter().filter(|o| !inside.contains(o) && !crate::members::is_built_in(store, *o));
+    offered.map(|o| (o, owner_problem(store, Some(goal), &name, o))).collect()
+}
+
+fn goal_of(store: &Store, p: &Params) -> Result<Obj, CommandError> {
+    id_of(store, p, "use_case", USE_CASE, "a use case")
+}
+
+fn place(store: &mut Store, goal: Obj, owner: Obj) -> Result<(), CommandError> {
+    let list = list_of(store, owner).ok_or_else(|| owner_refusal(store, "", owner, OwnerProblem::OwnsNone, "owner"))?;
+    store.push(owner, list, Value::Ref(goal)).map_err(fail).map(|_| ())
+}
+
+fn use_case_add(ctx: &mut C<'_>, p: &Params) -> R {
+    let owner = live_element_of(ctx.doc, p, "owner")?;
+    let name = text(p, "name");
+    check_name(ctx.doc, None, USE_CASE, name, None)?;
+    if let Some(problem) = owner_problem(ctx.doc, None, name, owner) {
+        return Err(owner_refusal(ctx.doc, name, owner, problem, "name"));
+    }
+    let goal = ctx.doc.create(USE_CASE).map_err(fail)?;
+    set_name(ctx.doc, goal, name)?;
+    place(ctx.doc, goal, owner)?;
+    ctx.view.selection = vec![goal];
+    Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
+}
+
+fn use_case_rename(ctx: &mut C<'_>, p: &Params) -> R {
+    let goal = goal_of(ctx.doc, p)?;
+    let name = text(p, "name");
+    check_name(ctx.doc, owner_of(ctx.doc, goal), USE_CASE, name, Some(goal))?;
+    set_name(ctx.doc, goal, name)?;
+    Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
+}
+
+fn use_case_move(ctx: &mut C<'_>, p: &Params) -> R {
+    let goal = goal_of(ctx.doc, p)?;
+    let to = live_element_of(ctx.doc, p, "owner")?;
+    if owner_of(ctx.doc, goal) == Some(to) {
+        return Ok(json!({ "id": uuid_of(ctx.doc, goal)? }));
+    }
+    let name = name_of(ctx.doc, goal);
+    if let Some(problem) = owner_problem(ctx.doc, Some(goal), &name, to) {
+        return Err(owner_refusal(ctx.doc, &name, to, problem, "owner"));
+    }
+    let uses = crate::profiles::moving_uses(ctx.doc, goal, to);
+    if !uses.is_empty() {
+        return Err(crate::profiles::stranding(ctx.doc, "owner", goal, &uses));
+    }
+    detach(ctx.doc, goal)?;
+    place(ctx.doc, goal, to)?;
+    ctx.view.selection = vec![goal];
+    Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
+}
+
+fn use_case_json(store: &Store, goal: Obj) -> Json {
+    let short = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
+    let listed = |list| named(store, goal, list).into_iter().map(short).collect::<Vec<Json>>();
+    json!({
+        "id": uuid_of(store, goal).unwrap_or_default(), "name": name_of(store, goal),
+        "description": crate::descriptions::description_of(store, goal),
+        "owner": owner_of(store, goal).map(|o| entry(store, o)), "path": crate::figures::owner_path(store, goal),
+        "subjects": subjects(store, goal).into_iter().map(|s| entry(store, s)).collect::<Vec<Json>>(),
+        "extension_points": listed(use_case::EXTENSION_POINT), "includes": listed(use_case::INCLUDE), "extends": listed(use_case::EXTEND),
+    })
+}
+
+fn use_case_list(ctx: &mut C<'_>, p: &Params) -> R {
+    let store = &*ctx.doc;
+    let goals = if text(p, "owner").is_empty() {
+        all(store)
+    } else {
+        let owner = live_element_of(store, p, "owner")?;
+        if let Some(problem) = owner_problem(store, None, "", owner) {
+            return Err(owner_refusal(store, "", owner, problem, "owner"));
+        }
+        owned(store, owner)
+    };
+    Ok(json!({ "use_cases": goals.into_iter().map(|g| use_case_json(store, g)).collect::<Vec<Json>>() }))
+}
+
+fn owners_list(ctx: &mut C<'_>, p: &Params) -> R {
+    let store = &*ctx.doc;
+    let goal = goal_of(store, p)?;
+    let (name, current) = (name_of(store, goal), owner_of(store, goal));
+    let row = |(o, problem): (Obj, Option<OwnerProblem>)| {
+        let mut row = entry(store, o);
+        if let Some(fields) = row.as_object_mut() {
+            fields.insert("current".into(), Json::Bool(Some(o) == current));
+            fields.insert("allowed".into(), Json::Bool(problem.is_none()));
+            if let Some(problem) = problem {
+                fields.insert("reason".into(), Json::String(problem_text(store, &name, o, problem)));
+            }
+        }
+        row
+    };
+    let owners: Vec<Json> = candidates(store, goal).into_iter().map(row).collect();
+    Ok(json!({
+        "use_case": uuid_of(store, goal)?, "owner": current.map(|o| entry(store, o)),
+        "path": crate::figures::owner_path(store, goal), "owners": owners,
+    }))
+}
+
+fn subject_add(ctx: &mut C<'_>, p: &Params) -> R {
+    let goal = goal_of(ctx.doc, p)?;
+    let subject = element_of(ctx.doc, p, "subject")?;
+    if let Some(refused) = crate::profiles::library_refusal(ctx.doc, "subject", subject) {
+        return Err(refused);
+    }
+    if let Some(why) = crate::templates::parameter_element_why(ctx.doc, subject) {
+        return Err(refuse_for("subject", why));
+    }
+    let class = ctx.doc.class_of(subject).map_err(fail)?;
+    if !can_be_subject(class) {
+        let kind = with_article(&crate::contexts::kind_word(ctx.doc, subject, class));
+        let said = format!("{} is {kind}, which offers no use cases; a subject is a class or a component", name_or_id(ctx.doc, subject));
+        return Err(refuse_unseen("subject", said));
+    }
+    if subjects(ctx.doc, goal).contains(&subject) {
+        let said = format!("{} is a subject of {} already", name_or_id(ctx.doc, subject), name_of(ctx.doc, goal));
+        return Err(refuse_unseen("subject", said));
+    }
+    ctx.doc.push(goal, use_case::SUBJECT, Value::Ref(subject)).map_err(fail)?;
+    Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
+}
+
+fn subject_remove(ctx: &mut C<'_>, p: &Params) -> R {
+    let goal = goal_of(ctx.doc, p)?;
+    let subject = live_element_of(ctx.doc, p, "subject")?;
+    if !subjects(ctx.doc, goal).contains(&subject) {
+        let said = format!("{} is no subject of {}", name_or_id(ctx.doc, subject), name_of(ctx.doc, goal));
+        return Err(refuse_unseen("subject", said));
+    }
+    ctx.doc.remove_value(goal, use_case::SUBJECT, &Value::Ref(subject)).map_err(fail)?;
+    Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
+}
+
+pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
+    vec![
+        cmd!(
+            "uml.use-case.add",
+            "Add use case",
+            &["Use case"],
+            None,
+            concat!(
+                "owner: string; the id of the one element that owns it: a package, or a class, an interface, an enumeration, a data type, a primitive type, an association class, an actor or another use case of the model's own; never a built-in type, a template parameter, a stereotype, a profile, an association or an object\n",
+                "name: string; the goal it names, such as Reserve a book, free among the owner's use cases whatever the case; an element of another kind there may have it"
+            ),
+            has_packages,
+            use_case_add
+        ),
+        cmd!(
+            "uml.use-case.rename",
+            "Rename use case",
+            &["Use case"],
+            None,
+            "use_case: string; the use case's id\nname: string; the new name, free among its owner's use cases whatever the case",
+            has_packages,
+            use_case_rename
+        ),
+        cmd!(
+            "uml.use-case.move",
+            "Move use case",
+            &["Use case"],
+            None,
+            concat!(
+                "use_case: string; the use case's id; only its owner changes: it keeps its id, its name, its description, its subjects, its extension points, its relationships, the use cases inside it and its place on every diagram\n",
+                "owner: string; the id of its new owner, any owner uml.use-case.add takes, where its name is free among the use cases whatever the case; never itself nor one inside it; deleting a classifier, an actor or a use case that owns it deletes it too, while deleting a package that lies in another package moves it up into that one"
+            ),
+            has_packages,
+            use_case_move
+        ),
+        cmd!(
+            query "uml.use-case.list",
+            "List use cases",
+            &["Use case"],
+            None,
+            "owner: string = \"\"; the id of a package, a classifier, an actor or a use case, for those it owns itself, not those further inside; nothing for every use case of the model; each with its id, its name, its description, its owner, the names of its owners from the root down (path), its subjects, which are the classes and components that offer it, and its extension points, includes and extends",
+            always,
+            use_case_list
+        ),
+        cmd!(
+            query "uml.use-case.owners",
+            "List a use case's possible owners",
+            &["Use case"],
+            None,
+            "use_case: string; the use case's id; its owner, the names of its owners from the root down (path) and every package, classifier, actor and use case it may be moved to, each allowed or with the reason it may not, those inside it left out",
+            has_packages,
+            owners_list
+        ),
+        cmd!(
+            "uml.use-case.subject.add",
+            "Add subject",
+            &["Use case"],
+            None,
+            "use_case: string; the use case's id; its owner stays\nsubject: string; the id of a class or a component that offers it, not a subject of it yet",
+            has_packages,
+            subject_add
+        ),
+        cmd!(
+            "uml.use-case.subject.remove",
+            "Remove subject",
+            &["Use case"],
+            None,
+            "use_case: string; the use case's id; its owner and its other subjects stay\nsubject: string; the id of one of its subjects, which stays in the model",
+            has_packages,
+            subject_remove
+        ),
+    ]
+}

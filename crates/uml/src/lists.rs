@@ -7,7 +7,7 @@ use crate::{
     PARAMETER, PRIMITIVE_TYPE, PROFILE_APPLICATION, PROPERTY, REALIZATION, SLOT, SUBSTITUTION, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION,
     USAGE, association, behaviored_classifier, class, classifier, classifier_template_parameter, comment, constraint, data_type, dependency, element,
     enumeration, expression, generalization, generalization_set, instance_specification, instance_value, interface, namespace, opaque_expression,
-    operation, package, property, redefinable_template_signature, slot, template_binding, template_signature, templateable_element,
+    operation, package, property, redefinable_template_signature, slot, template_binding, template_signature, templateable_element, use_case,
 };
 
 pub const LISTS: &[(PropId, ListRule)] = &[
@@ -22,6 +22,12 @@ pub const LISTS: &[(PropId, ListRule)] = &[
     (interface::OWNED_ATTRIBUTE, ListRule::Additions),
     (interface::OWNED_OPERATION, ListRule::Additions),
     (interface::NESTED_CLASSIFIER, ListRule::Additions),
+    (classifier::OWNED_USE_CASE, ListRule::Additions),
+    (use_case::EXTENSION_POINT, ListRule::Additions),
+    (use_case::INCLUDE, ListRule::Additions),
+    (use_case::EXTEND, ListRule::Additions),
+    (use_case::SUBJECT, ListRule::NoOrder),
+    (classifier::USE_CASE, ListRule::NoOrder),
     (data_type::OWNED_ATTRIBUTE, ListRule::Additions),
     (data_type::OWNED_OPERATION, ListRule::Additions),
     (templateable_element::TEMPLATE_BINDING, ListRule::Additions),

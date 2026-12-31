@@ -46,18 +46,32 @@ pub fn nested(store: &Store, owner: Obj) -> Vec<Obj> {
         .collect()
 }
 
-pub fn nested_within(store: &Store, owner: Obj) -> Vec<Obj> {
+fn within(store: &Store, owner: Obj, each: fn(&Store, Obj) -> Vec<Obj>) -> Vec<Obj> {
     let mut seen = std::collections::BTreeSet::from([owner]);
     let mut out = Vec::new();
-    let mut stack: Vec<Obj> = nested(store, owner).into_iter().rev().collect();
+    let mut stack: Vec<Obj> = each(store, owner).into_iter().rev().collect();
     while let Some(c) = stack.pop() {
         if !seen.insert(c) {
             continue;
         }
         out.push(c);
-        stack.extend(nested(store, c).into_iter().rev());
+        stack.extend(each(store, c).into_iter().rev());
     }
     out
+}
+
+pub fn nested_within(store: &Store, owner: Obj) -> Vec<Obj> {
+    within(store, owner, nested)
+}
+
+pub fn held(store: &Store, owner: Obj) -> Vec<Obj> {
+    let mut out = crate::use_cases::owned(store, owner);
+    out.extend(nested(store, owner));
+    out
+}
+
+pub fn held_within(store: &Store, owner: Obj) -> Vec<Obj> {
+    within(store, owner, held)
 }
 
 pub fn classifier_owner(store: &Store, c: Obj) -> Option<Obj> {
@@ -70,14 +84,18 @@ pub fn is_nested(store: &Store, c: Obj) -> bool {
     classifier_owner(store, c).is_some()
 }
 
+fn holder(store: &Store, o: Obj) -> Option<Obj> {
+    classifier_owner(store, o).or_else(|| crate::use_cases::classifier_owner(store, o))
+}
+
 pub fn owner_of(store: &Store, c: Obj) -> Option<Obj> {
-    classifier_owner(store, c).or_else(|| crate::commands::package_of(store, c))
+    holder(store, c).or_else(|| crate::commands::package_of(store, c))
 }
 
 pub fn home_package(store: &Store, c: Obj) -> Option<Obj> {
     let mut at = c;
     for _ in 0..MAX_DEPTH {
-        match classifier_owner(store, at) {
+        match holder(store, at) {
             Some(owner) => at = owner,
             None => return crate::commands::package_of(store, at),
         }
@@ -85,15 +103,23 @@ pub fn home_package(store: &Store, c: Obj) -> Option<Obj> {
     None
 }
 
-pub fn owner_chain(store: &Store, c: Obj) -> Vec<Obj> {
+fn up(store: &Store, o: Obj, owner: fn(&Store, Obj) -> Option<Obj>) -> Vec<Obj> {
     let mut out = Vec::new();
-    let mut at = c;
-    while let Some(owner) = classifier_owner(store, at).filter(|o| out.len() < MAX_DEPTH && !out.contains(o)) {
-        out.push(owner);
-        at = owner;
+    let mut at = o;
+    while let Some(next) = owner(store, at).filter(|o| out.len() < MAX_DEPTH && !out.contains(o)) {
+        out.push(next);
+        at = next;
     }
     out.reverse();
     out
+}
+
+pub fn owners(store: &Store, o: Obj) -> Vec<Obj> {
+    up(store, o, owner_of)
+}
+
+pub fn owner_chain(store: &Store, c: Obj) -> Vec<Obj> {
+    up(store, c, holder)
 }
 
 pub fn qualified_name(store: &Store, c: Obj) -> String {
@@ -266,7 +292,7 @@ fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-fn entry(store: &Store, c: Obj) -> Json {
+pub(crate) fn entry(store: &Store, c: Obj) -> Json {
     json!({ "id": uuid_of(store, c).unwrap_or_default(), "kind": what(store, c).replace(' ', "_"), "name": name_of(store, c) })
 }
 

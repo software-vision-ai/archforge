@@ -155,7 +155,7 @@ pub fn dropped_by(store: &Store, objs: &[Obj]) -> Vec<Dropped> {
         let nested = class == Some(PACKAGE) && crate::commands::package_of(store, o).is_some();
         roots.push((o, !nested));
         match class {
-            Some(c) if crate::is_classifier(c) => classes.push(o),
+            Some(c) if crate::use_cases::is_owning_classifier(store, c) => classes.push(o),
             Some(c) if c == PACKAGE && !nested => classes.extend(crate::commands::classifiers_within(store, o)),
             _ => {}
         }

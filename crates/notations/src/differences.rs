@@ -194,6 +194,8 @@ impl fmt::Display for ClassifyError {
 
 impl std::error::Error for ClassifyError {}
 
+const MOVED_ALONE: [ClassId; 2] = [archforge_uml::ACTOR, archforge_uml::USE_CASE];
+
 fn kinds_between(
     (old, old_rows): (&Store, &Rows),
     (new, new_rows): (&Store, &Rows),
@@ -216,15 +218,16 @@ fn kinds_between(
             kinds.insert((id, table.class), kind);
         }
     }
-    for (list, changes) in junctions.iter().zip(&found.lists) {
+    for (list, changes) in junctions.iter().zip(&found.lists).filter(|(list, _)| list.prop != archforge_uml::classifier::USE_CASE) {
         for change in changes {
             let mut own = false;
             for value in change.added.iter().chain(&change.removed) {
                 match value {
                     Cell::Id(id) if came_or_went.contains(id) => {}
-                    Cell::Id(id) if actor_moved(old, new, *id, list.prop) => {
-                        kinds.entry((*id, archforge_uml::ACTOR)).or_insert(ChangeKind::Changed);
-                    }
+                    Cell::Id(id) => match moved(old, new, *id, list.prop) {
+                        Some(class) => _ = kinds.entry((*id, class)).or_insert(ChangeKind::Changed),
+                        None => own = true,
+                    },
                     _ => own = true,
                 }
             }
@@ -236,12 +239,15 @@ fn kinds_between(
     Ok(kinds)
 }
 
-fn actor_moved(old: &Store, new: &Store, id: Uuid, held: PropId) -> bool {
+fn moved(old: &Store, new: &Store, id: Uuid, held: PropId) -> Option<ClassId> {
     let home = |store: &Store| {
-        let actor = store.by_uuid(id).filter(|o| store.class_of(*o).ok() == Some(archforge_uml::ACTOR))?;
-        store.container(actor).ok()?.filter(|(_, prop)| *prop == held).and_then(|(up, _)| store.uuid(up).ok())
+        let o = store.by_uuid(id)?;
+        let class = store.class_of(o).ok().filter(|c| MOVED_ALONE.contains(c))?;
+        let (up, list) = store.container(o).ok()??;
+        Some((class, store.uuid(up).ok()?, list))
     };
-    home(old).zip(home(new)).is_some_and(|(was, is)| was != is)
+    let ((class, was, from), (_, is, to)) = home(old).zip(home(new))?;
+    (was != is && [from, to].contains(&held)).then_some(class)
 }
 
 pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: impl Fn(&mut Store)) -> Result<Vec<Difference>, ClassifyError> {

@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use std::collections::BTreeSet;
+
 use archforge_engine::EngineError;
 use archforge_mof::rows::{self, Cell, Rows};
 use archforge_mof::{ClassId, DataKind, PropId, Store, TypeRef, Uuid, Value};
@@ -360,7 +362,7 @@ fn a_uml_element_is_related_through_its_members_references() {
     assert!(related(&before, &after, &status).contains(&uuid(&total)), "who uses it");
     assert!(related(&after, &before, &order).contains(&uuid(&status)), "on the before side alone");
     let once = related(&after, &after, &order);
-    assert_eq!(once.iter().collect::<std::collections::BTreeSet<_>>().len(), once.len(), "each once");
+    assert_eq!(once.iter().collect::<BTreeSet<_>>().len(), once.len(), "each once");
 }
 
 #[test]
@@ -586,6 +588,75 @@ fn an_actor_moved_is_a_change_of_the_actor() {
     run(&mut s, "element.remove", json!({ "ids": [desk] }));
     let found = differences(&before, &state(&s));
     assert_eq!(areas(&found), [(desk, Area::Model, ChangeKind::Removed), changed(&member)], "out of a package removed since");
+}
+
+#[test]
+fn a_use_case_moved_is_one_change_of_the_use_case() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Kiosk" }));
+    let add = |s: &mut Session, owner: &String, name: &str| run(s, "uml.use-case.add", json!({ "owner": owner, "name": name }));
+    let to = |s: &mut Session, goal: &String, owner: &String| run(s, "uml.use-case.move", json!({ "use_case": goal, "owner": owner }));
+    let [lend, run_it] = [(&desk, "Lend"), (&shop, "Run")].map(|(owner, name)| add(&mut s, owner, name));
+    let scan = add(&mut s, &lend, "Scan");
+    let changed = |id: &String| (id.clone(), Area::Model, ChangeKind::Changed);
+    let steps = [
+        (&shop, "Shop", "Library/Library/Shop"),
+        (&kiosk, "Kiosk", "Library/Library/Desk/Kiosk"),
+        (&run_it, "Run", "Library/Library/Shop/Run"),
+        (&desk, "Desk", "Library/Library/Desk"),
+    ];
+    let mut was = "Desk";
+    for (owner, is, path) in steps {
+        let before = state(&s);
+        to(&mut s, &lend, owner);
+        let after = state(&s);
+        let moved = differences(&before, &after);
+        assert_eq!(areas(&moved), [changed(&lend)], "{path}");
+        assert_eq!((moved[0].name.as_deref(), moved[0].path.join("/").as_str(), moved[0].class), (Some("Lend"), path, archforge_uml::USE_CASE));
+        let card = sides(&before, &after, &lend);
+        let owner = |of: &[CardList]| lists(of).last().unwrap().1.clone();
+        assert_eq!(owner(&card.lists.before), [(said(was), Some(ChangeKind::Changed))]);
+        assert_eq!(owner(&card.lists.after), [(said(is), Some(ChangeKind::Changed))]);
+        was = is;
+    }
+    let before = state(&s);
+    to(&mut s, &lend, &kiosk);
+    to(&mut s, &scan, &shop);
+    run(&mut s, "uml.class.move", json!({ "class": kiosk, "package": shop }));
+    let found = differences(&before, &state(&s));
+    assert!(found.iter().all(|d| d.kind == ChangeKind::Changed), "{found:?}");
+    let ids: BTreeSet<String> = areas(&found).into_iter().map(|(id, ..)| id).collect();
+    assert_eq!(ids, BTreeSet::from([desk, shop, lend, scan]), "the class's move is its packages'");
+}
+
+#[test]
+fn a_use_case_made_renamed_described_offered_and_removed_is_listed_as_a_use_case() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk" }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Kiosk" }));
+    let mut at = state(&s);
+    let mut step = |s: &Session| {
+        let now = state(s);
+        let found = differences(&at, &now);
+        at = now;
+        found.iter().map(|d| (d.class, d.kind, d.name.clone().unwrap(), d.path.join("/"))).collect::<Vec<_>>()
+    };
+    let goal = |kind, name: &str| vec![(archforge_uml::USE_CASE, kind, name.to_string(), "Library/Library/Desk/Kiosk".to_string())];
+    let lend = run(&mut s, "uml.use-case.add", json!({ "owner": kiosk, "name": "Lend" }));
+    assert_eq!(step(&s), goal(ChangeKind::Added, "Lend"));
+    run(&mut s, "uml.use-case.rename", json!({ "use_case": lend, "name": "Lend a book" }));
+    assert_eq!(step(&s), goal(ChangeKind::Changed, "Lend a book"));
+    for command in ["uml.use-case.subject.add", "uml.use-case.subject.remove"] {
+        run(&mut s, command, json!({ "use_case": lend, "subject": kiosk }));
+        assert_eq!(step(&s), goal(ChangeKind::Changed, "Lend a book"), "{command}: the link is the use case's");
+    }
+    run(&mut s, "element.describe", json!({ "element": lend, "text": "Takes it home." }));
+    let [(_, ChangeKind::Added, text, path)] = &step(&s)[..] else { panic!("its description alone") };
+    assert_eq!((text.as_str(), path.as_str()), ("Takes it home.", "Library/Library/Desk/Kiosk/Lend a book"));
+    run(&mut s, "element.remove", json!({ "ids": [lend] }));
+    let gone = step(&s);
+    assert!(gone.iter().any(|g| *g == goal(ChangeKind::Removed, "Lend a book")[0]), "{gone:?}");
 }
 
 #[test]

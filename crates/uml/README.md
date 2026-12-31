@@ -15,7 +15,8 @@ with their attributes and operations; skills on packages, classes, attributes an
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
-case; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
+OwnerProblem}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -126,7 +127,7 @@ words, which the agents' instructions and the manual say too), wherever the mode
 holds it, but neither the hidden UML library's elements nor what a template parameter owns; `problem` why another element is
 none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
 `is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go), `nesting::{specs, nested,
-nested_within, classifier_owner, owner_of, home_package, owner_chain, qualified_name, names_under, classifier_clash,
+nested_within, held, held_within, classifier_owner, owner_of, owners, home_package, owner_chain, qualified_name, names_under, classifier_clash,
 owner_problem, problem_text, candidates, can_own, can_nest, is_nested, OwnerProblem, OWNERS, NESTABLE, KINDS, NO_OWNERS}` (AR-132:
 `uml.nested.add`, `uml.classifier.set-owner`, `uml.nested.list`, `uml.classifier.owners`; a class, an interface, an
 enumeration or a data type in a class's, an interface's or an association class's `nestedClassifier`, its home package its
@@ -338,7 +339,7 @@ in its `name` slot, its ends moved by `uml.relationship.reconnect`; a classifier
 while the binding stays (`argument_removal_problem`, which gives the refusal and its reason typed); gone with its bound element or its template), `commands::going_with` (the relationships that go with classifiers, an association class's own
 among them, the bindings they own, and the bindings to a template), `names::{kind, clash, CLASSIFIER}` (AR-208: which elements may share a
 name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
-property, an operation, a parameter, a literal, a generalization set and an actor each one of their own, relationships and constraints
+property, an operation, a parameter, a literal, a generalization set, an actor and a use case each one of their own, relationships and constraints
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
 one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
 `archforge_mof::claims`: a template parameter's name in its template, an object's slot for a feature, one relationship of a
@@ -697,6 +698,21 @@ alone. `uml.package.list` gives each package's `path`, the names of its owners f
 as its card's `owner_path` (AR-564). `uml.package.move` changes a package's owner alone (Decision
 26, AR-567): every appearance stays where it is under its id, with its notes' links, the default
 bindings stay as they were, and none is added to the new owner's diagram.
+
+**Use cases** (AR-973). A use case is a UML `UseCase` that one element owns: a package in its `packagedElement`, or a
+classifier of the model in its `ownedUseCase`, which its kind alone decides (`use_cases::is_owning_classifier`: every class
+that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
+change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
+answer to whether an element may own it, `problem_text` says why not and `candidates` lists every element that could; the
+commands that add, move and list owners all read them. A move changes the owner alone, and is refused for itself, for an
+owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
+UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member
+of `CLASSIFIERS`, so it types nothing and joins no relationship, object, template, constraint or skill, and the
+`uml.nested.*` and `uml.classifier.*` commands do not take it. What walks what a classifier holds reads
+`nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
+classifiers alone; `nesting::owners` gives all owners of an element from the root down, whichever way each holds the next.
+Removing a classifier removes the use cases inside it at any depth with the includes and extends at them; removing a
+package hands them up. No diagram shows one yet.
 
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`

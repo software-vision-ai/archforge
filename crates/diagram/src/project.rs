@@ -15,8 +15,19 @@ pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
 
 pub fn of_class_problem<N: Notation + ?Sized>(notation: &N, store: &Store, kind: &str, element: Obj) -> Option<String> {
     let class = store.class_of(element).ok();
-    let named = class.map(|c| store.universe().class_name(c).to_lowercase()).unwrap_or_default();
+    let named = class.map(|c| class_words(store, c)).unwrap_or_default();
     (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("{} is not of {}", a_diagram(kind), with_article(&named)))
+}
+
+pub fn class_words(store: &Store, class: ClassId) -> String {
+    let mut out = String::new();
+    for c in store.universe().class_name(class).chars() {
+        if c.is_uppercase() && !out.is_empty() {
+            out.push(' ');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
 }
 
 pub fn with_article(what: &str) -> String {
@@ -679,7 +690,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Describe",
             &["Edit"],
             None,
-            "element: string; the id of an ER element, or of a UML package, classifier, actor, attribute, operation, literal or relationship\ntext: string = \"\"; its description, or nothing to clear it",
+            "element: string; the id of an ER element, or of a UML package, classifier, actor, use case, attribute, operation, literal or relationship\ntext: string = \"\"; its description, or nothing to clear it",
             has_elements,
             element_describe
         ),
