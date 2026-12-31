@@ -193,7 +193,12 @@ impl NewElement {
     fn follow(&mut self, uis: &[&'static dyn NotationUi], store: &Store, token: Revision, ctx: &egui::Context) {
         let read_for = (token, language());
         if self.read_for != read_for {
-            self.owners = OwnerList::of((self.kind.owners)(uis, store));
+            let rows = (self.kind.owners)(uis, store);
+            if self.read_for.1 == read_for.1 {
+                self.owners.reread(rows);
+            } else {
+                self.owners = OwnerList::of(rows);
+            }
             self.read_for = read_for;
         }
         let Owner::Chosen(chosen) = &mut self.owner else { return };

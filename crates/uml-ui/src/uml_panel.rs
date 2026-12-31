@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value, same_name};
 use archforge_uml::members::{BUILT_IN, attributes, operations, parameters};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -15,7 +17,7 @@ use archforge_shell_api::panels::{
     self, FIELD, PAD, PATH_SEP, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx,
     text_field_cx,
 };
-use archforge_shell_api::search::Typed;
+use archforge_shell_api::search::{Folded, Typed, fold};
 use archforge_shell_api::widgets;
 
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
@@ -789,8 +791,8 @@ impl OwnerRow {
         widgets::row_name([self.path.join(PATH_SEP).as_str(), self.kind()])
     }
 
-    fn matches(&self, wanted: &Typed) -> bool {
-        wanted.in_any(&self.path.iter().map(String::as_str).chain([self.kind()]).collect::<Vec<_>>())
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        self.path.iter().map(String::as_str).chain([self.kind()])
     }
 }
 
@@ -804,25 +806,37 @@ struct Left {
     icons: Vec<&'static ux::Icon>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub(crate) struct OwnerList {
     rows: Vec<OwnerRow>,
+    folded: HashMap<String, Folded>,
     narrowed: Option<(String, Left)>,
 }
 
 impl OwnerList {
     pub(crate) fn of(rows: Vec<OwnerRow>) -> OwnerList {
-        OwnerList { rows, narrowed: None }
+        OwnerList { rows, ..OwnerList::default() }
+    }
+
+    pub(crate) fn reread(&mut self, rows: Vec<OwnerRow>) {
+        self.rows = rows;
+        self.narrowed = None;
     }
 
     pub(crate) fn row(&self, id: Uuid) -> Option<&OwnerRow> {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    fn left(&self, by: &str) -> Left {
+    fn left(&mut self, by: &str) -> Left {
         let wanted = Typed::words(&by.replace(['›', '·'], " "));
+        for text in self.rows.iter().filter(|_| !wanted.is_empty()).flat_map(OwnerRow::texts) {
+            if !self.folded.contains_key(text) {
+                self.folded.insert(text.to_string(), fold(text));
+            }
+        }
+        let found = |row: &&OwnerRow| wanted.in_folded(&row.texts().filter_map(|text| self.folded.get(text)).collect::<Vec<_>>());
         let mut left = Left::default();
-        for row in self.rows.iter().filter(|row| row.matches(&wanted)) {
+        for row in self.rows.iter().filter(found) {
             left.of.push(row.id);
             left.ids.push(row.id.to_string());
             left.items.push(row.path.join(PATH_SEP));
@@ -835,9 +849,13 @@ impl OwnerList {
 
     pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
         let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
-        let (_, left) = match self.narrowed.take().filter(|(by, _)| *by == filter) {
+        let kept = self.narrowed.take().filter(|(by, _)| *by == filter);
+        let (_, left) = &*match kept {
             Some(kept) => self.narrowed.insert(kept),
-            None => self.narrowed.insert((filter.clone(), self.left(&filter))),
+            None => {
+                let left = self.left(&filter);
+                self.narrowed.insert((filter.clone(), left))
+            }
         };
         if changed {
             panels::menu_reach(cx.panels, id, (!filter.is_empty() && !left.of.is_empty()).then_some(0));

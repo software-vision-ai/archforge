@@ -7,7 +7,7 @@ use super::new_actor::{
     wheel,
 };
 use super::toolbars::press;
-use super::use_case_contexts::{SIZE, at, doc, library, prepared, reopened, run, select, tap, typed, undo};
+use super::use_case_contexts::{SIZE, at, doc, elements_10_000, library, prepared, reopened, run, select, slowest, tap, typed, undo};
 use super::*;
 use archforge_mof::Uuid;
 use archforge_shell_api::canvas::Tool;
@@ -1055,4 +1055,64 @@ fn the_form_is_whole_in_every_language_and_a_small_window() {
             assert!(lang.code == "en" || !gone.contains("Choose another"), "{at}: {gone}");
         }
     }
+}
+
+#[test]
+#[ignore = "a measurement, in release"]
+fn ten_thousand_owners_open_and_narrow_within_one_screen_refresh() {
+    const JUDGED: [&str; 4] = ["the form opened", "the list opened", "a letter typed", "the next row"];
+    let (mut h, packages, classes) = elements_10_000();
+    diagram_of(&mut h, &packages[42], "Goals");
+    let one = |key, pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let mut times: std::collections::BTreeMap<&str, Vec<f64>> = std::collections::BTreeMap::new();
+    for n in 0..24 {
+        let with_form = n % 2 == 0;
+        if with_form {
+            press(&mut h, TOOL);
+            let spot = free_spot(&h);
+            let button = |pressed| Event::PointerButton { pos: spot, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            h.input_mut().events.extend([Event::PointerMoved(spot), button(true), button(false)]);
+            times.entry("the form opened").or_default().push(slowest(&mut h));
+            assert!(is_open(&h));
+            tap(&mut h, Key::Tab);
+            for (when, key) in [("the list opened", Key::Enter), ("the next row", Key::ArrowDown)] {
+                h.input_mut().events.extend([one(key, true), one(key, false)]);
+                times.entry(when).or_default().push(slowest(&mut h));
+            }
+            for letter in ["e", "n", "t"] {
+                h.event(Event::Text(letter.into()));
+                times.entry("a letter typed").or_default().push(slowest(&mut h));
+            }
+            let first = rows_under(&h, OWNER).first().map(|(_, said)| said.clone());
+            assert_eq!(first.as_deref(), Some("Commerce platform › Area 00 › Entity 0000 · Class"));
+        }
+        let class = &classes[n * 79 + 1];
+        for (command, params) in [
+            ("uml.class.rename", json!({ "class": class, "name": format!("Other {n}") })),
+            ("uml.class.move", json!({ "class": class, "package": packages[n + 50] })),
+            ("edit.undo", json!({})),
+            ("edit.undo", json!({})),
+        ] {
+            archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
+            let when = if with_form { "an agent's change under the list" } else { "an agent's change without the form" };
+            times.entry(when).or_default().push(slowest(&mut h));
+        }
+        assert_eq!(is_open(&h), with_form);
+        if with_form {
+            tap(&mut h, Key::Escape);
+            tap(&mut h, Key::Escape);
+        }
+    }
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("NEW USE CASE FRAMES ({build}), 10,000 elements; the bar is 16 ms for {JUDGED:?}:");
+    let mut over = Vec::new();
+    for (when, mut t) in times {
+        t.sort_by(f64::total_cmp);
+        let judged = t[t.len() * 95 / 100];
+        println!("{when}: median {:.3} ms, judged {judged:.3} ms, range {:.3} to {:.3} ms", t[t.len() / 2], t[0], t[t.len() - 1]);
+        if JUDGED.contains(&when) && judged > 16.0 {
+            over.push(format!("{when}: {judged:.3} ms"));
+        }
+    }
+    assert!(over.is_empty(), "longer than one screen refresh: {over:?}");
 }

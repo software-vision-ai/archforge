@@ -1134,7 +1134,7 @@ fn context_reads_as_a_text_field() {
     assert!(h.output().platform_output.ime.is_none(), "with the list closed nothing is typed into");
 }
 
-fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
+pub(super) fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
     let mut h = workspace_harness(ThemeKind::Light, SIZE);
     let s = h.state_mut().session.as_mut().unwrap();
     let mut add = |cmd: &str, params: Json| s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap().to_string();
@@ -1147,7 +1147,7 @@ fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
     (h, packages, classes)
 }
 
-fn slowest(h: &mut Harness<'static, Shell>) -> f64 {
+pub(super) fn slowest(h: &mut Harness<'static, Shell>) -> f64 {
     [(); 3].map(|()| frame(h)).into_iter().fold(0.0, f64::max)
 }
 

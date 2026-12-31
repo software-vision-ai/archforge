@@ -48,7 +48,7 @@ of the curve, so that a press beside it is the canvas's, AR-973; its Actor and U
 the ids, the command and who may own one, a package for an actor, any package or classifier for a use case. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, takes its rows, each a path with a kind and an icon
-where the elements offered are of several kinds, and is the list every package select opens too) and the UML structure diagram's kind
+where the elements offered are of several kinds, folds each name once for what is typed, and is the list every package select opens too) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
