@@ -57,6 +57,7 @@ pub struct MoveUseCase {
     goal: Uuid,
     to: Proposed,
     refused: Option<Refused>,
+    drawn: bool,
     back: Option<egui::Id>,
     menu: MenuKept,
 }
@@ -78,16 +79,16 @@ pub(crate) fn drop_refused(store: &Store, goal: Obj, owner: Obj) -> bool {
 pub(crate) fn dropped(cx: &mut Ctx, params: &Json) {
     let id = |key: &str| params.get(key)?.as_str().and_then(Uuid::parse);
     if let (Some(goal), Some(owner)) = (id("use_case"), id("owner")) {
-        open(cx, goal, owner, None);
+        open(cx, goal, owner);
     }
 }
 
-pub(crate) fn open(cx: &mut Ctx, goal: Uuid, owner: Uuid, back: Option<egui::Id>) {
+pub(crate) fn open(cx: &mut Ctx, goal: Uuid, owner: Uuid) {
     cx.canvas.notice = None;
     let Some(called) = cx.session.as_ref().and_then(|s| Some(archforge_core::name_of(s.doc(), s.doc().by_uuid(owner)?))) else { return };
     let to = Proposed::Chosen { id: owner, called };
     if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.move_use_case = Some(MoveUseCase { goal, to, refused: None, back, menu: MenuKept::default() });
+        uml.move_use_case = Some(MoveUseCase { goal, to, refused: None, drawn: false, back: None, menu: MenuKept::default() });
     }
 }
 
@@ -269,9 +270,6 @@ fn give_back(cx: &mut Ctx, ui: &egui::Ui) {
 
 pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let Some(mut open) = uml_mut(cx.notation_states).and_then(|uml| uml.move_use_case.take()) else { return give_back(cx, ui) };
-    if cx.looking_only {
-        return close(cx, ui, None);
-    }
     let Some(at) = cx.session.as_ref().map(|s| (s.token(), s.read_only())) else { return };
     let shown = owners(cx, open.goal).and_then(|owners| {
         let shown = open.read(cx.notation_uis, cx.session.as_ref()?.doc(), &owners.list, at)?;
@@ -281,6 +279,9 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         cx.canvas.notice = Some(tr("The use case was removed, so nothing was moved."));
         return close(cx, ui, None);
     };
+    if !std::mem::replace(&mut open.drawn, true) {
+        open.back = ui.memory(|m| m.focused());
+    }
     let window = ui.ctx().content_rect();
     let p = *p;
     let title = fmt(&if shown.said.is_ok() { tr("Move {name}") } else { tr("Cannot move {name}") }, &[("name", &shown.name)]);

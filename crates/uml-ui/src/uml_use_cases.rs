@@ -173,8 +173,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
         let picked = owners.list.menu(cx, ui, p, field, OWNER_ID, current);
         owners.keep(cx);
         if let Some(to) = picked.filter(|to| Some(*to) != current) {
-            let back = ui.memory(|m| m.focused());
-            crate::uml_move_use_case::open(cx, id, to, back);
+            crate::uml_move_use_case::open(cx, id, to);
         }
     }
 }

@@ -853,11 +853,37 @@ fn the_dialog_waits_while_the_project_is_busy_and_goes_with_a_switch() {
         h.state_mut().open_project(archforge_ui_egui::Opened {
             name: "Another".into(),
             path: "/tmp/Another.archforge".into(),
-            model: Some(before),
+            model: Some(before.clone()),
             ..Default::default()
         });
         h.run();
         assert!(!is_open(&h), "{theme:?}: another project");
+        h.state_mut().activate(0);
+        h.run();
+        assert_eq!(rows_now(&h), before, "{theme:?}: back in the first project");
+        assert!(!is_open(&h), "{theme:?}: it does not come back with its project");
+    });
+}
+
+#[test]
+fn a_version_is_shown_without_the_dialog_and_current_work_has_it_again() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = desk(theme, SIZE);
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let there = rows_now(&h);
+        propose(&mut h, IN_PROPERTIES, &made["Kiosk"]);
+        begin_hold(&mut h, "a version read");
+        assert_eq!(words(&h, HELD).as_deref(), Some("The project is busy"), "{theme:?}");
+        host.reads.lock().unwrap().remove(0).1.send(Ok(there.clone())).unwrap();
+        h.steps(4);
+        assert!(h.state().viewing().is_some() && !is_open(&h), "{theme:?}: the version is shown without it");
+        assert!(h.state_mut().back_to_current_work());
+        h.run();
+        assert_eq!((title(&h).as_str(), words(&h, HELD)), ("Move Reserve a book", None), "{theme:?}");
+        assert!(*rows_now(&h) == *there, "{theme:?}: nothing moved");
+        press(&mut h, MOVE);
+        assert_eq!(owner_of(&h, &made["Reserve"]), made["Kiosk"], "{theme:?}");
     });
 }
 

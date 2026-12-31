@@ -229,8 +229,9 @@ the next free number, its name ready to type. **New inside Desk ▸ Use case** d
 **+** adds one to the package of what is selected. Two use cases of one owner need different names, whatever
 the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. Drag its row onto a
 UML use case diagram to show the use case there, see
-[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). A row cannot be
-dragged to another owner yet. See also
+[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). Drag it onto a package,
+a class or another owner to move it there; Archforge asks first, see
+[Move a use case](05-uml-class-model.md#move-a-use-case). See also
 [Use cases in the model](05-uml-class-model.md#use-cases-in-the-model).
 
 <!-- picture: workspace-use-cases light | Models with use cases under the package Services, the actor Member, the class Kiosk and the use case Check a book out; Scan the book selected, with its owner and its two subjects in Properties -->
