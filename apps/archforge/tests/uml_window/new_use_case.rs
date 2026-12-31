@@ -1,7 +1,7 @@
 use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold};
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
-use super::new_actor::{Made, ROOMS, SERVICES, SHOP, SWITCHES, Window};
+use super::new_actor::{self, Made, ROOMS, SERVICES, SHOP, SWITCHES, Window};
 use super::new_actor::{
     a_project_with_goals, as_before, closed, diagram_of, figures, free_spot, goes_to, has_keyboard, rows_under, switched_with, undo_label, value,
     wheel,
@@ -350,6 +350,46 @@ fn escape_and_cancel_make_nothing() {
             assert_eq!((suggested(&h), owner(&h)), (twice("Use case 1"), package(SERVICES)), "{at}: it starts afresh");
         }
     });
+}
+
+#[test]
+fn undo_in_the_name_knows_nothing_of_the_form_before() {
+    let back = |h: &mut Window| key(h, Key::Z, Modifiers::COMMAND);
+    let retype = |h: &mut Window, text: &str| {
+        key(h, Key::A, Modifiers::COMMAND);
+        h.event(Event::Text(text.into()));
+        h.run_steps(90);
+    };
+    let forms = [[TOOL, NAME, CANCEL, CREATE], [new_actor::TOOL, new_actor::NAME, new_actor::CANCEL, new_actor::CREATE]];
+    for ([tool, name, cancel, create], suggests) in forms.into_iter().zip(["Use case 1", "Actor 1"]) {
+        for closing in ["Escape", "Cancel", "Create"] {
+            let (mut h, _, _) = crowded(ThemeKind::Light);
+            let open = |h: &mut Window, higher: f32| {
+                let spot = free_spot(h) - vec2(0.0, higher);
+                press(h, tool);
+                click(h, spot);
+                assert_eq!(value(h, name), suggests, "after {closing}");
+            };
+            open(&mut h, 0.0);
+            retype(&mut h, "Forgotten");
+            retype(&mut h, "Gone");
+            back(&mut h);
+            assert_eq!(value(&h, name), "Forgotten", "{suggests}: undo in the form itself");
+            match closing {
+                "Escape" => tap(&mut h, Key::Escape),
+                "Cancel" => press(&mut h, cancel),
+                _ => press(&mut h, create),
+            }
+            closed(&h, name, closing);
+            open(&mut h, 200.0);
+            let rows = rows_now(&h);
+            for _ in 0..3 {
+                back(&mut h);
+                assert_eq!(value(&h, name), suggests, "after {closing}: nothing typed before comes back");
+            }
+            assert!(*rows_now(&h) == *rows, "{suggests}, after {closing}: the model is as it was");
+        }
+    }
 }
 
 #[test]
