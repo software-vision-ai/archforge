@@ -19,7 +19,8 @@ pub(super) fn full(schema: &ModelSchema) -> (Session, Named) {
         run(&mut s, "uml.use-case.subject.add", json!({ "use_case": made["Lend a book"], "subject": made[subject] }));
     }
     s.execute("element.describe", &json!({ "element": made["Lend a book"], "text": "A member takes a book home." })).unwrap();
-    run(&mut s, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Lend a book"], "name": "Lending" }));
+    let lending = run(&mut s, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Lend a book"], "name": "Lending" }));
+    made.insert("Lending", lending);
     let mut st = archforge_notations::NOTATIONS.store(ids(1 << 30)).unwrap();
     rows::restore(&mut st, &rows_of(s.doc(), schema), schema.tables(), &schema.junctions()).unwrap();
     let [lend, check, renew] = ["Lend a book", "Check the card", "Renew a loan"].map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());

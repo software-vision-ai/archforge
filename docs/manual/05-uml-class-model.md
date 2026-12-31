@@ -2363,8 +2363,9 @@ nothing changes, and the canvas asks you to choose an existing package.
 
 ### Use cases in the model
 
-A *use case* is a goal that the system lets somebody reach, such as *Lend a book* or *Pay a fine*. For now
-use cases are in **Models**, in the search and in **Properties**; no diagram shows them yet.
+A *use case* is a goal that the system lets somebody reach, such as *Lend a book* or *Pay a fine*. Use cases
+are in **Models**, in the search and in **Properties**, and on UML use case diagrams, see
+[Use cases on a use case diagram](#use-cases-on-a-use-case-diagram).
 
 - **Owner.** One element owns each use case: a package, a class, an interface, an enumeration, a data type,
   a primitive type, an association class, an actor or another use case. A built-in type, a stereotype and
@@ -2381,7 +2382,7 @@ use cases are in **Models**, in the search and in **Properties**; no diagram sho
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
   select it. An agent adds and removes subjects.
 - **Delete one** from its row in **Models**. The use cases inside it go along, and so do the UML use case
-  diagrams of any of them.
+  diagrams of any of them, and the ellipses that show them on other diagrams.
 
 A use case is no type. It takes no part in a relationship, an object, a template, a constraint or a
 stereotype yet, and it carries no skills.
@@ -2416,8 +2417,8 @@ may come from any package of the model, and it stays in its own. The same actor 
 case diagrams as you like. It stays one actor with one row in **Models**, so a new name shows on all of
 them at once. Dropped on a diagram that shows it already, the actor is not added again: the figure that
 is there is selected and brought into view, and the canvas says *Already on this diagram*. Any other
-diagram, and a use case diagram for any other element, refuses what it does not show and says so on the
-canvas.
+kind of diagram refuses an actor, and a use case diagram refuses an element of a kind it does not show; the
+canvas says so.
 
 <!-- picture: workspace-actor-figures light | Three actors on a use case diagram: Member, selected, with a note linked to it, Student member, and one whose long name takes three lines -->
 
@@ -2433,6 +2434,31 @@ dashed line to select it, up to the figure or its name; Delete then removes the 
 Delete takes a figure off the diagram and leaves the actor in the model and on the other diagrams.
 Shift+Delete, or **Delete from the model…** in the figure's menu, deletes the actor from the model; the question
 before it says how many diagrams show it. Undo brings it back with all its figures.
+
+### Use cases on a use case diagram
+
+Drag a use case from **Models** onto a UML use case diagram to show it there. It stands where you let go, an
+ellipse with its name inside. The use case may belong to any package, class or other owner, and it stays with
+that owner: a diagram only shows it. The same use case may stand on as many use case diagrams as you like, once
+on each. Dropped on a diagram that shows it already, it is not added again: the ellipse that is there is selected
+and brought into view, and the canvas says *Already on this diagram*. A UML structure diagram shows no use cases
+and says so on the canvas. The toolbar has no tool for a use case yet, so make it in **Models** first.
+
+<!-- picture: workspace-use-case-figures light | A use case diagram with the actor Member and three use cases: Lend a book, selected, with a note linked to it, Check a book out, and one whose long name takes three lines and ends in … -->
+
+Select an ellipse to see the use case's **Properties**, as from its row in **Models**. Double-click it, or press
+F2, to rename the use case in the ellipse. A long name takes as many lines as fit inside the curve and then ends
+in …; make the ellipse larger, or rest the pointer on it, to read the name whole.
+
+Where an ellipse stands, its size and its colours in **Appearance** belong to that one diagram. Drag a
+handle to make it wider, taller or both. **Arrange diagram** lays ellipses and actors out so that none covers another.
+**Link note** joins a note to a use case, and the dashed line ends at the curve. The corners beside the curve are
+canvas: a click there selects the diagram, or what else shows there, and not the use case.
+
+Delete takes an ellipse off the diagram and leaves the use case in the model and on the other diagrams.
+Shift+Delete, or **Delete from the model…** in the ellipse's menu, deletes the use case with the use cases inside
+it; the question before it says how many diagrams show it. Undo brings all of it back. A use case that an agent
+moves to another owner keeps its ellipses on every diagram as they are.
 
 ### Forbidding subclasses: final
 
@@ -3336,7 +3362,7 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors and notes, and no use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
+actors, use cases and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
 drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
@@ -3348,7 +3374,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
-| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models** and found by the search. An agent moves them and sets their subjects. No diagram shows them yet, and extension points, `«include»` and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and shown on any number of UML use case diagrams as an ellipse. An agent moves them and sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

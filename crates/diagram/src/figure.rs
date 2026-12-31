@@ -1,6 +1,6 @@
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::grid::Rect;
+use crate::grid::{Rect, chord};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Text {
@@ -182,6 +182,7 @@ pub enum Tone {
     Braces,
     Diamond,
     Stick,
+    Ellipse,
 }
 
 pub const STICK_SIZE: (f32, f32) = (44.0, 74.0);
@@ -198,7 +199,11 @@ const STICK_NAME_SHARE: f32 = 0.72;
 const STICK_LINE_SHARE: f32 = 0.4;
 const STICK_NARROW: f32 = 30.0;
 
-const STICK_STEPS: f64 = 64.0;
+const STEPS: f64 = 64.0;
+
+fn read(size: f64) -> f32 {
+    ((size * STEPS).round() / STEPS).max(1.0) as f32
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stick {
@@ -210,7 +215,6 @@ pub struct Stick {
 
 pub fn stick(name: &str, at: &Rect) -> Stick {
     let (wide, high) = (at.width.max(1.0) as f32, at.height.max(1.0) as f32);
-    let read = |size: f64| ((size * STICK_STEPS).round() / STICK_STEPS).max(1.0) as f32;
     let (w, h) = (read(at.width), read(at.height));
     let small = (STICK_LINE_SHARE * h / STICK_NAME_LINE).min(w / STICK_NARROW).min(1.0);
     let line = STICK_NAME_LINE * small;
@@ -238,6 +242,10 @@ fn reckoned(text: &str) -> f32 {
 }
 
 pub fn stick_lines(name: &str, width: f32, most: usize, wide: impl Fn(&str) -> f32) -> (Vec<String>, bool) {
+    name_lines(name, most, |_| width, wide)
+}
+
+fn name_lines(name: &str, most: usize, room: impl Fn(usize) -> f32, wide: impl Fn(&str) -> f32) -> (Vec<String>, bool) {
     let characters: Vec<(usize, &str)> = name.trim_end().grapheme_indices(true).collect();
     let (mut rest, mut lines) = (characters.as_slice(), Vec::new());
     loop {
@@ -246,6 +254,7 @@ pub fn stick_lines(name: &str, width: f32, most: usize, wide: impl Fn(&str) -> f
         let from = rest.first().map_or(name.len(), |(at, _)| *at);
         let up_to = |(at, c): &(usize, &str)| name.get(from..at.saturating_add(c.len())).unwrap_or_default().trim_end();
         let all = rest.last().map(up_to).unwrap_or_default();
+        let width = room(lines.len());
         if rest.len() <= 1 || wide(all) <= width {
             lines.push(all.to_string());
             return (lines, false);
@@ -260,6 +269,42 @@ pub fn stick_lines(name: &str, width: f32, most: usize, wide: impl Fn(&str) -> f
         }
         rest = rest.get(end..).unwrap_or_default();
     }
+}
+
+pub const ELLIPSE_LINE: f32 = 1.5;
+
+const ELLIPSE_NAME_GAP: f32 = 4.0;
+const ELLIPSE_NARROW: f32 = 60.0;
+const ELLIPSE_LOW: f32 = 44.0;
+const ELLIPSE_NAME_LEAST: f64 = 36.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inscribed {
+    pub lines: Vec<String>,
+    pub cut: bool,
+    pub top: f32,
+    pub scale: f32,
+}
+
+pub fn inscribed(name: &str, at: &Rect, border: f32, wide: impl Fn(&str) -> f32) -> Inscribed {
+    let (w, h) = (read(at.width), read(at.height));
+    let scale = (w / ELLIPSE_NARROW).min(h / ELLIPSE_LOW).min(1.0);
+    let kept = |size: f32| f64::from((size - 2.0 * border) / scale - 2.0 * ELLIPSE_NAME_GAP).max(1.0);
+    let inner = Rect::new(0.0, 0.0, kept(w), kept(h));
+    let line = f64::from(STICK_NAME_LINE);
+    let ends = (ELLIPSE_NAME_LEAST / inner.width).clamp(0.5, 1.0);
+    let most = ((inner.height * (1.0 - ends * ends).sqrt() / line) as usize).max(1);
+    let within = |lines: usize| {
+        let room = |i: usize| {
+            let above = (lines as f64 / 2.0 - i as f64) * line;
+            chord(&inner, inner.height / 2.0 + above.abs().max((above - line).abs())).unwrap_or_default() as f32
+        };
+        (lines, name_lines(name, lines, room, &wide))
+    };
+    let least = ((f64::from(wide(name)) / inner.width).ceil() as usize).clamp(1, most);
+    let whole = (least..most).map(within).find(|(_, (_, cut))| !cut);
+    let (tall, (lines, cut)) = whole.unwrap_or_else(|| within(most));
+    Inscribed { lines, cut, top: -(tall as f32) / 2.0 * STICK_NAME_LINE * scale, scale }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -468,7 +513,7 @@ mod tests {
         let name = "図書館の会員サービス担当者";
         for (width, height) in [(76.5, 149.0), (107.1, 149.0), (122.4, 128.0), (153.0, 107.0), (172.0, 149.0), (122.4, 42.0), (45.9, 31.5)] {
             let on = stick(name, &Rect::new(0.0, 0.0, width, height));
-            assert!((f64::from(on.width) - width).abs() <= 0.5 / STICK_STEPS, "{width}: {on:?}");
+            assert!((f64::from(on.width) - width).abs() <= 0.5 / STEPS, "{width}: {on:?}");
             assert!(width != 107.1 || (on.name[0].width - 6.0 * 15.3).abs() < 0.001, "six characters: {on:?}");
             for (wider, higher) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, -1.0), (-1.0, 1.0)] {
                 for hair in [0.00002, 0.0001] {
@@ -523,7 +568,6 @@ mod tests {
 
     #[test]
     fn a_name_stands_right_at_any_width() {
-        let bare = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
         for name in ["Member - of the read-only  club", "図書館の 会員", "q\u{301}ΑΒΓ Δ", "----- -", "\u{301}a \u{301}b"] {
             for (width, most) in (0..=40).flat_map(|w| [(w as f32 * 10.0, 1), (w as f32 * 10.0, 2), (w as f32 * 10.0, 3)]) {
                 let (lines, cut) = stick_lines(name, width, most, ruler);
@@ -536,6 +580,95 @@ mod tests {
                     assert!(!first.trim().is_empty() && letters.trim_end() == letters, "{name:?} in {width}: {lines:?}");
                     assert!(ruler(line) <= width || ruler(letters) <= 10.0, "{name:?} in {width}: {lines:?}");
                 }
+            }
+        }
+    }
+
+    fn bare(text: &str) -> String {
+        text.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    fn strays(name: &str, at: &Rect, border: f32) -> Option<String> {
+        let said = inscribed(name, at, border, reckoned);
+        let (x, y) = at.center();
+        let inner =
+            Rect::new(at.x + f64::from(border), at.y + f64::from(border), at.width - f64::from(2.0 * border), at.height - f64::from(2.0 * border));
+        for (i, line) in said.lines.iter().enumerate() {
+            let top = y + f64::from(said.top + STICK_NAME_LINE * said.scale * i as f32);
+            let half = f64::from(reckoned(line) * said.scale / 2.0);
+            for (px, py) in
+                [(x - half, top), (x + half, top)].into_iter().flat_map(|(px, py)| [(px, py), (px, py + f64::from(STICK_NAME_LINE * said.scale))])
+            {
+                if !crate::grid::Shape::Ellipse.contains(&inner, px, py) {
+                    return Some(format!("{line:?} at {px}, {py} of {at:?}: {said:?}"));
+                }
+            }
+        }
+        let shown = bare(&said.lines.concat());
+        let kept = if said.cut { bare(name).starts_with(shown.strip_suffix('…')?) } else { bare(name) == shown };
+        (!kept).then(|| format!("{name:?}: {said:?}"))
+    }
+
+    #[test]
+    fn a_name_wraps_inside_an_ellipses_curve() {
+        let at = Rect::new(0.0, 0.0, 240.0, 92.0);
+        for (name, lines, cut) in [
+            ("Lend a book", vec!["Lend a book"], false),
+            ("Register a new member of the library", vec!["Register a new member of", "the library"], false),
+            (
+                "Remind every member of the reading club of a book due back",
+                vec!["Remind every", "member of the reading club of", "a book due back"],
+                false,
+            ),
+            (
+                "Remind every member of the reading club of the northern district of a book due back",
+                vec!["Remind every", "member of the reading club of", "the northern…"],
+                true,
+            ),
+            ("図書館の会員に延滞している本を知らせて返却日を確認する", vec!["図書館の会員に延滞", "している本を知らせて返却日を", "確認する"], false),
+            ("", vec![""], false),
+        ] {
+            let said = inscribed(name, &at, ELLIPSE_LINE, reckoned);
+            assert_eq!((said.lines, said.cut), (lines.into_iter().map(String::from).collect(), cut), "{name}");
+        }
+        let one = inscribed("Lend a book", &at, ELLIPSE_LINE, reckoned);
+        assert_eq!((one.top, one.scale), (-STICK_NAME_LINE / 2.0, 1.0), "in the middle");
+    }
+
+    #[test]
+    fn a_name_stays_inside_an_ellipse_of_any_size() {
+        let long = "Remind every member of the reading club for the children of the northern district who has paid the fee ".repeat(3);
+        let names = [
+            "Lend a book",
+            "W",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "図書館の会員に延滞している本を知らせて返却日を確認する",
+            "Bibliotheksbenutzungsordnung prüfen",
+            &long,
+        ];
+        for (width, height) in [(240.0, 92.0), (20.0, 20.0), (20.0, 10_000.0), (10_000.0, 20.0), (10_000.0, 10_000.0), (60.0, 44.0), (61.0, 300.0)] {
+            for name in names {
+                for border in [0.0, 1.5, (f64::min(width, height) / 10.0) as f32] {
+                    assert_eq!(strays(name, &Rect::new(-31.0, 17.5, width, height), border), None);
+                }
+            }
+        }
+        for (i, name) in names.into_iter().cycle().enumerate().take(4000) {
+            let at = Rect::new(0.0, 0.0, 20.0 + i as f64 * 0.1471, 20.0 + (i % 97) as f64 * 3.937);
+            assert_eq!(strays(name, &at, ELLIPSE_LINE), None);
+        }
+        let tall = inscribed(&long, &Rect::new(0.0, 0.0, 400.0, 600.0), ELLIPSE_LINE, reckoned);
+        assert!(!tall.cut && tall.lines.len() > 3, "more room, more lines: {tall:?}");
+    }
+
+    #[test]
+    fn an_ellipses_size_a_hair_off_wraps_its_name_the_same() {
+        let name = "図書館の会員に延滞している本を知らせて返却日を確認する";
+        for i in 0..400 {
+            let (width, height) = (24.0 + f64::from(i), 24.0 + f64::from(i * 7 % 160));
+            let said = inscribed(name, &Rect::new(0.0, 0.0, width, height), ELLIPSE_LINE, reckoned);
+            for hair in [-0.0001, 0.0001] {
+                assert_eq!(inscribed(name, &Rect::new(0.0, 0.0, width + hair, height - hair), ELLIPSE_LINE, reckoned), said, "{width} by {height}");
             }
         }
     }

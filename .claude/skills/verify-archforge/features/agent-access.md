@@ -33,7 +33,7 @@ Manual: `docs/manual/07-agents.md`.
 - AA-10: the use case tools make, rename, move and list use cases in the element that owns each, say who could own
   one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
   `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
-  and UC-26 there).
+  to UC-27 there).
 
 ## How to get to it (user POV)
 
@@ -107,7 +107,9 @@ Preconditions: a run with a project open.
   "Scan lies inside Lend"; Member as a subject, "is an actor, which offers no use cases"; Lend as an attribute's
   `type`. `uml.use-case.owners {"use_case": <Lend>}` lists Library as `current` and Desk and Member as `allowed`.
   `uml.use-case.subject.add` with Desk, then `uml.use-case.move` to Desk: Scan, the subject and the ids stay.
-  `element.remove {"ids": [<Desk>]}` takes both along, and undo brings them back. With `--read-only`, `tools/list` has
+  `element.remove {"ids": [<Desk>]}` takes both along, and undo brings them back. `diagram.place` of Lend on a
+  `uml.use-case` diagram answers a node, which `diagram.get` gives with `title` "Lend", 240 wide and 92 high; a second
+  time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". With `--read-only`, `tools/list` has
   `uml_use_case_list` and `uml_use_case_owners` and none of the others.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use archforge_diagram::grid::{bounds_of, drawn_bounds};
+use archforge_diagram::grid::{Shape, bounds_of, drawn_bounds};
 use archforge_diagram::{DiagramView, Grid, Hit, ProjectView, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -37,6 +37,8 @@ const MENU_WIDTH: f32 = 260.0;
 const MENU_ROW: f32 = 30.0;
 const REFUSAL_WIDTH: f32 = 172.0;
 const REFUSAL_ROWS: usize = 4;
+const REFUSAL_GAP: f32 = 4.0;
+const REFUSAL_PAD: Vec2 = vec2(8.0, 5.0);
 
 const NOTE_SIZE: (f64, f64) = (200.0, 72.0);
 
@@ -744,13 +746,13 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             }
         }
         Gesture::Marquee { from } => {
-            let area = Rect::from_two_pos(from, pointer);
+            let [from, to] = [from, pointer].map(|at| view.to_canvas(at));
+            let area = archforge_diagram::Rect::new(from.0.min(to.0), from.1.min(to.1), (to.0 - from.0).abs(), (to.1 - from.1).abs());
             let Some(session) = shell.session.as_ref() else { return };
             let store = session.doc();
             let mut ids: Vec<Uuid> = if shift { session.view().selection.iter().filter_map(|o| uuid(store, *o)).collect() } else { Vec::new() };
             let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
-            let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
-            for n in outermost(store, session.view(), d, |n| view.rect(&drawn(n)).intersects(area)) {
+            for n in outermost(store, session.view(), d, |n| grid.meets(n, &area)) {
                 if let Some(id) = uuid(store, node_target(store, session.view(), n))
                     && !ids.contains(&id)
                 {
@@ -833,13 +835,10 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
     let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
-    let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
-    let mut under: Vec<Obj> = outermost(store, session.view(), d, |n| view.rect(&drawn(n)).contains(at))
-        .into_iter()
-        .filter(|n| part_of_node(kind, store, *n).is_some())
-        .collect();
-    grid.sort_drawn(&mut under);
     let (x, y) = view.to_canvas(at);
+    let mut under: Vec<Obj> =
+        outermost(store, session.view(), d, |n| grid.reaches(n, x, y)).into_iter().filter(|n| part_of_node(kind, store, *n).is_some()).collect();
+    grid.sort_drawn(&mut under);
     let seen = |n: &&Obj| grid.outline(**n).is_some_and(|o| o.contains(x, y));
     let card = under.iter().rev().find(seen).or(under.last()).copied();
     let filled = under.iter().rev().find(|n| grid.fills(**n)).copied();
@@ -870,7 +869,7 @@ fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, filled: 
 }
 
 fn part_at(shell: &Shell, store: &Store, at: Pos2) -> Option<Obj> {
-    shell.canvas.card_parts.iter().rev().find(|t| t.rect.contains(at)).and_then(|t| store.by_uuid(t.node)).filter(|n| store.is_alive(*n))
+    shell.canvas.card_parts.iter().rev().find(|t| t.contains(at)).and_then(|t| store.by_uuid(t.node)).filter(|n| store.is_alive(*n))
 }
 
 fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
@@ -1153,7 +1152,7 @@ pub(crate) fn overlays(
         line_ends(shell, ui, p, r, view, d, kind);
     }
     if let Some(rect) = rename_rect {
-        rename_field(shell, ui, p, rect, view.zoom);
+        rename_field(shell, ui, p, r, rect, view.zoom);
     }
     crate::notation_ui::overlays(shell, ui, Layer::Rows, &on);
     let note_rect = shell.session.as_ref().and_then(|s| shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| drawn(s, n)));
@@ -1529,7 +1528,29 @@ pub(crate) fn show_field(shell: &mut Shell) {
     }
 }
 
-fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: f32) {
+fn refusal_card(shell: &Shell, canvas: Rect, field: Rect, size: Vec2) -> Rect {
+    let left = field.center().x - size.x / 2.0;
+    let [below, above] = [field.bottom() + REFUSAL_GAP, field.top() - REFUSAL_GAP - size.y].map(|top| Rect::from_min_size(pos2(left, top), size));
+    if !canvas.intersects(field) {
+        return below;
+    }
+    let over = [crate::canvas::toolbar_box(shell, canvas), crate::canvas::minimap_box(shell, canvas)];
+    let over: Vec<Rect> = over.into_iter().flatten().map(|over| over.expand(REFUSAL_GAP)).collect();
+    let rooms = clear_of(canvas.shrink(REFUSAL_GAP), &over);
+    let moved = |card: Rect, room: &Rect| fits(card, *room).then(|| card.min.min(room.max - size).max(room.min));
+    let near =
+        |card: Rect| rooms.iter().filter_map(move |room| moved(card, room)).map(move |min| (min.distance(card.min), Rect::from_min_size(min, size)));
+    let free = near(below).chain(near(above)).filter(|(_, card)| !card.intersects(field));
+    free.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(below, |(_, card)| card)
+}
+
+fn name_in_a_curve(shell: &Shell, node: Uuid, at: Rect) -> bool {
+    let at = archforge_diagram::Rect::new(at.left().into(), at.top().into(), at.width().into(), at.height().into());
+    let outline = shell.session.as_ref().and_then(|s| s.view().node_outline(s.doc(), s.doc().by_uuid(node)?, &at));
+    outline.is_some_and(|outline| outline.shape == Shape::Ellipse)
+}
+
+fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect, rect: Rect, z: f32) {
     let paint = ui.painter().clone();
     let placed = shell.canvas.rename.as_ref().and_then(|rn| {
         let drew = shell.canvas.kind_cards.iter().find(|(node, _)| *node == rn.node)?.1;
@@ -1540,7 +1561,8 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
     let (field, font) = placed.unwrap_or_else(|| header_field(rect, z));
     paint.rect_filled(field, 2.0 * z, p.accent_tint);
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.rename", "field", field);
-    let Some(element) = shell.canvas.rename.as_ref().map(|rn| rn.element) else { return };
+    let Some((element, node)) = shell.canvas.rename.as_ref().map(|rn| (rn.element, rn.node)) else { return };
+    let in_a_curve = name_in_a_curve(shell, node, rect);
     let limit = crate::notation_ui::name_limit_of(shell, element);
     let Some(rn) = shell.canvas.rename.as_mut() else { return };
     let fresh = std::mem::take(&mut rn.opened);
@@ -1572,7 +1594,15 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
     }
     if let Some(refused) = rn.refused.clone() {
         let said = ux::galley_rows(&paint, &refused, types::CAPTION, p.amber, Some(field.width().max(REFUSAL_WIDTH)), REFUSAL_ROWS);
-        paint.galley(pos2(field.left(), field.bottom() + 4.0 * z), said, p.amber.into());
+        let at = if in_a_curve {
+            let card = refusal_card(shell, canvas, field, said.size() + 2.0 * REFUSAL_PAD);
+            paint.rect_filled(card, 6.0, p.amber_tint);
+            paint.rect_stroke(card, 6.0, Stroke::new(1.0, p.amber), StrokeKind::Inside);
+            card.min + REFUSAL_PAD
+        } else {
+            pos2(field.left(), field.bottom() + REFUSAL_GAP * z)
+        };
+        paint.galley(at, said, p.amber.into());
     }
     let has_focus = out.response.has_focus();
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));

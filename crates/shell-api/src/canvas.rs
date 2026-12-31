@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
-use archforge_diagram::grid::{Outline, bounds_of};
+use archforge_diagram::grid::{Outline, Shape, bounds_of};
 use archforge_diagram::{Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
@@ -476,8 +476,16 @@ pub struct EndText {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardPart {
     pub rect: Rect,
+    pub shape: Shape,
     pub node: Uuid,
     pub hover: Option<String>,
+}
+
+impl CardPart {
+    pub fn contains(&self, at: Pos2) -> bool {
+        let [left, top, right, bottom, x, y] = [self.rect.left(), self.rect.top(), self.rect.right(), self.rect.bottom(), at.x, at.y].map(f64::from);
+        self.shape.contains(&archforge_diagram::Rect::new(left, top, right - left, bottom - top), x, y)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

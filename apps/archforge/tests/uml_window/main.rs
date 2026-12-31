@@ -49,6 +49,7 @@ mod undo_in_names;
 mod unkept;
 mod use_case_contexts;
 mod use_case_diagrams;
+mod use_case_figures;
 mod use_case_properties;
 mod use_cases;
 mod version_chip;

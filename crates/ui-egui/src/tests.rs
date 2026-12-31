@@ -9474,7 +9474,12 @@ impl crate::kinds::DiagramKind for SketchKind {
         let part = sketch_part(card.rect, z);
         paint.rect_filled(part, 0.0, d.p.surface);
         crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.sketch-part"), "tab", part);
-        d.parts.borrow_mut().push(crate::canvas::CardPart { rect: part, node: id, hover: Some(SKETCH_PART_SAYS.into()) });
+        d.parts.borrow_mut().push(crate::canvas::CardPart {
+            rect: part,
+            shape: archforge_diagram::grid::Shape::Box,
+            node: id,
+            hover: Some(SKETCH_PART_SAYS.into()),
+        });
         let label = egui::Rect::from_min_size(card.rect.left_bottom() + egui::vec2(0.0, 6.0) * z, egui::vec2(card.rect.width(), 16.0 * z));
         let label_id = format!("workspace.canvas.node.{id}.sketch-label");
         crate::widgets::record_visible(ui, registry, &label_id, "label", label);
@@ -18017,11 +18022,12 @@ fn every_way_of_selecting_a_node_asks_its_notation_what_it_selects() {
 #[test]
 fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     use crate::canvas::{CardLabel, CardPart, OnTop, on_top};
+    use archforge_diagram::grid::Shape;
     let id = |n: u8| archforge_mof::Uuid::parse(&format!("019a2bc3-2280-7000-8000-0000000000{n:02x}")).unwrap();
     let (a, b) = (id(1), id(2));
     let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
     let cards = [(a, Some(r(0.0, 0.0, 200.0, 100.0))), (b, Some(r(100.0, 0.0, 200.0, 100.0)))];
-    let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), node: a, hover: Some("part".into()) }];
+    let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), shape: Shape::Box, node: a, hover: Some("part".into()) }];
     let label = |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into() };
     let labels = [label(r(10.0, 20.0, 180.0, 60.0), "label"), label(r(60.0, 60.0, 30.0, 15.0), "later")];
     let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
@@ -18033,7 +18039,7 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     assert_eq!(top(150.0, 15.0), Some(OnTop::Card), "b over a's part");
     assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "b over a's label");
     assert_eq!(top(350.0, 50.0), None, "nothing");
-    let figure = CardPart { rect: r(150.0, 10.0, 60.0, 20.0), node: b, hover: None };
+    let figure = CardPart { rect: r(150.0, 10.0, 60.0, 20.0), shape: Shape::Box, node: b, hover: None };
     let (cards, parts) = ([cards[0], (b, None)], [parts[0].clone(), figure]);
     let labels = [CardLabel { node: b, ..label(r(100.0, 0.0, 200.0, 100.0), "around") }];
     let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
@@ -18041,4 +18047,9 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     assert_eq!(top(160.0, 15.0), Some(OnTop::Part(&parts[1])), "b's own part");
     assert_eq!(top(150.0, 50.0), Some(OnTop::Card), "a through b's empty room");
     assert_eq!(top(250.0, 50.0), None, "b's empty room");
+    let oval = [CardPart { rect: r(100.0, 0.0, 200.0, 100.0), shape: Shape::Ellipse, node: b, hover: None }];
+    let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &oval, &[]);
+    assert_eq!(top(105.0, 50.0), Some(OnTop::Part(&oval[0])), "b's curve over a");
+    assert_eq!(top(105.0, 5.0), Some(OnTop::Card), "a beside b's curve");
+    assert_eq!(top(295.0, 95.0), None, "nothing beside b's curve");
 }

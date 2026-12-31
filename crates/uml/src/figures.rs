@@ -277,7 +277,8 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
 pub fn card_on(store: &Store, c: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
     let (here, away, is_class) = match store.class_of(c).ok()? {
         k if k == crate::PACKAGE => return Some(package_card(store, c)),
-        k if k == ACTOR => return Some(actor_card(store, c)),
+        k if k == ACTOR => return Some(figure_card(store, c, "Actor", Tone::Stick)),
+        k if k == crate::USE_CASE => return Some(figure_card(store, c, "Use case", Tone::Ellipse)),
         k if k == crate::STEREOTYPE => return Some(stereotype_card(store, c)),
         k if k == CLASS && crate::profiles::is_metaclass(store, c) => return Some(metaclass_card(store, c)),
         k if k == ENUMERATION => return Some(enumeration_card(store, c, diagram)),
@@ -581,15 +582,15 @@ fn left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
     (ends_left || !left.is_empty()).then(|| ends.into_iter().chain(left).collect())
 }
 
-fn actor_card(store: &Store, a: Obj) -> Card {
+fn figure_card(store: &Store, e: Obj, word: &'static str, tone: Tone) -> Card {
     Card {
-        eyebrow: Text::said("Actor"),
-        title: CardTitle::Named(name(store, a)),
+        eyebrow: Text::said(word),
+        title: CardTitle::Named(name(store, e)),
         compartments: Vec::new(),
         more: ("+ {n} more member", "+ {n} more members"),
         hidden: 0,
         elsewhere: false,
-        tone: Tone::Stick,
+        tone,
         slanted: false,
         braces: None,
         template: Vec::new(),

@@ -27,6 +27,19 @@ const NAMES: [&str; 7] = [
 
 type Window = Harness<'static, Shell>;
 
+#[derive(Debug, Clone, Copy)]
+struct Kind {
+    word: &'static str,
+    key: &'static str,
+    owner: &'static str,
+    list: &'static str,
+    width: f64,
+    heights: [f64; 2],
+}
+
+const ACTOR: Kind = Kind { word: "actor", key: "actor", owner: "package", list: "actors", width: 172.0, heights: [107.0, 149.0] };
+const USE_CASE: Kind = Kind { word: "use-case", key: "use_case", owner: "owner", list: "use_cases", width: 240.0, heights: [92.0, 92.0] };
+
 #[derive(Debug, Clone, PartialEq)]
 struct Package {
     name: String,
@@ -63,13 +76,21 @@ pub(super) struct Plain {
 
 impl Plain {
     pub(super) fn read(h: &mut Window) -> Plain {
+        Plain::of(h, ACTOR)
+    }
+
+    fn of(h: &mut Window, kind: Kind) -> Plain {
         let word = |of: &Json, key: &str| of[key].as_str().unwrap_or_default().to_string();
         let mut plain = Plain::default();
         for p in agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap() {
             plain.packages.insert(word(p, "id"), Package { name: word(p, "name"), parent: p["parent"].as_str().map(str::to_string) });
         }
-        for a in agent(h, "uml.actor.list", json!({}))["actors"].as_array().unwrap() {
-            let actor = Actor { name: word(a, "name"), package: word(a, "package"), says: word(a, "description") };
+        for a in agent(h, &format!("uml.{}.list", kind.word), json!({}))[kind.list].as_array().unwrap() {
+            let actor = Actor {
+                name: word(a, "name"),
+                package: a[kind.owner]["id"].as_str().map_or_else(|| word(a, kind.owner), str::to_string),
+                says: word(a, "description"),
+            };
             assert!(plain.actors.insert(word(a, "id"), actor).is_none(), "one place for an actor: {a}");
         }
         for d in agent(h, "diagram.list", json!({})).as_array().unwrap() {
@@ -108,6 +129,7 @@ impl Plain {
 type Met = BTreeMap<&'static str, u32>;
 
 struct Walk {
+    kind: Kind,
     h: Window,
     n: Numbers,
     now: (Plain, Arc<Rows>),
@@ -119,7 +141,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn new(seed: u64) -> Walk {
+    fn new(kind: Kind, seed: u64) -> Walk {
         let mut h = workspace_harness(ThemeKind::Light, egui::vec2(SIZE.x, 1300.0));
         h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
         let id = |made: Json| made["id"].as_str().unwrap().to_string();
@@ -127,7 +149,7 @@ impl Walk {
         let loans = id(agent(&mut h, "uml.package.add", json!({ "name": "Loans", "parent": services })));
         agent(&mut h, "uml.package.add", json!({ "name": "Shop" }));
         for package in [&services, &loans] {
-            agent(&mut h, "uml.actor.add", json!({ "package": package, "name": "Member" }));
+            agent(&mut h, &format!("uml.{}.add", kind.word), json!({ (kind.owner): package, "name": "Member" }));
         }
         let d = [&services, &loans]
             .map(|of| id(agent(&mut h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": "Goals" }))))
@@ -135,8 +157,8 @@ impl Walk {
         archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d[..36]).unwrap());
         h.state_mut().state.show_explorer(Explorer::Models);
         h.run();
-        let now = (Plain::read(&mut h), rows_now(&h));
-        Walk { h, n: Numbers(seed), now, past: Vec::new(), future: Vec::new(), did: Vec::new(), met: Met::new(), fresh: 0 }
+        let now = (Plain::of(&mut h, kind), rows_now(&h));
+        Walk { kind, h, n: Numbers(seed), now, past: Vec::new(), future: Vec::new(), did: Vec::new(), met: Met::new(), fresh: 0 }
     }
 
     fn one<'a, V>(&mut self, of: &'a BTreeMap<String, V>) -> Option<(&'a String, &'a V)> {
@@ -156,7 +178,7 @@ impl Walk {
 
     fn is(&mut self, what: &'static str, wanted: Plain) {
         *self.met.entry(what).or_default() += 1;
-        let (is, rows) = (Plain::read(&mut self.h), rows_now(&self.h));
+        let (is, rows) = (Plain::of(&mut self.h, self.kind), rows_now(&self.h));
         assert_eq!(is, wanted, "{:#?}", self.did);
         if wanted == self.now.0 {
             assert_eq!(rows, self.now.1, "nothing changed: {:#?}", self.did);
@@ -201,7 +223,7 @@ impl Walk {
             self.h.run();
         }
         *self.met.entry(if back { "undo" } else { "redo" }).or_default() += 1;
-        assert_eq!(Plain::read(&mut self.h), self.now.0, "{:#?}", self.did);
+        assert_eq!(Plain::of(&mut self.h, self.kind), self.now.0, "{:#?}", self.did);
         assert_eq!(rows_now(&self.h), self.now.1, "exactly what was there: {:#?}", self.did);
         self.ruled();
     }
@@ -213,11 +235,12 @@ impl Walk {
         let actor = self.one(&was.actors);
         let diagram = self.one(&was.diagrams).map(|(d, _)| d);
         self.fresh += 1;
-        let fresh = self.fresh;
+        let (fresh, kind) = (self.fresh, self.kind);
+        let does = |what: &str| format!("uml.{}.{what}", kind.word);
         match (self.n.under(18), actor, diagram) {
             (0 | 1, ..) => {
                 self.did.push(format!("agent adds {name} to {package}"));
-                let made = self.may("uml.actor.add", json!({ "package": package, "name": name }));
+                let made = self.may(&does("add"), json!({ (kind.owner): package, "name": name }));
                 assert_eq!(made.is_none(), was.taken(package, name, ""), "{:#?}", self.did);
                 if let Some(made) = &made {
                     let actor = Actor { name: name.into(), package: package.clone(), says: String::new() };
@@ -227,7 +250,7 @@ impl Walk {
             }
             (2 | 16 | 17, Some((id, a)), _) if a.name != name => {
                 self.did.push(format!("agent renames {id} to {name}"));
-                let went = self.may("uml.actor.rename", json!({ "actor": id, "name": name })).is_some();
+                let went = self.may(&does("rename"), json!({ (kind.key): id, "name": name })).is_some();
                 assert_eq!(!went, was.taken(&a.package, name, id), "{:#?}", self.did);
                 if went {
                     plain.actors.get_mut(id).unwrap().name = name.into();
@@ -236,7 +259,7 @@ impl Walk {
             }
             (3 | 4, Some((id, a)), _) if a.package != *package => {
                 self.did.push(format!("agent moves {id} to {package}"));
-                let went = self.may("uml.actor.move", json!({ "actor": id, "package": package })).is_some();
+                let went = self.may(&does("move"), json!({ (kind.key): id, (kind.owner): package })).is_some();
                 assert_eq!(!went, was.taken(package, &a.name, id), "{:#?}", self.did);
                 if went {
                     plain.actors.get_mut(id).unwrap().package = package.clone();
@@ -262,7 +285,7 @@ impl Walk {
                 let on = if self.n.under(3) == 0 { package } else { d };
                 self.did.push(format!("agent adds {name} to {package} and places it on {on}"));
                 let steps = json!([
-                    { "command": "uml.actor.add", "params": { "package": package, "name": name } },
+                    { "command": does("add"), "params": { (kind.owner): package, "name": name } },
                     { "command": "diagram.place", "params": { "diagram": on, "element": "$0.id", "x": 40, "y": 60 } },
                 ]);
                 let batch = json!({ "label": "Agent changes", "steps": steps });
@@ -270,7 +293,7 @@ impl Walk {
                 self.h.run();
                 assert_eq!(went.is_ok(), !taken && on == d, "{went:?}: {:#?}", self.did);
                 if went.is_ok() {
-                    let is = Plain::read(&mut self.h);
+                    let is = Plain::of(&mut self.h, self.kind);
                     let (made, _) = is.actors.iter().find(|(id, _)| !was.actors.contains_key(*id)).unwrap();
                     plain.actors.insert(made.clone(), Actor { name: name.into(), package: package.clone(), says: String::new() });
                     self.placed(&mut plain, d, made, true, Some([40.0, 60.0]));
@@ -337,9 +360,10 @@ impl Walk {
         let key = (d.to_string(), actor.to_string());
         assert_eq!(went, !plain.figures.contains_key(&key), "{:#?}", self.did);
         if went {
-            let figure = Plain::read(&mut self.h).figures.remove(&key).unwrap_or_else(|| panic!("no figure: {:#?}", self.did));
+            let figure = Plain::of(&mut self.h, self.kind).figures.remove(&key).unwrap_or_else(|| panic!("no figure: {:#?}", self.did));
             let [x, y, width, height] = figure.at;
-            assert!(width == 172.0 && (107.0..=149.0).contains(&height), "{figure:?}: {:#?}", self.did);
+            let [least, most] = self.kind.heights;
+            assert!(width == self.kind.width && (least..=most).contains(&height), "{figure:?}: {:#?}", self.did);
             assert!(at.is_none_or(|at| at == [x, y]), "{figure:?}: {:#?}", self.did);
             plain.figures.insert(key, figure);
         }
@@ -436,7 +460,7 @@ impl Walk {
                 }
                 self.did.push("drags the figure".into());
                 drag(&mut self.h, on, on + egui::vec2(-70.0, 45.0));
-                let to = Plain::read(&mut self.h).figures[&key_of].at;
+                let to = Plain::of(&mut self.h, self.kind).figures[&key_of].at;
                 let off = (to[0] - figure.at[0] + 70.0).abs().max((to[1] - figure.at[1] - 45.0).abs());
                 assert!(off <= 8.0 && to[2..] == figure.at[2..], "{to:?} from {figure:?}: {:#?}", self.did);
                 plain.figures.get_mut(&key_of).unwrap().at = to;
@@ -468,11 +492,11 @@ impl Walk {
     }
 }
 
-fn walks(first: u64, rounds: u64) -> Met {
+fn walks(kind: Kind, first: u64, rounds: u64) -> Met {
     let mut met = Met::new();
     for seed in first..first + rounds {
         let _again = Seed(seed);
-        let mut walk = Walk::new(seed);
+        let mut walk = Walk::new(kind, seed);
         walk.met = met;
         for _ in 0..40 {
             match walk.n.under(10) {
@@ -483,7 +507,7 @@ fn walks(first: u64, rounds: u64) -> Met {
             }
         }
         let mut again = reopened(&walk.h);
-        assert_eq!(Plain::read(&mut again), walk.now.0, "opened again: {:#?}", walk.did);
+        assert_eq!(Plain::of(&mut again, kind), walk.now.0, "opened again: {:#?}", walk.did);
         assert_eq!(rows_now(&again), walk.now.1, "opened again: {:#?}", walk.did);
         met = walk.met;
     }
@@ -525,16 +549,28 @@ const STEPS: [&str; 31] = [
 ];
 
 #[test]
-fn actors_are_right_after_any_changes() {
-    let met = walks(1073, 20);
-    let never: Vec<&str> = STEPS.into_iter().filter(|step| !met.contains_key(step)).collect();
-    assert!(never.is_empty(), "never taken: {never:?} of {met:?}");
+fn actors_and_use_cases_are_right_after_any_changes() {
+    for (kind, first) in [(ACTOR, 1073), (USE_CASE, 2973)] {
+        let met = walks(kind, first, 20);
+        let never: Vec<&str> = STEPS.into_iter().filter(|step| !met.contains_key(step)).collect();
+        assert!(never.is_empty(), "{}: never taken: {never:?} of {met:?}", kind.word);
+    }
+}
+
+fn long_run(kind: Kind) {
+    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let met = walks(kind, given("LONG_SEED").unwrap_or(1073), given("LONG_ROUNDS").unwrap_or(400));
+    println!("{met:?}");
 }
 
 #[test]
 #[ignore = "a long run"]
 fn long_run_actors_after_any_changes() {
-    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
-    let met = walks(given("LONG_SEED").unwrap_or(1073), given("LONG_ROUNDS").unwrap_or(400));
-    println!("{met:?}");
+    long_run(ACTOR);
+}
+
+#[test]
+#[ignore = "a long run"]
+fn long_run_use_cases_after_any_changes() {
+    long_run(USE_CASE);
 }

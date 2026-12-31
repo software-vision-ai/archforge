@@ -105,8 +105,8 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it shows actors and notes). Choose a card, with a click or
-   the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
+   goals and system boundaries; for now it shows actors, use cases and notes). Choose a card, with
+   a click or the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
 
@@ -227,8 +227,10 @@ class before its nested classifiers and its members. **New ▸ Use case** on a p
 the next free number, its name ready to type. **New inside Desk ▸ Use case** does the same on a class
 *Desk*, and on any interface, enumeration, data type, primitive type, association class, actor or use case.
 **+** adds one to the package of what is selected. Two use cases of one owner need different names, whatever
-the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. A row cannot be
-dragged to another owner or onto a diagram yet. See also
+the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. Drag its row onto a
+UML use case diagram to show the use case there, see
+[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). A row cannot be
+dragged to another owner yet. See also
 [Use cases in the model](05-uml-class-model.md#use-cases-in-the-model).
 
 <!-- picture: workspace-use-cases light | Models with use cases under the package Services, the actor Member, the class Kiosk and the use case Check a book out; Scan the book selected, with its owner and its two subjects in Properties -->
@@ -329,7 +331,8 @@ version the field is read only.
 **Appearance** styles the selection on the open diagram only: fill, border and text colours, the
 border width, and for lines their colour, width and routing (straight, right-angled or curved). An
 actor's figure takes the border colour and width for its lines, the fill for its head and the text
-colour for its name.
+colour for its name. A use case takes them as a box does: the border for its curve, the fill inside it
+and the text colour for its name.
 
 ## Selecting and the canvas
 

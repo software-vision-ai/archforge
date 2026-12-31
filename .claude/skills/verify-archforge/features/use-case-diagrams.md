@@ -2,9 +2,9 @@
 
 A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
 lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
-group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, and notes;
-the same actor stands on any number of them. Use cases are in the model, with rows in Models and Properties of
-their own, and no diagram shows them yet.
+group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, use cases, each
+as an ellipse with its name inside, and notes; the same actor and the same use case stand on any number of them.
+Use cases are in the model, with rows in Models and Properties of their own.
 
 ## Sub-features
 
@@ -24,9 +24,9 @@ their own, and no diagram shows them yet.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
 - UC-5: the canvas has Select, Pan, Actor (UC-24), Note, Link note and the view tools, and no line
-  type of its own. Notes are added, moved, linked to an actor's figure, undone and redone. Anything but an
-  actor dragged in from Models is refused in a sentence on the canvas, which names it as Models does, and
-  `diagram.place` refuses it too. The row of a use case cannot be dragged yet.
+  type of its own. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
+  Anything but an actor or a use case dragged in from Models is refused in a sentence on the canvas, which names it as
+  Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -217,12 +217,28 @@ their own, and no diagram shows them yet.
   free number; one that another use case of the owner has, in any case, is refused under the field, and one that a
   class or a use case elsewhere has is taken. The search
   finds one by its name, with `Use case · ` and the path of every owner. The question before an owner goes names the
-  use cases that go along; a package hands its own up. A dragged row takes no drop. In a low window the rows of the
+  use cases that go along; a package hands its own up. A dragged row goes onto a use case diagram (UC-27) and is
+  taken by no other row. In a low window the rows of the
   menus of Models get lower, so that all of them show.
 - UC-26: a use case in Properties, and what an agent does with it (AR-973). The panel shows the name, the
   description, the owner with its kind and path, which is not picked there, and the subjects, each a row that selects
   it. An agent moves it to another owner and sets its subjects, and the panel, the row and a use case diagram of it
   follow. A change of it is one row, the use case's, under Working changes and in a comparison.
+- UC-27: a use case on use case diagrams (AR-973). Its row in Models dragged onto a use case diagram, or an agent's
+  `diagram.place`, shows it there as an ellipse of 240 by 92 with its name in the middle, whatever owns it, once on
+  each diagram: dropped a second time, its ellipse is selected and brought into view, and the canvas says "Already on
+  this diagram". A UML structure diagram refuses it in a sentence. Neither its owner nor its subjects change. The name
+  goes on as many lines as fit inside the curve and then ends in "…", whole on hover, in any script, and no size of the
+  ellipse and no zoom loses it or breaks it anew. The place, the size, the fill, the border's colour and width and the
+  text's colour belong to that one ellipse; the name is the use case's, so a rename shows on every diagram at once.
+  What lies beside the curve is the canvas's for a click, a drag, the menu, a frame, a hover and a drop alike, and what
+  else shows there, a note or another figure, is taken there. A note's link ends at the curve. A double click, F2 and
+  Properties all rename. A name taken or blank is refused in the ellipse, with the reason on a card of its own under the
+  field, or above it near the canvas's lower edge, the toolbar and the minimap. Delete takes the ellipse off its diagram;
+  Shift+Delete and "Delete from the model…" ask first and take it off all, with the use cases inside it. A move to
+  another owner leaves every ellipse and every link of a note as it is. Each of these is one undo step. Arrange lays
+  ellipses and actors out. An earlier version shows its ellipses to look at only, and a comparison draws an ellipse as
+  it was and as it is.
 
 ## How to get to it (user POV)
 
@@ -231,7 +247,7 @@ their own, and no diagram shows them yet.
 - An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
   the canvas for a new one.
 - A use case: right click a package in Models → New ▸ Use case, or a classifier, an actor or a use case → New inside
-  … ▸ Use case.
+  … ▸ Use case. On a diagram: drag its row from Models onto the canvas.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` tools.
 
 ## Driving it with verify-archforge
@@ -593,8 +609,8 @@ package.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
-  for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` for the
-  figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
+  for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` and
+  `workspace-use-case-figures` for the figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
 - Use cases in Models (UC-25): a package `Services` with the class `Desk`, the enumeration `Kinds` and the actor
@@ -612,10 +628,30 @@ package.
   and a new name and Enter; `uml.use-case.list` has both. `$V exec uml.use-case.subject.add` with `Desk`: the row of
   `Desk` stands there at once, and a click on it selects `Desk`. `uml.use-case.move` to `Services` and to
   `Member`: the row, the owner and the path follow, the description and the subject stay, and each is one undo
-  step. Make a use case diagram of it with `diagram.add`: its Context has the new path after each move. `diagram.place` of
-  a use case is refused on every kind of diagram, "a uml.use-case diagram does not show a use case". Save, close and
+  step. Make a use case diagram of it with `diagram.add`: its Context has the new path after each move. Save, close and
   reopen: all of it is there. Save a version, change one, and Working changes has one row for it. The offscreen
   screens `workspace-use-cases` and `workspace-use-case-new-inside` show the rows, Properties and the menu.
+- A use case on diagrams (UC-27): packages `Services` and `Shop`, the class `Kiosk` in `Services`, a use case in each of
+  the three, the actor `Member`, and the use case diagrams `Goals` and `More goals` with a note on `Goals`.
+  - Drag each row (`workspace.explorer.row.<id>`) onto `Goals` and one onto `More goals`: an ellipse
+    (`workspace.canvas.node.<node>`, its name the same id with `.name`) where the pointer was. `$V exec diagram.get` gives the node with
+    the use case as `element`, `uml.use-case.list` the same owners as before. Undo takes one off, redo puts it back.
+    Drag one again: "Already on this diagram", and its ellipse is selected. On a UML structure diagram:
+    `workspace.canvas.notice` says "A diagram of this kind does not show Lend a book."
+  - Rename: double click the ellipse, type `check A BOOK out` where its owner has that name, and Enter: the reason is
+    on a card under the field, whole and readable on any fill, in both themes and at 50, 100 and 200 %. Just above the
+    toolbar, the minimap or the canvas's lower edge the card is above the field. Escape, then F2, a new name and Enter:
+    both diagrams, Models and Properties have it.
+  - Look: in Appearance set the fill, the border's colour, width and the text's colour: the ellipse and its name on
+    `Goals` alone.
+  - Size: drag a handle to make it small, wide and tall. The name breaks anew inside the curve; a long one ends in "…"
+    and the pointer on it shows it whole. Save, close and reopen: the same place, size and look.
+  - Beside the curve: click a corner of the ellipse's rectangle: the diagram is selected. Drag there: a frame, and the
+    ellipse stays. Put a note under that corner and click it there: the note. Drag a row to that corner: it lands there.
+  - A note's link: Link note, the note, the ellipse: the dashed line ends at the curve, also after a move and a resize.
+  - `$V exec uml.use-case.move` to `Shop`: `diagram.get` of both diagrams gives the same nodes and links as before.
+  - Delete takes it off `Goals` alone. Shift+Delete names the use cases inside it and how many diagrams show it; undo
+    brings all back. Arrange with several ellipses and actors: none covers another.
 
 ## Gotchas
 

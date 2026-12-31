@@ -603,6 +603,7 @@ str		Place package	Colocar pacote
 str		Add object	Adicionar objeto
 str		Place object	Colocar objeto
 str		Place actor	Colocar ator
+str		Place use case	Colocar caso de uso
 str		Add actor	Adicionar ator
 str		New actor	Novo ator
 str		A role played by a person or an external system.	Um papel de uma pessoa ou de um sistema externo.

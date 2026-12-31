@@ -148,6 +148,9 @@ pub const OBJECT_MIN_WIDTH: f64 = 120.0;
 pub const OBJECT_SPARE: f32 = 1.25;
 
 pub const ACTOR_SIZE: (f64, f64) = (172.0, 107.0);
+pub const USE_CASE_SIZE: (f64, f64) = (240.0, 92.0);
+
+pub const USE_CASE_FIGURES: [ClassId; 2] = [ACTOR, USE_CASE];
 
 pub struct UmlNotation;
 
@@ -199,14 +202,14 @@ impl Notation for UmlNotation {
     fn shows(&self, kind: &str, class: ClassId) -> bool {
         match kind {
             STRUCTURE_DIAGRAM => is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class),
-            USE_CASE_DIAGRAM => class == ACTOR,
+            USE_CASE_DIAGRAM => USE_CASE_FIGURES.contains(&class),
             _ => false,
         }
     }
 
     fn may_show(&self, store: &Store, diagram: Obj, element: Obj) -> bool {
         if contexts::is_use_case_diagram(store, diagram) {
-            return store.class_of(element).ok() == Some(ACTOR) && constraints::in_model(store, element);
+            return store.class_of(element).is_ok_and(|class| self.shows(USE_CASE_DIAGRAM, class)) && constraints::in_model(store, element);
         }
         if !defaults::is_structure(store, diagram) {
             return false;
@@ -239,6 +242,7 @@ impl Notation for UmlNotation {
             c if c == CONSTRAINT => (constraints::NOTE_WIDTH, 96.0),
             c if c == ASSOCIATION => nary::DIAMOND_SIZE,
             c if c == ACTOR => ACTOR_SIZE,
+            c if c == USE_CASE => USE_CASE_SIZE,
             _ => CLASS_SIZE,
         }
     }
@@ -256,10 +260,14 @@ impl Notation for UmlNotation {
     }
 
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
-        (store.class_of(element).ok() == Some(ACTOR)).then(|| {
-            let placed = stick(&archforge_core::name_of(store, element), at);
-            Outline { body: placed.figure, name: placed.name.into_iter().filter(|line| line.width > 0.0).collect() }
-        })
+        match store.class_of(element).ok()? {
+            c if c == ACTOR => {
+                let placed = stick(&archforge_core::name_of(store, element), at);
+                Some(Outline { name: placed.name.into_iter().filter(|line| line.width > 0.0).collect(), ..Outline::whole(placed.figure) })
+            }
+            c if c == USE_CASE => Some(Outline::ellipse(*at)),
+            _ => None,
+        }
     }
 
     fn connects(&self, kind: &str, class: ClassId) -> bool {

@@ -66,7 +66,7 @@ pub(crate) fn holder_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>, (kind,
     }
     let expandable = if t.filtering() { !held.is_empty() } else { !use_cases::owned(store, o).is_empty() };
     let expanded = expandable && t.open(o);
-    let mut out: Vec<Row> = t.row(o, depth, kind, icon, label).map(|row| Row { expandable, expanded, ..row }).into_iter().collect();
+    let mut out: Vec<Row> = t.row(o, depth, kind, icon, label).map(|row| Row { expandable, expanded, draggable: true, ..row }).into_iter().collect();
     if expanded {
         out.extend(held);
     }
