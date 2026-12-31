@@ -34,28 +34,35 @@ struct Package {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Actor {
-    name: String,
-    package: String,
-    says: String,
+pub(super) struct Actor {
+    pub(super) name: String,
+    pub(super) package: String,
+    pub(super) says: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Figure {
+pub(super) struct Figure {
     node: String,
-    at: [f64; 4],
+    pub(super) at: [f64; 4],
+}
+
+impl Figure {
+    pub(super) fn covers(&self, [x, y]: [f64; 2]) -> bool {
+        let [left, top, width, height] = self.at;
+        (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Plain {
+pub(super) struct Plain {
     packages: BTreeMap<String, Package>,
-    actors: BTreeMap<String, Actor>,
-    diagrams: BTreeMap<String, String>,
-    figures: BTreeMap<(String, String), Figure>,
+    pub(super) actors: BTreeMap<String, Actor>,
+    pub(super) diagrams: BTreeMap<String, String>,
+    pub(super) figures: BTreeMap<(String, String), Figure>,
 }
 
 impl Plain {
-    fn read(h: &mut Window) -> Plain {
+    pub(super) fn read(h: &mut Window) -> Plain {
         let word = |of: &Json, key: &str| of[key].as_str().unwrap_or_default().to_string();
         let mut plain = Plain::default();
         for p in agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap() {
@@ -79,7 +86,7 @@ impl Plain {
         plain
     }
 
-    fn taken(&self, package: &str, name: &str, but: &str) -> bool {
+    pub(super) fn taken(&self, package: &str, name: &str, but: &str) -> bool {
         self.actors.iter().any(|(id, a)| id != but && a.package == package && a.name.to_lowercase() == name.to_lowercase())
     }
 
@@ -93,7 +100,7 @@ impl Plain {
         self.figures.retain(|(on, _), _| on != d);
     }
 
-    fn on<'a>(&'a self, d: &'a str) -> impl Iterator<Item = (&'a String, &'a Figure)> {
+    pub(super) fn on<'a>(&'a self, d: &'a str) -> impl Iterator<Item = (&'a String, &'a Figure)> {
         self.figures.iter().filter(move |((on, _), _)| on == d).map(|((_, actor), figure)| (actor, figure))
     }
 }

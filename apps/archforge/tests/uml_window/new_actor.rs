@@ -14,14 +14,14 @@ use egui::{Event, ImeEvent, Key, Modifiers, Pos2, vec2};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
-const TOOL: &str = "workspace.tools.actor";
-const NAME: &str = "workspace.new-actor.name";
-const PACKAGE: &str = "workspace.new-actor.package";
-const CREATE: &str = "workspace.new-actor.create";
-const CANCEL: &str = "workspace.new-actor.cancel";
-const NAME_REFUSED: &str = "workspace.new-actor.name.refused";
-const PACKAGE_REFUSED: &str = "workspace.new-actor.package.refused";
-const HELD: &str = "workspace.new-actor.held";
+pub(super) const TOOL: &str = "workspace.tools.actor";
+pub(super) const NAME: &str = "workspace.new-actor.name";
+pub(super) const PACKAGE: &str = "workspace.new-actor.package";
+pub(super) const CREATE: &str = "workspace.new-actor.create";
+pub(super) const CANCEL: &str = "workspace.new-actor.cancel";
+pub(super) const NAME_REFUSED: &str = "workspace.new-actor.name.refused";
+pub(super) const PACKAGE_REFUSED: &str = "workspace.new-actor.package.refused";
+pub(super) const HELD: &str = "workspace.new-actor.held";
 
 const SERVICES: &str = "Commerce platform › Services";
 const ROOMS: &str = "Commerce platform › Services › Rooms";
@@ -61,7 +61,7 @@ fn open_form(h: &mut Harness<'static, Shell>) -> Pos2 {
     spot
 }
 
-fn is_open(h: &Harness<'static, Shell>) -> bool {
+pub(super) fn is_open(h: &Harness<'static, Shell>) -> bool {
     ids(h).iter().any(|id| id == NAME)
 }
 
@@ -76,11 +76,11 @@ fn value(h: &Harness<'static, Shell>, id: &str) -> String {
     node.accesskit_node().value().unwrap_or_default()
 }
 
-fn name(h: &Harness<'static, Shell>) -> String {
+pub(super) fn name(h: &Harness<'static, Shell>) -> String {
     value(h, NAME)
 }
 
-fn package(h: &Harness<'static, Shell>) -> String {
+pub(super) fn package(h: &Harness<'static, Shell>) -> String {
     let (said, ..) = said(h, PACKAGE).unwrap();
     said.strip_prefix("Package: ").unwrap_or_else(|| panic!("{said:?}")).to_string()
 }
@@ -108,11 +108,11 @@ fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
 }
 
-fn taken(name: &str) -> String {
+pub(super) fn taken(name: &str) -> String {
     format!("There is an actor named {name} already. You can drag it in from Models.")
 }
 
-fn rows(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
+pub(super) fn rows(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
     use egui_kittest::kittest::NodeT as _;
     let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
     let said: Vec<(egui::Rect, String)> =
@@ -138,7 +138,7 @@ fn as_before(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, labe
     assert_eq!(undo_label(h), *label, "{at}: and so is the undo list");
 }
 
-fn back_on_the_canvas(h: &Harness<'static, Shell>, at: &str) {
+pub(super) fn back_on_the_canvas(h: &Harness<'static, Shell>, at: &str) {
     assert!(!is_open(h), "{at}: the form is closed");
     let canvas = &h.state().canvas;
     assert_eq!((canvas.tool, canvas.focused), (Tool::Select, true), "{at}");
@@ -324,6 +324,23 @@ fn a_typed_name_that_an_agent_takes_meanwhile_is_refused_the_same() {
         typed(&mut h, " of the club");
         tap(&mut h, Key::Enter);
         assert_eq!(figures(&mut h, &d).len(), 1, "{theme:?}");
+    });
+}
+
+#[test]
+fn the_refusal_names_the_actor_as_it_is_called_now() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = use_cases(theme);
+        let guest = added(&mut h, &made["Services"], "guest");
+        open_form(&mut h);
+        typed(&mut h, "GUEST");
+        tap(&mut h, Key::Enter);
+        read_out(&h, &taken("guest"), NAME_REFUSED);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": guest, "name": "GUEST" }));
+        read_out(&h, &taken("GUEST"), NAME_REFUSED);
+        agent(&mut h, "element.remove", json!({ "ids": [guest] }));
+        added(&mut h, &made["Services"], "Guest");
+        read_out(&h, &taken("Guest"), NAME_REFUSED);
     });
 }
 
@@ -604,6 +621,14 @@ const SWITCHES: [&str; 4] = ["another branch", "another branch, begun before the
 
 type Window = Harness<'static, Shell>;
 
+pub(super) fn restored(h: &mut Window, host: &SavingHost, there: std::sync::Arc<archforge_mof::rows::Rows>) {
+    host.reads.lock().unwrap().remove(0).1.send(Ok(there)).unwrap();
+    h.steps(4);
+    host.restores.lock().unwrap().pop().unwrap().0.send(Ok(())).unwrap();
+    h.steps(8);
+    assert!(!h.state().is_held());
+}
+
 fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&mut Window)) -> (Window, String) {
     let there = {
         let (mut h, made, d) = use_cases(ThemeKind::Light);
@@ -616,7 +641,6 @@ fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&
     let next_id = h.state().services.ids.clone().unwrap();
     let not_the_ids_made_there = 100;
     (0..not_the_ids_made_there).for_each(|_| _ = next_id());
-    let read = |rows| host.reads.lock().unwrap().remove(0).1.send(Ok(rows)).unwrap();
     press(&mut h, TOOL);
     match way {
         "another branch, begun before the form opened" => begin_hold(&mut h, "a switch refused"),
@@ -630,7 +654,7 @@ fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&
         begin_hold(&mut h, "a switch refused");
     }
     if way == "a restore of the version shown" {
-        read(rows_now(&h));
+        host.reads.lock().unwrap().remove(0).1.send(Ok(rows_now(&h))).unwrap();
         h.steps(4);
         assert!(h.state().viewing().is_some() && !is_open(&h), "{way}");
     }
@@ -640,10 +664,7 @@ fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&
     }
     read_out(&h, "The project is busy", HELD);
     if way.starts_with("a restore") {
-        read(there);
-        h.steps(4);
-        host.restores.lock().unwrap().remove(0).0.send(Ok(())).unwrap();
-        h.steps(8);
+        restored(&mut h, &host, there);
     } else {
         other_branch(&mut h, &host, there);
     }

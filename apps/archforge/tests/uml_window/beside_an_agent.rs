@@ -192,7 +192,7 @@ enum Chosen {
 struct Walk {
     h: Harness<'static, Shell>,
     n: Numbers,
-    did: Vec<String>,
+    did: Did,
     chosen: Chosen,
     given: String,
     typed: bool,
@@ -213,10 +213,12 @@ struct Met {
     lists: usize,
 }
 
-impl Drop for Walk {
+pub(super) struct Did(pub(super) Vec<String>);
+
+impl Drop for Did {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            println!("{}", self.did.join("\n"));
+            println!("{}", self.0.join("\n"));
         }
     }
 }
@@ -247,7 +249,7 @@ impl Walk {
             }
             h
         };
-        Walk { h, n, did: Vec::new(), chosen: Chosen::New, given: String::new(), typed: false, met: Met::default() }
+        Walk { h, n, did: Did(Vec::new()), chosen: Chosen::New, given: String::new(), typed: false, met: Met::default() }
     }
 
     fn model(&self) -> Model {
@@ -388,7 +390,7 @@ impl Walk {
     }
 
     fn does(&mut self, act: &Act) {
-        self.did.push(format!("person: {act:?}"));
+        self.did.0.push(format!("person: {act:?}"));
         match act {
             Act::Press(id) => press(&mut self.h, id),
             Act::Key(pressed, modifiers) => key(&mut self.h, *pressed, *modifiers),
@@ -568,7 +570,7 @@ impl Walk {
         };
         archforge_ui_egui::testing::run(self.h.state_mut(), command, params.clone()).ok()?;
         self.h.run();
-        self.did.push(format!("agent: {command} {}", self.in_names(model, &params)));
+        self.did.0.push(format!("agent: {command} {}", self.in_names(model, &params)));
         Some(command.into())
     }
 

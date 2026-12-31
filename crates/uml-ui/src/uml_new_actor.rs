@@ -72,6 +72,15 @@ impl Refused {
     fn name_taken(&self) -> bool {
         matches!(&self.why, EngineError::Failed { error, .. } if matches!(error.reason, Some(Reason::NameTaken { .. })))
     }
+
+    fn follow(&mut self, store: &Store) {
+        let Some(actor) = store.by_uuid(self.package).and_then(|package| who_has(store, package, &self.name)) else { return };
+        if let EngineError::Failed { error, .. } = &mut self.why
+            && let Some(Reason::NameTaken { name, .. }) = &mut error.reason
+        {
+            *name = archforge_core::name_of(store, actor);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -97,8 +106,11 @@ impl NewActor {
             return;
         };
         *path = package_parts(store, package);
-        if matches!(&self.name, Name::Suggested(name) if taken(store, package, name)) {
+        if matches!(&self.name, Name::Suggested(name) if who_has(store, package, name).is_some()) {
             self.suggest(store, package, ctx);
+        }
+        if let Some(refused) = &mut self.refused {
+            refused.follow(store);
         }
     }
 
@@ -121,12 +133,12 @@ impl NewActor {
         self.refused
             .as_ref()
             .filter(|refused| refused.package == *id && refused.name == self.name.text())
-            .filter(|refused| !refused.name_taken() || store.by_uuid(*id).is_some_and(|package| taken(store, package, &refused.name)))
+            .filter(|refused| !refused.name_taken() || store.by_uuid(*id).is_some_and(|package| who_has(store, package, &refused.name).is_some()))
     }
 }
 
-fn taken(store: &Store, package: Obj, name: &str) -> bool {
-    archforge_uml::names::clash(store, package, archforge_uml::ACTOR, name, None).is_some()
+fn who_has(store: &Store, package: Obj, name: &str) -> Option<Obj> {
+    archforge_uml::names::clash(store, package, archforge_uml::ACTOR, name, None)
 }
 
 fn nearest_package(store: &Store, diagram: Obj) -> Option<Obj> {
