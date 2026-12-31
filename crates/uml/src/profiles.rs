@@ -505,9 +505,8 @@ fn stranded(store: &Store, package: Obj, profile: Obj, goes: impl Fn(Obj) -> boo
     })
 }
 
-pub fn moving_uses(store: &Store, moved: Obj, to: Obj) -> Uses {
-    let mut uses = Uses::default();
-    let after: Vec<Obj> = std::iter::once(to).chain(scopes(store, to)).collect();
+fn leaning(store: &Store, moved: Obj) -> Vec<(Obj, Obj, Application)> {
+    let mut out = Vec::new();
     for profile in all_profiles(store) {
         for s in stereotypes(store, profile) {
             for a in applications_of(store, s) {
@@ -515,13 +514,32 @@ pub fn moving_uses(store: &Store, moved: Obj, to: Obj) -> Uses {
                 if !in_scope(store, profile, e) {
                     continue;
                 }
-                let inside: Vec<Obj> = scopes(store, e).into_iter().take_while(|p| *p == moved || store.contains(moved, *p)).collect();
-                let kept = inside.iter().chain(after.iter()).any(|p| applied(store, *p).iter().any(|(_, x)| *x == profile));
-                if !kept {
-                    uses.add(s, a);
+                let mut inside = scopes(store, e).into_iter().take_while(|p| *p == moved || store.contains(moved, *p));
+                if !inside.any(|p| applied(store, p).iter().any(|(_, x)| *x == profile)) {
+                    out.push((profile, s, a));
                 }
             }
         }
+    }
+    out
+}
+
+fn reached(store: &Store, to: Obj) -> std::collections::BTreeSet<Obj> {
+    std::iter::once(to).chain(scopes(store, to)).flat_map(|p| applied(store, p)).map(|(_, profile)| profile).collect()
+}
+
+pub fn leans_on(store: &Store, moved: Obj) -> std::collections::BTreeSet<Obj> {
+    leaning(store, moved).into_iter().map(|(profile, _, _)| profile).collect()
+}
+
+pub fn reaches(store: &Store, to: Obj, profiles: &std::collections::BTreeSet<Obj>) -> bool {
+    profiles.is_empty() || profiles.is_subset(&reached(store, to))
+}
+
+pub fn moving_uses(store: &Store, moved: Obj, to: Obj) -> Uses {
+    let (mut uses, reached) = (Uses::default(), reached(store, to));
+    for (_, s, a) in leaning(store, moved).into_iter().filter(|(profile, _, _)| !reached.contains(profile)) {
+        uses.add(s, a);
     }
     uses
 }

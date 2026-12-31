@@ -52,11 +52,19 @@ struct Refused {
     at: (Revision, bool),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Kept {
+    owner: Uuid,
+    at: Revision,
+    by_others: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MoveUseCase {
     goal: Uuid,
     to: Proposed,
     refused: Option<Refused>,
+    kept: Option<Kept>,
     drawn: bool,
     back: Option<egui::Id>,
     menu: MenuKept,
@@ -72,8 +80,7 @@ pub(crate) fn drop_on(store: &Store, goal: Obj, owner: Obj) -> Option<(&'static 
 }
 
 pub(crate) fn drop_refused(store: &Store, goal: Obj, owner: Obj) -> bool {
-    let name = archforge_core::name_of(store, goal);
-    use_cases::owner_problem(store, Some(goal), &name, owner).is_some() || use_cases::move_strands(store, goal, owner).is_some()
+    use_cases::owner_problem(store, Some(goal), &archforge_core::name_of(store, goal), owner).is_some()
 }
 
 pub(crate) fn dropped(cx: &mut Ctx, params: &Json) {
@@ -88,7 +95,7 @@ pub(crate) fn open(cx: &mut Ctx, goal: Uuid, owner: Uuid) {
     let Some(called) = cx.session.as_ref().and_then(|s| Some(archforge_core::name_of(s.doc(), s.doc().by_uuid(owner)?))) else { return };
     let to = Proposed::Chosen { id: owner, called };
     if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.move_use_case = Some(MoveUseCase { goal, to, refused: None, drawn: false, back: None, menu: MenuKept::default() });
+        uml.move_use_case = Some(MoveUseCase { goal, to, refused: None, kept: None, drawn: false, back: None, menu: MenuKept::default() });
     }
 }
 
@@ -144,15 +151,21 @@ impl MoveUseCase {
         let called = row.path.last().cloned().unwrap_or_default();
         self.to = Proposed::Chosen { id, called: called.clone() };
         self.refused = self.refused.take().filter(|refused| refused.owner == id && refused.at == at);
-        let strands = || use_cases::move_strands(store, goal, to).map(|error| EngineError::Failed { id: COMMAND.to_string(), error });
         let said = if now == Some(to) {
             Err(Words::with(|name| fmt(&tr("{owner} owns this use case already. Choose another owner."), &[("owner", &name(&called))])))
         } else if let Some(problem) = use_cases::owner_problem(store, Some(goal), &name, to) {
-            Err(Words::with(|name| in_full(store, &called, problem, name)))
-        } else if let Some(refused) = strands().as_ref().or(self.refused.as_ref().map(|refused| &refused.why)) {
-            Err(Words::plain(refusal(uis, refused)))
+            let stranded = || EngineError::Failed { id: COMMAND.to_string(), error: use_cases::stranding(store, goal, to) };
+            Err(match problem {
+                OwnerProblem::Strands => Words::plain(refusal(uis, &stranded())),
+                _ => Words::with(|name| in_full(store, &called, problem, name)),
+            })
+        } else if let Some(refused) = &self.refused {
+            Err(Words::plain(refusal(uis, &refused.why)))
         } else {
-            Ok(Words::with(|name| explained(uis, store, (goal, to), &row, name)))
+            let kept = self.kept.filter(|kept| (kept.owner, kept.at) == (id, at.0));
+            let kept = kept.unwrap_or_else(|| Kept { owner: id, at: at.0, by_others: use_cases::owner_kept_by_others(store, goal, to) });
+            self.kept = Some(kept);
+            Ok(Words::with(|name| explained(uis, store, (goal, to), &row, kept.by_others, name)))
         };
         Some(Shown { name, kind: row.kind().to_string(), path: row.path, owner, said })
     }
@@ -171,14 +184,23 @@ fn in_full(store: &Store, owner: &str, problem: OwnerProblem, called: &dyn Fn(&s
             fmt(&tr("{owner} already has a use case named {name}. Choose another owner."), &[("owner", &owner), ("name", &name)])
         }
         OwnerProblem::BuiltIn => fmt(&tr("{owner} is a built-in type and cannot own a use case. Choose another owner."), &of),
-        OwnerProblem::OwnsNone | OwnerProblem::UmlOwn | OwnerProblem::Parameter => {
+        OwnerProblem::OwnsNone | OwnerProblem::UmlOwn | OwnerProblem::Parameter | OwnerProblem::Strands => {
             fmt(&tr("{owner} cannot own a use case. Choose another owner."), &of)
         }
     }
 }
 
-fn explained(uis: &[&'static dyn NotationUi], store: &Store, (goal, to): (Obj, Obj), row: &OwnerRow, called: &dyn Fn(&str) -> String) -> String {
-    [subjects_stay(uis, store, goal, called), Some(on_deletion(store, goal, to, row, called)), inside_go(store, goal, to)]
+fn explained(
+    uis: &[&'static dyn NotationUi],
+    store: &Store,
+    (goal, to): (Obj, Obj),
+    row: &OwnerRow,
+    kept: bool,
+    called: &dyn Fn(&str) -> String,
+) -> String {
+    let owner = row.path.last().map(|name| called(name)).unwrap_or_default();
+    let kept = kept.then(|| fmt(&tr("For now, something else keeps {owner} from being deleted."), &[("owner", &owner)]));
+    [subjects_stay(uis, store, goal, called), Some(on_deletion(store, goal, to, row, called)), inside_go(store, goal, to), kept]
         .into_iter()
         .flatten()
         .collect::<Vec<String>>()

@@ -58,6 +58,7 @@ fn in_short(problem: OwnerProblem) -> String {
         OwnerProblem::NameTaken(_) => tr("name taken"),
         OwnerProblem::BuiltIn => tr("built-in type"),
         OwnerProblem::OwnsNone | OwnerProblem::UmlOwn | OwnerProblem::Parameter => tr("owns none"),
+        OwnerProblem::Strands => tr("profile not applied"),
     }
 }
 
@@ -154,8 +155,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     let (Some(goal), Some(id), Some(store)) = (subject.obj, subject.id, cx.session.as_ref().map(|s| s.doc())) else { return };
     let owner = nesting::owner_of(store, goal);
     let current = owner.and_then(|o| store.uuid(o).ok());
-    let owner_kind = owner.map(|o| face(store, o).word).unwrap_or_default();
-    let (path, subjects) = (owner_path(store, goal), subject_rows(store, goal));
+    let alike = owner.map(|o| owner_rows(cx.notation_uis, store, use_cases::owners_called_as(store, o))).unwrap_or_default();
+    let shown = alike.into_iter().find(|row| Some(row.id) == current);
+    let (path, owner_kind) = shown.map(|row| (row.path.clone(), row.kind().to_string())).unwrap_or_default();
+    let subjects = subject_rows(store, goal);
     let at = pos2(r.left() + PAD, y);
     let width = (r.width() - 2.0 * PAD).max(0.0);
     name_field_cx(cx, ui, p, at, width, subject, "uml.use-case.rename", "use_case");

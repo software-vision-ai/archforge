@@ -1056,6 +1056,7 @@ str		No system offers this use case yet. Its subjects are the classes and compon
 str		Choose an owner	Besitzer wählen
 str		{name} was removed. Choose another owner.	{name} wurde entfernt. Wählen Sie einen anderen Besitzer.
 str		name taken	Name vergeben
+str		profile not applied	Profil nicht angewendet
 str		Move	Verschieben
 str		Move {name}	{name} verschieben
 str		Cannot move {name}	{name} kann nicht verschoben werden
@@ -1078,6 +1079,7 @@ plural		{n} use case inside this one will be deleted with it.	{n} Anwendungsfall
 str		Deleting {owner} will move this use case up to {package}.	Wird {owner} gelöscht, rückt dieser Anwendungsfall nach {package} auf.
 str		{owner} cannot be deleted while {package} also has a use case named {name}.	{owner} kann nicht gelöscht werden, solange auch {package} einen Anwendungsfall namens {name} hat.
 str		{owner} can never be deleted.	{owner} kann nie gelöscht werden.
+str		For now, something else keeps {owner} from being deleted.	Vorerst verhindert etwas anderes, dass {owner} gelöscht wird.
 str		The use case was removed, so nothing was moved.	Der Anwendungsfall wurde entfernt, daher wurde nichts verschoben.
 str		No object is an instance of {name}.	Kein Objekt ist eine Instanz von {name}.
 str		Overlapping	Überlappend

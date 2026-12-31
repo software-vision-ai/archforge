@@ -243,15 +243,17 @@ Use cases are in the model, with rows in Models and Properties of their own.
   its whole path and its kind, narrowed by typing and walked by the arrows; those that cannot own this one stand last,
   each with its reason in a word or two, and can be picked all the same. A row dropped in Models on a package, a
   classifier, an actor or another use case proposes that owner, its frame amber where it is refused; a drop on its own
-  owner does nothing. Either way the dialog Move opens and nothing has moved. It names the use case, the owner it has and
-  the new one, and says which subjects stay and what deleting the new owner would do to the use case: a classifier
-  takes it along, from as many diagrams as show it and with the use cases inside it, a package hands it up, or cannot be
-  deleted while a use case above has its name, and the root is never deleted. Another owner is picked there, and the
-  words follow. Move is one undo step: the row stays selected and in sight under its new owner, and the keyboard is back
-  where it was. For the use case itself, one inside it, a name taken and an owner removed the dialog is
-  "Cannot move", with the reason and Choose owner, which opens the list. Escape and Cancel leave the model, the undo
-  list, the selection and Models as they were; a click beside it does nothing. An agent's change shows at once; when it
-  removes the use case the dialog closes with a notice, and another branch or project closes it.
+  owner does nothing. Either way the dialog Move opens and nothing has moved. It names the use case, the owner it has
+  and the new one, and says which subjects stay and what deleting the new owner would do to the use case: a classifier
+  takes it along, from as many diagrams as show it and with the use cases inside it, a package hands it up, or cannot
+  be deleted while a use case above has its name, and the root is never deleted; anything else that would have the
+  deletion refused adds "For now, something else keeps … from being deleted." Another owner is picked there, and the
+  words follow. Move is one undo step: the row stays selected and in sight under its new owner, and the keyboard is
+  back where it was. For the use case itself, one inside it, a name taken, a stereotype inside it that would lose its
+  profile and an owner removed the dialog is "Cannot move", with the reason and Choose owner, which opens the list.
+  Escape and Cancel leave the model, the undo list, the selection and Models as they were; a click beside it does
+  nothing. An agent's change shows at once; when it removes the use case the dialog closes with a notice, and another
+  branch or project closes it.
 
 ## How to get to it (user POV)
 
@@ -673,10 +675,12 @@ package.
     "Move Reserve a book", the owner it has (`workspace.move-use-case.current`), the class as the new one (`.owner`),
     and in `.note` both subjects with their paths and "will also delete this use case from 2 diagrams".
     `uml.use-case.list` gives the old owner still.
-  - Pick `Rooms` in `.owner`: the note says that deleting `Rooms` moves it up to `Services`. Pick the root: it can never
-    be deleted. Then `.move`: `uml.use-case.list` has the new owner, the row is selected and in sight, `diagram.get`
-    of both diagrams is as before, and one `$V app engine.undo '{}'` brings it back. Delete that owner and undo: what
-    happened is what the note said.
+  - Pick `Rooms` in `.owner`: the note says that deleting `Rooms` moves it up to `Services`. Pick the root: it can
+    never be deleted. Put a class `Desk` in `Rooms` too: for `Rooms` the note adds that something else keeps it from
+    being deleted for now, and `element.remove` of `Rooms` is refused. Take that class away again. Then `.move`:
+    `uml.use-case.list` has the new owner, the row is selected and in sight, `diagram.get` of both diagrams is as
+    before, and one `$V app engine.undo '{}'` brings it back. Delete that owner and undo: what happened is what the
+    note said.
   - Models: hold the row over `Shop`: an amber frame; let go: `.refused` says that `Shop` has a use case of that name, and
     `.choose` opens the list. Over `Rooms` the frame is the usual one. On `Services`, its owner: nothing.
   - Escape, `.cancel` and a click beside it: `document.inspect` gives the same revision, and the selection and the rows

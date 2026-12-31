@@ -301,8 +301,54 @@ fn owners_of_one_path_are_told_apart() {
     for (row, says) in asks {
         press(&mut h, row);
         assert_eq!(proposed(&h), *says);
-        tap(&mut h, Key::Escape);
+        press(&mut h, MOVE);
+        let closed = words(&h, IN_PROPERTIES).unwrap();
+        assert_eq!(closed, format!("Owner: {says}"), "the closed field tells them apart as the list does");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        select(&mut h, &[&made["Reserve"]]);
         press(&mut h, IN_PROPERTIES);
+    }
+}
+
+#[test]
+fn an_owner_that_something_else_keeps_is_said_to_stay_for_now() {
+    let (mut h, made, diagrams) = desk(ThemeKind::Light, SIZE);
+    let theirs = run(&mut h, "uml.class.add", json!({ "package": made["Rooms"], "name": "KIOSK" }));
+    let paper = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Paper" }));
+    let [stock, copy] = ["Stock", "Copy"].map(|name| run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": name })));
+    run(&mut h, "uml.template-parameter.add", json!({ "classifier": stock, "name": "T" }));
+    let binding = json!({ "bound": copy, "template": stock, "arguments": { "T": paper } });
+    let binding = run(&mut h, "uml.template-binding.add", binding);
+    let up = "Desk and Kiosk will remain subjects. Deleting Rooms will move this use case up to Services.";
+    let along = "Desk and Kiosk will remain subjects. Deleting Paper will also delete this use case from 2 diagrams. \
+                 2 use cases inside this one will be deleted with it.";
+    let rename = ("uml.class.rename", json!({ "class": theirs, "name": "Counter" }));
+    let unbind = ("element.remove", json!({ "ids": [binding] }));
+    for (owner, called, says, (cmd, params)) in [(&made["Rooms"], "Rooms", up, rename), (&paper, "Paper", along, unbind)] {
+        select(&mut h, &[&made["Reserve"]]);
+        propose(&mut h, IN_PROPERTIES, owner);
+        let kept = Some(format!("{says} For now, something else keeps {called} from being deleted."));
+        assert_eq!(words(&h, NOTE), kept);
+        propose(&mut h, OWNER, &made["Drawer"]);
+        assert!(!words(&h, NOTE).unwrap().contains("For now"), "nothing keeps Drawer");
+        propose(&mut h, OWNER, owner);
+        assert_eq!(words(&h, NOTE), kept);
+        press(&mut h, MOVE);
+        let stays = deleted(&mut h, &made["Reserve"], &[], owner, &diagrams);
+        assert!(stays.refused && !stays.goes, "{called} stays");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        select(&mut h, &[&made["Reserve"]]);
+        propose(&mut h, IN_PROPERTIES, owner);
+        run(&mut h, cmd, params);
+        assert_eq!(words(&h, NOTE).as_deref(), Some(says), "nothing keeps {called} any more");
+        press(&mut h, MOVE);
+        assert!(!deleted(&mut h, &made["Reserve"], &[], owner, &diagrams).refused, "{called} goes");
+        for _ in 0..2 {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        }
+        h.run();
     }
 }
 
@@ -612,6 +658,12 @@ fn a_move_that_would_strand_a_stereotype_is_refused_before_it_is_tried() {
     run(&mut h, "uml.profile.apply", json!({ "package": made["Services"], "profile": profile }));
     run(&mut h, "uml.stereotype.apply", json!({ "element": general, "stereotype": kind }));
     select(&mut h, &[&made["Reserve"]]);
+    press(&mut h, IN_PROPERTIES);
+    let rows = offered(&h, IN_PROPERTIES);
+    let refused = rows.iter().position(|says| says.ends_with("Shop · Package · profile not applied")).unwrap_or_else(|| panic!("{rows:?}"));
+    let allowed = rows.iter().rposition(|says| says.matches(" · ").count() == 1).unwrap();
+    assert!(refused > allowed, "it stands with the refused ones: {rows:?}");
+    tap(&mut h, Key::Escape);
     let (from, to) = (row_centre(&h, &made["Reserve"]), row_centre(&h, &made["Shop"]));
     held_over(&mut h, from, to);
     assert_eq!(frame_around(&h, &made["Shop"]), Some(egui::Color32::from(palette(false).amber)));

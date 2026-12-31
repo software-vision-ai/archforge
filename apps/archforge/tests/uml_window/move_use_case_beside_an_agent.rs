@@ -159,6 +159,16 @@ impl Plain {
         }
     }
 
+    fn kept_by_others(&self, goal: &str, owner: &str) -> bool {
+        let Deleted::MovesItUp(up) = self.deleted(goal, owner) else { return false };
+        let clashes = |(id, thing): (&String, &Thing)| {
+            let same = |other: &Thing| other.class == thing.class && other.name.to_lowercase() == thing.name.to_lowercase();
+            let there = |(id, other): (&String, &Thing)| id != owner && id != goal && other.owner.as_ref() == Some(&up) && same(other);
+            id != goal && thing.owner.as_deref() == Some(owner) && self.things.iter().any(there)
+        };
+        self.things.iter().any(clashes)
+    }
+
     fn note(&self, goal: &str, owner: &str) -> String {
         let key = |id: &String| self.things[id].name.to_lowercase();
         let mut subjects = self.subjects[goal].clone();
@@ -204,7 +214,9 @@ impl Plain {
                 format!("Deleting {name} will also delete this use case{from}.{inside}")
             }
         };
-        format!("{subjects}{deletion}")
+        let kept =
+            if self.kept_by_others(goal, owner) { format!(" For now, something else keeps {name} from being deleted.") } else { String::new() };
+        format!("{subjects}{deletion}{kept}")
     }
 
     fn in_the_list(&self, goal: &str, typed: &str) -> BTreeMap<String, String> {
@@ -675,17 +687,12 @@ impl Walk {
         let shows = |plain: &Plain| plain.shown.get(goal).map_or(0, BTreeSet::len);
         match (&said, &answer) {
             (Deleted::Never | Deleted::Clashes(_), Err(_)) => assert_eq!(after, self.now.plain, "nothing went"),
-            (Deleted::MovesItUp(up), Ok(_)) => {
+            (Deleted::MovesItUp(up), Ok(_)) if !was.kept_by_others(goal, owner) => {
                 assert_eq!((after.owner(goal), &after.subjects[goal], shows(&after)), (up.as_str(), &self.now.plain.subjects[goal], shows(was)));
                 assert_eq!(after.inside(goal), was.inside(goal), "what is inside it stays");
             }
-            (Deleted::MovesItUp(up), Err(why)) => {
-                let clashes = |id: &&String| {
-                    let thing = &self.now.plain.things[*id];
-                    let same = |other: &Thing| other.class == thing.class && other.name.to_lowercase() == thing.name.to_lowercase();
-                    thing.owner.as_deref() == Some(owner) && self.now.plain.things.values().any(|t| t.owner.as_ref() == Some(up) && same(t))
-                };
-                assert!(self.now.plain.things.keys().any(|id| clashes(&id)), "{why}");
+            (Deleted::MovesItUp(_), Err(_)) if was.kept_by_others(goal, owner) => {
+                assert_eq!(after, self.now.plain, "nothing went");
                 self.met("another name in the way of deleting");
             }
             (Deleted::TakesItAlong, Ok(_)) => {

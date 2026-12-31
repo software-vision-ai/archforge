@@ -1055,6 +1055,7 @@ str		No system offers this use case yet. Its subjects are the classes and compon
 str		Choose an owner	Choose an owner
 str		{name} was removed. Choose another owner.	{name} was removed. Choose another owner.
 str		name taken	name taken
+str		profile not applied	profile not applied
 str		Move	Move
 str		Move {name}	Move {name}
 str		Cannot move {name}	Cannot move {name}
@@ -1077,6 +1078,7 @@ plural		{n} use case inside this one will be deleted with it.	{n} use case insid
 str		Deleting {owner} will move this use case up to {package}.	Deleting {owner} will move this use case up to {package}.
 str		{owner} cannot be deleted while {package} also has a use case named {name}.	{owner} cannot be deleted while {package} also has a use case named {name}.
 str		{owner} can never be deleted.	{owner} can never be deleted.
+str		For now, something else keeps {owner} from being deleted.	For now, something else keeps {owner} from being deleted.
 str		The use case was removed, so nothing was moved.	The use case was removed, so nothing was moved.
 str		No object is an instance of {name}.	No object is an instance of {name}.
 str		Overlapping	Overlapping
