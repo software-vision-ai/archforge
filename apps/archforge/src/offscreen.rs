@@ -344,7 +344,7 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if slot_editor::SCREENS.contains(&screen) {
         slot_editor::reach(&mut harness, screen)?;
     }
-    if [new_element::ACTOR_SCREENS, new_element::USE_CASE_SCREENS].concat().contains(&screen) {
+    if new_element::ACTOR_SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen) {
         new_element::reach(&mut harness, screen)?;
     }
     if screen == Screen::WorkspaceUseCaseNewInside {
