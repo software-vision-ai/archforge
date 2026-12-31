@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::actor_figures::selected;
+use super::actor_figures::{selected, wheel_at};
 use super::actor_properties::{begin_hold, end_hold, focus, other_branch};
 use super::actors::row;
 use super::beside_an_agent::{Did, Numbers, Seed};
@@ -468,8 +468,15 @@ impl Walk {
             assert!(marked(&self.h, IN_PROPERTIES).as_ref().is_some_and(is_it), "{:?}", marked(&self.h, IN_PROPERTIES));
             tap(&mut self.h, Key::Enter);
         } else {
-            let rows = listed(&self.h, IN_PROPERTIES);
-            let (id, _) = rows.iter().find(|(_, says)| is_it(says)).unwrap_or_else(|| panic!("{wanted} in {rows:?}")).clone();
+            let shown = |h: &Window| listed(h, IN_PROPERTIES).into_iter().find(|(_, says)| is_it(says));
+            for _ in 0..40 {
+                if shown(&self.h).is_some() {
+                    break;
+                }
+                let over = rect_of(&self.h, &listed(&self.h, IN_PROPERTIES)[0].0).center();
+                wheel_at(&mut self.h, over, vec2(0.0, -30.0));
+            }
+            let (id, _) = shown(&self.h).unwrap_or_else(|| panic!("{wanted} in {:?}", listed(&self.h, IN_PROPERTIES)));
             press(&mut self.h, &id);
         }
         if current {
@@ -517,7 +524,7 @@ impl Walk {
         });
         let under = under.cloned().filter(|_| self.now.plain.things.contains_key(&goal));
         self.does(format!("person: lets go over {:?}", under.as_ref().map(|id| self.now.plain.says(id))));
-        let had = keyboard(&self.h);
+        let had = keyboard(&self.h).filter(|_| from != to);
         let_go_at(&mut self.h, to);
         match under.filter(|owner| *owner != goal && self.now.plain.owner(&goal) != owner) {
             None => {

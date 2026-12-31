@@ -669,12 +669,13 @@ package.
   `Services` and `Shop`, the actor `Member`, the use case `Reserve a book` in `Services` with `Check the shelf` inside it,
   on two use case diagrams and with both classes as subjects, and another `reserve A BOOK` in `Shop`.
   - Properties: click `workspace.properties.use-case.owner`. `Shop`, `Reserve a book` and `Check the shelf` stand last,
-    with "name taken", "itself" and "inside it". Type `desk`, then Down and Enter: `workspace.move-use-case.title` says
-    "Move Reserve a book", `.current` the owner it has, `.owner` the class, `.note` both subjects with their paths and
-    "will also delete this use case from 2 diagrams". `uml.use-case.list` gives the old owner still.
+    with "name taken", "itself" and "inside it". Type `desk`, then Down and Enter: a screenshot shows
+    "Move Reserve a book", the owner it has (`workspace.move-use-case.current`), the class as the new one (`.owner`),
+    and in `.note` both subjects with their paths and "will also delete this use case from 2 diagrams".
+    `uml.use-case.list` gives the old owner still.
   - Pick `Rooms` in `.owner`: the note says that deleting `Rooms` moves it up to `Services`. Pick the root: it can never
     be deleted. Then `.move`: `uml.use-case.list` has the new owner, the row is selected and in sight, `diagram.get`
-    of both diagrams is as before, and one `$V exec edit.undo` brings it back. Delete that owner and undo: what
+    of both diagrams is as before, and one `$V app engine.undo '{}'` brings it back. Delete that owner and undo: what
     happened is what the note said.
   - Models: hold the row over `Shop`: an amber frame; let go: `.refused` says that `Shop` has a use case of that name, and
     `.choose` opens the list. Over `Rooms` the frame is the usual one. On `Services`, its owner: nothing.
@@ -683,6 +684,9 @@ package.
   - An agent meanwhile: `uml.use-case.rename`, `uml.package.rename` on the new owner, `uml.use-case.subject.remove` and
     `uml.use-case.move` each show at once. `element.remove` the new owner: `.refused` says it was removed. Remove the use
     case: the dialog is gone and `workspace.canvas.notice` says "The use case was removed, so nothing was moved."
+  - A switch to another branch: send `kill -STOP` to the run's own `dolt sql-server`, pick the branch in the header, and
+    drop the row on another owner. The dialog says "The project is busy", and `.move` does nothing. `kill -CONT`: the
+    dialog is gone with the switch, and `uml.use-case.list` has the old owner.
   - The offscreen screens `workspace-use-case-owners`, `workspace-move-use-case` and `workspace-cannot-move-use-case`
     show the list and both looks of the dialog.
 
