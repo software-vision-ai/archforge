@@ -1,7 +1,7 @@
 use archforge_mof::{Obj, Store, Uuid};
 use egui::Pos2;
 
-use archforge_shell_api::notation_ui::{Editor, MenuId, NotationState, NotationStates, OpenEditor};
+use archforge_shell_api::notation_ui::{Editor, FieldEdit, MenuId, NotationState, NotationStates, OpenEditor, Over};
 
 pub(crate) const MEMBER: Editor = Editor { notation: archforge_uml::INDEX, card: "member" };
 pub(crate) const CONSTRAINT: Editor = Editor { notation: archforge_uml::INDEX, card: "constraint" };
@@ -9,6 +9,12 @@ pub(crate) const QUALIFIER: Editor = Editor { notation: archforge_uml::INDEX, ca
 pub(crate) const TEMPLATE: Editor = Editor { notation: archforge_uml::INDEX, card: "template" };
 pub(crate) const PROFILE: Editor = Editor { notation: archforge_uml::INDEX, card: "profile" };
 pub(crate) const NARY_END: Editor = Editor { notation: archforge_uml::INDEX, card: "nary-end" };
+pub(crate) const NARY_REMOVE: Editor = Editor { notation: archforge_uml::INDEX, card: "nary-remove" };
+pub(crate) const SLOT: Editor = Editor { notation: archforge_uml::INDEX, card: "slot" };
+pub(crate) const OBJECT_VALUE: Editor = Editor { notation: archforge_uml::INDEX, card: "object-value" };
+pub(crate) const STEREOTYPE_VALUE: Editor = Editor { notation: archforge_uml::INDEX, card: "stereotype-value" };
+pub(crate) const ENDS: Editor = Editor { notation: archforge_uml::INDEX, card: "ends" };
+pub(crate) const BINDING: Editor = Editor { notation: archforge_uml::INDEX, card: "binding" };
 
 pub mod menus {
     use archforge_shell_api::notation_ui::MenuId;
@@ -149,16 +155,11 @@ impl NotationState for UmlState {
     }
 
     fn editing(&self) -> bool {
-        self.open_editors().iter().any(|(_, open)| open.is_some())
-            || self.binding.is_some()
-            || self.nary_remove.is_some()
-            || self.stereotypes.value.is_some()
-            || !self.slots.is_empty()
-            || self.object_value.is_some()
-            || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten)
-            || self.inline.is_some()
-            || self.nary.is_some()
-            || self.link.is_some()
+        self.open_editors().iter().any(|(_, open)| open.is_some()) || !self.field_edits().is_empty() || self.inline.is_some() || self.drawing()
+    }
+
+    fn drawing(&self) -> bool {
+        self.nary.is_some() || self.link.is_some()
     }
 
     fn unkept(&self, store: &Store) -> bool {
@@ -177,6 +178,21 @@ impl NotationState for UmlState {
             (PROFILE, self.profile_edit.as_ref().map(|e| ((e.target.as_deref().and_then(Uuid::parse), 0), None))),
             (NARY_END, self.nary_end.as_ref().map(|e| ((Some(e.association), e.end), e.refused.as_ref().map(|(_, why)| why.clone())))),
         ]
+    }
+
+    fn field_edits(&self) -> Vec<FieldEdit> {
+        let new_binding = self.binding.as_ref().filter(|d| d.binding.is_none());
+        [
+            (NARY_REMOVE, self.nary_remove.is_some(), None),
+            (SLOT, !self.slots.is_empty(), None),
+            (OBJECT_VALUE, self.object_value.is_some(), None),
+            (STEREOTYPE_VALUE, self.stereotypes.value.is_some(), None),
+            (ENDS, self.ends.as_ref().is_some_and(|e| e.unwritten().is_some()), None),
+            (BINDING, self.binding.is_some(), new_binding.map(|d| Over { diagram: d.diagram, selected: d.opened_over })),
+        ]
+        .into_iter()
+        .filter_map(|(field, open, over)| open.then_some(FieldEdit { field, over }))
+        .collect()
     }
 
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {

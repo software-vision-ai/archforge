@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use crate::close_ask::Ask;
-use crate::{Opened, Shell, chat_panel};
+use crate::notation_ui::EndedText;
+use crate::{Opened, Shell, chat_panel, editing};
 
 pub const CHAT_SETTLE_LIMIT: u64 = 30;
 
@@ -28,6 +29,7 @@ struct Hold {
     handed_over: bool,
     chat_since: Option<u64>,
     until_closed: bool,
+    typed: Vec<EndedText>,
 }
 
 pub(crate) enum Waiting {
@@ -53,10 +55,10 @@ pub(crate) struct Holding {
 }
 
 impl Holding {
-    pub(crate) fn keep_until_closed(&mut self) {
-        if let Some(hold) = self.hold.as_mut() {
-            hold.until_closed = true;
-        }
+    pub(crate) fn keep_until_closed(&mut self) -> Vec<EndedText> {
+        let Some(hold) = self.hold.as_mut() else { return Vec::new() };
+        hold.until_closed = true;
+        std::mem::take(&mut hold.typed)
     }
 
     pub(crate) fn until_closed(&self) -> bool {
@@ -104,6 +106,16 @@ impl Holding {
         self.hold.is_some() || self.closing.is_some() || !self.waiting.is_empty()
     }
 
+    pub(crate) fn when_free(&mut self, typed: Vec<EndedText>) -> Vec<EndedText> {
+        match self.hold.as_mut() {
+            Some(hold) if !hold.until_closed => {
+                hold.typed.extend(typed);
+                Vec::new()
+            }
+            _ => typed,
+        }
+    }
+
     pub(crate) fn writes_stopped(&self) -> bool {
         self.hold.as_ref().is_some_and(|h| h.handed_over)
     }
@@ -125,7 +137,7 @@ impl Shell {
         let session = self.session.as_mut().ok_or(HoldRefused::NoProject)?;
         let was_read_only = session.read_only();
         session.set_read_only(true).map_err(|_| HoldRefused::Gesture)?;
-        self.holding.hold = Some(Hold { was_read_only, handed_over: false, chat_since: None, until_closed: false });
+        self.holding.hold = Some(Hold { was_read_only, handed_over: false, chat_since: None, until_closed: false, typed: Vec::new() });
         self.loads.call_off();
         Ok(())
     }
@@ -166,13 +178,21 @@ impl Shell {
     }
 
     pub fn end_hold(&mut self) {
-        let Some(hold) = self.holding.hold.take() else { return };
+        let typed = self.finish_hold();
+        if let Some(refused) = editing::take(self, typed) {
+            self.canvas.notice = Some(refused);
+        }
+    }
+
+    pub(crate) fn finish_hold(&mut self) -> Vec<EndedText> {
+        let Some(hold) = self.holding.hold.take() else { return Vec::new() };
         self.holding.failed = false;
         if let Some(session) = self.session.as_mut()
             && let Err(e) = session.set_read_only(hold.was_read_only)
         {
             log::warn!("the session's read-only state could not be put back: {e}");
         }
+        hold.typed
     }
 
     pub fn fail_hold(&mut self) {

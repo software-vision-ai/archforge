@@ -45,11 +45,13 @@ fn canvas_words() -> impl Iterator<Item = &'static str> {
 }
 
 mod canvas;
+mod edits_in_properties;
 mod escape;
 mod model_menu;
 mod notations;
 mod properties;
 mod spoken;
+mod undo_in_names;
 mod words;
 
 fn er_of(shell: &Shell) -> &er_state::ErState {

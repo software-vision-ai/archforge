@@ -104,6 +104,7 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
     let body = Rect::from_min_max(pos2(r.left(), r.top() + y - 14.0), r.max);
     let mut panel = std::mem::take(&mut shell.chat_panel);
     let mut acts = Vec::new();
+    let own = shell.registry.drawn();
     match panel.view {
         View::History => history(shell, ui, p, body, &mut panel, &mut acts),
         View::Conversation => {
@@ -116,6 +117,7 @@ pub(crate) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y
             }
         }
     }
+    panel.menu &= shell.registry.drew_since(own, widgets::egui_id("workspace.chat.badge"));
     if let Some(url) = panel.link.clone()
         && let Some(open) = crate::skill_tab::link_card(shell, ui, p, body, "workspace.chat.link.layer", "workspace.chat.link", &url)
     {
@@ -408,10 +410,8 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     paint.galley(pos2(badge.left() + 25.0, badge.center().y - label_g.size().y / 2.0), label_g, p.text_secondary.into());
     ux::icon_mid(&paint, pos2(badge.right() - 12.0, badge.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     crate::settings::focus_ring(&paint, p, badge, 6.0, &resp);
-    if resp.clicked() && !busy {
-        panel.menu = !panel.menu;
-    }
-    if panel.menu && !busy {
+    panel.menu = !busy && panel.menu != resp.clicked();
+    if panel.menu {
         badge_menu(shell, ui, p, badge, panel, acts);
     }
     let Some(chat) = panel.chat.as_ref() else { return };
@@ -489,9 +489,16 @@ fn badge_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, badge: Rect, panel:
         })
         .inner;
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| r.contains(pos) || badge.contains(pos)));
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let closes = escape && !shell.panels.escape_elsewhere;
+    let mut rows = (0..items.len()).map(|i| widgets::egui_id(&format!("workspace.chat.badge.{i}")));
+    if escape && let Some(row) = rows.find(|row| ui.memory(|m| m.had_focus_last_frame(*row))) {
+        let next = if closes { widgets::egui_id("workspace.chat.badge") } else { row };
+        ui.memory_mut(|m| m.request_focus(next));
+    }
     match picked {
         Some((a, m)) => acts.push(Act::Choose(a, m)),
-        None if outside => panel.menu = false,
+        None if outside || closes => panel.menu = false,
         None => {}
     }
 }

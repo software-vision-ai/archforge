@@ -202,7 +202,10 @@ impl Shell {
     pub(crate) fn say_skip(&mut self) {
         let Some((commit, _)) = &self.loads.skipped else { return };
         if self.viewing() == Some(commit) {
-            let words = self.loads.skipped.take().map(|(_, words)| words);
+            let words = self.loads.skipped.take().map(|(_, words)| match self.canvas.notice.take() {
+                Some(refused) => format!("{refused}\n{words}"),
+                None => words,
+            });
             self.canvas.say_refused_step(words);
         } else if self.loads.wanted_commit() != Some(commit) && self.version_being_read() != Some(commit) {
             self.loads.skipped = None;

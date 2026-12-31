@@ -105,6 +105,10 @@ pub(crate) fn active_diagram(shell: &Shell) -> Option<Obj> {
     (store.is_alive(d) && store.class_of(d).ok() == Some(DIAGRAM)).then_some(d)
 }
 
+pub(crate) fn drawn_diagram(shell: &Shell) -> Option<Obj> {
+    active_diagram(shell).filter(|_| !shell.canvas.inspecting_effective() && !crate::model_menu::covered(shell))
+}
+
 pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     if std::mem::take(&mut shell.canvas.reopen_pending)
         && let Some(id) = shell.canvas.active
@@ -114,13 +118,18 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     let tabs = Rect::from_min_size(r.min, vec2(r.width(), TABS));
     let canvas_rect = Rect::from_min_max(pos2(r.left(), tabs.bottom()), r.max);
     tab_strip(shell, ui, p, tabs);
+    let shown = drawn_diagram(shell);
+    crate::editing::end_away_from(shell, shown);
     if !crate::actions::free(shell) {
         held.extend(crate::hold_keys(ui.ctx()));
     }
+    let notice_width = (canvas_rect.width() - 32.0).max(0.0);
     let below_path = match shell.canvas.active.filter(|id| shell.session.as_ref().is_some_and(|s| crate::skill_tab::is_skill(s.doc(), *id))) {
         Some(skill) => {
+            let said = notice_text(shell, ui, p, notice_width).filter(|_| !shell.canvas.notice_is_refused_step());
+            let below = said.map_or(0.0, |g| (g.size().y - types::CAPTION.line).max(0.0));
             ui.scope(|ui| {
-                ui.add_enabled_ui(!shell.looking_only(), |ui| crate::skill_tab::draw(shell, ui, p, canvas_rect, skill));
+                ui.add_enabled_ui(!shell.looking_only(), |ui| crate::skill_tab::draw(shell, ui, p, canvas_rect, below, skill));
             });
             0.0
         }
@@ -130,18 +139,26 @@ pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect,
     if active_diagram(shell).is_none() {
         toast(shell, ui, p, canvas_rect);
     }
+    shell.end_refusal_with_its_edit();
     if canvas_rect.width() > 0.0 && canvas_rect.height() > 0.0 {
         if shell.canvas.notice_is_refused_step() {
             refused_toast(shell, ui, p, canvas_rect);
         } else {
-            notice(shell, ui, p, canvas_rect.min + vec2(16.0, 12.0 + below_path), (canvas_rect.width() - 32.0).max(0.0));
+            let at = canvas_rect.min + vec2(16.0, 12.0 + below_path);
+            if let Some(g) = notice_text(shell, ui, p, notice_width).filter(|_| active_diagram(shell).is_some()) {
+                ui.painter().rect_filled(Rect::from_min_size(at, g.size()).expand(4.0), 4.0, p.canvas);
+            }
+            notice(shell, ui, p, at, notice_width);
         }
     }
 }
 
+fn notice_text(shell: &Shell, ui: &egui::Ui, p: &Palette, width: f32) -> Option<std::sync::Arc<egui::Galley>> {
+    Some(ux::galley_rows(ui.painter(), shell.canvas.notice.as_ref()?, types::CAPTION, p.amber, Some(width), 8))
+}
+
 pub(crate) fn notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32) -> f32 {
-    let Some(notice) = shell.canvas.notice.clone() else { return 0.0 };
-    let g = ux::galley_rows(ui.painter(), &notice, types::CAPTION, p.amber, Some(width), 8);
+    let (Some(notice), Some(g)) = (shell.canvas.notice.clone(), notice_text(shell, ui, p, width)) else { return 0.0 };
     let area = Rect::from_min_size(at, g.size());
     ui.painter().galley(at, g, p.amber.into());
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", area, &notice);
@@ -418,7 +435,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
-    crate::editing::end_elsewhere(shell, d);
     if let Some(kind) = kind {
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
     }
@@ -1547,11 +1563,23 @@ pub(crate) fn minimap_box(shell: &Shell, r: Rect) -> Option<Rect> {
 
 pub(crate) fn arm(shell: &mut Shell, tool: Tool) {
     shell.canvas.tool = tool;
-    shell.canvas.focused = true;
-    shell.explorer.focused = false;
+    used(shell);
 }
 
-const MORE: &str = "toolbar.more";
+pub(crate) fn used(shell: &mut Shell) {
+    shell.canvas.focused = true;
+    (shell.explorer.focused, shell.explorer.used_last) = (false, false);
+}
+
+pub(crate) fn has_keys(shell: &Shell) -> bool {
+    (shell.canvas.focused || shows_selected(shell)) && !crate::explorer::has_keys(shell)
+}
+
+pub(crate) fn shows_selected(shell: &Shell) -> bool {
+    drawn_diagram(shell).is_some_and(|d| crate::editing::selects_here(shell, d))
+}
+
+pub(crate) const MORE: &str = "toolbar.more";
 
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
 
@@ -1564,6 +1592,21 @@ fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
 }
 
 const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
+
+fn toolbar_place(shell: &Shell, r: Rect) -> (Layout, bool, Option<Rect>) {
+    let at = layout(shell);
+    let fits = 16.0 + at.width + 16.0 <= r.width();
+    let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
+    let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
+    let centred = r.center().x - size.x / 2.0;
+    let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
+    let t = Rect::from_min_size(pos2(x, r.bottom() - TOOLBAR_GAP - size.y), size);
+    (at, fits, (t.top() >= r.top()).then_some(t))
+}
+
+pub(crate) fn toolbar_box(shell: &Shell, r: Rect) -> Option<Rect> {
+    toolbar_place(shell, r).2
+}
 
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
@@ -1586,23 +1629,15 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
     }
-    let at = layout(shell);
+    let (at, fits, t) = toolbar_place(shell, r);
     if shell.canvas.popover == Some(MORE_TOOLS) && at.more.is_none() {
         shell.canvas.popover = None;
     }
-    let fits = 16.0 + at.width + 16.0 <= r.width();
     if fits && shell.canvas.popover == Some(MORE) {
         shell.canvas.popover = None;
     }
-    let size = vec2(if fits { at.width } else { at.note + 32.0 + 7.0 }, TOOLBAR_HEIGHT);
     let paint = ui.painter().with_clip_rect(r);
-    let minimap_left = if minimap_shown(shell, r) { r.right() - MINIMAP_GAP.x - MINIMAP.x } else { r.right() - MINIMAP_GAP.x - 28.0 };
-    let centred = r.center().x - size.x / 2.0;
-    let x = if fits { centred.min(minimap_left - 16.0 - size.x).max(r.left() + 16.0) } else { centred };
-    let t = Rect::from_min_size(pos2(x, r.bottom() - TOOLBAR_GAP - size.y), size);
-    if t.top() < r.top() {
-        return;
-    }
+    let Some(t) = t else { return };
     let pill = |t: Rect| {
         ux::shadow(&paint, t, 12.0, p.shadow);
         paint.rect_filled(t, 12.0, p.surface);

@@ -107,7 +107,8 @@ pub(crate) fn canvas(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, res
 fn gestures(shell: &mut Shell, ui: &egui::Ui, r: Rect, resp: &egui::Response, d: Obj) {
     let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
     if pressed || resp.secondary_clicked() {
-        (shell.canvas.focused, shell.canvas.menu) = (true, None);
+        crate::canvas::used(shell);
+        shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
     let making = !matches!(shell.canvas.tool, Tool::Select | Tool::Pan);
@@ -384,7 +385,8 @@ pub(crate) fn toggle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, d: 
 fn enter(shell: &mut Shell, egui: &egui::Context, tab: Uuid, d: Obj) {
     let (Some((by, context)), Some((revision, changes))) = (contents(shell, d), shown(shell)) else { return };
     if shell.editing() {
-        shell.canvas.say_refused_step(Some(tr("Finish or cancel your edit first.")));
+        shell.show_open_field();
+        crate::version_chip::say_refused(shell, Some(crate::hold::HoldRefused::Editing));
         return;
     }
     let authored = Aside { pan: shell.canvas.pan, zoom: shell.canvas.zoom, selection: authored_selection(shell) };

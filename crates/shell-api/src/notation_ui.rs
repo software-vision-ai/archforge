@@ -229,6 +229,18 @@ pub type Place = (Option<Uuid>, usize);
 pub type OpenEditor = Option<(Place, Option<String>)>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldEdit {
+    pub field: Editor,
+    pub over: Option<Over>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Over {
+    pub diagram: Option<Uuid>,
+    pub selected: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Shell,
     Notation(u16),
@@ -257,6 +269,11 @@ impl MenuId {
     pub fn index_in(self, kind: MenuId) -> Option<usize> {
         (self.scope == kind.scope && self.key == kind.key).then_some(self.index)
     }
+}
+
+pub struct EndedText {
+    pub text: String,
+    pub take: Box<dyn FnOnce(&mut Ctx) -> Result<(), String>>,
 }
 
 pub trait NotationUi: Sync {
@@ -427,6 +444,14 @@ pub trait NotationUi: Sync {
         let _ = (cx, ui);
         false
     }
+    fn end_typing(&self, cx: &mut Ctx) -> Option<EndedText> {
+        let _ = cx;
+        None
+    }
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
+        let _ = (cx, shown);
+        None
+    }
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {
         let _ = ui;
         false
@@ -468,11 +493,17 @@ pub trait NotationState: Any {
     fn editing(&self) -> bool {
         false
     }
+    fn drawing(&self) -> bool {
+        false
+    }
     fn unkept(&self, store: &Store) -> bool {
         let _ = store;
         false
     }
     fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {
+        Vec::new()
+    }
+    fn field_edits(&self) -> Vec<FieldEdit> {
         Vec::new()
     }
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {
@@ -529,12 +560,20 @@ impl NotationStates {
         self.0.iter().any(|s| s.editing())
     }
 
+    pub fn drawing(&self) -> bool {
+        self.0.iter().any(|s| s.drawing())
+    }
+
     pub fn unkept(&self, store: &Store) -> bool {
         self.0.iter().any(|s| s.unkept(store))
     }
 
     pub fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {
         self.0.iter().flat_map(|s| s.open_editors()).collect()
+    }
+
+    pub fn field_edits(&self) -> Vec<FieldEdit> {
+        self.0.iter().flat_map(|s| s.field_edits()).collect()
     }
 
     pub fn close_editors(&mut self, menu: &mut Option<MenuId>) {

@@ -95,8 +95,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        let fits = |explorer| columns(body, explorer, Some(shell.state.panel_width)).panel.is_some();
+        shell.panel_needs_room = !fits(explorer_w);
         shell.explorer.pressed.drop_repeats(ui.ctx());
         let takers = shell.explorer.takers();
+        crate::explorer::begin_frame(shell);
         shell.panels.begin_frame();
         let open = crate::editing::open_before_properties(shell);
         shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
@@ -118,6 +121,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Diagrams {
             shell.diagrams.menu = None;
         }
+        if cols.panel.is_none() || shell.state.panel != Panel::Agent {
+            (shell.chat_panel.row_menu, shell.chat_panel.menu) = (None, false);
+        }
         if let Some(r) = cols.explorer {
             explorer(shell, ui, &p, r);
             resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
@@ -129,6 +135,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             ui.input_mut(|i| i.smooth_scroll_delta = wheel);
         }
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
+        crate::editing::show_field(shell);
         shell.panels.escape_elsewhere |= crate::editing::open_before_properties(shell) < open;
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
@@ -146,6 +153,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         crate::diagrams::new_dialog(shell, ui, &p);
         crate::diagram_delete::dialog(shell, ui, &p);
         crate::notation_ui::dialogs(shell, ui, &p);
+        shell.end_refusal_out_of_sight();
         if shell.explorer.takers() != takers {
             shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
         }
@@ -361,8 +369,15 @@ fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rec
 fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     let r = if shell.looking_only() { banner(shell, ui, p, r) } else { r };
     let r = crate::invalid_model::banner(shell, ui, p, r);
+    let shown = crate::canvas::drawn_diagram(shell);
+    crate::editing::end_away_from(shell, shown);
+    shell.end_refusal_with_its_edit();
+    let own = shell.registry.drawn();
     if !crate::version_details::draw(shell, ui, p, r) && !crate::change_view::draw(shell, ui, p, r) {
         crate::canvas::centre(shell, ui, p, r, held);
+    }
+    if shell.canvas.popover.is_some() && !shell.registry.drew_since(own, widgets::egui_id("workspace.tools.select")) {
+        shell.canvas.popover = None;
     }
 }
 

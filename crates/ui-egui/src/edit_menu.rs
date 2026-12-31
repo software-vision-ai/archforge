@@ -146,11 +146,9 @@ pub(crate) fn paste(shell: &mut Shell) {
 
 fn canvas_diagram(shell: &Shell) -> Option<archforge_mof::Obj> {
     let walked = crate::kinds::popover_takes_keys(shell);
-    let shows =
-        shell.canvas.focused && !shell.explorer.focused && !crate::model_menu::covered(shell) && !crate::editing::canvas_busy(shell) && !walked;
-    let ready = window_free(shell) && shows && shell.canvas.gesture.is_none() && !shell.is_held();
-    let effective = shell.canvas.inspecting_effective();
-    crate::canvas::active_diagram(shell).filter(|_| ready && !effective)
+    let has_keys = crate::canvas::has_keys(shell) && !crate::editing::canvas_busy(shell) && !walked;
+    let ready = window_free(shell) && has_keys && shell.canvas.gesture.is_none() && !shell.is_held();
+    crate::canvas::drawn_diagram(shell).filter(|_| ready)
 }
 
 pub(crate) fn can_select_all(shell: &Shell) -> bool {
@@ -162,5 +160,6 @@ pub(crate) fn select_all(shell: &mut Shell) {
         shell.edit.steps.push(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
     } else if let Some(diagram) = canvas_diagram(shell) {
         crate::editing::select_all(shell, diagram);
+        crate::canvas::used(shell);
     }
 }

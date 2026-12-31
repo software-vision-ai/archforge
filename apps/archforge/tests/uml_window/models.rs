@@ -95,7 +95,7 @@ fn a_package_whose_diagrams_cannot_move_up_stays_and_models_says_why() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-fn painted_whole(h: &Harness<'static, Shell>, words: &str) -> Option<egui::Rect> {
+pub(super) fn painted_whole(h: &Harness<'static, Shell>, words: &str) -> Option<egui::Rect> {
     fn walk(s: &egui::Shape, words: &str) -> Option<egui::Rect> {
         match s {
             egui::Shape::Text(t) => (t.galley.text() == words && !t.galley.elided).then(|| t.visual_bounding_rect()),

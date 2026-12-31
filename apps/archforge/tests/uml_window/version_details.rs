@@ -321,3 +321,33 @@ fn a_comparison_words_a_package_import_by_its_visibility_and_a_merge_as_a_merge(
     }
     archforge_ui_egui::i18n::set_language("en");
 }
+
+#[test]
+fn a_double_click_on_a_changed_element_leaves_the_reason_of_a_refused_name() {
+    use egui::{Key, Modifiers};
+    use serde_json::json;
+    let (mut h, host) = versions_panel(ThemeKind::Light);
+    let sales = edit(&mut h, "uml.package.add", json!({ "name": "Sales" }));
+    let [party, customer] = ["Party", "Customer"].map(|name| edit(&mut h, "uml.class.add", json!({ "package": sales, "name": name })));
+    let diagram = edit(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Billing" }));
+    let card = edit(&mut h, "diagram.place", json!({ "diagram": diagram, "element": party, "x": 300, "y": 200, "width": 200, "height": 120 }));
+    versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+    h.run_steps(2);
+    let rows = rows_now(&h);
+    answer_read(&mut h, &host, Ok(rows));
+    super::compared(&mut h);
+    edit(&mut h, "uml.class.rename", json!({ "class": customer, "name": "Client" }));
+    list_still(&mut h);
+    archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&diagram).unwrap());
+    h.run_steps(3);
+    tap(&mut h, &format!("workspace.canvas.node.{card}"));
+    key(&mut h, Key::F2, Modifiers::NONE);
+    super::retype(&mut h, "workspace.canvas.rename", "Client");
+    let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == customer).cloned().expect("changed");
+    let row = rect_of(&h, &format!("workspace.versions.change.{}.{}", row.id, row.class.0)).center();
+    double_click(&mut h, row);
+    h.run_steps(3);
+    assert!(has_id(&h, "workspace.change-view.close") && h.state().canvas.rename.is_none(), "the change shows and the field ended");
+    let why = h.state().canvas.notice.clone().expect("nothing says why the name is gone");
+    assert!(painted(&h).contains(&why), "{why}");
+}

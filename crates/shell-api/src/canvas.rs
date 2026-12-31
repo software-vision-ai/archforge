@@ -434,6 +434,8 @@ pub struct State {
     pub notice: Option<String>,
     pub refused_step: Option<String>,
     pub refused_steps: u64,
+    pub refused_by_edit: bool,
+    pub refused_edit_seen: bool,
     pub rename: Option<crate::editing::NodeRename>,
     pub gesture: Option<crate::editing::Gesture>,
     pub menu: Option<crate::editing::ElementMenu>,
@@ -508,6 +510,8 @@ impl Default for State {
             notice: None,
             refused_step: None,
             refused_steps: 0,
+            refused_by_edit: false,
+            refused_edit_seen: false,
             rename: None,
             gesture: None,
             menu: None,
@@ -544,6 +548,7 @@ impl State {
         self.notice.clone_from(&words);
         self.refused_steps += u64::from(words.is_some());
         self.refused_step = words;
+        (self.refused_by_edit, self.refused_edit_seen) = (false, false);
     }
 
     pub fn notice_is_refused_step(&self) -> bool {
@@ -687,7 +692,9 @@ pub fn open_cx(cx: &mut Ctx, id: Uuid) {
         crate::skill_tab::open_cx(cx, id);
         return;
     }
-    cx.canvas.notice = None;
+    if cx.canvas.active != Some(id) {
+        cx.canvas.notice = None;
+    }
     if let Err(e) = crate::panels::run_cx(cx, "view.open-diagram", json!({ "diagram": id.to_string() })) {
         cx.canvas.notice = Some(e);
         return;

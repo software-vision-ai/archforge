@@ -485,6 +485,7 @@ pub(crate) fn create(shell: &mut Shell, ctx: &egui::Context) {
     match made {
         Ok(v) => {
             shell.diagrams.new = None;
+            crate::editing::close_menus(shell);
             if let Some(id) = v.get("id").and_then(|i| i.as_str()).and_then(Uuid::parse) {
                 crate::canvas::open(shell, id);
             }

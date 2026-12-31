@@ -55,7 +55,7 @@ const EDITORS: [Editor; 6] = [
     },
 ];
 
-fn opened_by(schema: bool, clicks: &[&str]) -> Harness<'static, Shell> {
+pub(super) fn opened_by(schema: bool, clicks: &[&str]) -> Harness<'static, Shell> {
     let (mut h, _) = table_harness();
     if schema {
         let s = h.state_mut().session.as_mut().unwrap();

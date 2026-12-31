@@ -11,6 +11,7 @@ pub(crate) struct Viewing {
     session: Session,
     written: Option<u64>,
     save_error: Option<String>,
+    refused: Option<String>,
     explorer: explorer::State,
     diagrams: diagrams::State,
     canvas: canvas::State,
@@ -104,7 +105,9 @@ impl Shell {
             self.give_up(Some(e.to_string()));
             return;
         }
-        self.end_hold();
+        crate::editing::end_away_from(self, None);
+        let typed = self.finish_hold();
+        let refused = crate::editing::take(self, typed);
         let showing = self.canvas.active;
         let Some(session) = self.session.take() else { return };
         let mut set_aside = std::mem::replace(&mut self.notation_states, crate::notation_ui::NotationStates::new(self.notation_uis));
@@ -114,6 +117,7 @@ impl Shell {
             session,
             written: self.written.take(),
             save_error: self.save_error.take(),
+            refused: refused.clone(),
             explorer: std::mem::take(&mut self.explorer),
             diagrams: std::mem::take(&mut self.diagrams),
             canvas: std::mem::take(&mut self.canvas),
@@ -123,6 +127,9 @@ impl Shell {
         self.session = Some(preview);
         self.session_replaced();
         self.open_in_version(showing);
+        if refused.is_some() {
+            self.canvas.notice = refused;
+        }
     }
 
     fn open_in_version(&mut self, showing: Option<Uuid>) {
@@ -151,7 +158,11 @@ impl Shell {
         self.save_error = v.save_error;
         self.explorer = v.explorer;
         self.diagrams = v.diagrams;
+        let refused = v.refused.filter(|why| self.canvas.notice.as_ref().is_some_and(|said| said.starts_with(why)));
         self.canvas = v.canvas;
+        if refused.is_some() {
+            self.canvas.notice = refused;
+        }
         self.panels = v.panels;
         let mut returning = v.notation_states;
         self.notation_states.hand_over(&mut returning);

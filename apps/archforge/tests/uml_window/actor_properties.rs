@@ -629,9 +629,9 @@ fn while_a_branch_switch_runs_nothing_can_be_typed() {
     });
 }
 
-const ENDS_AS_IT_WAS: [&str; 3] = ["a switch refused", "a version not read", "a reading called off"];
+pub(super) const ENDS_AS_IT_WAS: [&str; 3] = ["a switch refused", "a version not read", "a reading called off"];
 
-fn begin_hold(h: &mut Harness<'static, Shell>, ending: &str) {
+pub(super) fn begin_hold(h: &mut Harness<'static, Shell>, ending: &str) {
     if ending == "a switch refused" {
         h.state_mut().switch_branch("elsewhere".into()).unwrap();
     } else {
@@ -641,7 +641,7 @@ fn begin_hold(h: &mut Harness<'static, Shell>, ending: &str) {
     assert!(h.state().is_held(), "{ending}");
 }
 
-fn end_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, ending: &str) {
+pub(super) fn end_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, ending: &str) {
     match ending {
         "a switch refused" => host.switches.lock().unwrap().remove(0).check.send(Err("It can't be read.".to_string().into())).unwrap(),
         "a version not read" => host.reads.lock().unwrap().remove(0).1.send(Err("It can't be read.".to_string().into())).unwrap(),
@@ -651,7 +651,7 @@ fn end_hold(h: &mut Harness<'static, Shell>, host: &SavingHost, ending: &str) {
     assert!(!h.state().is_held() && h.state().viewing().is_none(), "{ending}");
 }
 
-fn other_branch(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
+pub(super) fn other_branch(h: &mut Harness<'static, Shell>, host: &SavingHost, rows: std::sync::Arc<archforge_mof::rows::Rows>) {
     let ends = host.switches.lock().unwrap().remove(0);
     ends.check.send(Ok(rows)).unwrap();
     h.steps(4);

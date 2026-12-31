@@ -101,7 +101,7 @@ fn confirm_removal(shell: &mut Shell, ui: &egui::Ui, diagram: Uuid, with: Option
                 ui.memory_mut(|m| m.surrender_focus(f));
             }
             if replacement.is_some() && shell.canvas.active == replacement {
-                (shell.canvas.focused, shell.explorer.focused) = (true, false);
+                crate::canvas::used(shell);
             }
             false
         }

@@ -22,10 +22,7 @@ fn context(h: &Harness<'static, Shell>) -> String {
 }
 
 fn name_of_diagram(h: &Harness<'static, Shell>) -> String {
-    use egui_kittest::kittest::NodeT as _;
-    let id = archforge_shell_api::widgets::egui_id(NAME).accesskit_id();
-    let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).unwrap();
-    node.accesskit_node().value().unwrap_or_default()
+    super::undo_in_names::shown(h, NAME)
 }
 
 fn redo(h: &mut Harness<'static, Shell>) {

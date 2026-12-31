@@ -528,6 +528,7 @@ pub(crate) fn draft_panel(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
     let own = cx.registry.drawn();
     let below = sections(cx, &mut clip, p, r, r.top() + y + 51.0, None, true, true);
     draft_foot(cx, &mut clip, p, r, own, below + 4.0);
+    archforge_shell_api::widgets::record_edit(&clip, cx.registry, clip.clip_rect());
     true
 }
 
@@ -554,7 +555,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     let own = cx.registry.drawn();
     let below = sections(cx, ui, p, r, y, Some(o), draft, false);
     if draft {
-        draft_foot(cx, ui, p, r, own, below + 4.0);
+        let foot = draft_foot(cx, ui, p, r, own, below + 4.0);
+        let card = Rect::from_min_max(pos2(r.left() + PAD, below + 4.0), pos2(r.right() - PAD, foot));
+        archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::BINDING, card);
+        archforge_shell_api::widgets::record_edit(ui, cx.registry, card.with_min_y(y));
         return;
     }
     let width = (r.width() - 2.0 * PAD).max(0.0);

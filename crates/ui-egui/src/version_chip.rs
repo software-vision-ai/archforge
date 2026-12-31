@@ -251,9 +251,14 @@ fn step(shell: &mut Shell, older: bool) {
 
 pub(crate) fn view(shell: &mut Shell, hash: String, label: String) -> bool {
     let done = shell.move_to_version(&hash, Some(label));
-    let words = done.err().and_then(|why| refused_words(shell, why));
-    shell.canvas.say_refused_step(words);
+    say_refused(shell, done.err());
     done.is_ok()
+}
+
+pub(crate) fn say_refused(shell: &mut Shell, why: Option<HoldRefused>) {
+    let words = why.and_then(|why| refused_words(shell, why));
+    shell.canvas.say_refused_step(words);
+    shell.canvas.refused_by_edit = why == Some(HoldRefused::Editing);
 }
 
 pub(crate) fn refused_words(shell: &Shell, why: HoldRefused) -> Option<String> {
@@ -591,6 +596,11 @@ fn new_branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> boo
     ux::icon_in(ui.painter(), Rect::from_center_size(pos2(at.left() + 17.0, at.center().y), vec2(14.0, 14.0)), &icons::PLUS, p.text_secondary);
     ux::text_mid(ui.painter(), at.left() + 32.0, at.center().y, &words, types::UI, p.text, Some(at.width() - 42.0));
     resp.clicked()
+}
+
+pub(crate) fn list_box(shell: &Shell) -> Option<Rect> {
+    shell.version_list.project.as_ref()?;
+    shell.egui.memory(|m| m.area_rect(widgets::egui_id(&format!("{ID}.list"))))
 }
 
 fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, chip: Rect) {

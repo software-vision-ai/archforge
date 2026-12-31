@@ -5,7 +5,7 @@ use serde_json::json;
 
 pub(crate) use archforge_diagram::figure::PATH_SEP;
 pub use archforge_shell_api::notation_ui::MenuId;
-pub(crate) use archforge_shell_api::notation_ui::{Editor, OpenEditor, Subject};
+pub(crate) use archforge_shell_api::notation_ui::{Editor, OpenEditor, Over, Subject};
 pub use archforge_shell_api::panels::{DescriptionDraft, NameEdit, State};
 pub(crate) use archforge_shell_api::panels::{
     FIELD, FieldOut, PAD, ROW, control_cx, edit_field_cx, field_inner, ghost_button_cx, icon_button_cx, into_view, menu_cx, name_field_cx,
@@ -37,6 +37,32 @@ fn to_reveal(now: &[(Editor, OpenEditor)], was: &[(Editor, OpenEditor)]) -> Vec<
 
 pub(crate) fn editing(s: &State, notations: &crate::notation_ui::NotationStates) -> bool {
     s.name.is_some() || notations.editing()
+}
+
+pub(crate) fn show_edit(shell: &mut Shell) {
+    let cards = shell.notation_states.open_editors().into_iter().filter_map(|(card, open)| open.map(|_| card));
+    let (cards, fields) = (cards.collect::<Vec<_>>(), shell.notation_states.field_edits());
+    let name = shell.panels.name.as_ref().map(|n| n.target);
+    let only_name = cards.is_empty() && fields.is_empty();
+    if only_name && name.is_none() {
+        return;
+    }
+    let drawn = !fields.is_empty() || shell.panels.open_editors.iter().any(|(card, open)| open.is_some() && cards.contains(card));
+    let on = |selected| Over { diagram: None, selected };
+    let last_drawn = drawn.then(|| on(shell.panels.editors_for));
+    let over = if only_name { Some(on(name)) } else { fields.iter().find_map(|f| f.over).or(last_drawn) };
+    if let Some(Over { diagram, selected }) = over {
+        if let Some(d) = diagram.filter(|d| shell.canvas.active != Some(*d)) {
+            crate::canvas::open(shell, d);
+        }
+        crate::editing::select(shell, selected.into_iter().collect());
+    }
+    shell.state.show_panel(Panel::Properties);
+    shell.state.explorer_collapsed |= shell.panel_needs_room;
+    if only_name {
+        shell.panels.scroll = 0.0;
+    }
+    shell.panels.reveal = cards.into_iter().chain(fields.iter().map(|f| f.field)).map(|editor| (editor, false)).collect();
 }
 
 fn body_keys(shell: &mut Shell, ui: &egui::Ui, body: Rect) {

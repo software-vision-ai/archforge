@@ -1,4 +1,5 @@
 use archforge_engine::Revision;
+use archforge_mof::Uuid;
 use egui::{Rect, Response, Ui};
 use serde::Serialize;
 
@@ -17,6 +18,7 @@ pub struct Registry {
     laid: Vec<(String, Rect)>,
     measuring: bool,
     drawn: Vec<egui::Id>,
+    edit_in_sight: bool,
     places: Vec<(egui::Id, &'static str, Rect)>,
 }
 
@@ -26,6 +28,7 @@ impl Registry {
         self.measuring = false;
         self.places.clear();
         self.drawn.clear();
+        self.edit_in_sight = false;
     }
 
     pub fn record(&mut self, id: &str, kind: &'static str, rect: Rect) {
@@ -52,6 +55,10 @@ impl Registry {
 
     pub fn drew_since(&self, from: usize, id: egui::Id) -> bool {
         self.drawn.iter().skip(from).any(|drawn| *drawn == id)
+    }
+
+    pub fn edit_in_sight(&self) -> bool {
+        self.edit_in_sight
     }
 
     pub fn reach(&self) -> f32 {
@@ -83,6 +90,10 @@ pub fn record_visible(ui: &Ui, reg: &mut Registry, id: &str, kind: &'static str,
     if reg.measuring {
         reg.laid.push((id.to_string(), rect));
     }
+}
+
+pub fn record_edit(ui: &Ui, reg: &mut Registry, at: Rect) {
+    reg.edit_in_sight |= ui.clip_rect().intersect(at).is_positive();
 }
 
 pub fn announce(ui: &Ui, reg: &mut Registry, id: &str, area: Rect, words: &str) {
@@ -313,6 +324,20 @@ pub fn unveiled(ctx: &egui::Context, shown: Option<Revision>) {
     if let Some(id) = back.filter(|id| !kept && drawn(*id)) {
         ctx.memory_mut(|m| m.request_focus(id));
         ctx.request_repaint();
+    }
+}
+
+pub fn forget_typing(ctx: &egui::Context, field: egui::Id) {
+    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field) {
+        state.clear_undoer();
+        state.store(ctx, field);
+    }
+}
+
+pub fn typing_for(ctx: &egui::Context, field: egui::Id, of: Option<Uuid>) {
+    let was = ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or(field.with("typing-for"), of), of));
+    if was != of {
+        forget_typing(ctx, field);
     }
 }
 

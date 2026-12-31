@@ -743,6 +743,10 @@ pub struct Shell {
     pub canvas: canvas::State,
     pub(crate) flowed: Option<std::sync::Arc<effective_view::Flowed>>,
     pub panels: panels::State,
+    pub(crate) panel_needs_room: bool,
+    pub(crate) drawn_diagram: Option<archforge_mof::Uuid>,
+    pub(crate) field_to_show: Option<archforge_mof::Uuid>,
+    pub(crate) edit_to_show: bool,
     pub(crate) source_rows: Option<std::sync::Arc<effective_sources::Rows>>,
     pub(crate) notation_states: notation_ui::NotationStates,
     pub(crate) markdown: egui_commonmark::CommonMarkCache,
@@ -832,6 +836,10 @@ impl Shell {
             versions: versions::State::default(),
             canvas: canvas::State::default(),
             panels: panels::State::default(),
+            panel_needs_room: false,
+            drawn_diagram: None,
+            field_to_show: None,
+            edit_to_show: false,
             notation_states: notation_ui::NotationStates::new(notation_uis),
             markdown: Default::default(),
             flowed: None,
@@ -1239,6 +1247,7 @@ impl Shell {
             return;
         }
         self.leave_version();
+        editing::end_away_from(self, None);
         chat_panel::leaving(self);
         skill_tab::sync(self, 0.0, true, None);
         panels::commit_description(self);
@@ -1955,6 +1964,7 @@ impl Shell {
         support::show(self, ui);
         generate::show(self, ui);
         close_ask::show(self, ui);
+        self.end_refusal_with_its_edit();
         widgets::unveiled(ui.ctx(), self.session.as_ref().map(|s| s.token()));
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());

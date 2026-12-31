@@ -116,7 +116,7 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 }
 
 pub(crate) fn go(shell: &mut Shell, found: Found) {
-    shell.explorer.menu = None;
+    crate::editing::close_menus(shell);
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
         Found::Element(id) => {
@@ -162,6 +162,7 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
                 crate::explorer::reveal_again(shell);
             } else if crate::explorer::to_row(shell, id) {
                 shell.state.show_explorer(crate::state::Explorer::Models);
+                crate::explorer::chosen_in(shell);
             }
         }
     }

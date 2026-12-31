@@ -407,7 +407,10 @@ impl Shell {
             tab.close_error = Some(crate::CloseError::Said(why.clone()));
         }
         self.save_error = Some(why);
-        self.holding.keep_until_closed();
+        let typed = self.holding.keep_until_closed();
+        if let Some(refused) = crate::editing::take(self, typed) {
+            self.canvas.notice = Some(refused);
+        }
         Stage::Unknown
     }
 
@@ -420,6 +423,10 @@ impl Shell {
     }
 
     pub(crate) fn install(&mut self, mut session: Session, repaired: bool) {
+        let out_of_sight = self.finish_hold();
+        let in_sight = crate::editing::end_typing(self);
+        let quoted = [&out_of_sight, &in_sight].map(|typed| crate::editing::not_written(typed));
+        let refused = crate::editing::take(self, in_sight);
         self.written = Some(session.revision()).filter(|_| !repaired);
         if repaired {
             session.mark_unsaved();
@@ -429,6 +436,12 @@ impl Shell {
         self.session = Some(session);
         self.notation_states.history_replaced();
         self.session_replaced();
-        self.end_hold();
+        if let Some(session) = &self.session {
+            crate::canvas::retain_valid(&mut self.canvas, session.doc());
+        }
+        let said: Vec<String> = [refused].into_iter().chain(quoted).flatten().collect();
+        if !said.is_empty() {
+            self.canvas.notice = Some(said.join("\n"));
+        }
     }
 }

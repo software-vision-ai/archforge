@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::uml_classifier::Classifier;
 use crate::uml_panel::{MemberKind, member_of};
 use crate::uml_relate::Relate;
-use crate::uml_state::uml;
+use crate::uml_state::{uml, uml_mut};
 use crate::uml_use_case::UmlUseCaseKind;
 use crate::ux::{Palette, icons};
 use archforge_shell_api::canvas::Tool;
@@ -17,7 +17,7 @@ use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
-    Added, Agent, ChatKind, Detail, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
+    Added, Agent, ChatKind, Detail, EndedText, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
 
 fn class(store: &Store, o: Obj) -> Option<archforge_mof::ClassId> {
@@ -1493,6 +1493,19 @@ impl NotationUi for UmlUi {
 
     fn canvas_keys(&self, cx: &mut Ctx, ui: &egui::Ui) -> bool {
         crate::uml_sets::chord_pressed(cx, ui)
+    }
+
+    fn end_typing(&self, cx: &mut Ctx) -> Option<EndedText> {
+        crate::uml_inline::end(cx, true)
+    }
+
+    fn end_away_from(&self, cx: &mut Ctx, shown: Option<Uuid>) -> Option<EndedText> {
+        if shown.is_none()
+            && let Some(uml) = uml_mut(cx.notation_states)
+        {
+            (uml.nary, uml.link) = (None, None);
+        }
+        crate::uml_inline::end_away_from(cx, shown)
     }
 
     fn canvas_chord(&self, ui: &egui::Ui) -> bool {

@@ -13,7 +13,7 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::menu_filter::{MenuFilter, input_method_at};
 use archforge_shell_api::notation_ui::NotationUi;
-use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, run_cx, section_cx};
+use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, menu_layer, run_cx, section_cx};
 
 pub(crate) const PREFIX: &str = "workspace.properties.stereotypes";
 #[cfg(feature = "snapshot")]
@@ -480,6 +480,9 @@ fn value_line(
             let look =
                 Field { id: &id, at: field, right: inner_right, hint, refused: refused.as_deref(), said, most: archforge_uml::values::MAX_TEXT };
             let left = crate::uml_values::field(cx, ui, p, look, &mut text);
+            if editing.is_some() {
+                archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::STEREOTYPE_VALUE, field);
+            }
             if left == Typed::Cancelled {
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.stereotypes.value = None;
@@ -662,7 +665,7 @@ fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, 
     let left = (anchor.right() - width).min(window.right() - 8.0 - width).max(window.left() + 8.0);
     let m = Rect::from_min_size(pos2(left, anchor.bottom() + 4.0), vec2(width, height));
     let live: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.live).map(|(i, _)| i).collect();
-    let picked = ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{add_id}.layer")), m, |ui| {
+    let picked = menu_layer(cx, ui, add_id, m, |cx, ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);

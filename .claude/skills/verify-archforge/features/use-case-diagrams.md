@@ -132,15 +132,61 @@ the same actor stands on any number of them.
   taken there too, whichever was placed later, and elsewhere in it the figure. Zooming and dragging never break a
   name anew. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
-  stays open until Escape or another diagram. Delete takes the figure off its diagram and leaves the actor in
-  Models; Shift+Delete and "Delete from the model…" in the figure's menu ask first when the actor stands on a
-  diagram, and take it off all. Each of these is one undo step. After a click on a row of Models, and while a menu is
-  open there, the keys act there and never change the diagram behind it, though the canvas was clicked before.
-  Once the canvas was clicked, what is selected without a row in Models, a note, a link or a line, by the search
-  or an agent, takes Delete, Backspace and the chords there, also after a later click in Models; the arrows and
-  Enter alone stay with Models until the canvas is clicked again. Collapse all, Expand all and a row's arrow take no keys: after a click
-  on a figure, Delete still takes it off the diagram. A structure diagram and an ER diagram refuse an actor
-  aloud.
+  stays open until Escape or until its diagram stops being shown (UC-22). Delete takes the figure off its
+  diagram and leaves the actor in Models; Shift+Delete and "Delete from the model…" in the figure's menu ask
+  first when the actor stands on a diagram, and take it off all. Each of these is one undo step. After a click on
+  a row of Models, and while a menu is open there, the keys act there and never change the diagram behind it, though
+  the canvas was clicked before. What is selected without a row in Models, such as a note or a note's link, has
+  them on the diagram (UC-23). Collapse all, Expand all and a row's arrow take no keys: after a click on a figure,
+  Delete still takes it off the diagram. A structure diagram and an ER diagram refuse an actor aloud.
+- UC-22: what is typed on a diagram ends when the diagram stops being shown (AR-1083), a name, a note's text and a
+  class's member alike. That is when another diagram, a skill's tab, a tab with Effective contents or a version's
+  details takes the diagram's place, when its tab is closed, the last one too, and on the way to Home or another
+  project. Text that fits is taken as one undo step, so Save holds it and closing the project asks about it. Refused
+  text is dropped, and the reason stands at the top left of what shows then, after Home or another project once the
+  project shows again. When a step skipped a version that can't be shown, the reason stands above the toolbar of the
+  version it went to, over the words that say so, and goes back to current work without them. A double click on what
+  shows next leaves the reason there. It goes when another tab opens or
+  when the next name, note or member is opened for typing, a name in Models too, or as Name in Properties is typed. A
+  skill's tab starts lower while the reason needs more than one line. The field does not open again with its diagram.
+  An n-ary association or a link still being drawn ends too. A member's type menu closes with its field. When an agent
+  removes the diagram or takes the figure off it, the text is taken as well, and with the element it goes unsaid. While
+  another version loads, the text waits and is taken into current work; after a switch to another branch or a Restore
+  it is not written, and the notice quotes it, also when its field, on the diagram or in Models, is still open as
+  the switch or the Restore ends, which closes it. While a field is open, another version cannot be picked, "Finish or
+  cancel your edit first.", and a name, a note's text, a member or an editor of Properties that is out of sight is
+  shown again: the diagram moves to it, or Models or Properties opens. While a mouse button is down, it waits until the
+  button is up, so a card dragged then stays under the mouse. The message goes as soon as nothing is being edited,
+  dragged or drawn and no dialog is open, however it ended, over a skill and a version's details too, and does not come
+  back with the next edit. A field behind the minimap, the toolbar or the message is brought clear of them, as far as
+  there is room. Ctrl+Z in an open name field undoes only what was typed since it was opened for this element.
+- UC-23: what is selected decides whether the diagram or Models gets the arrows, Enter, Delete, Backspace, F2 and
+  Select all (AR-1083). After a click in Models or in its filter, or typing there, its selected row gets them, also
+  when the diagram shows the element. They stay there when the row is folded away: Delete, Backspace, F2 and Enter do
+  nothing then, and an arrow selects the first row. Several figures, a note, a note's link, a line without a row
+  there, and an element whose row the filter hides leave them to the diagram. With nothing selected, Enter still
+  finishes a drawing after a click beside the rows, and Select all needs a click on the canvas first. What the search
+  or an agent selects on the diagram needs no such click, also after a skill's tab. An element that the open diagram
+  does not show has the arrows, Delete and F2 in Models once the search finds it, also after a click in Properties,
+  and once an agent selects it unless the canvas was clicked last: then they do nothing. While a skill shows, the
+  element selected has them in Models. While Effective contents show, it has them there too unless the canvas was
+  clicked last, which then says that they are read only. What Delete took off its diagram stays in the model when
+  Delete is pressed again, until Models is clicked. While a menu or the colour picker of the right panels is open,
+  Chat's included, or More tools or More of the toolbar, no key reaches the diagram or the rows. While another menu of
+  the toolbar is open, such as the relationships, none reaches the rows. With More, the colour picker or Chat's agent
+  and model open, Select all in the Edit menu and its shortcut still select everything on the diagram; with More tools
+  open they are off. A menu that no longer shows holds no keys: with the colour picker left open and Properties opened
+  by keyboard, Escape still gives up the card of a new attribute, and Select all in the Edit menu still selects.
+  Escape closes the menu with the agent and model of Chat, as it closes More tools. With both open, the first Escape
+  closes only More tools. A menu stays open behind the search, the version list and a dialog, and closes once a result
+  is chosen in the search or a diagram is created, so what is selected then has the keys. A dependency that asks for
+  its new supplier, or a link that asks for its association, keeps its question and the keys through a choice in the
+  search or by an agent: Delete, F2 and the arrows then do nothing until it is answered or put away with Escape. F10
+  and Escape after it leave an open menu open, and Backspace then still deletes in the code of the colour picker. Tab
+  that only passes the filter of Models leaves the keys where they were. Enter held down on another control, such as
+  the filter, the search, Name in Properties or a row of a menu, opens no name in Models. A click on a dialog, on the
+  dimmed window around it, on the list of the search or of the versions, on the menu of a row of Models, or on the
+  title strip and the header with its search, version and Settings leaves the keys where they were.
 
 ## How to get to it (user POV)
 
@@ -371,6 +417,99 @@ package.
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
   Save, close and reopen: both diagrams show `Member` where it stood.
+- Typing that ends (UC-22), with the figures of UC-21, a second actor `Librarian` in `Services`, a note on
+  `Lending`, a skill `Rules` open in its tab, and two class diagrams of `Services` open in theirs: `Classes` with
+  the cards of `Desk` and of a second class, and `Result`, where `workspace.canvas.effective.toggle` was clicked.
+  Save, so that there is a version to pick.
+  - Text that fits: on `Lending` click the figure of `Member`, press F2, type `Reader` and click
+    `workspace.tabs.<Rules>`: `ui.inspect` lists no `workspace.canvas.rename`, `uml.actor.list` gives `Reader`,
+    and one `$V app engine.undo '{}'` gives `Member` back. Double click the note, type another text over its own
+    and click the tab of `Rules`: `diagram.get` gives the new text. Press ctrl+s there, close the project and open
+    it again: the note still has it. Type into the note once more, click the tab of `Rules` and then
+    `workspace.header.project.0.close`: Archforge asks about the unsaved change. Cancel.
+  - Refused text: on `Lending` press F2 on the figure of `Member`, type `Librarian` and press Enter: the reason
+    stands under the field. Click the tab of `Rules`: no field, the reason at the top left
+    (`workspace.canvas.notice`), and `uml.actor.list` still gives `Member`. Pick the saved version in
+    `workspace.header.version`: it shows. Go back to current work and open `Lending`: no field is open.
+  - The other ways: type the refused name again and leave by the tab of `Result`, by
+    `workspace.tabs.<Lending>.close`, by the same with no other tab open, by a version under History
+    (`workspace.explorers.source-control`, `workspace.versions.row.<hash>`) and by `workspace.header.home`. The
+    field is gone each time and the reason shows, after Home once the project's tab is clicked. Double click the note
+    then, type a text that fits, go Home and come back: the note has it, and no reason shows. With `--double` on
+    the tab of `Rules`, of `Result` or of another diagram, on a diagram's row under `workspace.explorers.diagrams`
+    or on a row of Working changes, the reason still shows. On the tab of `Result` no label of a result shows
+    through it.
+  - A member: on `Classes` click the card of `Desk`, press ctrl+Return, type `rating` and click the tab of
+    `Rules`: `$V exec uml.class.get '{"class":"<Desk>"}'` lists `rating`. Again with `fee`, Tab and `Currency`, a
+    type that does not exist: no `fee`, and the reason shows.
+  - A drawing: on `Classes` choose **N-ary association** in the Relationship tool's menu, click both cards, then a
+    version under History. **View this version** shows it, and back on `Classes` nothing is being drawn.
+  - A field out of sight: on `Lending` type the refused name once more, press Enter and scroll the canvas until
+    the figure is gone. Pick the saved version: "Finish or cancel your edit first.", the version does not show,
+    and the field is in sight again. Escape ends it, and the message goes with it. The same with a name that fits
+    in place of Escape. The same with the refused name on the row in Models and a click on
+    `workspace.explorers.diagrams`: Models opens with its field. The same with
+    `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.skills`: Properties opens
+    with the editor.
+  - The message goes as its field goes out of sight: on `Lending` leave the refused name open, pick the saved
+    version, and scroll the canvas until the figure is gone. `workspace.canvas.notice` goes, and the version does
+    not show. Pick the version again: the message and the field are back. The same with
+    `workspace.properties.attributes.add` on `Desk` and a click on `workspace.panels.properties`, which folds it.
+    Escape ends each.
+  - A field covered: on `Lending` double click the note, empty it and scroll the canvas until its field lies inside
+    `workspace.minimap`. Pick the saved version and close the list with Escape: the message shows
+    (`workspace.canvas.notice`), and in `ui.inspect` the rect of `workspace.canvas.note` meets neither that nor
+    `workspace.minimap` nor the buttons `workspace.tools.*`. Pick the version again: the note stays where it is.
+    Escape ends it.
+  - Undo in the field: rename `Member` to `Reader` on the canvas and press Enter, select the figure of
+    `Librarian`, press F2 and ctrl+z: the field still says `Librarian`. Type `X` and press ctrl+z: `Librarian`
+    again, and never `Reader` or `Member`. Escape, and undo the rename.
+- Who has the keys (UC-23), on `Lending` with the figure of `Member` and a note linked to it. `diagram.get` gives
+  the places and `document.inspect` the selection.
+  - No click on the canvas: open the project anew, open `Lending` from its row, and select the note with
+    `$V exec view.select '{"ids":["<note>"]}'`. Down adds 1 to its `y`, Shift+Right adds 10 to its `x`, and Delete
+    takes it off; undo. The same after a click on the tab of a skill and back, and with the note found by ctrl+k,
+    its text and Enter. Select `Member` with `view.select` and press F2: `workspace.canvas.rename` opens. Escape.
+  - After a click in Models: click the row of `Desk`, then select the note with `view.select`. The arrows move the
+    note, no row of Models gets selected, and ctrl+a selects all that the diagram shows. Select the note's link
+    the same way: the arrows change nothing, and Delete removes the link; undo. On Linux, **Select all** in
+    `strip.menu.edit` can be chosen while the note is selected, and is greyed out after a click on the row of
+    `Member`.
+  - A row of Models: click the figure, then the row of `Member`. Enter opens `workspace.explorer.rename` and no
+    `workspace.canvas.rename`. Escape, then Down: another row is selected, and the figure stays where it is.
+  - A dialog: click the row of `Member` and press Delete. Click `workspace.explorer.delete.cancel`, then press F2:
+    `workspace.explorer.rename` opens. Escape. Press Delete and click the dimmed canvas: the question stays. Escape,
+    then Delete: the question comes again and the figure is still there. The same with Settings (ctrl+comma) and
+    `settings.close`. Click the figure, press Shift+Delete, click `workspace.explorer.delete.cancel` and press Delete:
+    the figure goes off the diagram; undo.
+  - The header: click the row of `Member`, click `workspace.header.version` and press Escape, then F2:
+    `workspace.explorer.rename` opens. Escape. Click the row of `Member`, click `workspace.tools.grid`, then F2:
+    `workspace.canvas.rename` opens. Escape, and click the grid button again.
+  - The filter: click the figure, click `workspace.explorer.filter`, type `Member`, press Enter, then Delete: the
+    question comes (`workspace.explorer.delete.cancel`). Cancel: the figure is still there. F2 opens the name in
+    Models; Escape. The same with Escape in place of Enter after the filter's text. Then type `Desk` as the filter
+    with `Member` still selected, press Escape and Delete: the figure goes off the diagram and `uml.actor.list`
+    still has `Member`; undo. Click the figure, click the note with Shift, type `Member` as the filter and press
+    Enter, then Delete: both go off the diagram; undo.
+  - A row folded away: click the canvas, then the row of `Member`, then `workspace.explorer.fold-all` until the row
+    is gone. Delete, F2 and Enter: the figure stays, no name opens and no question comes. Down selects the first row.
+    Click the figure, fold its row away again and press Delete: the figure goes off the diagram; undo.
+  - A menu of Properties: on `Classes` click the card of `Desk`, then `workspace.properties.class.visibility`. Down,
+    Delete and F2 change nothing on the diagram, and the menu stays open. Escape, then Down: the card moves.
+  - A menu behind the search: click a card, open **More tools**, press ctrl+k, type the name of another card and
+    press Enter. The menu is gone, and Down moves that card. The same with the agent and model menu of Chat.
+  - A question: on a package diagram draw a dependency from a package to an empty spot, press ctrl+k, type the name
+    of a package that no diagram shows and press Enter. Delete, F2 and Down change nothing, and "Create supplier"
+    stays. Escape, then F2: the name opens in Models.
+  - A drawing: on a class diagram with three classes choose **N-ary association**, click the three cards, click
+    below the last row of Models and press Enter: `document.inspect` gives "Add n-ary association" as `undo`.
+  - An element that no diagram shows: find it with ctrl+k and press Enter. F2 opens its name in Models, and after
+    Escape, Down selects another row. The same after a click on an empty part of Properties, and with `Member`
+    selected while the tab of `Rules` shows.
+  - Effective contents: click the tab of `Rules` and then of `Result`, on which `Desk` stands as well, and select
+    `Desk` with `view.select`. F2 opens its name in Models, Down selects another row, and Delete asks or deletes as
+    from its row. Click an empty part of the canvas, select `Desk` again and press Delete: "Effective contents are
+    read only; nothing was changed."
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

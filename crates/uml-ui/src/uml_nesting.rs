@@ -9,7 +9,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::{Ctx, Request};
 use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
+use archforge_shell_api::panels::{PAD, PATH_SEP, ROW, control_cx, menu_layer, run_cx, section_cx};
 use archforge_shell_api::state::Explorer;
 
 pub const OWNER_ID: &str = "workspace.properties.class.owner";
@@ -159,9 +159,7 @@ pub(crate) fn owner_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, 
     let height = full.min(below.max(8.0 + heading + 30.0));
     let left = field.left().min(window.right() - 8.0 - width).max(window.left() + 8.0);
     let m = Rect::from_min_size(pos2(left, field.bottom() + 4.0), vec2(width, height));
-    let picked = ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{OWNER_ID}.layer")), m, |ui| {
-        owner_menu_body(cx, ui, p, m, &rows, open, heading)
-    });
+    let picked = menu_layer(cx, ui, OWNER_ID, m, |cx, ui| owner_menu_body(cx, ui, p, m, &rows, open, heading));
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos) || field.contains(pos)));
     if picked.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         cx.panels.menu = None;

@@ -1,4 +1,4 @@
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::*;
 use crate::close_ask::Ask;
@@ -1038,4 +1038,60 @@ fn delete_branch_keeps_the_keys_to_itself() {
             assert_eq!(changed, !up, "{theme:?}: with the dialog up: {up}");
         }
     });
+}
+
+fn after_undo(h: &mut Harness<'static, Shell>, field: &str, typed: &str) -> String {
+    h.event(egui::Event::Text(typed.into()));
+    h.run_steps(70);
+    key(h, egui::Key::Z, egui::Modifiers::COMMAND);
+    let id = crate::widgets::egui_id(field).accesskit_id();
+    let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).unwrap_or_else(|| panic!("no field {field}"));
+    node.accesskit_node().value().unwrap_or_default()
+}
+
+fn given_up(h: &mut Harness<'static, Shell>, field: &str) {
+    h.run_steps(70);
+    key(h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!has_id(h, field), "{field}");
+}
+
+#[test]
+fn undo_in_a_branchs_name_knows_nothing_of_the_branch_before() {
+    let mut all = listed(true);
+    all.push(crate::BranchEntry { name: "later".into(), shown: "Later".into(), ..all[1].clone() });
+    let rename = [MORE, "workspace.versions.branch.menu.try-cancellations.1"];
+    let rename_later = ["workspace.versions.branch.more.later", "workspace.versions.branch.menu.later.1"];
+    let opens = |h: &mut Harness<'static, Shell>, clicks: &[&str]| {
+        clicks.iter().for_each(|id| click_id(h, id));
+        h.run_steps(2);
+    };
+    let mut astray = Vec::new();
+    for (before, next, opened) in [(&rename[..], &rename_later[..], "Later"), (&rename, &[NEW], ""), (&[NEW], &[NEW], "")] {
+        let (mut h, _host) = branches_read(ThemeKind::Light, Ok(all.clone()));
+        opens(&mut h, before);
+        retype(&mut h, "Refunds");
+        given_up(&mut h, NAME);
+        opens(&mut h, next);
+        astray.extend(["", "x"].map(|typed| (opened, after_undo(&mut h, NAME, typed))).into_iter().filter(|(opened, now)| opened != now));
+    }
+    assert!(astray.is_empty(), "{astray:#?}");
+}
+
+#[test]
+fn undo_in_a_dialog_opened_again_knows_nothing_of_the_time_before() {
+    let mut astray = Vec::new();
+    for (field, open) in
+        [("workspace.versions.dialog.description", crate::save_version::open as fn(&mut Shell)), ("new-project.name", crate::new_project::open)]
+    {
+        let (mut h, _host) = save_dialog(ThemeKind::Light);
+        given_up(&mut h, "workspace.versions.dialog.description");
+        open(h.state_mut());
+        h.run_steps(2);
+        h.event(egui::Event::Text("Before".into()));
+        given_up(&mut h, field);
+        open(h.state_mut());
+        h.run_steps(2);
+        astray.extend(["", "x"].map(|typed| (field, after_undo(&mut h, field, typed))).into_iter().filter(|(_, now)| !now.is_empty()));
+    }
+    assert!(astray.is_empty(), "{astray:#?}");
 }

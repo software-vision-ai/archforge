@@ -499,7 +499,7 @@ fn the_plus_adds_nothing_that_was_not_picked() {
     assert_eq!((revision(&h), open_name(&h)), (before, None), "Enter is the next control's");
 }
 
-fn hold_down(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
+pub(super) fn hold_down(h: &mut Harness<'static, Shell>, key: Key, after: impl Fn(&Harness<'static, Shell>)) {
     key_down(h, key, &[false, true, true, true, true, true], after);
 }
 
@@ -519,7 +519,7 @@ fn key_down(h: &mut Harness<'static, Shell>, key: Key, repeats: &[bool], after: 
     }
 }
 
-fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
+pub(super) fn let_go(h: &mut Harness<'static, Shell>, key: Key) {
     let stands = |h: &Harness<'static, Shell>| (shows(h), open_name(h), revision(h), selection(h));
     let before = stands(h);
     in_one_frame(h, pressed(key, egui::Modifiers::NONE));

@@ -10,10 +10,14 @@ pub(crate) use archforge_shell_api::editing::Action;
 pub use archforge_shell_api::editing::{Corner, ElementMenu, Gesture, NodeRename, NoteEdit, diagrams_showing};
 pub(crate) use archforge_shell_api::editing::{ask_delete_cx, element_of, hit, nodes_of, select_cx, unit_rect, unplace_cx, uuid};
 use archforge_shell_api::editing::{ask_delete_of, remove_or_ask_cx};
+use archforge_shell_api::kinds::{DiagramKind, kind_of};
+use archforge_shell_api::notation_ui::EndedText;
+use archforge_shell_api::panels::run_cx;
 
 use crate::canvas::{CARD_FIRST_ROW, CARD_HEADER, CARD_ROW, Tool, View};
+use crate::cx::Ctx;
 use crate::home::{control, named_control};
-use crate::i18n::tr;
+use crate::i18n::{fmt, tr};
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
@@ -534,7 +538,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
         None => Action::Nothing,
     };
     if resp.clicked() || resp.drag_started() || resp.secondary_clicked() {
-        shell.canvas.focused = true;
+        crate::canvas::used(shell);
         shell.canvas.menu = None;
         shell.notation_states.canvas_pressed();
     }
@@ -574,6 +578,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
                 s.doc().by_uuid(node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
             });
             if let Some(text) = text {
+                shell.canvas.notice = None;
                 shell.canvas.note_edit = Some(NoteEdit::new(node, text));
             }
         }
@@ -887,15 +892,8 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
 
 fn commit_note(shell: &mut Shell, entered: bool) {
     let Some(edit) = shell.canvas.note_edit.clone() else { return };
-    let current = shell.session.as_ref().and_then(|s| {
-        s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
-    });
-    if current.is_some_and(|now| !edit.retyped(&now)) {
-        shell.canvas.note_edit = None;
-        return;
-    }
-    match run(shell, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })) {
-        Ok(_) => shell.canvas.note_edit = None,
+    match if note_retyped(shell, &edit) { shell.cx(|cx| take_note(cx, &edit)) } else { Ok(()) } {
+        Ok(()) => shell.canvas.note_edit = None,
         Err(e) => {
             if let Some(ne) = shell.canvas.note_edit.as_mut() {
                 ne.refused = Some(e);
@@ -905,14 +903,28 @@ fn commit_note(shell: &mut Shell, entered: bool) {
     }
 }
 
+fn note_retyped(shell: &Shell, edit: &NoteEdit) -> bool {
+    let now = shell.session.as_ref().and_then(|s| {
+        s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
+    });
+    edit.retyped(&now.unwrap_or_default())
+}
+
+fn take_note(cx: &mut Ctx, edit: &NoteEdit) -> Result<(), String> {
+    run_cx(cx, "diagram.set-text", json!({ "node": edit.node.to_string(), "text": edit.text.trim() })).map(|_| ())
+}
+
 fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: f32) {
     let paint = ui.painter().clone();
     let field = rect.shrink(6.0 * z);
     paint.rect_filled(field, 2.0 * z, p.surface);
-    widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.note", "field", field);
+    widgets::record_visible(ui, &mut shell.registry, NOTE, "field", field);
     let Some(ne) = shell.canvas.note_edit.as_mut() else { return };
     let fresh = std::mem::take(&mut ne.opened);
-    let id = widgets::egui_id("workspace.canvas.note");
+    let id = widgets::egui_id(NOTE);
+    if fresh && ne.refused.is_none() {
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let edit = egui::TextEdit::multiline(&mut ne.text)
         .id(id)
         .frame(egui::Frame::NONE)
@@ -943,22 +955,14 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(element) else { return };
     let text = archforge_core::name_of(store, e);
+    shell.canvas.notice = None;
     shell.canvas.rename = Some(NodeRename::new(node, element, text));
 }
 
 fn commit_rename(shell: &mut Shell, entered: bool) {
     let Some(r) = shell.canvas.rename.clone() else { return };
-    let current = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
-    if current.is_some_and(|now| !r.retyped(&now)) {
-        shell.canvas.rename = None;
-        return;
-    }
-    let kind = shell.session.as_ref().and_then(|s| {
-        let d = s.doc().by_uuid(r.node).and_then(|n| archforge_diagram::diagram_of(s.doc(), n))?;
-        crate::kinds::kind_of(shell, s.doc(), d)
-    });
-    let Some(kind) = kind else { return };
-    match shell.cx(|cx| kind.rename(cx, r.element, r.text.trim())) {
+    let kinds = shell.kinds;
+    match if name_retyped(shell, &r) { shell.cx(|cx| take_name(cx, kinds, &r)) } else { Ok(()) } {
         Ok(()) => shell.canvas.rename = None,
         Err(e) => {
             if let Some(rename) = shell.canvas.rename.as_mut() {
@@ -969,24 +973,71 @@ fn commit_rename(shell: &mut Shell, entered: bool) {
     }
 }
 
-pub(crate) fn end_elsewhere(shell: &mut Shell, d: Obj) {
-    let elsewhere = |node: Uuid| {
-        let store = shell.session.as_ref().map(|s| s.doc());
-        store.is_some_and(|s| s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != Some(d))
-    };
-    let name = shell.canvas.rename.as_ref().is_some_and(|r| elsewhere(r.node));
-    let note = shell.canvas.note_edit.as_ref().is_some_and(|n| elsewhere(n.node));
-    if name {
-        commit_rename(shell, false);
-        if let Some(refused) = shell.canvas.rename.take().and_then(|r| r.refused) {
-            shell.canvas.notice = Some(refused);
-        }
+fn name_retyped(shell: &Shell, r: &NodeRename) -> bool {
+    let now = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
+    r.retyped(&now.unwrap_or_default())
+}
+
+fn take_name(cx: &mut Ctx, kinds: &[&'static dyn DiagramKind], r: &NodeRename) -> Result<(), String> {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Ok(()) };
+    let name = r.text.trim();
+    let drawn_on = store.by_uuid(r.node).and_then(|n| archforge_diagram::diagram_of(store, n));
+    if let Some(kind) = drawn_on.and_then(|d| kind_of(kinds, store, d)) {
+        return kind.rename(cx, r.element, name);
     }
-    if note {
-        commit_note(shell, false);
-        if let Some(refused) = shell.canvas.note_edit.take().and_then(|n| n.refused) {
-            shell.canvas.notice = Some(refused);
-        }
+    let named = store.by_uuid(r.element).and_then(|e| crate::notation_ui::of(cx.notation_uis, store, e)?.rename(store, e));
+    let Some((cmd, key)) = named else { return Ok(()) };
+    run_cx(cx, cmd, json!({ key: r.element.to_string(), "name": name })).map(|_| ())
+}
+
+pub(crate) fn take(shell: &mut Shell, ended: Vec<EndedText>) -> Option<String> {
+    let refused: Vec<String> = shell.cx(|cx| ended.into_iter().filter_map(|text| (text.take)(cx).err()).collect());
+    (!refused.is_empty()).then(|| refused.join("\n"))
+}
+
+pub(crate) fn not_written(ended: &[EndedText]) -> Option<String> {
+    let said = tr("This was typed while another version was loading, so it was not written: “{text}”");
+    let lost: Vec<String> = ended.iter().filter(|ended| !ended.text.is_empty()).map(|ended| fmt(&said, &[("text", &ended.text)])).collect();
+    (!lost.is_empty()).then(|| lost.join("\n"))
+}
+
+pub(crate) fn end_typing(shell: &mut Shell) -> Vec<EndedText> {
+    let (name, note, uis) = (shell.canvas.rename.take(), shell.canvas.note_edit.take(), shell.notation_uis);
+    let mut ended = ended(shell, name, note);
+    shell.cx(|cx| ended.extend(uis.iter().filter_map(|ui| ui.end_typing(cx))));
+    ended.extend(crate::explorer::end_typing(shell));
+    ended
+}
+
+fn ended(shell: &Shell, name: Option<NodeRename>, note: Option<NoteEdit>) -> Vec<EndedText> {
+    let mut ended = Vec::new();
+    if let Some(name) = name.filter(|r| name_retyped(shell, r)) {
+        let kinds = shell.kinds;
+        ended.push(EndedText { text: name.text.trim().to_string(), take: Box::new(move |cx| take_name(cx, kinds, &name)) });
+    }
+    if let Some(note) = note.filter(|n| note_retyped(shell, n)) {
+        ended.push(EndedText { text: note.text.trim().to_string(), take: Box::new(move |cx| take_note(cx, &note)) });
+    }
+    ended
+}
+
+pub(crate) fn end_away_from(shell: &mut Shell, shown: Option<Obj>) {
+    let away = |node: Uuid| {
+        let store = shell.session.as_ref().map(|s| s.doc());
+        store.is_some_and(|s| shown.is_none() || s.by_uuid(node).and_then(|n| archforge_diagram::diagram_of(s, n)) != shown)
+    };
+    let name = shell.canvas.rename.take_if(|r| away(r.node));
+    let note = shell.canvas.note_edit.take_if(|n| away(n.node));
+    let mut ended = ended(shell, name, note);
+    let shown = shown.and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
+    if std::mem::replace(&mut shell.drawn_diagram, shown) != shown {
+        (shell.canvas.gesture, shell.canvas.minimap_drag) = (None, None);
+    }
+    let uis = shell.notation_uis;
+    shell.cx(|cx| ended.extend(uis.iter().filter_map(|ui| ui.end_away_from(cx, shown))));
+    let free = shell.holding.when_free(ended);
+    if let Some(refused) = take(shell, free) {
+        shell.canvas.notice = Some(refused);
     }
 }
 
@@ -1364,23 +1415,118 @@ fn header_field(rect: Rect, z: f32) -> (Rect, ux::Type) {
 }
 
 fn rename_selected(shell: &mut Shell, ui: &egui::Ui, kind: Option<&'static dyn crate::kinds::DiagramKind>, node: Uuid, element: Uuid) {
-    let place = shell.session.as_ref().and_then(|s| {
-        let (store, z) = (s.doc(), shell.canvas.zoom);
-        let n = store.by_uuid(node)?;
-        let rect = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: z }.rect(&drawn_bounds(store, s.view(), n));
+    let z = shell.canvas.zoom;
+    let field = on_canvas(shell, node).and_then(|rect| {
+        let store = shell.session.as_ref()?.doc();
         let name = archforge_core::name_of(store, store.by_uuid(element)?);
-        let (field, _) = kind.and_then(|k| k.name_field(ui.painter(), store, n, rect, &name, z)).unwrap_or_else(|| header_field(rect, z));
-        Some((rect.union(field), field))
+        kind?.name_field(ui.painter(), store, store.by_uuid(node)?, rect, &name, z)
     });
-    let room = Rect::from_min_size(Pos2::ZERO, shell.canvas.size);
-    if let Some((card, field)) = place {
-        let shown = if card.width() <= room.width() && card.height() <= room.height() { card } else { field };
-        let by = room.center() - shown.center();
-        if !room.contains_rect(shown) && by.is_finite() {
-            shell.canvas.pan += by;
-        }
-    }
+    bring_into_view(shell, node, field.map(|(field, _)| field), Rect::from_min_size(Pos2::ZERO, shell.canvas.size));
     open_rename(shell, node, element);
+}
+
+fn on_canvas(shell: &Shell, node: Uuid) -> Option<Rect> {
+    let s = shell.session.as_ref()?;
+    let view = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
+    Some(view.rect(&drawn_bounds(s.doc(), s.view(), s.doc().by_uuid(node)?)))
+}
+
+fn bring_into_view(shell: &mut Shell, node: Uuid, field: Option<Rect>, room: Rect) {
+    let Some(rect) = on_canvas(shell, node) else { return };
+    let field = field.unwrap_or_else(|| header_field(rect, shell.canvas.zoom).0);
+    let card = rect.union(field);
+    let shown = if fits(card, room) { card } else { field };
+    let by = room.center() - shown.center();
+    if !room.contains_rect(shown) && by.is_finite() {
+        shell.canvas.pan += by;
+    }
+}
+
+const NOTE: &str = "workspace.canvas.note";
+
+const FIELDS: [&str; 4] = ["workspace.canvas.rename", NOTE, "workspace.canvas.member.name", "workspace.canvas.member.type"];
+
+const OVER_THE_CANVAS: [&str; 8] = [
+    "workspace.canvas.notice",
+    "workspace.minimap",
+    "workspace.toast",
+    "workspace.chat.toast",
+    "workspace.canvas.path",
+    "workspace.canvas.gestureHint",
+    "workspace.canvas.effective.toggle",
+    "workspace.canvas.effective.return",
+];
+
+fn recorded<'a>(shell: &'a Shell, ids: &'a [&str]) -> impl Iterator<Item = Rect> + 'a {
+    let entries = shell.registry.entries().iter().filter(|e| ids.contains(&e.id.as_str()));
+    entries.map(|e| Rect::from_min_max(pos2(e.rect[0], e.rect[1]), pos2(e.rect[2], e.rect[3])))
+}
+
+fn over_the_canvas(shell: &Shell, canvas: Rect) -> Vec<Rect> {
+    let over = recorded(shell, &OVER_THE_CANVAS).chain(crate::canvas::toolbar_box(shell, canvas));
+    over.chain(crate::version_chip::list_box(shell)).collect()
+}
+
+fn fits(part: Rect, room: Rect) -> bool {
+    part.width() <= room.width() && part.height() <= room.height()
+}
+
+fn beside(room: Rect, over: Rect) -> Vec<Rect> {
+    if !room.intersects(over) {
+        return vec![room];
+    }
+    let sides = [room.with_max_y(over.top()), room.with_min_y(over.bottom()), room.with_max_x(over.left()), room.with_min_x(over.right())];
+    sides.into_iter().filter(Rect::is_positive).collect()
+}
+
+fn clear_of(part: Rect, over: &[Rect]) -> Vec<Rect> {
+    over.iter().fold(vec![part], |parts, over| parts.into_iter().flat_map(|part| beside(part, *over)).collect())
+}
+
+fn drawn(shell: &Shell, id: &str) -> Option<Rect> {
+    shell.egui.read_response(widgets::egui_id(id)).map(|field| field.rect)
+}
+
+pub(crate) fn field_in_sight(shell: &Shell) -> bool {
+    let Some(canvas) = drawn(shell, "workspace.canvas") else { return false };
+    let over = over_the_canvas(shell, canvas);
+    let long_note = shell.registry.drew_since(0, widgets::egui_id(NOTE)).then(|| drawn(shell, NOTE)).flatten();
+    let mut fields = recorded(shell, &FIELDS).chain(long_note);
+    fields.any(|field| clear_of(field.intersect(canvas), &over).iter().any(Rect::is_positive))
+}
+
+pub(crate) fn show_field(shell: &mut Shell) {
+    if shell.egui.input(|i| i.pointer.any_down()) {
+        shell.edit_to_show |= shell.field_to_show.take().is_some();
+        return;
+    }
+    if std::mem::take(&mut shell.edit_to_show) && shell.canvas.notice_is_refused_step() {
+        shell.show_open_field();
+        shell.egui.request_repaint();
+        return;
+    }
+    let Some(node) = shell.field_to_show.take() else { return };
+    let Some(canvas) = drawn(shell, "workspace.canvas") else { return };
+    let whole = |row: Rect, field: Rect| if row.union(field).width() <= canvas.width() { row.union(field) } else { row };
+    let Some(field) = FIELDS.iter().filter_map(|id| drawn(shell, id)).reduce(whole) else { return };
+    let over = if shell.canvas.notice_is_refused_step() { over_the_canvas(shell, canvas) } else { Vec::new() };
+    let typed_in = shell.egui.memory(|m| FIELDS.iter().any(|id| m.has_focus(widgets::egui_id(id))));
+    let caret = shell.egui.output(|o| o.ime.as_ref().map(|ime| ime.cursor_rect)).filter(|_| typed_in);
+    let (seen, most) = (field.intersect(canvas).size() + Vec2::splat(0.5), field.size().min(canvas.size()));
+    let in_sight = seen.x >= most.x && seen.y >= most.y && caret.is_none_or(|caret| canvas.contains(caret.center()));
+    if in_sight && !over.iter().any(|over| over.intersects(field)) {
+        return;
+    }
+    let better = |a: &Rect, b: &Rect| fits(field, *a).cmp(&fits(field, *b)).then(a.area().total_cmp(&b.area()));
+    let room = clear_of(canvas, &over).into_iter().max_by(better).unwrap_or(canvas);
+    let size = field.size().min(room.size());
+    let start = caret.map_or(field.min, |caret| field.min.max(caret.max - size));
+    let (away, from) = (-canvas.min.to_vec2(), shell.canvas.pan);
+    bring_into_view(shell, node, Some(Rect::from_min_size(start, size).translate(away)), room.translate(away));
+    if (shell.canvas.pan - from).length() > 0.5 {
+        shell.field_to_show = Some(node);
+        shell.egui.request_repaint();
+    }
 }
 
 fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: f32) {
@@ -1403,6 +1549,9 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
         pos2((field.right() - 4.0 * z).max(field.left() + 4.0 * z), field.bottom() - 2.0 * z),
     );
     let id = widgets::egui_id("workspace.canvas.rename");
+    if fresh && rn.refused.is_none() {
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let edit = egui::TextEdit::singleline(&mut rn.text)
         .id(id)
         .frame(egui::Frame::NONE)
@@ -1511,6 +1660,26 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
     }
 }
 
+pub(crate) fn menu_open(shell: &Shell) -> bool {
+    menu_beside_the_canvas(shell) || shell.canvas.popover.is_some()
+}
+
+fn menu_beside_the_canvas(shell: &Shell) -> bool {
+    shell.panels.menu_open() || shell.chat_panel.row_menu.is_some() || shell.chat_panel.menu || shell.diagrams.menu.is_some()
+}
+
+pub(crate) fn close_menus(shell: &mut Shell) {
+    shell.notation_states.canvas_pressed();
+    if !shell.notation_states.holds_keys() {
+        shell.panels.close_menu();
+    }
+    shell.panels.picker = None;
+    (shell.explorer.menu, shell.diagrams.menu) = (None, None);
+    (shell.chat_panel.row_menu, shell.chat_panel.menu) = (None, false);
+    let c = &mut shell.canvas;
+    (c.popover, c.menu_focus, c.menu, c.source_choice) = (None, None, None, None);
+}
+
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {
     let c = &shell.canvas;
     c.rename.is_some()
@@ -1519,7 +1688,11 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.reuse.is_some()
         || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
-        || shell.notation_states.menu_takes_keys(shell.panels.menu)
+        || (shell.panels.menu_open() && shell.notation_states.menu_takes_keys(shell.panels.menu))
+}
+
+pub(crate) fn waits_on_the_diagram(shell: &Shell) -> bool {
+    shell.canvas.source_choice.is_some() || (crate::canvas::drawn_diagram(shell).is_some() && canvas_busy(shell))
 }
 
 pub(crate) fn open_before_properties(shell: &Shell) -> usize {
@@ -1542,34 +1715,30 @@ pub(crate) fn open_before_properties(shell: &Shell) -> usize {
 }
 
 pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
-    if !shell.canvas.focused
-        || !crate::actions::free(shell)
-        || canvas_busy(shell)
-        || shell.chat_panel.row_menu.is_some()
-        || shell.diagrams.menu.is_some()
-    {
+    let here = selects_here(shell, d);
+    if !(shell.canvas.focused || here) || !crate::actions::free(shell) || canvas_busy(shell) || menu_beside_the_canvas(shell) {
         return;
     }
     if ui.memory(|m| m.focused().is_some()) {
         return;
     }
-    let menu = crate::kinds::popover_takes_keys(shell);
     let (escape, delete, rename, shift, add_row, add_second, left, right, up, down) = ui.input(|i| {
         let command = egui::Modifiers::COMMAND;
         (
             i.key_pressed(egui::Key::Escape),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
-            !menu && crate::actions::plain_press(i, egui::Key::F2),
+            crate::actions::plain_press(i, egui::Key::F2),
             i.modifiers.shift,
-            !menu && crate::actions::chord_press(i, egui::Key::Enter, command),
-            !menu && crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowLeft),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowRight),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowUp),
-            !menu && crate::actions::plain_press(i, egui::Key::ArrowDown),
+            crate::actions::chord_press(i, egui::Key::Enter, command),
+            crate::actions::chord_press(i, egui::Key::Enter, command | egui::Modifiers::SHIFT),
+            crate::actions::plain_press(i, egui::Key::ArrowLeft),
+            crate::actions::plain_press(i, egui::Key::ArrowRight),
+            crate::actions::plain_press(i, egui::Key::ArrowUp),
+            crate::actions::plain_press(i, egui::Key::ArrowDown),
         )
     });
-    if shell.explorer.has_keys() && !escape {
+    let walked = shell.canvas.popover == Some(crate::canvas::MORE) || crate::kinds::popover_takes_keys(shell);
+    if !escape && (walked || crate::explorer::has_keys(shell)) {
         return;
     }
     if shell.canvas.inspecting_effective() {
@@ -1582,9 +1751,11 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             return;
         }
     }
+    if delete && here {
+        crate::explorer::leaves_its_diagram(shell);
+    }
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    let list = !escape && shell.panels.menu.is_some() && ui.input(|i| crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::NONE));
-    if !list && kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
         shell.panels.escape_elsewhere |= escape;
         ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
         return;
@@ -1592,7 +1763,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if shell.looking_only() && !escape {
         return;
     }
-    if escape && menu {
+    if escape && walked {
         shell.canvas.popover = None;
         shell.canvas.menu_focus = None;
         return;
@@ -1693,6 +1864,11 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     }
 }
 
+pub(crate) fn selects_here(shell: &Shell, d: Obj) -> bool {
+    let here = selected_here(shell, d);
+    !here.elements.is_empty() || !here.figures.is_empty()
+}
+
 fn line_elements_here(shell: &Shell, d: Obj, kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Vec<Uuid> {
     let here = selected_here(shell, d);
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return Vec::new() };
@@ -1731,7 +1907,7 @@ fn remove_lines_here(shell: &mut Shell, d: Obj) {
 
 pub fn retain_valid(state: &mut crate::canvas::State, store: &Store) {
     let alive = |id: &Uuid| store.by_uuid(*id).is_some_and(|o| store.is_alive(o));
-    if state.rename.as_ref().is_some_and(|r| !alive(&r.node) || !alive(&r.element)) {
+    if state.rename.as_ref().is_some_and(|r| !alive(&r.element)) {
         state.rename = None;
     }
     if state.note_edit.as_ref().is_some_and(|ne| !alive(&ne.node)) {

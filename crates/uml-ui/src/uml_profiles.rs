@@ -12,7 +12,7 @@ use archforge_shell_api::cx::{Ctx, Request};
 use archforge_shell_api::explorer::fresh_name;
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
 use archforge_shell_api::notation_ui::{NotationUi, Row, Subject, Tree};
-use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, run_cx, section_cx, select_field_cx};
+use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, icon_button_cx, menu_layer, run_cx, section_cx, select_field_cx};
 use archforge_shell_api::state::Explorer;
 
 pub(crate) const STEREOTYPE_PROFILE_ID: &str = "workspace.properties.stereotype.profile";
@@ -303,7 +303,7 @@ fn pick_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, h
     let left = (anchor.right() - width).min(window.right() - 8.0 - width).max(window.left() + 8.0);
     let m = Rect::from_min_size(pos2(left, anchor.bottom() + 4.0), vec2(width, height));
     let live: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.live).map(|(i, _)| i).collect();
-    let picked = ux::overlay(ui, archforge_shell_api::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
+    let picked = menu_layer(cx, ui, id, m, |cx, ui| {
         let paint = ui.painter().clone();
         ux::shadow(&paint, m, 8.0, p.shadow);
         paint.rect_filled(m, 8.0, p.surface);
@@ -559,6 +559,7 @@ fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, w
         "Unapply profile",
     );
     let cancel = icon_button_cx(cx, ui, p, at(inner - FIELD), &format!("{APPLIED_EDIT_ID}.cancel"), &icons::CLOSE, p.text_secondary, None, "Cancel");
+    archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::PROFILE, card);
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.profile_edit.as_mut()) {
         e.opened = false;
     }
@@ -806,6 +807,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
     let card = Rect::from_min_size(pos2(left, y + 4.0), vec2(width, foot + FIELD + 12.0));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
+    archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::PROFILE, card);
     if cx.panels.menu == Some(menus::EXTENSION_METACLASS) {
         let rows = extends_rows(extended, edit.target.as_deref());
         let picks: Vec<Pick> = rows.iter().map(|(_, pick)| pick.clone()).collect();
@@ -845,7 +847,7 @@ fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
         let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
         i.events.iter().any(enter)
     });
-    let open = cx.panels.menu.is_some() || cx.panels.menu_at_start || cx.panels.open_elsewhere;
+    let open = cx.panels.menu_open_this_frame() || cx.panels.open_elsewhere;
     pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
 }
 

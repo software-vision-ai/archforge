@@ -161,8 +161,7 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
                 return shell.branch_renamed(&about.0, &from, &name);
             }
             if let Err(why) = crate::switch_ask::to_new_branch(shell, name) {
-                let words = crate::version_chip::refused_words(shell, why);
-                shell.canvas.say_refused_step(words);
+                crate::version_chip::say_refused(shell, Some(why));
             }
         }
         Err(refused) => {
@@ -337,7 +336,13 @@ fn card(
         y += h + gap;
     }
     let field = "branch-ask.name";
-    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, !n.focused, false);
+    if !n.focused && !n.edited {
+        widgets::forget_typing(ui.ctx(), widgets::egui_id(field));
+    }
+    let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, false, false);
+    if !n.focused {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(field)));
+    }
     n.focused = !enter;
     y += 49.0;
     let at = Rect::from_min_size(pos2(left, y), vec2(inner.min(hint.size().x), hint_height));

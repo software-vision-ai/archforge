@@ -372,6 +372,7 @@ str		A change arrived after the branch changed, so it was not written.	Une modif
 str		The opening stopped without an answer	L’ouverture s’est arrêtée sans réponse
 str		Chat did not finish in time, so nothing was changed.	Le chat n'a pas terminé à temps ; rien n'a été modifié.
 str		The reading stopped without an answer, so nothing was changed.	La lecture s'est arrêtée sans réponse ; rien n'a été modifié.
+str		This was typed while another version was loading, so it was not written: “{text}”	Ce texte a été saisi pendant le chargement d'une autre version ; il n'a donc pas été écrit : « {text} »
 str		The change did not finish, so the project is as it was.	La modification n'a pas abouti ; le projet est resté tel quel.
 str		Archforge could not tell whether the last change finished. Nothing more was written. Close the project and reopen it.	Archforge n'a pas pu déterminer si la dernière modification a abouti. Rien d'autre n'a été écrit. Fermez le projet et rouvrez-le.
 str		The project shown changed after this request was sent, so it was not run. Look at what is shown now and send it again.	Le projet affiché a changé après l'envoi de cette requête ; elle n'a donc pas été exécutée. Vérifiez ce qui est affiché et renvoyez-la.

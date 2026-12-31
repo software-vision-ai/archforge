@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -12,10 +13,11 @@ pub(crate) use archforge_shell_api::notation_ui::Tree;
 use crate::home::control;
 use crate::home_search::Typed;
 use crate::i18n::{fmt, tr, trn};
-use crate::notation_ui::{Added, NotationUi, Offer};
+use crate::notation_ui::{Added, EndedText, NotationUi, Offer};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
+const FILTER: &str = "workspace.explorer.filter";
 const FIRST_ROW: f32 = 119.0;
 const ROW: f32 = 34.0;
 const ROW_HEIGHT: f32 = 32.0;
@@ -39,7 +41,8 @@ pub struct State {
     pub delete: Option<Delete>,
     asked: Option<Asked>,
     pub focused: bool,
-    on: Option<Uuid>,
+    pub(crate) used_last: bool,
+    taken_off_diagram: BTreeSet<Uuid>,
     pub(crate) pressed: widgets::HeldPress,
     pub notice: Option<String>,
     pub(crate) drawn: bool,
@@ -47,11 +50,14 @@ pub struct State {
     pub dropped: Option<(Uuid, egui::Pos2)>,
     pub scroll: TreeScroll,
     listed: Option<Arc<Listed>>,
+    row_known: Cell<Option<(At, Obj, bool)>>,
 }
+
+type At = ((usize, usize), archforge_engine::Revision, u64, &'static str);
 
 #[derive(Debug, PartialEq)]
 struct Listed {
-    at: ((usize, usize), archforge_engine::Revision, u64, &'static str),
+    at: At,
     expanded: BTreeSet<Uuid>,
     filter: String,
     rows: Vec<Row>,
@@ -62,10 +68,6 @@ struct Listed {
 impl State {
     pub(crate) fn takers(&self) -> (bool, Option<Uuid>) {
         (self.menu.is_some(), self.rename.as_ref().map(|name| name.target))
-    }
-
-    pub(crate) fn has_keys(&self) -> bool {
-        self.menu.is_some() || (self.focused && self.on.is_some())
     }
 
     pub fn adding(&self) -> bool {
@@ -80,10 +82,14 @@ impl State {
     }
 }
 
+fn at(uis: &[&'static dyn NotationUi], s: &archforge_notations::Session) -> At {
+    ((uis.as_ptr().addr(), uis.len()), s.token(), s.doc().changes(), crate::i18n::language())
+}
+
 fn listed(shell: &mut Shell) -> Option<Arc<Listed>> {
     let s = shell.session.as_ref()?;
     let (state, uis) = (&shell.explorer, shell.notation_uis);
-    let at = ((uis.as_ptr().addr(), uis.len()), s.token(), s.doc().changes(), crate::i18n::language());
+    let at = at(uis, s);
     if let Some(kept) = state.listed.as_ref().filter(|l| l.at == at && l.expanded == state.expanded && l.filter == state.filter) {
         return Some(Arc::clone(kept));
     }
@@ -246,11 +252,12 @@ pub struct Rename {
     pub fresh: bool,
     pub refused: Option<String>,
     pub opened: bool,
+    pub focus: bool,
 }
 
 impl Rename {
     fn new(target: Uuid, text: String, fresh: bool) -> Self {
-        Self { target, was: text.clone(), text, fresh, refused: None, opened: true }
+        Self { target, was: text.clone(), text, fresh, refused: None, opened: true, focus: true }
     }
 
     pub(crate) fn fresh(target: Uuid, text: String) -> Self {
@@ -316,8 +323,73 @@ fn selected(shell: &Shell) -> Option<Obj> {
     shell.session.as_ref().and_then(|s| s.view().selection.first().copied())
 }
 
+fn row_selected(shell: &Shell) -> Option<Uuid> {
+    let listed = shell.explorer.listed.as_ref().filter(|_| shell.explorer.drawn)?;
+    let session = shell.session.as_ref()?;
+    let [one] = session.view().selection.as_slice() else { return None };
+    let listed = |id: &Uuid| listed.rows.iter().any(|row| row.id == *id);
+    uuid_of(session.doc(), *one).filter(|id| listed(id) || folded_away(shell, session, *one))
+}
+
+fn folded_away(shell: &Shell, session: &archforge_notations::Session, o: Obj) -> bool {
+    let (state, uis, store) = (&shell.explorer, shell.notation_uis, session.doc());
+    let subject = archforge_core::skills::subject_of(store, o);
+    let row = subject.unwrap_or(o);
+    let above = crate::notation_ui::of(uis, store, row).map(|ui| ui.parents(store, row)).unwrap_or_default();
+    let closed = |p: Obj| uuid_of(store, p).is_some_and(|id| !state.expanded.contains(&id));
+    Typed::trimmed(&state.filter).is_empty() && above.into_iter().chain(subject).any(closed) && has_row(shell, session, row)
+}
+
+fn has_row(shell: &Shell, session: &archforge_notations::Session, o: Obj) -> bool {
+    let (known, uis) = (&shell.explorer.row_known, shell.notation_uis);
+    let at = at(uis, session);
+    if let Some((.., has)) = known.get().filter(|(then, of, _)| (*then, *of) == (at, o)) {
+        return has;
+    }
+    let has = way_to(uis, session.doc(), o).is_some();
+    known.set(Some((at, o, has)));
+    has
+}
+
+pub(crate) fn has_keys(shell: &Shell) -> bool {
+    shell.explorer.menu.is_some() || ((shell.explorer.focused || !claimed(shell)) && row_selected(shell).is_some())
+}
+
+fn claimed(shell: &Shell) -> bool {
+    let clicked = shell.canvas.focused && !shell.explorer.used_last;
+    clicked || left_its_diagram(shell) || crate::canvas::shows_selected(shell) || crate::editing::waits_on_the_diagram(shell)
+}
+
+pub(crate) fn chosen_in(shell: &mut Shell) {
+    shell.explorer.used_last = true;
+    shell.explorer.focused |= !crate::editing::waits_on_the_diagram(shell);
+}
+
+fn selected_ids(shell: &Shell) -> BTreeSet<Uuid> {
+    let session = shell.session.as_ref();
+    session.map_or_else(BTreeSet::new, |s| s.view().selection.iter().filter_map(|o| uuid_of(s.doc(), *o)).collect())
+}
+
+fn left_its_diagram(shell: &Shell) -> bool {
+    let selected = selected_ids(shell);
+    !selected.is_empty() && selected.is_subset(&shell.explorer.taken_off_diagram)
+}
+
+pub(crate) fn leaves_its_diagram(shell: &mut Shell) {
+    shell.explorer.taken_off_diagram = selected_ids(shell);
+    shell.explorer.focused = false;
+}
+
+pub(crate) fn begin_frame(shell: &mut Shell) {
+    let focused = shell.explorer.focused;
+    shell.explorer.used_last |= focused;
+    if focused || !left_its_diagram(shell) || crate::canvas::shows_selected(shell) {
+        shell.explorer.taken_off_diagram.clear();
+    }
+}
+
 fn select(shell: &mut Shell, id: Option<Uuid>) {
-    shell.explorer.on = id;
+    shell.explorer.focused = true;
     let ids: Vec<String> = id.into_iter().map(|u| u.to_string()).collect();
     let _ = run(shell, "view.select", json!({ "ids": ids }));
 }
@@ -421,6 +493,14 @@ fn commit_rename(shell: &mut Shell) {
             }
         }
     }
+}
+
+pub(crate) fn end_typing(shell: &mut Shell) -> Option<EndedText> {
+    let name = shell.explorer.rename.take()?;
+    let store = shell.session.as_ref()?.doc();
+    let now = name_of(store, store.by_uuid(name.target)?);
+    let typed = archforge_shell_api::editing::retyped(&name.was, &name.text, &now);
+    typed.then(|| EndedText { text: name.text.trim().to_string(), take: Box::new(|_| Ok(())) })
 }
 
 fn renames(shell: &Shell, obj: Obj) -> bool {
@@ -573,10 +653,20 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     }
 }
 
+pub(crate) fn show_rename(shell: &mut Shell) {
+    let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target) else { return };
+    shell.state.show_explorer(crate::state::Explorer::Models);
+    crate::editing::select(shell, vec![target]);
+    if bring(shell, target, true)
+        && let Some(r) = shell.explorer.rename.as_mut()
+    {
+        r.focus = true;
+    }
+}
+
 pub(crate) fn reveal_again(shell: &mut Shell) {
     shell.explorer.revealed = None;
     shell.explorer.scroll.followed = None;
-    shell.explorer.on = None;
 }
 
 pub(crate) fn to_row(shell: &mut Shell, id: Uuid) -> bool {
@@ -602,7 +692,6 @@ fn bring(shell: &mut Shell, id: Uuid, filtered: bool) -> bool {
 pub(crate) fn take_keys(shell: &mut Shell, ui: &egui::Ui, control: egui::Id) {
     ui.memory_mut(|m| m.surrender_focus(control));
     shell.explorer.focused = true;
-    shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
 }
 
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
@@ -662,7 +751,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         commit_rename(shell);
         shell.explorer.rename = None;
     }
-    if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|pos| !r.contains(pos))) {
+    let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.any_pressed()));
+    let on_window = |at| ui.ctx().layer_id_at(at) == Some(ui.layer_id());
+    if pressed.is_some_and(|at| at.y >= r.top() && !r.contains(at) && on_window(at)) {
         shell.explorer.focused = false;
     }
     let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click()).accessible_name(tr("Models"));
@@ -677,10 +768,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
     let selected_obj = selected(shell);
     let follow = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o).map(|i| (i, rows[i].id)));
-    let id_selected = shell.session.as_ref().zip(selected_obj).and_then(|(s, o)| uuid_of(s.doc(), o));
-    if follow.is_some() || shell.explorer.on != id_selected {
-        shell.explorer.on = follow.map(|(_, id)| id);
-    }
     let tail = if rows.len() >= MAX_ROWS { 40.0 } else { 12.0 };
     let wheel = !shell.explorer.adding() && shell.explorer.dragging.is_none();
     let id = |row: &Row, part: &str| widgets::egui_id(&format!("workspace.explorer.row.{}{part}", row.id));
@@ -750,19 +837,24 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
     let no_widget_has_keys = ui.memory(|m| m.focused().is_none());
     let free = crate::actions::free(shell);
-    let tree_keys = shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && free;
+    let filtering = archforge_shell_api::panels::keys_at_start(ui) == Some(widgets::egui_id(FILTER));
+    let ours = has_keys(shell);
+    let at = ours.then(|| row_selected(shell)).flatten().and_then(|id| rows.iter().position(|row| row.id == id));
+    let entering = shell.explorer.focused && !crate::canvas::shows_selected(shell);
+    let typing = filtering || typing_at_start || shell.explorer.rename.is_some();
+    let tree_keys = (ours || entering) && no_widget_has_keys && !typing && free && !crate::editing::menu_open(shell);
     let menu_keys = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };
     if tree_keys
+        && let Some(i) = at
         && ui.input_mut(|i| crate::actions::take(i, &menu_keys))
-        && let Some(i) = selected_obj.and_then(|o| rows.iter().position(|row| row.obj == o))
     {
         let y = r.top() + FIRST_ROW + i as f32 * ROW - offset;
         let indent = f32::from(rows[i].depth) * INDENT;
         let at = pos2(r.left() + 53.0 + indent, y + ROW_HEIGHT - 6.0);
         shell.explorer.menu = Some(Menu::new(MenuOf::Row { target: rows[i].id, at }, true));
     }
-    if tree_keys && shell.explorer.menu.is_none() && !was_open && !shell.notation_states.menu_takes_keys(shell.panels.menu) {
-        keyboard(shell, ui, rows, selected_obj, tree_view(tree, r.top() + FIRST_ROW, ROW));
+    if tree_keys && shell.explorer.menu.is_none() && !was_open {
+        keyboard(shell, ui, rows, at, tree_view(tree, r.top() + FIRST_ROW, ROW));
     }
     if let Some(menu) = shell.explorer.menu.take().filter(|_| !shell.looking_only()) {
         match menu.of {
@@ -797,10 +889,10 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     paint.rect_filled(field, 8.0, p.page);
     paint.rect_stroke(field, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ux::icon_mid(&paint, pos2(field.left() + 17.0, field.center().y), &icons::SEARCH, p.text_secondary);
-    widgets::record_visible(ui, &mut shell.registry, "workspace.explorer.filter", "field", field);
+    widgets::record_visible(ui, &mut shell.registry, FILTER, "field", field);
     let inner = crate::panels::field_inner(ui, field.with_min_x(field.left() + 22.0));
     let edit = egui::TextEdit::singleline(&mut shell.explorer.filter)
-        .id(widgets::egui_id("workspace.explorer.filter"))
+        .id(widgets::egui_id(FILTER))
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .font(types::SMALL.font())
@@ -810,8 +902,10 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         .desired_width(inner.width());
     let resp = ui.put(inner, edit);
     let _ = resp.clone().accessible_name(tr("Filter models…"));
-    if resp.gained_focus() {
-        shell.explorer.focused = false;
+    if resp.is_pointer_button_down_on() || resp.clicked() {
+        shell.explorer.focused = true;
+    } else if resp.changed() {
+        chosen_in(shell);
     }
 }
 
@@ -914,10 +1008,15 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     paint.rect_stroke(field, 5.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     let id = widgets::egui_id("workspace.explorer.rename");
     widgets::record_visible(ui, &mut shell.registry, "workspace.explorer.rename", "field", field);
+    widgets::record_edit(ui, &mut shell.registry, field);
     let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target) else { return };
     let limit = crate::notation_ui::name_limit_of(shell, target);
     let Some(r) = shell.explorer.rename.as_mut() else { return };
     let fresh = r.fresh;
+    if std::mem::take(&mut r.opened) {
+        shell.canvas.notice = None;
+        widgets::forget_typing(ui.ctx(), id);
+    }
     let inner = crate::panels::field_inner(ui, field.expand2(vec2(2.0, 0.0)));
     let edit = egui::TextEdit::singleline(&mut r.text)
         .id(id)
@@ -929,7 +1028,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let _ = (*out.response).clone().accessible_name(tr("Name"));
-    if r.opened {
+    if std::mem::take(&mut r.focus) {
         out.response.request_focus();
         if fresh {
             let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(r.text.chars().count()));
@@ -937,7 +1036,6 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
             state.cursor.set_char_range(Some(range));
             state.store(ui.ctx(), id);
         }
-        r.opened = false;
         r.fresh = false;
     }
     if let Some(why) = &r.refused {
@@ -957,19 +1055,26 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
     }
 }
 
-fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option<Obj>, view: f32) {
+fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], at: Option<usize>, view: f32) {
+    let focused = shell.explorer.focused;
     let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
+        let on_a_row = at.is_some() && focused;
+        let enter = on_a_row && anew(i, egui::Key::Enter);
+        if on_a_row {
+            crate::actions::take_alone(i, egui::Key::Enter);
+        }
         (
             crate::actions::take_plain(i, egui::Key::ArrowUp),
             crate::actions::take_plain(i, egui::Key::ArrowDown),
             crate::actions::take_plain(i, egui::Key::ArrowLeft),
             crate::actions::take_plain(i, egui::Key::ArrowRight),
-            crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
-            i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
+            at.is_some() && (i.key_pressed(egui::Key::F2) || enter),
+            at.is_some()
+                && (crate::actions::take_with_any_modifiers(i, egui::Key::Delete) | crate::actions::take_with_any_modifiers(i, egui::Key::Backspace)),
         )
     });
-    let at = rows.iter().position(|r| Some(r.obj) == selected_obj);
     let went = match at {
+        _ if !focused => None,
         Some(i) => paged(ui, i, rows.len(), ROW, view),
         None => first_or_last(ui, rows.len()),
     };
