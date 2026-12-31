@@ -108,9 +108,13 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             crate::hold_keys(ui.ctx());
         }
         crate::home_search::open_if_asked(shell, ui.ctx());
+        let typed_above = crate::actions::typed_above_menus(shell);
         if !bar_row(shell, ui, &p, bar) || !title_strip(shell, ui, &p, strip, false) {
             ui.input_mut(|i| i.events.extend(held));
             return;
+        }
+        if typed_above && shell.panels.menu_open() {
+            held.extend(crate::hold_keys(ui.ctx()));
         }
         activity_rail(shell, ui, &p, Rect::from_min_size(body.min, vec2(ACTIVITY, body.height())));
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Models {

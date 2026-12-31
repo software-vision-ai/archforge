@@ -598,6 +598,10 @@ fn new_branch_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> boo
     resp.clicked()
 }
 
+pub(crate) fn list_open(shell: &Shell) -> bool {
+    shell.version_list.project.is_some()
+}
+
 pub(crate) fn list_box(shell: &Shell) -> Option<Rect> {
     shell.version_list.project.as_ref()?;
     shell.egui.memory(|m| m.area_rect(widgets::egui_id(&format!("{ID}.list"))))

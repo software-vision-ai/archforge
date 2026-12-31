@@ -787,6 +787,35 @@ fn a_question_over_the_form_takes_the_keys_until_it_is_answered() {
 }
 
 #[test]
+fn a_question_over_the_form_leaves_its_open_list_as_it_is() {
+    let (mut h, _) = saving_harness(Some(commerce()), None);
+    let root = run(&mut h, "uml.model.root", json!({}));
+    for name in ["Shop", "Desk"] {
+        run(&mut h, "uml.package.add", json!({ "name": name }));
+    }
+    diagram_of(&mut h, &root, "Goals");
+    open_form(&mut h);
+    press(&mut h, PACKAGE);
+    let (was, all) = (package(&h), offered(&h));
+    assert!(all.len() > 1);
+    key(&mut h, Key::K, Modifiers::COMMAND);
+    assert!(!h.state().home_search.open, "the search does not open over the form");
+    h.state_mut().request_quit();
+    h.run();
+    typed(&mut h, "shop");
+    for pressed in [Key::Backspace, Key::ArrowDown, Key::Tab] {
+        tap(&mut h, pressed);
+        assert!(h.state().ask.is_some() && offered(&h) == all, "{pressed:?}");
+    }
+    tap(&mut h, Key::Escape);
+    assert!(h.state().ask.is_none() && offered(&h) == all, "Escape closes the question alone");
+    tap(&mut h, Key::Enter);
+    assert_eq!((is_open(&h), package(&h)), (true, was), "Enter picks nothing");
+    typed(&mut h, "shop");
+    assert!(offered(&h).len() < all.len(), "the list takes what is typed again");
+}
+
+#[test]
 fn a_name_open_in_place_ends_before_the_tool_is_picked() {
     in_both_appearances(|theme| {
         for (text, refused) in [("Reader", false), ("Guest", true)] {

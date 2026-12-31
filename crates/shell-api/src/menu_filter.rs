@@ -82,7 +82,9 @@ impl From<&str> for MenuFilter {
 pub fn input_method_at(ui: &egui::Ui, at: Rect, end: f32) {
     let cursor_rect = Rect::from_min_max(egui::pos2(end, at.top()), egui::pos2(end, at.bottom()));
     let ime = IMEOutput { purpose: IMEPurpose::Normal, rect: at, cursor_rect, should_interrupt_composition: false };
-    ui.output_mut(|o| o.ime = Some(ime));
+    ui.output_mut(|o| {
+        o.ime.get_or_insert(ime);
+    });
 }
 
 #[cfg(test)]

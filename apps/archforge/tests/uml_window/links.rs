@@ -3,14 +3,14 @@ use serde_json::json;
 use super::toolbars::press;
 use super::*;
 
-type Ids = std::collections::BTreeMap<&'static str, String>;
+pub(super) type Ids = std::collections::BTreeMap<&'static str, String>;
 
 fn run(h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value) -> String {
     let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
+pub(super) fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
     let mut h = workspace_harness(theme, egui::vec2(1728.0, 1080.0));
     let mut ids = Ids::new();
     let package = run(&mut h, "uml.package.add", json!({ "name": "Family" }));
@@ -38,7 +38,7 @@ fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
     (h, ids)
 }
 
-fn associate(h: &mut Harness<'static, Shell>, ids: &Ids, name: &str, [from, to]: [&str; 2], roles: [&str; 2]) -> String {
+pub(super) fn associate(h: &mut Harness<'static, Shell>, ids: &Ids, name: &str, [from, to]: [&str; 2], roles: [&str; 2]) -> String {
     let a = run(h, "uml.association.add", json!({ "from": ids[from], "to": ids[to], "name": name }));
     for (end, role) in roles.into_iter().enumerate().filter(|(_, r)| !r.is_empty()) {
         run(h, "uml.association.set-end", json!({ "association": a, "end": end, "role": role }));
@@ -107,7 +107,7 @@ fn card(h: &Harness<'static, Shell>, ids: &Ids, key: &str) -> egui::Pos2 {
     rect_of(h, &format!("workspace.canvas.node.{}", ids[key])).center()
 }
 
-fn draw(h: &mut Harness<'static, Shell>, ids: &Ids, from: &str, to: &str) {
+pub(super) fn draw(h: &mut Harness<'static, Shell>, ids: &Ids, from: &str, to: &str) {
     press(h, "workspace.tools.object-link");
     let (from, to) = (card(h, ids, from), card(h, ids, to));
     drag(h, from, to);
@@ -1656,7 +1656,7 @@ fn a_links_draft_is_previewed_as_the_link_it_will_be() {
     }
 }
 
-fn with_tom(h: &mut Harness<'static, Shell>, ids: &mut Ids) {
+pub(super) fn with_tom(h: &mut Harness<'static, Shell>, ids: &mut Ids) {
     let tom = run(h, "uml.object.add", json!({ "package": ids["package"], "name": "tom", "classifiers": [ids["Person"]] }));
     let node = run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": tom, "x": 800, "y": 400 }));
     ids.extend([("tom", tom), ("card:tom", node)]);
