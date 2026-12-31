@@ -81,12 +81,13 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 
 **Model** holds what the diagram tools make. Choosing a row picks that tool on the canvas's toolbar,
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
-draw the relationship. **Actor** asks for a name and a package first, see [Actors on a use case
-diagram](05-uml-class-model.md#actors-on-a-use-case-diagram). **Note** is always listed; the rest
+draw the relationship. **Actor** asks for a name and a package first, and **Use case** for a name and an
+owner, see [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram) and
+[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). **Note** is always listed; the rest
 follow the open diagram: **Link note** and **Entity** and **Relationship** on an ER diagram; on a
 UML structure diagram **Link note**, the kinds of the classifier tool, **Package**, **Object**,
-**Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor** and **Link
-note**.
+**Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor**, **Use case** and
+**Link note**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -126,7 +127,7 @@ counts them.
    structure or use case diagram in a project without packages, the project's root package). Its
    title names the type, such as **New class diagram**, or the kind where that has no types, such as
    **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package, a
-   class, an association class or an interface. Enumerations, data types and primitive types have
+   use case, a class, an association class or an interface. Enumerations, data types and primitive types have
    none. Its list shows each with its path and its kind, and it starts with what is selected in
    **Models**, or with the nearest one that holds that. The diagram takes the name of its context
    until you type one. If an agent removes the context you chose, the dialog keeps the name, says what
@@ -228,7 +229,7 @@ the next free number, its name ready to type. **New inside Desk ▸ Use case** d
 *Desk*, and on any interface, enumeration, data type, primitive type, association class, actor or use case.
 **+** adds one to the package of what is selected. Two use cases of one owner need different names, whatever
 the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. Drag its row onto a
-UML use case diagram to show the use case there, see
+UML use case diagram to show the use case there, or make a new one there, see
 [Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). A row cannot be
 dragged to another owner yet. See also
 [Use cases in the model](05-uml-class-model.md#use-cases-in-the-model).

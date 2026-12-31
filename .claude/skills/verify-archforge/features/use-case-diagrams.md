@@ -23,8 +23,8 @@ Use cases are in the model, with rows in Models and Properties of their own.
   context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Actor (UC-24), Note, Link note and the view tools, and no line
-  type of its own. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
+- UC-5: the canvas has Select, Pan, Actor (UC-24), Use case (UC-28), Note, Link note and the view tools, and no
+  line type of its own. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
   Anything but an actor or a use case dragged in from Models is refused in a sentence on the canvas, which names it as
   Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
@@ -239,6 +239,15 @@ Use cases are in the model, with rows in Models and Properties of their own.
   another owner leaves every ellipse and every link of a note as it is. Each of these is one undo step. Arrange lays
   ellipses and actors out. An earlier version shows its ellipses to look at only, and a comparison draws an ellipse as
   it was and as it is.
+- UC-28: a new use case made on the diagram (AR-973). The Use case tool of the toolbar, an ellipse beside the actor,
+  and Use case in the Model menu are one tool. A click opens New use case, the form of UC-24 with Owner in place of
+  Package: whatever UC-24 says of the tool, the name, the refusals, the keys, the list, an agent beside it and a model
+  that takes another's place holds here too. Owner lists the packages and every classifier that may own a use case, a
+  class, an interface, an enumeration, a data type, a primitive type, an association class, an actor and a use case,
+  each with its icon, its whole path and its kind; two of one path and kind say what their holders are, "Rooms
+  (Class)" beside "Rooms (Package)". Typing looks in the path and in the kind. It starts as the nearest package, never
+  as a class, also on a diagram of a class. Create puts the use case under its owner in Models and its ellipse of 240
+  by 92 in the middle of the click, in one undo step, and selects it. The form has no field for a subject.
 
 ## How to get to it (user POV)
 
@@ -247,7 +256,8 @@ Use cases are in the model, with rows in Models and Properties of their own.
 - An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
   the canvas for a new one.
 - A use case: right click a package in Models → New ▸ Use case, or a classifier, an actor or a use case → New inside
-  … ▸ Use case. On a diagram: drag its row from Models onto the canvas.
+  … ▸ Use case. On a diagram: drag its row from Models onto the canvas, or choose the Use case tool, or Model → Use
+  case, and click the canvas for a new one.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` tools.
 
 ## Driving it with verify-archforge
@@ -610,7 +620,8 @@ package.
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` and
-  `workspace-use-case-figures` for the figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
+  `workspace-use-case-figures` for the figures, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
+  `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
 - Use cases in Models (UC-25): a package `Services` with the class `Desk`, the enumeration `Kinds` and the actor
@@ -652,6 +663,25 @@ package.
   - `$V exec uml.use-case.move` to `Shop`: `diagram.get` of both diagrams gives the same nodes and links as before.
   - Delete takes it off `Goals` alone. Shift+Delete names the use cases inside it and how many diagrams show it; undo
     brings all back. Arrange with several ellipses and actors: none covers another.
+- The Use case tool (UC-28), with a use case diagram `Goals` of the package `Services`, which has the use case `Lend a
+  book`, the class `Kiosk`, the enumeration `Kinds` and the actor `Member`, a use case diagram `Kiosk goals` of `Kiosk`,
+  and in `Shop` a package and a class both named `Desk`, each with a class `Drawer`:
+  - Click `workspace.tools.use-case`, then an empty spot: `workspace.new-use-case.name` has the keyboard and `Use case
+    1` selected, and `workspace.new-use-case.owner` reads `<project> › Services · Package`. Type `Return a book` and
+    press Enter: `uml.use-case.list` gives it in `Services`, `diagram.get` one node more of 240 by 92 with its middle at
+    the spot, `document.inspect` "Add use case" as `undo` and the use case as selection. One `$V app engine.undo '{}'`
+    takes both back.
+  - The owner is a class: click `workspace.new-use-case.owner`, type `kiosk class`, one row `… › Services › Kiosk`; Down
+    and Enter pick it. Type a name and click `workspace.new-use-case.create`: the row is under `Kiosk` in Models, the
+    ellipse is on `Goals`, and one undo takes both.
+  - The list: it has `Kinds`, `Member` and `Lend a book` too, and no built-in type. Type `drawer`: `… › Desk (Package) ›
+    Drawer` and `… › Desk (Class) › Drawer`. Type `use case`: the use cases alone.
+  - On `Kiosk goals` the owner starts as `Services`, and not as `Kiosk`.
+  - `$V exec element.remove` the class chosen: `workspace.new-use-case.owner.refused` names it with "Choose another
+    owner.", the field reads "Choose an owner", and the name stays. `$V exec diagram.remove` `Goals`: "The diagram was
+    removed, so no use case was made."
+  - The refusals, Escape, Cancel, the Model menu, the busy project, another branch and another project as in the steps
+    of the Actor tool, with these ids.
 
 ## Gotchas
 
