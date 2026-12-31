@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 const NAME: &str = "workspace.properties.name";
 pub(super) const RENAME: &str = "workspace.canvas.rename";
-const ALREADY: &str = "Already on this diagram";
+pub(super) const ALREADY: &str = "Already on this diagram";
 const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year";
 
 pub(super) type Window = Harness<'static, Shell>;
@@ -45,6 +45,10 @@ pub(super) fn figures(theme: ThemeKind) -> (Actors, [String; 2]) {
     let nodes = [a.lending.clone(), a.returns.clone()].map(|d| place(&mut a.h, &d, &a.member, 300, 200));
     a.h.run();
     (a, nodes)
+}
+
+pub(super) fn added_goal(h: &mut Window, owner: &str, name: &str) -> String {
+    agent(h, "uml.use-case.add", json!({ "owner": owner, "name": name }))["id"].as_str().unwrap().to_string()
 }
 
 pub(super) fn id(text: &str) -> Uuid {
@@ -101,7 +105,7 @@ fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
     (egui::Rect::from_center_size(one.center, egui::Vec2::splat(2.0 * one.radius)), ink, one.fill, width)
 }
 
-fn name_ink(h: &Window, node: &str) -> Color32 {
+pub(super) fn name_ink(h: &Window, node: &str) -> Color32 {
     fn walk(s: &egui::Shape, at: egui::Rect, out: &mut Vec<Color32>) {
         match s {
             egui::Shape::Text(t) if at.contains(egui::Rect::from_min_size(t.pos, t.galley.size()).center()) => {
@@ -120,7 +124,7 @@ fn name_ink(h: &Window, node: &str) -> Color32 {
     ink
 }
 
-fn shown(h: &Window, node: &str) -> String {
+pub(super) fn shown(h: &Window, node: &str) -> String {
     let at = rect_of(h, &name_id(node)).expand(1.0);
     let mut rows: Vec<(egui::Rect, String)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).map(|(t, r)| (r, t)).collect();
     rows.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
@@ -135,7 +139,7 @@ pub(super) fn revision(h: &Window) -> u64 {
     h.state().session.as_ref().unwrap().revision()
 }
 
-fn redo(h: &mut Window) {
+pub(super) fn redo(h: &mut Window) {
     h.state_mut().session.as_mut().unwrap().redo().unwrap();
     h.run();
 }
@@ -436,7 +440,7 @@ fn a_name_open_when_the_figure_goes_closes() {
 
 #[test]
 fn a_text_open_when_another_diagram_shows_ends_there() {
-    let cases = ["actor", "class", "note"].into_iter().flat_map(|what| ["tab", "opened", "closed"].map(|way| (what, way)));
+    let cases = ["actor", "use case", "class", "note"].into_iter().flat_map(|what| ["tab", "opened", "closed"].map(|way| (what, way)));
     for (what, way, entered) in cases.flat_map(|(what, way)| [true, false].map(|entered| (what, way, entered))) {
         for typed_text in ["Reader", " "] {
             let (Actors { mut h, made, lending, returns, .. }, [figure, _]) = figures(ThemeKind::Light);
@@ -451,6 +455,10 @@ fn a_text_open_when_another_diagram_shows_ends_there() {
             };
             let node = match what {
                 "actor" => figure,
+                "use case" => {
+                    let lend = added_goal(&mut h, &made["Desk"], "Lend a book");
+                    place(&mut h, &here, &lend, 560, 200)
+                }
                 "class" => place(&mut h, &here, &made["Loan"], 300, 200),
                 _ => {
                     let p = json!({ "diagram": here, "text": "Asks", "x": 560, "y": 420 });
@@ -681,23 +689,23 @@ fn with_faces(h: &mut Window, faces: &[(&str, &str)]) {
     }
 }
 
-fn with_japanese_and_chinese(h: &mut Window) {
+pub(super) fn with_japanese_and_chinese(h: &mut Window) {
     with_faces(h, &SQUARES);
 }
 
-fn with_many_scripts(h: &mut Window) {
+pub(super) fn with_many_scripts(h: &mut Window) {
     with_japanese_and_chinese(h);
     with_faces(h, &OTHERS);
 }
 
-fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
+pub(super) fn name_lines(h: &Window, node: &str) -> Vec<(String, egui::Rect)> {
     let at = rect_of(h, &name_id(node)).expand(1.0);
     let mut lines: Vec<(String, egui::Rect)> = text_boxes(h).into_iter().filter(|(_, r)| at.contains(r.center())).collect();
     lines.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
     lines
 }
 
-fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> Option<&'static str> {
+pub(super) fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui::Rect) -> Option<&'static str> {
     let bare = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let said = bare(&lines.iter().map(|(text, _)| text.as_str()).collect::<String>());
     if !said.strip_suffix('…').map_or(bare(name) == said, |start| bare(name).starts_with(start)) {
@@ -776,7 +784,7 @@ fn a_new_figure_keeps_its_size_over_any_name_in_the_real_fonts() {
     }
 }
 
-fn hovered(h: &mut Window, at: egui::Pos2) -> Vec<String> {
+pub(super) fn hovered(h: &mut Window, at: egui::Pos2) -> Vec<String> {
     h.event(egui::Event::PointerMoved(at));
     (0..90).for_each(|_| h.step());
     let texts = painted(h);
@@ -816,7 +824,7 @@ fn a_note_is_linked_to_a_figure() {
     });
 }
 
-fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
+pub(super) fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
     fn walk(s: &egui::Shape, out: &mut Vec<[egui::Pos2; 2]>) {
         match s {
             egui::Shape::LineSegment { points, stroke } if stroke.width < 1.9 => out.push(*points),
@@ -843,7 +851,7 @@ fn link_drawn(h: &Window, d: &str, link: &str) -> [egui::Pos2; 2] {
     ends
 }
 
-fn along(ends: [egui::Pos2; 2], share: f32) -> egui::Pos2 {
+pub(super) fn along(ends: [egui::Pos2; 2], share: f32) -> egui::Pos2 {
     ends[0] + (ends[1] - ends[0]) * share
 }
 
@@ -855,7 +863,7 @@ pub(super) fn linked(h: &mut Window, d: &str, ends: [&str; 2]) -> String {
     agent(h, "diagram.connect", json!({ "diagram": d, "source": ends[0], "target": ends[1] }))["id"].as_str().unwrap().to_string()
 }
 
-fn lines(h: &mut Window, d: &str) -> Vec<String> {
+pub(super) fn lines(h: &mut Window, d: &str) -> Vec<String> {
     let edges = agent(h, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone();
     edges.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
 }
@@ -1200,10 +1208,15 @@ const SCRIPTS: [&str; 34] = [
     "﷽",
 ];
 
-fn names_at_random(first: u64, rounds: u64, zooms: usize) {
-    let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
-    with_many_scripts(&mut h);
-    h.state_mut().canvas.minimap_open = false;
+type Rounds = (u64, u64, usize);
+
+pub(super) fn names_at_random_in(
+    h: &mut Window,
+    node: &str,
+    (first, rounds, zooms): Rounds,
+    rename: &dyn Fn(&mut Window, &str),
+    also: &dyn Fn(&Window) -> Option<&'static str>,
+) {
     let mut faults = 0;
     for seed in first..first + rounds {
         let _again = super::beside_an_agent::Seed(seed);
@@ -1215,10 +1228,10 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
         let widths = [172.0, 15.0 * whole(2 + n.under(20)), 15.3 * whole(4 + n.under(12)), whole(20 + n.under(380))];
         let width = widths[n.under(4)];
         let height = [107, 128, 149, 20 + n.under(280)][n.under(4)];
-        agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": name }));
-        agent(&mut h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+        rename(h, &name);
+        agent(h, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
         let mut at = vec![(1.0, egui::Vec2::ZERO)];
-        let room = rect_of(&h, "workspace.canvas").size() - egui::vec2(120.0, 120.0);
+        let room = rect_of(h, "workspace.canvas").size() - egui::vec2(120.0, 120.0);
         let most = (room / egui::vec2(width as f32, height as f32)).min_elem().clamp(0.31, 3.0);
         at.extend((0..zooms).map(|_| {
             let zoom = 0.3 + (most - 0.3) * n.under(1000) as f32 / 1000.0;
@@ -1227,9 +1240,9 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
         }));
         let mut said: Option<Vec<String>> = None;
         let mut check = |h: &Window, how: String| {
-            let lines = name_lines(h, &node);
+            let lines = name_lines(h, node);
             let texts: Vec<String> = lines.iter().map(|(text, _)| text.clone()).collect();
-            let why = wrong_with(&name, &lines, rect_of(h, &node_id(&node)));
+            let why = wrong_with(&name, &lines, rect_of(h, &node_id(node))).or_else(|| also(h));
             let why = why.or_else(|| said.as_ref().is_some_and(|said| *said != texts).then_some("on other lines"));
             if let Some(why) = why {
                 println!("FAULT {why}: {name:?} in {width} by {height} {how}, again with LONG_SEED={seed} LONG_ROUNDS=1: {texts:?}, first {said:?}");
@@ -1241,19 +1254,27 @@ fn names_at_random(first: u64, rounds: u64, zooms: usize) {
             h.state_mut().canvas.zoom = zoom;
             h.state_mut().canvas.pan = egui::vec2(-300.0, -200.0) * zoom + pan;
             h.run();
-            check(&h, format!("at {zoom}, moved by {pan:?}"));
+            check(h, format!("at {zoom}, moved by {pan:?}"));
         }
         if zooms > 0 {
-            let from = head(&h, &node).0.center();
+            let from = rect_of(h, &name_id(node)).center();
             let to = from + egui::vec2(3.0 + n.under(200) as f32, 3.0 + n.under(100) as f32) / 3.0;
-            held(&mut h, from, &[to], |h| check(h, format!("dragged to {to:?} at {}", h.state().canvas.zoom)));
-            undo(&mut h);
+            held(h, from, &[to], |h| check(h, format!("dragged to {to:?} at {}", h.state().canvas.zoom)));
+            undo(h);
         }
     }
     assert_eq!(faults, 0, "FAULTS {faults}, each on a line of its own");
 }
 
-fn held(h: &mut Window, from: egui::Pos2, to: &[egui::Pos2], mut look: impl FnMut(&Window)) {
+fn names_at_random(first: u64, rounds: u64, zooms: usize) {
+    let (Actors { mut h, member, .. }, [node, _]) = figures(ThemeKind::Light);
+    with_many_scripts(&mut h);
+    h.state_mut().canvas.minimap_open = false;
+    let rename = |h: &mut Window, name: &str| _ = agent(h, "uml.actor.rename", json!({ "actor": member, "name": name }));
+    names_at_random_in(&mut h, &node, (first, rounds, zooms), &rename, &|_| None);
+}
+
+pub(super) fn held(h: &mut Window, from: egui::Pos2, to: &[egui::Pos2], mut look: impl FnMut(&Window)) {
     let button = |h: &mut Window, pos, pressed| {
         h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
         h.run();
@@ -1569,7 +1590,7 @@ fn the_room_beside_a_name_is_not_the_figures() {
     }
 }
 
-fn asked(h: &Window) -> (String, Vec<String>, bool) {
+pub(super) fn asked(h: &Window) -> (String, Vec<String>, bool) {
     let lines = painted(h).into_iter().filter(|t| t.contains("disappear")).collect();
     (delete_title(h), lines, has_id(h, "workspace.explorer.delete.unplace"))
 }
@@ -1668,48 +1689,54 @@ fn a_diagram_deleted_keeps_its_actors() {
 
 #[test]
 fn the_keys_reach_a_figure_out_of_sight() {
-    for actor in [true, false] {
+    for what in ["actor", "use case", "class"] {
         let (Actors { mut h, made, member, lending, .. }, [node, _]) = figures(ThemeKind::Light);
-        let (element, node, d) = if actor {
-            (member, node, lending)
-        } else {
-            let d = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" }));
-            let node = place(&mut h, &d, &made["Loan"], 300, 200);
-            open(&mut h, &d);
-            (made["Loan"].clone(), node, d)
+        let (element, node, d) = match what {
+            "actor" => (member, node, lending),
+            "use case" => {
+                agent(&mut h, "diagram.unplace", json!({ "nodes": [node] }));
+                let lend = added_goal(&mut h, &made["Desk"], "Lend a book");
+                let node = place(&mut h, &lending, &lend, 300, 200);
+                (lend, node, lending)
+            }
+            _ => {
+                let d = structure(&mut h, &made["Services"], "Classes");
+                (made["Loan"].clone(), place(&mut h, &d, &made["Loan"], 300, 200), d)
+            }
         };
+        open(&mut h, &d);
         let whole = node_id(&node);
         for away in [egui::vec2(0.0, -5000.0), egui::vec2(0.0, 5000.0), egui::vec2(-5000.0, 0.0)] {
             h.state_mut().canvas.pan = egui::Vec2::ZERO;
             h.run();
             let at = rect_of(&h, &whole);
             click(&mut h, at.center_top() + egui::vec2(0.0, 20.0));
-            assert_eq!(selected(&h), std::slice::from_ref(&element), "actor: {actor}");
+            assert_eq!(selected(&h), std::slice::from_ref(&element), "{what}");
             wheel(&mut h, away);
-            assert!(!has_id(&h, &whole), "actor: {actor}: out of sight");
+            assert!(!has_id(&h, &whole), "{what}: out of sight");
             let was = node_bounds(&h, &node);
             tap(&mut h, Key::ArrowDown);
             key(&mut h, Key::ArrowRight, Modifiers::SHIFT);
             let is = node_bounds(&h, &node);
-            assert_eq!((is.x - was.x, is.y - was.y), (10.0, 1.0), "actor: {actor}");
-            assert!(!has_id(&h, &whole), "actor: {actor}: the arrows leave the view");
+            assert_eq!((is.x - was.x, is.y - was.y), (10.0, 1.0), "{what}");
+            assert!(!has_id(&h, &whole), "{what}: the arrows leave the view");
             tap(&mut h, Key::F2);
             h.run_steps(2);
-            assert!(in_sight(&h, RENAME) && in_sight(&h, &whole), "actor: {actor}: F2 brings it back");
+            assert!(in_sight(&h, RENAME) && in_sight(&h, &whole), "{what}: F2 brings it back");
             typed(&mut h, "Reader");
             tap(&mut h, Key::Enter);
-            assert_eq!(archforge_core::name_of(doc(&h), object(doc(&h), &element)), "Reader", "actor: {actor}");
+            assert_eq!(archforge_core::name_of(doc(&h), object(doc(&h), &element)), "Reader", "{what}");
             undo(&mut h);
             wheel(&mut h, away);
-            assert!(!has_id(&h, &whole), "actor: {actor}: away again");
+            assert!(!has_id(&h, &whole), "{what}: away again");
             key(&mut h, Key::Delete, Modifiers::SHIFT);
-            assert!(delete_title(&h).starts_with("Delete "), "actor: {actor}");
+            assert!(delete_title(&h).starts_with("Delete "), "{what}");
             press(&mut h, "workspace.explorer.delete.cancel");
             let before = rows_now(&h);
             tap(&mut h, Key::Delete);
-            assert!(read(&mut h, &d).is_empty(), "actor: {actor}: off the diagram");
+            assert!(read(&mut h, &d).is_empty(), "{what}: off the diagram");
             undo(&mut h);
-            assert_eq!(rows_now(&h), before, "actor: {actor}");
+            assert_eq!(rows_now(&h), before, "{what}");
         }
     }
 }
@@ -1718,11 +1745,15 @@ fn the_keys_reach_a_figure_out_of_sight() {
 fn keys_pressed_in_models_leave_the_diagram_as_it_is() {
     let menu_open = |h: &Window| ids(h).iter().any(|i| i.starts_with("workspace.explorer.contextMenu") || i.starts_with("workspace.explorer.add."));
     let held = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT, Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT];
-    for what in ["Member", "Loan", "Desk"] {
+    for what in ["Member", "Lend a book", "Loan", "Desk"] {
         for start in ["row", "right click", "Shift+F10", "+", "folded"] {
             let (Actors { mut h, made, member, lending, .. }, [figure, _]) = figures(ThemeKind::Light);
             let (element, d, card) = if what == "Member" {
                 (member, lending, figure)
+            } else if what == "Lend a book" {
+                let lend = added_goal(&mut h, &made["Services"], what);
+                let card = place(&mut h, &lending, &lend, 560, 200);
+                (lend, lending, card)
             } else {
                 let of = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" });
                 let d = run(&mut h, "diagram.add", of);

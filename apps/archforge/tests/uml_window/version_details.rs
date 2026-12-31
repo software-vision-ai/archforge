@@ -278,6 +278,64 @@ fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
     });
 }
 
+#[test]
+fn a_comparison_draws_an_ellipse_as_it_was_and_as_it_is() {
+    use serde_json::json;
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+        let desk = edit(&mut h, "uml.class.add", json!({ "package": library, "name": "Desk" }));
+        let lend = edit(&mut h, "uml.use-case.add", json!({ "owner": desk, "name": "Lend a book" }));
+        let d = edit(&mut h, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": library, "name": "Lending" }));
+        let node = edit(&mut h, "diagram.place", json!({ "diagram": d, "element": lend, "x": 100, "y": 100 }));
+        let note = edit(&mut h, "diagram.note", json!({ "diagram": d, "text": "Asks", "x": 500, "y": 20 }));
+        let link = edit(&mut h, "diagram.connect", json!({ "diagram": d, "source": note, "target": node }));
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        super::compared(&mut h);
+        edit(&mut h, "uml.use-case.rename", json!({ "use_case": lend, "name": "Reserve a book" }));
+        edit(&mut h, "diagram.resize", json!({ "node": node, "width": 300, "height": 200 }));
+        edit(&mut h, "diagram.style", json!({ "ids": [node], "fill": "#112233" }));
+        edit(&mut h, "diagram.style", json!({ "ids": [link], "stroke": "#cc0000" }));
+        list_still(&mut h);
+        let changes = archforge_ui_egui::testing::changes(h.state()).to_vec();
+        let named = changes.iter().find(|r| r.id.to_string() == lend).unwrap_or_else(|| panic!("{theme:?}: {changes:?}"));
+        assert!(named.path.iter().any(|p| p == "Desk"), "{theme:?}: {named:?}");
+        let row = changes.iter().find(|r| r.id.to_string() == node).unwrap_or_else(|| panic!("{theme:?}: {changes:?}"));
+        tap(&mut h, &format!("workspace.versions.change.{}.{}", row.id, row.class.0));
+        frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, BEFORE));
+        for (side, name, shape) in [("before", "Lend a book", 240.0 / 92.0), ("after", "Reserve a book", 1.5)] {
+            let at = rect_of(&h, &format!("workspace.change-view.{side}"));
+            let ellipses = ellipses_in(&h, at);
+            let [drawn] = ellipses[..] else { panic!("{theme:?}: {side}: one ellipse, {ellipses:?}") };
+            assert!((drawn.width() / drawn.height() - shape).abs() < 0.05, "{theme:?}: {side}: {drawn:?}");
+            let said = rect_of(&h, &format!("workspace.change-view.{side}.node.{node}.name"));
+            assert!(said.center().distance(drawn.center()) < 1.0, "{theme:?}: {side}: {said:?} in {drawn:?}");
+            let shown = text_boxes(&h).into_iter().filter(|(t, r)| t == name && drawn.contains(r.center())).count();
+            assert_eq!(shown, 1, "{theme:?}: {side}: {name}");
+            let marks = dashes_and_marks(&h, at).1;
+            let off = |p: egui::Pos2| (((p - drawn.center()) / (drawn.size() / 2.0)).length() - 1.0).abs();
+            assert!(marks.iter().any(|[a, b]| off(*a).min(off(*b)) < 0.02), "{theme:?}: {side}: the link ends on {drawn:?}: {marks:?}");
+        }
+    });
+}
+
+fn ellipses_in(h: &Harness<'static, Shell>, at: egui::Rect) -> Vec<egui::Rect> {
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match s {
+            egui::Shape::Path(p) if p.closed && p.points.len() > 20 => out.push(egui::Rect::from_points(&p.points)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut found));
+    found.retain(|r| at.contains(r.center()));
+    found
+}
+
 fn dashes_and_marks(h: &Harness<'static, Shell>, at: egui::Rect) -> (Vec<[egui::Pos2; 2]>, Vec<[egui::Pos2; 2]>) {
     type Lines = Vec<[egui::Pos2; 2]>;
     fn walk(s: &egui::Shape, dashes: &mut Lines, marks: &mut Lines) {

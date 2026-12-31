@@ -1,5 +1,4 @@
 pub mod effective;
-mod uml_actor_draw;
 mod uml_actors;
 mod uml_adornments;
 mod uml_bindings;
@@ -8,6 +7,7 @@ mod uml_constraint_draw;
 mod uml_constraints;
 mod uml_convert;
 mod uml_diagram_types;
+mod uml_figures;
 mod uml_findings;
 mod uml_imports;
 mod uml_inline;

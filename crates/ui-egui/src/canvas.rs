@@ -656,7 +656,7 @@ pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Option<Rect>)], parts: &'a [C
     let rank = |node: Uuid| cards.iter().position(|(n, _)| *n == node).unwrap_or(usize::MAX);
     let bare = |node: Uuid| cards.iter().any(|(n, r)| *n == node && r.is_none());
     let under = cards.iter().enumerate().filter(|(_, (_, r))| r.is_some_and(|r| r.contains(at))).map(|(i, _)| ((i, 0), OnTop::Card));
-    let parts = parts.iter().filter(|t| t.rect.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
+    let parts = parts.iter().filter(|t| t.contains(at)).map(|t| ((rank(t.node), 1), OnTop::Part(t)));
     let labels = labels.iter().filter(|b| b.rect.contains(at) && !bare(b.node)).map(|b| ((rank(b.node), 2), OnTop::Label(b)));
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }

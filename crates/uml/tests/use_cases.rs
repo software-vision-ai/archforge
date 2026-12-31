@@ -901,18 +901,230 @@ fn a_use_case_keeps_its_id_through_undo_redo_and_reopening() {
     }
 }
 
+fn use_case_diagram(s: &mut S, of: &str, name: &str) -> String {
+    run(s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": name }))
+}
+
+fn nodes(s: &mut S, d: &str) -> std::collections::BTreeMap<String, Json> {
+    let got = read(s, "diagram.get", json!({ "diagram": d }));
+    let key = |n: &Json| n["element"].as_str().or(n["text"].as_str()).unwrap_or_default().to_string();
+    got["nodes"].as_array().unwrap().iter().map(|n| (key(n), n.clone())).collect()
+}
+
+fn note_links(s: &mut S, d: &str) -> Vec<Json> {
+    read(s, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone()
+}
+
+fn bounds(n: &Json) -> [f64; 4] {
+    ["x", "y", "width", "height"].map(|k| n[k].as_f64().unwrap())
+}
+
+fn figures(s: &S, goal: &str) -> Option<usize> {
+    s.doc().by_uuid(Uuid::parse(goal).unwrap()).map(|o| archforge_diagram::views_of(s.doc(), o).2.len())
+}
+
 #[test]
-fn no_diagram_shows_a_use_case_yet() {
+fn a_use_case_of_any_owner_is_placed_on_several_diagrams_and_stays_one_use_case() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let rooms = run(&mut s, "uml.package.add", json!({ "name": "Rooms", "parent": services }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": rooms, "name": "Kiosk" }));
+    let member = run(&mut s, "uml.actor.add", json!({ "package": services, "name": "Member" }));
+    let lend = add(&mut s, &services, "Lend a book");
+    let of_kiosk = add(&mut s, &kiosk, "Scan the book");
+    let of_actor = add(&mut s, &member, "Ask");
+    let inside = add(&mut s, &lend, "Read the code");
+    for goal in [&lend, &of_kiosk] {
+        read(&mut s, "uml.use-case.subject.add", json!({ "use_case": goal, "subject": kiosk }));
+    }
+    let of = [&services, &rooms, &kiosk, &lend];
+    let diagrams: Vec<String> = of.into_iter().enumerate().map(|(i, of)| use_case_diagram(&mut s, of, &format!("Goals {i}"))).collect();
+    let before = goals(&mut s, json!({}));
+    for (goal, title) in [(&lend, "Lend a book"), (&of_kiosk, "Scan the book"), (&of_actor, "Ask"), (&inside, "Read the code")] {
+        for (i, d) in diagrams.iter().enumerate() {
+            let node = one_step(&mut s, "diagram.place", json!({ "diagram": d, "element": goal, "x": 40 * i, "y": 20 }));
+            let shown = nodes(&mut s, d);
+            let n = &shown[goal];
+            assert_eq!((n["id"].as_str(), n["title"].as_str()), (Some(node.as_str()), Some(title)));
+            assert_eq!(bounds(n), [40.0 * i as f64, 20.0, 240.0, 92.0], "{title}: the design's size");
+            let twice = refusal(&mut s, "diagram.place", json!({ "diagram": d, "element": goal, "x": 400 }));
+            assert_eq!(twice.reason, Some(Reason::ShownAlready { name: title.into() }));
+        }
+        assert_eq!(goals(&mut s, json!({})), before, "{title}: its owner and its subjects stay");
+        assert!(s.view().drawn_as_card(s.doc(), obj(s.doc(), goal)), "a figure of its own, not one drawn by a line");
+    }
+    let mut again = reopened(&s);
+    assert_eq!(goals(&mut again, json!({})), before);
+    assert_eq!(figures(&again, &inside), Some(4), "saved and read again");
+}
+
+#[test]
+fn a_structure_diagram_shows_no_use_case() {
     let mut s = session();
     let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
     let kiosk = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Kiosk" }));
+    let classes = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": services, "name": "Classes" }));
     for owner in [&services, &kiosk] {
         let lend = add(&mut s, owner, "Lend a book");
-        for kind in [STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM] {
-            let d = run(&mut s, "diagram.add", json!({ "kind": kind, "element": services, "name": format!("{kind} {owner}") }));
-            let refused = refusal(&mut s, "diagram.place", json!({ "diagram": d, "element": lend }));
-            assert_eq!(refused.reason, Some(Reason::NotShown { name: "Lend a book".into() }));
-            assert!(refused.message.contains("does not show a use case"), "{}", refused.message);
+        let refused = refusal(&mut s, "diagram.place", json!({ "diagram": classes, "element": lend }));
+        assert_eq!(refused.reason, Some(Reason::NotShown { name: "Lend a book".into() }));
+        assert!(refused.message.contains("a uml.structure diagram does not show a use case"), "{}", refused.message);
+    }
+    let made = s.batch("Add and place", |b| {
+        let made = b.execute("uml.use-case.add", &json!({ "owner": services, "name": "Pay a fine" }))?;
+        b.execute("diagram.place", &json!({ "diagram": classes, "element": made["id"] })).map(|_| ())
+    });
+    assert!(made.unwrap_err().to_string().contains("does not show a use case"));
+    assert_eq!(goals(&mut s, json!({})).len(), 2, "the refused batch made none");
+}
+
+#[test]
+fn an_ellipse_belongs_to_its_diagram_and_the_rest_to_the_use_case() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Kiosk" }));
+    let other = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Desk" }));
+    let rooms = run(&mut s, "uml.package.add", json!({ "name": "Rooms", "parent": services }));
+    let lend = add(&mut s, &kiosk, "Lend a book");
+    let [first, second] = ["Lending", "Returns"].map(|name| {
+        let d = use_case_diagram(&mut s, &services, name);
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": lend, "x": 100, "y": 60 }));
+        let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": "Ask sales", "x": 500 }));
+        run(&mut s, "diagram.link-note", json!({ "diagram": d, "note": note, "target": node }));
+        (d, node)
+    });
+    read(&mut s, "diagram.style", json!({ "ids": [second.1], "fill": "#EAF5F0", "stroke": "#27816D", "line": 3, "text": "#345EDB" }));
+    let looks = |s: &mut S| [&first.0, &second.0].map(|d| (nodes(s, d)[&lend].clone(), note_links(s, d)));
+    for (cmd, p, title) in [
+        ("uml.use-case.rename", json!({ "use_case": lend, "name": "Reserve a book" }), "Reserve a book"),
+        ("uml.class.move", json!({ "class": kiosk, "package": rooms }), "Reserve a book"),
+        ("uml.use-case.move", json!({ "use_case": lend, "owner": other }), "Reserve a book"),
+        ("uml.use-case.move", json!({ "use_case": lend, "owner": services }), "Reserve a book"),
+        ("uml.use-case.subject.add", json!({ "use_case": lend, "subject": kiosk }), "Reserve a book"),
+        ("element.describe", json!({ "element": lend, "text": "Holds a book for a member." }), "Reserve a book"),
+    ] {
+        let (before, was) = (looks(&mut s), picture(s.doc()));
+        read(&mut s, cmd, p);
+        let after = looks(&mut s);
+        for ((b, links), (a, links_after)) in before.iter().zip(&after) {
+            assert_eq!((bounds(a), &a["style"], &a["id"], a["title"].as_str()), (bounds(b), &b["style"], &b["id"], Some(title)), "{cmd}");
+            assert_eq!(links_after, links, "{cmd}: the note's link stays");
+        }
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), was, "{cmd} taken back");
+        s.redo().unwrap();
+        assert_eq!(looks(&mut s), after, "{cmd} brought back");
+    }
+    let own = goal(&mut s, &lend);
+    for (cmd, p) in [
+        ("diagram.move", json!({ "nodes": [first.1], "dx": 35, "dy": -20 })),
+        ("diagram.resize", json!({ "node": first.1, "width": 300, "height": 400 })),
+        ("diagram.resize", json!({ "node": first.1, "width": 20, "height": 20 })),
+        ("diagram.style", json!({ "ids": [first.1], "fill": "#112233", "stroke": "#27816D", "line": 3, "text": "#345EDB" })),
+    ] {
+        let (before, was) = (looks(&mut s), picture(s.doc()));
+        read(&mut s, cmd, p);
+        let after = looks(&mut s);
+        assert_ne!(after[0], before[0], "{cmd} changes its figure");
+        assert_eq!((&after[1], goal(&mut s, &lend)), (&before[1], own.clone()), "{cmd} changes no other and not the use case");
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), was, "{cmd} taken back");
+        s.redo().unwrap();
+        assert_eq!(looks(&mut s), after, "{cmd} brought back");
+    }
+    let kept = looks(&mut s);
+    assert_eq!(looks(&mut reopened(&s)), kept, "saved and read again");
+}
+
+#[test]
+fn an_ellipse_goes_without_its_use_case_and_never_stays_without_it() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": services, "name": "Kiosk" }));
+    let lend = add(&mut s, &services, "Lend a book");
+    let scan = add(&mut s, &kiosk, "Scan the book");
+    let inside = add(&mut s, &scan, "Read the code");
+    let [first, second] = ["Goals", "More goals"].map(|name| use_case_diagram(&mut s, &services, name));
+    let mut node = String::new();
+    for d in [&second, &first] {
+        for goal in [&lend, &inside, &scan] {
+            node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": goal }));
         }
     }
+    let note = run(&mut s, "diagram.note", json!({ "diagram": first, "text": "Ask sales" }));
+    run(&mut s, "diagram.link-note", json!({ "diagram": first, "note": note, "target": node }));
+    let left = |s: &mut S| ([&lend, &scan, &inside].map(|g| figures(s, g)), note_links(s, &first).len());
+    assert_eq!(left(&mut s), ([Some(2), Some(2), Some(2)], 1));
+    let before = picture(s.doc());
+    for (cmd, p, wanted) in [
+        ("diagram.unplace", json!({ "nodes": [node] }), ([Some(2), Some(1), Some(2)], 0)),
+        ("diagram.remove", json!({ "diagram": second }), ([Some(1), Some(1), Some(1)], 1)),
+        ("element.remove", json!({ "ids": [lend] }), ([None, Some(2), Some(2)], 1)),
+        ("element.remove", json!({ "ids": [scan] }), ([Some(2), None, None], 0)),
+        ("element.remove", json!({ "ids": [kiosk] }), ([Some(2), None, None], 0)),
+    ] {
+        read(&mut s, cmd, p.clone());
+        assert_eq!(left(&mut s), wanted, "{cmd} {p}");
+        let after = picture(s.doc());
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), before, "{cmd} {p} taken back");
+        s.redo().unwrap();
+        assert_eq!(picture(s.doc()), after, "{cmd} {p} brought back");
+        s.undo().unwrap();
+    }
+}
+
+#[test]
+fn ellipses_and_stick_figures_are_arranged_so_that_none_covers_another() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let d = use_case_diagram(&mut s, &services, "Goals");
+    for i in 0..9 {
+        let element = match i % 3 {
+            0 => run(&mut s, "uml.actor.add", json!({ "package": services, "name": format!("Member {i}") })),
+            _ => add(&mut s, &services, &format!("Lend the book {i}")),
+        };
+        let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": i, "y": i }));
+        if i == 4 {
+            read(&mut s, "diagram.resize", json!({ "node": node, "width": 500, "height": 700 }));
+        }
+        if i % 4 == 0 {
+            let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": format!("Note {i}"), "x": 5, "y": 5 }));
+            run(&mut s, "diagram.link-note", json!({ "diagram": d, "note": note, "target": node }));
+        }
+    }
+    let was = nodes(&mut s, &d);
+    read(&mut s, "diagram.arrange", json!({ "diagram": d }));
+    let laid = nodes(&mut s, &d);
+    let boxes: Vec<(&String, [f64; 4])> = laid.iter().map(|(k, n)| (k, bounds(n))).collect();
+    assert_eq!(boxes.len(), 12);
+    for (i, (a, [ax, ay, aw, ah])) in boxes.iter().enumerate() {
+        assert_eq!(bounds(&was[*a])[2..], [*aw, *ah], "{a} keeps its size");
+        for (b, [bx, by, bw, bh]) in boxes.iter().skip(i + 1) {
+            assert!(ax + aw <= *bx || bx + bw <= *ax || ay + ah <= *by || by + bh <= *ay, "{a} and {b} overlap: {boxes:?}");
+        }
+    }
+    s.undo().unwrap();
+    assert_eq!(nodes(&mut s, &d), was, "one undo step");
+}
+
+#[test]
+fn a_place_beside_the_curve_belongs_to_what_lies_there() {
+    use archforge_diagram::{Grid, Hit};
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let lend = add(&mut s, &services, "Lend a book");
+    let d = use_case_diagram(&mut s, &services, "Goals");
+    let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": lend, "x": 100, "y": 100 }));
+    let hit = |s: &S, x: f64, y: f64| Grid::build_drawn(s.doc(), s.view(), obj(s.doc(), &d)).hit(x, y);
+    let ellipse = Some(Hit::Node(obj(s.doc(), &node)));
+    let (corner, inside) = ((104.0, 104.0), (120.0, 130.0));
+    assert_eq!((hit(&s, corner.0, corner.1), hit(&s, inside.0, inside.1)), (None, ellipse));
+    let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": "Ask sales", "x": 40, "y": 60, "width": 90, "height": 90 }));
+    let on_note = Some(Hit::Node(obj(s.doc(), &note)));
+    assert_eq!(hit(&s, corner.0, corner.1), on_note);
+    read(&mut s, "diagram.unplace", json!({ "nodes": [node] }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": lend, "x": 100, "y": 100 }));
+    let again = nodes(&mut s, &d)[&lend]["id"].as_str().map(|n| Hit::Node(obj(s.doc(), n)));
+    assert_eq!((hit(&s, corner.0, corner.1), hit(&s, inside.0, inside.1)), (on_note, again), "under the ellipse, seen through its corner");
 }

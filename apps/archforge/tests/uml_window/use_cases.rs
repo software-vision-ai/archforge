@@ -137,7 +137,7 @@ fn a_use_case_shows_once_under_its_owner_at_any_depth() {
         for (id, name) in [(&lend, "Lend a book"), (&scan, "Scan the book"), (&read, "Read the code"), (&ask, "Ask")] {
             let of: Vec<_> = rows.iter().filter(|r| r.label == name).collect();
             let [one] = of[..] else { panic!("{theme:?}: {name} once, not {}", of.len()) };
-            assert_eq!((one.id.to_string(), one.kind, one.draggable), (id.clone(), "use-case", false), "{theme:?}: {name}");
+            assert_eq!((one.id.to_string(), one.kind, one.draggable), (id.clone(), "use-case", true), "{theme:?}: {name}");
             assert_eq!(said(&h, &row(id)).unwrap().0, name, "{theme:?}");
         }
         let icon = |name: &str| rows.iter().find(|r| r.label == name).unwrap().icon;
@@ -483,7 +483,7 @@ fn the_search_finds_a_use_case_by_its_name_and_opens_every_owner() {
 }
 
 #[test]
-fn a_use_case_s_row_takes_no_drop_and_goes_nowhere() {
+fn a_use_cases_row_let_go_on_another_row_goes_nowhere() {
     let (mut h, made) = models_in(ThemeKind::Light, SIZE);
     let lend = goal(&mut h, &made["Services"], "Lend a book");
     let member = run(&mut h, "uml.actor.add", json!({ "package": made["Rooms"], "name": "Member" }));

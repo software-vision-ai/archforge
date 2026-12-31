@@ -73,19 +73,66 @@ pub struct Visible {
     pub edges: Vec<Obj>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Box,
+    Ellipse,
+}
+
+impl Shape {
+    pub fn contains(self, at: &Rect, px: f64, py: f64) -> bool {
+        match self {
+            Shape::Box => at.contains(px, py),
+            Shape::Ellipse => chord(at, py).is_some_and(|wide| (px - at.center().0).abs() <= wide / 2.0),
+        }
+    }
+
+    pub fn meets(self, at: &Rect, area: &Rect) -> bool {
+        match self {
+            Shape::Box => at.intersects(area),
+            Shape::Ellipse => {
+                let (x, y) = at.center();
+                self.contains(at, x.max(area.x).min(area.x + area.width), y.max(area.y).min(area.y + area.height))
+            }
+        }
+    }
+
+    pub fn exit(self, at: &Rect, toward: (f64, f64)) -> (f64, f64) {
+        match self {
+            Shape::Box => exit_point(at, toward),
+            Shape::Ellipse => {
+                let (x, y) = at.center();
+                let (dx, dy) = (toward.0 - x, toward.1 - y);
+                let share = (2.0 * dx / at.width).hypot(2.0 * dy / at.height).recip();
+                if share.is_finite() { (x + dx * share, y + dy * share) } else { (x, y) }
+            }
+        }
+    }
+}
+
+pub fn chord(at: &Rect, y: f64) -> Option<f64> {
+    let up = (y - at.center().1) / (at.height / 2.0);
+    (up.abs() <= 1.0).then(|| at.width * (1.0 - up * up).sqrt())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     pub body: Rect,
+    pub shape: Shape,
     pub name: Vec<Rect>,
 }
 
 impl Outline {
     pub fn whole(rect: Rect) -> Outline {
-        Outline { body: rect, name: Vec::new() }
+        Outline { body: rect, shape: Shape::Box, name: Vec::new() }
+    }
+
+    pub fn ellipse(rect: Rect) -> Outline {
+        Outline { shape: Shape::Ellipse, ..Outline::whole(rect) }
     }
 
     pub fn contains(&self, px: f64, py: f64) -> bool {
-        self.body.contains(px, py) || self.name.iter().any(|line| line.contains(px, py))
+        self.shape.contains(&self.body, px, py) || self.name.iter().any(|line| line.contains(px, py))
     }
 
     pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
@@ -107,7 +154,7 @@ impl Outline {
             last = Some(last.map_or(leaves, |left| leaves.max(left)));
         }
         let left = last.filter(|share| *share <= 1.0).or(before);
-        left.map_or_else(|| exit_point(&self.body, toward), |share| (x + dx * share, y + dy * share))
+        left.map_or_else(|| self.shape.exit(&self.body, toward), |share| (x + dx * share, y + dy * share))
     }
 }
 
@@ -127,6 +174,19 @@ struct NodeItem {
     obj: Obj,
     rect: Rect,
     outline: Outline,
+}
+
+impl NodeItem {
+    fn room(&self) -> Rect {
+        match self.outline.shape {
+            Shape::Box => self.rect,
+            Shape::Ellipse => self.outline.body,
+        }
+    }
+
+    fn reaches(&self, x: f64, y: f64) -> bool {
+        self.outline.shape.contains(&self.room(), x, y)
+    }
 }
 
 struct EdgeItem {
@@ -365,16 +425,29 @@ impl Grid {
         self.index_of.get(&n).copied()
     }
 
+    fn item(&self, n: Obj) -> Option<&NodeItem> {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i))
+    }
+
     pub fn rect(&self, n: Obj) -> Option<Rect> {
-        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
+        self.item(n).map(|item| item.rect)
     }
 
     pub fn outline(&self, n: Obj) -> Option<&Outline> {
-        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| &item.outline)
+        self.item(n).map(|item| &item.outline)
     }
 
     pub fn fills(&self, n: Obj) -> bool {
-        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).is_none_or(|item| item.outline.body == item.rect)
+        let whole = |item: &NodeItem| item.outline.shape == Shape::Box && item.outline.body == item.rect;
+        self.item(n).is_none_or(whole)
+    }
+
+    pub fn reaches(&self, n: Obj, x: f64, y: f64) -> bool {
+        self.item(n).is_some_and(|item| item.reaches(x, y))
+    }
+
+    pub fn meets(&self, n: Obj, area: &Rect) -> bool {
+        self.item(n).is_some_and(|item| item.outline.shape.meets(&item.room(), area))
     }
 
     pub fn spread(&self, e: Obj) -> Option<(f64, f64)> {
@@ -421,7 +494,7 @@ impl Grid {
         topmost(&|n| n.outline.contains(x, y))
             .map(Hit::Node)
             .or_else(|| self.hit_edge(x, y, |_| true).map(Hit::Edge))
-            .or_else(|| topmost(&|n| n.rect.contains(x, y)).map(Hit::Node))
+            .or_else(|| topmost(&|n| n.reaches(x, y)).map(Hit::Node))
     }
 
     pub fn visible(&self, view: Rect) -> Visible {
@@ -478,4 +551,57 @@ pub fn distance(a: (f64, f64), b: (f64, f64), p: (f64, f64)) -> f64 {
     let t = if len2 > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
     let (cx, cy) = (a.0 + t * dx, a.1 + t * dy);
     ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ellipse_ends_a_line_on_its_curve_at_any_angle_and_size() {
+        for (width, height) in [(240.0, 92.0), (20.0, 20.0), (20.0, 10_000.0), (10_000.0, 20.0), (37.5, 411.25)] {
+            let at = Rect::new(-31.0, 17.5, width, height);
+            let ((x, y), (rx, ry)) = (at.center(), (width / 2.0, height / 2.0));
+            for i in 0..720 {
+                let turn = f64::from(i) * std::f64::consts::PI / 360.0;
+                for far in [0.01, 1.0, 40.0, 1e6] {
+                    let toward = (x + turn.cos() * far, y + turn.sin() * far);
+                    let end = Shape::Ellipse.exit(&at, toward);
+                    let (dx, dy) = (end.0 - x, end.1 - y);
+                    assert!((((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt() - 1.0).abs() < 1e-9, "{at:?} at {turn}: {end:?} on the curve");
+                    let (off, along) = (dx * turn.sin() - dy * turn.cos(), dx * turn.cos() + dy * turn.sin());
+                    assert!(off.abs() < 1e-6 && along > 0.0, "{at:?} at {turn}: {end:?} straight toward {toward:?}");
+                    let by = |share: f64| (x + dx * share, y + dy * share);
+                    let (inside, outside) = (by(1.0 - 1e-6), by(1.0 + 1e-6));
+                    assert!(
+                        Shape::Ellipse.contains(&at, inside.0, inside.1) && !Shape::Ellipse.contains(&at, outside.0, outside.1),
+                        "{at:?}: {end:?}"
+                    );
+                }
+            }
+            assert_eq!(Shape::Ellipse.exit(&at, at.center()), at.center(), "nowhere to go");
+        }
+        let at = Rect::new(0.0, 0.0, 240.0, 92.0);
+        assert_eq!(Shape::Ellipse.exit(&at, (500.0, 46.0)), (240.0, 46.0));
+        assert_eq!(Shape::Box.exit(&at, (240.0, 92.0)), (240.0, 92.0));
+        assert_eq!(chord(&at, 46.0), Some(240.0));
+        assert_eq!((chord(&at, 0.0), chord(&at, -0.1), chord(&at, 92.1)), (Some(0.0), None, None));
+    }
+
+    #[test]
+    fn an_ellipse_leaves_the_corners_of_its_box_out() {
+        let at = Rect::new(100.0, 50.0, 240.0, 92.0);
+        for (px, py) in [(100.0, 50.0), (340.0, 50.0), (100.0, 142.0), (340.0, 142.0), (120.0, 60.0), (220.0, 49.9), (99.9, 96.0)] {
+            assert!(!Shape::Ellipse.contains(&at, px, py), "{px}, {py}");
+        }
+        for (px, py) in [(220.0, 96.0), (100.0, 96.0), (340.0, 96.0), (220.0, 50.0), (220.0, 142.0), (150.0, 80.0)] {
+            assert!(Shape::Ellipse.contains(&at, px, py), "{px}, {py}");
+        }
+        let meets = |x: f64, y: f64, w: f64, h: f64| [Shape::Box, Shape::Ellipse].map(|s| s.meets(&at, &Rect::new(x, y, w, h)));
+        assert_eq!(meets(90.0, 40.0, 25.0, 20.0), [true, false], "a corner of the box alone");
+        assert_eq!(meets(90.0, 40.0, 60.0, 40.0), [true, true], "over the curve");
+        assert_eq!(meets(210.0, 90.0, 5.0, 5.0), [true, true], "inside the curve");
+        assert_eq!(meets(0.0, 0.0, 900.0, 900.0), [true, true], "all of it");
+        assert_eq!(meets(90.0, 145.0, 260.0, 9.0), [false, false], "below it");
+    }
 }

@@ -603,6 +603,7 @@ str		Place package	放置包
 str		Add object	添加对象
 str		Place object	放置对象
 str		Place actor	放置参与者
+str		Place use case	放置用例
 str		Add actor	添加参与者
 str		New actor	新建参与者
 str		A role played by a person or an external system.	由人或外部系统扮演的角色。

@@ -3,14 +3,15 @@ use archforge_shell_api::canvas::{Drawing, Tool};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone, ToolUse};
+use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::widgets::Registry;
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
-use crate::uml_actor_draw;
 use crate::uml_classifier::Classifier;
+use crate::uml_figures::{self, Figure};
 use crate::uml_new_actor;
-use crate::uml_ui::{UmlKind, home_name, new_package};
+use crate::uml_ui::{UmlKind, UmlUi, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
 
 pub struct UmlUseCaseKind;
@@ -135,25 +136,25 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
-        uml_actor_draw::is_actor(store, element)
+        Figure::of(store, element).is_some()
     }
 
     fn renames_in_place(&self, store: &Store, element: Obj) -> bool {
-        uml_actor_draw::is_actor(store, element)
+        Figure::of(store, element).is_some()
     }
 
     fn drop(&self, cx: &mut Ctx, d: Obj, element: Uuid, at: (f64, f64)) {
         cx.canvas.notice = None;
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-        let Some(actor) = store.by_uuid(element).filter(|e| uml_actor_draw::is_actor(store, *e)) else { return };
-        let there = archforge_diagram::commands::nodes_showing(store, d, actor).first().and_then(|n| store.uuid(*n).ok());
+        let Some((shown, figure)) = store.by_uuid(element).and_then(|e| Some((e, Figure::of(store, e)?))) else { return };
+        let there = archforge_diagram::commands::nodes_showing(store, d, shown).first().and_then(|n| store.uuid(*n).ok());
         if there.is_some() {
             archforge_shell_api::editing::select_cx(cx, vec![element]);
             cx.canvas.centre_on = there;
             cx.canvas.notice = Some(tr("Already on this diagram"));
             return;
         }
-        archforge_shell_api::editing::place_with_lines_cx(cx, d, actor, at, None, &[], &archforge_uml::UmlNotation, &tr("Place actor"));
+        archforge_shell_api::editing::place_with_lines_cx(cx, d, shown, at, None, &[], &archforge_uml::UmlNotation, &figure.place_step());
     }
 
     fn place(&self, cx: &mut Ctx, _: &'static str, d: Obj, x: f64, y: f64) {
@@ -165,21 +166,22 @@ impl DiagramKind for UmlUseCaseKind {
     fn connect_to_new(&self, _: &mut Ctx, _: &'static str, _: Obj, _: Uuid, _: f64, _: f64) {}
 
     fn rename(&self, cx: &mut Ctx, element: Uuid, name: &str) -> Result<(), String> {
-        let params = json!({ "actor": element.to_string(), "name": name });
-        archforge_shell_api::panels::run_cx(cx, "uml.actor.rename", params).map(|_| ())
+        let named = cx.session.as_ref().and_then(|s| UmlUi.rename(s.doc(), s.doc().by_uuid(element)?));
+        let Some((command, key)) = named else { return Ok(()) };
+        archforge_shell_api::panels::run_cx(cx, command, json!({ key: element.to_string(), "name": name })).map(|_| ())
     }
 
     fn name_field(&self, paint: &Painter, store: &Store, node: Obj, rect: Rect, _: &str, z: f32) -> Option<(Rect, crate::ux::Type)> {
-        uml_actor_draw::name_field(paint, store, node, rect, z)
+        uml_figures::name_field(paint, store, node, rect, z)
     }
 
     fn open(&self, _: &mut Ctx, _: Uuid, _: Option<usize>) {}
 
     fn menu(&self, store: &Store, element: Obj, _: bool) -> Option<Vec<MenuRow>> {
-        uml_actor_draw::is_actor(store, element).then(Vec::new)
+        Figure::of(store, element).map(|_| Vec::new())
     }
 
     fn draw_card(&self, paint: &Painter, d: &Drawing<'_>, card: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
-        uml_actor_draw::draw_card(paint, d, card, registry, ui)
+        uml_figures::draw_card(paint, d, card, registry, ui)
     }
 }

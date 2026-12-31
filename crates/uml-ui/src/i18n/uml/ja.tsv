@@ -603,6 +603,7 @@ str		Place package	パッケージを配置
 str		Add object	オブジェクトを追加
 str		Place object	オブジェクトを配置
 str		Place actor	アクターを配置
+str		Place use case	ユースケースを配置
 str		Add actor	アクターを追加
 str		New actor	新しいアクター
 str		A role played by a person or an external system.	人または外部システムが担う役割です。

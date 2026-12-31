@@ -744,13 +744,13 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             }
         }
         Gesture::Marquee { from } => {
-            let area = Rect::from_two_pos(from, pointer);
+            let [from, to] = [from, pointer].map(|at| view.to_canvas(at));
+            let area = archforge_diagram::Rect::new(from.0.min(to.0), from.1.min(to.1), (to.0 - from.0).abs(), (to.1 - from.1).abs());
             let Some(session) = shell.session.as_ref() else { return };
             let store = session.doc();
             let mut ids: Vec<Uuid> = if shift { session.view().selection.iter().filter_map(|o| uuid(store, *o)).collect() } else { Vec::new() };
             let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
-            let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
-            for n in outermost(store, session.view(), d, |n| view.rect(&drawn(n)).intersects(area)) {
+            for n in outermost(store, session.view(), d, |n| grid.meets(n, &area)) {
                 if let Some(id) = uuid(store, node_target(store, session.view(), n))
                     && !ids.contains(&id)
                 {
@@ -833,13 +833,10 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
     let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
-    let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
-    let mut under: Vec<Obj> = outermost(store, session.view(), d, |n| view.rect(&drawn(n)).contains(at))
-        .into_iter()
-        .filter(|n| part_of_node(kind, store, *n).is_some())
-        .collect();
-    grid.sort_drawn(&mut under);
     let (x, y) = view.to_canvas(at);
+    let mut under: Vec<Obj> =
+        outermost(store, session.view(), d, |n| grid.reaches(n, x, y)).into_iter().filter(|n| part_of_node(kind, store, *n).is_some()).collect();
+    grid.sort_drawn(&mut under);
     let seen = |n: &&Obj| grid.outline(**n).is_some_and(|o| o.contains(x, y));
     let card = under.iter().rev().find(seen).or(under.last()).copied();
     let filled = under.iter().rev().find(|n| grid.fills(**n)).copied();
@@ -870,7 +867,7 @@ fn on_top(shell: &Shell, store: &Store, grid: &Grid, card: Option<Obj>, filled: 
 }
 
 fn part_at(shell: &Shell, store: &Store, at: Pos2) -> Option<Obj> {
-    shell.canvas.card_parts.iter().rev().find(|t| t.rect.contains(at)).and_then(|t| store.by_uuid(t.node)).filter(|n| store.is_alive(*n))
+    shell.canvas.card_parts.iter().rev().find(|t| t.contains(at)).and_then(|t| store.by_uuid(t.node)).filter(|n| store.is_alive(*n))
 }
 
 fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {

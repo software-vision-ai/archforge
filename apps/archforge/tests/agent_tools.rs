@@ -377,7 +377,7 @@ fn an_agent_moves_and_describes_an_actor() {
 }
 
 #[test]
-fn an_agent_places_an_actor_on_use_case_diagrams() {
+fn an_agent_places_actors_and_use_cases_on_use_case_diagrams() {
     let (session, sales, overview, ..) = sales_project();
     let agent = Live(std::cell::RefCell::new(session));
     let all = infos().unwrap();
@@ -391,21 +391,27 @@ fn an_agent_places_an_actor_on_use_case_diagrams() {
     let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
     let buyer = id("uml_actor_add", json!({ "package": sales, "name": "Buyer" }));
     let class = id("uml_class_add", json!({ "package": sales, "name": "Order" }));
+    let [buy, pay] = [(&json!(sales), "Buy"), (&class, "Pay")].map(|(owner, name)| id("uml_use_case_add", json!({ "owner": owner, "name": name })));
     let goals =
         ["Goals", "Returns"].map(|name| id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": sales, "name": name })));
     for d in &goals {
-        let node = id("diagram_place", json!({ "diagram": d, "element": buyer, "x": 40, "y": 60 }));
-        let shown = asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
-        assert_eq!((&shown[0]["id"], &shown[0]["element"], &shown[0]["title"]), (&node, &buyer, &json!("Buyer")), "{shown}");
-        assert_eq!(shown.as_array().unwrap().len(), 1);
+        for (n, (element, title)) in [(&buyer, "Buyer"), (&buy, "Buy"), (&pay, "Pay")].into_iter().enumerate() {
+            let node = id("diagram_place", json!({ "diagram": d, "element": element, "x": 40 + 300 * n, "y": 60 }));
+            let shown = asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
+            assert_eq!((&shown[n]["id"], &shown[n]["element"], &shown[n]["title"]), (&node, element, &json!(title)), "{shown}");
+            assert_eq!(shown.as_array().unwrap().len(), n + 1);
+        }
     }
     let shop = id("er_schema_add", json!({ "name": "shop" }));
     let tables = id("diagram_add", json!({ "kind": archforge_er::DIAGRAM_KIND, "element": shop, "name": "Tables" }));
     let before = agent.0.borrow().token();
     for (d, element, why) in [
         (&json!(overview), &buyer, "a uml.structure diagram does not show an actor"),
+        (&json!(overview), &pay, "a uml.structure diagram does not show a use case"),
         (&tables, &buyer, "an er diagram does not show an actor"),
+        (&tables, &buy, "an er diagram does not show a use case"),
         (&goals[0], &buyer, "the diagram shows this element already"),
+        (&goals[0], &pay, "the diagram shows this element already"),
         (&goals[0], &class, "a uml.use-case diagram does not show a class"),
     ] {
         let refused = asked("diagram_place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 })).unwrap_err();
@@ -413,9 +419,12 @@ fn an_agent_places_an_actor_on_use_case_diagrams() {
     }
     assert_eq!(agent.0.borrow().token(), before, "nothing changed");
     let node = |d: &Value| asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
-    asked("diagram_unplace", json!({ "nodes": [node(&goals[0])[0]["id"]] })).unwrap();
-    assert_eq!((node(&goals[0]), node(&goals[1])[0]["title"].clone()), (json!([]), json!("Buyer")), "off one diagram alone");
+    let there = node(&goals[1]);
+    asked("diagram_unplace", json!({ "nodes": [node(&goals[0])[0]["id"], node(&goals[0])[2]["id"]] })).unwrap();
+    assert_eq!((&node(&goals[0])[0]["title"], node(&goals[0])[1].clone()), (&json!("Buy"), json!(null)), "two are off");
+    assert_eq!(node(&goals[1]), there, "off one diagram alone");
     assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
+    assert_eq!(asked("uml_use_case_list", json!({ "owner": class })).unwrap()["use_cases"][0]["id"], pay, "and so is the use case");
 }
 
 #[test]
@@ -454,7 +463,6 @@ fn an_agent_makes_moves_and_offers_use_cases() {
         ("uml_attribute_add", json!({ "class": desk, "name": "by", "type": buy }), "is a use case"),
         ("uml_classifier_set_owner", json!({ "classifier": buy, "owner": desk }), "is a use case"),
         ("diagram_place", json!({ "diagram": overview, "element": buy, "x": 0, "y": 0 }), "a uml.structure diagram does not show a use case"),
-        ("diagram_place", json!({ "diagram": goals, "element": buy, "x": 0, "y": 0 }), "a uml.use-case diagram does not show a use case"),
     ] {
         let refused = asked(tool, args).unwrap_err();
         assert!(refused.contains(why), "{tool}: {refused}");

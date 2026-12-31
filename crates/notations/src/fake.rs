@@ -27,7 +27,7 @@ pub const PART: &str = "Drawn in part";
 
 pub fn part(at: &Rect) -> Outline {
     let (w, h) = (at.width, at.height);
-    Outline { body: Rect::new(at.x, at.y, w / 2.0, h / 2.0), name: vec![Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)] }
+    Outline { name: vec![Rect::new(at.x, at.y + 0.8 * h, w, 0.2 * h)], ..Outline::whole(Rect::new(at.x, at.y, w / 2.0, h / 2.0)) }
 }
 
 pub const MAX_NAME: usize = 128;

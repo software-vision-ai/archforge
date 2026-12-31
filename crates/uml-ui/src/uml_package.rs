@@ -1,4 +1,5 @@
 use archforge_diagram::figure::Tone;
+use archforge_diagram::grid::Shape;
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::defaults::{BindingProblem, DefaultDiagram};
@@ -52,9 +53,9 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}.tab"), "tab", tab);
         let mut parts = d.parts.borrow_mut();
         let in_tab = preview_at.is_some() && !renaming;
-        parts.push(CardPart { rect: tab, node: id, hover: (cut && in_tab).then(|| title.to_string()) });
+        parts.push(CardPart { rect: tab, shape: Shape::Box, node: id, hover: (cut && in_tab).then(|| title.to_string()) });
         if let Some((at, true)) = in_body {
-            parts.push(CardPart { rect: at, node: id, hover: Some(title.to_string()) });
+            parts.push(CardPart { rect: at, shape: Shape::Box, node: id, hover: Some(title.to_string()) });
         }
     }
     if z >= DETAIL_ZOOM
@@ -177,7 +178,7 @@ pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj
                 Some(card) => {
                     let look = match card.tone {
                         Tone::Tabbed => MiniLook::Tabbed,
-                        Tone::Plain | Tone::Stick => MiniLook::Plain,
+                        Tone::Plain | Tone::Stick | Tone::Ellipse => MiniLook::Plain,
                         Tone::Tinted => MiniLook::Tinted,
                         Tone::Constraint => MiniLook::Constraint,
                         Tone::Braces => MiniLook::Braces,

@@ -341,7 +341,7 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
 }
 
 #[test]
-fn a_use_case_diagram_shows_actors_and_notes_alone() {
+fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -366,7 +366,7 @@ fn a_use_case_diagram_shows_actors_and_notes_alone() {
     }
     for class in s.doc().universe().classes() {
         assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class), "{class:?}");
-        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR, "{class:?}");
+        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR || class == u::USE_CASE, "{class:?}");
     }
     s.undo().unwrap();
     run(&mut s, "diagram.move", json!({ "nodes": [note], "dx": 40, "dy": 0 }));
@@ -472,9 +472,10 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
     let model = u::commands::ensure_root(&mut st).unwrap();
     let [reader, clerk] = ["Reader", "Clerk"].map(|n| put(&mut st, model, u::package::PACKAGED_ELEMENT, ACTOR, n));
     let loan = put(&mut st, model, u::package::PACKAGED_ELEMENT, u::CLASS, "Loan");
+    let goal = put(&mut st, model, u::package::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
     let d = st.create(DIAGRAM).unwrap();
     st.set(d, on::KIND, Value::str(USE_CASE_DIAGRAM)).unwrap();
-    let nodes = [Some(reader), Some(clerk), Some(loan), None].map(|element| {
+    let nodes = [Some(reader), Some(clerk), Some(loan), Some(goal), None].map(|element| {
         let n = st.create(NODE).unwrap();
         if let Some(e) = element {
             st.set(n, node::ELEMENT, Value::Ref(e)).unwrap();
@@ -482,8 +483,8 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
         st.push(d, on::NODE, Value::Ref(n)).unwrap();
         n
     });
-    let note = nodes[3];
-    let links: Vec<[Obj; 2]> = nodes[..3]
+    let note = nodes[4];
+    let links: Vec<[Obj; 2]> = nodes[..4]
         .iter()
         .map(|n| {
             [[note, *n], [*n, note]].map(|[source, target]| {
@@ -515,14 +516,14 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
         let grid = Grid::build_drawn(&st, &view, d);
         let within = |o: &Outline, by: f64, (x, y): (f64, f64)| {
             let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
-            o.name.iter().chain([&o.body]).any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
+            o.shape.contains(&grown(&o.body), x, y) || o.name.iter().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
         };
         let of_note = grid.outline(note).unwrap();
         assert_eq!(*of_note, Outline::whole(grid.rect(note).unwrap()));
         assert!(grid.fills(note), "{round}: a note fills its node");
         for (n, [out, back]) in nodes.iter().zip(&links) {
             let (outline, at) = (grid.outline(*n).unwrap(), grid.rect(*n).unwrap());
-            assert_eq!(grid.fills(*n), outline.name.is_empty(), "{round}: a card fills its node, and a figure over its name does not");
+            assert_eq!(grid.fills(*n), *n == nodes[2], "{round}: a card fills its node, and a figure does not");
             for r in outline.name.iter().chain([&outline.body]) {
                 let inside =
                     r.x > at.x - 1e-3 && r.y > at.y - 1e-3 && r.x + r.width < at.x + at.width + 1e-3 && r.y + r.height < at.y + at.height + 1e-3;
@@ -530,7 +531,7 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
             }
             let [from, to] = *grid.line(*out).unwrap() else { panic!("a straight line") };
             assert_eq!(grid.line(*back).unwrap(), [to, from], "{round}: the same line both ways");
-            if outline.name.is_empty() {
+            if grid.fills(*n) {
                 assert_eq!(
                     (from, to),
                     (exit_point(&of_note.body, at.center()), exit_point(&at, of_note.body.center())),

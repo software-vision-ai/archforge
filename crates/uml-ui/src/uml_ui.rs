@@ -1752,7 +1752,7 @@ fn element_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     match class(store, o) {
         Some(c) if c == archforge_uml::PACKAGE => package_rows(store, o, depth, t),
         Some(c) if c == archforge_uml::PROFILE => crate::uml_profiles::profile_rows(store, o, depth, t),
-        Some(c) if c == archforge_uml::ACTOR => actor_rows(store, o, depth, t),
+        Some(c) if c == archforge_uml::ACTOR => crate::uml_use_cases::holder_rows(store, o, depth, t, ("actor", &icons::ACTOR)),
         Some(c) if c == archforge_uml::USE_CASE => crate::uml_use_cases::goal_rows(store, o, depth, t),
         Some(c) if c == archforge_uml::GENERALIZATION_SET => set_row(store, o, depth, t).into_iter().collect(),
         Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
@@ -1823,14 +1823,6 @@ fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row
         out.extend(under);
     }
     out
-}
-
-fn actor_rows(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    let mut rows = crate::uml_use_cases::holder_rows(store, actor, depth, t, ("actor", &icons::ACTOR));
-    if let Some(row) = rows.first_mut() {
-        row.draggable = true;
-    }
-    rows
 }
 
 fn holds_sets(store: &Store, package: Obj) -> bool {
