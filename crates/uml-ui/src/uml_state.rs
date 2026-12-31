@@ -47,6 +47,7 @@ pub mod menus {
     pub const CLASS_OWNER: MenuId = uml("class-owner");
     pub const NESTED_KIND: MenuId = uml("nested-kind");
     pub const ACTOR_OWNER: MenuId = uml("actor-owner");
+    pub const NEW_ACTOR_PACKAGE: MenuId = uml("new-actor-package");
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
     pub const OBJECT_PACKAGE: MenuId = uml("object-package");
     pub const OBJECT_CLASSIFIER: MenuId = uml("object-classifier");
@@ -112,6 +113,7 @@ pub struct UmlState {
     pub link: Option<crate::uml_link_draw::Linking>,
     pub supplier: Option<crate::uml_supplier::Pending>,
     pub convert: Option<crate::uml_convert::Review>,
+    pub new_actor: Option<crate::uml_new_actor::NewActor>,
     pub relation: crate::uml_relate::Relate,
     pub classifier: crate::uml_classifier::Classifier,
     pub nav: crate::uml_package_nav::Nav,
@@ -252,6 +254,7 @@ impl NotationState for UmlState {
             matches!(self.link, Some(crate::uml_link_draw::Linking::Choosing { .. })),
             self.supplier.is_some(),
             self.convert.is_some(),
+            self.new_actor.is_some(),
         ]
         .into_iter()
         .filter(|open| *open)
@@ -259,17 +262,21 @@ impl NotationState for UmlState {
     }
 
     fn dialog_open(&self) -> bool {
-        self.convert.is_some()
+        self.convert.is_some() || self.new_actor.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
-        menu == menus::STEREOTYPE_PICK || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
+        [menus::STEREOTYPE_PICK, menus::ACTOR_OWNER, menus::OBJECT_PACKAGE].contains(&menu)
+            || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
     }
 
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
         self.link = None;
+        if let Some(form) = &mut self.new_actor {
+            form.set_aside();
+        }
         self.effective.park();
     }
 
@@ -277,7 +284,10 @@ impl NotationState for UmlState {
         self.nav.forget();
         self.effective.clear();
         let was = std::mem::take(self);
+        let picker = if was.new_actor.is_some() { was.picker } else { Default::default() };
         *self = UmlState {
+            picker,
+            new_actor: was.new_actor,
             relation: was.relation,
             classifier: was.classifier,
             nav: was.nav,

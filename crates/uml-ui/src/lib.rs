@@ -17,6 +17,7 @@ mod uml_merges;
 mod uml_nary;
 mod uml_nav_route;
 mod uml_nesting;
+mod uml_new_actor;
 mod uml_object_pick;
 mod uml_objects;
 mod uml_package;

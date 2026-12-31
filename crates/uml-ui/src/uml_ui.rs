@@ -855,8 +855,7 @@ impl NotationUi for UmlUi {
             }
             crate::uml_profiles::ACTOR_KIND => {
                 let package = home?;
-                let taken = archforge_uml::actors::actors(store, package).into_iter().map(|a| name(store, a));
-                let Some(name) = fresh_name("Actor", taken, false) else { return no_name() };
+                let Some(name) = crate::uml_actors::free_name(store, package) else { return no_name() };
                 let package_id = store.uuid(package).ok()?;
                 parents.push(package_id);
                 archforge_shell_api::panels::run_cx(cx, "uml.actor.add", json!({ "package": package_id.to_string(), "name": name }))
@@ -1534,6 +1533,7 @@ impl NotationUi for UmlUi {
 
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
+        crate::uml_new_actor::draw(cx, ui, p);
     }
 }
 

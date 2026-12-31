@@ -13,6 +13,8 @@ const SHARED: [&str; 2] = ["model.note", "model.link"];
 
 const ER_ROWS: [&str; 2] = ["model.entity", "model.relationship"];
 
+const USE_CASE_ROWS: [&str; 1] = ["model.actor"];
+
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
 fn uml_sized(theme: ThemeKind, size: egui::Vec2) -> Harness<'static, Shell> {
@@ -179,7 +181,7 @@ fn each_kind_answers_its_own_rows() {
     let uml: Vec<Vec<&str>> = std::iter::once(placed.to_vec()).chain(relate).collect();
     assert_eq!(ids_of(uml_ui::UmlKind.menu_rows()), uml);
     let all: Vec<&str> = archforge_ui_egui::testing::model_rows(SCREENS.kinds()).into_iter().map(|(_, row)| row.key).collect();
-    assert_eq!(all, [ER_ROWS.to_vec(), uml.concat(), SHARED.to_vec()].concat());
+    assert_eq!(all, [ER_ROWS.to_vec(), uml.concat(), USE_CASE_ROWS.to_vec(), SHARED.to_vec()].concat());
     assert!(all.iter().enumerate().all(|(n, id)| !all[n + 1..].contains(id)), "{all:?}");
     assert!(
         all.iter().all(|id| archforge_ui_egui::actions::keys(id).is_none() && !archforge_ui_egui::actions::ACTIONS.iter().any(|a| a.id == *id)),
@@ -187,14 +189,13 @@ fn each_kind_answers_its_own_rows() {
     );
     assert_eq!(
         archforge_ui_egui::testing::model_menus(SCREENS.kinds()),
-        [[ER_ROWS.to_vec(), SHARED.to_vec()].concat(), [uml.concat(), SHARED.to_vec()].concat(), SHARED.to_vec()],
-        "a UML use case diagram brings no rows of its own"
+        [&ER_ROWS[..], &uml.concat(), &USE_CASE_ROWS].map(|own| [own, &SHARED].concat())
     );
     let data: Vec<(&str, String, Tool, bool, Option<&str>)> = archforge_ui_egui::testing::model_rows(SCREENS.kinds())
         .into_iter()
         .map(|(kind, row)| (row.key, (row.word)(), row.tool, row.choice.is_some(), kind))
         .collect();
-    let (er, structure) = (Some(archforge_er::DIAGRAM_KIND), Some(archforge_uml::STRUCTURE_DIAGRAM));
+    let (er, structure, use_case) = (Some(archforge_er::DIAGRAM_KIND), Some(archforge_uml::STRUCTURE_DIAGRAM), Some(archforge_uml::USE_CASE_DIAGRAM));
     let mut wanted = vec![
         ("model.entity", "Entity".to_string(), Tool::Place("entity"), false, er),
         ("model.relationship", "Relationship".to_string(), Tool::Connect("relationship"), false, er),
@@ -206,6 +207,7 @@ fn each_kind_answers_its_own_rows() {
     wanted.extend(
         uml[1..].concat().into_iter().zip(Relate::ALL).map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
     );
+    wanted.push(("model.actor", "Actor".to_string(), Tool::Place("actor"), false, use_case));
     wanted.extend([("model.note", "Note".to_string(), Tool::Note, false, None), ("model.link", "Link note".to_string(), Tool::Link, false, None)]);
     assert_eq!(data, wanted);
 }

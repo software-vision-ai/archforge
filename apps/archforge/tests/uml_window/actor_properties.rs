@@ -56,7 +56,8 @@ fn owners(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
     let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
     let said: Vec<(egui::Rect, String)> =
         h.root().children_recursive().filter(items).map(|n| (n.rect(), n.accesskit_node().label().unwrap_or_default())).collect();
-    let rows = ids(h).into_iter().filter(|id| id.starts_with(&format!("{OWNER}.")));
+    let beside = ["filter", "none"].map(|part| format!("{OWNER}.{part}"));
+    let rows = ids(h).into_iter().filter(|id| id.starts_with(&format!("{OWNER}.")) && !beside.contains(id));
     let at = |id: &str| said.iter().find(|(place, _)| place.contains(rect_of(h, id).center())).map(|(_, said)| said.clone());
     rows.map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
 }
@@ -294,6 +295,41 @@ fn the_owners_list_tells_packages_of_one_name_apart_in_a_small_window() {
         tap(&mut h, Key::Enter);
         assert_eq!(home(&mut h, &member), first, "{theme:?}");
         assert!(has_keyboard(&h, OWNER), "{theme:?}: the keyboard stays on Owner");
+    });
+}
+
+#[test]
+fn the_owners_list_narrows_as_it_is_typed_into() {
+    in_both_appearances(|theme| {
+        let (mut h, made, member) = member(theme);
+        diagram_of(&mut h, &made["Services"]);
+        let actors = |h: &Harness<'static, Shell>| archforge_uml::actors::actors(doc(h), at(doc(h), &made["Services"])).len();
+        select(&mut h, &[&member]);
+        let shown = |h: &Harness<'static, Shell>| owners(h).into_iter().map(|(_, said)| said).collect::<Vec<_>>();
+        press(&mut h, OWNER);
+        assert_eq!((shown(&h).len(), painted_has(&h, "Type to filter")), (4, true), "{theme:?}");
+        typed(&mut h, "services roo");
+        assert_eq!(shown(&h), ["Commerce platform › Services › Rooms"], "{theme:?}");
+        assert!(painted_has(&h, "Filter: services roo"), "{theme:?}: {:?}", painted(&h));
+        for _ in 0.."roo".len() {
+            tap(&mut h, Key::Backspace);
+        }
+        assert_eq!(shown(&h), ["Commerce platform › Services", "Commerce platform › Services › Rooms"], "{theme:?}");
+        assert_eq!(actors(&h), 1, "{theme:?}: Backspace is the filter's");
+        typed(&mut h, "nowhere");
+        assert_eq!((shown(&h), painted_has(&h, "No matches")), (vec![], true), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter picks nothing and leaves the list open");
+        tap(&mut h, Key::Escape);
+        assert_eq!((h.state().panels.menu, home(&mut h, &member).as_str()), (None, "Commerce platform › Services"), "{theme:?}");
+        press(&mut h, OWNER);
+        assert_eq!(shown(&h).len(), 4, "{theme:?}: it opens whole again");
+        for text in ["sh", "op"] {
+            h.event(egui::Event::Ime(egui::ImeEvent::Commit(text.into())));
+        }
+        h.run();
+        tap(&mut h, Key::Enter);
+        assert_eq!(home(&mut h, &member), "Commerce platform › Shop", "{theme:?}");
     });
 }
 

@@ -2354,22 +2354,45 @@ nothing changes, and the canvas asks you to choose an existing package.
   **Enumeration**, **Data type**, **Primitive type**, **Actor**, **Object** and **Package**, and
   **Literal** first at an enumeration. Drag a row from **Models** onto a diagram to show it there, or
   onto another package's row to move it.
-- An actor's **Properties** hold its **Name**, its **Description** and its **Owner**, the package it is
-  in. **Owner** lists every package by its whole path, so two packages of one name are told apart; pick
-  one to move the actor there. Dragging its row in **Models** onto a package does the same, and onto a
-  class it moves into that class's package. The actor stays the same one, with its description. When the
-  other package has an actor of that name, the move is refused, the reason shows, and the actor stays
-  where it was.
+- An actor's **Properties** hold its **Name**, its **Description** and its **Owner**, the package it
+  is in. **Owner** lists every package by its whole path, so two packages of one name are told apart;
+  type to shorten the list, and pick one to move the actor there. Dragging its row in **Models** onto
+  a package does the same, and onto a class it moves into that class's package. The actor stays the
+  same one, with its description. When the other package has an actor of that name, the move is
+  refused, the reason shows, and the actor stays where it was.
 
 ### Actors on a use case diagram
 
-Drag an actor from **Models** onto a UML use case diagram to show it there: a stick figure with its name
-below. The actor may come from any package of the model, and it stays in its own. The same actor may stand
-on as many use case diagrams as you like. It stays one actor with one row in **Models**, so a new name
-shows on all of them at once. Dropped on a diagram that shows it already, the actor is not added again: the
-figure that is there is selected and brought into view, and the canvas says *Already on this diagram*. Any
-other diagram, and a use case diagram for any other element, refuses what it does not show and says so on
-the canvas.
+To make an actor on a UML use case diagram, choose the **Actor** tool in the toolbar, or **Actor** in the
+**Model** menu, and click where its figure goes. **New actor** opens. An actor is a role that a person plays
+towards the system, such as *Member*, or that another system plays, such as *Notification service*. Both are
+made in the same way and drawn as the same stick figure.
+
+<!-- picture: workspace-new-actor light | New actor over a use case diagram: Name with the suggested Actor 1 selected, Package with Commerce platform › Services, Cancel and Create -->
+
+1. Type its **Name** over the one suggested. A name you typed stays; the suggested one changes to a free name
+   when you choose another package.
+2. Choose its **Package**. It starts as the package the diagram is of or, for a diagram of a class or another
+   element, as the nearest package around that. The list shows every package by its whole path, and typing
+   shortens it.
+3. Choose **Create** or press Enter in **Name**. The actor is in the package you chose, and its figure stands
+   where you clicked, selected. Both are one undo step.
+
+**Cancel** or Escape makes nothing. A click beside the form does nothing either. When the package has an actor of
+that name, **Create** makes nothing and says so under **Name**: type another name, or cancel and drag the actor
+that is there from **Models**. An agent may go on working while the form is open. When it removes the package you
+chose, the form keeps the name and asks for another package. When it removes the diagram, the form closes and
+the canvas says so.
+
+<!-- picture: workspace-new-actor-name-taken dark | New actor after Create with a name that is taken: under Name, There is an actor named Member already. You can drag it in from Models. -->
+
+Drag an actor from **Models** onto a UML use case diagram to show one that is there already. The actor
+may come from any package of the model, and it stays in its own. The same actor may stand on as many use
+case diagrams as you like. It stays one actor with one row in **Models**, so a new name shows on all of
+them at once. Dropped on a diagram that shows it already, the actor is not added again: the figure that
+is there is selected and brought into view, and the canvas says *Already on this diagram*. Any other
+diagram, and a use case diagram for any other element, refuses what it does not show and says so on the
+canvas.
 
 <!-- picture: workspace-actor-figures light | Three actors on a use case diagram: Member, selected, with a note linked to it, Student member, and one whose long name takes three lines -->
 
@@ -3295,7 +3318,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

@@ -301,6 +301,10 @@ pub(crate) fn free(shell: &Shell) -> bool {
     !over_window(shell) && panels && !shell.notation_states.dialog_open()
 }
 
+pub(crate) fn typed_above_menus(shell: &Shell) -> bool {
+    shell.home_search.open || crate::version_chip::list_open(shell)
+}
+
 pub(crate) fn over_window(shell: &Shell) -> bool {
     shell.ask.is_some()
         || shell.about.is_some()

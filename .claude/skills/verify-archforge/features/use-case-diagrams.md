@@ -22,7 +22,7 @@ the same actor stands on any number of them.
   context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Note, Link note and the view tools: no UML tool yet, and no line
+- UC-5: the canvas has Select, Pan, Actor (UC-24), Note, Link note and the view tools, and no line
   type of its own. Notes are added, moved, linked to an actor's figure, undone and redone. Anything but an
   actor dragged in from Models is refused in a sentence on the canvas, which names it as Models does, and
   `diagram.place` refuses it too.
@@ -109,8 +109,8 @@ the same actor stands on any number of them.
   no room for is cut, at its front, and is whole on hover. No list of types, classifiers or owners offers
   one.
 - UC-20: an actor in Properties and moved (AR-1072). Its panel shows its name, `Actor · ` with its
-  package's whole path, then Description, Name and Owner. Owner lists every package by its whole path and
-  moves the actor to the one picked. Its row in Models dragged onto a package does the same, and onto a
+  package's whole path, then Description, Name and Owner. Owner lists every package by its whole path, narrows as it is typed
+  into, and moves the actor to the one picked. Its row in Models dragged onto a package does the same, and onto a
   class it goes into that class's package; a profile's row and another actor's take no drop. The actor
   keeps its id and its description, and each change is one undo step. A name blank or taken, and a move to
   a package that has an actor of the name, are refused with the reason at the foot of Properties, or under
@@ -188,11 +188,31 @@ the same actor stands on any number of them.
   dimmed window around it, on the list of the search or of the versions, on the menu of a row of Models, or on the
   title strip and the header with its search, version and Settings leaves the keys where they were.
 
+- UC-24: a new actor made on the diagram (AR-972). The Actor tool of the toolbar and Actor in the Model menu are
+  one tool; Escape before the click puts it down. A click opens New actor, with a free name such as `Actor 1`
+  selected and the package the diagram is of, or the nearest one around the class or other element it is of. Until
+  Create nothing is made. Create makes the actor in the package chosen and its figure in the middle of the click,
+  in one undo step, selects the actor and goes back to Select. A person and an external system are made alike,
+  and the form asks for no kind. The list of packages has every package by its whole path, narrows as it is typed
+  into, scrolls, and works by the arrows and Enter; Escape in it closes only the list. The name suggested stays
+  free as the package changes or an agent takes it, and a name typed is never replaced. A name blank, or taken by
+  an actor of the package, before the click or meanwhile, is refused under Name, which gets the keyboard, a taken
+  one with the hint that the actor there can be dragged in from Models. Escape and Cancel make nothing and give
+  the canvas the keyboard, and a click beside the form does nothing. What an agent does leaves the form open: when
+  it opens another diagram, Create still puts the figure on the one clicked; when it removes the package chosen,
+  the form names it and asks for another; only when it removes the diagram does the form close, and the canvas says
+  so. While the project is busy, Create is off and the form says why. The form stays, with what was typed and the list
+  of packages as it was, when another branch or a restored version takes the model's place: it goes on in that model,
+  asks for another package when the one chosen is not there, and closes with the same words when its diagram is not.
+  Another project and Home show without it, and its own project has it again. An older version is shown without it,
+  and current work has it again.
+
 ## How to get to it (user POV)
 
 - The tab strip's **+** → New diagram → UML use case diagram → Continue.
 - Diagrams explorer (left rail, first icon) → **+** beside "UML use case diagrams".
-- An actor on it: drag its row from Models onto the canvas.
+- An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
+  the canvas for a new one.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP.
 
 ## Driving it with verify-archforge
@@ -236,8 +256,8 @@ package.
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
   is open again. Save, close and reopen (save-and-reopen.md): the row opens it again.
-- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note`, `.link`, `.grid` and
-  `.arrange`, and no `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
+- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.actor`, `.note`, `.link`, `.grid`
+  and `.arrange`, and no `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
   empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
   and `y` follow. Drag a class, a package, an object and an object without a name from Models onto the
   canvas: each says "A diagram of this kind does not show <name>." on the canvas, the last one by
@@ -360,7 +380,7 @@ package.
   service and collections for Europe` and `Work package 1.1.1 Customer service and collections for Europe`.
   Click `Member` in Models: `Actor · <project> › Services` under its name. Type a description and Enter,
   and a name and Enter: `uml.actor.list` gives both. Click `workspace.properties.actor.owner`: both
-  Counters stand there with their whole paths; pick the second, and `uml.actor.list` gives its path, while
+  Counters stand there with their whole paths, and typing `counter` leaves these two; pick the second, and `uml.actor.list` gives its path, while
   the closed field ends in `Counter` and reads whole on hover and in its accessible name. Rename `Member`
   to `clerk` and pick `Shop`: "There is an actor named Clerk already." at the foot, and the actor stays.
   Drag its row onto `Desk`, then onto `Shop` after renaming it back: it moves each time, one undo step.
@@ -510,12 +530,53 @@ package.
     `Desk` with `view.select`. F2 opens its name in Models, Down selects another row, and Delete asks or deletes as
     from its row. Click an empty part of the canvas, select `Desk` again and press Delete: "Effective contents are
     read only; nothing was changed."
+- The Actor tool (UC-24), with a use case diagram `Goals` of the package `Services`, which has the actor `Member` and
+  the package `Rooms`, a package `Shop` with a package `Rooms` too, a class `Desk` in `Services`, and no tool chosen:
+  - Click `workspace.tools.actor`, then an empty spot of the canvas: `workspace.new-actor.name` has the keyboard and
+    `Actor 1` selected, and `workspace.new-actor.package` reads `<project> › Services`. `$V app document.inspect`
+    gives the revision it had. `$V type "Librarian"` and `$V key Return`: `uml.actor.list` gives `Librarian` in
+    `Services`, `diagram.get` one node more with its middle at the spot, `document.inspect` "Add actor" as `undo` and
+    the actor as selection, and `workspace.tools.select` is the tool. One `$V app engine.undo '{}'` takes both back.
+    The same with `Notification service`, on a canvas zoomed and scrolled: the same figure, at the click.
+  - Click the tool and press Escape: no form opens on a click. Choose **Actor** in `strip.menu.model` and click: the
+    form opens. Press Escape, open it again and click `workspace.new-actor.cancel`: nothing is made either time, and
+    Shift and the arrows then move what is selected on the canvas.
+  - Refusals: empty the name and press Enter, then type `member` and click `workspace.new-actor.create`:
+    `workspace.new-actor.name.refused` says each, the second with "You can drag it in from Models.", and what is
+    typed next goes into the name. Type `Clerk`, `$V exec uml.actor.add` a `Clerk` in `Services`, press Enter: the
+    same refusal, and one `Clerk`.
+  - The list: click `workspace.new-actor.package`, type `rooms`: two rows, `… › Services › Rooms` and `… › Shop ›
+    Rooms`. Down and Enter pick the second, the form stays open and nothing is made; Tab goes on to Create, and Enter
+    there makes the actor in the `Rooms` of `Shop`. Open the list again and press Escape: only the list closes. In a
+    window of 1000 x 600 with 40 packages, scroll the list with the wheel: nothing under it moves, and Down and
+    Enter pick the next row after the one the keys were on.
+  - The suggestion: with `Actor 1` in `Services`, the form says `Actor 2`; pick `Shop`: `Actor 1`; `uml.actor.add` an
+    `Actor 1` in `Shop`: `Actor 2`. Type `Guest` and pick another package: `Guest` stays. On a use case diagram of
+    `Desk`, the package is `Services`.
+  - An agent meanwhile: `$V exec element.remove` the package chosen: `workspace.new-actor.package.refused` names it,
+    the field reads "Choose a package", the name stays, and Create gives the keyboard to Package. `$V exec
+    view.open-diagram` another diagram: the form stays, and Create puts the figure on `Goals`. `$V exec
+    diagram.remove` `Goals`: the form is gone, `workspace.canvas.notice` says "The diagram was removed, so no actor
+    was made.", and `uml.actor.list` is as before.
+  - Busy: pick the tool, stop the run's own Dolt server (`kill -STOP`, the `dolt` whose parent is the `PID` in
+    `run.env`), open an older version (`workspace.header.version.row.<n>`) and click the canvas: the form is there,
+    `workspace.new-actor.held` says "The project is busy" and Create is off. After `kill -CONT` the version shows
+    without the form. "Back to current work" brings it back as it was, and Create works.
+  - Another branch: pick the tool, stop Dolt the same way, pick another branch in **Versions ▸ Switch branch…**, click
+    the canvas and type `Member`. After `kill -CONT` the form is there with `Member`, Create makes the actor on that
+    branch, and the first branch has none. With `Goals` not on that branch, the form is gone and the canvas says so.
+  - Another project: with a second project open in a tab, do the same, and before you click the canvas, click that tab.
+    The app remembers the click. After `kill -CONT` the second project shows without the form. Click the first tab: the
+    form is there with `Member` and the keyboard, Create works, and the second project has no actor.
+  - Click the dimmed canvas, then type a name: it replaces the one suggested. Click there again: the form stays with
+    the name. Open a name in place with F2, type a name that is taken and click the tool: the field stays with its
+    reason, as with the Class tool.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
-  for the question, `--screen workspace-use-case-diagram`, and `--screen workspace-actor-figures` for the
-  figures, each in light and `dark`; the first with
-  `--size 583x750` for the cards one above the other.
+  for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` for the
+  figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
+  light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
 ## Gotchas
 

@@ -2,6 +2,7 @@ pub mod actions;
 pub mod appearance;
 pub mod canvas;
 pub mod cx;
+pub mod dialog;
 pub mod editing;
 pub mod effective;
 pub mod engine_said;

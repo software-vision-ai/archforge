@@ -534,8 +534,8 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         };
         let (offered, own) = (tools(&h), uml_tools());
         assert_eq!(offered.iter().filter(|t| own.contains(t)).count(), 0, "{theme:?}: {offered:?}");
-        assert_eq!(offered, ["select", "pan", "note", "link", "grid", "arrange"], "{theme:?}");
-        assert_eq!(archforge_ui_egui::model_menu::sections(h.state()), [["model.note", "model.link"]], "{theme:?}");
+        assert_eq!(offered, ["select", "pan", "note", "link", "actor", "grid", "arrange"], "{theme:?}");
+        assert_eq!(archforge_ui_egui::model_menu::sections(h.state()), [vec!["model.actor"], vec!["model.note", "model.link"]], "{theme:?}");
         let texts = |h: &mut Harness<'static, Shell>, panel| {
             h.state_mut().state.show_panel(panel);
             h.run();

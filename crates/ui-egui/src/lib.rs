@@ -20,7 +20,6 @@ mod cx;
 mod diagram_context;
 pub mod diagram_delete;
 pub mod diagrams;
-mod dialog_keys;
 mod edit_menu;
 pub mod editing;
 mod effective_open;
@@ -1933,7 +1932,7 @@ impl Shell {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.registry.begin_frame();
-        dialog_keys::install(ui.ctx());
+        archforge_shell_api::dialog::install(ui.ctx());
         field_keys::install(ui.ctx());
         open_requests::install(ui.ctx());
         support::dismiss_key(self, ui.ctx());

@@ -37,7 +37,9 @@ AR-993; an actor on it as a stick figure with its name under it, `uml_actor_draw
 `archforge_diagram::figure::stick` has room for them, which is where a note's link ends, the name broken by
 `stick_lines` as wide as the font really draws it, the figure and each line drawn a `CardPart`, by which a press
 takes what is seen, dragged from Models,
-moved, resized, renamed on its name and selected like any card, AR-1073; no tool of its own yet) and the UML structure diagram's kind
+moved, resized, renamed on its name and selected like any card, AR-1073; its Actor tool, whose click opens New actor,
+`uml_new_actor`, AR-972: the form's name, suggested or typed, and its package, chosen or gone, followed in the model on
+each frame, and one undo step for the actor and its figure once Create is pressed) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
