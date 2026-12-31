@@ -631,10 +631,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   never marks the model: its status and findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
   diagram of a package, `uml.use-case`, a UML use case diagram, or `er`, an ER diagram of a schema. A
-  UML use case diagram is of a package, a model, a class, an association class, an interface, a use
-  case, a component, an activity, an interaction or a state machine, wherever the model holds it; a
-  component and those after it come from projects another tool made, as Archforge does not make them
-  yet. `diagram_add` refuses anything else, saying what the element is. The diagram shows
+  UML use case diagram is of a package, a model, a class, an association class, an interface, a
+  component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
+  Components, activities, interactions and state machines come from projects another tool made, as
+  Archforge does not make them yet. `diagram_add` refuses anything else, saying what the element is. The diagram shows
   actors and notes for now: `diagram_place` puts an actor of any package on it and refuses any other
   element. It is never its package's default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.

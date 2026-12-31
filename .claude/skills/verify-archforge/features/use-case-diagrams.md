@@ -34,8 +34,8 @@ their own, and no diagram shows them yet.
 - UC-8: a package with use case diagrams alone "has no UML structure diagram yet": its card,
   Properties and the refusal to delete a package inside it say so.
 - UC-9: Context lists what a use case diagram may be of, in the order of Models with "New package"
-  last: packages, classes, association classes and interfaces, nested ones too, and the UML models,
-  components, use cases, activities, interactions and state machines a project made elsewhere holds.
+  last: packages, classes, association classes and interfaces, nested ones too, use cases, and the UML
+  models, components, activities, interactions and state machines a project made elsewhere holds.
   Each row has the element's icon, its path from the project's root and the word for its kind; a path
   too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
   types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and
@@ -341,7 +341,7 @@ package.
 - A list read across a question (UC-14): `$V exec uml.object.findings '{"page_size":1}'` on a model with two
   findings or more gives a `next_cursor`. Ask before a deletion and cancel: the cursor still gives the next
   page.
-- Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
+- Kinds Archforge does not make yet, and a use case (UC-9): a project "Library" with the UML model Branches, the
   component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty
   folder of the run by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model
   writes_the_prepared_project -- --ignored`. Open it from Home: Context lists each with its word.
