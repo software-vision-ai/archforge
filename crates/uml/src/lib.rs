@@ -80,6 +80,7 @@ pub mod nary;
 pub mod nesting;
 pub mod object_findings;
 pub mod objects;
+pub mod order;
 pub mod package_relationships;
 pub mod pages;
 pub mod profiles;

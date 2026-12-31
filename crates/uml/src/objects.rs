@@ -283,10 +283,10 @@ pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 pub fn instances_of(store: &Store, classifier: Obj) -> Vec<Obj> {
-    in_models_order(store, &classified_by(store, classifier).filter(|o| is_object(store, *o)).collect())
+    by_package(store, &classified_by(store, classifier).filter(|o| is_object(store, *o)).collect())
 }
 
-pub(crate) fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> {
+pub(crate) fn by_package(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> {
     if found.is_empty() {
         return Vec::new();
     }

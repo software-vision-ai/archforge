@@ -132,11 +132,7 @@ pub(crate) fn home_of(store: &Store, o: Obj) -> Option<Obj> {
     is_object(store, object).then(|| archforge_uml::commands::package_of(store, object)).flatten()
 }
 
-pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    objects::objects(store, package).into_iter().flat_map(|o| object_rows(store, o, depth, t)).collect()
-}
-
-fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+pub(crate) fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut under = Vec::new();
     if t.filtering() || t.open(o) {
         for s in objects::slots(store, o) {

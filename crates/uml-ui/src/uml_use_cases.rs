@@ -49,8 +49,12 @@ pub(crate) fn add_inside(cx: &mut Ctx, owner: Obj) -> Option<Result<Uuid, String
     Some(made_in_place(cx, "uml.use-case.add", json!({ "owner": id.to_string(), "name": fresh }), fresh))
 }
 
-pub(crate) fn rows(store: &Store, owner: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    use_cases::owned(store, owner).into_iter().flat_map(|goal| holder_rows(store, goal, depth, t, (KIND, &icons::USE_CASE_DIAGRAM))).collect()
+pub(crate) fn goal_rows(store: &Store, goal: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    holder_rows(store, goal, depth, t, (KIND, &icons::USE_CASE_DIAGRAM))
+}
+
+fn rows(store: &Store, owner: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    use_cases::owned(store, owner).into_iter().flat_map(|goal| goal_rows(store, goal, depth, t)).collect()
 }
 
 pub(crate) fn holder_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>, (kind, icon): (&'static str, &'static Icon)) -> Vec<Row> {

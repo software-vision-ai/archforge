@@ -1748,47 +1748,61 @@ fn has_members(store: &Store, c: Obj) -> bool {
         || !archforge_uml::commands::literals(store, c).is_empty()
 }
 
-fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    let held_profiles = archforge_uml::profiles::profiles(store, package);
-    let actors = archforge_uml::actors::actors(store, package);
-    let goals = archforge_uml::use_cases::owned(store, package);
-    let shown = shown_classifiers(store, package);
-    let sets = sets_in(store, package);
-    let mut under = Vec::new();
-    if t.open(package) {
-        under.extend(t.skill_rows(package, depth.saturating_add(1)));
-        for sub in archforge_uml::commands::subpackages(store, package) {
-            under.extend(package_rows(store, sub, depth.saturating_add(1), t));
+fn element_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    match class(store, o) {
+        Some(c) if c == archforge_uml::PACKAGE => package_rows(store, o, depth, t),
+        Some(c) if c == archforge_uml::PROFILE => crate::uml_profiles::profile_rows(store, o, depth, t),
+        Some(c) if c == archforge_uml::ACTOR => actor_rows(store, o, depth, t),
+        Some(c) if c == archforge_uml::USE_CASE => crate::uml_use_cases::goal_rows(store, o, depth, t),
+        Some(c) if c == archforge_uml::GENERALIZATION_SET => set_row(store, o, depth, t).into_iter().collect(),
+        Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
+            crate::uml_objects::object_rows(store, o, depth, t)
         }
-        for profile in &held_profiles {
-            under.extend(crate::uml_profiles::profile_rows(store, *profile, depth.saturating_add(1), t));
-        }
-        for actor in &actors {
-            under.extend(actor_rows(store, *actor, depth.saturating_add(1), t));
-        }
-        under.extend(crate::uml_use_cases::rows(store, package, depth.saturating_add(1), t));
-        for c in &shown {
-            under.extend(class_rows(store, *c, depth.saturating_add(1), t));
-            for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s) == Some(*c)) {
-                under.extend(set_row(store, *s, depth.saturating_add(1), t));
+        Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION => crate::uml_links::row(store, o, depth, t).into_iter().collect(),
+        Some(c) if archforge_uml::is_classifier(c) && !archforge_uml::members::is_built_in(store, o) => {
+            let mut rows = class_rows(store, o, depth, t);
+            if let Some(row) = rows.first_mut().filter(|_| archforge_uml::nesting::is_nested(store, o)) {
+                row.note = notes([Some(tr("nested")), row.note.take()]);
             }
+            rows
         }
-        for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s).is_none_or(|g| !shown.contains(&g))) {
-            under.extend(set_row(store, *s, depth.saturating_add(1), t));
-        }
-        under.extend(crate::uml_objects::rows(store, package, depth.saturating_add(1), t));
-        under.extend(crate::uml_links::rows(store, package, depth.saturating_add(1), t));
+        _ => member_row(store, o, depth, t).into_iter().collect(),
     }
+}
+
+fn rows_inside(store: &Store, owner: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    let mut rows = t.skill_rows(owner, depth);
+    rows.extend(archforge_uml::order::in_models(store, owner).into_iter().flat_map(|o| element_rows(store, o, depth, t)));
+    rows
+}
+
+fn member_row(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
+    let (owner, kind) = member_of(store, o)?;
+    if kind != MemberKind::Literal {
+        archforge_uml::members::member_lists(store, owner)?;
+    }
+    let label = if kind == MemberKind::Operation { format!("{}()", name(store, o)) } else { name(store, o) };
+    if !t.matches(&label) {
+        return None;
+    }
+    let (key, icon, detail) = match kind {
+        MemberKind::Literal => ("literal", &icons::LITERAL, None),
+        MemberKind::Attribute => {
+            let text = archforge_uml::figures::attribute_text(store, o);
+            ("attribute", &icons::ATTRIBUTE, text.split_once(" : ").map(|(_, rest)| rest.to_string()))
+        }
+        MemberKind::Operation => {
+            let text = archforge_uml::figures::operation_text(store, o);
+            ("operation", &icons::OPERATION, text.rsplit_once(") : ").map(|(_, ty)| ty.to_string()))
+        }
+    };
+    t.row(o, depth, key, icon, label).map(|row| Row { detail, ..row })
+}
+
+fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
+    let under = if t.open(package) { rows_inside(store, package, depth.saturating_add(1), t) } else { Vec::new() };
     let label = name(store, package);
-    let empty = t.skills(package).is_empty()
-        && archforge_uml::commands::subpackages(store, package).is_empty()
-        && held_profiles.is_empty()
-        && actors.is_empty()
-        && goals.is_empty()
-        && shown.is_empty()
-        && sets.is_empty()
-        && archforge_uml::objects::objects(store, package).is_empty()
-        && archforge_uml::links::links(store, package).is_empty();
+    let empty = t.skills(package).is_empty() && !UmlUi.has_children(store, package) && !holds_sets(store, package);
     if !t.matches(&label) && under.is_empty() {
         return Vec::new();
     }
@@ -1819,14 +1833,9 @@ fn actor_rows(store: &Store, actor: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     rows
 }
 
-fn sets_in(store: &Store, package: Obj) -> Vec<Obj> {
-    store
-        .list(package, archforge_uml::package::PACKAGED_ELEMENT)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(archforge_mof::Value::as_ref)
-        .filter(|o| archforge_uml::generalization_sets::is_set(store, *o))
-        .collect()
+fn holds_sets(store: &Store, package: Obj) -> bool {
+    let held = store.list(package, archforge_uml::package::PACKAGED_ELEMENT).unwrap_or_default();
+    held.iter().filter_map(archforge_mof::Value::as_ref).any(|o| archforge_uml::generalization_sets::is_set(store, o))
 }
 
 fn set_row(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
@@ -1838,41 +1847,7 @@ fn set_row(store: &Store, s: Obj, depth: u8, t: &Tree<'_>) -> Option<Row> {
 }
 
 fn class_rows(store: &Store, c: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    let mut members = Vec::new();
-    if t.filtering() || t.open(c) {
-        members.extend(t.skill_rows(c, depth.saturating_add(1)));
-        members.extend(crate::uml_use_cases::rows(store, c, depth.saturating_add(1), t));
-        for n in archforge_uml::nesting::nested(store, c) {
-            members.extend(
-                class_rows(store, n, depth.saturating_add(1), t)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, row)| if i == 0 { Row { note: notes([Some(tr("nested")), row.note.clone()]), ..row } } else { row }),
-            );
-        }
-        for l in archforge_uml::commands::literals(store, c) {
-            let label = name(store, l);
-            if t.matches(&label) {
-                members.extend(t.row(l, depth.saturating_add(1), "literal", &icons::LITERAL, label));
-            }
-        }
-        for a in archforge_uml::members::attributes(store, c) {
-            let label = name(store, a);
-            if t.matches(&label) {
-                let ty = archforge_uml::figures::attribute_text(store, a);
-                let detail = ty.split_once(" : ").map(|(_, rest)| rest.to_string());
-                members.extend(t.row(a, depth.saturating_add(1), "attribute", &icons::ATTRIBUTE, label).map(|row| Row { detail, ..row }));
-            }
-        }
-        for op in archforge_uml::members::operations(store, c) {
-            let label = format!("{}()", name(store, op));
-            if t.matches(&label) {
-                let text = archforge_uml::figures::operation_text(store, op);
-                let detail = text.rsplit_once(") : ").map(|(_, ty)| ty.to_string());
-                members.extend(t.row(op, depth.saturating_add(1), "operation", &icons::OPERATION, label).map(|row| Row { detail, ..row }));
-            }
-        }
-    }
+    let members = if t.filtering() || t.open(c) { rows_inside(store, c, depth.saturating_add(1), t) } else { Vec::new() };
     let label = name(store, c);
     if !t.matches(&label) && members.is_empty() {
         return Vec::new();

@@ -34,8 +34,10 @@ their own, and no diagram shows them yet.
 - UC-8: a package with use case diagrams alone "has no UML structure diagram yet": its card,
   Properties and the refusal to delete a package inside it say so.
 - UC-9: Context lists what a use case diagram may be of, in the order of Models with "New package"
-  last: packages, classes, association classes and interfaces, nested ones too, use cases, and the UML
-  models, components, activities, interactions and state machines a project made elsewhere holds.
+  last: packages, use cases, classes, association classes and interfaces, those inside another right
+  after it, and the UML models, components, activities, interactions and state machines a project made
+  elsewhere holds. In each package its packages come first, then the use cases inside its actors, then its own
+  use cases, then its classes, whichever was made first.
   Each row has the element's icon, its path from the project's root and the word for its kind; a path
   too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
   types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and

@@ -126,7 +126,13 @@ component, a use case, an activity, an interaction or a state machine by its exa
 words, which the agents' instructions and the manual say too), wherever the model
 holds it, but neither the hidden UML library's elements nor what a template parameter owns; `problem` why another element is
 none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
-`is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go), `nesting::{specs, nested,
+`is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go),
+`order::in_models` (AR-973: what an element holds itself in the order Models shows it, the one place that says that order, which
+the Models tree and `contexts::all` both read: packages, profiles, actors, use cases, classifiers each with the generalization
+sets of its specializations after it, literals, attributes, operations, the other generalization sets, objects and links, those of
+one place as the model stores them; what Models has no row for, as a component or a state machine, stands with the
+classifiers. A list by package, as `objects::instances_of`, is no such list: it gives a package's own before those of the
+packages in it), `nesting::{specs, nested,
 nested_within, held, held_within, classifier_owner, owner_of, owners, home_package, owner_chain, qualified_name, names_under, classifier_clash,
 owner_problem, problem_text, candidates, can_own, can_nest, is_nested, OwnerProblem, OWNERS, NESTABLE, KINDS, NO_OWNERS}` (AR-132:
 `uml.nested.add`, `uml.classifier.set-owner`, `uml.nested.list`, `uml.classifier.owners`; a class, an interface, an
@@ -389,7 +395,7 @@ text read by the feature's type as a stereotype's is, as many as its upper bound
 fewer than its lower bound taken, as an object says what is known of it, or null alone, `[null]`, an explicit null no text
 says; a feature typed by a class, an interface or an association class of the model takes objects, as `object_type` says
 (AR-955): those `candidates` gives, which Properties lists to pick from (AR-963), the instances of the type by the rule a
-link's end has, in Models' order, each by its id
+link's end has, by package as `objects::instances_of` gives them, each by its id
 or by the name it alone has among them, whatever the case, kept as an InstanceValue, so it says the object's name of the day,
 one object given twice being one value however it is given; it gives the object's id, the slot's and the values as the list does; the slot is edited in place, it and each value whose
 metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no
@@ -497,7 +503,7 @@ one whose rows ask what they did keeps its size, one made larger by hand keeps i
 sized itself, as drawing a line does, is sized once, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
-association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
+association classes of two ends among them, by package in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and keep it as it is, its bends and the notes linked to it,
 when they clear one, `link.end.line` at that end until it is set again, which sets it as a direct set from the object whose card the line is
@@ -518,7 +524,7 @@ that side where its diagram shows none of it; while a
 binary link drawn on a diagram has another end of another shape, `reconnect` writes the end and leaves every drawing of the link as it is,
 its bends and the notes linked to it, the line `link.end.line` until that end is set too, which moves it onto both ends' cards; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
-takes at an end, in Models' order),
+takes at an end, by package as `objects::instances_of` gives them),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.

@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, read_typed, structure_diagram_param};
 use crate::commands::{fail, fault, id_of, name_of, refuse, short, text, uuid_of};
-use crate::objects::{classifiers_of, element_named, has_objects, in_models_order, instance_of, is_object, slots, values_of};
+use crate::objects::{by_package, classifiers_of, element_named, has_objects, instance_of, is_object, slots, values_of};
 use crate::values::{self, Value as Given};
 use crate::{ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, INTERFACE, SLOT, VisibilityKind, instance_specification, slot, typed_element};
 
@@ -143,7 +143,7 @@ pub fn object_type(store: &Store, feature: Obj) -> Option<Obj> {
 
 pub fn candidates(store: &Store, feature: Obj) -> Vec<Obj> {
     let Some(ty) = object_type(store, feature) else { return Vec::new() };
-    in_models_order(store, &store.alive().filter(|o| is_object(store, *o) && instance_of(store, &classifiers_of(store, *o), ty)).collect())
+    by_package(store, &store.alive().filter(|o| is_object(store, *o) && instance_of(store, &classifiers_of(store, *o), ty)).collect())
 }
 
 fn with_id(store: &Store, text: &str) -> Option<Obj> {

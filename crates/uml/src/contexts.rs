@@ -3,9 +3,7 @@ use std::collections::{BTreeSet, HashSet};
 use archforge_mof::{ClassId, Obj, Store, TypeRef};
 
 use crate::commands::{model, name_of, uuid_of, with_article};
-use crate::{
-    ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, PROFILE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE,
-};
+use crate::{ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE};
 
 pub const KINDS: [(ClassId, &str); 10] = [
     (PACKAGE, "package"),
@@ -87,13 +85,7 @@ pub fn all(store: &Store) -> Vec<Obj> {
         if !holders.contains(&o) {
             continue;
         }
-        let mut within = store.owned_elements(o).unwrap_or_default();
-        within.sort_by_key(|x| match class(*x) {
-            Some(c) if c == PACKAGE || c == MODEL => 0,
-            Some(c) if c == PROFILE => 1,
-            _ => 2,
-        });
-        stack.extend(within.into_iter().rev());
+        stack.extend(crate::order::in_models(store, o).into_iter().rev());
     }
     out
 }
