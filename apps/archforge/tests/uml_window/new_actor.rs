@@ -328,6 +328,23 @@ fn a_typed_name_that_an_agent_takes_meanwhile_is_refused_the_same() {
 }
 
 #[test]
+fn the_refusal_names_the_actor_as_it_is_called_now() {
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = use_cases(theme);
+        let guest = added(&mut h, &made["Services"], "guest");
+        open_form(&mut h);
+        typed(&mut h, "GUEST");
+        tap(&mut h, Key::Enter);
+        read_out(&h, &taken("guest"), NAME_REFUSED);
+        agent(&mut h, "uml.actor.rename", json!({ "actor": guest, "name": "GUEST" }));
+        read_out(&h, &taken("GUEST"), NAME_REFUSED);
+        agent(&mut h, "element.remove", json!({ "ids": [guest] }));
+        added(&mut h, &made["Services"], "Guest");
+        read_out(&h, &taken("Guest"), NAME_REFUSED);
+    });
+}
+
+#[test]
 fn the_actor_goes_into_the_package_picked() {
     in_both_appearances(|theme| {
         let (mut h, made, d) = use_cases(theme);

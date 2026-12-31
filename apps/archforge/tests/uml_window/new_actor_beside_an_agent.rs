@@ -28,6 +28,7 @@ struct Model {
     plain: Plain,
     packages: Vec<(String, String)>,
     rows: Arc<Rows>,
+    objects: usize,
 }
 
 impl Model {
@@ -35,7 +36,7 @@ impl Model {
         let listed = agent(h, "uml.package.list", json!({}));
         let path = |p: &Json| p["path"].as_array().unwrap().iter().chain([&p["name"]]).map(|n| n.as_str().unwrap()).collect::<Vec<_>>().join(" › ");
         let packages = listed["packages"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap().to_string(), path(p))).collect();
-        Model { plain: Plain::read(h), packages, rows: rows_now(h) }
+        Model { plain: Plain::read(h), packages, rows: rows_now(h), objects: doc(h).alive().count() }
     }
 
     fn path(&self, package: &str) -> Option<&String> {
@@ -102,6 +103,11 @@ struct Form {
 
 type Met = BTreeMap<&'static str, u32>;
 
+fn in_other_letters(name: &str) -> String {
+    let upper = name.to_uppercase();
+    if upper == name { name.to_lowercase() } else { upper }
+}
+
 struct Walk {
     h: Window,
     host: Arc<SavingHost>,
@@ -156,28 +162,27 @@ impl Walk {
 
     fn agrees(&self) {
         assert!(rows_now(&self.h) == self.now.rows, "the model is as it was");
+        assert_eq!(doc(&self.h).alive().count(), self.now.objects, "no object more or fewer");
         let Some(form) = &self.form else { return assert!(!is_open(&self.h), "the form is closed") };
         assert!(is_open(&self.h), "the form is open");
         assert_eq!(name(&self.h), form.name.text(), "the name, {:?}", form.name);
-        let says = |id| said(&self.h, id).map(|(said, ..)| said.to_lowercase());
+        let says = |id| said(&self.h, id).map(|(said, ..)| said);
         let refused = form
             .refused
             .as_ref()
             .filter(|[package, name]| matches!(&form.package, Package::Chosen { id, .. } if id == package) && form.name.text() == name);
-        let why = refused.and_then(|[package, name]| self.now.why_not(package, name)).map(|(_, why)| why.to_lowercase());
+        let why = refused.and_then(|[package, name]| self.now.why_not(package, name)).map(|(_, why)| why);
         assert_eq!(says(NAME_REFUSED), why, "what is wrong with the name");
         let (shown, gone) = match &form.package {
             Package::Chosen { path, .. } => (path.as_str(), None),
-            Package::Gone { path } => ("Choose a package", Some(format!("{path} was removed. Choose another package.").to_lowercase())),
+            Package::Gone { path } => ("Choose a package", Some(format!("{path} was removed. Choose another package."))),
         };
         assert_eq!((package(&self.h).as_str(), says(PACKAGE_REFUSED)), (shown, gone), "the package, {:?}", form.package);
         let busy = self.held.is_some();
-        assert_eq!((says(HELD).is_some(), said(&self.h, CREATE).unwrap().1), (busy, busy), "whether the project is busy");
+        let why_off = busy.then(|| "The project is busy".to_string());
+        assert_eq!((says(HELD), said(&self.h, CREATE).unwrap().1), (why_off, busy), "whether the project is busy");
         assert_eq!(keyboard(&self.h).as_deref(), Some(form.keyboard), "where the keyboard is");
-        let line = form
-            .list
-            .as_ref()
-            .map(|list| if list.typed.is_empty() { "type to filter".into() } else { format!("filter: {}", list.typed.to_lowercase()) });
+        let line = form.list.as_ref().map(|list| if list.typed.is_empty() { "Type to filter".into() } else { format!("Filter: {}", list.typed) });
         assert_eq!(says(&format!("{PACKAGE}.filter")), line, "the list's line");
         let offered = form.list.as_ref().map_or(Vec::new(), |list| self.now.narrowed(&list.typed));
         let drawn = rows(&self.h);
@@ -291,9 +296,10 @@ impl Walk {
         let diagrams: Vec<String> = self.now.plain.diagrams.keys().cloned().collect();
         let Some(d) = self.n.one(&diagrams) else { return };
         self.does(format!("{who}: opens {}", self.called(d)));
+        let shown = self.h.state().canvas.active;
         archforge_ui_egui::canvas::open(self.h.state_mut(), Uuid::parse(d).unwrap());
         self.h.run_steps(3);
-        if self.form.is_some() {
+        if self.form.is_some() && self.h.state().canvas.active != shown {
             self.met("another diagram opened over it");
         }
     }
@@ -369,6 +375,7 @@ impl Walk {
             4 => ("spaces around it", " Member ".into()),
             5 => ("a very long name", "Interlibrary loan ".repeat(8)),
             6 => ("another script", self.n.one(&["会員", "Член", "Κηπουρός"]).unwrap().to_string()),
+            7 if matches!(was, Name::Suggested { .. }) => ("the suggested name", was.text().to_string()),
             7..10 => ("a name of its package in other letters", self.a_name_there().unwrap_or("Guest".into())),
             _ => ("a free name", format!("Reader {}", self.fresh)),
         };
@@ -396,9 +403,7 @@ impl Walk {
     fn a_name_there(&mut self) -> Option<String> {
         let Package::Chosen { id, .. } = &self.form.as_ref()?.package else { return None };
         let there: Vec<&String> = self.now.plain.actors.values().filter(|a| a.package == *id).map(|a| &a.name).collect();
-        let name = self.n.one(&there)?;
-        let upper = name.to_uppercase();
-        Some(if upper == **name { name.to_lowercase() } else { upper })
+        self.n.one(&there).map(|name| in_other_letters(name))
     }
 
     fn edits(&mut self, what: &'static str, act: impl FnOnce(&mut Window), edit: impl FnOnce(&mut String)) {
@@ -483,6 +488,7 @@ impl Walk {
         let middle = [x + width / 2.0, y + height / 2.0];
         let off = [middle[0] - form.clicked[0], middle[1] - form.clicked[1]];
         assert!(off.iter().all(|off| off.abs() < 0.6), "in the middle of the click: {middle:?} for {:?}", form.clicked);
+        assert_eq!(self.now.objects, was.objects + 2, "the actor, its figure and no other object");
         let mut wanted = was.plain;
         wanted.actors.insert(id.clone(), Actor { name: form.name.text().into(), package: package.into(), says: String::new() });
         wanted.figures.insert(on, figure);
@@ -632,6 +638,7 @@ impl Walk {
             _ => (None, None),
         };
         let in_the_way = plain.actors.iter().find(|(_, a)| Some(&a.package) == chosen.as_ref() && Some(a.name.to_uppercase()) == typed);
+        let respelled = in_the_way.filter(|_| self.says_no()).map(|(id, a)| json!({ "actor": id, "name": in_other_letters(&a.name) }));
         let actor = in_the_way.map(|(id, _)| id).filter(|_| self.n.under(2) == 0).or_else(|| self.n.one(&actors)).cloned().unwrap_or_default();
         let any = self.n.one(&packages).unwrap().clone();
         let package = chosen.filter(|_| self.n.under(2) == 0).unwrap_or_else(|| any.clone());
@@ -639,6 +646,7 @@ impl Walk {
         let name = typed.filter(|_| self.n.under(3) == 0).unwrap_or_else(|| self.n.one(&ACTORS).unwrap().to_string());
         let folder = self.n.one(&PACKAGES).unwrap();
         let (what, command, params) = match self.n.under(46) {
+            0..12 if let Some(respelled) = respelled => ("respells the actor in the way", "uml.actor.rename", respelled),
             0..9 => ("adds an actor", "uml.actor.add", json!({ "package": package, "name": name })),
             9..12 => ("renames an actor", "uml.actor.rename", json!({ "actor": actor, "name": name })),
             12..15 => ("moves an actor", "uml.actor.move", json!({ "actor": actor, "package": package })),
@@ -726,11 +734,12 @@ impl Walk {
             end_hold(&mut self.h, &self.host, if way == "a restore" { "a version not read" } else { "a switch refused" });
             self.met("a switch refused");
         } else {
-            let without_its_package = |there: &&Model| {
-                let Some(Form { diagram, package: Package::Chosen { id, .. }, .. }) = &self.form else { return false };
-                there.plain.diagrams.contains_key(diagram) && there.path(id).is_none()
+            let lacks_what_the_form_stands_on = |there: &&Model| {
+                let Some(Form { diagram, package, .. }) = &self.form else { return false };
+                let gone = matches!(package, Package::Chosen { id, .. } if there.path(id).is_none());
+                gone || !there.plain.diagrams.contains_key(diagram)
             };
-            let without: Vec<&Model> = self.seen.iter().filter(without_its_package).collect();
+            let without: Vec<&Model> = self.seen.iter().filter(lacks_what_the_form_stands_on).collect();
             let from = if without.is_empty() || self.n.under(2) == 0 { self.seen.iter().collect() } else { without };
             let there = self.n.one(&from).unwrap().rows.clone();
             self.does(format!("{way} takes the model's place"));
@@ -744,10 +753,10 @@ impl Walk {
             self.past.clear();
             self.future.clear();
             self.met(way);
-            let chosen = matches!(self.form, Some(Form { package: Package::Chosen { .. }, .. }));
+            let (open, chosen) = (self.form.is_some(), matches!(self.form, Some(Form { package: Package::Chosen { .. }, .. })));
             self.follow();
             match &self.form {
-                None => self.met("another model without its diagram"),
+                None if open => self.met("another model without its diagram"),
                 Some(Form { package: Package::Gone { .. }, .. }) if chosen => self.met("another model without its package"),
                 _ => {}
             }
@@ -785,7 +794,7 @@ fn walks(first: u64, rounds: u64) -> Met {
     met
 }
 
-const STEPS: [&str; 76] = [
+const STEPS: [&str; 78] = [
     "Backspace",
     "Enter on no row",
     "Tab",
@@ -844,6 +853,7 @@ const STEPS: [&str; 76] = [
     "renames a diagram",
     "renames a package",
     "renames an actor",
+    "respells the actor in the way",
     "scrolled",
     "spaces around it",
     "the agent is refused",
@@ -854,6 +864,7 @@ const STEPS: [&str; 76] = [
     "the package has another path",
     "the package is gone",
     "the refused name is free again",
+    "the suggested name",
     "the suggestion is taken meanwhile",
     "the typed name is taken meanwhile",
     "typed",
