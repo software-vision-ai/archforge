@@ -152,6 +152,48 @@ fn the_manual_names_what_a_use_case_diagram_is_of() {
     assert!(manual.contains(&format!("UML use case diagram is of {of},")), "{of}");
 }
 
+fn words_of(class: &str) -> String {
+    let spaced: String = class.chars().flat_map(|c| [c.is_ascii_uppercase().then_some(' '), Some(c.to_ascii_lowercase())]).flatten().collect();
+    format!("{}s", spaced.trim_start())
+}
+
+fn listed<'a>(text: &'a str, before: &str, after: &str) -> std::collections::BTreeSet<&'a str> {
+    let rest = text.split_once(before).unwrap_or_else(|| panic!("nothing says {before:?}")).1;
+    let list = rest.split_once(after).unwrap_or_else(|| panic!("{before:?} goes on without {after:?}")).0;
+    list.split(", ").flat_map(|part| part.split(" and ")).collect()
+}
+
+#[test]
+fn every_text_names_just_what_a_use_case_diagram_shows() {
+    use archforge_diagram::Notation as _;
+    let universe = archforge_uml::universe().unwrap();
+    let shown: Vec<String> = universe
+        .classes()
+        .filter(|class| archforge_uml::UmlNotation.shows(archforge_uml::USE_CASE_DIAGRAM, *class))
+        .map(|class| words_of(&universe.class_name(class)))
+        .collect();
+    let elements: std::collections::BTreeSet<&str> = shown.iter().map(String::as_str).collect();
+    assert!(elements.contains("use cases"), "{elements:?}");
+    let all = infos().unwrap();
+    for (compact, place) in [(false, "diagram_place"), (true, "diagram.place")] {
+        let none = Recorder(std::cell::RefCell::new(Vec::new()));
+        let catalog = archforge_mcp::Catalog::new(&all, compact);
+        let init = archforge_mcp::handle(br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, &none, &catalog).unwrap();
+        let text = init["result"]["instructions"].as_str().unwrap();
+        assert_eq!(listed(text, "and shows only ", &format!(", which {place} puts on it")), elements, "compact {compact}");
+    }
+    let with_notes: std::collections::BTreeSet<&str> = elements.iter().copied().chain(["notes"]).collect();
+    for (chapter, text, before, after) in [
+        ("01", include_str!("../../../docs/manual/01-introduction.md"), "can have UML use case diagrams too, which show ", "."),
+        ("03", include_str!("../../../docs/manual/03-workspace.md"), "goals and system boundaries; for now it shows ", ")"),
+        ("05", include_str!("../../../docs/manual/05-uml-class-model.md"), "and the UML use case diagram, which shows ", "."),
+        ("07", include_str!("../../../docs/manual/07-agents.md"), "saying what the element is. The diagram shows ", ":"),
+    ] {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(listed(&text, before, after), with_notes, "chapter {chapter}");
+    }
+}
+
 struct Live(std::cell::RefCell<archforge_notations::Session>);
 
 impl archforge_mcp::Backend for Live {

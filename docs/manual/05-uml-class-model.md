@@ -2417,8 +2417,8 @@ may come from any package of the model, and it stays in its own. The same actor 
 case diagrams as you like. It stays one actor with one row in **Models**, so a new name shows on all of
 them at once. Dropped on a diagram that shows it already, the actor is not added again: the figure that
 is there is selected and brought into view, and the canvas says *Already on this diagram*. Any other
-diagram, and a use case diagram for any other element, refuses what it does not show and says so on the
-canvas.
+kind of diagram refuses an actor, and a use case diagram refuses an element of a kind it does not show; the
+canvas says so.
 
 <!-- picture: workspace-actor-figures light | Three actors on a use case diagram: Member, selected, with a note linked to it, Student member, and one whose long name takes three lines -->
 

@@ -634,9 +634,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   UML use case diagram is of a package, a model, a class, an association class, an interface, a
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
   Components, activities, interactions and state machines come from projects another tool made, as
-  Archforge does not make them yet. `diagram_add` refuses anything else, saying what the element is. The diagram shows
-  actors and notes for now: `diagram_place` puts an actor of any package on it and refuses any other
-  element. It is never its package's default diagram. Any other kind, the `uml.class` of
+  Archforge does not make them yet. `diagram_add` refuses anything else, saying what the element is. The
+  diagram shows actors, use cases and notes: `diagram_place` puts an actor of any package and a use case of
+  any owner on it and refuses any other element, and `diagram_note` adds a note. It is never its package's
+  default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
   takes its `type`, `class`, `package` or `object`, and makes a class diagram when it is left out.
