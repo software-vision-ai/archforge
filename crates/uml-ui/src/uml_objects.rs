@@ -278,17 +278,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         objects::classifiers_of(store, o).into_iter().filter_map(|c| Some((store.uuid(c).ok()?, name(store, c), Classifier::of(store, c)))).collect();
     let named = Subject { name: own, ..subject.clone() };
     archforge_shell_api::panels::name_field_cx(cx, ui, p, pos2(left, y), half, &named, "uml.object.rename", "object");
-    let package = archforge_shell_api::panels::path_select_field_cx(
-        cx,
-        ui,
-        p,
-        pos2(left + half + 8.0, y),
-        half,
-        PACKAGE_ID,
-        &tr("Package"),
-        &here,
-        menus::OBJECT_PACKAGE,
-    );
+    let package =
+        crate::uml_panel::package_select(cx, ui, p, pos2(left + half + 8.0, y), half, PACKAGE_ID, &tr("Package"), &here, menus::OBJECT_PACKAGE);
     y += 17.0 + FIELD + 18.0;
     let title = fmt(&tr("Classifiers · {n}"), &[("n", &classifiers.len().to_string())]);
     let add = Rect::from_min_size(pos2(r.right() - PAD - 28.0, y + 11.0), vec2(28.0, 28.0));

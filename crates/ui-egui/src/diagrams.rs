@@ -3,10 +3,10 @@ use std::collections::{BTreeSet, HashMap};
 use archforge_diagram::{DIAGRAM, diagram};
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid, Value};
-use egui::text::{CCursor, CCursorRange};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
+use archforge_shell_api::dialog::{frame, hold_keyboard, one_at_a_time, take_step, walk};
 pub use archforge_shell_api::editing::owner_of;
 
 use crate::home::{control, off_words};
@@ -151,23 +151,12 @@ impl NewDiagram {
             return;
         }
         let name = name();
-        let field = widgets::egui_id(NAME);
-        if name != self.name
-            && let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field)
-        {
-            let selected = state.cursor.char_range().filter(|_| ctx.memory(|m| m.has_focus(field)));
-            state.cursor.set_char_range(selected.map(|range| selected_in(range, &self.name, &name)));
-            state.store(ctx, field);
+        if name != self.name {
+            widgets::keep_selected(ctx, widgets::egui_id(NAME), &self.name, &name);
         }
         self.given = Some(Given::new(&name));
         self.name = name;
     }
-}
-
-fn selected_in(range: CCursorRange, before: &str, after: &str) -> CCursorRange {
-    let [was, is] = [before, after].map(|name| CCursor::end_of_str(name).index);
-    let at = |end: CCursor| CCursor::new(if end.index < was { end.index.min(is) } else { is });
-    CCursorRange::two(at(range.secondary), at(range.primary))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -905,7 +894,7 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         let own = ui.memory(|m| m.allows_interaction(ui.layer_id()));
         new_dialog_body(shell, ui, &p, &paint, window);
         if own {
-            crate::dialog_keys::one_at_a_time(ui.ctx(), shell.diagrams.new.is_some().then(|| widgets::egui_id(NAME)));
+            one_at_a_time(ui.ctx(), shell.diagrams.new.is_some().then(|| widgets::egui_id(NAME)));
         }
     });
 }
@@ -924,21 +913,6 @@ fn new_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &eg
         Some(Step::Details) => details_step(shell, ui, p, paint, window),
         None => {}
     }
-}
-
-fn dialog_frame(ui: &egui::Ui, paint: &egui::Painter, p: &Palette, window: Rect, size: Vec2, title: &str, step: &str) -> Rect {
-    let centre = window.center() - vec2(0.0, ((size.y - window.height()) / 2.0).max(0.0));
-    let dialog = Rect::from_center_size(centre, size);
-    ux::shadow(paint, dialog, 10.0, p.shadow);
-    paint.rect_filled(dialog, 10.0, p.surface);
-    paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    let width = Some((size.x - 40.0).max(0.0));
-    let drawn = ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, width);
-    ui.interact(drawn, widgets::egui_id("workspace.new-diagram.title"), Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
-    let drawn = ux::text(paint, dialog.min + vec2(20.0, 46.0), step, types::SMALL, p.text_secondary, width);
-    widgets::name_text(ui.interact(drawn, widgets::egui_id("workspace.new-diagram.step"), Sense::hover()), step);
-    dialog
 }
 
 fn back_button(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter, dialog: Rect) -> bool {
@@ -974,46 +948,6 @@ fn buttons(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter,
         x = b.left() - 8.0;
     }
     clicked
-}
-
-fn walk(ui: &egui::Ui, stops: &[egui::Id]) {
-    if !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
-        return;
-    }
-    let Some(by) = take_step(ui, false) else { return };
-    let focused = ui.memory(|m| m.focused());
-    let from = stops.iter().position(|stop| Some(*stop) == focused).map_or(if by > 0 { -1 } else { 0 }, usize::cast_signed);
-    let to = (from + by).rem_euclid(stops.len().cast_signed().max(1)).cast_unsigned();
-    ui.memory_mut(|m| {
-        m.move_focus(egui::FocusDirection::None);
-        if let Some(stop) = stops.get(to) {
-            m.request_focus(*stop);
-        }
-    });
-}
-
-fn take_step(ui: &egui::Ui, list: bool) -> Option<isize> {
-    let mut by = None;
-    ui.input_mut(|i| {
-        i.events.retain(|e| {
-            let step = step(e, list);
-            by = by.or(step);
-            step.is_none()
-        });
-    });
-    by
-}
-
-fn step(e: &egui::Event, list: bool) -> Option<isize> {
-    use egui::Key;
-    let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { return None };
-    match key {
-        Key::Tab if !modifiers.any() => Some(1),
-        Key::Tab if modifiers.shift_only() => Some(-1),
-        Key::ArrowDown if list => Some(1),
-        Key::ArrowUp if list => Some(-1),
-        _ => None,
-    }
 }
 
 pub(crate) const CARD: f32 = 196.0;
@@ -1092,7 +1026,7 @@ fn cards_step(
     let mut stops: Vec<egui::Id> = cards.iter().map(|c| widgets::egui_id(&c.id)).collect();
     stops.extend(back.then_some(BACK).into_iter().chain([CONTINUE, CANCEL]).map(widgets::egui_id));
     walk(ui, &stops);
-    let dialog = dialog_frame(ui, paint, p, window, vec2(laid.width, CARDS_TOP + laid.shown + CARDS_FOOT), title, step);
+    let dialog = frame(ui, p, "workspace.new-diagram", window, vec2(laid.width, CARDS_TOP + laid.shown + CARDS_FOOT), title, step);
     let mut asked = Asked::default();
     let here = shell.diagrams.new.as_ref().map(|n| (n.step, chosen, laid));
     let moved = shell.diagrams.new.as_mut().is_some_and(|n| std::mem::replace(&mut n.in_view, here) != here);
@@ -1278,7 +1212,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let typed = shell.diagrams.new.as_ref().is_some_and(|n| kind.types().iter().any(|t| Some(t.key) == n.ty));
     let step = if typed { tr("Step 3 of 3 · Name it and say what it is of") } else { tr("Step 2 of 2 · Name it and say what it is of") };
     let title = step_title(shell);
-    let dialog = dialog_frame(ui, paint, p, window, size, &title, &step);
+    let dialog = frame(ui, p, "workspace.new-diagram", window, size, &title, &step);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
@@ -1297,7 +1231,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     if !list {
         walk(ui, &[NAME, OWNER, BACK, CREATE, CANCEL].map(widgets::egui_id));
     } else if ui.memory(|m| m.allows_interaction(ui.layer_id())) {
-        new_diagram_owner::hold_keyboard(ui, OWNER);
+        hold_keyboard(ui, widgets::egui_id(OWNER));
         let by = take_step(ui, true);
         owners.take_keys(shell, ui, OWNER, &chosen, by);
     }

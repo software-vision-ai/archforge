@@ -108,6 +108,12 @@ pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
     }
 }
 
+pub(crate) fn narrowed_by(cx: &mut Ctx) -> Option<(String, bool)> {
+    let picker = &mut uml_mut(cx.notation_states)?.picker;
+    let changed = std::mem::take(&mut picker.opened) | std::mem::take(&mut picker.typed);
+    Some((picker.filter.text().to_string(), changed))
+}
+
 pub(crate) enum Picked {
     NotShown,
     Object(Uuid),

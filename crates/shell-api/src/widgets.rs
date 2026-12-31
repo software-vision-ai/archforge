@@ -1,5 +1,6 @@
 use archforge_engine::Revision;
 use archforge_mof::Uuid;
+use egui::text::{CCursor, CCursorRange};
 use egui::{Rect, Response, Ui};
 use serde::Serialize;
 
@@ -332,6 +333,20 @@ pub fn forget_typing(ctx: &egui::Context, field: egui::Id) {
         state.clear_undoer();
         state.store(ctx, field);
     }
+}
+
+pub fn keep_selected(ctx: &egui::Context, field: egui::Id, before: &str, after: &str) {
+    if let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field) {
+        let selected = state.cursor.char_range().filter(|_| ctx.memory(|m| m.has_focus(field)));
+        state.cursor.set_char_range(selected.map(|range| selected_in(range, before, after)));
+        state.store(ctx, field);
+    }
+}
+
+fn selected_in(range: CCursorRange, before: &str, after: &str) -> CCursorRange {
+    let [was, is] = [before, after].map(|name| CCursor::end_of_str(name).index);
+    let at = |end: CCursor| CCursor::new(if end.index < was { end.index.min(is) } else { is });
+    CCursorRange::two(at(range.secondary), at(range.primary))
 }
 
 pub fn typing_for(ctx: &egui::Context, field: egui::Id, of: Option<Uuid>) {

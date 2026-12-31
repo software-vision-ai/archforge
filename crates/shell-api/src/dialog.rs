@@ -1,6 +1,9 @@
-use crate::widgets;
-use egui::{Event, Key, RawInput};
 use std::collections::HashSet;
+
+use egui::{Event, Key, RawInput, Rect, Sense, Stroke, StrokeKind, Vec2, vec2};
+
+use crate::ux::{self, Palette, types};
+use crate::widgets;
 
 const ONCE: [Key; 3] = [Key::Enter, Key::Space, Key::Escape];
 
@@ -100,11 +103,11 @@ fn once(events: &mut Vec<Event>, counted: &HashSet<Key>, mut down: HashSet<Key>)
     });
 }
 
-pub(crate) fn install(ctx: &egui::Context) {
+pub fn install(ctx: &egui::Context) {
     ctx.add_plugin(OneByOne::default());
 }
 
-pub(crate) fn one_at_a_time(ctx: &egui::Context, field: Option<egui::Id>) {
+pub fn one_at_a_time(ctx: &egui::Context, field: Option<egui::Id>) {
     if let Some(keys) = ctx.plugin_opt::<OneByOne>() {
         let mut keys = keys.lock();
         keys.dialog = match field {
@@ -113,4 +116,69 @@ pub(crate) fn one_at_a_time(ctx: &egui::Context, field: Option<egui::Id>) {
             None => Dialog::Closed(2),
         };
     }
+}
+
+pub fn walk(ui: &egui::Ui, stops: &[egui::Id]) {
+    if !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
+        return;
+    }
+    let Some(by) = take_step(ui, false) else { return };
+    let focused = ui.memory(|m| m.focused());
+    let from = stops.iter().position(|stop| Some(*stop) == focused).map_or(if by > 0 { -1 } else { 0 }, usize::cast_signed);
+    let to = (from + by).rem_euclid(stops.len().cast_signed().max(1)).cast_unsigned();
+    ui.memory_mut(|m| {
+        m.move_focus(egui::FocusDirection::None);
+        if let Some(stop) = stops.get(to) {
+            m.request_focus(*stop);
+        }
+    });
+}
+
+pub fn take_step(ui: &egui::Ui, list: bool) -> Option<isize> {
+    let mut by = None;
+    ui.input_mut(|i| {
+        i.events.retain(|e| {
+            let step = step(e, list);
+            by = by.or(step);
+            step.is_none()
+        });
+    });
+    by
+}
+
+fn step(e: &egui::Event, list: bool) -> Option<isize> {
+    use egui::Key;
+    let egui::Event::Key { key, pressed: true, modifiers, .. } = e else { return None };
+    match key {
+        Key::Tab if !modifiers.any() => Some(1),
+        Key::Tab if modifiers.shift_only() => Some(-1),
+        Key::ArrowDown if list => Some(1),
+        Key::ArrowUp if list => Some(-1),
+        _ => None,
+    }
+}
+
+pub fn hold_keyboard(ui: &egui::Ui, id: egui::Id) {
+    ui.memory_mut(|m| {
+        m.move_focus(egui::FocusDirection::None);
+        if !m.has_focus(id) {
+            m.request_focus(id);
+        }
+    });
+}
+
+pub fn frame(ui: &egui::Ui, p: &Palette, id: &str, window: Rect, size: Vec2, title: &str, line: &str) -> Rect {
+    let paint = ui.painter();
+    let centre = window.center() - vec2(0.0, ((size.y - window.height()) / 2.0).max(0.0));
+    let dialog = Rect::from_center_size(centre, size);
+    ux::shadow(paint, dialog, 10.0, p.shadow);
+    paint.rect_filled(dialog, 10.0, p.surface);
+    paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
+    let width = Some((size.x - 40.0).max(0.0));
+    let drawn = ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, width);
+    ui.interact(drawn, widgets::egui_id(&format!("{id}.title")), Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, title));
+    let drawn = ux::text(paint, dialog.min + vec2(20.0, 46.0), line, types::SMALL, p.text_secondary, width);
+    widgets::name_text(ui.interact(drawn, widgets::egui_id(&format!("{id}.step")), Sense::hover()), line);
+    dialog
 }

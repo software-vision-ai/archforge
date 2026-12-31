@@ -16,7 +16,7 @@ use crate::i18n::{fmt, language, tr};
 use crate::kinds::{DiagramKind, Home, OwnerGone};
 use crate::notation_ui::{NotationUi, path_up};
 use crate::ux::{self, Icon, Palette, icons, types};
-use crate::widgets::{egui_id, row_name};
+use crate::widgets::row_name;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Of {
@@ -641,15 +641,6 @@ fn draw_shown(paint: &egui::Painter, p: &Palette, field: Rect, shown: &Shown) {
     let end = format!(" · {}", after(&path));
     let name = ux::text_mid(paint, x, y, &shown.name, types::SMALL, p.text, Some((room - wide(&end)).max(room / 3.0)));
     ux::text_mid(paint, name.right(), y, &end, types::SMALL, p.text, Some((x + room - name.right()).max(0.0)));
-}
-
-pub(crate) fn hold_keyboard(ui: &egui::Ui, id: &str) {
-    ui.memory_mut(|m| {
-        m.move_focus(egui::FocusDirection::None);
-        if !m.has_focus(egui_id(id)) {
-            m.request_focus(egui_id(id));
-        }
-    });
 }
 
 #[cfg(test)]

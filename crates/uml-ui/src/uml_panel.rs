@@ -11,8 +11,10 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
-    FIELD, PAD, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
+    self, FIELD, PAD, PATH_SEP, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx,
+    text_field_cx,
 };
+use archforge_shell_api::search::Typed;
 use archforge_shell_api::widgets;
 
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
@@ -729,12 +731,59 @@ pub fn package_parts(store: &Store, package: Obj) -> Vec<String> {
     path_parts(package, |p| archforge_uml::commands::package_of(store, p), |p| name(store, p))
 }
 
+#[allow(clippy::too_many_arguments, reason = "a select is drawn at its place, from its label and what is chosen")]
+pub(crate) fn package_select(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    at: egui::Pos2,
+    width: f32,
+    id: &str,
+    label: &str,
+    path: &[String],
+    menu: MenuId,
+) -> Rect {
+    let was_open = cx.panels.menu == Some(menu);
+    if was_open {
+        crate::uml_object_pick::take_keys(cx, ui);
+    }
+    let field = archforge_shell_api::panels::path_select_field_cx(cx, ui, p, at, width, id, label, path, menu);
+    if cx.panels.menu == Some(menu) && !was_open {
+        crate::uml_object_pick::open(cx);
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(id)));
+        ui.ctx().request_repaint();
+    }
+    field
+}
+
 pub(crate) fn package_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
+    let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
     let store = cx.session.as_ref()?.doc();
     let packages = archforge_uml::commands::all_packages(store).into_iter();
-    let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = packages.filter_map(|pk| Some((store.uuid(pk).ok()?, package_parts(store, pk)))).unzip();
-    let picked = archforge_shell_api::panels::menu_paths_cx(cx, ui, p, field, id, &paths, &ids)?;
-    ids.get(picked).copied()
+    let packages: Vec<(Uuid, Vec<String>)> = packages.filter_map(|pk| Some((store.uuid(pk).ok()?, package_parts(store, pk)))).collect();
+    let widest = panels::widest(ui, p, packages.iter().map(|(_, path)| path.join(PATH_SEP)));
+    let wanted = Typed::words(&filter.replace(PATH_SEP.trim(), " "));
+    let left = packages.into_iter().filter(|(_, path)| wanted.in_any(&path.iter().map(String::as_str).collect::<Vec<_>>()));
+    let (ids, paths): (Vec<Uuid>, Vec<Vec<String>>) = left.unzip();
+    if changed {
+        panels::menu_reach(cx.panels, id, (!filter.is_empty() && !ids.is_empty()).then_some(0));
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    }
+    let line = if filter.is_empty() { tr("Type to filter") } else { fmt(&tr("Filter: {text}"), &[("text", &filter)]) };
+    let menu = panels::Filtered {
+        line: &line,
+        typed: !filter.is_empty(),
+        items: &paths.iter().map(|path| path.join(PATH_SEP)).collect::<Vec<_>>(),
+        ids: &ids.iter().map(Uuid::to_string).collect::<Vec<_>>(),
+        item_parts: &paths,
+        widest,
+        none: &tr("No matches"),
+        ..panels::Filtered::default()
+    };
+    match panels::menu_held_cx(cx, ui, p, field, id, &menu) {
+        panels::Headed::Picked(row) => ids.get(row).copied(),
+        panels::Headed::Open | panels::Headed::Closed { .. } => None,
+    }
 }
 
 pub fn path_parts<T: Copy + Eq + std::hash::Hash>(start: T, parent: impl Fn(T) -> Option<T>, name: impl Fn(T) -> String) -> Vec<String> {
