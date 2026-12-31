@@ -35,7 +35,7 @@ the Diagrams explorer (`diagrams`: the model's folders and diagrams, each diagra
 types saying its type, the model behind the open diagram, the New diagram dialog from its `+` and
 the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
 picked from a list (`new_diagram_owner`, AR-992: the names alone, or, where the diagram kind tells its
-owners apart, each one's icon, path and kind, filtered as the list is typed into; once an agent removes
+owners apart, each one's icon, path and kind (`archforge-shell-api`'s `owner_names`), filtered as the list is typed into; once an agent removes
 the one picked, another is asked for where the kind asks, AR-993, else a new one takes its place;
 Properties show such a diagram's owner by the same path and kind, with the way to its row in Models,
 `diagram_context`),

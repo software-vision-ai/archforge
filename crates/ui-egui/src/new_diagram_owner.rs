@@ -1,10 +1,7 @@
-use std::borrow::Cow;
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
-
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid, name_key};
 use archforge_shell_api::menu_filter::MenuFilter;
+use archforge_shell_api::owner_names::{Face, Offer, OwnerNames, Step};
 use archforge_shell_api::panels::{Filtered, Headed, MenuKept, PATH_SEP, State, menu_held_cx, menu_reach};
 use archforge_shell_api::search::starts;
 use craft_i18n::Folded;
@@ -40,35 +37,6 @@ impl Of {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct Step {
-    of: Obj,
-    name: String,
-    unnamed: bool,
-    up: Option<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Offer {
-    id: Uuid,
-    step: usize,
-    face: Option<Face>,
-}
-
-impl Offer {
-    fn told(&self, step: usize) -> Option<&str> {
-        self.face.iter().flat_map(|face| &face.told).find(|(of, _)| *of == step).map(|(_, said)| said.as_str())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Face {
-    icon: &'static Icon,
-    word: usize,
-    alike: bool,
-    told: Vec<(usize, String)>,
-}
-
 const NEW: &str = "new";
 const HOME: &str = "home";
 
@@ -84,9 +52,7 @@ struct Rows {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Offered {
-    steps: Vec<Step>,
-    words: Vec<String>,
-    offers: Vec<Offer>,
+    names: OwnerNames,
     folded: Vec<Folded>,
     new: String,
     home: Option<Of>,
@@ -115,34 +81,6 @@ impl Shown {
     fn said(&self) -> String {
         row_name([self.name.as_str(), &self.word, &self.holders.join(PATH_SEP)])
     }
-}
-
-impl Step {
-    fn read(uis: &[&'static dyn NotationUi], store: &Store, of: Obj, up: Option<usize>) -> Step {
-        let name = archforge_core::name_of(store, of);
-        let unnamed = name.trim().is_empty();
-        let without = || crate::notation_ui::of(uis, store, of).and_then(|ui| ui.unnamed(store, of)).unwrap_or_else(|| tr("Unnamed"));
-        Step { of, name: if unnamed { without() } else { name }, unnamed, up }
-    }
-
-    fn in_full(&self, uis: &[&'static dyn NotationUi], store: &Store) -> Option<String> {
-        crate::notation_ui::of(uis, store, self.of).filter(|_| self.unnamed)?.unnamed_in_full(store, self.of)
-    }
-}
-
-fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<usize> {
-    let added: Vec<Obj> = path_up(store, o).take_while(|x| !places.contains_key(x)).collect();
-    let mut up = added.last().map_or(Some(o), |top| store.container(*top).ok().flatten().map(|(c, _)| c)).and_then(|c| places.get(&c).copied());
-    for of in added.into_iter().rev() {
-        places.insert(of, steps.len());
-        steps.push(Step::read(uis, store, of, up));
-        up = steps.len().checked_sub(1);
-    }
-    up
-}
-
-fn told_name(name: &str, by: &str) -> String {
-    fmt(&tr("{name} ({kind})"), &[("name", name), ("kind", by)])
 }
 
 fn end_of(key: &str) -> &str {
@@ -176,169 +114,20 @@ pub(crate) fn called(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn 
     if !owners.contains(&of) {
         owners.push(of);
     }
-    let read = Offered::read(uis, store, kind, alike(uis, store, of, owners));
+    let read = OwnerNames::read(uis, store, alike(uis, store, of, owners), kind.owner_face());
     let offer = read.offers.iter().find(|offer| read.steps.get(offer.step).is_some_and(|step| step.of == of))?;
     let face = offer.face.as_ref()?;
     Some(Called { path: read.path(offer), word: read.word(face).to_string(), icon: face.icon })
 }
 
 impl Offered {
-    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, owners: Vec<Obj>) -> Offered {
+    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
         let home = kind.home(store).and_then(|home| match home {
             Home::ToMake => Some(Of::Home(None)),
             Home::Made(o) => store.uuid(o).ok().map(|id| Of::Home(Some(id))),
         });
-        let mut read = Offered { new: kind.new_owner_in(store), home, told_apart: kind.owner_face().is_some(), ..Offered::default() };
-        let (mut places, mut words) = (HashMap::new(), HashMap::new());
-        for o in owners {
-            let Ok(id) = store.uuid(o) else { continue };
-            let Some(step) = (match kind.owner_face() {
-                Some(_) => step_of(&mut read.steps, &mut places, uis, store, o),
-                None => {
-                    read.steps.push(Step::read(uis, store, o, None));
-                    read.steps.len().checked_sub(1)
-                }
-            }) else {
-                continue;
-            };
-            let face = kind.owner_face().map(|face| {
-                let shown = face(store, o);
-                let word = *words.entry(shown.word).or_insert_with_key(|word: &String| {
-                    read.words.push(word.clone());
-                    read.words.len().saturating_sub(1)
-                });
-                Face { icon: shown.icon, word, alike: false, told: Vec::new() }
-            });
-            read.offers.push(Offer { id, step, face });
-        }
-        if let Some(face) = kind.owner_face() {
-            read.name_unnamed_in_full(uis, store);
-            let keys: Vec<String> = read.steps.iter().map(|step| name_key(&step.name)).collect();
-            read.tell_rows_apart(&keys, |o| face(store, o).word);
-            read.find_names_alike(&keys);
-        }
-        read
-    }
-
-    fn name_unnamed_in_full(&mut self, uis: &[&'static dyn NotationUi], store: &Store) {
-        let mut same: HashMap<(Option<usize>, &str), Vec<usize>> = HashMap::new();
-        for (i, step) in self.steps.iter().enumerate() {
-            same.entry((step.up, &step.name)).or_default().push(i);
-        }
-        let in_full = |i: &usize| Some((*i, self.steps.get(*i)?.in_full(uis, store)?));
-        let mut told: Vec<(usize, String)> = Vec::new();
-        for alike in same.into_values().filter(|same| same.len() > 1) {
-            let full: Vec<(usize, String)> = alike.iter().filter_map(in_full).collect();
-            if full.len() < alike.len() || full.iter().any(|(_, name)| full.first().is_some_and(|(_, first)| first != name)) {
-                told.extend(full);
-            }
-        }
-        for (i, full) in told {
-            if let Some(step) = self.steps.get_mut(i) {
-                step.name = full;
-            }
-        }
-    }
-
-    fn find_names_alike(&mut self, keys: &[String]) {
-        let called = |offer: &Offer| {
-            let word = offer.face.as_ref()?.word;
-            let numbered = offer.told(offer.step).map(|said| (Cow::from(name_key(said)), word));
-            Some([Some((Cow::from(keys.get(offer.step)?), word)), numbered])
-        };
-        let called: Vec<_> = self.offers.iter().map(|offer| called(offer).unwrap_or_default()).collect();
-        let mut same: HashMap<_, usize> = HashMap::new();
-        for name in called.iter().flatten().flatten() {
-            *same.entry(name).or_default() += 1;
-        }
-        for (offer, called) in self.offers.iter_mut().zip(&called) {
-            if let Some(face) = &mut offer.face {
-                face.alike = called.iter().flatten().any(|name| same.get(name).is_some_and(|n| *n > 1));
-            }
-        }
-    }
-
-    fn tell_rows_apart(&mut self, keys: &[String], kind_of: impl Fn(Obj) -> String) {
-        let mut reads: Vec<String> = Vec::with_capacity(self.steps.len());
-        for (step, key) in self.steps.iter().zip(keys) {
-            let up = step.up.and_then(|up| reads.get(up));
-            reads.push(up.map_or_else(|| key.clone(), |up| [up, key.as_str()].join(PATH_SEP)));
-        }
-        let mut alike: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
-        for (i, offer) in self.offers.iter().enumerate() {
-            if let (Some(reads), Some(face)) = (reads.get(offer.step), &offer.face) {
-                alike.entry((reads, face.word)).or_default().push(i);
-            }
-        }
-        let mut told: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
-        for same in alike.into_values().filter(|same| same.len() > 1) {
-            let paths: Vec<Vec<(usize, &Step, String)>> = (same.iter().filter_map(|i| self.offers.get(*i)))
-                .map(|offer| self.path_up(offer).map(|(i, step)| (i, step, kind_of(step.of))).collect())
-                .collect();
-            let one = paths.first().map(Vec::as_slice).unwrap_or_default();
-            let differ: Vec<bool> = (one.iter().enumerate())
-                .map(|(at, (.., kind))| paths.iter().any(|path| path.get(at).is_some_and(|(.., theirs)| theirs != kind)))
-                .collect();
-            for (i, path) in same.into_iter().zip(&paths) {
-                let holders = path.iter().zip(&differ).filter(|(_, differ)| **differ);
-                told.insert(i, holders.map(|((step, of, kind), _)| (*step, told_name(&of.name, kind))).collect());
-            }
-        }
-        if told.is_empty() {
-            return;
-        }
-        let read_with = |offer: &Offer, added: &[(usize, String)]| {
-            let name = |i: usize| match added.iter().find(|(step, _)| *step == i) {
-                Some((_, said)) => Cow::from(name_key(said)),
-                None => Cow::from(keys.get(i).map_or("", String::as_str)),
-            };
-            let mut path: Vec<Cow<str>> = self.path_up(offer).map(|(i, _)| name(i)).collect();
-            path.reverse();
-            path.join(PATH_SEP)
-        };
-        let mut said: HashMap<(Cow<str>, usize), (usize, u64)> = HashMap::new();
-        for (i, offer) in self.offers.iter().enumerate() {
-            let read = told.get(&i).map(|added| Cow::from(read_with(offer, added)));
-            if let (Some(read), Some(face)) = (read.or_else(|| reads.get(offer.step).map(Cow::from)), &offer.face) {
-                said.entry((read, face.word)).or_insert((0, 1)).0 += 1;
-            }
-        }
-        for (i, added) in &mut told {
-            let Some((offer, face)) = self.offers.get(*i).and_then(|offer| Some((offer, offer.face.as_ref()?))) else { continue };
-            let read = (Cow::from(read_with(offer, added)), face.word);
-            let Some((_, first)) = said.get(&read).copied().filter(|(rows, _)| *rows > 1) else { continue };
-            let name = self.steps.get(offer.step).map_or("", |step| step.name.as_str());
-            for n in first.. {
-                added.push((offer.step, told_name(name, &n.to_string())));
-                let numbered = (Cow::from(read_with(offer, added)), face.word);
-                if let Entry::Vacant(free) = said.entry(numbered) {
-                    free.insert((1, 1));
-                    said.entry(read).and_modify(|(_, next)| *next = n.saturating_add(1));
-                    break;
-                }
-                added.pop();
-            }
-        }
-        for (i, told) in told {
-            if let Some(face) = self.offers.get_mut(i).and_then(|o| o.face.as_mut()) {
-                face.told = told;
-            }
-        }
-    }
-
-    fn path_up<'a>(&'a self, offer: &Offer) -> impl Iterator<Item = (usize, &'a Step)> {
-        let at = |i: Option<usize>| i.and_then(|i| Some((i, self.steps.get(i)?)));
-        std::iter::successors(at(Some(offer.step)), move |(_, step)| at(step.up))
-    }
-
-    fn path(&self, offer: &Offer) -> Vec<String> {
-        let mut path: Vec<String> = self.path_up(offer).map(|(i, _)| self.name(offer, i).to_string()).collect();
-        path.reverse();
-        path
-    }
-
-    fn name<'a>(&'a self, offer: &'a Offer, step: usize) -> &'a str {
-        offer.told(step).or_else(|| self.steps.get(step).map(|step| step.name.as_str())).unwrap_or_default()
+        let names = OwnerNames::read(uis, store, kind.owners(store), kind.owner_face());
+        Offered { names, folded: Vec::new(), new: kind.new_owner_in(store), home, told_apart: kind.owner_face().is_some() }
     }
 
     fn choice(&self, id: Option<Uuid>) -> Of {
@@ -354,49 +143,45 @@ impl Offered {
             Of::New | Of::Home(None) => Some(&self.new),
             Of::Gone(_) => None,
             Of::Element(id) | Of::Home(Some(id)) => {
-                let offer = self.offers.iter().find(|o| o.id == *id)?;
-                self.steps.get(offer.step).filter(|step| !step.unnamed).map(|step| step.name.as_str())
+                let offer = self.names.offers.iter().find(|o| o.id == *id)?;
+                self.names.steps.get(offer.step).filter(|step| !step.unnamed).map(|step| step.name.as_str())
             }
         }
     }
 
     fn called(&self, id: Uuid) -> Option<String> {
-        let offer = self.offers.iter().find(|o| o.id == id)?;
-        let names = |o: &Offer| [self.steps.get(o.step).map(|step| name_key(&step.name)), o.told(o.step).map(name_key)];
+        let offer = self.names.offers.iter().find(|o| o.id == id)?;
+        let names = |o: &Offer| [self.names.steps.get(o.step).map(|step| name_key(&step.name)), o.told(o.step).map(name_key)];
         let own = names(offer);
-        let mut others = self.offers.iter().filter(|o| o.id != id);
+        let mut others = self.names.offers.iter().filter(|o| o.id != id);
         let namesake = others.any(|o| names(o).iter().flatten().any(|name| own.iter().flatten().any(|own| own == name)));
         match offer.face.as_ref().filter(|_| namesake) {
-            Some(face) => Some(row_name([self.path(offer).join(PATH_SEP).as_str(), self.word(face)])),
-            None => self.steps.get(offer.step).map(|step| step.name.clone()),
+            Some(face) => Some(row_name([self.names.path(offer).join(PATH_SEP).as_str(), self.names.word(face)])),
+            None => self.names.steps.get(offer.step).map(|step| step.name.clone()),
         }
-    }
-
-    fn word(&self, face: &Face) -> &str {
-        self.words.get(face.word).map_or("", String::as_str)
     }
 
     fn fold_names(&mut self) {
         if self.told_apart && self.folded.is_empty() {
-            self.folded = self.steps.iter().map(|step| fold(&step.name)).collect();
+            self.folded = self.names.steps.iter().map(|step| fold(&step.name)).collect();
         }
     }
 
     fn found(&self, wanted: &Typed) -> Vec<usize> {
-        let mut tops = self.steps.iter().enumerate().filter(|(_, step)| step.up.is_none()).map(|(i, _)| i);
+        let mut tops = self.names.steps.iter().enumerate().filter(|(_, step)| step.up.is_none()).map(|(i, _)| i);
         let top = tops.next().filter(|_| tops.next().is_none());
-        let words: Vec<Folded> = self.words.iter().map(|word| fold(word)).collect();
-        let mut found = vec![(true, false); self.offers.len()];
+        let words: Vec<Folded> = self.names.words.iter().map(|word| fold(word)).collect();
+        let mut found = vec![(true, false); self.names.offers.len()];
         for word in wanted.each() {
             let holds = |text: &Folded| starts(text, word).next().is_some();
             let in_top = top.and_then(|top| self.folded.get(top)).is_some_and(holds);
             let in_words: Vec<bool> = words.iter().map(holds).collect();
-            let mut on_path: Vec<bool> = Vec::with_capacity(self.steps.len());
-            for (i, (step, name)) in self.steps.iter().zip(&self.folded).enumerate() {
+            let mut on_path: Vec<bool> = Vec::with_capacity(self.names.steps.len());
+            for (i, (step, name)) in self.names.steps.iter().zip(&self.folded).enumerate() {
                 let above = step.up.and_then(|up| on_path.get(up)).copied().unwrap_or_default();
                 on_path.push(above || (Some(i) != top && holds(name)));
             }
-            for (offer, (all, past)) in self.offers.iter().zip(&mut found) {
+            for (offer, (all, past)) in self.names.offers.iter().zip(&mut found) {
                 let in_face =
                     |face: &Face| in_words.get(face.word).copied().unwrap_or_default() || face.told.iter().any(|(_, said)| holds(&fold(said)));
                 let here = on_path.get(offer.step).copied().unwrap_or_default() || offer.face.as_ref().is_some_and(in_face);
@@ -405,7 +190,7 @@ impl Offered {
             }
         }
         let answers = |(i, (offer, (all, past))): (usize, (&Offer, &(bool, bool)))| (*all && (*past || Some(offer.step) == top)).then_some(i);
-        self.offers.iter().zip(&found).enumerate().filter_map(answers).collect()
+        self.names.offers.iter().zip(&found).enumerate().filter_map(answers).collect()
     }
 }
 
@@ -418,7 +203,7 @@ impl Owners {
             return None;
         }
         let earlier = std::mem::replace(&mut self.read_for, read_for);
-        let before = std::mem::replace(&mut self.offered, Offered::read(uis, store, kind, kind.owners(store)));
+        let before = std::mem::replace(&mut self.offered, Offered::read(uis, store, kind));
         self.narrowed = false;
         earlier.map(|_| Before(before))
     }
@@ -430,7 +215,7 @@ impl Owners {
     }
 
     pub(crate) fn first(&self) -> Option<Uuid> {
-        self.offered.offers.first().map(|o| o.id)
+        self.offered.names.offers.first().map(|o| o.id)
     }
 
     pub(crate) fn choice(&self, id: Option<Uuid>) -> Of {
@@ -455,25 +240,25 @@ impl Owners {
     fn narrow(&mut self) {
         let wanted = Typed::words(&self.filter.text().replace(['›', '·'], " "));
         let left = if wanted.is_empty() {
-            (0..self.offered.offers.len()).collect()
+            (0..self.offered.names.offers.len()).collect()
         } else {
             self.offered.fold_names();
             self.offered.found(&wanted)
         };
         let of: Vec<Option<usize>> = left.into_iter().map(Some).chain(wanted.in_any(&[&self.offered.new]).then_some(None)).collect();
         let mut rows = Rows::default();
-        for offer in of.iter().map(|i| i.and_then(|i| self.offered.offers.get(i))) {
+        for offer in of.iter().map(|i| i.and_then(|i| self.offered.names.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
-            let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.path(o)).unwrap_or_default();
+            let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.names.path(o)).unwrap_or_default();
             rows.ids.push(known_by(&self.offered.choice(offer.map(|o| o.id))));
             rows.items.push(if parts.is_empty() {
-                offer.map_or(self.offered.new.as_str(), |o| self.offered.name(o, o.step)).to_string()
+                offer.map_or(self.offered.new.as_str(), |o| self.offered.names.name(o, o.step)).to_string()
             } else {
                 parts.join(PATH_SEP)
             });
             rows.parts.push(parts);
             if self.offered.told_apart {
-                rows.words.push(face.map(|f| self.offered.word(f).to_string()).unwrap_or_default());
+                rows.words.push(face.map(|f| self.offered.names.word(f).to_string()).unwrap_or_default());
                 rows.icons.push(face.map_or(&icons::PLUS, |f| f.icon));
             }
         }
@@ -499,16 +284,16 @@ impl Owners {
         if let Of::Gone(gone) = chosen {
             return plain(&gone.ask, true);
         }
-        let Some(offer) = chosen.element().and_then(|id| self.offered.offers.iter().find(|o| o.id == id)) else {
+        let Some(offer) = chosen.element().and_then(|id| self.offered.names.offers.iter().find(|o| o.id == id)) else {
             return plain(&self.offered.new, false);
         };
-        let (face, mut path) = (offer.face.as_ref(), self.offered.path(offer));
-        let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.offered.word(f)]));
+        let (face, mut path) = (offer.face.as_ref(), self.offered.names.path(offer));
+        let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.offered.names.word(f)]));
         path.pop();
         Shown {
-            name: self.offered.name(offer, offer.step).to_string(),
+            name: self.offered.names.name(offer, offer.step).to_string(),
             asks: false,
-            word: face.map(|f| self.offered.word(f).to_string()).unwrap_or_default(),
+            word: face.map(|f| self.offered.names.word(f).to_string()).unwrap_or_default(),
             holders: if face.is_some_and(|f| f.alike) { path } else { Vec::new() },
             whole,
         }
@@ -576,7 +361,7 @@ impl Owners {
             Headed::Closed { outside } => Asked::Close { outside },
             Headed::Picked(row) => {
                 let of = self.rows.of.get(row).copied().flatten();
-                Asked::Pick(self.choice(of.and_then(|i| self.offered.offers.get(i)).map(|o| o.id)))
+                Asked::Pick(self.choice(of.and_then(|i| self.offered.names.offers.get(i)).map(|o| o.id)))
             }
         }
     }
@@ -645,6 +430,8 @@ fn draw_shown(paint: &egui::Painter, p: &Palette, field: Rect, shown: &Shown) {
 
 #[cfg(test)]
 mod tests {
+    use archforge_shell_api::owner_names::told_name;
+
     use super::*;
 
     #[test]
