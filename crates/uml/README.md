@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and nothing else yet, have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
@@ -719,7 +719,8 @@ of `CLASSIFIERS`, so it types nothing and joins no relationship, object, templat
 `nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
 classifiers alone; `nesting::owners` gives all owners of an element from the root down, whichever way each holds the next.
 Removing a classifier removes the use cases inside it at any depth with the includes and extends at them; removing a
-package hands them up. No diagram shows one yet.
+package hands them up. A use case diagram shows one as an ellipse, `card` giving its name in `Tone::Ellipse` and `outline` the curve, and every
+other kind refuses it; a figure is a node like any other, so a move to another owner leaves it as it is.
 
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`

@@ -12,7 +12,7 @@ they go to, with Properties for their name, description and Owner (AR-1072), its
 (`uml_use_cases`, AR-973), rows of the package or classifier that owns them, after a package's actors and before a
 classifier's nested classifiers and members, at any depth, made by `+` in a package and by New inside in every element that may own one,
 found by name with their whole path, with Properties for their name, description, Owner, which is read and not picked,
-and their subjects, each a row that selects it, and no drop for a dragged one yet, its objects, rows
+and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by no other row yet, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
@@ -37,11 +37,13 @@ the stored merges that make a model invalid as stored for the shell's banner, ea
 AR-991: its card and words, and how New diagram makes one, of any element the model's
 one rule takes (`archforge_uml::contexts`), each with its icon and the word for its kind, AR-992, which
 the question before one goes names with it; what New diagram says once the one chosen is removed,
-AR-993; an actor on it as a stick figure with its name under it, `uml_actor_draw`, both where
+AR-993; its figures, `uml_figures`, each a `Figure`, the one table of the step that places it, its shape and where its name goes: an actor on it as a stick figure with its name under it, both where
 `archforge_diagram::figure::stick` has room for them, which is where a note's link ends, the name broken by
 `stick_lines` as wide as the font really draws it, the figure and each line drawn a `CardPart`, by which a press
 takes what is seen, dragged from Models,
-moved, resized, renamed on its name and selected like any card, AR-1073; its Actor tool, whose click opens New actor,
+moved, resized, renamed on its name and selected like any card, AR-1073; a use case on it as an ellipse with its name
+inside, broken by `archforge_diagram::figure::inscribed` at the widths the font has at a zoom of 1, its `CardPart` in the shape
+of the curve, so that a press beside it is the canvas's, AR-973; its Actor tool, whose click opens New actor,
 `uml_new_actor`, AR-972: the form's name, suggested or typed, and its package, chosen or gone, followed in the model on
 each frame, and one undo step for the actor and its figure once Create is pressed) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its

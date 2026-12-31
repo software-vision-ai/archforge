@@ -1339,8 +1339,13 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   cases of one owner, or without an owner those of the whole model, each with its id, name, description, owner,
   `path` from the root package down to its owner, subjects, extension points, includes and extends.
   `uml_package_list` counts each package's own `use_cases`. A use case is no classifier here, as an actor is
-  none, and it is refused in the same places, saying it is a use case. No diagram shows one yet, so
-  `diagram_place` refuses it on every kind of diagram.
+  none, and it is refused in the same places, saying it is a use case.
+  `diagram_place` shows it on a UML use case diagram as an ellipse with its name inside, 240 by 92 unless a size
+  is given, once on each diagram and on as many of them as needed, whatever owns it; `diagram_get` gives its
+  node with the use case's id as `element` and its name as `title`. `diagram_move`, `diagram_resize`,
+  `diagram_style` and `diagram_arrange` change that one diagram, `diagram_unplace` takes the ellipse off it and
+  keeps the use case, and a batch of `uml_use_case_add` and `diagram_place` is one undo step. Every other kind of
+  diagram refuses a use case.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied
