@@ -143,7 +143,11 @@ pub(super) fn as_before(h: &Harness<'static, Shell>, rows: &archforge_mof::rows:
 }
 
 pub(super) fn back_on_the_canvas(h: &Harness<'static, Shell>, at: &str) {
-    assert!(!is_open(h), "{at}: the form is closed");
+    closed(h, NAME, at);
+}
+
+pub(super) fn closed(h: &Harness<'static, Shell>, name: &str, at: &str) {
+    assert!(!ids(h).iter().any(|id| id == name), "{at}: the form is closed");
     let canvas = &h.state().canvas;
     assert_eq!((canvas.tool, canvas.focused), (Tool::Select, true), "{at}");
     assert_eq!(h.ctx.memory(|m| m.focused()), None, "{at}: no field has the keyboard");

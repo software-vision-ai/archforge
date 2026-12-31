@@ -3,7 +3,8 @@ use super::actors::{added, agent, row};
 use super::effective::cut_short;
 use super::new_actor::{Made, ROOMS, SERVICES, SHOP, SWITCHES, Window};
 use super::new_actor::{
-    a_project_with_goals, as_before, diagram_of, figures, free_spot, goes_to, has_keyboard, rows_under, switched_with, undo_label, value, wheel,
+    a_project_with_goals, as_before, closed, diagram_of, figures, free_spot, goes_to, has_keyboard, rows_under, switched_with, undo_label, value,
+    wheel,
 };
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, doc, library, prepared, reopened, run, select, tap, typed, undo};
@@ -111,7 +112,7 @@ fn one(owner: &str, name: &str) -> Vec<(String, String)> {
     vec![(owner.to_string(), name.to_string())]
 }
 
-fn taken(name: &str) -> String {
+pub(super) fn taken(name: &str) -> String {
     format!("There is a use case named {name} already. You can drag it in from Models.")
 }
 
@@ -135,10 +136,7 @@ fn pick(h: &mut Window, wanted: &str) {
 }
 
 fn back_on_the_canvas(h: &Window, at: &str) {
-    assert!(!is_open(h), "{at}: the form is closed");
-    let canvas = &h.state().canvas;
-    assert_eq!((canvas.tool, canvas.focused), (Tool::Select, true), "{at}");
-    assert_eq!(h.ctx.memory(|m| m.focused()), None, "{at}: no field has the keyboard");
+    closed(h, NAME, at);
 }
 
 fn refused(h: &Window, id: &str) -> bool {
