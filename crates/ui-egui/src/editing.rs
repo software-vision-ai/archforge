@@ -564,7 +564,10 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
             if let Some(id) = select_first {
                 select(shell, vec![id]);
             }
-            shell.canvas.gesture = Some(gesture);
+            match gesture {
+                Gesture::Connect { .. } => shell.canvas.start_line(gesture),
+                _ => shell.canvas.gesture = Some(gesture),
+            }
         }
         Action::Commit => commit(shell, view, d, pointer, shift, resp.rect),
         Action::Place(tool, x, y) => {
@@ -1145,6 +1148,7 @@ pub(crate) fn overlays(
     if let Some((note, rect)) = note
         && shell.canvas.gesture.is_none()
         && shell.canvas.note_edit.is_none()
+        && !shell.canvas.connecting()
     {
         link_handle(shell, ui, p, r, rect, note);
     }
@@ -1153,6 +1157,7 @@ pub(crate) fn overlays(
     }
     if let Some(kind) = kind
         && shell.canvas.gesture.is_none()
+        && !shell.canvas.connecting()
     {
         line_ends(shell, ui, p, r, view, d, kind);
     }
@@ -1253,7 +1258,7 @@ fn line_end_handles(
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = shell.session.as_ref().map(|s| s.token())
         {
-            shell.canvas.gesture = Some(Gesture::Reconnect { element, source, fixed, at });
+            shell.canvas.start_line(Gesture::Reconnect { element, source, fixed, at });
         }
     }
 }
@@ -1276,7 +1281,7 @@ fn adorners(
     let connects: Vec<&'static str> = kind.tools().iter().filter(|t| t.use_ == crate::kinds::ToolUse::Connect).map(|t| t.key).collect();
     let second = shell.session.as_ref().and_then(|s| s.doc().by_uuid(entity).and_then(|e| kind.adorner(s.doc(), e)));
     let mut boxes = Vec::new();
-    if !connects.is_empty() {
+    if !connects.is_empty() && !shell.canvas.connecting() {
         boxes.push(("connect", &icons::ADORN_CONNECT, "Connect", pos2(rect.right() + ADORNER_GAP, rect.top() - ADORNER - 6.0), true));
     }
     if let Some((key, hint)) = second {
@@ -1307,7 +1312,7 @@ fn adorners(
             };
             if let Some(tool) = connects.iter().copied().find(|tool| problem(tool).is_none()) {
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|o| o.is_finite()).unwrap_or(b.center());
-                shell.canvas.gesture = Some(Gesture::Connect { tool, from_node: node, from });
+                shell.canvas.start_line(Gesture::Connect { tool, from_node: node, from });
             } else {
                 shell.canvas.notice = connects.first().and_then(|tool| problem(tool));
             }

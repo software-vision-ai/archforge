@@ -575,6 +575,14 @@ impl State {
         order
     }
 
+    pub fn connecting(&self) -> bool {
+        matches!(self.tool, Tool::Connect(_))
+    }
+
+    pub fn start_line(&mut self, gesture: crate::editing::Gesture) {
+        (self.notice, self.gesture) = (None, Some(gesture));
+    }
+
     pub fn inspecting_effective(&self) -> bool {
         let shown = self.active.and_then(|tab| self.effective.get(&tab));
         shown.is_some_and(|v| matches!(v.showing, crate::effective::Showing::Effective { .. }))
@@ -686,6 +694,9 @@ pub fn settle_view(state: &mut State, next: Option<Uuid>) {
     state.shown = None;
     if state.active == next {
         return;
+    }
+    if state.connecting() {
+        state.tool = Tool::Select;
     }
     let new = next.is_some_and(|n| !state.tabs.contains(&n));
     state.settled = state.settled.wrapping_add(1);

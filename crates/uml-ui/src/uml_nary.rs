@@ -512,7 +512,7 @@ pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: V
         let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|at| r.contains(*at));
         draw_draft(cx, &paint, p, view, d, pointer);
     }
-    if cx.canvas.gesture.is_none() {
+    if cx.canvas.gesture.is_none() && !cx.canvas.connecting() {
         leg_handles(cx, ui, p, r, view, d);
     }
     if let Some((at, a)) = uml(cx.notation_states).and_then(|uml| uml.nary_menu) {
@@ -577,7 +577,7 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = cx.session.as_ref().map(|s| s.token())
         {
-            cx.canvas.gesture = Some(archforge_shell_api::editing::Gesture::Reconnect { element: end, source: false, fixed, at });
+            cx.canvas.start_line(archforge_shell_api::editing::Gesture::Reconnect { element: end, source: false, fixed, at });
         }
     }
 }
@@ -600,18 +600,17 @@ pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below:
 pub(crate) fn draw_hint(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32, main: &str, keys: &str) {
     let paint = ui.painter().with_clip_rect(r);
     let room = (r.width() - 32.0 - 24.0).max(0.0);
-    let main_g = ux::galley(&paint, main, types::SMALL, p.surface, Some(room));
-    let keys_room = (room - main_g.size().x - 10.0).max(0.0);
-    let keys_g = (keys_room > 40.0).then(|| ux::galley(&paint, keys, types::SMALL, p.text_muted, Some(keys_room)));
-    let width = 12.0 + main_g.size().x + keys_g.as_ref().map_or(0.0, |g| 10.0 + g.size().x) + 12.0;
-    let bar = Rect::from_min_size(pos2(r.center().x - width / 2.0, r.top() + 12.0 + below), vec2(width, 33.0));
+    let [main_g, keys_g] = [(main, p.surface), (keys, p.text_muted)].map(|(text, ink)| ux::galley_rows(&paint, text, types::SMALL, ink, Some(room), 3));
+    let (first, then) = (main_g.size(), keys_g.size());
+    let beside = first.x + 10.0 + then.x <= room;
+    let (size, after) =
+        if beside { (vec2(first.x + 10.0 + then.x, first.y), vec2(first.x + 10.0, 0.0)) } else { (vec2(first.x.max(then.x), first.y + then.y), vec2(0.0, first.y)) };
+    let bar = Rect::from_min_size(pos2(r.center().x - size.x / 2.0 - 12.0, r.top() + 12.0 + below), vec2(size.x + 24.0, size.y + 33.0 - types::SMALL.line));
     ux::shadow(&paint, bar, 8.0, p.shadow);
     paint.rect_filled(bar, 8.0, p.text);
-    let main_w = main_g.size().x;
-    paint.galley(pos2(bar.left() + 12.0, bar.center().y - main_g.size().y / 2.0), main_g, p.surface.into());
-    if let Some(g) = keys_g {
-        paint.galley(pos2(bar.left() + 12.0 + main_w + 10.0, bar.center().y - g.size().y / 2.0), g, p.text_muted.into());
-    }
+    let at = bar.center() - size / 2.0;
+    paint.galley(at, main_g, p.surface.into());
+    paint.galley(at + after, keys_g, p.text_muted.into());
     widgets::record_visible(ui, cx.registry, "workspace.canvas.gestureHint", "status", bar);
 }
 
