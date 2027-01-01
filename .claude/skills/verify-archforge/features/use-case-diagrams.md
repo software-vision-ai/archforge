@@ -751,8 +751,7 @@ package.
     `.newInside.component`: `Component 1` with its name open. Type `desk` and Enter: the field stays with the reason
     under it. `Kiosk` in its place is taken, and the row stands after `Desk`. A new class of the name `KIOSK` is refused
     in the same way.
-  - On `Kiosk`, New inside ▸ Use case, `Scan the book`: its row is under `Kiosk`. The menu has Use case first, and the
-    four nested kinds greyed with the reason.
+  - On `Kiosk`, New inside ▸ Use case, `Scan the book`: its row is under `Kiosk`. The menu has Use case alone.
   - Select `Kiosk`: `Component · … › Services`, Name, `workspace.properties.component.owner`, Description, and
     `Scan the book` under Owned use cases. `$V exec uml.use-case.subject.add` with `Lend a book` and `Kiosk`: the row
     is under Use cases offered at once, and a click on it selects it.

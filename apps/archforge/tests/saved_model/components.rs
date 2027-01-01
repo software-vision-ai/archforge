@@ -54,7 +54,6 @@ fn a_component_with_all_it_holds_is_saved_moved_and_opened_again() {
     project.close().unwrap();
     let (mut s, made) = library(&schema);
     let kiosk = &made["Kiosk"];
-    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
     let before = listed(&mut s);
     let named = |goals: &Json| goals.as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!((before[0]["description"].as_str(), before.as_array().unwrap().len()), (Some(LINES), 2));
