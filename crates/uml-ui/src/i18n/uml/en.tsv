@@ -676,6 +676,14 @@ str		An enumeration is a data type and joins no association	An enumeration is a 
 str		A data type joins no association	A data type joins no association
 str		A primitive type joins no association	A primitive type joins no association
 str		An association class joins only classes	An association class joins only classes
+str		UML associates an actor only with a use case, a component or a class	UML associates an actor only with a use case, a component or a class
+str		UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor	UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor
+str		An association with an actor or a use case has exactly two ends in UML	An association with an actor or a use case has exactly two ends in UML
+str		This end moves only onto another element of its own kind	This end moves only onto another element of its own kind
+str		An association of an actor and a use case has no direction and no aggregation	An association of an actor and a use case has no direction and no aggregation
+str		This actor and this use case are associated already	This actor and this use case are associated already
+str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.
+str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.
 str		An interface specializes only an interface	An interface specializes only an interface
 str		A class cannot specialize an interface	A class cannot specialize an interface
 str		An enumeration specializes only an enumeration	An enumeration specializes only an enumeration

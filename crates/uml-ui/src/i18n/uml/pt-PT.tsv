@@ -677,6 +677,14 @@ str		An enumeration is a data type and joins no association	Uma enumeração é 
 str		A data type joins no association	Um tipo de dados não faz parte de nenhuma associação
 str		A primitive type joins no association	Um tipo primitivo não faz parte de nenhuma associação
 str		An association class joins only classes	Uma classe de associação só liga classes
+str		UML associates an actor only with a use case, a component or a class	A UML só associa um ator a um caso de uso, a um componente ou a uma classe
+str		UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor	A UML permite esta associação, mas o Archforge só associa um ator a um caso de uso e um caso de uso a um ator
+str		An association with an actor or a use case has exactly two ends in UML	Uma associação com um ator ou um caso de uso tem exatamente duas pontas em UML
+str		This end moves only onto another element of its own kind	Esta ponta só se move para outro elemento do mesmo tipo
+str		An association of an actor and a use case has no direction and no aggregation	Uma associação de um ator e um caso de uso não tem direção nem agregação
+str		This actor and this use case are associated already	Este ator e este caso de uso já estão associados
+str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} e {other} estão associados, ou ficariam, e {subject} seria um sujeito de ambos. A UML não permite um sujeito comum a casos de uso associados.
+str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} está associado a si próprio, ou ficaria, e {subject} seria o seu sujeito. A UML não permite um sujeito comum a casos de uso associados.
 str		An interface specializes only an interface	Uma interface só especializa uma interface
 str		A class cannot specialize an interface	Uma classe não pode especializar uma interface
 str		An enumeration specializes only an enumeration	Uma enumeração só especializa uma enumeração

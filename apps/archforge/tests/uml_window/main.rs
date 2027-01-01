@@ -40,6 +40,7 @@ mod new_diagram;
 mod new_use_case;
 mod objects;
 mod panels;
+mod participations;
 mod profiles;
 mod properties;
 mod properties_keys;
