@@ -998,15 +998,27 @@ fn wrong_end(store: &Store, which: &str, end: Obj, needs: &str) -> String {
     format!("the realization's existing {which} end {id} is of kind {is}; it must be {needs}")
 }
 
-fn association_move_refusal(store: &Store, p: &Params, a: Obj, c: Obj, [end, other]: [Obj; 2], at: End) -> Option<CommandError> {
-    let [was, stays] = [end, other].map(|e| one(store, e, typed_element::TYPE));
-    if ![was, stays, Some(c)].into_iter().flatten().any(|o| participations::takes_part(store, o)) {
-        return match classifier_of(store, p, "class") {
-            Ok(c) => association_end_refusal(store, "class", at, c),
+struct Move {
+    end: Obj,
+    onto: Obj,
+    at: End,
+    key: &'static str,
+}
+
+fn association_move_refusal(store: &Store, p: &Params, a: Obj, ends: [Obj; 2], moves: &[Move]) -> Option<CommandError> {
+    let was = ends.map(|e| one(store, e, typed_element::TYPE));
+    if !was.into_iter().flatten().chain(moves.iter().map(|m| m.onto)).any(|o| participations::takes_part(store, o)) {
+        return moves.iter().find_map(|m| match classifier_of(store, p, m.key) {
+            Ok(c) => association_end_refusal(store, m.key, m.at, c),
             Err(refused) => Some(refused),
-        };
+        });
     }
-    participations::move_problem(store, a, end, c).map(|problem| problem.refusal(store, "class", c, stays.unwrap_or(c)))
+    let now = |end: Obj| moves.iter().find(|m| m.end == end).map(|m| m.onto).or_else(|| one(store, end, typed_element::TYPE));
+    let [Some(one), Some(other)] = ends.map(now) else { return None };
+    let problem = participations::ends_problem(store, a, [(ends[0], one), (ends[1], other)])?;
+    let about = |m: &&Move| matches!(problem, participations::Problem::KeepsKind(onto) if onto == m.onto);
+    let key = moves.iter().find(about).or(moves.first()).map_or("class", |m| m.key);
+    Some(problem.refusal(store, key, one, other))
 }
 
 fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
@@ -1038,9 +1050,14 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     } else {
         classifier_of(ctx.doc, p, "class")?
     };
+    let second = match p.str("other") {
+        Some(_) if class == ASSOCIATION => Some(participations::end_of(ctx.doc, p, "other")?),
+        Some(_) => return Err(refuse_unseen("other", "only an association moves both ends in one edit")),
+        None => None,
+    };
     let mut dropped: Vec<Json> = Vec::new();
     if crate::is_association(class) {
-        let at = if source { End::Source } else { End::Target };
+        let (at, across) = if source { (End::Source, End::Target) } else { (End::Target, End::Source) };
         if class == ASSOCIATION_CLASS
             && let Some(refused) = association_class_end_refusal(ctx.doc, "class", at, c, Some(r))
         {
@@ -1048,14 +1065,18 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         }
         let ends = ends_of(ctx.doc, r, key)?;
         let (end, other) = if source { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
+        let first = Move { end, onto: c, at, key: "class" };
+        let moves: Vec<Move> = [first].into_iter().chain(second.map(|onto| Move { end: other, onto, at: across, key: "other" })).collect();
         if class == ASSOCIATION {
-            association_move_refusal(ctx.doc, p, r, c, [end, other], at).map_or(Ok(()), Err)?;
+            association_move_refusal(ctx.doc, p, r, [end, other], &moves).map_or(Ok(()), Err)?;
         }
-        if let Some(refused) = crate::objects::retype_refusal(ctx.doc, "class", end, Some(c)) {
-            return Err(refused);
+        for m in &moves {
+            if let Some(refused) = crate::objects::retype_refusal(ctx.doc, m.key, m.end, Some(m.onto)) {
+                return Err(refused);
+            }
+            own_end(ctx.doc, r, m.end)?;
+            crate::modifiers::set_type(ctx.doc, m.end, Some(m.onto))?;
         }
-        own_end(ctx.doc, r, end)?;
-        crate::modifiers::set_type(ctx.doc, end, Some(c))?;
         for e in ends {
             for (list, t) in crate::modifiers::drop_stale(ctx.doc, e)? {
                 dropped.push(json!({ "end": uuid_of(ctx.doc, e)?, "list": list, "id": uuid_of(ctx.doc, t)?, "name": name_of(ctx.doc, t) }));
@@ -1393,6 +1414,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "relationship: string; the association's, generalization's, dependency's, interface realization's, association class's or template binding's id\n",
                 "end: string, source|target; the end to move: the classifier it was drawn from (the specific one, the client, the implementing class, the bound element) or to; of an association with an actor or a use case, its from or its to as uml.relationship.list gives them, whichever it was made from: the actor is the source of each one that uml.association.add makes, while one that a file has may start with the use case\n",
                 "class: string; the id of the class, interface, enumeration, data type or primitive type the end moves to; an association's end never moves to an enumeration, a data type or a primitive type, and one between classes never to a component; between an actor and a use case, the actor's end moves only to another actor and the use case's only to another use case, never to a pair associated already; an association that a file has between other kinds keeps the kind at each end, a class and a component being one; refused when it would join two use cases with a subject in common; a generalization in a generalization set keeps its ends, refused naming its sets; a generalization's end keeps its rules: an interface specializes only an interface, a class never one, an enumeration only an enumeration, a data type only a data type, a primitive type only a primitive type, a built-in type nothing, and the general end never moves onto a final classifier; a realization's source is a class and its target an interface, the class realizing it once; an association class's ends move only onto a class or another association class; a template binding's source moves onto another class, interface or data type of the template's kind, keeping its arguments, and its target onto another template only when every parameter of that one has a default (else uml.template-binding.set gives the template with its arguments); a moved association's ends drop what they subset or redefine that the rules no longer allow, listed under dropped in the result; a dependency's end moves onto a package as well, of the model, never so that it joins one client to one supplier that another dependency of just those two ends joins already; dropped back on the end it has, with its expected_revision and its kept ends checked as for any move, it changes nothing in the model and is selected\n",
+                "other: string?; the id of the element that an association's other end moves to in the same edit, by the same rules; only the two ends that result count, so a pair is free though one of the two moves alone would make a pair associated already; left out or null, the other end stays; refused for any other relationship\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed to move a dependency's end, refused when left out, null or not the revision the model is at; for any other relationship checked whenever given, and left out or null not checked"
             ),
             has_reconnect_ends,

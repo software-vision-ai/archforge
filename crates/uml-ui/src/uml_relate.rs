@@ -1127,7 +1127,7 @@ pub fn multiplicity_problem(e: &archforge_uml::members::MultiplicityError) -> St
     crate::uml_said::multiplicity_said(e.fault())
 }
 
-fn aggregation(store: &Store, end: Obj) -> usize {
+pub(crate) fn aggregation(store: &Store, end: Obj) -> usize {
     match store.get(end, archforge_uml::property::AGGREGATION) {
         Ok(archforge_mof::Value::Enum(i)) => (i as usize).min(2),
         _ => 0,
