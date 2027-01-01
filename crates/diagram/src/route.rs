@@ -739,7 +739,8 @@ mod tests {
     #[test]
     fn a_bend_right_on_a_cards_border_ends_the_line_there() {
         let card = r(300.0, 0.0, 100.0, 50.0);
-        for (q, other) in [((350.0, 0.0), (300.0, -300.0)), ((350.0, 50.0), (300.0, 300.0)), ((300.0, 25.0), (0.0, 0.0)), ((400.0, 25.0), (600.0, 0.0))]
+        for (q, other) in
+            [((350.0, 0.0), (300.0, -300.0)), ((350.0, 50.0), (300.0, 300.0)), ((300.0, 25.0), (0.0, 0.0)), ((400.0, 25.0), (600.0, 0.0))]
         {
             let other = r(other.0, other.1, 100.0, 50.0);
             for way in [Way::RightAngled, Way::Avoiding, Way::Curved] {

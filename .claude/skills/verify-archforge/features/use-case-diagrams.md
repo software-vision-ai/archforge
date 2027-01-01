@@ -132,8 +132,7 @@ that own use cases and offer them, which no diagram shows yet.
   actor's, so a rename shows on every diagram at once. A note's link ends at the figure or, from below, at
   its name, and a click anywhere on it takes the link, also in the empty margin of the figure's node, which
   begins right beside each line of the name. Links go by the lines the name is reckoned to take, so
-  under a name that needs fewer, `Notification Coordinator` or one in Arabic, a line from below ends one or two
-  lines lower. What else shows through that margin, another figure, the letters of its name or a note, is
+  under a name in Arabic, which can need fewer, a line from below ends one or two lines lower. What else shows through that margin, another figure, the letters of its name or a note, is
   taken there too, whichever was placed later, and elsewhere in it the figure. Zooming and dragging never break a
   name anew. A double click on the figure's name, F2 on the one
   figure selected, and Properties all rename, and a name taken or blank is refused under the field, which
