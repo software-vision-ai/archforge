@@ -101,7 +101,7 @@ pub mod values;
 
 use std::sync::Arc;
 
-use archforge_diagram::figure::{Card, Line, stick};
+use archforge_diagram::figure::{Card, Line, STICK_ARMS, STICK_SIZE, stick};
 use archforge_diagram::grid::Outline;
 use archforge_diagram::{LineRole, Notation, ProjectView, Rect};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
@@ -264,7 +264,8 @@ impl Notation for UmlNotation {
         match store.class_of(element).ok()? {
             c if c == ACTOR => {
                 let placed = stick(&archforge_core::name_of(store, element), at);
-                Some(Outline { name: placed.name.into_iter().filter(|line| line.width > 0.0).collect(), ..Outline::whole(placed.figure) })
+                let name = placed.name.into_iter().filter(|line| line.width > 0.0).collect();
+                Some(Outline { name, level: f64::from(STICK_ARMS / STICK_SIZE.1), ..Outline::whole(placed.figure) })
             }
             c if c == USE_CASE => Some(Outline::ellipse(*at)),
             _ => None,

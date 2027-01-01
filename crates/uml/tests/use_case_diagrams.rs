@@ -541,6 +541,47 @@ fn within(o: &Outline, by: f64, (x, y): (f64, f64)) -> bool {
 }
 
 #[test]
+fn a_lone_line_runs_level_and_leaves_an_actor_at_the_arms() {
+    use archforge_diagram::Grid;
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let member = run(&mut s, "uml.actor.add", json!({ "package": sales, "name": "Member" }));
+    let goal = run(&mut s, "uml.use-case.add", json!({ "owner": sales, "name": "Lend" }));
+    let a = run(&mut s, "uml.association.add", json!({ "from": member, "to": goal }));
+    let place = |s: &mut S, o: &str| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": 0, "y": 0 }));
+    let (actor, ellipse) = (place(&mut s, &member), place(&mut s, &goal));
+    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    let view = ProjectView::new(ALONE);
+    let (mut level, mut upright, mut was) = (0, 0, (0, 0));
+    for avoid in [true, false] {
+        run(&mut s, "diagram.style", json!({ "ids": [d], "routing": "right-angled", "avoid": avoid }));
+        for (x, y) in (-60_i32..=60).step_by(4).flat_map(|by| [(300, by), (-380, by), (by - 34, 300), (by - 34, -240)]) {
+            run(&mut s, "diagram.move", json!({ "nodes": [ellipse], "dx": x - was.0, "dy": y - was.1 }));
+            was = (x, y);
+            let st = s.doc();
+            let grid = Grid::build_drawn(st, &view, at(&s, &d));
+            let line = grid.line(archforge_diagram::commands::edges_showing(st, at(&s, &d), at(&s, &a))[0]).unwrap();
+            let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap().body);
+            let beside = x.abs() > 200;
+            let jogs = line.windows(2).map(|w| if beside { w[0].1 - w[1].1 } else { w[0].0 - w[1].0 }).map(f64::abs);
+            let jog = jogs.fold(0.0, f64::max);
+            assert!(!(1e-6..=12.0).contains(&jog), "{avoid} {x}, {y}: a step of {jog} in {line:?}");
+            let arms = from.y + 32.0;
+            if beside && (to.center().1 - arms).abs() <= 20.0 {
+                level += 1;
+                assert_eq!(line.len(), 2, "{avoid} {x}, {y}: {line:?}");
+                assert!(!avoid || (line[0].1 - arms).abs() < 1e-3, "{x}, {y}: {line:?} at the arms, {arms}");
+            } else if !beside && (to.center().0 - from.center().0).abs() <= 50.0 {
+                upright += 1;
+                assert_eq!(line.len(), 2, "{avoid} {x}, {y}: {line:?}");
+            }
+        }
+    }
+    assert!(level > 30 && upright > 60, "{level} level, {upright} upright");
+}
+
+#[test]
 fn a_line_ends_at_the_figure_the_name_or_the_curve_however_it_runs() {
     use archforge_diagram::{Grid, NODE, Routing, Way, diagram as on, node, point, style};
     let mut s = session();

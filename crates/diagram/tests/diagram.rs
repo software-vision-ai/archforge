@@ -725,8 +725,9 @@ fn a_hidden_line_takes_no_place_at_its_boxes() {
     let st = s.doc();
     let (d, e) = (obj(st, &sm.diagram), obj(st, &sm.edge));
     let rect = |n| grid::bounds_of(st, n);
-    assert!(archforge_diagram::route::spreads(st, d, |_| false, rect).contains_key(&e));
-    assert!(!archforge_diagram::route::spreads(st, d, |x| x == e, rect).contains_key(&e), "no place for a hidden line");
+    let card = |n| grid::Outline::whole(rect(n));
+    assert!(archforge_diagram::route::spreads(st, d, |_| false, card).contains_key(&e));
+    assert!(!archforge_diagram::route::spreads(st, d, |x| x == e, card).contains_key(&e), "no place for a hidden line");
     let drawn = Grid::build_by(st, d, |_| false, |_| LineRole::Own, rect);
     let hiding = Grid::build_by(st, d, |_| false, |x| if x == e { LineRole::Hidden } else { LineRole::Own }, rect);
     let all = Rect::new(-5000.0, -5000.0, 10_000.0, 10_000.0);

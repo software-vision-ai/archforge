@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -13,6 +13,7 @@ pub const MARGIN: f64 = 16.0;
 const BEND: f64 = 48.0;
 const REACH: f64 = 240.0;
 const SHARED: f64 = 8.0;
+const SLIDE: f64 = 0.25;
 const MAX_LINES: usize = 400;
 const CURVE_STEPS: usize = 24;
 const REMEMBERED: usize = 4096;
@@ -110,37 +111,60 @@ pub fn way_of(store: &Store, e: Obj) -> Way {
     }
 }
 
-pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl Fn(Obj) -> Rect) -> HashMap<Obj, (f64, f64)> {
+pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, outline: impl Fn(Obj) -> Outline) -> HashMap<Obj, (f64, f64)> {
     let ends = |x: Obj| {
         let at = |p| store.get(x, p).ok().and_then(|v| v.as_ref());
         at(edge::SOURCE).zip(at(edge::TARGET)).filter(|(a, b)| a != b && at(edge::ELEMENT).is_some())
     };
     let mut groups: HashMap<(Obj, Side), Vec<(f64, Obj, usize)>> = HashMap::new();
-    let mut rects: HashMap<Obj, Rect> = HashMap::new();
-    let mut rect_of = |n: Obj| *rects.entry(n).or_insert_with(|| rect(n));
+    let mut outlines: HashMap<Obj, Outline> = HashMap::new();
+    let mut shaped: Vec<(Obj, [Obj; 2], bool)> = Vec::new();
     for e in store.list(d, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|e| !hidden(*e)) {
         let Some((s, t)) = ends(e) else { continue };
-        let (rs, rt) = (rect_of(s), rect_of(t));
+        let [(rs, ws), (rt, wt)] = [s, t].map(|n| {
+            let o = outlines.entry(n).or_insert_with(|| outline(n));
+            (o.extent(), o.is_whole())
+        });
         for (end, own, other) in [(0, (s, rs), rt), (1, (t, rt), rs)] {
             if let Some((side, _)) = facing(&own.1, &other) {
                 let (cx, cy) = centre(&other);
-                let along = if matches!(side, Side::Top | Side::Bottom) { cx } else { cy };
-                groups.entry((own.0, side)).or_default().push((along, e, end));
+                groups.entry((own.0, side)).or_default().push((if side.flat() { cy } else { cx }, e, end));
+                if end == 0 && !ws && !wt {
+                    shaped.push((e, [s, t], side.flat()));
+                }
             }
         }
     }
     let mut out: HashMap<Obj, (f64, f64)> = HashMap::new();
-    for mut group in groups.into_values() {
+    let mut alone: HashSet<(Obj, usize)> = HashSet::new();
+    for ((n, side), mut group) in groups {
         group.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)).then(p.2.cmp(&q.2)));
+        let middle = outlines.get(&n).filter(|_| side.flat()).map_or(0.5, |o| o.level);
         let n = group.len();
         for (k, (_, e, end)) in group.into_iter().enumerate() {
-            let at = if n > 1 { 0.2 + 0.6 * k as f64 / (n - 1) as f64 } else { 0.5 };
+            let at = if n > 1 { 0.2 + 0.6 * k as f64 / (n - 1) as f64 } else { middle };
+            if n == 1 {
+                alone.insert((e, end));
+            }
             let slot = out.entry(e).or_insert((0.5, 0.5));
             if end == 0 {
                 slot.0 = at;
             } else {
                 slot.1 = at;
             }
+        }
+    }
+    for (e, ends, flat) in shaped {
+        let Some(at) = out.get_mut(&e) else { continue };
+        let span = |n: Obj| outlines.get(&n).map_or((0.0, 0.0), |o| if flat { (o.body.y, o.body.height) } else { (o.body.x, o.body.width) });
+        let [(from, long), (to, far)] = ends.map(span);
+        let source = ((to + far * at.1 - from) / long, at.0, long, alone.contains(&(e, 0)));
+        let target = ((from + long * at.0 - to) / far, at.1, far, alone.contains(&(e, 1)));
+        let slides = |(there, here, _, alone): (f64, f64, f64, bool)| alone && (there - here).abs() <= SLIDE;
+        if slides(target) && (target.2 >= source.2 || !slides(source)) {
+            at.1 = target.0;
+        } else if slides(source) {
+            at.0 = source.0;
         }
     }
     out

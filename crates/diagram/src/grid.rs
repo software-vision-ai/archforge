@@ -120,11 +120,16 @@ pub struct Outline {
     pub body: Rect,
     pub shape: Shape,
     pub name: Vec<Rect>,
+    pub level: f64,
 }
 
 impl Outline {
     pub fn whole(rect: Rect) -> Outline {
-        Outline { body: rect, shape: Shape::Box, name: Vec::new() }
+        Outline { body: rect, shape: Shape::Box, name: Vec::new(), level: 0.5 }
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.shape == Shape::Box && self.name.is_empty()
     }
 
     pub fn ellipse(rect: Rect) -> Outline {
@@ -151,7 +156,7 @@ impl Outline {
 
     pub fn down(&self, x: f64) -> Option<(f64, f64)> {
         let turned = |r: &Rect| Rect::new(r.y, r.x, r.height, r.width);
-        Outline { body: turned(&self.body), shape: self.shape, name: self.name.iter().map(turned).collect() }.across(x)
+        Outline { body: turned(&self.body), name: self.name.iter().map(turned).collect(), ..*self }.across(x)
     }
 
     pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
@@ -371,8 +376,8 @@ impl Grid {
             }
         }
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
-        let extent = |n: Obj| index_of.get(&n).and_then(|i| nodes.get(*i)).map_or_else(|| bounds(n), |item| item.outline.extent());
-        let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), extent);
+        let drawn = |n: Obj| index_of.get(&n).and_then(|i| nodes.get(*i)).map_or_else(|| Outline::whole(bounds(n)), |item| item.outline.clone());
+        let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), drawn);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden.contains(e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let item_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i));

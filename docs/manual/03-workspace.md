@@ -107,8 +107,9 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it shows actors, use cases, the lines between them and notes). Choose a card, with
-   a click or the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
+   goals and system boundaries; for now it shows actors, use cases, the associations between them and
+   notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
+   double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
 

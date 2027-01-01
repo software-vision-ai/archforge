@@ -186,6 +186,7 @@ pub enum Tone {
 }
 
 pub const STICK_SIZE: (f32, f32) = (44.0, 74.0);
+pub const STICK_ARMS: f32 = 32.0;
 pub const STICK_LINE: f32 = 2.0;
 pub const STICK_NAME_GAP: f32 = 12.0;
 pub const STICK_NAME_SIZE: f32 = 15.0;

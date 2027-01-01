@@ -1,4 +1,4 @@
-use archforge_diagram::figure::{ELLIPSE_LINE, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, inscribed, stick, stick_lines};
+use archforge_diagram::figure::{ELLIPSE_LINE, STICK_ARMS, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, inscribed, stick, stick_lines};
 use archforge_diagram::grid::{Shape, chord};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store};
@@ -104,7 +104,7 @@ fn draw_stick(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
     let design = at.height() / STICK_SIZE.1;
     let scale = design.min((at.height() - stroke.width) / 70.0).min((at.width() - stroke.width) / 38.0).max(0.0);
     let q = |x: f32, y: f32| at.center() + (vec2(x, y) - vec2(STICK_SIZE.0, STICK_SIZE.1) / 2.0) * scale;
-    let (hip, hands, feet) = (q(22.0, 48.0), [q(3.0, 32.0), q(41.0, 32.0)], [q(6.0, 72.0), q(38.0, 72.0)]);
+    let (hip, hands, feet) = (q(22.0, 48.0), [q(3.0, STICK_ARMS), q(41.0, STICK_ARMS)], [q(6.0, 72.0), q(38.0, 72.0)]);
     paint.line_segment([q(22.0, 21.0), hip], stroke);
     paint.line_segment(hands, stroke);
     paint.add(egui::Shape::line(vec![feet[0], hip, feet[1]], stroke));

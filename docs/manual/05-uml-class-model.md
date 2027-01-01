@@ -3471,8 +3471,9 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors, use cases, the associations between them and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
-drawn. Of what a UML model holds, Archforge supports the following.
+actors, use cases, the associations between them and notes. UML's other diagrams, such as sequence
+or state machine diagrams, are not drawn. Of what a UML model holds, Archforge supports the
+following.
 
 | Area | What Archforge supports |
 |---|---|
