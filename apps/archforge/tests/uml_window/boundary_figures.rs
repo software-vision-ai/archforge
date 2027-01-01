@@ -354,6 +354,23 @@ fn a_boundary_lies_behind_what_stands_in_it_whenever_it_was_placed() {
 }
 
 #[test]
+fn a_goal_an_agent_nests_in_a_boundary_is_taken_like_any_other() {
+    in_both_appearances(|theme| {
+        let (Systems { mut h, desk, lend, lending, .. }, [frame, _]) = boundaries(theme);
+        let nested = json!({ "diagram": lending, "element": lend, "parent": frame, "x": 200, "y": 160 });
+        let goal = run(&mut h, "diagram.place", nested);
+        select(&mut h, &[]);
+        let (oval, away) = (rect_of(&h, &node_id(&goal)), empty(&h));
+        click(&mut h, oval.center());
+        assert_eq!(selected(&h), std::slice::from_ref(&lend), "{theme:?}");
+        click(&mut h, away);
+        let outside = vec2(rect_of(&h, &node_id(&frame)).right() + 20.0, oval.center().y).to_pos2();
+        drag(&mut h, outside, oval.center());
+        assert_eq!(selected(&h), [desk.clone(), lend.clone()], "{theme:?}: a marquee over both takes both");
+    });
+}
+
+#[test]
 fn tools_rows_and_notes_are_put_down_inside_a_boundary() {
     in_both_appearances(|theme| {
         let (Systems { mut h, made, desk, lend, lending, .. }, [frame, _]) = boundaries(theme);
@@ -659,6 +676,13 @@ fn a_long_name_ends_in_an_ellipsis_inside_the_rectangle() {
     });
 }
 
+fn default_swatch(h: &Window, group: &str) -> Color32 {
+    let at = rect_of(h, &format!("workspace.appearance.{group}.diagram")).center();
+    let filled =
+        |s: &egui::Shape| if let egui::Shape::Circle(c) = s { (c.fill.a() > 0 && c.center.distance(at) < 0.5).then_some(c.fill) } else { None };
+    painted_in_order(h).iter().find_map(filled).unwrap()
+}
+
 fn marked(h: &Window, theme: ThemeKind) -> Vec<usize> {
     let tint = Color32::from(palette(theme.is_dark()).accent_tint);
     let at = |i: usize| rect_of(h, &format!("workspace.appearance.border-width.{i}"));
@@ -684,6 +708,8 @@ fn a_boundary_takes_colours_and_a_width_of_its_own() {
         assert_eq!(seen(&mut h, &nodes[0]), (plain(theme), ink), "{theme:?}: nothing behind it, the canvas shows through");
         assert_eq!(marked(&h, theme), Vec::<usize>::new(), "{theme:?}: none of the four until it is given one");
         assert_eq!(look(&h, &nodes[0]).ink, Color32::from(p.accent), "{theme:?}: selected");
+        let defaults = ["fill", "border", "text"].map(|group| default_swatch(&h, group));
+        assert_eq!(defaults, [p.canvas, p.text_secondary, p.text].map(Color32::from), "{theme:?}: the defaults are what it is drawn with");
         let on_fill = Color32::from(palette(false).text);
         let mut looks = vec![(plain(theme), ink)];
         for swatch in ["fill.2", "border.2", "text.1", "border-width.3"] {

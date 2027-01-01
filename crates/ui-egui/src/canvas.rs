@@ -889,7 +889,7 @@ fn draw_node(
             k.card_extras(paint, d, c, registry, ui);
         }
     }
-    let e = element.filter(|e| d.problems.contains_key(e) && d.grid.depth(n) != Depth::Ground)?;
+    let e = element.filter(|e| d.problems.contains_key(e))?;
     Some((rect.right_top() + vec2(-2.0, 2.0), id?, store.uuid(e).ok()?, e, false))
 }
 
