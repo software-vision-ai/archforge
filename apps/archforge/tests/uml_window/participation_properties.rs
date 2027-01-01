@@ -544,8 +544,8 @@ fn an_actor_and_a_use_case_list_their_associations() {
             select(&mut h, &[&made["Scan the book"]]);
         }
         assert!(painted_has(&h, "Associations · 2"), "{theme:?}");
-        for told in ["Commerce platform › Services · Association", "Commerce platform › Shop · Association"] {
-            assert!(painted(&h).iter().any(|t| t == told), "{theme:?}: two of one name: {told} in {:?}", painted(&h));
+        for told in ["… › Services", "… › Shop"] {
+            assert!(painted_has(&h, told), "{theme:?}: two of one name: {told} in {:?}", painted(&h));
         }
     });
 }
@@ -584,6 +584,7 @@ fn associations_that_only_a_file_has_are_listed_and_read_true() {
             st.push(helps, u::association::OWNED_END, Value::Ref(third)).unwrap();
             three = st.uuid(helps).unwrap().to_string();
             joined(st, kept, [lend, scan], "comes before");
+            joined(st, kept, [member, lend], "borrows again");
             joined(st, kept, [member, desk], "stands at").0
         });
         let services = "Commerce platform › Services";
@@ -593,7 +594,10 @@ fn associations_that_only_a_file_has_are_listed_and_read_true() {
         {
             assert!(rows.contains(&row), "{theme:?}: {row} in {rows:?}");
         }
-        assert!(painted_has(&h, "Associations · 4"), "{theme:?}");
+        assert!(painted_has(&h, "Associations · 5"), "{theme:?}");
+        for told in ["borrows", "borrows again"] {
+            assert!(painted(&h).iter().any(|t| t == told), "{theme:?}: two of one pair: {told} in {:?}", painted(&h));
+        }
         select(&mut h, &[&made["Lend a book"]]);
         let rows = listed_at(&h);
         assert!(rows.contains(&format!("Scan the book · Association · comes before · {services} › Desk")), "{theme:?}: {rows:?}");

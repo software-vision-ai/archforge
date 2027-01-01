@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use archforge_engine::{EngineError, Revision};
 use archforge_mof::{Obj, Store, Uuid, name_key};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, language, tr};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{Detail, MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
@@ -424,11 +426,19 @@ fn take_away(cx: &mut Ctx, id: Uuid, given: &Given) {
     cx.panels.notice = out.err().map(|e| refusal(cx.notation_uis, &e));
 }
 
+#[derive(Debug)]
+pub struct Listed {
+    of: (Obj, Revision, &'static str),
+    rows: Vec<Row>,
+}
+
+#[derive(Debug)]
 struct Row {
     id: Uuid,
+    control: String,
     name: String,
     icon: &'static Icon,
-    note: String,
+    note: Vec<String>,
     said: String,
 }
 
@@ -449,22 +459,33 @@ fn rows(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Vec<Row> {
         out.push((id, names, first, archforge_core::name_of(store, a)));
     }
     out.sort_by_cached_key(|(id, name, ..)| (name_key(name), *id));
-    let keys: Vec<String> = out.iter().map(|(_, name, ..)| name_key(name)).collect();
-    let alike = |i: usize| {
-        let same = |j: Option<usize>| j.and_then(|j| keys.get(j)).is_some() && j.and_then(|j| keys.get(j)) == keys.get(i);
-        same(i.checked_sub(1)) || same(i.checked_add(1))
+    let placed: Vec<(String, Vec<String>)> =
+        out.iter().map(|(_, name, other, _)| (name_key(name), crate::uml_use_cases::owner_path(store, *other))).collect();
+    let mut named: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut together: BTreeMap<&(String, Vec<String>), usize> = BTreeMap::new();
+    for at in &placed {
+        *named.entry(&at.0).or_default() += 1;
+        *together.entry(at).or_default() += 1;
+    }
+    let row = |((id, name, other, called), at): ((Uuid, String, Obj, String), &(String, Vec<String>))| {
+        let alone = named.get(at.0.as_str()) == Some(&1);
+        let note = match together.get(at) {
+            Some(1) if !alone => at.1.clone(),
+            Some(2..) if !called.is_empty() => vec![called.clone()],
+            _ => vec![word.clone()],
+        };
+        let said = row_name([name.as_str(), &word, &called, &at.1.join(PATH_SEP)]);
+        Row { id, control: format!("{ROWS}.{id}"), name, icon: face(store, other).icon, note, said }
     };
-    let row = |(i, (id, name, other, called)): (usize, (Uuid, String, Obj, String))| {
-        let path = crate::uml_use_cases::owner_path(store, other).join(PATH_SEP);
-        let told = if alike(i) { row_name([path.as_str(), &called]) } else { String::new() };
-        let said = row_name([name.as_str(), &word, &called, &path]);
-        Row { id, name, icon: face(store, other).icon, note: row_name([told.as_str(), &word]), said }
-    };
-    out.into_iter().enumerate().map(row).collect()
+    out.into_iter().zip(&placed).map(row).collect()
 }
 
 pub(crate) fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, o: Obj, none: &str) -> f32 {
-    let Some(rows) = cx.session.as_ref().map(|s| rows(cx.notation_uis, s.doc(), o)) else { return y };
+    let Some((store, token)) = cx.session.as_ref().map(|s| (s.doc(), s.token())) else { return y };
+    let of = (o, token, language());
+    let kept = uml_mut(cx.notation_states).and_then(|uml| uml.associations.take()).filter(|kept| kept.of == of);
+    let listed = kept.unwrap_or_else(|| Listed { of, rows: rows(cx.notation_uis, store, o) });
+    let rows = &listed.rows;
     let title = fmt(&tr("Associations · {n}"), &[("n", &rows.len().to_string())]);
     let mut y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
     let width = (r.width() - 2.0 * PAD).max(0.0);
@@ -476,7 +497,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
     }
     let live = panels::going(cx, ui, ROWS);
     let ui = live.as_ref().unwrap_or(ui);
-    for row in &rows {
+    for row in rows {
         let at = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
         if row_at(cx, ui, p, at, row).clicked() {
             select_element_cx(cx, row.id);
@@ -484,18 +505,25 @@ pub(crate) fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
         y += ROW;
     }
     cx.registry.reach_past(y);
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.associations = Some(listed);
+    }
     y + 10.0
 }
 
 fn row_at(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, row: &Row) -> egui::Response {
+    let resp = control_cx(cx, ui, &row.control, "row", at, true).accessible_name(&row.said).on_hover_text(&row.said);
+    if !ui.is_rect_visible(at) {
+        return resp;
+    }
     let paint = ui.painter();
-    let resp = control_cx(cx, ui, &format!("{ROWS}.{}", row.id), "row", at, true).accessible_name(&row.said).on_hover_text(&row.said);
     if resp.contains_pointer() {
         paint.rect_filled(at, 6.0, p.page);
     }
     let (mid, room) = (at.center().y, (at.width() - 44.0).max(0.0));
     ux::icon_mid(paint, pos2(at.left() + 17.0, mid), row.icon, p.text_secondary);
-    let note = ux::galley(paint, &row.note, types::SMALL, p.text_muted, Some(room / 2.0));
+    let fits = |text: &str| ux::galley(paint, text, types::SMALL, p.text_muted, None).size().x <= room / 2.0;
+    let note = ux::galley(paint, &ux::cut_front(&row.note, PATH_SEP, fits).0, types::SMALL, p.text_muted, Some(room / 2.0));
     let note_at = pos2(at.right() - 10.0 - note.size().x, mid - note.size().y / 2.0);
     let _ = ux::text_mid(paint, at.left() + 34.0, mid, &row.name, types::UI, p.text, Some((room - note.size().x - 8.0).max(0.0)));
     paint.galley(note_at, note, p.text_muted.into());

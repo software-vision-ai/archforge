@@ -113,6 +113,7 @@ pub struct UmlState {
     pub nary_remove: Option<crate::uml_nary::RemoveAsk>,
     pub participation: Option<crate::uml_participation::Pick>,
     pub participants: Option<crate::uml_participation::Offered>,
+    pub associations: Option<crate::uml_participation::Listed>,
     pub inline: Option<crate::uml_inline::InlineMember>,
     pub line_menu: Option<Pos2>,
     pub nary: Option<crate::uml_nary::Nary>,
