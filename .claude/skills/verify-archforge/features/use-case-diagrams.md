@@ -315,6 +315,13 @@ that own use cases and offer them, which no diagram shows yet.
   stays and can be applied. Cancel and Apply are in sight after every pick, in a low window too. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
   and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
   in the same lists and show the Properties of an association between classes.
+- UC-34: a use case that includes another (AR-978). An agent makes the include with `uml.include.add`, once for each
+  pair and never in a circle, and moves either end or both with `uml.relationship.reconnect`. No diagram draws it yet,
+  Models has no row for it and nothing in the window makes one. The include just made is selected: Properties call it
+  an Include, hold its description alone, and Skills say that relationships carry none. The question before a use case
+  or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
+  changes and a comparison name it "Reserve → Check" with the kind Include. A reason from a refused one names the use
+  cases in the person's language.
 
 ## How to get to it (user POV)
 
