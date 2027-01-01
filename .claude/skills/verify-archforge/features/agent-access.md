@@ -34,6 +34,9 @@ Manual: `docs/manual/07-agents.md`.
   one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
   `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
   to UC-27 there).
+- AA-12: an actor and a use case are associated with `uml_association_add`, and either end is moved with
+  `uml_relationship_reconnect`; what UML rules out and what Archforge does not make are refused, each with its own
+  reason, and no edit gives two associated use cases a subject in common (UC-31 there).
 
 ## How to get to it (user POV)
 
@@ -111,6 +114,16 @@ Preconditions: a run with a project open.
   `uml.use-case` diagram answers a node, which `diagram.get` gives with `title` "Lend", 240 wide and 92 high; a second
   time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". With `--read-only`, `tools/list` has
   `uml_use_case_list` and `uml_use_case_owners` and none of the others.
+- AA-12, an actor and a use case associated, through `$V exec` with a project open: in a package Library with the actors
+  Member and Clerk, the use cases Lend and Scan and a class Desk, `uml.association.add {"from": <Lend>, "to": <Member>}`
+  answers its id, one undo step `Add association`. `uml.relationship.list {"class": <Member>}` gives it with `from`
+  Member and `to` Lend, and with Lend's id the same. Refused, changing nothing: the same pair again from either side,
+  "are associated already"; `kind` `directed`; `uml.association.set-end` with `navigable` true; Member with Clerk, "UML
+  associates an actor only with"; Member with Desk and Lend with Scan, "UML allows". `uml.relationship.reconnect` with
+  `end` `source` moves it to Clerk and keeps its id; `class` Desk is refused. `element.remove {"ids": [<Clerk>]}`
+  takes it along, and undo brings it back. In the project `kept` of the prepared files, with Renew and Return
+  associated, `uml.use-case.subject.add` of a subject that the other has is refused, naming both use cases and the
+  subject.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and

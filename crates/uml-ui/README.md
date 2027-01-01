@@ -53,7 +53,9 @@ suggested or typed, and its owner, chosen or gone, are followed in the model on 
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
-actor's Owner and an object's Package open too) and the UML structure diagram's kind
+actor's Owner and an object's Package open too; Properties of an association of an actor and a use case, drawn on no
+diagram yet, without the hint to drag its line and without Navigable and Aggregation, which its command refuses,
+AR-977) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

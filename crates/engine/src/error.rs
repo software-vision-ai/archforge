@@ -82,6 +82,8 @@ pub enum Reason {
     WholeAllowsOne,
     WholeNavigable,
     NaryAggregates,
+    Participation(ParticipationRule),
+    CommonSubject(Box<CommonSubject>),
     KindNotSupported { kind: &'static str },
     TooMany { kind: &'static str, max: usize },
     NeedsArgument(Box<[Parameter]>),
@@ -270,6 +272,22 @@ impl Reason {
             _ => return None,
         })
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParticipationRule {
+    ActorPartner,
+    OnlyActorWithGoal,
+    TwoEnds,
+    KeepsKind,
+    Plain,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommonSubject {
+    pub goal: Box<str>,
+    pub other: Option<Box<str>>,
+    pub subject: Box<str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

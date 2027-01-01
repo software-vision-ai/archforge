@@ -102,6 +102,9 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
 }
 
 pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
+    if let Some(refused) = crate::participations::commit_problem(store, delta) {
+        return Err(refused);
+    }
     let edit = Edit::of(store, delta);
     let unkeyed = |e: CommandError| CommandError { key: None, ..e };
     if let Some(refused) = new_problem(store, &edit) {

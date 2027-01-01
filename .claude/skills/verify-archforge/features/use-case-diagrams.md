@@ -265,6 +265,12 @@ Use cases are in the model, with rows in Models and Properties of their own.
   Escape and Cancel leave the model, the undo list, the selection and Models as they were; a click beside it does
   nothing. An agent's change shows at once; when it removes the use case the dialog closes with a notice, and another
   branch or project closes it.
+- UC-31: an actor associated with a use case (AR-977). An agent makes the association with `uml.association.add` from
+  either of the two, once for each pair, and moves either end with `uml.relationship.reconnect`. No diagram draws it
+  and Models has no row for it yet. Once it is selected, Properties show its name, both ends with Role, Multiplicity
+  and Modifiers, and neither Navigable nor Aggregation nor the hint to drag a line. The question before an actor, a use
+  case or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back.
+  Two associated use cases, which only a file made elsewhere has, never get a subject in common.
 
 ## How to get to it (user POV)
 

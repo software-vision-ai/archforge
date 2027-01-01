@@ -418,7 +418,6 @@ fn a_use_case_is_refused_as_a_use_case_where_something_else_is_asked() {
         ("uml.relationship.reconnect", json!({ "relationship": general, "end": "target", "class": goal, "expected_revision": at })),
         ("uml.relationship.reconnect", json!({ "relationship": uses, "end": "source", "class": goal, "expected_revision": at })),
         ("uml.relationship.reconnect", json!({ "relationship": realizes, "end": "source", "class": goal, "expected_revision": at })),
-        ("uml.relationship.list", json!({ "class": goal })),
         ("uml.generalization-set.list", json!({ "of": goal })),
         ("uml.generalization-set.add", json!({ "generalizations": [goal], "name": "by kind" })),
         ("uml.class.get", json!({ "class": goal })),

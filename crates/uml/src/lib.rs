@@ -83,6 +83,7 @@ pub mod objects;
 pub mod order;
 pub mod package_relationships;
 pub mod pages;
+pub mod participations;
 pub mod profiles;
 pub mod qualifiers;
 pub mod reads;

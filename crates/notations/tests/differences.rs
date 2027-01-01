@@ -2334,3 +2334,40 @@ fn a_list_that_names_a_moved_actor_is_its_owners_change() {
     let changed = |id: &String| (id.clone(), Area::Model, ChangeKind::Changed);
     assert_eq!(areas(&differences(&before, &after)), [changed(&member), changed(&rule)]);
 }
+
+#[test]
+fn an_association_of_an_actor_and_a_use_case_is_told_by_both_names() {
+    let (mut s, shop, _, _) = uml_project();
+    let [member, clerk] = ["Member", "Clerk"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": shop, "name": name })));
+    let [buy, pay] = ["Buy", "Pay"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": shop, "name": name })));
+    let empty = state(&s);
+    let line = run(&mut s, "uml.association.add", json!({ "from": buy, "to": member }));
+    let made = state(&s);
+    let mut steps = vec![(empty.clone(), made.clone(), ChangeKind::Added, "Member → Buy")];
+    for (end, onto, now) in [("source", &clerk, "Clerk → Buy"), ("target", &pay, "Clerk → Pay")] {
+        let before = state(&s);
+        run(&mut s, "uml.relationship.reconnect", json!({ "relationship": line, "end": end, "class": onto }));
+        steps.push((before, state(&s), ChangeKind::Changed, now));
+    }
+    let moved = state(&s);
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": line, "name": "settles" }));
+    let named = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [pay] }));
+    for (before, after, kind, name) in steps {
+        let found = differences(&before, &after);
+        let about_it: Vec<_> = found.iter().filter(|d| d.id == uuid(&line) || d.path.iter().any(|up| up == name)).collect();
+        assert!(!about_it.is_empty() && about_it.len() == found.len(), "{name}: {found:?}");
+        assert!(found.iter().all(|d| d.kind == kind), "{name}: {found:?}");
+    }
+    assert_eq!(about(&differences(&moved, &named), &line).name.as_deref(), Some("settles"));
+    assert_eq!(told(about(&differences(&named, &state(&s)), &line)).0, ChangeKind::Removed);
+    let joined = |of: &str| {
+        let sides = sides(&made, &moved, of);
+        [&sides.lists.before, &sides.lists.after].map(|side| {
+            let rows = side.iter().filter(|l| l.kind == ListKind::Relationships).flat_map(|l| &l.rows);
+            rows.map(|row| (row.to.clone().unwrap().1, row.change)).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(joined(&member), [vec![(said("Buy"), Some(ChangeKind::Removed))], vec![]]);
+    assert_eq!(joined(&pay), [vec![], vec![(said("Clerk"), Some(ChangeKind::Added))]]);
+}
