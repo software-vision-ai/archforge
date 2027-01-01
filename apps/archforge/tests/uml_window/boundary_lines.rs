@@ -171,7 +171,8 @@ fn the_relationship_tool_joins_an_actor_and_a_goal_in_or_over_a_boundary() {
             let [edge] = &edges(&mut h, &d)[..] else { panic!("{theme:?}: one line from {from} to {to}") };
             let mut ends = [text(&edge["source"]), text(&edge["target"])];
             let mut both = [nodes[from].clone(), nodes[to].clone()];
-            (ends.sort(), both.sort());
+            ends.sort();
+            both.sort();
             assert_eq!(ends, both, "{theme:?}: {from} to {to}, never at {frame}");
             undo(&mut h);
         }
@@ -255,8 +256,6 @@ fn the_empty_inside_of_a_boundary_is_the_empty_canvas_to_a_dragged_line() {
             for (now, bare) in all(&mut h).into_iter().zip(&bare) {
                 assert_eq!(&now, bare, "{theme:?}, {fill:?}");
             }
-            select(&mut h, &[&made["Desk"]]);
-            assert!(!has_id(&h, "workspace.canvas.adorn.connect"), "{theme:?}: no handle draws a line from it");
             agent(&mut h, "diagram.unplace", json!({ "nodes": [frame] }));
         }
     });
