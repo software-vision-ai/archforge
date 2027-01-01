@@ -192,6 +192,7 @@ pub const STICK_NAME_SIZE: f32 = 15.0;
 pub const STICK_NAME_LINE: f32 = 21.0;
 pub const STICK_NAME_LINES: usize = 3;
 const STICK_NAME_AIR: f64 = 1.5;
+const CUT_MARK: f32 = 0.864;
 
 pub const STICK_HEIGHT: f32 = STICK_SIZE.1 + STICK_NAME_GAP + STICK_NAME_LINE;
 
@@ -211,6 +212,7 @@ fn read(size: f64) -> f32 {
 pub struct Stick {
     pub figure: Rect,
     pub name: Vec<Rect>,
+    likely: Vec<Rect>,
     pub scale: f32,
     pub width: f32,
 }
@@ -218,15 +220,13 @@ pub struct Stick {
 impl Stick {
     pub fn letters(self) -> Vec<Rect> {
         let air = STICK_NAME_AIR * f64::from(self.scale);
-        let mut lines: Vec<Rect> = self.name.into_iter().filter(|line| line.width > 0.0).collect();
-        if let Some(first) = lines.first_mut() {
-            first.y += air;
-            first.height -= air;
-        }
-        if let Some(last) = lines.last_mut() {
-            last.height -= air;
-        }
-        lines
+        let lines: Vec<Rect> = self.likely.into_iter().filter(|line| line.width > 0.0).collect();
+        let bare = lines.iter().map(|line| Rect { y: line.y + air, height: line.height - 2.0 * air, ..*line });
+        let seams = lines.windows(2).map(|w| {
+            let narrower = if w[0].width < w[1].width { w[0] } else { w[1] };
+            Rect { y: w[1].y - air, height: 2.0 * air, ..narrower }
+        });
+        bare.chain(seams).collect()
     }
 }
 
@@ -246,8 +246,11 @@ pub fn stick(name: &str, at: &Rect) -> Stick {
     let top = y - f64::from(fh + gap + tall) / 2.0;
     let centred = |width: f32, top: f64, height: f32| Rect::new(x - f64::from(width) / 2.0, top, f64::from(width), f64::from(height));
     let under = |i: usize| top + f64::from(fh + gap) + f64::from(line) * i as f64;
-    let boxed = |(i, text): (usize, &String)| centred((reckoned(text) * small).min(wide), under(i), line);
-    Stick { figure: centred(fw, top, fh), name: lines.iter().enumerate().map(boxed).collect(), scale: small, width: w }
+    let boxed = |lines: &[String], wide_as: fn(&str) -> f32| -> Vec<Rect> {
+        lines.iter().enumerate().map(|(i, text)| centred((wide_as(text) * small).min(wide), under(i), line)).collect()
+    };
+    let (drawn, _) = stick_lines(name, w / small, lines.len(), likely);
+    Stick { figure: centred(fw, top, fh), name: boxed(&lines, reckoned), likely: boxed(&drawn, likely), scale: small, width: w }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -282,6 +285,11 @@ pub fn stick_name_lines(name: &str, width: f32) -> usize {
 
 fn reckoned(text: &str) -> f32 {
     crate::advances::width(text, false, STICK_NAME_SIZE)
+}
+
+fn likely(text: &str) -> f32 {
+    let (letters, cut) = text.strip_suffix('…').map_or((text, 0.0), |letters| (letters, CUT_MARK));
+    reckoned(letters) / crate::advances::KERNING + cut * STICK_NAME_SIZE
 }
 
 pub fn stick_lines(name: &str, width: f32, most: usize, wide: impl Fn(&str) -> f32) -> (Vec<String>, bool) {

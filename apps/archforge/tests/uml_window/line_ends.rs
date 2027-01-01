@@ -8,6 +8,7 @@ use egui::{Pos2, Rect, vec2};
 use serde_json::json;
 
 const REACH: f32 = 4.0;
+const LONG: &str = "Interlibrary loan coordinator for the partner libraries of the region and their reading rooms";
 
 #[derive(Debug)]
 enum Ink {
@@ -91,12 +92,14 @@ fn inks(h: &Window, node: &str, line: &[Pos2]) -> Vec<Ink> {
     }
     let (card, mut all) = (rect_of(h, &node_id(node)).expand(1.0), Vec::new());
     h.output().shapes.iter().for_each(|c| walk(h, &c.shape, &mut all));
-    let of_line = |ink: &Ink| match ink {
+    let handles = h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.canvas.line-end.")).map(|w| w.id.clone());
+    let held_by: Vec<Pos2> = handles.map(|handle| rect_of(h, &handle).center()).chain(line.iter().copied()).collect();
+    let not_the_figure = |ink: &Ink| match ink {
         Ink::Stroke(points) => same(points, line),
-        Ink::Ring(centre, _) => line.iter().any(|p| p.distance(*centre) < 0.5),
+        Ink::Ring(centre, _) => held_by.iter().any(|p| p.distance(*centre) < 0.5),
         Ink::Words(_) => false,
     };
-    all.into_iter().filter(|(at, ink)| card.contains_rect(*at) && !of_line(ink)).map(|(_, ink)| ink).collect()
+    all.into_iter().filter(|(at, ink)| card.contains_rect(*at) && !not_the_figure(ink)).map(|(_, ink)| ink).collect()
 }
 
 pub(super) fn meets(h: &Window, line: &[Pos2], ends: [&str; 2], what: &str) {
@@ -200,6 +203,12 @@ fn every_line_ends_at_the_figure_or_its_name_when_small() {
 #[test]
 fn every_line_ends_at_the_figure_or_its_name_when_large() {
     every_end_is_at_the_figure_of([320.0, 300.0], [300.0, 150.0], "Member of the reading club for the children of the northern district");
+}
+
+#[test]
+fn every_line_ends_at_the_figure_or_its_name_on_several_rows() {
+    every_end_is_at_the_figure_of([172.0, 107.0], [240.0, 92.0], LONG);
+    every_end_is_at_the_figure_of([172.0, 180.0], [200.0, 60.0], LONG);
 }
 
 #[test]

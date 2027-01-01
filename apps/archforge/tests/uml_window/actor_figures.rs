@@ -1446,7 +1446,7 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
 fn what_hides_letters_takes_the_pointer_there() {
     let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
     agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Notification Manager" }));
-    let other = added(&mut h, &made["Services"], "Notification Coordinator");
+    let other = added(&mut h, &made["Services"], "Υπεύθυνος δανεισμού");
     let under = place(&mut h, &lending, &member, 200, 200);
     let cover = note(&mut h, &lending, (200, 200));
     agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 172, "height": 140 }));
@@ -1454,14 +1454,12 @@ fn what_hides_letters_takes_the_pointer_there() {
     h.run();
     let s = h.state().session.as_ref().unwrap();
     let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), s.doc().by_uuid(id(&lending)).unwrap());
-    assert_eq!(
-        (grid.outline(s.doc().by_uuid(id(&over)).unwrap()).unwrap().name.len(), name_lines(&h, &over).len()),
-        (2, 1),
-        "reckoned on two lines, drawn on one"
-    );
+    let reckoned = &grid.outline(s.doc().by_uuid(id(&over)).unwrap()).unwrap().name;
+    assert!(reckoned.len() > 1, "reckoned on several lines: {reckoned:?}");
+    assert_eq!(name_lines(&h, &over).len(), 1, "drawn on one");
     let letters: Vec<egui::Rect> =
         name_lines(&h, &under).into_iter().filter(|(text, _)| "Notification Manager".contains(text.as_str())).map(|(_, r)| r).collect();
-    let words = name_lines(&h, &over).into_iter().find(|(text, _)| text == "Notification Coordinator").unwrap().1;
+    let words = name_lines(&h, &over).into_iter().find(|(text, _)| text == "Υπεύθυνος δανεισμού").unwrap().1;
     let at = letters.iter().map(|r| r.center()).find(|at| !words.expand(1.0).contains(*at)).unwrap();
     click(&mut h, at);
     assert_eq!(selected(&h), std::slice::from_ref(&cover), "the note between them at {at:?}, letters {letters:?}, words {words:?}");

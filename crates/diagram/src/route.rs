@@ -80,7 +80,10 @@ impl Side {
         match self {
             Side::Left | Side::Right => (limbs.hands[0].1, 0.0),
             Side::Top => (limbs.neck.0, 0.0),
-            Side::Bottom => o.name.last().map_or((limbs.feet[0].0, limbs.feet[1].0 - limbs.feet[0].0), |line| self.along(line)),
+            Side::Bottom => {
+                let lowest = o.name.iter().max_by(|a, b| a.y.total_cmp(&b.y));
+                lowest.map_or((limbs.feet[0].0, limbs.feet[1].0 - limbs.feet[0].0), |line| self.along(line))
+            }
         }
     }
 
