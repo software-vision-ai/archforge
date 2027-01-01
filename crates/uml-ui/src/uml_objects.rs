@@ -1,6 +1,6 @@
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::objects;
-use egui::{Rect, pos2, vec2};
+use egui::{Align, Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_classifier::Classifier;
@@ -335,7 +335,7 @@ pub(crate) fn placed_row(
     id: &str,
     icon: &ux::Icon,
     label: &str,
-    path: &[String],
+    (path, side): (&[String], Align),
     said: &str,
 ) -> egui::Response {
     let paint = ui.painter();
@@ -346,16 +346,13 @@ pub(crate) fn placed_row(
     let mid = row.center().y;
     ux::icon_mid(paint, pos2(row.left() + 17.0, mid), icon, p.text_secondary);
     let room = (row.width() - 44.0).max(0.0);
-    let label_room = if path.is_empty() {
-        room
-    } else {
-        let path = ux::galley(paint, &path.join(PATH_SEP), types::UI, p.text_muted, None).size().x;
-        (room - path - 8.0).max(room * 0.6)
-    };
+    let long = if path.is_empty() { 0.0 } else { ux::galley(paint, &path.join(PATH_SEP), types::UI, p.text_muted, None).size().x };
+    let label_room = if path.is_empty() { room } else { (room - long - 8.0).max(room * 0.6) };
     let shown = ux::text_mid(paint, row.left() + 34.0, mid, label, types::UI, p.text, Some(label_room));
     let rest = row.right() - 10.0 - (shown.right() + 8.0);
     if !path.is_empty() && rest > 24.0 {
-        ux::text_mid_front(paint, shown.right() + 8.0, mid, path, PATH_SEP, types::UI, p.text_muted, rest);
+        let at = if side == Align::Max { row.right() - 10.0 - long.min(rest) } else { shown.right() + 8.0 };
+        ux::text_mid_front(paint, at, mid, path, PATH_SEP, types::UI, p.text_muted, rest);
     }
     resp
 }
@@ -385,7 +382,7 @@ pub(crate) fn instances_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rec
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
         let path = package.as_deref().unwrap_or_default();
         let said = row_name([header.as_str(), &path.join(PATH_SEP)]);
-        if placed_row(cx, ui, p, row, &format!("{INSTANCE_ROW_ID}.{id}"), &icons::OBJECT, header, path, &said).clicked() {
+        if placed_row(cx, ui, p, row, &format!("{INSTANCE_ROW_ID}.{id}"), &icons::OBJECT, header, (path, Align::Min), &said).clicked() {
             archforge_shell_api::panels::select_element_cx(cx, *id);
         }
         y += ROW;

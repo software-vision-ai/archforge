@@ -780,6 +780,41 @@ fn a_figure_placed_brings_the_lines_to_those_on_the_diagram() {
 }
 
 #[test]
+fn an_association_with_a_component_is_drawn_by_no_hand() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, mut made, d, .. } = lending(theme, SIZE);
+        made.insert("Kiosk", run(&mut h, "uml.component.add", json!({ "package": made["Services"], "name": "Kiosk" })));
+        made.insert("Pay", added_goal(&mut h, &made["Kiosk"], "Pay"));
+        run(&mut h, "uml.association.add", json!({ "from": made["Member"], "to": made["Pay"] }));
+        let pairs = [["Member", "Kiosk"], ["Kiosk", "Lend a book"], ["Pay", "Kiosk"], ["Member", "Desk"]];
+        let (mut h, lines) = kept(&h, theme, &made, &pairs);
+        open(&mut h, &d);
+        h.state_mut().explorer.expanded.insert(id(&made["Kiosk"]));
+        h.run();
+        let (spot, before) = (rect_of(&h, "workspace.canvas").min + vec2(470.0, 60.0), rows_now(&h));
+        for other in ["Kiosk", "Desk"] {
+            let from = rect_of(&h, &row(&made[other])).center();
+            drag(&mut h, from, spot);
+            assert!(notice(&h).is_some(), "{theme:?}: {other} has no figure here");
+            assert_eq!(rows_now(&h), before, "{theme:?}: {other}");
+        }
+        let from = rect_of(&h, &row(&made["Pay"])).center();
+        drag(&mut h, from, spot);
+        assert_eq!(edges(&mut h, &d).len(), 1, "{theme:?}: Pay brings its line to Member, and none to Kiosk");
+        assert_eq!(agent(&mut h, "diagram.connect-all", json!({ "diagram": d }))["added"], json!(0), "{theme:?}");
+        let mut h = reopened(&h);
+        open(&mut h, &d);
+        assert_eq!(edges(&mut h, &d).len(), 1, "{theme:?}: as it was left");
+        for line in &lines {
+            agent(&mut h, "view.select", json!({ "ids": [line] }));
+            h.run();
+            assert!(!painted_has(&h, "Drag a line end"), "{theme:?}: {:?}", painted(&h));
+            assert!(archforge_diagram::views_of(doc(&h), doc(&h).by_uuid(id(line)).unwrap()).1.is_empty(), "{theme:?}");
+        }
+    });
+}
+
+#[test]
 fn a_kept_association_of_two_goals_is_drawn_again_by_hand() {
     let Lending { h, made, .. } = lending(ThemeKind::Light, SIZE);
     let d = h.state().canvas.active.unwrap().to_string();

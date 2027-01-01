@@ -3,6 +3,7 @@ mod uml_actors;
 mod uml_adornments;
 mod uml_bindings;
 mod uml_classifier;
+mod uml_components;
 mod uml_constraint_draw;
 mod uml_constraints;
 mod uml_convert;

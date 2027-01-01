@@ -135,6 +135,7 @@ str		Built-in types carry no skills	Built-in types carry no skills
 str		Types keeps the built-in types, so it stays while it holds them	Types keeps the built-in types, so it stays while it holds them
 str		Generalization sets carry no skills	Generalization sets carry no skills
 str		Actors carry no skills	Actors carry no skills
+str		Components carry no skills	Components carry no skills
 str		Use cases carry no skills	Use cases carry no skills
 str		every class	every class
 str		every interface	every interface
@@ -194,6 +195,7 @@ str		Class · model, in every diagram	Class · model, in every diagram
 str		Interface · model, in every diagram	Interface · model, in every diagram
 str		Enumeration · model, in every diagram	Enumeration · model, in every diagram
 str		Actor · model	Actor · model
+str		Component · model	Component · model
 str		Use case · model	Use case · model
 str		Data type · model, in every diagram	Data type · model, in every diagram
 str		Primitive type · model, in every diagram	Primitive type · model, in every diagram
@@ -203,6 +205,7 @@ str		On this class · {n}	On this class · {n}
 str		On this interface · {n}	On this interface · {n}
 str		On this enumeration · {n}	On this enumeration · {n}
 str		On this actor · {n}	On this actor · {n}
+str		On this component · {n}	On this component · {n}
 str		On this use case · {n}	On this use case · {n}
 str		On this data type · {n}	On this data type · {n}
 str		On this primitive type · {n}	On this primitive type · {n}
@@ -213,6 +216,7 @@ str		This class	This class
 str		This interface	This interface
 str		This enumeration	This enumeration
 str		This actor	This actor
+str		This component	This component
 str		This use case	This use case
 str		This data type	This data type
 str		This primitive type	This primitive type
@@ -476,6 +480,7 @@ plural		{name} holds [{bounds}] values; {n} is given.	{name} holds [{bounds}] va
 str		nested	nested
 str		package	package
 str		class	class
+str		component	component
 str		interface	interface
 str		enumeration	enumeration
 str		data type	data type
@@ -1079,6 +1084,10 @@ str		None yet. Add the classifiers it is an instance of with +.	None yet. Add th
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Subjects · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	No system offers this use case yet. Its subjects are the classes and components that offer it.
+str		Owned use cases	Owned use cases
+str		No owned use cases	No owned use cases
+str		Use cases offered	Use cases offered
+str		No use cases offered	No use cases offered
 str		name taken	name taken
 str		profile not applied	profile not applied
 str		Move	Move
@@ -1143,6 +1152,7 @@ plural		{n} class	{n} class|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} enumeration|{n} enumerations
 plural		{n} actor	{n} actor|{n} actors
+plural		{n} component	{n} component|{n} components
 plural		{n} use case	{n} use case|{n} use cases
 plural		{n} data type	{n} data type|{n} data types
 plural		{n} package	{n} package|{n} packages

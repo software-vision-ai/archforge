@@ -109,7 +109,7 @@ pub mod effective {
 }
 
 pub mod icons {
-    pub use crate::ux::icons::{DATA_TYPE, PRIMITIVE_TYPE, TOOL_DATA_TYPE, TOOL_ENUMERATION, TOOL_PRIMITIVE_TYPE};
+    pub use crate::ux::icons::{COMPONENT, DATA_TYPE, PRIMITIVE_TYPE, TOOL_DATA_TYPE, TOOL_ENUMERATION, TOOL_PRIMITIVE_TYPE};
 }
 
 pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)> {

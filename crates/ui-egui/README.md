@@ -4,7 +4,7 @@
 workspace once a project is open (`workspace`: the project bar, the activity rail and the Models
 explorer over the session (`explorer`: each notation's rows, ER's schemas, tables, columns and
 skills; `+` adds what the selection's notation offers, the rows of its menus lower where the window is too low to hold
-them (AR-973), a name is typed in place, Delete asks when
+them (AR-973), and, before they get lower than 24, the menu nearer to the window's edges and New inside without its heading (AR-974), a name is typed in place, Delete asks when
 other things go with it; `notation_ui::NotationUi` is what a notation brings to the tree (it and
 the data types it hands across are `archforge-shell-api`'s `notation_ui`, re-exported under their
 old paths), the search, the problems and Properties, how a row dropped on another runs, what it says of a

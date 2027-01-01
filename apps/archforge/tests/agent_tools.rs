@@ -122,6 +122,8 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             "association classes, an association between two classes that is a class with its own attributes and operations",
             "uml.association-class.add",
             "use cases, the goals that the system lets its actors reach",
+            "components, the systems or the parts of one that offer use cases",
+            "uml.component.add",
             "ER diagrams",
             "agent access",
             "undo",
@@ -469,6 +471,83 @@ fn an_agent_places_actors_and_use_cases_on_use_case_diagrams() {
     assert_eq!(node(&goals[1]), there, "off one diagram alone");
     assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
     assert_eq!(asked("uml_use_case_list", json!({ "owner": class })).unwrap()["use_cases"][0]["id"], pay, "and so is the use case");
+}
+
+#[test]
+fn an_agent_makes_lists_moves_and_removes_a_component() {
+    let (session, sales, overview, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let reply = call(&catalog, name, args);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
+    let shop = id("uml_package_add", json!({ "name": "Shop" }));
+    let class = id("uml_class_add", json!({ "package": sales, "name": "Order" }));
+    id("uml_interface_add", json!({ "package": shop, "name": "TILL" }));
+    let till = id("uml_component_add", json!({ "package": sales, "name": "Till" }));
+    let pay = id("uml_use_case_add", json!({ "owner": till, "name": "Pay" }));
+    let buy = id("uml_use_case_add", json!({ "owner": sales, "name": "Buy" }));
+    for goal in [&pay, &buy] {
+        asked("uml_use_case_subject_add", json!({ "use_case": goal, "subject": till })).unwrap();
+    }
+    asked("element_describe", json!({ "element": till, "text": "Takes money." })).unwrap();
+    let goals = id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": till, "name": "Goals" }));
+    let listed = |package: &Value| asked("uml_component_list", json!({ "package": package })).unwrap()["components"].clone();
+    let component = |name: &str, package: &Value, path: [&str; 2]| {
+        let goal = |id: &Value, name: &str| json!({ "id": id, "name": name });
+        json!([{
+            "id": till, "name": name, "description": "Takes money.", "package": package, "path": path,
+            "owned_use_cases": [goal(&pay, "Pay")], "offered_use_cases": [goal(&buy, "Buy"), goal(&pay, "Pay")],
+        }])
+    };
+    assert_eq!(listed(&json!(sales)), component("Till", &json!(sales), ["Model", "Sales"]));
+    let subjects = asked("uml_use_case_list", json!({ "owner": till })).unwrap()["use_cases"][0].clone();
+    assert_eq!(subjects["owner"], json!({ "id": till, "name": "Till", "kind": "component" }));
+    assert_eq!(subjects["subjects"], json!([{ "id": till, "name": "Till", "kind": "component" }]));
+    let before = agent.0.borrow().token();
+    for (tool, args, why) in [
+        ("uml_component_add", json!({ "package": sales, "name": "order" }), "there is a class named Order already"),
+        ("uml_component_add", json!({ "package": sales, "name": " " }), "the name is empty"),
+        ("uml_component_add", json!({ "package": till, "name": "Drawer" }), "is a component, not a package"),
+        ("uml_class_add", json!({ "package": sales, "name": "TILL" }), "there is a component named Till already"),
+        ("uml_component_rename", json!({ "component": class, "name": "Till 2" }), "is a class, not a component"),
+        ("uml_class_rename", json!({ "class": till, "name": "Till 2" }), "is a component"),
+        ("uml_component_move", json!({ "component": till, "package": shop }), "there is an interface named TILL already"),
+        ("uml_attribute_add", json!({ "class": till, "name": "slots" }), "is a component"),
+        ("uml_attribute_add", json!({ "class": class, "name": "at", "type": till }), "is a component"),
+        ("uml_object_add", json!({ "package": sales, "classifiers": [till] }), "is a component"),
+        ("uml_association_add", json!({ "from": class, "to": till }), "is a component"),
+        ("diagram_place", json!({ "diagram": overview, "element": till, "x": 0, "y": 0 }), "a uml.structure diagram does not show a component"),
+        ("diagram_place", json!({ "diagram": goals, "element": till, "x": 0, "y": 0 }), "a uml.use-case diagram does not show a component"),
+    ] {
+        let refused = asked(tool, args).unwrap_err();
+        assert!(refused.contains(why), "{tool}: {refused}");
+    }
+    assert_eq!(agent.0.borrow().token(), before, "nothing changed");
+    asked("uml_component_rename", json!({ "component": till, "name": "Checkout" })).unwrap();
+    assert_eq!(asked("uml_component_move", json!({ "component": till, "package": shop })).unwrap()["id"], till);
+    assert_eq!((listed(&json!(sales)), listed(&json!(""))), (json!([]), component("Checkout", &shop, ["Model", "Shop"])));
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    for (tool, args) in [
+        ("uml_component_add", json!({ "package": sales, "name": "Scale" })),
+        ("uml_component_rename", json!({ "component": till, "name": "Scale" })),
+        ("uml_component_move", json!({ "component": till, "package": sales })),
+    ] {
+        assert_eq!(call(&read_only, tool, args)["error"]["code"], json!(archforge_mcp::READ_ONLY), "{tool}");
+    }
+    assert!(call(&read_only, "uml_component_list", json!({}))["result"]["content"][0]["text"].as_str().unwrap().contains("Takes money."));
+    asked("element_remove", json!({ "ids": [till] })).unwrap();
+    let left = asked("uml_use_case_list", json!({})).unwrap()["use_cases"].clone();
+    assert_eq!((left.as_array().unwrap().len(), &left[0]["id"], &left[0]["subjects"]), (1, &buy, &json!([])), "the use case it owned went with it");
+    assert_eq!(asked("diagram_list", json!({})).unwrap().to_string().matches("use-case").count(), 0, "and so did its diagram");
 }
 
 #[test]

@@ -452,6 +452,64 @@ fn a_use_case_diagram_draws_every_association_between_actors_and_goals_and_no_ot
 }
 
 #[test]
+fn no_way_draws_an_association_with_a_component_or_a_class_on_a_use_case_diagram() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let made = [("uml.actor.add", "package"), ("uml.component.add", "package"), ("uml.class.add", "package")];
+    let [member, kiosk, desk] = made.map(|(command, owner)| run(&mut s, command, json!({ owner: sales, "name": command })));
+    let [lend, pay] =
+        [(&sales, "Lend"), (&kiosk, "Pay")].map(|(owner, name)| run(&mut s, "uml.use-case.add", json!({ "owner": owner, "name": name })));
+    run(&mut s, "uml.association.add", json!({ "from": member, "to": pay }));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let (tables, junctions) = schema();
+    let open = |rows: &rows::Rows| {
+        let mut st = store(1 << 32);
+        rows::restore(&mut st, rows, &tables, &junctions).unwrap();
+        st
+    };
+    let mut st = open(&saved(s.doc()));
+    let of = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let pairs = [[&member, &kiosk], [&kiosk, &lend], [&desk, &member], [&lend, &desk], [&kiosk, &pay]];
+    let lines = pairs.map(|pair| {
+        let (package, types) = (of(&st, &sales), pair.map(|end| of(&st, end)));
+        let line = join(&mut st, package, &types);
+        st.uuid(line).unwrap().to_string()
+    });
+    let mut s = over(st);
+    let shown = |s: &mut S| {
+        let read = s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
+        (read["nodes"].as_array().unwrap().len(), read["edges"].as_array().unwrap().len())
+    };
+    let mut nodes = Vec::new();
+    for reopened in [false, true] {
+        if reopened {
+            s = over(open(&saved(s.doc())));
+            assert_eq!(shown(&mut s), (3, 1), "as it was left");
+        }
+        for other in [&kiosk, &desk] {
+            let placed = refused(&mut s, "diagram.place", json!({ "diagram": d, "element": other }));
+            assert!(matches!(placed, Some(Reason::NotShown { .. })), "{placed:?}");
+        }
+        if !reopened {
+            nodes = [&member, &lend, &pay].map(|o| run(&mut s, "diagram.place", json!({ "diagram": d, "element": o }))).to_vec();
+            assert_eq!(shown(&mut s), (3, 0), "an element placed brings no line by command");
+        }
+        for (line, pair) in lines.iter().flat_map(|line| (0..9).map(move |pair| (line, pair))) {
+            let asked = json!({ "diagram": d, "element": line, "source": nodes[pair / 3], "target": nodes[pair % 3] });
+            let (reason, said) = refused_saying(&mut s, "diagram.connect", asked);
+            assert_eq!(reason, Some(Reason::Participation(ParticipationRule::DrawnBetweenBoth)), "{said}");
+            assert!(said.contains("uml.component.add, a component") || said.contains("uml.class.add, a class"), "{said}");
+        }
+        let added = s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value;
+        assert_eq!((&added["added"], shown(&mut s)), (&json!(usize::from(!reopened)), (3, 1)), "the one of Member and Pay alone");
+        let st = s.doc();
+        let view = ProjectView::new(ALONE);
+        assert_eq!(archforge_diagram::Grid::build_drawn(st, &view, at(&s, &d)).len(), (3, 1));
+        assert!(lines.iter().all(|l| archforge_diagram::views_of(st, at(&s, l)).1.is_empty() && st.is_alive(at(&s, l))));
+    }
+}
+
+#[test]
 fn a_use_case_diagram_is_never_a_default() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));

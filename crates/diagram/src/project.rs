@@ -698,7 +698,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Describe",
             &["Edit"],
             None,
-            "element: string; the id of an ER element, or of a UML package, classifier, actor, use case, attribute, operation, literal or relationship\ntext: string = \"\"; its description, or nothing to clear it",
+            "element: string; the id of an ER element, or of a UML package, classifier, component, actor, use case, attribute, operation, literal or relationship\ntext: string = \"\"; its description, or nothing to clear it",
             has_elements,
             element_describe
         ),

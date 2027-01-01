@@ -596,9 +596,6 @@ fn a_kept_association_goes_with_either_end_and_comes_back() {
         let Kept { mut s, lines, ids } = kept();
         for (a, b, line) in &lines {
             let end = [a, b][at];
-            if *end == "component" {
-                continue;
-            }
             let before = saved(s.doc());
             run(&mut s, "element.remove", json!({ "ids": [ids[end]] }));
             assert!(s.doc().by_uuid(Uuid::parse(line).unwrap()).is_none_or(|o| !s.doc().is_alive(o)), "{a} {b} without {end}");
@@ -974,4 +971,37 @@ fn a_participation_goes_with_its_actor_its_goal_and_the_owner_of_its_goal() {
     assert_eq!(archforge_core::name_of(s.doc(), home), "People");
     run(&mut s, "element.remove", json!({ "ids": [made[0]] }));
     assert!([&l.member, &l.reserve].iter().all(|o| s.doc().is_alive(obj(s.doc(), o))), "its ends stay");
+}
+
+#[test]
+fn a_kept_association_stays_while_its_component_is_renamed_moved_described_and_handed_up() {
+    let Kept { mut s, lines, ids } = kept();
+    let with_it: Vec<&String> = lines.iter().filter(|(a, b, _)| [a, b].contains(&&"component")).map(|(.., line)| line).collect();
+    assert_eq!(with_it.len(), 3);
+    let whole = |s: &mut S| {
+        let st = s.doc();
+        let held: Vec<_> = with_it.iter().map(|line| (st.container(obj(st, line)).unwrap(), u::figures::member_ends(st, obj(st, line)))).collect();
+        (held, relationships(s, &ids["component"]))
+    };
+    let (held, before) = whole(&mut s);
+    assert_eq!(before.iter().map(|r| r["id"].clone()).collect::<Vec<_>>().len(), 3);
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let rooms = run(&mut s, "uml.package.add", json!({ "name": "Rooms", "parent": shop }));
+    let component = &ids["component"];
+    for (cmd, p) in [
+        ("uml.component.rename", json!({ "component": component, "name": "Terminal" })),
+        ("element.describe", json!({ "element": component, "text": "At the door." })),
+        ("uml.component.move", json!({ "component": component, "package": rooms })),
+        ("element.remove", json!({ "ids": [rooms] })),
+        ("uml.use-case.move", json!({ "use_case": ids["goal"], "owner": component })),
+        ("uml.use-case.move", json!({ "use_case": ids["goal"], "owner": shop })),
+    ] {
+        one_step(&mut s, cmd, p.clone());
+        assert_eq!(whole(&mut s), (held.clone(), before.clone()), "{cmd} {p}");
+    }
+    let mut back = over(reopened(s.doc()));
+    assert_eq!(relationships(&mut back, component), before);
+    one_step(&mut s, "element.remove", json!({ "ids": [component] }));
+    assert!(with_it.iter().all(|line| s.doc().by_uuid(Uuid::parse(line).unwrap()).is_none_or(|o| !s.doc().is_alive(o))), "they go with it");
+    assert!(["actor", "goal"].iter().all(|end| s.doc().is_alive(obj(s.doc(), &ids[end]))), "their other ends stay");
 }

@@ -660,6 +660,47 @@ fn a_use_case_made_renamed_described_offered_and_removed_is_listed_as_a_use_case
 }
 
 #[test]
+fn a_component_made_renamed_described_moved_and_removed_is_listed_as_a_component() {
+    let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
+    let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let back = run(&mut s, "uml.use-case.add", json!({ "owner": desk, "name": "Return" }));
+    let mut at = state(&s);
+    let mut step = |s: &Session| {
+        let now = state(s);
+        let found = differences(&at, &now);
+        at = now;
+        found.iter().map(|d| (d.class, d.kind, d.name.clone().unwrap(), d.path.join("/"))).collect::<Vec<_>>()
+    };
+    let one = |kind, name: &str, package: &str| (archforge_uml::COMPONENT, kind, name.to_string(), format!("Library/Library/{package}"));
+    let kiosk = run(&mut s, "uml.component.add", json!({ "package": desk, "name": "Kiosk" }));
+    assert_eq!(step(&s), [one(ChangeKind::Added, "Kiosk", "Desk")]);
+    run(&mut s, "uml.component.rename", json!({ "component": kiosk, "name": "Night kiosk" }));
+    assert_eq!(step(&s), [one(ChangeKind::Changed, "Night kiosk", "Desk")]);
+    let lend = run(&mut s, "uml.use-case.add", json!({ "owner": kiosk, "name": "Lend" }));
+    let goal = |kind, name: &str, path: &str| (archforge_uml::USE_CASE, kind, name.to_string(), format!("Library/Library/{path}"));
+    assert_eq!(step(&s), [goal(ChangeKind::Added, "Lend", "Desk/Night kiosk")]);
+    run(&mut s, "uml.use-case.subject.add", json!({ "use_case": back, "subject": kiosk }));
+    assert_eq!(step(&s), [goal(ChangeKind::Changed, "Return", "Desk")], "the link is the use case's");
+    run(&mut s, "element.describe", json!({ "element": kiosk, "text": "At the door." }));
+    let [(_, ChangeKind::Added, text, path)] = &step(&s)[..] else { panic!("its description alone") };
+    assert_eq!((text.as_str(), path.as_str()), ("At the door.", "Library/Library/Desk/Night kiosk"));
+    let before = state(&s);
+    run(&mut s, "uml.component.move", json!({ "component": kiosk, "package": shop }));
+    assert_eq!(step(&s), [one(ChangeKind::Changed, "Night kiosk", "Shop")], "one change, whatever it holds");
+    let card = sides(&before, &state(&s), &kiosk);
+    assert_eq!((&card.before, &card.after), (&card.after, &self::card(archforge_uml::COMPONENT, "Night kiosk")));
+    let owner = |of: &[CardList]| lists(of).last().unwrap().1.clone();
+    assert_eq!(owner(&card.lists.before), [(said("Desk"), Some(ChangeKind::Changed))]);
+    assert_eq!(owner(&card.lists.after), [(said("Shop"), Some(ChangeKind::Changed))]);
+    run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": desk }));
+    assert_eq!(step(&s), [goal(ChangeKind::Changed, "Lend", "Desk")]);
+    run(&mut s, "element.remove", json!({ "ids": [kiosk] }));
+    let gone = step(&s);
+    assert!(gone.contains(&one(ChangeKind::Removed, "Night kiosk", "Shop")), "{gone:?}");
+    assert!(!gone.iter().any(|(class, ..)| *class == archforge_uml::USE_CASE), "the use case it offered stays as it is: {gone:?}");
+}
+
+#[test]
 fn an_actors_description_is_listed_under_the_actor() {
     let mut s = NOTATIONS.new_project_session("Library", ids()).unwrap();
     let [desk, shop] = ["Desk", "Shop"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
@@ -2370,4 +2411,49 @@ fn an_association_of_an_actor_and_a_use_case_is_told_by_both_names() {
     };
     assert_eq!(joined(&member), [vec![(said("Buy"), Some(ChangeKind::Removed))], vec![]]);
     assert_eq!(joined(&pay), [vec![], vec![(said("Clerk"), Some(ChangeKind::Added))]]);
+}
+
+#[test]
+fn a_kept_association_of_an_actor_and_a_component_is_told_by_both_names() {
+    use archforge_uml::{association, package, typed_element};
+    let (mut s, shop, _, _) = uml_project();
+    let member = run(&mut s, "uml.actor.add", json!({ "package": shop, "name": "Member" }));
+    let [kiosk, scanner] = ["Kiosk", "Scanner"].map(|name| run(&mut s, "uml.component.add", json!({ "package": shop, "name": name })));
+    let without = state(&s);
+    let (line, ends) = (Uuid([7; 16]), [Uuid([8; 16]), Uuid([9; 16])]);
+    let made = edited(&without, |st| {
+        let of = |st: &Store, id: &str| st.by_uuid(uuid(id)).unwrap();
+        let (held_by, types) = (of(st, &shop), [&member, &kiosk].map(|id| of(st, id)));
+        let a = st.create_with_uuid(archforge_uml::ASSOCIATION, line).unwrap();
+        st.push(held_by, package::PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+        for (id, ty) in ends.into_iter().zip(types) {
+            let end = st.create_with_uuid(archforge_uml::PROPERTY, id).unwrap();
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            st.push(a, association::MEMBER_END, Value::Ref(end)).unwrap();
+            st.push(a, association::OWNED_END, Value::Ref(end)).unwrap();
+        }
+    });
+    let mut s = NOTATIONS.session_from_rows(&made, Box::new(other_ids())).unwrap();
+    assert_eq!(state(&s), made);
+    let all_about_it = |before: &Rows, after: &Rows, kind: ChangeKind, name: &str| {
+        let found = differences(before, after);
+        let about_it = |d: &&Difference| d.id == line || d.path.iter().any(|up| up == name);
+        assert!(!found.is_empty() && found.iter().all(|d| d.kind == kind && about_it(&d)), "{name}: {found:?}");
+    };
+    all_about_it(&without, &made, ChangeKind::Added, "Member → Kiosk");
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": line.to_string(), "end": "target", "class": scanner }));
+    let moved = state(&s);
+    all_about_it(&made, &moved, ChangeKind::Changed, "Member → Scanner");
+    let joined = |of: &str| joins(&sides(&made, &moved, of)).into_iter().filter_map(|(_, to, ..)| Some(to?.1)).collect::<Vec<_>>();
+    assert_eq!((joined(&kiosk), joined(&scanner)), (vec![], vec![said("Member")]));
+    run(&mut s, "uml.component.rename", json!({ "component": scanner, "name": "Reader" }));
+    let [renamed] = &differences(&moved, &state(&s))[..] else { panic!("the component alone") };
+    assert_eq!((renamed.class, renamed.name.as_deref()), (archforge_uml::COMPONENT, Some("Reader")));
+    let before = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [scanner] }));
+    let gone = differences(&before, &state(&s));
+    assert!(gone.iter().all(|d| d.kind == ChangeKind::Removed), "{gone:?}");
+    for id in [line, uuid(&scanner)] {
+        assert!(gone.iter().any(|d| d.id == id), "{gone:?}");
+    }
 }

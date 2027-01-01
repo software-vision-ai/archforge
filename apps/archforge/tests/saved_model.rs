@@ -188,7 +188,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     }
 }
 
-const CURRENT: &str = "f6395c0df6a06762";
+const CURRENT: &str = "d35ca5740c0a027f";
 
 const ER_ALONE: &str = "8c7ee9a29f10f219";
 

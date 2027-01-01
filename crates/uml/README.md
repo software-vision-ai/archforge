@@ -15,7 +15,7 @@ with their attributes and operations; skills on packages, classes, attributes an
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
-case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
+case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
 possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
 `participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
@@ -129,9 +129,9 @@ holds it, but neither the hidden UML library's elements nor what a template para
 none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
 `is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go),
 `order::in_models` (AR-973: what an element holds itself in the order Models shows it, the one place that says that order, which
-the Models tree and `contexts::all` both read: packages, profiles, actors, use cases, classifiers each with the generalization
+the Models tree and `contexts::all` both read: packages, profiles, actors, use cases, classifiers and components each with the generalization
 sets of its specializations after it, literals, attributes, operations, the other generalization sets, objects and links, those of
-one place as the model stores them; what Models has no row for, as a component or a state machine, stands with the
+one place as the model stores them; what Models has no row for, as a state machine, stands with the
 classifiers. A list by package, as `objects::instances_of`, is no such list: it gives a package's own before those of the
 packages in it), `nesting::{specs, nested,
 nested_within, held, held_within, classifier_owner, owner_of, owners, home_package, owner_chain, qualified_name, names_under, classifier_clash,
@@ -345,8 +345,8 @@ specializes it, never a template parameter's classifier; never the template itse
 cycle of bindings; one of `RELATIONSHIPS`, drawn dashed with an open arrow at the template and labelled `«bind» <T -> Order>`
 in its `name` slot, its ends moved by `uml.relationship.reconnect`; a classifier a binding uses as an argument not removed
 while the binding stays (`argument_removal_problem`, which gives the refusal and its reason typed); gone with its bound element or its template), `commands::going_with` (the relationships that go with classifiers, an association class's own
-among them, the bindings they own, and the bindings to a template), `names::{kind, clash, CLASSIFIER}` (AR-208: which elements may share a
-name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
+among them, the bindings they own, and the bindings to a template), `names::{kind, clash, classifiers, CLASSIFIER}` (AR-208: which elements may share a
+name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a component one of them (AR-974) and `classifiers` all of an owner's that share those names, a package, a
 property, an operation, a parameter, a literal, a generalization set, an actor and a use case each one of their own, relationships and constraints
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
 one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
@@ -709,8 +709,9 @@ bindings stay as they were, and none is added to the new owner's diagram.
 
 **Use cases** (AR-973). A use case is a UML `UseCase` that one element owns: a package in its `packagedElement`, or a
 classifier of the model in its `ownedUseCase`, which its kind alone decides (`use_cases::is_owning_classifier`: every class
-that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
-change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
+that conforms to Classifier but a stereotype and an association that is no class). What another tool put into a component's own
+`packagedElement` is owned by it like one in its `ownedUseCase` (AR-974): one function, `lists_of`, says which lists of an owner hold
+use cases, and one added or moved in goes to the first. Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
 answer to whether an element may own it, a stereotype inside it that would lose its profile (`stranding`) among what stands against
 one, `problem_text` says why not and `candidates` lists every element that could own one use case, those inside it
 with why not, which `uml.use-case.owners` leaves out; the commands that add, move and list owners all read them. `possible_owners`
@@ -721,7 +722,8 @@ up, or stays while the package above has a use case of its name. `owner_kept_by_
 removal refused, asked of the removal's own checks (`commands::removal_refusal`), which change nothing. A read gives an owner and a subject with its kind in words, `component`
 or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
 owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
-UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member
+UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other; `offered` is the same link read from
+the other side, UML's `Classifier::useCase`, by name and then by id. It is no member
 of `CLASSIFIERS`, so it types nothing and joins no object, template, constraint or skill, and no relationship between classes, and the
 `uml.nested.*` and `uml.classifier.*` commands do not take it. What walks what a classifier holds reads
 `nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
@@ -729,6 +731,14 @@ classifiers alone; `nesting::owners` gives all owners of an element from the roo
 Removing a classifier removes the use cases inside it at any depth with the includes and extends at them; removing a
 package hands them up. A use case diagram shows one as an ellipse, `card` giving its name in `Tone::Ellipse` and `outline` the curve, and every
 other kind refuses it; a figure is a node like any other, so a move to another owner leaves it as it is.
+
+**Components** (AR-974). A component is a UML `Component` in a package, a system or a part of one: a name, a description, the use cases it
+owns and those it offers, and the use case diagrams of it. UML makes a component a class, Archforge does not: it is none of `CLASSIFIERS`,
+so it types nothing, holds no members and no nested classifiers, and joins no object, template, constraint, stereotype or
+skill, each refused as a component, and no relationship that Archforge makes; an association with an actor or a use case that a
+file has is kept (see *Participations*). It shares the names of a package's classifiers, so the classifier commands that add, rename and move
+serve it too, and the names Types keeps for the built-in types are kept from it. No diagram shows one yet. Removing it removes what it
+owns and its diagrams; a use case it offers loses the link alone; removing a package hands its components up.
 
 **Participations** (AR-977). An actor takes part in a use case through a plain UML `Association` of the two, which
 `uml.association.add` makes from either one: it goes into the home package of the element it was made from, and its first end is
