@@ -13,7 +13,7 @@ const SHARED: [&str; 2] = ["model.note", "model.link"];
 
 const ER_ROWS: [&str; 2] = ["model.entity", "model.relationship"];
 
-const USE_CASE_ROWS: [&str; 1] = ["model.actor"];
+const USE_CASE_ROWS: [&str; 2] = ["model.actor", "model.use-case"];
 
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
@@ -208,6 +208,7 @@ fn each_kind_answers_its_own_rows() {
         uml[1..].concat().into_iter().zip(Relate::ALL).map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
     );
     wanted.push(("model.actor", "Actor".to_string(), Tool::Place("actor"), false, use_case));
+    wanted.push(("model.use-case", "Use case".to_string(), Tool::Place("use-case"), false, use_case));
     wanted.extend([("model.note", "Note".to_string(), Tool::Note, false, None), ("model.link", "Link note".to_string(), Tool::Link, false, None)]);
     assert_eq!(data, wanted);
 }

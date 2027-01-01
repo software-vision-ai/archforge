@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+
+use archforge_engine::Revision;
 use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value, same_name};
 use archforge_uml::members::{BUILT_IN, attributes, operations, parameters};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -8,14 +11,14 @@ use crate::uml_state::menus;
 use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::{fmt, tr, trn};
+use archforge_shell_api::i18n::{fmt, language, tr, trn};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
     self, FIELD, PAD, PATH_SEP, ROW, check_cx, control_cx, field_inner, focus_ring, icon_button_cx, menu_cx, run_cx, section_cx, select_field_cx,
     text_field_cx,
 };
-use archforge_shell_api::search::Typed;
+use archforge_shell_api::search::{Folded, Typed, fold};
 use archforge_shell_api::widgets;
 
 const VISIBILITIES: [&str; 4] = ["public", "private", "protected", "package"];
@@ -786,16 +789,16 @@ impl OwnerRow {
         self.face.as_ref().map_or("", |face| face.word.as_str())
     }
 
-    fn note(&self) -> String {
-        widgets::row_name([self.kind(), self.why.as_deref().unwrap_or_default()])
+    fn notes(&self) -> [&str; 2] {
+        [self.kind(), self.why.as_deref().unwrap_or_default()]
     }
 
     fn said(&self) -> String {
-        widgets::row_name([self.path.join(PATH_SEP).as_str(), &self.note()])
+        widgets::row_name([self.path.join(PATH_SEP).as_str()].into_iter().chain(self.notes()))
     }
 
-    fn matches(&self, wanted: &Typed) -> bool {
-        wanted.in_any(&self.path.iter().map(String::as_str).chain([self.kind()]).collect::<Vec<_>>())
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        self.path.iter().map(String::as_str).chain([self.kind()])
     }
 }
 
@@ -810,30 +813,51 @@ struct Left {
     icons: Vec<&'static ux::Icon>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub(crate) struct OwnerList {
     rows: Vec<OwnerRow>,
+    read_for: Option<(Revision, &'static str)>,
+    folded: HashMap<String, Folded>,
     narrowed: Option<(String, Left)>,
 }
 
 impl OwnerList {
     pub(crate) fn of(rows: Vec<OwnerRow>) -> OwnerList {
-        OwnerList { rows, narrowed: None }
+        OwnerList { rows, ..OwnerList::default() }
+    }
+
+    pub(crate) fn follow(&mut self, token: Revision, rows: impl FnOnce() -> Vec<OwnerRow>) {
+        let now = (token, language());
+        if self.read_for == Some(now) {
+            return;
+        }
+        if self.read_for.is_some_and(|(_, spoken)| spoken != now.1) {
+            self.folded.clear();
+        }
+        self.rows = rows();
+        self.narrowed = None;
+        self.read_for = Some(now);
     }
 
     pub(crate) fn row(&self, id: Uuid) -> Option<&OwnerRow> {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    fn left(&self, by: &str) -> Left {
+    fn left(&mut self, by: &str) -> Left {
         let wanted = Typed::words(&by.replace(['›', '·'], " "));
+        for text in self.rows.iter().filter(|_| !wanted.is_empty()).flat_map(OwnerRow::texts) {
+            if !self.folded.contains_key(text) {
+                self.folded.insert(text.to_string(), fold(text));
+            }
+        }
+        let found = |row: &&OwnerRow| wanted.in_folded(&row.texts().filter_map(|text| self.folded.get(text)).collect::<Vec<_>>());
         let mut left = Left::default();
-        for row in self.rows.iter().filter(|row| row.matches(&wanted)) {
+        for row in self.rows.iter().filter(found) {
             left.of.push(row.id);
             left.ids.push(row.id.to_string());
             left.items.push(row.path.join(PATH_SEP));
             left.paths.push(row.path.clone());
-            left.notes.push(row.note());
+            left.notes.push(widgets::row_name(row.notes()));
             left.refused.push(row.why.is_some());
             left.icons.extend(row.face.as_ref().map(|face| face.icon));
         }
@@ -842,9 +866,13 @@ impl OwnerList {
 
     pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, current: Option<Uuid>) -> Option<Uuid> {
         let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
-        let (_, left) = match self.narrowed.take().filter(|(by, _)| *by == filter) {
+        let kept = self.narrowed.take().filter(|(by, _)| *by == filter);
+        let (_, left) = &*match kept {
             Some(kept) => self.narrowed.insert(kept),
-            None => self.narrowed.insert((filter.clone(), self.left(&filter))),
+            None => {
+                let left = self.left(&filter);
+                self.narrowed.insert((filter.clone(), left))
+            }
         };
         let current = current.and_then(|id| left.of.iter().position(|of| *of == id));
         if changed {

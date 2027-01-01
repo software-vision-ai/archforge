@@ -28,17 +28,17 @@ const NAMES: [&str; 7] = [
 type Window = Harness<'static, Shell>;
 
 #[derive(Debug, Clone, Copy)]
-struct Kind {
-    word: &'static str,
-    key: &'static str,
-    owner: &'static str,
+pub(super) struct Kind {
+    pub(super) word: &'static str,
+    pub(super) key: &'static str,
+    pub(super) owner: &'static str,
     list: &'static str,
     width: f64,
     heights: [f64; 2],
 }
 
-const ACTOR: Kind = Kind { word: "actor", key: "actor", owner: "package", list: "actors", width: 172.0, heights: [107.0, 149.0] };
-const USE_CASE: Kind = Kind { word: "use-case", key: "use_case", owner: "owner", list: "use_cases", width: 240.0, heights: [92.0, 92.0] };
+pub(super) const ACTOR: Kind = Kind { word: "actor", key: "actor", owner: "package", list: "actors", width: 172.0, heights: [107.0, 149.0] };
+pub(super) const USE_CASE: Kind = Kind { word: "use-case", key: "use_case", owner: "owner", list: "use_cases", width: 240.0, heights: [92.0, 92.0] };
 
 #[derive(Debug, Clone, PartialEq)]
 struct Package {
@@ -64,6 +64,12 @@ impl Figure {
         let [left, top, width, height] = self.at;
         (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
     }
+
+    pub(super) fn covers_in_its_curve(&self, [x, y]: [f64; 2]) -> bool {
+        let [left, top, width, height] = self.at;
+        let from_middle = |at: f64, start: f64, length: f64| (at - start - length / 2.0) / (length / 2.0);
+        from_middle(x, left, width).powi(2) + from_middle(y, top, height).powi(2) <= 1.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -75,11 +81,7 @@ pub(super) struct Plain {
 }
 
 impl Plain {
-    pub(super) fn read(h: &mut Window) -> Plain {
-        Plain::of(h, ACTOR)
-    }
-
-    fn of(h: &mut Window, kind: Kind) -> Plain {
+    pub(super) fn of(h: &mut Window, kind: Kind) -> Plain {
         let word = |of: &Json, key: &str| of[key].as_str().unwrap_or_default().to_string();
         let mut plain = Plain::default();
         for p in agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap() {

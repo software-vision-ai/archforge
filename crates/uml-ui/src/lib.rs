@@ -18,7 +18,7 @@ mod uml_move_use_case;
 mod uml_nary;
 mod uml_nav_route;
 mod uml_nesting;
-mod uml_new_actor;
+mod uml_new_element;
 mod uml_object_pick;
 mod uml_objects;
 mod uml_package;

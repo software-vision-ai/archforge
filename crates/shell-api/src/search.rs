@@ -1,4 +1,5 @@
-use craft_i18n::{Folded, Folder};
+pub use craft_i18n::Folded;
+use craft_i18n::Folder;
 
 #[derive(Debug, Clone)]
 pub struct Typed {

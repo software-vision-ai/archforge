@@ -108,6 +108,11 @@ pub(super) fn listed(h: &Window, of: &str) -> Vec<(String, String)> {
     ids(h).into_iter().filter(row).map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
 }
 
+fn reached(h: &Window, of: &str) -> Option<String> {
+    let at = h.state().panels.menu_reached.as_ref().filter(|(menu, _)| menu == of)?.1;
+    listed(h, of).into_iter().find(|(id, _)| *id == format!("{of}.{at}")).map(|(_, said)| said)
+}
+
 pub(super) fn offered(h: &Window, of: &str) -> Vec<String> {
     listed(h, of).into_iter().map(|(_, says)| says).collect()
 }
@@ -233,6 +238,10 @@ fn owner_in_properties_offers_every_owner_and_the_refused_last() {
         let before = untouched(&h);
         press(&mut h, IN_PROPERTIES);
         assert_eq!(offered(&h, IN_PROPERTIES), OFFERED, "{theme:?}");
+        assert_eq!(reached(&h, IN_PROPERTIES).as_deref(), Some(OFFERED[1]), "{theme:?}: the list opens at the owner it has");
+        let muted = palette(theme == ThemeKind::Dark).text_muted.into();
+        let grey = listed(&h, IN_PROPERTIES).into_iter().filter(|(id, _)| first_ink(&h, rect_of(&h, id)) == Some(muted));
+        assert_eq!(grey.map(|(_, says)| says).collect::<Vec<_>>(), OFFERED[14..], "{theme:?}");
         assert_eq!(unnamed(&h), Vec::<String>::new(), "{theme:?}");
         assert!(!is_open(&h) && untouched(&h) == before, "{theme:?}");
         press(&mut h, &format!("{IN_PROPERTIES}.1"));
@@ -281,6 +290,47 @@ fn owners_are_narrowed_by_typing_and_walked_by_keys_in_a_small_window() {
         tap(&mut h, Key::Space);
         tap(&mut h, Key::Escape);
         assert!(h.state().panels.menu.is_none() && !is_open(&h) && has_keyboard(&h, IN_PROPERTIES), "{theme:?}: {:?}", keyboard(&h));
+    });
+}
+
+#[test]
+fn text_and_enter_in_one_frame_pick_no_owner_that_was_not_shown() {
+    let enter = [true, false].map(|pressed| egui::Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let at_once = |h: &mut Window| {
+        h.input_mut().events.push(egui::Event::Text("kiosk".into()));
+        h.input_mut().events.extend(enter.clone());
+        h.run();
+    };
+    in_both_appearances(|theme| {
+        let (mut h, made, _) = desk(theme, SIZE);
+        select(&mut h, &[&made["Reserve"]]);
+        let before = untouched(&h);
+        let kiosk = "Commerce platform › Services › Kiosk · Class";
+        press(&mut h, IN_PROPERTIES);
+        at_once(&mut h);
+        assert_eq!((is_open(&h), offered(&h, IN_PROPERTIES)), (false, vec![kiosk.to_string()]), "{theme:?}: the list shows what it found");
+        tap(&mut h, Key::Enter);
+        assert_eq!((title(&h).as_str(), proposed(&h).as_str()), ("Move Reserve a book", kiosk), "{theme:?}: the next Enter picks it");
+
+        press(&mut h, OWNER);
+        typed(&mut h, "rooms");
+        tap(&mut h, Key::Enter);
+        let rooms = proposed(&h);
+        assert_ne!(rooms, kiosk, "{theme:?}");
+        press(&mut h, OWNER);
+        at_once(&mut h);
+        assert_eq!((proposed(&h).as_str(), offered(&h, OWNER).len(), is_open(&h)), (kiosk, 0, true), "{theme:?}: one by one, as in a form");
+        press(&mut h, OWNER);
+        tap(&mut h, Key::ArrowDown);
+        tap(&mut h, Key::Enter);
+        assert_eq!(proposed(&h), OFFERED[10], "{theme:?}: the arrows start at the owner proposed");
+        assert_eq!(untouched(&h), before, "{theme:?}: Enter in a list never presses Move");
     });
 }
 
@@ -1150,6 +1200,21 @@ fn what_deleting_the_owner_does_is_drawn_to_its_last_word() {
         }
     }
     archforge_ui_egui::i18n::set_language("en");
+}
+
+fn first_ink(h: &Window, within: Rect) -> Option<egui::Color32> {
+    fn walk(s: &egui::Shape, within: Rect, found: &mut Vec<(f32, egui::Color32)>) {
+        match s {
+            egui::Shape::Text(t) if within.contains(t.pos) && !t.galley.text().is_empty() => {
+                found.extend(t.galley.job.sections.first().map(|section| (t.pos.x, section.format.color)));
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, within, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, within, &mut found));
+    found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, ink)| ink)
 }
 
 fn said_in(h: &Window, within: Rect) -> String {

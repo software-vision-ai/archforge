@@ -37,6 +37,7 @@ mod move_use_case_beside_an_agent;
 mod new_actor;
 mod new_actor_beside_an_agent;
 mod new_diagram;
+mod new_use_case;
 mod objects;
 mod panels;
 mod profiles;

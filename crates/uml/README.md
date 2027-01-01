@@ -16,7 +16,7 @@ aiming at every class, attribute, operation or association below) and whose comm
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
-OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -710,8 +710,9 @@ classifier of the model in its `ownedUseCase`, which its kind alone decides (`us
 that conforms to Classifier but a stereotype and an association that is no class, so a component is an owner without a
 change here). Never a built-in type, an element of the UML library or a template parameter's. `owner_problem` is the one
 answer to whether an element may own it, a stereotype inside it that would lose its profile (`stranding`) among what stands against
-one, `problem_text` says why not and `candidates` lists every element that could, those inside it
-with why not, which `uml.use-case.owners` leaves out; the commands that add, move and list owners all read them. `owners_called_as`
+one, `problem_text` says why not and `candidates` lists every element that could own one use case, those inside it
+with why not, which `uml.use-case.owners` leaves out; the commands that add, move and list owners all read them. `possible_owners`
+are those that may own a new one, which the form New use case offers, and `owners_called_as`
 gives the owners of one name, among which a row for one is told apart. `owner_removal`
 says what deleting an owner would do to a use case it has: the owner is never deleted (the root, Types), takes it along, moves it
 up, or stays while the package above has a use case of its name. `owner_kept_by_others` says whether anything else would have that

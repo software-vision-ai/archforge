@@ -1568,7 +1568,7 @@ impl NotationUi for UmlUi {
 
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
-        crate::uml_new_actor::draw(cx, ui, p);
+        crate::uml_new_element::draw(cx, ui, p);
         crate::uml_move_use_case::draw(cx, ui, p);
     }
 }

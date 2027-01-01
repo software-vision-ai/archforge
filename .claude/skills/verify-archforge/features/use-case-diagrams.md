@@ -23,8 +23,8 @@ Use cases are in the model, with rows in Models and Properties of their own.
   context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Actor (UC-24), Note, Link note and the view tools, and no line
-  type of its own. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
+- UC-5: the canvas has Select, Pan, Actor (UC-24), Use case (UC-28), Note, Link note and the view tools, and no
+  line type of its own. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
   Anything but an actor or a use case dragged in from Models is refused in a sentence on the canvas, which names it as
   Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
@@ -239,23 +239,32 @@ Use cases are in the model, with rows in Models and Properties of their own.
   another owner leaves every ellipse and every link of a note as it is. Each of these is one undo step. Arrange lays
   ellipses and actors out. An earlier version shows its ellipses to look at only, and a comparison draws an ellipse as
   it was and as it is.
-- UC-29: a use case moved by hand (AR-973). Owner in Properties lists every element that could own one, by its icon,
-  its whole path and its kind, narrowed by typing and walked by the arrows; those that cannot own this one stand last,
-  each with its reason in a word or two, and can be picked all the same. A row dropped in Models on a package, a
-  classifier, an actor or another use case proposes that owner, its frame amber where it is refused; a drop on its own
-  owner does nothing. Either way the dialog Move opens and nothing has moved. It names the use case, the owner it has
-  and the new one, and says which subjects stay and what deleting the new owner would do to the use case: a classifier
-  takes it along, from as many diagrams as show it and with the use cases inside it, a package hands it up, or cannot
-  be deleted while a use case above has its name, and the root is never deleted; anything else that would have the
-  deletion refused adds "For now, something else keeps … from being deleted." The sentences on the deletion are drawn
-  to their last word in every language and window: when the words do not fit, the subjects give way to their number,
-  then a package above of the same name to "the package around it", then the names are cut; the hover has all. Another
-  owner is picked there, and the words follow. Move is one undo step: the row stays selected and in sight under its new
-  owner, and the keyboard is back where it was. For the use case itself, one inside it, a name taken, a stereotype
-  inside it that would lose its profile and an owner removed the dialog is "Cannot move", with the reason and Choose
-  owner, which opens the list. Escape and Cancel leave the model, the undo list, the selection and Models as they were;
-  a click beside it does nothing. An agent's change shows at once; when it removes the use case the dialog closes with
-  a notice, and another branch or project closes it.
+- UC-28: a new use case made on the diagram (AR-973). The Use case tool of the toolbar, an ellipse beside the actor,
+  and Use case in the Model menu are one tool. A click opens New use case, the form of UC-24 with Owner in place of
+  Package: whatever UC-24 says of the tool, the name, the refusals, the keys, the list, an agent beside it and a model
+  that takes another's place holds here too. Owner lists the packages and every classifier that may own a use case, a
+  class, an interface, an enumeration, a data type, a primitive type, an association class, an actor and a use case,
+  each with its icon, its whole path and its kind; two of one path and kind say what their holders are, "Rooms
+  (Class)" beside "Rooms (Package)". Typing looks in the path and in the kind. It starts as the nearest package, never
+  as a class, also on a diagram of a class. Create puts the use case under its owner in Models and its ellipse of 240
+  by 92 in the middle of the click, in one undo step, and selects it. The form has no field for a subject.
+- UC-29: a use case moved by hand (AR-973). Owner in Properties opens the list of UC-28. Here it starts at the owner
+  the use case has, and those that cannot own this one stand last, each with its reason in a word or two, and can be
+  picked all the same. A row dropped in Models on a package, a classifier, an actor or another use case proposes that
+  owner, its frame amber where it is refused; a drop on its own owner does nothing. Either way the dialog Move opens
+  and nothing has moved. It names the use case, the owner it has and the new one, and says which subjects stay and
+  what deleting the new owner would do to the use case: a classifier takes it along, from as many diagrams as show it
+  and with the use cases inside it, a package hands it up, or cannot be deleted while a use case above has its name,
+  and the root is never deleted; anything else that would have the deletion refused adds "For now, something else
+  keeps … from being deleted." The sentences on the deletion are drawn to their last word in every language and
+  window: when the words do not fit, the subjects give way to their number, then a package above of the same name to
+  "the package around it", then the names are cut; the hover has all. Another owner is picked there, and the words
+  follow. Move is one undo step: the row stays selected and in sight under its new owner, and the keyboard is back
+  where it was. For the use case itself, one inside it, a name taken, a stereotype inside it that would lose its
+  profile and an owner removed the dialog is "Cannot move", with the reason and Choose owner, which opens the list.
+  Escape and Cancel leave the model, the undo list, the selection and Models as they were; a click beside it does
+  nothing. An agent's change shows at once; when it removes the use case the dialog closes with a notice, and another
+  branch or project closes it.
 
 ## How to get to it (user POV)
 
@@ -264,8 +273,9 @@ Use cases are in the model, with rows in Models and Properties of their own.
 - An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
   the canvas for a new one.
 - A use case: right click a package in Models → New ▸ Use case, or a classifier, an actor or a use case → New inside
-  … ▸ Use case. On a diagram: drag its row from Models onto the canvas. To another owner: Owner in Properties, or
-  drag its row onto that owner's row in Models.
+  … ▸ Use case. On a diagram: drag its row from Models onto the canvas, or choose the Use case tool, or Model → Use
+  case, and click the canvas for a new one. To another owner: Owner in Properties, or drag its row onto that owner's
+  row in Models.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` tools.
 
 ## Driving it with verify-archforge
@@ -309,8 +319,8 @@ package.
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
   is open again. Save, close and reopen (save-and-reopen.md): the row opens it again.
-- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.actor`, `.note`, `.link`, `.grid`
-  and `.arrange`, and no `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
+- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.actor`, `.use-case`, `.note`, `.link`,
+  `.grid` and `.arrange`, and no `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
   empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
   and `y` follow. Drag a class, a package, an object and an object without a name from Models onto the
   canvas: each says "A diagram of this kind does not show <name>." on the canvas, the last one by
@@ -628,7 +638,8 @@ package.
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` and
-  `workspace-use-case-figures` for the figures, and `--screen workspace-new-actor` and `workspace-new-actor-name-taken` for the form, each in
+  `workspace-use-case-figures` for the figures, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
+  `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
 - Use cases in Models (UC-25): a package `Services` with the class `Desk`, the enumeration `Kinds` and the actor
@@ -669,6 +680,25 @@ package.
   - `$V exec uml.use-case.move` to `Shop`: `diagram.get` of both diagrams gives the same nodes and links as before.
   - Delete takes it off `Goals` alone. Shift+Delete names the use cases inside it and how many diagrams show it; undo
     brings all back. Arrange with several ellipses and actors: none covers another.
+- The Use case tool (UC-28), with a use case diagram `Goals` of the package `Services`, which has the use case `Lend a
+  book`, the class `Kiosk`, the enumeration `Kinds` and the actor `Member`, a use case diagram `Kiosk goals` of `Kiosk`,
+  and in `Shop` a package and a class both named `Desk`, each with a class `Drawer`:
+  - Click `workspace.tools.use-case`, then an empty spot: `workspace.new-use-case.name` has the keyboard and `Use case
+    1` selected, and `workspace.new-use-case.owner` reads `<project> › Services · Package`. Type `Return a book` and
+    press Enter: `uml.use-case.list` gives it in `Services`, `diagram.get` one node more of 240 by 92 with its middle at
+    the spot, `document.inspect` "Add use case" as `undo` and the use case as selection. One `$V app engine.undo '{}'`
+    takes both back.
+  - The owner is a class: click `workspace.new-use-case.owner`, type `kiosk class`, one row `… › Services › Kiosk`,
+    which Enter picks. Type a name and click `workspace.new-use-case.create`: the row is under `Kiosk` in Models, the
+    ellipse is on `Goals`, and one undo takes both.
+  - The list: it has `Kinds`, `Member` and `Lend a book` too, and no built-in type. Type `drawer`: `… › Desk (Package) ›
+    Drawer` and `… › Desk (Class) › Drawer`. Type `use case`: the use cases alone.
+  - On `Kiosk goals` the owner starts as `Services`, and not as `Kiosk`.
+  - `$V exec element.remove` the class chosen: `workspace.new-use-case.owner.refused` names it with "Choose another
+    owner.", the field reads "Choose an owner", and the name stays. `$V exec diagram.remove` `Goals`: "The diagram was
+    removed, so no use case was made."
+  - The refusals, Escape, Cancel, the Model menu, the busy project, another branch and another project as in the steps
+    of the Actor tool, with these ids.
 - A use case moved by hand (UC-29): packages `Services` and `Shop`, `Rooms` inside `Services`, a class `Desk` in both
   `Services` and `Shop`, the actor `Member`, the use case `Reserve a book` in `Services` with `Check the shelf` inside it,
   on two use case diagrams and with both classes as subjects, and another `reserve A BOOK` in `Shop`.

@@ -1,6 +1,6 @@
 mod drawn_links;
 mod link_objects;
-mod new_actor;
+mod new_element;
 #[cfg(test)]
 mod object_figures;
 mod object_picker;
@@ -84,6 +84,8 @@ screens! {
     "workspace-actor-figures" => WorkspaceActorFigures,
     "workspace-new-actor" => WorkspaceNewActor,
     "workspace-new-actor-name-taken" => WorkspaceNewActorNameTaken,
+    "workspace-new-use-case" => WorkspaceNewUseCase,
+    "workspace-new-use-case-owners" => WorkspaceNewUseCaseOwners,
     "workspace-use-cases" => WorkspaceUseCases,
     "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
     "workspace-use-case-figures" => WorkspaceUseCaseFigures,
@@ -345,8 +347,8 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if slot_editor::SCREENS.contains(&screen) {
         slot_editor::reach(&mut harness, screen)?;
     }
-    if new_actor::SCREENS.contains(&screen) {
-        new_actor::reach(&mut harness, screen)?;
+    if new_element::ACTOR_SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen) {
+        new_element::reach(&mut harness, screen)?;
     }
     if use_cases::SCREENS.contains(&screen) {
         use_cases::reach(&mut harness, screen)?;
@@ -798,7 +800,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_use_case_diagram(&mut shell)?;
     }
     let actors = [Screen::WorkspaceActors, Screen::WorkspaceActorProperties, Screen::WorkspaceActorFigures];
-    if actors.contains(&screen) || new_actor::SCREENS.contains(&screen) || use_cases::SCREENS.contains(&screen) {
+    let goals = use_cases::SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen);
+    if actors.contains(&screen) || new_element::ACTOR_SCREENS.contains(&screen) || goals {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
         let member = sample_actors(&mut shell, services)?;
@@ -809,7 +812,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if screen == Screen::WorkspaceActorFigures {
             sample_actor_figures(&mut shell, services, &member)?;
         }
-        if use_cases::SCREENS.contains(&screen) {
+        if goals {
             use_cases::sample(&mut shell, services, &member, screen)?;
         }
     }

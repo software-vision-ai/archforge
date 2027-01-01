@@ -611,6 +611,11 @@ str		You can drag it in from Models.	モデルからドラッグして配置で�
 str		Choose a package	パッケージを選択
 str		{name} was removed. Choose another package.	{name} は削除されました。別のパッケージを選んでください。
 str		The diagram was removed, so no actor was made.	図が削除されたため、アクターは作成されませんでした。
+str		Add use case	ユースケースを追加
+str		New use case	新しいユースケース
+str		Choose an owner	所有者を選択
+str		{name} was removed. Choose another owner.	{name} は削除されました。別の所有者を選んでください。
+str		The diagram was removed, so no use case was made.	図が削除されたため、ユースケースは作成されませんでした。
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
 str		Choose…	選択…
@@ -1053,8 +1058,6 @@ str		None yet. Add the classifiers it is an instance of with +.	まだありま�
 str		Instances · {n}	インスタンス · {n}
 str		Subjects · {n}	サブジェクト · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	このユースケースを提供するシステムはまだありません。サブジェクトは、これを提供するクラスとコンポーネントです。
-str		Choose an owner	所有者を選択
-str		{name} was removed. Choose another owner.	{name} は削除されました。別の所有者を選んでください。
 str		name taken	名前は使用済み
 str		profile not applied	プロファイル未適用
 str		Move	移動
@@ -1320,6 +1323,7 @@ str	access	model.package	K
 str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
+str	access	model.use-case	U
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

@@ -611,6 +611,11 @@ str		You can drag it in from Models.	Puede arrastrarlo desde Modelos.
 str		Choose a package	Elija un paquete
 str		{name} was removed. Choose another package.	{name} se eliminó. Elija otro paquete.
 str		The diagram was removed, so no actor was made.	El diagrama se eliminó, así que no se creó ningún actor.
+str		Add use case	Añadir caso de uso
+str		New use case	Nuevo caso de uso
+str		Choose an owner	Elija un propietario
+str		{name} was removed. Choose another owner.	{name} se eliminó. Elija otro propietario.
+str		The diagram was removed, so no use case was made.	El diagrama se eliminó, así que no se creó ningún caso de uso.
 str		Parent package	Paquete superior
 str		Default diagram of {package}: {diagram}	Diagrama predeterminado de {package}: {diagram}
 str		Choose…	Elegir…
@@ -1053,8 +1058,6 @@ str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. A�
 str		Instances · {n}	Instancias · {n}
 str		Subjects · {n}	Sujetos · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Ningún sistema ofrece aún este caso de uso. Sus sujetos son las clases y los componentes que lo ofrecen.
-str		Choose an owner	Elija un propietario
-str		{name} was removed. Choose another owner.	{name} se eliminó. Elija otro propietario.
 str		name taken	nombre ya usado
 str		profile not applied	perfil no aplicado
 str		Move	Mover
@@ -1320,6 +1323,7 @@ str	access	model.package	Q
 str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
+str	access	model.use-case	C
 str	access	model.relate.association	O
 str	access	model.relate.directed	A
 str	access	model.relate.aggregation	G

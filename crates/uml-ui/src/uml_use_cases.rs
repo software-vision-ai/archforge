@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
-use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::explorer::fresh_name;
-use archforge_shell_api::i18n::{fmt, language, tr};
+use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{Detail, Inside, NotationUi, Row, Subject, Tree};
 use archforge_shell_api::owner_names::{Offer, OwnerNames};
@@ -71,9 +70,9 @@ fn offered(uis: &[&'static dyn NotationUi], store: &Store, goal: Obj) -> Vec<Own
     rows
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct Owners {
-    read_for: (Revision, &'static str, Uuid),
+    goal: Uuid,
     pub(crate) list: OwnerList,
 }
 
@@ -87,9 +86,12 @@ impl Owners {
 
 pub(crate) fn owners(cx: &mut Ctx, goal: Uuid) -> Option<Owners> {
     let session = cx.session.as_ref()?;
-    let (store, read_for) = (session.doc(), (session.token(), language(), goal));
-    let kept = uml_mut(cx.notation_states).and_then(|uml| uml.goal_owners.take()).filter(|kept| kept.read_for == read_for);
-    kept.or_else(|| Some(Owners { read_for, list: OwnerList::of(offered(cx.notation_uis, store, store.by_uuid(goal)?)) }))
+    let (store, token) = (session.doc(), session.token());
+    let of = store.by_uuid(goal)?;
+    let kept = uml_mut(cx.notation_states).and_then(|uml| uml.goal_owners.take()).filter(|kept| kept.goal == goal);
+    let mut owners = kept.unwrap_or_else(|| Owners { goal, list: OwnerList::default() });
+    owners.list.follow(token, || offered(cx.notation_uis, store, of));
+    Some(owners)
 }
 
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<Inside> {

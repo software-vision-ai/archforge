@@ -45,6 +45,10 @@ fn owners(store: &Store) -> Vec<Obj> {
     all_packages(store).into_iter().chain(classifiers).collect()
 }
 
+pub fn possible_owners(store: &Store) -> Vec<Obj> {
+    owners(store).into_iter().filter(|o| owner_problem(store, None, "", *o).is_none()).collect()
+}
+
 pub fn can_be_subject(class: ClassId) -> bool {
     class == CLASS || class == COMPONENT
 }

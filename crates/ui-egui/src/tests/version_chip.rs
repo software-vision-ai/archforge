@@ -59,7 +59,8 @@ fn the_chip_names_what_shows_and_the_list_says_what_each_version_is() {
         assert_eq!(*host.version_limits.lock().unwrap().last().unwrap(), 50, "the design's page");
         host.version_reads.lock().unwrap().remove(0);
         opened_list(&mut h, &host);
-        let said = ["No unsaved changes", "Same as current work", "Saved by an agent", "Before restoring 8 Nov 14:01"];
+        let restored = format!("Before restoring {}", crate::versions::when("2026-11-08T14:01:00Z", crate::chat_panel::clock(h.state())));
+        let said = ["No unsaved changes", "Same as current work", "Saved by an agent", restored.as_str()];
         assert!(said.iter().all(|w| painted_has(&h, w)) && !painted_has(&h, "T14:01"), "{:?}", painted(&h));
         assert!(!painted_has(&h, "Add status"));
         add_schema(&mut h, "shop");
