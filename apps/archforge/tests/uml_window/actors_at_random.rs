@@ -294,11 +294,15 @@ impl Walk {
                 continue;
             }
             let route = grid.line(edge).unwrap();
-            for (outline, (x, y)) in [(from, route[0]), (to, route[route.len() - 1])] {
-                let (cx, cy) = outline.body.center();
-                let far = (cx - x).hypot(cy - y).max(1e-9);
-                let inside = |by: f64| outline.contains(x + (cx - x) / far * by, y + (cy - y) / far * by);
-                assert!(inside(0.05) && !inside(-0.05), "({x}, {y}) is on {outline:?}: {:#?}", self.did);
+            let canvas = rect_of(&self.h, "workspace.canvas");
+            let (origin, zoom) = (canvas.min + self.h.state().canvas.pan, self.h.state().canvas.zoom);
+            let line: Vec<egui::Pos2> = route.iter().map(|(x, y)| origin + egui::vec2(*x as f32, *y as f32) * zoom).collect();
+            let ends = [source, target].map(|node| store.uuid(node).unwrap().to_string());
+            let card = |node: &String| has_id(&self.h, &node_id(node)).then(|| rect_of(&self.h, &node_id(node)));
+            let cards: Vec<egui::Rect> = grid.nodes().filter_map(|(n, _)| card(&store.uuid(n).unwrap().to_string())).collect();
+            let alone = |at: egui::Rect| canvas.contains_rect(at) && cards.iter().filter(|other| other.intersects(at)).count() == 1;
+            if ends.iter().all(|node| card(node).is_some_and(alone)) {
+                super::line_ends::meets(&self.h, &line, ends.each_ref().map(String::as_str), &format!("{:#?}", self.did));
             }
         }
         let recorded = ids(&self.h).iter().filter(|i| i.starts_with("workspace.canvas.edge.")).count();

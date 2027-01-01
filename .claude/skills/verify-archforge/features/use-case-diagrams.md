@@ -291,12 +291,15 @@ that own use cases and offer them, which no diagram shows yet.
 - UC-32: the line of such an association on a use case diagram (AR-977). The Relationship tool stands after Use case
   and shows a plain line; its chevron and the Model menu offer Association alone, and what is chosen on a structure
   diagram stays apart. A drag from an actor to a use case, or back, makes the association and its line in one undo step
-  and selects the line: solid, without a mark at either end, from the stick figure or its name to the curve. The handle
+  and selects the line: solid, straight on a new diagram, without a mark at either end, from a stroke of the stick
+  figure or its name to the curve, at most 4 px from either at 100%. With the tool taken a press on a figure starts a new
+  line also where another line ends, and another diagram puts the tool down. The handle
   beside a selected figure draws one too. While dragging, a solid line and a frame say that letting go works, a dashed
   one that it does not, and the words above the canvas say what letting go does or where the line may end. A pair
   associated already gets no second association: its line is selected, or drawn where the diagram shows none. Let go
   on anything else, nothing is made and the canvas says why. An end moves onto another actor or another use case by its
-  handle; elsewhere the line stays. It is selected, bent, given a look, named, linked to a note, taken off the diagram
+  handle, the selected line's where several meet; elsewhere the line stays. It is selected, bent once it is
+  right-angled, given a look, named, linked to a note, taken off the diagram
   and deleted as a line between two classes. A figure dragged in from Models brings its lines, `diagram.place` does not.
   `diagram.connect` refuses an association that ends at a class or a component and says why, and
   `diagram.connect-all` leaves it out; one of two use cases, which only a file made elsewhere has, is drawn.
@@ -706,6 +709,12 @@ package.
     has the association once.
   - Let go on the other actor, on the note, on an empty spot and on the figure it began at: nothing is made each time,
     and `workspace.canvas.notice` says where the line may end.
+  - Take the tool again after that refusal and hold over a use case: the hint stands alone, and `workspace.canvas.notice`
+    is gone. Take it once more, press on the hand where the first line ends and let go on another use case: a second
+    association, and the first as it was.
+  - Take the tool and click another diagram's tab: `workspace.tools.select` is the tool that is on.
+  - Give the diagram right-angled lines in **Appearance**, drag the middle of one 12, 20 and 30 px aside, also with the
+    actor straight above and below: no line runs through a figure or leaves a hook at the ellipse.
   - Select the line and drag `workspace.canvas.line-end.source` onto `Clerk`: `uml.relationship.list` gives the same id
     with the other actor. Drag it onto a use case: the canvas says why not, and the line is where it was.
   - `$V exec uml.association.add` a class with a class, then `diagram.connect` its id on `Goals`: refused, "draws an

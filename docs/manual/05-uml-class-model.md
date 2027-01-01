@@ -2621,10 +2621,13 @@ A plain line between an actor and a use case says that the actor takes part in r
    beside the tool lists the relationships that a use case diagram draws: **Association**.
 2. Press on the actor, drag onto the use case, and let go. From the use case to the actor works as well.
 
-The line is there and selected. It ends at the actor's figure and at the curve of the ellipse, and has no arrow,
+The line is there and selected. It ends at the actor's figure or name and at the curve of the ellipse, and has no arrow,
 because an association of an actor has no direction. The association and its line are one undo step.
 
 <!-- picture: workspace-use-case-lines light | A use case diagram with the actors Member and Librarian and three use cases, each actor joined to Lend a book and Renew a loan; the line from Member to Lend a book is selected, with a handle at each end, and Properties name the two and say that an end can be dragged -->
+
+To draw the next line, choose the tool again. While you hold it, a press on a figure always starts a new line, also
+where another line ends. The tool is put down by Escape, by another tool and by another diagram.
 
 While you drag, the canvas says what letting go would do. Over a use case that takes the line, the line is solid and
 the use case gets a frame. Anywhere else the line is dashed, and the canvas says where it may end and, over another
@@ -2637,13 +2640,18 @@ Each pair is associated once. Draw a line between two that are associated alread
 associated already*. When the diagram shows their line, it is selected. When it does not, the line of the association
 that is there is drawn.
 
-To move an end, select the line and drag the end's handle: the actor's end onto another actor, the use case's end onto
-another use case. That is the same as picking another one in
+To move an end, select the line with the **Select** tool and drag the end's handle: the actor's end onto another actor,
+the use case's end onto another use case. Where several lines meet, the end of the selected one is taken; with no line
+selected, a press there moves the figure. Moving an end is the same as picking another one in
 [Properties](#properties-of-an-association-of-an-actor-and-a-use-case). Where the end may not go, the canvas says
 why and the line stays as it was.
 
-Otherwise the line works as one between two classes does: give it bends, a colour, a width, a pattern and a route in
-**Appearance**, a **Name** in **Properties**, and a note with **Link note**. Delete deletes the association from the
+The lines of a new use case diagram run straight. **Line routing** in **Appearance** makes them right-angled or curved:
+all of them while the diagram is selected, or only the line you selected. Only a right-angled line can be bent by hand:
+drag a part of it sideways on the canvas. Double-click the line to take its bends out again.
+
+Otherwise the line works as one between two classes does: give it a colour and a width in **Appearance**, a **Name** in
+**Properties**, and a note with **Link note**. Delete deletes the association from the
 model, and its lines from every diagram; undo brings them back. An actor or a use case that you drag in from
 **Models** brings the lines to those it is associated with on the diagram.
 
