@@ -64,7 +64,16 @@ impl Ink {
 }
 
 fn inks(h: &Window, node: &str, line: &[Pos2]) -> Vec<Ink> {
-    fn walk(s: &egui::Shape, out: &mut Vec<(Rect, Ink)>) {
+    fn words(h: &Window, t: &egui::epaint::TextShape) -> Rect {
+        let at = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+        let without_letters = t.galley.job.sections.iter().map(|section| {
+            let font = &section.format.font_id;
+            let text = &t.galley.job.text[section.byte_range.start.0..section.byte_range.end.0];
+            text.chars().filter(|c| !h.ctx.fonts_mut(|f| f.has_glyph(font, *c))).count() as f32 * font.size
+        });
+        Rect::from_center_size(at.center(), vec2(at.width().max(without_letters.sum()), at.height()))
+    }
+    fn walk(h: &Window, s: &egui::Shape, out: &mut Vec<(Rect, Ink)>) {
         let stroke = |points: Vec<Pos2>| (Rect::from_points(&points), Ink::Stroke(points));
         match s {
             egui::Shape::LineSegment { points, .. } => out.push(stroke(points.to_vec())),
@@ -73,15 +82,15 @@ fn inks(h: &Window, node: &str, line: &[Pos2]) -> Vec<Ink> {
                 out.push((Rect::from_center_size(c.center, egui::Vec2::splat(2.0 * c.radius)), Ink::Ring(c.center, c.radius)));
             }
             egui::Shape::Text(t) => {
-                let at = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+                let at = words(h, t);
                 out.push((at, Ink::Words(at)));
             }
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(h, s, out)),
             _ => {}
         }
     }
     let (card, mut all) = (rect_of(h, &node_id(node)).expand(1.0), Vec::new());
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut all));
+    h.output().shapes.iter().for_each(|c| walk(h, &c.shape, &mut all));
     let of_line = |ink: &Ink| match ink {
         Ink::Stroke(points) => same(points, line),
         Ink::Ring(centre, _) => line.iter().any(|p| p.distance(*centre) < 0.5),
@@ -202,9 +211,12 @@ fn pulled(h: &mut Window, d: &str, edge: &str, by: egui::Vec2) -> (Vec<Pos2>, Ve
     select(h, &[]);
     let was = drawn(h, d, edge).0;
     let (a, b) = legs(&was).max_by(|a, b| a.0.distance(a.1).total_cmp(&b.0.distance(b.1))).unwrap();
-    drag(h, a + (b - a) / 2.0, a + (b - a) / 2.0 + by);
+    let (from, mut held_at) = (a + (b - a) / 2.0, Vec::new());
+    held(h, from, &[from + by], |h| held_at = painted_paths(h));
     select(h, &[]);
-    (was, drawn(h, d, edge).0)
+    let now = drawn(h, d, edge).0;
+    assert!(held_at.iter().any(|(points, ..)| same(points, &now)), "{by:?}: {now:?} is drawn before letting go too: {held_at:?}");
+    (was, now)
 }
 
 #[test]
@@ -237,6 +249,7 @@ fn a_line_bent_by_hand_keeps_to_the_near_side_of_both_figures() {
             assert!(legs(&now).any(|(a, b)| [a, b].iter().all(|p| (put(*p) - moved).abs() < 0.6)), "{what}: where it was put: {now:?}");
             let short: Vec<_> = legs(&now).filter(|(a, b)| a.distance(*b) < 9.0).collect();
             assert_eq!(short, [], "{what}: no hook: {now:?}");
+            pulled(&mut h, &d, &edge, egui::Vec2::splat(by.x + by.y));
         }
     }
 }

@@ -1364,13 +1364,12 @@ pub fn end_glyph_on(
 pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     let (store, view) = (d.store, d.view);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return None };
-    let dragged = store.uuid(e).ok().and_then(|id| d.segment_drag.as_ref().filter(|(s, _)| *s == id)).map(|(_, route)| route);
+    let dragged = store.uuid(e).ok().and_then(|id| d.segment_drag.as_ref().filter(|(s, _)| *s == id)).map(|(_, bends)| bends);
     let points: Vec<Pos2> = if source == target {
         archforge_diagram::grid::outlined_loop(&d.outline(source)).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
-    } else if let Some(route) = dragged {
-        route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
     } else {
-        let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
+        let stored = || refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
+        let via: Vec<(f64, f64)> = dragged.cloned().unwrap_or_else(stored);
         let way = archforge_diagram::route::way_of(store, e);
         let boxes: Vec<archforge_diagram::Rect> = if way == archforge_diagram::Way::Avoiding {
             d.boxes().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| r).collect()

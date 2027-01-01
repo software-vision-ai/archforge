@@ -217,12 +217,12 @@ pub(crate) fn end_preview(shell: &Shell, pointer: Option<Pos2>) -> Option<(Uuid,
 
 pub(crate) fn segment_preview(shell: &Shell, view: View, pointer: Option<Pos2>) -> Option<(Uuid, Vec<(f64, f64)>)> {
     match (shell.canvas.gesture.as_ref(), pointer.filter(|p| p.is_finite())) {
-        (Some(Gesture::Segment { edge, index, route, from }), Some(at)) => Some((*edge, slid(route, *index, (at - *from) / view.zoom))),
+        (Some(Gesture::Segment { edge, index, route, from }), Some(at)) => Some((*edge, bends(route, *index, (at - *from) / view.zoom))),
         _ => None,
     }
 }
 
-fn slid(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
+fn bends(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
     let mut out = route.to_vec();
     if k + 1 >= out.len() {
         return out;
@@ -235,7 +235,7 @@ fn slid(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
             p.0 += f64::from(by.x);
         }
     }
-    out
+    if out.len() == 2 { out } else { out[1..out.len() - 1].to_vec() }
 }
 
 fn segment_at(store: &Store, grid: &Grid, e: Obj, x: f64, y: f64, reach: f64) -> Option<(usize, Vec<(f64, f64)>)> {
@@ -698,9 +698,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             if by.length() < DRAG_MIN || route.len() < 2 {
                 return;
             }
-            let moved = slid(&route, index, by);
-            let kept = if moved.len() == 2 { &moved[..] } else { &moved[1..moved.len() - 1] };
-            let points: Vec<serde_json::Value> = kept.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+            let points: Vec<serde_json::Value> = bends(&route, index, by).iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
             if let Err(e) = run(shell, "diagram.route", json!({ "edge": edge.to_string(), "points": points })) {
                 shell.canvas.notice = Some(e);
             }
