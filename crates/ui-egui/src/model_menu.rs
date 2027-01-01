@@ -17,7 +17,8 @@ pub(crate) fn rows(kinds: &[&'static dyn DiagramKind]) -> impl Iterator<Item = (
 }
 
 fn row(shell: &Shell, id: &str) -> Option<(Option<&'static str>, &'static ModelRow)> {
-    rows(shell.kinds).find(|(_, row)| row.key == id)
+    let shown = active_kind(shell).map(|k| k.kind());
+    rows(shell.kinds).filter(|(_, row)| row.key == id).min_by_key(|(kind, _)| *kind != shown)
 }
 
 pub(crate) fn label(shell: &Shell, id: &str) -> Option<String> {

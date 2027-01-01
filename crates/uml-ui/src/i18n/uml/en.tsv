@@ -667,6 +667,7 @@ str		A template binding joins classifiers, never a package	A template binding jo
 str		A line's end moves onto a classifier, never onto a package	A line's end moves onto a classifier, never onto a package
 str		Drag onto another class to move this end	Drag onto another class to move this end
 str		Drag onto another object to move this end	Drag onto another object to move this end
+str		Drag onto another actor or use case to move this end	Drag onto another actor or use case to move this end
 str		An association class does not join itself	An association class does not join itself
 str		A package cannot import itself	A package cannot import itself
 str		A package cannot merge itself	A package cannot merge itself
@@ -681,7 +682,18 @@ str		UML allows this association, but Archforge associates an actor only with a 
 str		An association with an actor or a use case has exactly two ends in UML	An association with an actor or a use case has exactly two ends in UML
 str		This end moves only onto another element of its own kind	This end moves only onto another element of its own kind
 str		An association of an actor and a use case has no direction and no aggregation	An association of an actor and a use case has no direction and no aggregation
+str		A use case diagram draws an association only between actors and use cases	A use case diagram draws an association only between actors and use cases
 str		This actor and this use case are associated already	This actor and this use case are associated already
+str		These two are associated already	These two are associated already
+str		Let go to select their line	Let go to select their line
+str		Let go to draw their line	Let go to draw their line
+str		Let go to associate this actor and this use case	Let go to associate this actor and this use case
+str		Draw the line from an actor to a use case, or from a use case to an actor	Draw the line from an actor to a use case, or from a use case to an actor
+str		Drop the line on a use case	Drop the line on a use case
+str		Drop the line on an actor	Drop the line on an actor
+str		Let go to move this end here	Let go to move this end here
+str		Drop this end on another use case	Drop this end on another use case
+str		Drop this end on another actor	Drop this end on another actor
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.
 str		An interface specializes only an interface	An interface specializes only an interface
@@ -699,6 +711,7 @@ str		This one specializes that one already	This one specializes that one already
 str		That one specializes this one already, which would make a cycle	That one specializes this one already, which would make a cycle
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.
 str		Add association	Add association
+str		Draw association	Draw association
 str		Add dependency	Add dependency
 str		Add generalization	Add generalization
 str		Add interface realization	Add interface realization
@@ -815,6 +828,7 @@ str		Directed association	Directed association
 str		Relationship kinds	Relationship kinds
 str		Shared	Shared
 str		Drag a line end onto another class.	Drag a line end onto another class.
+str		Drag a line end onto another actor or use case.	Drag a line end onto another actor or use case.
 str		Drag a line end onto another class or package.	Drag a line end onto another class or package.
 str		Drag the class end onto another class, the interface end onto another interface.	Drag the class end onto another class, the interface end onto another interface.
 str		End at {class}	End at {class}

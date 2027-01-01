@@ -39,3 +39,16 @@ fn the_menu_builds_from_the_open_kinds_answer() {
         assert_eq!(s.canvas.tool, Tool::Select, "{theme:?}: a row off arms nothing");
     }
 }
+
+#[test]
+fn a_row_that_two_kinds_offer_is_the_open_diagrams() {
+    static KINDS: &[&dyn crate::kinds::DiagramKind] = &[&SketchKind(SAME_ROWS), &SketchKind(SKETCH)];
+    for kinds in [KINDS, SKETCH_KINDS] {
+        let (mut h, ..) = sketch_harness();
+        let s = h.state_mut();
+        s.kinds = kinds;
+        assert!(available(s, "model.sketch-inherit"));
+        run(s, "model.sketch-inherit");
+        assert_eq!(s.canvas.tool, Tool::Connect("inherit"));
+    }
+}

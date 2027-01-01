@@ -1067,11 +1067,15 @@ pub(crate) fn overlays(
         (None, Some(grid)) => archforge_shell_api::canvas::drawn_node(s.doc(), s.view(), &view, overrides, grid, n).1,
         (None, None) => view.rect(&drawn_bounds(s.doc(), s.view(), n)),
     };
+    let ending = matches!(shell.canvas.gesture, Some(Gesture::Connect { .. } | Gesture::Reconnect { .. }));
+    shell.canvas.over = ui.input(|i| i.pointer.hover_pos()).filter(|_| ending).and_then(|pointer| node_at(shell, view, d, pointer));
     if let Some(Gesture::Connect { from_node, .. }) = shell.canvas.gesture
         && let Some(kind) = kind
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
     {
-        let target = node_at(shell, view, d, pointer)
+        let target = shell
+            .canvas
+            .over
             .and_then(|id| shell.session.as_ref()?.doc().by_uuid(id))
             .map(|n| shell.session.as_ref().map(|s| drawn(s, n)).unwrap_or(Rect::NOTHING));
         kind.live_line(&shell.cx_ref(), &paint, p, view, from_node, pointer, target);
@@ -1091,7 +1095,7 @@ pub(crate) fn overlays(
         let z = view.zoom;
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent);
         paint.extend(egui::Shape::dashed_line(&[fixed, pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
-        let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
+        let target = shell.canvas.over.and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
         if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| drawn(s, n))) {
             paint.rect_stroke(rect.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }

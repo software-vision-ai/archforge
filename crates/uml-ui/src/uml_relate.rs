@@ -1,5 +1,6 @@
 use archforge_diagram::figure::EndMark;
 use archforge_mof::{Obj, Store, Uuid};
+use archforge_uml::participations::Problem;
 use egui::{Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
@@ -10,7 +11,7 @@ use archforge_shell_api::canvas::{Drawing, along, exit_point};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::{KindTool, LineDrawn};
-use archforge_shell_api::notation_ui::{NotationUi, Subject};
+use archforge_shell_api::notation_ui::{NotationStates, NotationUi, Subject};
 use archforge_shell_api::panels::{
     Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, reveal_cx, run_cx, section_cx, select_field_cx,
     text_field_cx,
@@ -20,6 +21,18 @@ use archforge_shell_api::widgets;
 
 pub(crate) const TOOL: &str = "relationship";
 pub(crate) const KINDS: &str = "relationship-kinds";
+
+macro_rules! relation_row {
+    ($on:ident, $id:literal, $kind:ident) => {
+        archforge_shell_api::kinds::ModelRow {
+            key: $id,
+            word: || archforge_shell_api::i18n::tr(crate::uml_relate::Relate::$kind.word()),
+            tool: archforge_shell_api::canvas::Tool::Connect(crate::uml_relate::TOOL),
+            choice: Some(|states| crate::uml_relate::On::$on.choose(states, crate::uml_relate::Relate::$kind)),
+        }
+    };
+}
+pub(crate) use relation_row;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Relate {
@@ -179,6 +192,37 @@ impl Relate {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum On {
+    Structure,
+    UseCases,
+}
+
+impl On {
+    fn offers(self) -> &'static [Relate] {
+        match self {
+            On::Structure => &Relate::ALL,
+            On::UseCases => &[Relate::Association],
+        }
+    }
+
+    fn chosen(self, states: &NotationStates) -> Relate {
+        let of = |uml: &crate::uml_state::UmlState| match self {
+            On::Structure => uml.relation,
+            On::UseCases => uml.use_case_relation,
+        };
+        uml(states).map(of).unwrap_or_default()
+    }
+
+    pub(crate) fn choose(self, states: &mut NotationStates, kind: Relate) {
+        let Some(uml) = uml_mut(states) else { return };
+        match self {
+            On::Structure => uml.relation = kind,
+            On::UseCases => uml.use_case_relation = kind,
+        }
+    }
+}
+
 fn import(from: String, to: String, visibility: &str) -> serde_json::Value {
     json!({ "importing_package": from, "imported_package": to, "visibility": visibility })
 }
@@ -224,16 +268,15 @@ pub(crate) fn sample(paint: &egui::Painter, a: Pos2, b: Pos2, kind: Relate, ink:
     }
 }
 
-pub(crate) fn tool_face(cx: &CtxRef, paint: &egui::Painter, p: &Palette, b: Rect, ink: ux::Colour, active: bool) {
+pub(crate) fn tool_face(on: On, cx: &CtxRef, paint: &egui::Painter, p: &Palette, b: Rect, ink: ux::Colour, active: bool) {
     let fill = if active { p.accent_tint } else { p.surface };
-    sample(
-        paint,
-        b.center() - vec2(24.0, 0.0),
-        b.center() + vec2(24.0, 0.0),
-        uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default(),
-        ink,
-        fill,
-    );
+    sample(paint, b.center() - vec2(24.0, 0.0), b.center() + vec2(24.0, 0.0), on.chosen(cx.notation_states), ink, fill);
+}
+
+pub(crate) fn row_face(paint: &egui::Painter, p: &Palette, key: &str, at: Pos2, ink: ux::Colour) -> Option<f32> {
+    let kind = Relate::ALL.into_iter().find(|k| key.strip_prefix("model.relate.") == Some(k.key()))?;
+    sample(paint, at, at + vec2(44.0, 0.0), kind, ink, p.surface);
+    Some(44.0)
 }
 
 const SEPARATOR: f32 = 13.0;
@@ -264,12 +307,12 @@ impl Pick {
     }
 }
 
-pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
+pub(crate) fn popover(on: On, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
     let paint = ui.painter().clone();
-    let rows: Vec<Pick> = Relate::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
+    let rows: Vec<Pick> = on.offers().iter().copied().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
     let starts_group = |i: usize| match rows.get(i) {
         Some(Pick::Kind(kind)) => kind.after_separator(),
-        Some(Pick::Tool(_)) => i == Relate::ALL.len(),
+        Some(Pick::Tool(_)) => i == on.offers().len(),
         None => false,
     };
     let separators = |i: usize| (0..=i).filter(|k| starts_group(*k)).count() as f32 * SEPARATOR;
@@ -284,7 +327,7 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("Relationship").to_uppercase(), types::EYEBROW, p.text_secondary, Some(200.0));
-    let chosen = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
+    let chosen = on.chosen(cx.notation_states);
     let armed = rows.iter().position(|row| matches!(row, Pick::Tool(tool) if tool.arms() == cx.canvas.tool));
     let current = armed.or_else(|| rows.iter().position(|row| matches!(row, Pick::Kind(kind) if *kind == chosen)));
     for (i, item) in rows.iter().enumerate() {
@@ -295,13 +338,13 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
         }
         let [word, name] = item.words();
         let resp = control_cx(cx, ui, &format!("workspace.relate.{}", item.key()), "menu-item", row, true).accessible_name(name);
-        let on = current == Some(i);
-        if on {
+        let current = current == Some(i);
+        if current {
             paint.rect_filled(row, 6.0, p.accent_tint);
         } else if resp.hovered() {
             paint.rect_filled(row, 6.0, p.page);
         }
-        let (ink, fill) = if on { (p.accent, p.accent_tint) } else { (p.text_secondary, p.surface) };
+        let (ink, fill) = if current { (p.accent, p.accent_tint) } else { (p.text_secondary, p.surface) };
         match item {
             Pick::Kind(kind) => sample(&paint, row.left_center() + vec2(10.0, 0.0), row.left_center() + vec2(54.0, 0.0), *kind, ink, fill),
             Pick::Tool(tool) => {
@@ -314,18 +357,16 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             row.center().y,
             &word,
             types::UI,
-            if on { p.accent } else { p.text },
+            if current { p.accent } else { p.text },
             Some(row.width() - 70.0 - 32.0),
         );
-        if on {
+        if current {
             ux::icon_mid(&paint, row.right_center() - vec2(16.0, 0.0), &icons::TICK, p.accent);
         }
         if resp.clicked() {
             cx.canvas.tool = match item {
                 Pick::Kind(kind) => {
-                    if let Some(uml) = uml_mut(cx.notation_states) {
-                        uml.relation = *kind;
-                    }
+                    on.choose(cx.notation_states, *kind);
                     archforge_shell_api::canvas::Tool::Connect(TOOL)
                 }
                 Pick::Tool(tool) => tool.arms(),
@@ -456,16 +497,16 @@ pub(crate) fn association_refusal(kind: Relate, store: &Store, element: Obj) -> 
 }
 
 pub(crate) fn start_problem(cx: &CtxRef, store: &Store, element: Obj) -> Option<String> {
-    kind_start_problem(uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default(), store, element)
+    kind_start_problem(On::Structure.chosen(cx.notation_states), store, element)
 }
 
-pub(crate) fn tool_hint(cx: &CtxRef) -> Option<String> {
-    uml(cx.notation_states).and_then(|uml| uml.relation.hint()).map(tr)
+pub(crate) fn tool_hint(on: On, cx: &CtxRef) -> Option<String> {
+    on.chosen(cx.notation_states).hint().map(tr)
 }
 
 pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     cx.canvas.notice = None;
-    let kind = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
+    let kind = On::Structure.chosen(cx.notation_states);
     if kind == Relate::NAry {
         cx.canvas.notice = Some(tr("An n-ary association is drawn by clicking each class in turn"));
         return;
@@ -513,16 +554,8 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         if placed {
             return Ok(());
         }
-        let element = r.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-        let e = b.execute(
-            "diagram.connect",
-            &json!({ "diagram": diagram.to_string(), "element": element, "source": from_node.to_string(), "target": to_node.to_string() }),
-        )?;
-        if kind.named() {
-            let edge = e.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-            b.execute("diagram.label", &json!({ "edge": edge, "kind": "name", "at": "middle" }))?;
-        }
-        Ok(())
+        let element = r.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        draw_line(b, kind, (diagram, element), [&from_node.to_string(), &to_node.to_string()])
     });
     match out {
         Ok(o) if placed => reused(cx, kind, o.value.get(0), (diagram, from_node, to_node)),
@@ -535,6 +568,20 @@ pub fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
         }
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
     }
+}
+
+fn draw_line(
+    b: &mut archforge_engine::Batch<'_, Store, archforge_diagram::ProjectView>,
+    kind: Relate,
+    (diagram, element): (Uuid, &str),
+    [source, target]: [&str; 2],
+) -> Result<(), archforge_engine::EngineError> {
+    let line = json!({ "diagram": diagram.to_string(), "element": element, "source": source, "target": target });
+    let drawn = b.execute("diagram.connect", &line)?;
+    if kind.named() {
+        b.execute("diagram.label", &json!({ "edge": drawn.get("id"), "kind": "name", "at": "middle" }))?;
+    }
+    Ok(())
 }
 
 fn place(
@@ -764,7 +811,7 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
 
 pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f64) {
     cx.canvas.notice = None;
-    let kind = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
+    let kind = On::Structure.chosen(cx.notation_states);
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
     let Some(package) = store.get(d, archforge_diagram::diagram::ELEMENT).ok().and_then(|v| v.as_ref()) else {
@@ -830,16 +877,8 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         let node = n.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
         let (cmd, params, _) = kind.command(from_id, class);
         let r = b.execute(cmd, &params)?;
-        let element = r.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-        let e = b.execute(
-            "diagram.connect",
-            &json!({ "diagram": diagram.to_string(), "element": element, "source": from_node.to_string(), "target": node }),
-        )?;
-        if kind.named() {
-            let edge = e.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-            b.execute("diagram.label", &json!({ "edge": edge, "kind": "name", "at": "middle" }))?;
-        }
-        Ok(())
+        let element = r.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        draw_line(b, kind, (diagram, element), [&from_node.to_string(), &node])
     });
     match out {
         Ok(o) => {
@@ -850,6 +889,166 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         }
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
     }
+}
+
+enum Landing {
+    Open { next: String },
+    Refused { why: String, next: String },
+    New,
+    Again { line: Uuid, shown: bool },
+    Moves,
+}
+
+impl Landing {
+    fn takes(&self) -> bool {
+        matches!(self, Landing::New | Landing::Again { .. } | Landing::Moves)
+    }
+
+    fn words(self) -> [String; 2] {
+        match self {
+            Landing::Open { next } => [next, tr("Esc cancels")],
+            Landing::Refused { why, next } => [why, next],
+            Landing::New => [tr("Let go to associate this actor and this use case"), tr("Esc cancels")],
+            Landing::Again { shown: true, .. } => [tr("These two are associated already"), tr("Let go to select their line")],
+            Landing::Again { shown: false, .. } => [tr("These two are associated already"), tr("Let go to draw their line")],
+            Landing::Moves => [tr("Let go to move this end here"), tr("Esc cancels")],
+        }
+    }
+}
+
+fn refused(uis: &[&'static dyn NotationUi], store: &Store, problem: Problem, [from, to]: [Obj; 2]) -> String {
+    archforge_shell_api::panels::said(uis, &problem.reason(store)).unwrap_or_else(|| problem.why(store, from, to))
+}
+
+fn landing(cx: &CtxRef, from_node: Uuid, to_node: Option<Uuid>) -> Option<Landing> {
+    let store = cx.session.as_ref()?.doc();
+    let Some(from) = shown_at(store, from_node).filter(|o| archforge_uml::participations::takes_part(store, *o)) else {
+        return Some(Landing::Open { next: joins_both() });
+    };
+    let to_actor = store.class_of(from).ok() == Some(archforge_uml::USE_CASE);
+    let next = if to_actor { tr("Drop the line on an actor") } else { tr("Drop the line on a use case") };
+    let Some(to) = to_node.and_then(|n| shown_at(store, n)) else { return Some(Landing::Open { next }) };
+    let d = archforge_diagram::diagram_of(store, store.by_uuid(from_node)?)?;
+    let shown = |line: &Obj| !archforge_diagram::commands::edges_showing(store, d, *line).is_empty();
+    let joining = archforge_uml::participations::joining(store, from, to);
+    if let Some(line) = joining.iter().find(|line| shown(line)).or(joining.first()) {
+        return Some(Landing::Again { line: store.uuid(*line).ok()?, shown: shown(line) });
+    }
+    Some(match archforge_uml::participations::join_problem(store, from, to) {
+        Some(problem) => Landing::Refused { why: refused(cx.notation_uis, store, problem, [from, to]), next },
+        None => Landing::New,
+    })
+}
+
+fn end_landing(cx: &CtxRef, element: Uuid, source: bool, to_node: Option<Uuid>) -> Option<Landing> {
+    let store = cx.session.as_ref()?.doc();
+    let a = store.by_uuid(element).filter(|a| archforge_uml::participations::is_drawn_between_both(store, *a))?;
+    let [first, second] = archforge_uml::figures::member_ends(store, a)?;
+    let end = if source { first } else { second };
+    let was = archforge_uml::nary::end_type(store, end)?;
+    let goal = store.class_of(was).ok() == Some(archforge_uml::USE_CASE);
+    let next = if goal { tr("Drop this end on another use case") } else { tr("Drop this end on another actor") };
+    let Some(onto) = to_node.and_then(|n| shown_at(store, n)).filter(|o| *o != was) else { return Some(Landing::Open { next }) };
+    Some(match archforge_uml::participations::move_problem(store, a, end, onto) {
+        Some(problem) => Landing::Refused { why: refused(cx.notation_uis, store, problem, [onto, was]), next },
+        None => Landing::Moves,
+    })
+}
+
+pub(crate) fn associate(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Option<Uuid>) {
+    cx.canvas.notice = None;
+    let exists = match landing(&cx.cx_ref(), from_node, to_node) {
+        Some(Landing::New) => None,
+        Some(Landing::Again { line, shown: false }) => Some(line),
+        Some(Landing::Again { line, shown: true }) => {
+            archforge_shell_api::editing::select_cx(cx, vec![line]);
+            cx.canvas.notice = Some(tr("These two are associated already"));
+            return;
+        }
+        Some(Landing::Open { next }) => {
+            cx.canvas.notice = Some(next);
+            return;
+        }
+        Some(Landing::Refused { why, next }) => {
+            cx.canvas.notice = Some([why, next].join("\n"));
+            return;
+        }
+        Some(Landing::Moves) | None => return,
+    };
+    let (Some(session), Some(to_node)) = (cx.session.as_mut(), to_node) else { return };
+    let store = session.doc();
+    let id = |o: Option<Obj>| o.and_then(|o| store.uuid(o).ok());
+    let to = shown_at(store, to_node);
+    let (Some(from_id), Some(to_id), Some(diagram)) = (id(shown_at(store, from_node)), id(to), id(Some(d))) else { return };
+    let (command, params, adds) = Relate::Association.command(from_id, to_id);
+    let label = if exists.is_some() { tr("Draw association") } else { tr(adds) };
+    let mut line = exists;
+    let out = session.batch(&label, |b| {
+        if line.is_none() {
+            line = b.execute(command, &params)?.get("id").and_then(|i| i.as_str()).and_then(Uuid::parse);
+        }
+        let first = line.and_then(|a| archforge_uml::figures::ends(b.doc(), b.doc().by_uuid(a)?)).map(|(first, _)| first);
+        let [source, target] = if first == to { [to_node, from_node] } else { [from_node, to_node] }.map(|n| n.to_string());
+        draw_line(b, Relate::Association, (diagram, &line.map(|a| a.to_string()).unwrap_or_default()), [&source, &target])
+    });
+    match out {
+        Ok(_) => {
+            archforge_shell_api::editing::select_cx(cx, line.into_iter().collect());
+            cx.canvas.notice = exists.map(|_| tr("These two are associated already"));
+        }
+        Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
+    }
+}
+
+fn joins_both() -> String {
+    tr("Draw the line from an actor to a use case, or from a use case to an actor")
+}
+
+pub(crate) fn association_start_problem(store: &Store, element: Obj) -> Option<String> {
+    (!archforge_uml::participations::takes_part(store, element)).then(joins_both)
+}
+
+pub(crate) fn live_association(
+    cx: &CtxRef,
+    paint: &egui::Painter,
+    p: &Palette,
+    view: archforge_shell_api::canvas::View,
+    from_node: Uuid,
+    pointer: Pos2,
+    target: Option<Rect>,
+) {
+    let Some(session) = cx.session.as_ref() else { return };
+    let store = session.doc();
+    let Some(from) = store.by_uuid(from_node).filter(|n| store.is_alive(*n)) else { return };
+    let Some(d) = archforge_diagram::diagram_of(store, from) else { return };
+    let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
+    let outline = |n: Option<Obj>| n.and_then(|n| grid.outline(n));
+    let Some(start) = outline(Some(from)) else { return };
+    let landing = landing(cx, from_node, cx.canvas.over);
+    let z = view.zoom;
+    let end = outline(cx.canvas.over.and_then(|n| store.by_uuid(n)));
+    if let (Some(end), Some(rect), true) = (end, target, landing.as_ref().is_some_and(Landing::takes)) {
+        let line = archforge_diagram::route::between(archforge_diagram::Way::Straight, start, end, (0.5, 0.5), &[], &[]);
+        let line: Vec<Pos2> = line.into_iter().map(|(x, y)| view.to_screen(x, y)).collect();
+        paint.add(egui::Shape::line(line, Stroke::new((1.5 * z).clamp(1.0, 3.0), p.accent)));
+        paint.rect_stroke(rect.expand(4.0), 4.0, Stroke::new(1.5, p.accent), StrokeKind::Inside);
+        return;
+    }
+    let (x, y) = start.exit(view.to_canvas(pointer));
+    let ink = if matches!(landing, Some(Landing::Refused { .. })) { p.text_muted } else { p.accent };
+    let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), ink);
+    paint.extend(egui::Shape::dashed_line(&[view.to_screen(x, y), pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
+}
+
+pub(crate) fn drag_words(cx: &CtxRef) -> Option<[String; 2]> {
+    use archforge_shell_api::editing::Gesture;
+    let over = cx.canvas.over;
+    let landing = match cx.canvas.gesture.as_ref()? {
+        Gesture::Connect { from_node, .. } => landing(cx, *from_node, over),
+        Gesture::Reconnect { element, source, .. } => end_landing(cx, *element, *source, over),
+        _ => None,
+    };
+    landing.map(Landing::words)
 }
 
 pub(crate) fn rename_new(cx: &mut Ctx, element: Uuid, node: Uuid, text: String) {
@@ -962,6 +1161,9 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
 }
 
 fn moved_end(store: &Store, line: Option<Obj>, to_node: Uuid) -> Result<Obj, String> {
+    if let Some(onto) = line.filter(|l| archforge_uml::participations::is_drawn_between_both(store, *l)).and_then(|_| shown_at(store, to_node)) {
+        return Ok(onto);
+    }
     let kind = line.map_or(Relate::Association, |l| moved_kind(store, l));
     end_of_node(kind, store, to_node).ok_or_else(|| match kind {
         Relate::Dependency | Relate::PackageImport | Relate::PackageAccess => joins(kind),
@@ -1154,7 +1356,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     let name = |c: Option<Obj>| c.map(|c| archforge_core::name_of(store, c)).unwrap_or_default();
     let ends = archforge_uml::figures::ends(store, o);
     let (from, to) = (name(ends.map(|e| e.0)), name(ends.map(|e| e.1)));
-    let undrawn = ends.is_some_and(|(a, b)| [a, b].iter().any(|end| archforge_uml::participations::takes_part(store, *end)));
+    let takes_part = |end: Obj| archforge_uml::participations::takes_part(store, end);
+    let (undrawn, goals) = ends.map_or((false, false), |(a, b)| (takes_part(a) != takes_part(b), takes_part(a) && takes_part(b)));
     let association_class = class == Some(archforge_uml::ASSOCIATION_CLASS);
     let dependency = class == Some(archforge_uml::DEPENDENCY);
     let (rename, key) =
@@ -1190,6 +1393,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             Some(tr("Drag the class end onto another class, the interface end onto another interface."))
         }
         Some(c) if c == archforge_uml::DEPENDENCY => Some(tr("Drag a line end onto another class or package.")),
+        _ if goals => Some(tr("Drag a line end onto another actor or use case.")),
         _ => (!undrawn).then(|| tr("Drag a line end onto another class.")),
     };
     if let Some(hint) = hint {

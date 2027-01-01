@@ -696,7 +696,11 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         Some((at, _)) => *at,
         None => grid.rect(n).unwrap_or_else(|| model_rect(store, notations, view, overrides, n)),
     };
-    let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, |e| notations.line_hidden(store, e), at));
+    let extent = |n: Obj| {
+        let at = at(n);
+        notations.node_outline(store, n, &at).map_or(at, |outline| outline.extent())
+    };
+    let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, |e| notations.line_hidden(store, e), extent));
     let draw = Drawing {
         p,
         store,

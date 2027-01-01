@@ -668,6 +668,7 @@ str		A template binding joins classifiers, never a package	模板绑定连接分
 str		A line's end moves onto a classifier, never onto a package	线的端点可移到分类器上，从不移到包上
 str		Drag onto another class to move this end	拖到另一个类上以移动此端
 str		Drag onto another object to move this end	拖到另一个对象上以移动此端
+str		Drag onto another actor or use case to move this end	拖到另一个参与者或用例上以移动此端
 str		An association class does not join itself	关联类不连接自身
 str		A package cannot import itself	包不能导入自身
 str		A package cannot merge itself	包不能合并自身
@@ -682,7 +683,18 @@ str		UML allows this association, but Archforge associates an actor only with a 
 str		An association with an actor or a use case has exactly two ends in UML	在 UML 中，与参与者或用例的关联恰好有两端
 str		This end moves only onto another element of its own kind	此端只能移到另一个同类元素上
 str		An association of an actor and a use case has no direction and no aggregation	参与者与用例的关联没有方向，也没有聚合
+str		A use case diagram draws an association only between actors and use cases	用例图只绘制参与者与用例之间的关联
 str		This actor and this use case are associated already	此参与者与此用例已有关联
+str		These two are associated already	这两者已有关联
+str		Let go to select their line	松开以选择它们的线
+str		Let go to draw their line	松开以绘制它们的线
+str		Let go to associate this actor and this use case	松开以关联此参与者与此用例
+str		Draw the line from an actor to a use case, or from a use case to an actor	请从参与者向用例画线，或从用例向参与者画线
+str		Drop the line on a use case	请将线放在用例上
+str		Drop the line on an actor	请将线放在参与者上
+str		Let go to move this end here	松开以将此端移到这里
+str		Drop this end on another use case	请将此端放在另一个用例上
+str		Drop this end on another actor	请将此端放在另一个参与者上
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} 与 {other} 已关联或将会关联，而 {subject} 会同时是两者的主题。UML 不允许相互关联的用例有共同的主题。
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} 与自身已关联或将会关联，而 {subject} 会是它的主题。UML 不允许相互关联的用例有共同的主题。
 str		An interface specializes only an interface	接口只能特化接口
@@ -700,6 +712,7 @@ str		This one specializes that one already	此项已特化该项
 str		That one specializes this one already, which would make a cycle	该项已特化此项，这会形成循环
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} 是 final：任何类型都不能特化它。请先在其属性中取消勾选“无子类”。
 str		Add association	添加关联
+str		Draw association	绘制关联
 str		Add dependency	添加依赖
 str		Add generalization	添加泛化
 str		Add interface realization	添加接口实现
@@ -816,6 +829,7 @@ str		Directed association	有向关联
 str		Relationship kinds	关系类型
 str		Shared	共享
 str		Drag a line end onto another class.	将线的一端拖到另一个类上。
+str		Drag a line end onto another actor or use case.	将线的一端拖到另一个参与者或用例上。
 str		Drag a line end onto another class or package.	将线的一端拖到另一个类或包上。
 str		Drag the class end onto another class, the interface end onto another interface.	将类一端拖到另一个类上，将接口一端拖到另一个接口上。
 str		End at {class}	{class} 端

@@ -668,6 +668,7 @@ str		A template binding joins classifiers, never a package	Eine Template-Bindung
 str		A line's end moves onto a classifier, never onto a package	Das Ende einer Linie wird auf einen Klassifikator verschoben, nie auf ein Paket
 str		Drag onto another class to move this end	Auf eine andere Klasse ziehen, um dieses Ende zu verschieben
 str		Drag onto another object to move this end	Auf ein anderes Objekt ziehen, um dieses Ende zu verschieben
+str		Drag onto another actor or use case to move this end	Auf einen anderen Akteur oder Anwendungsfall ziehen, um dieses Ende zu verschieben
 str		An association class does not join itself	Eine Assoziationsklasse verbindet sich nicht mit sich selbst
 str		A package cannot import itself	Ein Paket kann sich nicht selbst importieren
 str		A package cannot merge itself	Ein Paket kann nicht mit sich selbst verschmelzen
@@ -682,7 +683,18 @@ str		UML allows this association, but Archforge associates an actor only with a 
 str		An association with an actor or a use case has exactly two ends in UML	Eine Assoziation mit einem Akteur oder einem Anwendungsfall hat in UML genau zwei Enden
 str		This end moves only onto another element of its own kind	Dieses Ende lässt sich nur auf ein anderes Element seiner eigenen Art verschieben
 str		An association of an actor and a use case has no direction and no aggregation	Eine Assoziation zwischen einem Akteur und einem Anwendungsfall hat keine Richtung und keine Aggregation
+str		A use case diagram draws an association only between actors and use cases	Ein Anwendungsfalldiagramm zeichnet eine Assoziation nur zwischen Akteuren und Anwendungsfällen
 str		This actor and this use case are associated already	Dieser Akteur und dieser Anwendungsfall sind bereits assoziiert
+str		These two are associated already	Diese beiden sind bereits assoziiert
+str		Let go to select their line	Loslassen, um ihre Linie auszuwählen
+str		Let go to draw their line	Loslassen, um ihre Linie zu zeichnen
+str		Let go to associate this actor and this use case	Loslassen, um diesen Akteur und diesen Anwendungsfall zu assoziieren
+str		Draw the line from an actor to a use case, or from a use case to an actor	Ziehen Sie die Linie von einem Akteur zu einem Anwendungsfall oder von einem Anwendungsfall zu einem Akteur
+str		Drop the line on a use case	Die Linie auf einem Anwendungsfall loslassen
+str		Drop the line on an actor	Die Linie auf einem Akteur loslassen
+str		Let go to move this end here	Loslassen, um dieses Ende hierher zu verschieben
+str		Drop this end on another use case	Dieses Ende auf einem anderen Anwendungsfall loslassen
+str		Drop this end on another actor	Dieses Ende auf einem anderen Akteur loslassen
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} und {other} sind assoziiert oder wären es, und {subject} wäre ein Subjekt von beiden. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} ist mit sich selbst assoziiert oder wäre es, und {subject} wäre sein Subjekt. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
 str		An interface specializes only an interface	Eine Schnittstelle spezialisiert nur eine Schnittstelle
@@ -700,6 +712,7 @@ str		This one specializes that one already	Dieser spezialisiert jenen bereits
 str		That one specializes this one already, which would make a cycle	Jener spezialisiert diesen bereits, das ergäbe einen Zyklus
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} ist final: Nichts darf es spezialisieren. Entfernen Sie zuerst „Keine Unterklassen“ in seinen Eigenschaften.
 str		Add association	Assoziation hinzufügen
+str		Draw association	Assoziation zeichnen
 str		Add dependency	Abhängigkeit hinzufügen
 str		Add generalization	Generalisierung hinzufügen
 str		Add interface realization	Schnittstellenrealisierung hinzufügen
@@ -816,6 +829,7 @@ str		Directed association	Gerichtete Assoziation
 str		Relationship kinds	Beziehungsarten
 str		Shared	Geteilt
 str		Drag a line end onto another class.	Ziehen Sie ein Linienende auf eine andere Klasse.
+str		Drag a line end onto another actor or use case.	Ziehen Sie ein Linienende auf einen anderen Akteur oder Anwendungsfall.
 str		Drag a line end onto another class or package.	Ziehen Sie ein Linienende auf eine andere Klasse oder ein anderes Paket.
 str		Drag the class end onto another class, the interface end onto another interface.	Ziehen Sie das Klassenende auf eine andere Klasse, das Schnittstellenende auf eine andere Schnittstelle.
 str		End at {class}	Ende bei {class}

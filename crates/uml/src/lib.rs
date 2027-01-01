@@ -272,10 +272,19 @@ impl Notation for UmlNotation {
     }
 
     fn connects(&self, kind: &str, class: ClassId) -> bool {
-        kind == STRUCTURE_DIAGRAM
-            && (is_relationship(class)
-                || PACKAGE_RELATIONSHIPS.contains(&class)
-                || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class))
+        match kind {
+            STRUCTURE_DIAGRAM => {
+                is_relationship(class)
+                    || PACKAGE_RELATIONSHIPS.contains(&class)
+                    || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class)
+            }
+            USE_CASE_DIAGRAM => class == ASSOCIATION,
+            _ => false,
+        }
+    }
+
+    fn line_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<archforge_engine::CommandError> {
+        (kind == USE_CASE_DIAGRAM).then(|| participations::drawn_refusal(store, element)).flatten()
     }
 
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)> {

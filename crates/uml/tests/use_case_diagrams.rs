@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::{DIAGRAM, Notation, ProjectView};
-use archforge_engine::{EngineError, Options, Reason, Session};
+use archforge_diagram::grid::Outline;
+use archforge_diagram::{DIAGRAM, Notation, ProjectView, Rect};
+use archforge_engine::{EngineError, Options, ParticipationRule, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
 use archforge_uml as u;
 use archforge_uml::defaults::{DefaultDiagram, resolve};
@@ -341,7 +342,7 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
 }
 
 #[test]
-fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
+fn a_use_case_diagram_shows_only_actors_use_cases_notes_and_their_lines() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -362,10 +363,11 @@ fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
     let [note, other] = ["Ask sales", "Ask support"].map(|text| run(&mut s, "diagram.note", json!({ "diagram": d, "text": text, "x": 20, "y": 20 })));
     for line in &lines {
         let reason = refused(&mut s, "diagram.connect", json!({ "diagram": d, "element": line, "source": note, "target": other }));
-        assert!(matches!(reason, Some(Reason::NotShown { .. })), "{line}: {reason:?}");
+        let between_classes = reason == Some(Reason::Participation(ParticipationRule::DrawnBetweenBoth));
+        assert!(if *line == lines[0] { between_classes } else { matches!(reason, Some(Reason::NotShown { .. })) }, "{line}: {reason:?}");
     }
     for class in s.doc().universe().classes() {
-        assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class), "{class:?}");
+        assert_eq!(UmlNotation.connects(USE_CASE_DIAGRAM, class), class == u::ASSOCIATION, "{class:?}");
         assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR || class == u::USE_CASE, "{class:?}");
     }
     s.undo().unwrap();
@@ -377,6 +379,76 @@ fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
     assert_eq!(nodes(&mut s), 0, "the note taken back");
     s.redo().unwrap();
     assert_eq!(nodes(&mut s), 1, "and brought back");
+}
+
+fn join(st: &mut Store, package: Obj, types: &[Obj]) -> Obj {
+    let a = put(st, package, u::package::PACKAGED_ELEMENT, u::ASSOCIATION, "");
+    for ty in types {
+        let end = st.create(u::PROPERTY).unwrap();
+        st.set(end, u::typed_element::TYPE, Value::Ref(*ty)).unwrap();
+        st.push(a, u::association::MEMBER_END, Value::Ref(end)).unwrap();
+        st.push(a, u::association::NAVIGABLE_OWNED_END, Value::Ref(end)).unwrap();
+        st.set(end, u::property::AGGREGATION, Value::Enum(u::AggregationKind::Composite.index())).unwrap();
+    }
+    a
+}
+
+#[test]
+fn a_use_case_diagram_draws_every_association_between_actors_and_goals_and_no_other() {
+    use archforge_diagram::{EDGE, NODE, diagram as on, edge, node};
+    let mut st = store(0);
+    st.create(archforge_core::MODEL).unwrap();
+    let model = u::commands::ensure_root(&mut st).unwrap();
+    let sales = put(&mut st, model, u::package::PACKAGED_ELEMENT, PACKAGE, "Sales");
+    let kinds = [("Member", ACTOR), ("Clerk", ACTOR), ("Reserve", u::USE_CASE), ("Lend", u::USE_CASE), ("Desk", u::CLASS), ("Kiosk", u::COMPONENT)];
+    let all = kinds.map(|(name, class)| put(&mut st, sales, u::package::PACKAGED_ELEMENT, class, name));
+    let [member, clerk, reserve, lend, desk, kiosk] = all;
+    let drawn = [[member, reserve], [reserve, clerk], [reserve, lend], [lend, lend]].map(|pair| join(&mut st, sales, &pair));
+    let undrawn = [vec![member, desk], vec![kiosk, member], vec![reserve, desk], vec![kiosk, lend], vec![member, reserve, desk], vec![desk, kiosk]]
+        .map(|types| join(&mut st, sales, &types));
+    let d = st.create(DIAGRAM).unwrap();
+    st.set(d, on::KIND, Value::str(USE_CASE_DIAGRAM)).unwrap();
+    st.set(d, on::ELEMENT, Value::Ref(sales)).unwrap();
+    let nodes = all.map(|element| {
+        let n = st.create(NODE).unwrap();
+        st.set(n, node::ELEMENT, Value::Ref(element)).unwrap();
+        st.push(d, on::NODE, Value::Ref(n)).unwrap();
+        n
+    });
+    let id = |st: &Store, o: Obj| st.uuid(o).unwrap().to_string();
+    let node_of = |o: Obj| nodes[all.iter().position(|e| *e == o).unwrap()];
+    let asked = |st: &Store, line: Obj, [source, target]: [Obj; 2]| json!({ "diagram": id(st, d), "element": id(st, line), "source": id(st, node_of(source)), "target": id(st, node_of(target)) });
+    let shown = |st: &Store| -> Vec<Obj> {
+        let mut out: Vec<Obj> =
+            st.alive().filter(|o| st.class_of(*o).ok() == Some(EDGE)).map(|e| st.get(e, edge::ELEMENT).unwrap().as_ref().unwrap()).collect();
+        out.sort();
+        out
+    };
+    let mut s = over(st);
+    for (line, types) in undrawn.iter().zip([[member, desk], [kiosk, member], [reserve, desk], [kiosk, lend], [member, reserve], [desk, kiosk]]) {
+        let p = asked(s.doc(), *line, types);
+        let (reason, said) = refused_saying(&mut s, "diagram.connect", p);
+        assert_eq!(reason, Some(Reason::Participation(ParticipationRule::DrawnBetweenBoth)), "{said}");
+        assert!(said.contains("Desk, a class") || said.contains("Kiosk, a component"), "the end that is none is named: {said}");
+    }
+    let wrong = asked(s.doc(), drawn[0], [reserve, member]);
+    assert_eq!(refused(&mut s, "diagram.connect", wrong), Some(Reason::NotAtEnd { end: archforge_engine::End::Source }));
+    for (line, pair) in drawn.iter().zip([[member, reserve], [reserve, clerk], [reserve, lend], [lend, lend]]) {
+        let p = asked(s.doc(), *line, pair);
+        run(&mut s, "diagram.connect", p.clone());
+        assert!(matches!(refused(&mut s, "diagram.connect", p), Some(Reason::ShownAlready { .. })));
+        let ends = UmlNotation.line(s.doc(), *line).unwrap().ends;
+        assert_eq!(ends.map(|end| end.mark), [archforge_diagram::figure::EndMark::None; 2], "plain, whatever a file says of its ends");
+    }
+    assert_eq!(shown(s.doc()), drawn);
+    for _ in 0..3 {
+        s.undo().unwrap();
+    }
+    let added = s.execute("diagram.connect-all", &json!({ "diagram": id(s.doc(), d) })).unwrap().value;
+    assert_eq!((&added["added"], shown(s.doc())), (&json!(3), drawn.to_vec()), "the missing ones, and none to a class or a component");
+    let first = s.doc().alive().find(|o| s.doc().class_of(*o).ok() == Some(EDGE)).unwrap();
+    s.execute("diagram.disconnect", &json!({ "edge": id(s.doc(), first) })).unwrap();
+    assert_eq!((shown(s.doc()).len(), drawn.iter().all(|line| s.doc().is_alive(*line))), (3, true), "off the diagram, and still in the model");
 }
 
 #[test]
@@ -463,10 +535,106 @@ fn apart(p: (f64, f64), [a, b]: [(f64, f64); 2]) -> f64 {
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
 }
 
+fn within(o: &Outline, by: f64, (x, y): (f64, f64)) -> bool {
+    let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
+    o.shape.contains(&grown(&o.body), x, y) || o.name.iter().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
+}
+
+#[test]
+fn a_line_ends_at_the_figure_the_name_or_the_curve_however_it_runs() {
+    use archforge_diagram::{Grid, NODE, Routing, Way, diagram as on, node, point, style};
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let actors = ["Reader", "Clerk"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": sales, "name": name })));
+    let goals = ["Lend", "Reserve"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": sales, "name": name })));
+    for o in actors.iter().chain(&goals) {
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": o }));
+    }
+    for (actor, goal) in actors.iter().flat_map(|a| goals.iter().map(move |g| (a, g))) {
+        run(&mut s, "uml.association.add", json!({ "from": actor, "to": goal }));
+    }
+    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    let (d, actors) = (at(&s, &d), actors.map(|a| at(&s, &a)));
+    let (tables, junctions) = schema();
+    let mut st = store(1 << 32);
+    let ids = |st: &Store, all: Vec<Obj>| -> Vec<Uuid> { all.into_iter().map(|o| st.uuid(o).unwrap()).collect() };
+    let [d_id, first, second] = ids(s.doc(), vec![d, actors[0], actors[1]])[..] else { panic!("three") };
+    rows::restore(&mut st, &saved(s.doc()), &tables, &junctions).unwrap();
+    let [d, first, second] = [d_id, first, second].map(|id| st.by_uuid(id).unwrap());
+    let refs = |st: &Store, o: Obj, p: PropId| -> Vec<Obj> { st.list(o, p).unwrap().iter().filter_map(Value::as_ref).collect() };
+    let (nodes, lines) = (refs(&st, d, on::NODE), refs(&st, d, on::EDGE));
+    assert_eq!((nodes.len(), lines.len(), st.class_of(nodes[0]).unwrap()), (4, 4, NODE));
+    let look = st.get(d, on::STYLE).unwrap().as_ref().unwrap();
+    let view = ProjectView::new(ALONE);
+    let words = ["Member", "of", "the", "Notification", "service", "W", "Bibliotheksbenutzungsordnung", "図書館", "Μέλος"];
+    let mut numbers = Numbers(977);
+    let mut clear = 0;
+    for round in 0..3000 {
+        let way = [Way::Straight, Way::RightAngled, Way::Avoiding, Way::Curved][round % 4];
+        let routing = match way {
+            Way::Straight => Routing::Straight,
+            Way::Curved => Routing::Curved,
+            _ => Routing::RightAngled,
+        };
+        st.set(look, style::ROUTING, Value::Enum(routing.index())).unwrap();
+        st.set(look, style::AVOID, Value::Bool(way == Way::Avoiding)).unwrap();
+        for actor in [first, second] {
+            let name: Vec<&str> = (0..1 + numbers.under(6)).map(|_| words[numbers.under(words.len() as u64) as usize]).collect();
+            st.set(actor, u::named_element::NAME, Value::str(&name.join(" "))).unwrap();
+        }
+        for n in &nodes {
+            let size = |numbers: &mut Numbers| 20.0 + [numbers.under(30), numbers.under(200), numbers.under(900)][numbers.under(3) as usize] as f64;
+            let at = [(node::X, numbers.under(1200) as f64 - 600.0), (node::Y, numbers.under(1200) as f64 - 600.0)];
+            for (prop, v) in at.into_iter().chain([(node::WIDTH, size(&mut numbers)), (node::HEIGHT, size(&mut numbers))]) {
+                st.set(*n, prop, Value::Real(v)).unwrap();
+            }
+        }
+        for line in &lines {
+            for bend in refs(&st, *line, archforge_diagram::edge::WAYPOINT) {
+                st.destroy(bend).unwrap();
+            }
+            for _ in 0..(round / 4 % 3) {
+                let bend = st.create(archforge_diagram::POINT).unwrap();
+                st.set(bend, point::X, Value::Real(numbers.under(1400) as f64 - 700.0)).unwrap();
+                st.set(bend, point::Y, Value::Real(numbers.under(1400) as f64 - 700.0)).unwrap();
+                st.push(*line, archforge_diagram::edge::WAYPOINT, Value::Ref(bend)).unwrap();
+            }
+        }
+        let grid = Grid::build_drawn(&st, &view, d);
+        for line in &lines {
+            let (source, target) = archforge_diagram::drawable(&st, *line).unwrap();
+            let [from, to] = [source, target].map(|n| grid.outline(n).unwrap());
+            let points = grid.line(*line).unwrap();
+            let said = || format!("{round} {way:?}: {points:?} from {from:?} to {to:?}");
+            let apart = !from.extent().intersects(&to.extent());
+            for (o, end) in [(from, points[0]), (to, points[points.len() - 1])] {
+                assert!(within(o, 1e-6, end) && !within(o, -1e-6, end), "{end:?} is on no outline: {}", said());
+            }
+            let bends = refs(&st, *line, archforge_diagram::edge::WAYPOINT).len();
+            if matches!(way, Way::RightAngled | Way::Avoiding) && (apart || bends > 0) {
+                let square = points.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6);
+                assert!(square, "right angles: {}", said());
+            }
+            if !apart || bends > 0 || way == Way::Curved {
+                continue;
+            }
+            clear += 1;
+            for (a, b) in points.windows(2).map(|w| (w[0], w[1])) {
+                for share in (1..20).map(|i| f64::from(i) / 20.0) {
+                    let p = (a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share);
+                    assert!(!within(from, -1e-6, p) && !within(to, -1e-6, p), "{p:?} runs through an end of its own: {}", said());
+                }
+            }
+        }
+    }
+    assert!(clear > 1000, "lines seen whole: {clear}");
+}
+
 #[test]
 fn a_notes_link_is_taken_wherever_it_is_drawn() {
-    use archforge_diagram::grid::{Outline, exit_point};
-    use archforge_diagram::{EDGE, Grid, Hit, NODE, Rect, diagram as on, edge, node};
+    use archforge_diagram::grid::exit_point;
+    use archforge_diagram::{EDGE, Grid, Hit, NODE, diagram as on, edge, node};
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     let model = u::commands::ensure_root(&mut st).unwrap();
@@ -514,10 +682,6 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
             }
         }
         let grid = Grid::build_drawn(&st, &view, d);
-        let within = |o: &Outline, by: f64, (x, y): (f64, f64)| {
-            let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
-            o.shape.contains(&grown(&o.body), x, y) || o.name.iter().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
-        };
         let of_note = grid.outline(note).unwrap();
         assert_eq!(*of_note, Outline::whole(grid.rect(note).unwrap()));
         assert!(grid.fills(note), "{round}: a note fills its node");
@@ -570,8 +734,7 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
 
 #[test]
 fn an_actor_without_a_name_is_outlined_by_its_figure() {
-    use archforge_diagram::Rect;
-    use archforge_diagram::grid::{Outline, note_link};
+    use archforge_diagram::grid::note_link;
     let mut st = store(0);
     st.create(archforge_core::MODEL).unwrap();
     let model = u::commands::ensure_root(&mut st).unwrap();

@@ -13,7 +13,7 @@ const SHARED: [&str; 2] = ["model.note", "model.link"];
 
 const ER_ROWS: [&str; 2] = ["model.entity", "model.relationship"];
 
-const USE_CASE_ROWS: [&str; 2] = ["model.actor", "model.use-case"];
+const USE_CASE_ROWS: [&str; 3] = ["model.actor", "model.use-case", "model.relate.association"];
 
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
@@ -182,7 +182,9 @@ fn each_kind_answers_its_own_rows() {
     assert_eq!(ids_of(uml_ui::UmlKind.menu_rows()), uml);
     let all: Vec<&str> = archforge_ui_egui::testing::model_rows(SCREENS.kinds()).into_iter().map(|(_, row)| row.key).collect();
     assert_eq!(all, [ER_ROWS.to_vec(), uml.concat(), USE_CASE_ROWS.to_vec(), SHARED.to_vec()].concat());
-    assert!(all.iter().enumerate().all(|(n, id)| !all[n + 1..].contains(id)), "{all:?}");
+    for menu in archforge_ui_egui::testing::model_menus(SCREENS.kinds()) {
+        assert!(menu.iter().enumerate().all(|(n, id)| !menu[n + 1..].contains(id)), "{menu:?}");
+    }
     assert!(
         all.iter().all(|id| archforge_ui_egui::actions::keys(id).is_none() && !archforge_ui_egui::actions::ACTIONS.iter().any(|a| a.id == *id)),
         "{all:?}"
@@ -209,6 +211,7 @@ fn each_kind_answers_its_own_rows() {
     );
     wanted.push(("model.actor", "Actor".to_string(), Tool::Place("actor"), false, use_case));
     wanted.push(("model.use-case", "Use case".to_string(), Tool::Place("use-case"), false, use_case));
+    wanted.push(("model.relate.association", "Association".to_string(), Tool::Connect("relationship"), true, use_case));
     wanted.extend([("model.note", "Note".to_string(), Tool::Note, false, None), ("model.link", "Link note".to_string(), Tool::Link, false, None)]);
     assert_eq!(data, wanted);
 }

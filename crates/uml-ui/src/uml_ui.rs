@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::uml_classifier::Classifier;
 use crate::uml_panel::{MemberKind, member_of};
-use crate::uml_relate::Relate;
+use crate::uml_relate::{On, relation_row};
 use crate::uml_state::{uml, uml_mut};
 use crate::uml_use_case::UmlUseCaseKind;
 use crate::ux::{Palette, icons};
@@ -72,7 +72,7 @@ const CLASSIFIER_TOOL: KindTool = KindTool {
 };
 const PACKAGE_TOOL: KindTool =
     KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
-const RELATIONSHIP_TOOL: KindTool = KindTool {
+pub(crate) const RELATIONSHIP_TOOL: KindTool = KindTool {
     key: crate::uml_relate::TOOL,
     icon: &icons::TOOL_RELATIONSHIP,
     hint: "Relationship",
@@ -109,21 +109,6 @@ macro_rules! classifier_row {
     };
 }
 
-macro_rules! relation_row {
-    ($id:literal, $kind:ident) => {
-        ModelRow {
-            key: $id,
-            word: || tr(Relate::$kind.word()),
-            tool: Tool::Connect(crate::uml_relate::TOOL),
-            choice: Some(|states| {
-                if let Some(uml) = crate::uml_state::uml_mut(states) {
-                    uml.relation = Relate::$kind;
-                }
-            }),
-        }
-    };
-}
-
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -136,19 +121,22 @@ static MENU_ROWS: &[&[ModelRow]] = &[
         ModelRow { key: "model.object-link", word: || tr("Link"), tool: Tool::Connect(crate::uml_link_draw::TOOL), choice: None },
     ],
     &[
-        relation_row!("model.relate.association", Association),
-        relation_row!("model.relate.directed", Directed),
-        relation_row!("model.relate.aggregation", Aggregation),
-        relation_row!("model.relate.composition", Composition),
-        relation_row!("model.relate.generalization", Generalization),
-        relation_row!("model.relate.dependency", Dependency),
+        relation_row!(Structure, "model.relate.association", Association),
+        relation_row!(Structure, "model.relate.directed", Directed),
+        relation_row!(Structure, "model.relate.aggregation", Aggregation),
+        relation_row!(Structure, "model.relate.composition", Composition),
+        relation_row!(Structure, "model.relate.generalization", Generalization),
+        relation_row!(Structure, "model.relate.dependency", Dependency),
     ],
-    &[relation_row!("model.relate.realization", Realization), relation_row!("model.relate.association-class", AssociationClass)],
-    &[relation_row!("model.relate.n-ary", NAry), relation_row!("model.relate.template-binding", TemplateBinding)],
     &[
-        relation_row!("model.relate.package-import", PackageImport),
-        relation_row!("model.relate.package-access", PackageAccess),
-        relation_row!("model.relate.package-merge", PackageMerge),
+        relation_row!(Structure, "model.relate.realization", Realization),
+        relation_row!(Structure, "model.relate.association-class", AssociationClass),
+    ],
+    &[relation_row!(Structure, "model.relate.n-ary", NAry), relation_row!(Structure, "model.relate.template-binding", TemplateBinding)],
+    &[
+        relation_row!(Structure, "model.relate.package-import", PackageImport),
+        relation_row!(Structure, "model.relate.package-access", PackageAccess),
+        relation_row!(Structure, "model.relate.package-merge", PackageMerge),
     ],
 ];
 
@@ -190,9 +178,7 @@ impl DiagramKind for UmlKind {
         if let Some(kind) = Classifier::ALL.into_iter().find(|k| key.strip_prefix("model.") == Some(k.key())) {
             return Some(icon(kind.icon()));
         }
-        let kind = Relate::ALL.into_iter().find(|k| key.strip_prefix("model.relate.") == Some(k.key()))?;
-        crate::uml_relate::sample(paint, at, at + egui::vec2(44.0, 0.0), kind, ink, p.surface);
-        Some(44.0)
+        crate::uml_relate::row_face(paint, p, key, at, ink)
     }
 
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
@@ -324,7 +310,7 @@ impl DiagramKind for UmlKind {
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {
         match key {
             crate::uml_classifier::TOOL => crate::uml_classifier::tool_face(cx, paint, b, ink),
-            crate::uml_relate::TOOL => crate::uml_relate::tool_face(cx, paint, p, b, ink, active),
+            crate::uml_relate::TOOL => crate::uml_relate::tool_face(On::Structure, cx, paint, p, b, ink, active),
             _ => return false,
         }
         true
@@ -333,7 +319,7 @@ impl DiagramKind for UmlKind {
     fn tool_hint(&self, cx: &CtxRef, key: &str) -> Option<String> {
         match key {
             crate::uml_classifier::TOOL => Some(uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().word()),
-            crate::uml_relate::TOOL => crate::uml_relate::tool_hint(cx),
+            crate::uml_relate::TOOL => crate::uml_relate::tool_hint(On::Structure, cx),
             _ => None,
         }
     }
@@ -353,7 +339,7 @@ impl DiagramKind for UmlKind {
         if key == crate::uml_classifier::KINDS {
             crate::uml_classifier::popover(cx, ui, p, r, chevron, also);
         } else {
-            crate::uml_relate::popover(cx, ui, p, r, chevron, also);
+            crate::uml_relate::popover(On::Structure, cx, ui, p, r, chevron, also);
         }
     }
 

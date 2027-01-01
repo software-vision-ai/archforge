@@ -668,6 +668,7 @@ str		A template binding joins classifiers, never a package	Una vinculación de p
 str		A line's end moves onto a classifier, never onto a package	El extremo de una línea se mueve a un clasificador, nunca a un paquete
 str		Drag onto another class to move this end	Arrastre a otra clase para mover este extremo
 str		Drag onto another object to move this end	Arrastre a otro objeto para mover este extremo
+str		Drag onto another actor or use case to move this end	Arrastre a otro actor o caso de uso para mover este extremo
 str		An association class does not join itself	Una clase de asociación no se une a sí misma
 str		A package cannot import itself	Un paquete no puede importarse a sí mismo
 str		A package cannot merge itself	Un paquete no puede fusionarse consigo mismo
@@ -682,7 +683,18 @@ str		UML allows this association, but Archforge associates an actor only with a 
 str		An association with an actor or a use case has exactly two ends in UML	Una asociación con un actor o un caso de uso tiene exactamente dos extremos en UML
 str		This end moves only onto another element of its own kind	Este extremo solo se mueve a otro elemento de su misma clase
 str		An association of an actor and a use case has no direction and no aggregation	Una asociación de un actor y un caso de uso no tiene dirección ni agregación
+str		A use case diagram draws an association only between actors and use cases	Un diagrama de casos de uso dibuja una asociación solo entre actores y casos de uso
 str		This actor and this use case are associated already	Este actor y este caso de uso ya están asociados
+str		These two are associated already	Estos dos ya están asociados
+str		Let go to select their line	Suelte para seleccionar su línea
+str		Let go to draw their line	Suelte para dibujar su línea
+str		Let go to associate this actor and this use case	Suelte para asociar este actor y este caso de uso
+str		Draw the line from an actor to a use case, or from a use case to an actor	Trace la línea de un actor a un caso de uso, o de un caso de uso a un actor
+str		Drop the line on a use case	Suelte la línea sobre un caso de uso
+str		Drop the line on an actor	Suelte la línea sobre un actor
+str		Let go to move this end here	Suelte para mover este extremo aquí
+str		Drop this end on another use case	Suelte este extremo sobre otro caso de uso
+str		Drop this end on another actor	Suelte este extremo sobre otro actor
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} y {other} están asociados, o lo estarían, y {subject} sería un sujeto de ambos. UML no permite un sujeto común a casos de uso asociados.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} está asociado consigo mismo, o lo estaría, y {subject} sería su sujeto. UML no permite un sujeto común a casos de uso asociados.
 str		An interface specializes only an interface	Una interfaz solo especializa una interfaz
@@ -700,6 +712,7 @@ str		This one specializes that one already	Este ya especializa a aquel
 str		That one specializes this one already, which would make a cycle	Aquel ya especializa a este, lo que crearía un ciclo
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} es final: nada puede especializarlo. Desmarque «Sin subclases» en sus Propiedades primero.
 str		Add association	Añadir asociación
+str		Draw association	Dibujar asociación
 str		Add dependency	Añadir dependencia
 str		Add generalization	Añadir generalización
 str		Add interface realization	Añadir realización de interfaz
@@ -816,6 +829,7 @@ str		Directed association	Asociación dirigida
 str		Relationship kinds	Tipos de relación
 str		Shared	Compartida
 str		Drag a line end onto another class.	Arrastre un extremo de la línea a otra clase.
+str		Drag a line end onto another actor or use case.	Arrastre un extremo de la línea a otro actor o caso de uso.
 str		Drag a line end onto another class or package.	Arrastre un extremo de la línea a otra clase u otro paquete.
 str		Drag the class end onto another class, the interface end onto another interface.	Arrastre el extremo de la clase a otra clase y el extremo de la interfaz a otra interfaz.
 str		End at {class}	Extremo en {class}

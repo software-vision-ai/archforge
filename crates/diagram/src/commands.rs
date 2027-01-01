@@ -635,6 +635,9 @@ fn check_ends<V: DiagramView>(view: &V, store: &Store, kind: &str, e: Obj, sourc
         let said = format!("{} does not connect {}", a_diagram(kind), a_class(store, class));
         return Err(refuse("element", said).because(Reason::NotShown { name: name_or_id(store, e) }));
     }
+    if let Some(refused) = view.line_problem(store, kind, e) {
+        return Err(refused);
+    }
     let lacks = || refuse("element", "the relationship lacks an end").because(Reason::LacksEnd);
     let (from, to) = view.ends(store, e).ok_or_else(lacks)?;
     if element_of(store, source, node::ELEMENT) != Some(from) {
@@ -732,6 +735,7 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         let Some((from, to)) = ctx.view.ends(ctx.doc, o) else { continue };
         if let (Some(s), Some(t)) = (shown.get(&from), shown.get(&to))
             && edges_showing(ctx.doc, d, o).is_empty()
+            && ctx.view.line_problem(ctx.doc, &kind, o).is_none()
         {
             missing.push((o, *s, *t));
         }

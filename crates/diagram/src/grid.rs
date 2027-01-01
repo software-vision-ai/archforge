@@ -135,6 +135,25 @@ impl Outline {
         self.shape.contains(&self.body, px, py) || self.name.iter().any(|line| line.contains(px, py))
     }
 
+    pub fn extent(&self) -> Rect {
+        self.name.iter().fold(self.body, |all, line| all.union(line))
+    }
+
+    pub fn across(&self, y: f64) -> Option<(f64, f64)> {
+        let middle = self.body.center().0;
+        let body = match self.shape {
+            Shape::Box => (y >= self.body.y && y <= self.body.y + self.body.height).then_some((self.body.x, self.body.x + self.body.width)),
+            Shape::Ellipse => chord(&self.body, y).map(|wide| (middle - wide / 2.0, middle + wide / 2.0)),
+        };
+        let lines = self.name.iter().filter(|line| y >= line.y && y <= line.y + line.height).map(|line| (line.x, line.x + line.width));
+        lines.chain(body).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    pub fn down(&self, x: f64) -> Option<(f64, f64)> {
+        let turned = |r: &Rect| Rect::new(r.y, r.x, r.height, r.width);
+        Outline { body: turned(&self.body), shape: self.shape, name: self.name.iter().map(turned).collect() }.across(x)
+    }
+
     pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
         let (x, y) = self.body.center();
         let (dx, dy) = (toward.0 - x, toward.1 - y);
@@ -221,8 +240,18 @@ pub fn exit_point(rect: &Rect, toward: (f64, f64)) -> (f64, f64) {
 }
 
 pub fn self_loop(rect: &Rect) -> Vec<(f64, f64)> {
-    let (right, cy) = (rect.x + rect.width, rect.y + rect.height / 2.0);
-    vec![(right, cy - LOOP_HALF), (right + LOOP_REACH, cy - LOOP_HALF), (right + LOOP_REACH, cy + LOOP_HALF), (right, cy + LOOP_HALF)]
+    outlined_loop(&Outline::whole(*rect))
+}
+
+pub fn outlined_loop(outline: &Outline) -> Vec<(f64, f64)> {
+    let (right, cy) = (outline.body.x + outline.body.width, outline.body.center().1);
+    let half = match outline.shape {
+        Shape::Box => LOOP_HALF,
+        Shape::Ellipse => LOOP_HALF.min(outline.body.height / 4.0),
+    };
+    let from = |y: f64| outline.across(y).map_or(right, |(_, right)| right);
+    let (above, below) = (cy - half, cy + half);
+    vec![(from(above), above), (right + LOOP_REACH, above), (right + LOOP_REACH, below), (from(below), below)]
 }
 
 pub fn middle_of(points: &[(f64, f64)]) -> (f64, f64) {
@@ -342,13 +371,13 @@ impl Grid {
             }
         }
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
-        let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), &bounds);
+        let extent = |n: Obj| index_of.get(&n).and_then(|i| nodes.get(*i)).map_or_else(|| bounds(n), |item| item.outline.extent());
+        let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), extent);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden.contains(e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let item_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i));
             let (source, target) = (end_obj(edge::SOURCE), end_obj(edge::TARGET));
             let Some(from) = item_of(source) else { continue };
-            let src = from.rect;
             let element = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref());
             let points = if element.is_none() {
                 match (item_of(target), target.and_then(|t| middles.get(&t).copied())) {
@@ -357,9 +386,9 @@ impl Grid {
                     (None, None) => continue,
                 }
             } else if source == target {
-                self_loop(&src)
+                outlined_loop(&from.outline)
             } else {
-                let Some(dst) = item_of(target).map(|n| n.rect) else { continue };
+                let Some(to) = item_of(target) else { continue };
                 let via: Vec<(f64, f64)> = store
                     .list(e, edge::WAYPOINT)
                     .unwrap_or_default()
@@ -374,7 +403,7 @@ impl Grid {
                     Vec::new()
                 };
                 let at = spreads.get(&e).copied().unwrap_or((0.5, 0.5));
-                let points = crate::route(way, &src, &dst, at, &via, &boxes);
+                let points = crate::route::between(way, &from.outline, &to.outline, at, &via, &boxes);
                 if points.len() < 2 {
                     continue;
                 }

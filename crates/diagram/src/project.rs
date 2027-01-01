@@ -81,6 +81,10 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (kind, class);
         false
     }
+    fn line_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<CommandError> {
+        let _ = (store, kind, element);
+        None
+    }
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)> {
         let _ = (store, element);
         None
@@ -492,6 +496,10 @@ impl DiagramView for ProjectView {
 
     fn connects(&self, kind: &str, class: ClassId) -> bool {
         self.of_kind(kind).is_some_and(|n| n.connects(kind, class))
+    }
+
+    fn line_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<CommandError> {
+        self.of_kind(kind)?.line_problem(store, kind, element)
     }
 
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)> {
