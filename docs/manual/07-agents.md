@@ -635,8 +635,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
   Activities, interactions and state machines come from projects another tool made, as Archforge does not make
   them yet. `diagram_add` refuses anything else, saying what the element is. The
-  diagram shows actors, use cases and notes: `diagram_place` puts an actor of any package and a use case of
-  any owner on it and refuses any other element, and `diagram_note` adds a note. It is never its package's
+  diagram shows actors, use cases, classes, components and notes: `diagram_place` puts an
+  actor, a component or a class of any package and a use case of any owner on it and refuses any other element,
+  an association class and a stereotype among them, and `diagram_note` adds a note. It is never its package's
   default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
@@ -1339,8 +1340,17 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `uml_use_case_add` and `uml_use_case_move` take a component as the `owner`, `uml_use_case_subject_add` says that
   it offers a use case, and `diagram_add` makes a UML use case diagram of it. A component is no class here: given
   as a type, an object's classifier, an end of a relationship, an owner of a classifier, a template or an argument,
-  a constrained element or an element for a stereotype or a skill, it is refused, saying it is a component. No
-  diagram shows a component yet, so `diagram_place` refuses one.
+  a constrained element or an element for a stereotype or a skill, it is refused, saying it is a component. A UML
+  structure diagram refuses a component.
+- **System boundaries**: `diagram_place` shows a class or a component on a UML use case diagram as a system
+  boundary, a rectangle with «class» or «component» and its name, 480 by 400 unless a size is given, once on each
+  diagram and on as many of them as needed. `diagram_get` gives its node with the element's id as `element` and its
+  name as `title`, and no rows. It lies behind the actors, the use cases, the notes and the lines of the diagram,
+  whichever was placed first. Placing one changes neither the owner nor the subjects of a use case drawn inside it,
+  and no relationship of a class is drawn to it. `diagram_move`, `diagram_resize`, `diagram_style` and
+  `diagram_arrange` change that one diagram; a move takes nothing along that stands inside it, and its size stays
+  whatever the class gets. `diagram_unplace` takes the boundary off and keeps the element. The card of the same class
+  on a UML structure diagram is a node of its own, with a place, a size and a look of its own.
 - **Use cases**: `uml_use_case_add` makes a use case, a goal that the system lets its actors reach, in the
   `owner` it always needs: a package, a class, an interface, an enumeration, a data type, a primitive type,
   an association class, a component, an actor or another use case. A built-in type, a stereotype, an

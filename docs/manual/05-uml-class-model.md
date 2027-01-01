@@ -2408,7 +2408,8 @@ agent's as well.
 ### Components
 
 A *component* is a system, or a part of one, that offers use cases: *Kiosk* offers *Lend a book*. Components are in
-**Models**, in the search and in **Properties**. No diagram shows a component yet.
+**Models**, in the search and in **Properties**, and on UML use case diagrams as system boundaries, see
+[System boundaries on a use case diagram](#system-boundaries-on-a-use-case-diagram).
 
 - **Owner.** A package owns each component, and nothing else does. What it owns in turn are use cases: no class,
   no package and no other component goes into it.
@@ -2427,7 +2428,8 @@ A *component* is a system, or a part of one, that offers use cases: *Kiosk* offe
   see [Move a use case](#move-a-use-case). It *offers* those it is a subject of, whoever owns them. An agent says
   which it offers.
 - **Use case diagrams.** **New diagram** takes a component as the **Context** of a UML use case diagram, see
-  [New diagram](03-workspace.md#new-diagram).
+  [New diagram](03-workspace.md#new-diagram). Any use case diagram shows a component as a system boundary. A UML
+  structure diagram shows no components.
 - **Delete one** from its row in **Models**. The use cases it owns and its use case diagrams go along, and the
   question names them. The associations of actors with those use cases go too, and the question counts them. A use
   case it only offers stays, without that subject.
@@ -2563,6 +2565,45 @@ Delete takes an ellipse off the diagram and leaves the use case in the model and
 Shift+Delete, or **Delete from the model…** in the ellipse's menu, deletes the use case with the use cases inside
 it; the question before it says how many diagrams show it. Undo brings all of it back. A move to another
 owner, by hand or through an agent, leaves its ellipses as they are, see [Move a use case](#move-a-use-case).
+
+### System boundaries on a use case diagram
+
+A *system boundary* is a rectangle that shows a system on a use case diagram, with the use cases it offers drawn
+inside it. In Archforge the system is a class or a component of the model. To show one, drag its row from
+**Models** onto a UML use case diagram. The rectangle stands around the point where you let go, with «class» or
+«component» at its upper left and the name of the system under it.
+
+<!-- picture: workspace-system-boundaries light | A use case diagram with the component Member services as a system boundary around two use cases, the actor Member beside it, and the class Desk as a second boundary with a light fill -->
+
+Any class of the model can stand there, one inside another class too, and any component. An association class, an
+interface, a stereotype and every other kind are refused, and the canvas says so. The same system may stand on as
+many use case diagrams as you like, once on each. Dropped on a diagram that shows it already, the boundary that is
+there is selected and brought into view, and the canvas says *Already on this diagram*.
+
+A boundary lies behind the actors, the use cases, the notes and the lines of its diagram, whichever was placed
+first. Click its empty inside to select it, and a use case inside it to select that one. Drag it by its empty
+inside or by its name: it moves alone, and what stands in it stays where it is. The **Actor**, **Use case** and
+**Note** tools work inside a boundary as beside it, and so does a row dragged from **Models**.
+
+A boundary only shows the system. It has no attributes and no operations, and no relationship of a class is drawn
+to it. Drawing a use case inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case
+in **Properties**, and let an agent add the system to its subjects, see
+[Use cases in the model](#use-cases-in-the-model).
+
+Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
+to rename the system in place; the new name shows on every diagram, in **Models** and among the subjects of use
+cases. A name too long for the rectangle ends in …; make the boundary wider, or rest the pointer on the name, to read
+it whole.
+
+Where a boundary stands, its size and its colours in **Appearance** belong to that one diagram. It keeps its size
+when the class gets more attributes or a longer name, and the card of the same class on a UML structure diagram stays
+as it is, whatever you do to the boundary. A boundary has no fill at first, so the canvas shows through. Drag a
+handle to make it wider, taller or both. **Link note** joins a note to it. **Arrange diagram** lays it out beside the
+other figures and does not keep use cases inside it yet.
+
+Delete takes a boundary off the diagram and leaves the class or the component in the model, and what stood inside it
+on the diagram. Shift+Delete, or **Delete from the model…** in the boundary's menu, deletes the class or the component
+with the use cases it owns; the question before it says what goes along. Undo brings all of it back.
 
 ### Forbidding subclasses: final
 
@@ -3466,7 +3507,7 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors, use cases and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
+actors, use cases, classes, components and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
 drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
@@ -3478,8 +3519,8 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in; no diagram draws that yet. |
-| Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams; listed in **Models** and found by the search. No diagram shows one yet, and no relationship can be made with one. |
-| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
+| Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams and as system boundaries on them; listed in **Models** and found by the search. No UML structure diagram shows one, and no relationship can be made with one. |
+| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. Extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
