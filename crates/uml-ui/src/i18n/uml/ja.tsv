@@ -673,6 +673,7 @@ str		A template binding joins classifiers, never a package	テンプレートバ
 str		A line's end moves onto a classifier, never onto a package	線の端は分類子へ移動でき、パッケージへは移動できません
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
 str		Drag onto another object to move this end	別のオブジェクトへドラッグしてこの端を移動
+str		Drag onto another actor or use case to move this end	別のアクターまたはユースケースへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
 str		A package cannot merge itself	パッケージは自分自身をマージできません
@@ -687,7 +688,18 @@ str		UML allows this association, but Archforge associates an actor only with a 
 str		An association with an actor or a use case has exactly two ends in UML	UML では、アクターまたはユースケースとの関連の端はちょうど 2 つです
 str		This end moves only onto another element of its own kind	この端は同じ種類の別の要素にだけ移せます
 str		An association of an actor and a use case has no direction and no aggregation	アクターとユースケースの関連には方向も集約もありません
+str		A use case diagram draws an association only between actors and use cases	ユースケース図は、アクターとユースケースの間の関連だけを描きます
 str		This actor and this use case are associated already	このアクターとこのユースケースはすでに関連しています
+str		These two are associated already	この 2 つはすでに関連しています
+str		Let go to select their line	離すと、その線が選択されます
+str		Let go to draw their line	離すと、その線が描かれます
+str		Let go to associate this actor and this use case	離すと、このアクターとこのユースケースが関連付けられます
+str		Draw the line from an actor to a use case, or from a use case to an actor	線は、アクターからユースケースへ、またはユースケースからアクターへ引いてください
+str		Drop the line on a use case	線はユースケースの上で離してください
+str		Drop the line on an actor	線はアクターの上で離してください
+str		Let go to move this end here	離すと、この端がここへ移ります
+str		Drop this end on another use case	この端は別のユースケースの上で離してください
+str		Drop this end on another actor	この端は別のアクターの上で離してください
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} と {other} は関連しているか、関連することになり、{subject} が両方のサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} はそれ自身と関連しているか、関連することになり、{subject} がそのサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
 str		An interface specializes only an interface	インターフェースはインターフェースだけを特化します
@@ -705,6 +717,7 @@ str		This one specializes that one already	これはすでにそれを特化し�
 str		That one specializes this one already, which would make a cycle	それはすでにこれを特化しており、循環になります
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} は final です。特化することはできません。先にプロパティで「サブクラスなし」をオフにしてください。
 str		Add association	関連を追加
+str		Draw association	関連を描く
 str		Add dependency	依存を追加
 str		Add generalization	汎化を追加
 str		Add interface realization	インターフェース実現を追加
@@ -821,6 +834,7 @@ str		Directed association	有向関連
 str		Relationship kinds	関係の種類
 str		Shared	共有
 str		Drag a line end onto another class.	線の端を別のクラスへドラッグします。
+str		Drag a line end onto another actor or use case.	線の端を別のアクターまたはユースケースへドラッグします。
 str		Drag a line end onto another class or package.	線の端を別のクラスまたはパッケージへドラッグします。
 str		Drag the class end onto another class, the interface end onto another interface.	クラス側の端を別のクラスへ、インターフェース側の端を別のインターフェースへドラッグします。
 str		End at {class}	{class} 側の端

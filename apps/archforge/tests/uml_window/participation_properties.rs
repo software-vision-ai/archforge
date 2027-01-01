@@ -16,14 +16,14 @@ use std::collections::BTreeMap;
 type Window = Harness<'static, Shell>;
 type Made = BTreeMap<&'static str, String>;
 
-const ACTOR: &str = "workspace.properties.association.actor";
-const GOAL: &str = "workspace.properties.association.use-case";
-const GO_ACTOR: &str = "workspace.properties.association.actor.go";
-const GO_GOAL: &str = "workspace.properties.association.use-case.go";
-const SAID: &str = "workspace.properties.association.said";
+pub(super) const ACTOR: &str = "workspace.properties.association.actor";
+pub(super) const GOAL: &str = "workspace.properties.association.use-case";
+pub(super) const GO_ACTOR: &str = "workspace.properties.association.actor.go";
+pub(super) const GO_GOAL: &str = "workspace.properties.association.use-case.go";
+pub(super) const SAID: &str = "workspace.properties.association.said";
 const REFUSED: &str = "workspace.properties.association.refused";
 const CANCEL: &str = "workspace.properties.association.cancel";
-const APPLY: &str = "workspace.properties.association.apply";
+pub(super) const APPLY: &str = "workspace.properties.association.apply";
 const LISTED: &str = "workspace.properties.associations";
 const AGAIN: &str = "This actor and this use case are associated already";
 
@@ -57,7 +57,7 @@ fn lending(theme: ThemeKind) -> (Window, Made) {
     lending_in(theme, SIZE)
 }
 
-fn called(h: &Window, id: &str) -> String {
+pub(super) fn called(h: &Window, id: &str) -> String {
     said(h, id).unwrap_or_else(|| panic!("no {id} in {:?}", ids(h))).0
 }
 
@@ -65,7 +65,7 @@ fn off(h: &Window, id: &str) -> bool {
     said(h, id).unwrap_or_else(|| panic!("no {id}")).1
 }
 
-fn there(h: &Window, id: &str) -> bool {
+pub(super) fn there(h: &Window, id: &str) -> bool {
     ids(h).iter().any(|i| i == id)
 }
 
@@ -86,7 +86,7 @@ fn listed(h: &mut Window, select: &str) -> Vec<String> {
     rows
 }
 
-fn pick(h: &mut Window, select: &str, path: &str) {
+pub(super) fn pick(h: &mut Window, select: &str, path: &str) {
     press(h, select);
     let rows = rows_of(h, select);
     let row = rows.iter().find(|(_, said)| said == path).unwrap_or_else(|| panic!("no {path}: {rows:?}")).0.clone();

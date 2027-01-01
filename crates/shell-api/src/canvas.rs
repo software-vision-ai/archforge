@@ -438,6 +438,7 @@ pub struct State {
     pub refused_edit_seen: bool,
     pub rename: Option<crate::editing::NodeRename>,
     pub gesture: Option<crate::editing::Gesture>,
+    pub over: Option<Uuid>,
     pub menu: Option<crate::editing::ElementMenu>,
     pub focused: bool,
     pub popover: Option<&'static str>,
@@ -522,6 +523,7 @@ impl Default for State {
             refused_edit_seen: false,
             rename: None,
             gesture: None,
+            over: None,
             menu: None,
             focused: false,
             popover: None,
@@ -571,6 +573,14 @@ impl State {
             }
         }
         order
+    }
+
+    pub fn connecting(&self) -> bool {
+        matches!(self.tool, Tool::Connect(_))
+    }
+
+    pub fn start_line(&mut self, gesture: crate::editing::Gesture) {
+        (self.notice, self.gesture) = (None, Some(gesture));
     }
 
     pub fn inspecting_effective(&self) -> bool {
@@ -684,6 +694,9 @@ pub fn settle_view(state: &mut State, next: Option<Uuid>) {
     state.shown = None;
     if state.active == next {
         return;
+    }
+    if state.connecting() {
+        state.tool = Tool::Select;
     }
     let new = next.is_some_and(|n| !state.tabs.contains(&n));
     state.settled = state.settled.wrapping_add(1);
@@ -1351,14 +1364,12 @@ pub fn end_glyph_on(
 pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     let (store, view) = (d.store, d.view);
     let (Some(source), Some(target)) = (element_of(store, e, edge::SOURCE), element_of(store, e, edge::TARGET)) else { return None };
-    let dragged = store.uuid(e).ok().and_then(|id| d.segment_drag.as_ref().filter(|(s, _)| *s == id)).map(|(_, route)| route);
+    let dragged = store.uuid(e).ok().and_then(|id| d.segment_drag.as_ref().filter(|(s, _)| *s == id)).map(|(_, bends)| bends);
     let points: Vec<Pos2> = if source == target {
-        self_loop(d.node_rect(source), view.zoom)
-    } else if let Some(route) = dragged {
-        route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
+        archforge_diagram::grid::outlined_loop(&d.outline(source)).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
     } else {
-        let rect_of = |n: Obj| d.model_rect(n);
-        let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
+        let stored = || refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
+        let via: Vec<(f64, f64)> = dragged.cloned().unwrap_or_else(stored);
         let way = archforge_diagram::route::way_of(store, e);
         let boxes: Vec<archforge_diagram::Rect> = if way == archforge_diagram::Way::Avoiding {
             d.boxes().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| r).collect()
@@ -1366,7 +1377,8 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
             Vec::new()
         };
         let at = d.spread(e);
-        archforge_diagram::route(way, &rect_of(source), &rect_of(target), at, &via, &boxes).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
+        let points = archforge_diagram::route::between(way, &d.outline(source), &d.outline(target), at, &via, &boxes);
+        points.into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
     };
     if points.len() < 2 || points.iter().any(|q| !q.is_finite()) {
         return None;

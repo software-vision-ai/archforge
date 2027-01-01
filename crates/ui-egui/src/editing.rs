@@ -217,12 +217,12 @@ pub(crate) fn end_preview(shell: &Shell, pointer: Option<Pos2>) -> Option<(Uuid,
 
 pub(crate) fn segment_preview(shell: &Shell, view: View, pointer: Option<Pos2>) -> Option<(Uuid, Vec<(f64, f64)>)> {
     match (shell.canvas.gesture.as_ref(), pointer.filter(|p| p.is_finite())) {
-        (Some(Gesture::Segment { edge, index, route, from }), Some(at)) => Some((*edge, slid(route, *index, (at - *from) / view.zoom))),
+        (Some(Gesture::Segment { edge, index, route, from }), Some(at)) => Some((*edge, bends(route, *index, (at - *from) / view.zoom))),
         _ => None,
     }
 }
 
-fn slid(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
+fn bends(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
     let mut out = route.to_vec();
     if k + 1 >= out.len() {
         return out;
@@ -235,7 +235,7 @@ fn slid(route: &[(f64, f64)], k: usize, by: Vec2) -> Vec<(f64, f64)> {
             p.0 += f64::from(by.x);
         }
     }
-    out
+    if out.len() == 2 { out } else { out[1..out.len() - 1].to_vec() }
 }
 
 fn segment_at(store: &Store, grid: &Grid, e: Obj, x: f64, y: f64, reach: f64) -> Option<(usize, Vec<(f64, f64)>)> {
@@ -564,7 +564,10 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
             if let Some(id) = select_first {
                 select(shell, vec![id]);
             }
-            shell.canvas.gesture = Some(gesture);
+            match gesture {
+                Gesture::Connect { .. } => shell.canvas.start_line(gesture),
+                _ => shell.canvas.gesture = Some(gesture),
+            }
         }
         Action::Commit => commit(shell, view, d, pointer, shift, resp.rect),
         Action::Place(tool, x, y) => {
@@ -695,9 +698,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             if by.length() < DRAG_MIN || route.len() < 2 {
                 return;
             }
-            let moved = slid(&route, index, by);
-            let kept = if moved.len() == 2 { &moved[..] } else { &moved[1..moved.len() - 1] };
-            let points: Vec<serde_json::Value> = kept.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+            let points: Vec<serde_json::Value> = bends(&route, index, by).iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
             if let Err(e) = run(shell, "diagram.route", json!({ "edge": edge.to_string(), "points": points })) {
                 shell.canvas.notice = Some(e);
             }
@@ -722,6 +723,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             shell.cx(|cx| kind.place_label(cx, d, element, x, y));
         }
         Gesture::Reconnect { element, source, at, .. } => {
+            shell.canvas.notice = None;
             let Some(kind) = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d)) else { return };
             if let Some(to_node) = node_at(shell, view, d, pointer) {
                 shell.cx(|cx| kind.reconnect(cx, element, source, to_node, at));
@@ -1067,11 +1069,15 @@ pub(crate) fn overlays(
         (None, Some(grid)) => archforge_shell_api::canvas::drawn_node(s.doc(), s.view(), &view, overrides, grid, n).1,
         (None, None) => view.rect(&drawn_bounds(s.doc(), s.view(), n)),
     };
+    let ending = matches!(shell.canvas.gesture, Some(Gesture::Connect { .. } | Gesture::Reconnect { .. }));
+    shell.canvas.over = ui.input(|i| i.pointer.hover_pos()).filter(|_| ending).and_then(|pointer| node_at(shell, view, d, pointer));
     if let Some(Gesture::Connect { from_node, .. }) = shell.canvas.gesture
         && let Some(kind) = kind
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
     {
-        let target = node_at(shell, view, d, pointer)
+        let target = shell
+            .canvas
+            .over
             .and_then(|id| shell.session.as_ref()?.doc().by_uuid(id))
             .map(|n| shell.session.as_ref().map(|s| drawn(s, n)).unwrap_or(Rect::NOTHING));
         kind.live_line(&shell.cx_ref(), &paint, p, view, from_node, pointer, target);
@@ -1091,7 +1097,7 @@ pub(crate) fn overlays(
         let z = view.zoom;
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent);
         paint.extend(egui::Shape::dashed_line(&[fixed, pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
-        let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
+        let target = shell.canvas.over.and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
         if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| drawn(s, n))) {
             paint.rect_stroke(rect.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
@@ -1140,6 +1146,7 @@ pub(crate) fn overlays(
     if let Some((note, rect)) = note
         && shell.canvas.gesture.is_none()
         && shell.canvas.note_edit.is_none()
+        && !shell.canvas.connecting()
     {
         link_handle(shell, ui, p, r, rect, note);
     }
@@ -1148,6 +1155,7 @@ pub(crate) fn overlays(
     }
     if let Some(kind) = kind
         && shell.canvas.gesture.is_none()
+        && !shell.canvas.connecting()
     {
         line_ends(shell, ui, p, r, view, d, kind);
     }
@@ -1248,7 +1256,7 @@ fn line_end_handles(
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = shell.session.as_ref().map(|s| s.token())
         {
-            shell.canvas.gesture = Some(Gesture::Reconnect { element, source, fixed, at });
+            shell.canvas.start_line(Gesture::Reconnect { element, source, fixed, at });
         }
     }
 }
@@ -1271,7 +1279,7 @@ fn adorners(
     let connects: Vec<&'static str> = kind.tools().iter().filter(|t| t.use_ == crate::kinds::ToolUse::Connect).map(|t| t.key).collect();
     let second = shell.session.as_ref().and_then(|s| s.doc().by_uuid(entity).and_then(|e| kind.adorner(s.doc(), e)));
     let mut boxes = Vec::new();
-    if !connects.is_empty() {
+    if !connects.is_empty() && !shell.canvas.connecting() {
         boxes.push(("connect", &icons::ADORN_CONNECT, "Connect", pos2(rect.right() + ADORNER_GAP, rect.top() - ADORNER - 6.0), true));
     }
     if let Some((key, hint)) = second {
@@ -1302,7 +1310,7 @@ fn adorners(
             };
             if let Some(tool) = connects.iter().copied().find(|tool| problem(tool).is_none()) {
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|o| o.is_finite()).unwrap_or(b.center());
-                shell.canvas.gesture = Some(Gesture::Connect { tool, from_node: node, from });
+                shell.canvas.start_line(Gesture::Connect { tool, from_node: node, from });
             } else {
                 shell.canvas.notice = connects.first().and_then(|tool| problem(tool));
             }

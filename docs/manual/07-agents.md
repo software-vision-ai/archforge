@@ -635,8 +635,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
   Activities, interactions and state machines come from projects another tool made, as Archforge does not make
   them yet. `diagram_add` refuses anything else, saying what the element is. The
-  diagram shows actors, use cases and notes: `diagram_place` puts an actor of any package and a use case of
-  any owner on it and refuses any other element, and `diagram_note` adds a note. It is never its package's
+  diagram shows actors, use cases, the associations between them and notes: `diagram_place` puts an
+  actor of any package and a use case of any owner on it and refuses any other element,
+  `diagram_connect` draws an association, and `diagram_note` adds a note. It is never its package's
   default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
@@ -1379,7 +1380,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   refused as Archforge makes none; those a project has from elsewhere are listed, renamed, moved and removed like
   the others, each end only onto an element of its own kind. Two associated use cases never get a subject in
   common: `uml_use_case_subject_add`, `uml_relationship_reconnect` and a batch as a whole are refused, naming both
-  use cases and the subject. No diagram draws an association of an actor and a use case yet.
+  use cases and the subject. A UML use case diagram draws the association where it shows both ends:
+  `diagram_connect` draws its line, `diagram_connect_all` every missing one, and `diagram_disconnect` takes a line off
+  the diagram and leaves the association. `diagram_place` draws no line, so connect after it. An association of two use
+  cases, which only a project from elsewhere has, is drawn too; one that ends at a class or a component is refused,
+  saying so.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

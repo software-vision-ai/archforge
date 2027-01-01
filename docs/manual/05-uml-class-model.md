@@ -2394,7 +2394,9 @@ carries no skills. The one relationship it takes part in is an association with 
 ### Actors that take part in use cases
 
 An *association* between an actor and a use case says that the actor takes part in reaching the goal: *Member*
-takes part in *Lend a book*. An agent makes one for now, see [Agents](07-agents.md), and no diagram draws it yet.
+takes part in *Lend a book*. You draw it as a line on a use case diagram, see
+[Connect an actor and a use case](#connect-an-actor-and-a-use-case), and an agent makes one too, see
+[Agents](07-agents.md).
 An actor may take part in many use cases and a use case may have many actors, but each pair is associated once.
 The association has no direction and no aggregation. It may have a name. An agent can give its ends a role and a
 multiplicity too, which **Properties** does not show and never changes.
@@ -2404,7 +2406,8 @@ both in one step, to another actor or to another use case. Deleting the actor or
 question before counts it among the relationships that go along, and undo brings all back.
 
 UML lets an actor be associated with a class or a component too, and two use cases with each other. Archforge
-makes none of these, but it keeps those that a project made elsewhere has. Two use cases that are associated so
+makes none of these, but it keeps those that a project made elsewhere has. A use case diagram draws the one
+between two use cases, and no diagram draws the one that ends at a class or a component. Two use cases that are associated so
 must have no subject in common. This is a rule of UML, and Archforge refuses every edit that would break it, an
 agent's as well. **Properties** of such an association are those of an association between classes, see
 [Connect Customer and Order](#4-connect-customer-and-order-an-association), and **Associations** of its actor or
@@ -2412,7 +2415,8 @@ use case lists it with the others.
 
 ### Properties of an association of an actor and a use case
 
-Select the actor or the use case and click a row under **Associations**. Each row names the element at the other end.
+Click the line of the association on a use case diagram. Or select the actor or the use case and click a row under
+**Associations**. Each row names the element at the other end.
 Where two have the same name, the row also says which package or owner each is in, or, for two associations with the
 same element, the name of the association. New associations appear in the list at once, an agent's as well.
 
@@ -2429,7 +2433,8 @@ To change who takes part in what:
 2. Read the sentence. It now says what is true after **Apply**. Where the pair is not possible, the reason stands
    in its place.
 3. Choose **Apply**. Both ends move in one undo step, and the association keeps its name, its roles and
-   multiplicities and its package.
+   multiplicities and its package. Its line goes to the new figure on every diagram that shows it, and is gone from
+   a diagram that does not.
 
 **Cancel** and Escape leave the association as it was. So does selecting something else before **Apply**. Before you
 show another version or switch to another branch, finish or cancel the change.
@@ -2606,6 +2611,49 @@ Delete takes an ellipse off the diagram and leaves the use case in the model and
 Shift+Delete, or **Delete from the model…** in the ellipse's menu, deletes the use case with the use cases inside
 it; the question before it says how many diagrams show it. Undo brings all of it back. A move to another
 owner, by hand or through an agent, leaves its ellipses as they are, see [Move a use case](#move-a-use-case).
+
+### Connect an actor and a use case
+
+A plain line between an actor and a use case says that the actor takes part in reaching the goal, see
+[Actors that take part in use cases](#actors-that-take-part-in-use-cases). Both have to be on the diagram.
+
+1. Choose the **Relationship** tool, the line in the toolbar, or **Association** in the **Model** menu. The chevron
+   beside the tool lists the relationships that a use case diagram draws: **Association**.
+2. Press on the actor, drag onto the use case, and let go. From the use case to the actor works as well.
+
+The line is there and selected. It ends at the actor's figure or name and at the curve of the ellipse, and has no arrow,
+because an association of an actor has no direction. The association and its line are one undo step.
+
+<!-- picture: workspace-use-case-lines light | A use case diagram with the actors Member and Librarian and three use cases, each actor joined to Lend a book and Renew a loan; the line from Member to Lend a book is selected, with a handle at each end, and Properties name the two and say that an end can be dragged -->
+
+To draw the next line, choose the tool again. While you hold it, a press on a figure always starts a new line, also
+where another line ends. The tool is put down by Escape, by another tool and by another diagram.
+
+While you drag, the canvas says what letting go would do. Over a use case that takes the line, the line is solid and
+the use case gets a frame. Anywhere else the line is dashed, and the canvas says where it may end and, over another
+element, why it may not end there. Escape gives the line up. Let go where it may not end, and nothing is made; the
+canvas goes on saying why.
+
+<!-- picture: workspace-use-case-line-dragged dark | A line dragged from the actor Member onto the use case Check a book out, which has a frame; above the canvas, Let go to associate this actor and this use case, and Esc cancels -->
+
+Each pair is associated once. Draw a line between two that are associated already, and the canvas says *These two are
+associated already*. When the diagram shows their line, it is selected. When it does not, the line of the association
+that is there is drawn.
+
+To move an end, select the line with the **Select** tool and drag the end's handle: the actor's end onto another actor,
+the use case's end onto another use case. Where several lines meet, the end of the selected one is taken; with no line
+selected, a press there moves the figure. Moving an end is the same as picking another one in
+[Properties](#properties-of-an-association-of-an-actor-and-a-use-case). Where the end may not go, the canvas says
+why and the line stays as it was.
+
+The lines of a new use case diagram run straight. **Line routing** in **Appearance** makes them right-angled or curved:
+all of them while the diagram is selected, or only the line you selected. Only a right-angled line can be bent by hand:
+drag a part of it sideways on the canvas. Double-click the line to take its bends out again.
+
+Otherwise the line works as one between two classes does: give it a colour and a width in **Appearance**, a **Name** in
+**Properties**, and a note with **Link note**. Delete deletes the association from the
+model, and its lines from every diagram; undo brings them back. An actor or a use case that you drag in from
+**Models** brings the lines to those it is associated with on the diagram.
 
 ### Forbidding subclasses: final
 
@@ -3509,8 +3557,9 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors, use cases and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
-drawn. Of what a UML model holds, Archforge supports the following.
+actors, use cases, the associations between them and notes. UML's other diagrams, such as sequence
+or state machine diagrams, are not drawn. Of what a UML model holds, Archforge supports the
+following.
 
 | Area | What Archforge supports |
 |---|---|
@@ -3520,7 +3569,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in, and **Properties** list these associations and change their ends; no diagram draws them yet. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor is associated with the use cases it takes part in, by a line on a use case diagram or by an agent, and **Properties** list these associations and change their ends. |
 | Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams; listed in **Models** and found by the search. No diagram shows one yet, and no relationship can be made with one. |
 | Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |

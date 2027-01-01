@@ -758,9 +758,12 @@ fn link_end_name<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> String
 }
 
 fn binary_ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, ends: [Obj; 2], drawn: Drawn) -> [End; 2] {
+    let type_of = |end: Obj| store.get(end, typed_element::TYPE).ok().and_then(|v| v.as_ref());
+    let plain = ends.into_iter().filter_map(type_of).any(|o| crate::participations::takes_part(store, o));
     let end = |i: usize, slot| {
         let (here, there) = (ends[i], ends[1 - i]);
         let mark = match aggregation(store, there) {
+            _ if plain => EndMark::None,
             AggregationKind::Composite => EndMark::FilledDiamond,
             AggregationKind::Shared => EndMark::HollowDiamond,
             AggregationKind::NoneKind if navigable(store, a, here) => EndMark::OpenArrow,

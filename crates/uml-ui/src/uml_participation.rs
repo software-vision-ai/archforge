@@ -320,7 +320,11 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     if shown.picked {
         reveal_cx(cx, ui, PARTICIPATION, Rect::from_min_max(pos2(left, top), pos2(left + width, y)));
     }
-    y = given_rows(cx, ui, p, Rect::from_min_size(pos2(left, y + 16.0), vec2(width, 0.0)), id, &shown.given);
+    y += 16.0;
+    if !cx.looking_only {
+        y = crate::uml_relate::hint_at(ui.painter(), p, pos2(left, y), width, &crate::uml_relate::moves_hint());
+    }
+    y = given_rows(cx, ui, p, Rect::from_min_size(pos2(left, y), vec2(width, 0.0)), id, &shown.given);
     crate::uml_stereotypes::section_for(cx, ui, p, r, y, shown.association);
     for (i, side) in SIDES.iter().enumerate() {
         if cx.panels.menu == Some(side.menu) && !cx.looking_only {

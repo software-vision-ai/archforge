@@ -14,6 +14,7 @@ type Made = BTreeMap<&'static str, String>;
 
 const END: &str = "workspace.properties.end";
 const HINT: &str = "Drag a line end onto";
+const MOVES: &str = "Drag a line end onto another actor or use case.";
 
 fn shown(h: &mut Harness<'static, Shell>) {
     h.state_mut().state.show_explorer(Explorer::Models);
@@ -101,7 +102,9 @@ fn properties_of_an_association_that_only_a_file_has_read_true() {
             for end in ends {
                 assert!(painted_has(&h, &format!("End at {end}")), "{theme:?}: {end}");
             }
-            assert!(!painted_has(&h, HINT), "{theme:?} {ends:?}: no diagram draws its line");
+            let hints: Vec<String> = painted(&h).into_iter().filter(|t| t.starts_with(HINT)).collect();
+            let drawn = !ends.iter().any(|end| ["Desk", "Kiosk"].contains(end));
+            assert_eq!(hints, vec![MOVES; usize::from(drawn)], "{theme:?} {ends:?}: the line of a class or a component is drawn on no diagram");
             write(&mut h, &format!("{END}.1.role"), "one");
             assert_eq!(end_of(&mut h, &made[ends[0]], &line, 1)["role"], json!("one"), "{theme:?} {ends:?}");
             archforge_ui_egui::explorer::remove_selection(h.state_mut());
@@ -164,7 +167,7 @@ fn a_refused_participation_is_said_in_every_language() {
     };
     let rules = {
         use ParticipationRule::*;
-        [ActorPartner, OnlyActorWithGoal, TwoEnds, KeepsKind, Plain]
+        [ActorPartner, OnlyActorWithGoal, TwoEnds, KeepsKind, Plain, DrawnBetweenBoth]
     };
     let reasons: Vec<Reason> = rules
         .into_iter()
@@ -177,9 +180,9 @@ fn a_refused_participation_is_said_in_every_language() {
         let said: Vec<String> = reasons.iter().map(|r| archforge_shell_api::panels::said(notation_uis(h.state()), r).expect("said")).collect();
         assert_eq!(said.iter().collect::<BTreeSet<_>>().len(), reasons.len(), "{}: each its own sentence", lang.code);
         for name in ["Lend a book", "Renew a loan", "Desk"] {
-            assert!(said[6].contains(name), "{}: {}", lang.code, said[6]);
+            assert!(said[7].contains(name), "{}: {}", lang.code, said[7]);
         }
-        assert!(said[7].contains("Lend a book") && said[7].contains("Desk") && !said.concat().contains('{'), "{}: {said:?}", lang.code);
+        assert!(said[8].contains("Lend a book") && said[8].contains("Desk") && !said.concat().contains('{'), "{}: {said:?}", lang.code);
         if lang.code == "en" {
             english = said;
         } else {

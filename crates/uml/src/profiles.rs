@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use archforge_diagram::ProjectView;
+use archforge_diagram::{DiagramView, ProjectView};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, InUse, Named, Params, Reason, Used, always};
 use archforge_mof::digest::Digest;
 use archforge_mof::{ClassId, Obj, Store, Value};
@@ -1045,7 +1045,7 @@ fn profile_diagram(ctx: &mut C<'_>, p: &Params) -> R {
             let name: String = format!("{} profile", name_of(ctx.doc, profile)).chars().take(archforge_diagram::rules::MAX_NAME).collect();
             let d = archforge_diagram::commands::new_diagram(
                 ctx.doc,
-                crate::STRUCTURE_DIAGRAM,
+                (crate::STRUCTURE_DIAGRAM, ctx.view.routing(crate::STRUCTURE_DIAGRAM)),
                 &name,
                 Some(profile),
                 Some((m, archforge_core::model::MEMBER)),
