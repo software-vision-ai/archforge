@@ -1094,6 +1094,8 @@ str		associated already	已有关联
 str		{actor} participates in {goal}.	{actor} 参与 {goal}。
 str		After Apply, {actor} participates in {goal}.	应用后，{actor} 参与 {goal}。
 str		Pick another actor or use case first	请先选择另一个参与者或用例
+str		The actor you picked was removed in the meantime.	所选的参与者在此期间已被移除。
+str		The use case you picked was removed in the meantime.	所选的用例在此期间已被移除。
 str		It has a direction, to {name}.	它有方向，指向 {name}。
 str		It has a direction to both ends.	它有指向两端的方向。
 str		It is an aggregation: {whole} is the whole, {part} its part.	它是聚合：{whole} 是整体，{part} 是其部分。

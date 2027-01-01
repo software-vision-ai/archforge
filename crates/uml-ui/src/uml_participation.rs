@@ -5,7 +5,7 @@ use archforge_mof::{Obj, Store, Uuid, name_key};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, language, tr};
 use archforge_shell_api::kinds::OwnerFace;
-use archforge_shell_api::notation_ui::{Detail, MenuId, NotationUi, Subject};
+use archforge_shell_api::notation_ui::{Detail, MenuId, NotationUi, OpenEditor, Subject};
 use archforge_shell_api::panels::{
     self, FIELD, Look, PAD, PATH_SEP, ROW, button_in, button_least, control_cx, escape_gives_up, focus_ring, name_field_as_cx, path_field_cx,
     refusal, reveal_cx, section_cx, select_element_cx,
@@ -49,19 +49,20 @@ pub struct Pick {
     ends: [Option<Uuid>; 2],
     refused: Option<(Revision, EngineError)>,
     lost: bool,
+    turn: usize,
 }
 
 impl Pick {
     fn of(association: Uuid) -> Pick {
-        Pick { association, ends: [None; 2], refused: None, lost: false }
+        Pick { association, ends: [None; 2], refused: None, lost: false, turn: 0 }
     }
 
     fn any(&self) -> bool {
         self.ends.iter().any(Option::is_some)
     }
 
-    pub(crate) fn open(&self) -> Option<Uuid> {
-        self.any().then_some(self.association)
+    pub(crate) fn open(&self) -> OpenEditor {
+        self.any().then(|| ((Some(self.association), self.turn), self.refused.as_ref().map(|(_, why)| why.to_string())))
     }
 }
 
@@ -193,8 +194,10 @@ fn read(cx: &Ctx, id: Uuid) -> Option<Shown> {
     let pick = uml(cx.notation_states).and_then(|uml| uml.participation.as_ref()).filter(|pick| pick.association == id);
     let ends = pick.map_or([None; 2], |pick| pick.ends.map(|end| end.and_then(|id| store.by_uuid(id))));
     let onto = [ends[0].unwrap_or(of.actor), ends[1].unwrap_or(of.goal)];
-    let rows = [end_row(uis, store, onto[0])?, end_row(uis, store, onto[1])?];
+    let was = [end_row(uis, store, of.actor)?, end_row(uis, store, of.goal)?];
+    let given = given(store, association, of, [last(&was[0].path), last(&was[1].path)]);
     let picked = ends.iter().any(Option::is_some);
+    let rows = if picked { [end_row(uis, store, onto[0])?, end_row(uis, store, onto[1])?] } else { was };
     let refused = pick.and_then(|pick| pick.refused.as_ref()).filter(|(at, _)| *at == session.token()).map(|(_, why)| refusal(uis, why));
     let problem = || {
         let problem = participations::ends_problem(store, association, [(of.actor_end, onto[0]), (of.goal_end, onto[1])])?;
@@ -203,8 +206,6 @@ fn read(cx: &Ctx, id: Uuid) -> Option<Shown> {
     let words = if picked { tr("After Apply, {actor} participates in {goal}.") } else { tr("{actor} participates in {goal}.") };
     let sentence = fmt(&words, &[("actor", last(&rows[0].path)), ("goal", last(&rows[1].path))]);
     let said = refused.or_else(problem).map_or(Ok(sentence), Err);
-    let was = [of.actor, of.goal].map(|o| archforge_core::name_of(store, o));
-    let given = given(store, association, of, [&was[0], &was[1]]);
     Some(Shown { association, of, onto, rows, picked, said, given })
 }
 
@@ -215,7 +216,9 @@ fn pick(cx: &mut Ctx, id: Uuid, side: usize, to: Option<Uuid>) {
         *end = to;
     }
     pick.refused = None;
+    pick.turn += 1;
     uml.participation = pick.any().then_some(pick);
+    cx.panels.notice = None;
 }
 
 fn apply(cx: &mut Ctx, id: Uuid) {
@@ -226,10 +229,7 @@ fn apply(cx: &mut Ctx, id: Uuid) {
     let Some(session) = cx.session.as_mut() else { return };
     let Some(params) = moves(session.doc(), id, ends) else { return };
     match session.execute("uml.relationship.reconnect", &params) {
-        Ok(_) => {
-            cx.panels.notice = None;
-            drop_pick(cx);
-        }
+        Ok(_) => drop_pick(cx),
         Err(why) => {
             let at = session.token();
             if let Some(pick) = uml_mut(cx.notation_states).and_then(|uml| uml.participation.as_mut()) {
@@ -256,6 +256,7 @@ fn drop_pick(cx: &mut Ctx) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.participation = None;
     }
+    cx.panels.notice = None;
 }
 
 fn go_to(cx: &mut Ctx, id: Uuid) {
@@ -291,7 +292,12 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
         && let Some(pick) = uml.participation.as_mut()
         && std::mem::take(&mut pick.lost)
     {
-        cx.panels.notice = Some(tr(crate::uml_slots::MEANWHILE));
+        pick.turn += 1;
+        cx.panels.notice = Some(match pick.ends {
+            [None, Some(_)] => tr("The actor you picked was removed in the meantime."),
+            [Some(_), None] => tr("The use case you picked was removed in the meantime."),
+            _ => tr(crate::uml_slots::MEANWHILE),
+        });
     }
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     name_field_as_cx(cx, ui, p, pos2(left, y), width, subject, "uml.relationship.rename", "relationship", "workspace.properties.name");
@@ -304,7 +310,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     for (i, (side, row)) in SIDES.iter().zip(&shown.rows).enumerate() {
         let (label, at) = (if i == 0 { tr("Actor") } else { tr("Use case") }, pos2(left, y));
         let field = match cx.looking_only {
-            true => path_field_cx(cx, ui, p, at, beside, side.id, &label, &label, &row.path),
+            true => path_field_cx(cx, ui, p, at, beside, side.id, &label, "", &row.path),
             false => owner_select(cx, ui, p, at, beside, side.id, &label, &row.path, "", side.menu),
         };
         if go_button(cx, ui, p, pos2(field.right() + 8.0, field.top()), side.go, last(&row.path)) {

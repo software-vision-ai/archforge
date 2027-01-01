@@ -192,7 +192,7 @@ impl NotationState for UmlState {
             (QUALIFIER, self.qualifier.as_ref().map(|e| ((e.target, e.end), e.refused.clone()))),
             (TEMPLATE, self.template.as_ref().map(|e| ((e.target, 0), e.refused.clone()))),
             (PROFILE, self.profile_edit.as_ref().map(|e| ((e.target.as_deref().and_then(Uuid::parse), 0), None))),
-            (PARTICIPATION, self.participation.as_ref().and_then(|pick| pick.open()).map(|a| ((Some(a), 0), None))),
+            (PARTICIPATION, self.participation.as_ref().and_then(|pick| pick.open())),
             (NARY_END, self.nary_end.as_ref().map(|e| ((Some(e.association), e.end), e.refused.as_ref().map(|(_, why)| why.clone())))),
         ]
     }

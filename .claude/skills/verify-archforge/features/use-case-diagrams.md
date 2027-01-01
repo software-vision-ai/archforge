@@ -310,8 +310,9 @@ that own use cases and offer them, which no diagram shows yet.
   sentence starts with "After Apply", or the reason of a refusal stands there, and Cancel and Apply act. Apply moves one
   end or both in one undo step, and the line with them; a diagram that does not show the new end loses the line.
   Below the buttons stands that an end of the line can be dragged too. Escape, Cancel and another selection give the pick up; another version or branch is
-  refused with "Finish or cancel your edit first." When an agent removes the element picked, a notice says that nothing
-  was written. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
+  refused with "Finish or cancel your edit first." When an agent removes an element picked, a notice says so, until
+  the next pick, Apply or Cancel. It says "Choose again" where nothing is picked any more. The pick of the other end
+  stays and can be applied. Cancel and Apply are in sight after every pick, in a low window too. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
   and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
   in the same lists and show the Properties of an association between classes.
 
@@ -820,10 +821,13 @@ package.
   - Pick an actor that is associated with the use case: it stands last in the list, "associated already", and
     `.refused` gives the reason in red. `.apply` leaves the model as it is.
   - With an actor picked, `uml.actor.rename` it: the sentence follows. `element.remove` it: "This changed while you
-    were choosing, so nothing was written. Choose again." Choose an earlier version in the header: "Finish or cancel
-    your edit first."
-  - In an earlier version the selects are text, `.cancel` and `.apply` are not there, and the arrows and the rows of
-    Associations still lead on.
+    were choosing, so nothing was written. Choose again." Pick a use case: the notice is gone. Pick an actor too and
+    remove that one: "The actor you picked was removed in the meantime.", and the sentence still says what Apply does
+    with the use case. `.cancel`: the notice is gone.
+  - With an end picked, choose an earlier version in the header: "Finish or cancel your edit first."
+  - `launch --size 1000x600`: pick an actor and then a use case. `.cancel` and `.apply` are in sight after each.
+  - In an earlier version the selects are text, each named by its label and its path, as in "Actor: Services ›
+    Member". `.cancel` and `.apply` are not there, and the arrows and the rows of Associations still lead on.
   - Only in `kept`: `settles` has "It has a direction, to Member." with `.direction.remove`, `has a share in` the
     sentence on its aggregation with `.aggregation.remove`, each one undo step. `stands at` shows From, To and both ends
     with every control, and `helps with` its three ends by name.

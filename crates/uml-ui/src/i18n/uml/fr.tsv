@@ -1094,6 +1094,8 @@ str		associated already	déjà associé
 str		{actor} participates in {goal}.	{actor} participe à {goal}.
 str		After Apply, {actor} participates in {goal}.	Après Appliquer, {actor} participe à {goal}.
 str		Pick another actor or use case first	Choisissez d’abord un autre acteur ou cas d’utilisation
+str		The actor you picked was removed in the meantime.	L’acteur choisi a été supprimé entre-temps.
+str		The use case you picked was removed in the meantime.	Le cas d’utilisation choisi a été supprimé entre-temps.
 str		It has a direction, to {name}.	Elle a une direction, vers {name}.
 str		It has a direction to both ends.	Elle a une direction vers les deux extrémités.
 str		It is an aggregation: {whole} is the whole, {part} its part.	C’est une agrégation : {whole} est le tout, {part} sa partie.

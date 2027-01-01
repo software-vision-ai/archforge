@@ -141,6 +141,10 @@ fn an_association_shows_its_actor_its_use_case_and_what_they_do() {
         assert_eq!(called(&h, GOAL), "Use case: Commerce platform › Services › Lend a book", "{theme:?}");
         assert_eq!([GO_ACTOR, GO_GOAL].map(|id| called(&h, id)), ["Go to Librarian", "Go to Lend a book"], "{theme:?}");
         assert_eq!(called(&h, SAID), "Librarian participates in Lend a book.", "{theme:?}");
+        let name = rect_of(&h, "workspace.properties.name");
+        let heads = |(text, at): &(String, egui::Rect)| text == "Association" && (at.left() - name.left()).abs() < 2.0 && at.bottom() < name.top();
+        let headed = text_boxes(&h).into_iter().filter(heads).count();
+        assert_eq!(headed, 2, "{theme:?}: the kind stands where a name would, and over its section");
         at_rest(&h);
         assert!(unnamed(&h).is_empty(), "{theme:?}: {:?}", unnamed(&h));
         let order = [ACTOR, GOAL, SAID, CANCEL].map(|id| rect_of(&h, id));
@@ -409,12 +413,42 @@ fn an_agent_beside_a_pick_changes_what_the_panel_says() {
         assert_eq!(called(&h, SAID), "After Apply, Member participates in Lend a book.", "{theme:?}");
 
         let (mut h, made) = begin();
-        pick(&mut h, GOAL, "Commerce platform › Services › Renew a loan");
         agent(&mut h, "element.remove", json!({ "ids": [made["Shop.Member"]] }));
-        assert!(painted_has(&h, meanwhile), "{theme:?}: {:?}", painted(&h));
-        assert_eq!(called(&h, REFUSED), AGAIN, "{theme:?}: the use case is picked still");
-        agent(&mut h, "element.remove", json!({ "ids": [made["Renew a loan"]] }));
+        assert_eq!(h.state().panels.notice.as_deref(), Some(meanwhile), "{theme:?}");
         at_rest(&h);
+        pick(&mut h, GOAL, "Commerce platform › Services › Desk › Scan the book");
+        assert_eq!(h.state().panels.notice, None, "{theme:?}: chosen again");
+        press(&mut h, CANCEL);
+        assert_eq!(h.state().panels.notice, None, "{theme:?}");
+        at_rest(&h);
+
+        for (way, gone, notice) in [
+            ("Cancel", "Shop.Member", "The actor you picked was removed in the meantime."),
+            ("Escape", "Scan the book", "The use case you picked was removed in the meantime."),
+            ("Apply", "Shop.Member", "The actor you picked was removed in the meantime."),
+            ("both gone", "Shop.Member", meanwhile),
+        ] {
+            let (mut h, made) = begin();
+            pick(&mut h, GOAL, "Commerce platform › Services › Desk › Scan the book");
+            agent(&mut h, "element.remove", json!({ "ids": [made[gone]] }));
+            let picked = if gone == "Scan the book" { ["Shop.Member", "Lend a book"] } else { ["Member", "Scan the book"] };
+            assert_eq!(called(&h, SAID), format!("After Apply, Member participates in {}.", picked[1]), "{theme:?} {way}: the other is picked still");
+            if way == "both gone" {
+                agent(&mut h, "element.remove", json!({ "ids": [made["Scan the book"]] }));
+                at_rest(&h);
+            }
+            assert!(h.state().panels.notice.as_deref() == Some(notice) && painted_has(&h, notice), "{theme:?} {way}: {:?}", painted(&h));
+            match way {
+                "Cancel" => press(&mut h, CANCEL),
+                "Escape" => tap(&mut h, Key::Escape),
+                "Apply" => press(&mut h, APPLY),
+                _ => select(&mut h, &[&made["renews"]]),
+            }
+            assert_eq!(h.state().panels.notice, None, "{theme:?} {way}");
+            at_rest(&h);
+            let now = if way == "Apply" { picked } else { ["Member", "Lend a book"] };
+            assert_eq!(ends(&h, &made["borrows"]), now.map(|name| made[name].clone()), "{theme:?} {way}");
+        }
 
         for gone in ["borrows", "Member", "Lend a book"] {
             let (mut h, made) = begin();
@@ -428,6 +462,78 @@ fn an_agent_beside_a_pick_changes_what_the_panel_says() {
             undo(&mut h);
             assert_eq!(rows_now(&h), before, "{theme:?} {gone}: nothing else was written");
         }
+    });
+}
+
+#[test]
+fn cancel_and_apply_stay_in_sight_of_a_small_window_after_every_pick() {
+    in_both_appearances(|theme| {
+        let (mut h, mut made) = lending_in(theme, egui::vec2(1000.0, 600.0));
+        let [actor, goal] = ["A member of the reading club for the children of the northern district", "Lend every book that the library has twice"];
+        made.insert("long actor", run(&mut h, "uml.actor.add", json!({ "package": made["Services"], "name": actor })));
+        made.insert("long goal", run(&mut h, "uml.use-case.add", json!({ "owner": made["Services"], "name": goal })));
+        select(&mut h, &[&made["renews"]]);
+        let in_sight = |h: &Window, what: &str| {
+            let body = h.state().panels.body.unwrap();
+            for id in [SAID, CANCEL, APPLY] {
+                assert!(body.contains_rect(rect_of(h, id)), "{theme:?} {what}: {id} at {:?} in {body:?}", rect_of(h, id));
+            }
+        };
+        pick(&mut h, ACTOR, "Commerce platform › Shop › Member");
+        in_sight(&h, "one end");
+        pick(&mut h, GOAL, &format!("Commerce platform › Services › {goal}"));
+        in_sight(&h, "both ends");
+        pick(&mut h, ACTOR, &format!("Commerce platform › Services › {actor}"));
+        in_sight(&h, "another actor");
+        agent(&mut h, "element.remove", json!({ "ids": [made["long goal"]] }));
+        assert!(h.state().panels.notice.is_some(), "{theme:?}");
+        in_sight(&h, "beside a notice");
+    });
+}
+
+#[test]
+fn a_list_follows_what_is_picked_for_the_other_end() {
+    in_both_appearances(|theme| {
+        let (mut h, made) = lending(theme);
+        select(&mut h, &[&made["borrows"]]);
+        let [librarian, member] = ["Librarian", "Member"].map(|name| format!("Commerce platform › Services › {name}"));
+        let taken = |row: &str| format!("{row} · associated already");
+        assert!(listed(&mut h, ACTOR).contains(&taken(&librarian)), "{theme:?}");
+        pick(&mut h, GOAL, &taken("Commerce platform › Services › Renew a loan"));
+        let rows = listed(&mut h, ACTOR);
+        assert!(rows.contains(&librarian) && rows.contains(&taken(&member)), "{theme:?}: {rows:?}");
+        press(&mut h, CANCEL);
+        let rows = listed(&mut h, ACTOR);
+        assert!(rows.contains(&taken(&librarian)) && rows.contains(&member), "{theme:?}: the use case is the association's own again: {rows:?}");
+    });
+}
+
+#[test]
+fn select_all_leaves_the_diagram_alone_while_a_list_is_open() {
+    in_both_appearances(|theme| {
+        let (mut h, made) = lending(theme);
+        let d = diagram(&mut h, &made["Services"], "Lending");
+        for (of, x) in [("Member", 100), ("Lend a book", 500)] {
+            run(&mut h, "diagram.place", json!({ "diagram": d, "element": made[of], "x": x, "y": 100 }));
+        }
+        run(&mut h, "diagram.connect-all", json!({ "diagram": d }));
+        open(&mut h, &d);
+        select(&mut h, &[&made["borrows"]]);
+        for id in [ACTOR, GOAL] {
+            press(&mut h, id);
+            let line = text_boxes(&h).into_iter().find(|(words, _)| words == "Type to filter").unwrap().1.center();
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerButton { pos: line, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+                h.run();
+            }
+            assert!(h.ctx.memory(|m| m.focused().is_none()), "{theme:?} {id}: a click on its line takes the keyboard from the select");
+            key(&mut h, Key::A, egui::Modifiers::COMMAND);
+            assert!(h.state().panels.menu.is_some(), "{theme:?} {id}");
+            assert_eq!(selected(&h), [made["borrows"].clone()], "{theme:?} {id}");
+            tap(&mut h, Key::Escape);
+        }
+        key(&mut h, Key::A, egui::Modifiers::COMMAND);
+        assert!(selected(&h).len() > 1, "{theme:?}: no list is open any more");
     });
 }
 
@@ -551,6 +657,19 @@ fn an_actor_and_a_use_case_list_their_associations() {
 }
 
 #[test]
+fn the_associations_listed_follow_the_language() {
+    let (mut h, made) = lending(ThemeKind::Light);
+    select(&mut h, &[&made["Librarian"]]);
+    let place = "Commerce platform › Services";
+    assert_eq!(listed_at(&h), [format!("Lend a book · Association · {place}")]);
+    h.state_mut().state.language = "de".into();
+    h.run();
+    let german = listed_at(&h);
+    archforge_ui_egui::i18n::set_language("en");
+    assert_eq!(german, [format!("Lend a book · Assoziation · {place}")]);
+}
+
+#[test]
 fn two_hundred_associations_are_all_listed_and_reached() {
     in_both_appearances(|theme| {
         let (mut h, made) = lending(theme);
@@ -668,6 +787,29 @@ fn a_direction_or_an_aggregation_from_a_file_is_said_and_taken_away() {
 }
 
 #[test]
+fn an_actor_without_a_name_is_called_in_a_sentence_as_in_its_select() {
+    in_both_appearances(|theme| {
+        let (h, made) = lending(theme);
+        let (mut h, line) = from_a_file(&h, theme, &made, |st, at| {
+            let (services, actor, goal) = (at(st, "Services"), at(st, "Shop.Member"), at(st, "Scan the book"));
+            st.set(actor, u::named_element::NAME, Value::Null).unwrap();
+            let (a, ends) = joined(st, services, [actor, goal], "");
+            st.push(a, u::association::NAVIGABLE_OWNED_END, Value::Ref(ends[0])).unwrap();
+            st.set(ends[0], u::property::AGGREGATION, Value::Enum(1)).unwrap();
+            a
+        });
+        select(&mut h, &[&line]);
+        assert_eq!(called(&h, ACTOR), "Actor: Commerce platform › Shop › Unnamed", "{theme:?}");
+        let said = ["It has a direction, to Unnamed.", "It is an aggregation: Scan the book is the whole, Unnamed its part."];
+        for words in said {
+            assert!(painted_has(&h, words), "{theme:?}: {words} in {:?}", painted(&h));
+        }
+        pick(&mut h, ACTOR, "Commerce platform › Services › Member");
+        assert!(painted_has(&h, said[0]), "{theme:?}: as it is until Apply: {:?}", painted(&h));
+    });
+}
+
+#[test]
 fn an_older_version_shows_an_association_and_leads_on_but_changes_nothing() {
     in_both_appearances(|theme| {
         let (mut h, made) = lending(theme);
@@ -691,7 +833,8 @@ fn an_older_version_shows_an_association_and_leads_on_but_changes_nothing() {
         let before = rows_now(&h);
         select(&mut h, &[&made["borrows"]]);
         h.run_steps(3);
-        assert_eq!(called(&h, ACTOR), "Actor: Actor · Commerce platform › Services › Member", "{theme:?}");
+        assert_eq!(called(&h, ACTOR), "Actor: Commerce platform › Services › Member", "{theme:?}");
+        assert_eq!(called(&h, GOAL), "Use case: Commerce platform › Services › Lend a book", "{theme:?}");
         assert_eq!(called(&h, SAID), "Member participates in Lend a book.", "{theme:?}");
         assert!(!there(&h, APPLY) && !there(&h, CANCEL), "{theme:?}");
         press(&mut h, ACTOR);
