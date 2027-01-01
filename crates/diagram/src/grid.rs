@@ -233,7 +233,10 @@ impl Outline {
     }
 
     pub fn cut(&self, from: P, to: P) -> Option<P> {
-        self.first_met(from, to).filter(|at| !self.is_card() && !same(*at, from))
+        if self.is_card() {
+            return None;
+        }
+        self.first_met(from, to).filter(|at| !same(*at, from))
     }
 
     fn parts(&self) -> Vec<Part> {
