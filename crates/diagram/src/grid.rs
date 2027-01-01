@@ -722,6 +722,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_a_low_ellipse_to_itself_ends_on_its_curve() {
+        for height in [20.0, 30.0, 92.0] {
+            let outline = Outline::ellipse(Rect::new(100.0, 50.0, 240.0, height));
+            let line = outlined_loop(&outline);
+            for (x, y) in [line[0], line[3]] {
+                assert!(outline.across(y).is_some_and(|(_, right)| (right - x).abs() < 1e-9), "{height} high: {line:?}");
+            }
+        }
+    }
+
+    #[test]
     fn an_ellipse_leaves_the_corners_of_its_box_out() {
         let at = Rect::new(100.0, 50.0, 240.0, 92.0);
         for (px, py) in [(100.0, 50.0), (340.0, 50.0), (100.0, 142.0), (340.0, 142.0), (120.0, 60.0), (220.0, 49.9), (99.9, 96.0)] {
