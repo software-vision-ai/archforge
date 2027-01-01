@@ -897,6 +897,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     y = crate::uml_stereotypes::section_for(cx, ui, p, r, y, a);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = nary::ends(store, a);
+    let undrawn = ends.iter().filter_map(|e| nary::end_type(store, *e)).any(|end| !store.class_of(end).is_ok_and(archforge_uml::is_classifier));
     let rows: Vec<String> = ends.iter().map(|e| row_text(store, *e)).collect();
     let title = fmt(&tr("Ends · {n}"), &[("n", &rows.len().to_string())]);
     let Some(next) = section_cx(cx, ui, p, r, y, &title, Some(("workspace.properties.association.ends.add", "Add end"))) else {
@@ -928,6 +929,9 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     if let Some(q) = asking {
         y = ask_remove(cx, ui, p, r, y + 8.0, a, q);
     }
+    if undrawn {
+        return;
+    }
     let paint = ui.painter().clone();
     paint.rect_filled(Rect::from_min_size(pos2(r.left(), y + 10.0), vec2(r.width(), 1.0)), 0.0, p.border);
     let said = tr(SELECTING);
@@ -938,7 +942,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     widgets::record_visible(ui, cx.registry, "workspace.properties.association.note", "text", note);
 }
 
-fn refusal_box(paint: &egui::Painter, p: &Palette, at: Pos2, width: f32, why: &str) -> f32 {
+pub(crate) fn refusal_box(paint: &egui::Painter, p: &Palette, at: Pos2, width: f32, why: &str) -> f32 {
     let g = ux::galley_rows(paint, why, types::SMALL, p.text, Some((width - 40.0).max(0.0)), 6);
     let r = Rect::from_min_size(at, vec2(width.max(0.0), g.size().y + 20.0));
     paint.rect_filled(r, 6.0, p.danger_tint);
@@ -978,7 +982,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     }
     let types_of = cx.session.as_ref().map(|s| end_types(s.doc())).unwrap_or_default();
     let type_id = format!("{key}.type");
-    let shown = edit.ty.and_then(|t| types_of.iter().find(|(id, _)| *id == t)).map(|(_, n)| n.clone()).unwrap_or_default();
+    let shown = cx.session.as_ref().map(|s| s.doc()).and_then(|store| Some(name_of(store, store.by_uuid(edit.ty?)?))).unwrap_or_default();
     let type_field = select_field_cx(cx, ui, p, at(half + 8.0, cy), half, &type_id, &tr("Type"), &shown, menus::NARY_END_TYPE);
     cy += row;
     if let Some((Some("role"), why)) = edit.refused.clone() {

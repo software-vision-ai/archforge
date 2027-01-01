@@ -1076,6 +1076,20 @@ str		No owned use cases	没有拥有的用例
 str		Use cases offered	提供的用例
 str		No use cases offered	没有提供的用例
 str		name taken	名称已被占用
+str		associated already	已有关联
+str		{actor} participates in {goal}.	{actor} 参与 {goal}。
+str		After Apply, {actor} participates in {goal}.	应用后，{actor} 参与 {goal}。
+str		Pick another actor or use case first	请先选择另一个参与者或用例
+str		It has a direction, to {name}.	它有方向，指向 {name}。
+str		It has a direction to both ends.	它有指向两端的方向。
+str		It is an aggregation: {whole} is the whole, {part} its part.	它是聚合：{whole} 是整体，{part} 是其部分。
+str		It is a composition: {whole} is the whole, {part} its part.	它是组合：{whole} 是整体，{part} 是其部分。
+str		Remove direction	移除方向
+str		Remove aggregation	移除聚合
+str		Remove composition	移除组合
+str		Associations · {n}	关联 · {n}
+str		This actor takes part in no use case yet.	此参与者尚未参与任何用例。
+str		No actor takes part in this use case yet.	尚无参与者参与此用例。
 str		profile not applied	配置文件未应用
 str		Move	移动
 str		Move {name}	移动 {name}

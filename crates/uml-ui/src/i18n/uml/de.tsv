@@ -1076,6 +1076,20 @@ str		No owned use cases	Keine eigenen Anwendungsfälle
 str		Use cases offered	Angebotene Anwendungsfälle
 str		No use cases offered	Keine angebotenen Anwendungsfälle
 str		name taken	Name vergeben
+str		associated already	bereits assoziiert
+str		{actor} participates in {goal}.	{actor} nimmt an {goal} teil.
+str		After Apply, {actor} participates in {goal}.	Nach „Übernehmen“ nimmt {actor} an {goal} teil.
+str		Pick another actor or use case first	Wählen Sie zuerst einen anderen Akteur oder Anwendungsfall
+str		It has a direction, to {name}.	Sie hat eine Richtung, zu {name}.
+str		It has a direction to both ends.	Sie hat eine Richtung zu beiden Enden.
+str		It is an aggregation: {whole} is the whole, {part} its part.	Sie ist eine Aggregation: {whole} ist das Ganze, {part} sein Teil.
+str		It is a composition: {whole} is the whole, {part} its part.	Sie ist eine Komposition: {whole} ist das Ganze, {part} sein Teil.
+str		Remove direction	Richtung entfernen
+str		Remove aggregation	Aggregation entfernen
+str		Remove composition	Komposition entfernen
+str		Associations · {n}	Assoziationen · {n}
+str		This actor takes part in no use case yet.	Dieser Akteur nimmt noch an keinem Anwendungsfall teil.
+str		No actor takes part in this use case yet.	An diesem Anwendungsfall nimmt noch kein Akteur teil.
 str		profile not applied	Profil nicht angewendet
 str		Move	Verschieben
 str		Move {name}	{name} verschieben

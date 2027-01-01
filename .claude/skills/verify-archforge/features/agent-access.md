@@ -134,7 +134,8 @@ Preconditions: a run with a project open.
   "are associated already"; `kind` `directed`; `uml.association.set-end` with `navigable` true; Member with Clerk, "UML
   associates an actor only with"; Member with Desk, Lend with Scan, and Member or Lend with a
   component Kiosk from either side, "UML allows". `uml.relationship.reconnect` with
-  `end` `source` moves it to Clerk and keeps its id; `class` Desk is refused. `element.remove {"ids": [<Clerk>]}`
+  `end` `source` moves it to Clerk and keeps its id; `class` Desk is refused. With `class` Member and `other` Scan it
+  moves both ends in one undo step. `element.remove {"ids": [<Clerk>]}`
   takes it along, and undo brings it back. In the project `kept` of the prepared files, with Renew and Return
   associated, `uml.use-case.subject.add` of a subject that the other has is refused, naming both use cases and the
   subject.

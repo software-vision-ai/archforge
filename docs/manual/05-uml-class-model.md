@@ -2359,7 +2359,9 @@ nothing changes, and the canvas asks you to choose an existing package.
   type to shorten the list, and pick one to move the actor there. Dragging its row in **Models** onto
   a package does the same, and onto a class it moves into that class's package. The actor stays the
   same one, with its description. When the other package has an actor of that name, the move is
-  refused, the reason shows, and the actor stays where it was.
+  refused, the reason shows, and the actor stays where it was. Below it, **Associations** lists the use cases
+  that the actor takes part in, see
+  [Properties of an association](#properties-of-an-association-of-an-actor-and-a-use-case).
 
 ### Use cases in the model
 
@@ -2376,8 +2378,9 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
   UML use case diagram makes one and shows it there at once.
 - **Name.** Two use cases of one owner need different names, whatever the capitals. A use case may be
   named like a class beside it, or like a use case of another owner.
-- **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, and its
-  **Subjects**. Pick another **Owner** to move it, see [Move a use case](#move-a-use-case).
+- **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, its **Subjects** and
+  its **Associations**, the actors that take part in it. Pick another **Owner** to move it, see
+  [Move a use case](#move-a-use-case).
 - **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
   select it. An agent adds and removes subjects. Two associated use cases never have a subject in common, see
@@ -2393,17 +2396,57 @@ carries no skills. The one relationship it takes part in is an association with 
 An *association* between an actor and a use case says that the actor takes part in reaching the goal: *Member*
 takes part in *Lend a book*. An agent makes one for now, see [Agents](07-agents.md), and no diagram draws it yet.
 An actor may take part in many use cases and a use case may have many actors, but each pair is associated once.
-The association has no direction and no aggregation. It may have a name, and its ends may have a role and a
-multiplicity, which **Properties** shows and changes while the association is selected.
+The association has no direction and no aggregation. It may have a name. An agent can give its ends a role and a
+multiplicity too, which **Properties** does not show and never changes.
 
-It stays with its two ends through new names, new packages and new owners. An agent can move either end, to
-another actor or to another use case. Deleting the actor or the use case deletes the association with it; the
+It stays with its two ends through new names, new packages and new owners. You and an agent can move either end, or
+both in one step, to another actor or to another use case. Deleting the actor or the use case deletes the association with it; the
 question before counts it among the relationships that go along, and undo brings all back.
 
 UML lets an actor be associated with a class or a component too, and two use cases with each other. Archforge
 makes none of these, but it keeps those that a project made elsewhere has. Two use cases that are associated so
 must have no subject in common. This is a rule of UML, and Archforge refuses every edit that would break it, an
-agent's as well.
+agent's as well. **Properties** of such an association are those of an association between classes, see
+[Connect Customer and Order](#4-connect-customer-and-order-an-association), and **Associations** of its actor or
+use case lists it with the others.
+
+### Properties of an association of an actor and a use case
+
+Select the actor or the use case and click a row under **Associations**. Each row names the element at the other end.
+Where two have the same name, the row also says which package or owner each is in, or, for two associations with the
+same element, the name of the association. New associations appear in the list at once, an agent's as well.
+
+**Properties** then show the association:
+
+- **Name**, which may stay empty.
+- **Actor** and **Use case**, always in this order, each with its whole path. The arrow beside one goes to that
+  element: it is selected, and the open diagram moves to it if it shows it.
+- A sentence that says what the two do, such as *Member participates in Lend a book.*
+
+To change who takes part in what:
+
+1. Open **Actor** or **Use case**, type to shorten the list, and pick another. You can pick both.
+2. Read the sentence. It now says what is true after **Apply**. Where the pair is not possible, the reason stands
+   in its place.
+3. Choose **Apply**. Both ends move in one undo step, and the association keeps its name, its roles and
+   multiplicities and its package.
+
+**Cancel** and Escape leave the association as it was. So does selecting something else before **Apply**. Before you
+show another version or switch to another branch, finish or cancel the change.
+
+Each list shows every actor or every use case of the model. Those that would make a pair that is associated already
+come last, marked *associated already*. You can still pick one, when you then pick another element for the other end
+too.
+
+A project made elsewhere may give such an association a direction or an aggregation. **Properties** say so in a
+sentence, and **Remove direction**, **Remove aggregation** or **Remove composition** takes it away.
+
+While you [view an earlier version](09-versions.md#view-an-earlier-version), the association only shows. The arrows
+and the rows under **Associations** still take you from one element to the next.
+
+<!-- picture: workspace-use-case-association light | Properties of the association borrows: its name, the actor Member and the use case Lend a book with an arrow beside each, the sentence Member participates in Lend a book, Cancel and Apply -->
+
+<!-- picture: workspace-use-case-actors dark | Properties of the use case Lend a book: its owner, no subjects, and under Associations the actors Librarian at the desk and Member -->
 
 ### Components
 
@@ -3477,7 +3520,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in; no diagram draws that yet. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in, and **Properties** list these associations and change their ends; no diagram draws them yet. |
 | Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams; listed in **Models** and found by the search. No diagram shows one yet, and no relationship can be made with one. |
 | Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |

@@ -1371,6 +1371,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a role and a multiplicity; the kinds `directed`, `aggregation` and `composition` are refused, and so is setting
   `navigable` or `aggregation` afterwards. `uml_relationship_reconnect` moves the actor's end to another actor and
   the use case's to another use case, in one undo step, and keeps the id, the name, the roles and the package.
+  With the other end's new element as `other` it moves both in one edit: only the pair that results counts, so
+  it works too where one of the two moves alone would make a pair that is associated already.
   `uml_relationship_list` takes an actor's, a use case's or a component's id as `class`, and lists a use case's includes and
   extends too. An actor with an actor, or with an interface, an enumeration, a data type or a primitive type, is
   refused as UML rules it out. A class or a component with an actor, and a use case with anything but an actor, is

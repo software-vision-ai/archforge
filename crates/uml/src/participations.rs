@@ -19,7 +19,7 @@ pub struct Participation {
 pub enum Problem {
     ActorPartner,
     OnlyActorWithGoal,
-    KeepsKind,
+    KeepsKind(Obj),
     Again(Obj),
     CommonSubject { goal: Obj, other: Obj, subject: Obj },
 }
@@ -54,16 +54,21 @@ pub fn join_problem(store: &Store, from: Obj, to: Obj) -> Option<Problem> {
 }
 
 pub fn move_problem(store: &Store, a: Obj, end: Obj, onto: Obj) -> Option<Problem> {
-    let was = nary::end_type(store, end);
-    let other = nary::ends(store, a).into_iter().find(|e| *e != end).and_then(|e| nary::end_type(store, e))?;
-    if was == Some(onto) || ![was, Some(other), Some(onto)].into_iter().flatten().any(|o| takes_part(store, o)) {
+    let other = nary::ends(store, a).into_iter().find(|e| *e != end)?;
+    ends_problem(store, a, [(end, onto), (other, nary::end_type(store, other)?)])
+}
+
+pub fn ends_problem(store: &Store, a: Obj, moves: [(Obj, Obj); 2]) -> Option<Problem> {
+    let (was, now) = (moves.map(|(end, _)| nary::end_type(store, end)), moves.map(|(_, onto)| onto));
+    if was == now.map(Some) || !was.into_iter().flatten().chain(now).any(|o| takes_part(store, o)) {
         return None;
     }
-    let same_kind = |o: Obj| store.class_of(o).ok() == store.class_of(onto).ok() || (is_plain_class(store, o) && is_plain_class(store, onto));
-    match pair_problem(store, onto, other) {
-        Some(Problem::OnlyActorWithGoal) if was.is_some_and(same_kind) => None,
-        None if !was.is_none_or(same_kind) => Some(Problem::KeepsKind),
-        None => between(store, onto, other).into_iter().find(|b| *b != a).map(Problem::Again),
+    let same_kind =
+        |o: Obj, onto: Obj| store.class_of(o).ok() == store.class_of(onto).ok() || (is_plain_class(store, o) && is_plain_class(store, onto));
+    let of_another_kind = was.into_iter().zip(now).find_map(|(was, onto)| (!same_kind(was?, onto)).then_some(onto));
+    match pair_problem(store, now[0], now[1]) {
+        Some(Problem::OnlyActorWithGoal) if of_another_kind.is_none() && !was.contains(&None) => None,
+        None => of_another_kind.map(Problem::KeepsKind).or_else(|| between(store, now[0], now[1]).into_iter().find(|b| *b != a).map(Problem::Again)),
         refused => refused,
     }
 }
@@ -100,10 +105,10 @@ impl Problem {
                 uuid_of(store, to).unwrap_or_default(),
                 a_what(store, to)
             ),
-            Problem::KeepsKind => format!(
+            Problem::KeepsKind(onto) => format!(
                 "{} is {}: an end of an association with an actor or a use case moves only onto an element of its own kind, a class and a component being one kind",
-                uuid_of(store, from).unwrap_or_default(),
-                a_what(store, from)
+                uuid_of(store, onto).unwrap_or_default(),
+                a_what(store, onto)
             ),
             Problem::Again(a) => format!(
                 "{} and {} are associated already, by the association {}; an actor and a use case are associated once",
@@ -131,7 +136,7 @@ impl Problem {
         match self {
             Problem::ActorPartner => Reason::Participation(ParticipationRule::ActorPartner),
             Problem::OnlyActorWithGoal => Reason::Participation(ParticipationRule::OnlyActorWithGoal),
-            Problem::KeepsKind => Reason::Participation(ParticipationRule::KeepsKind),
+            Problem::KeepsKind(_) => Reason::Participation(ParticipationRule::KeepsKind),
             Problem::Again(_) => Reason::Again { relationship: "association" },
             Problem::CommonSubject { goal, other, subject } => {
                 let [goal_name, other_name] = told_apart(store, goal, other);

@@ -93,6 +93,8 @@ screens! {
     "workspace-use-case-owners" => WorkspaceUseCaseOwners,
     "workspace-move-use-case" => WorkspaceMoveUseCase,
     "workspace-cannot-move-use-case" => WorkspaceCannotMoveUseCase,
+    "workspace-use-case-association" => WorkspaceUseCaseAssociation,
+    "workspace-use-case-actors" => WorkspaceUseCaseActors,
     "workspace-packages" => WorkspacePackages,
     "workspace-inside-package" => WorkspaceInsidePackage,
     "workspace-effective" => WorkspaceEffective,

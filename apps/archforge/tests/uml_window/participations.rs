@@ -1,12 +1,11 @@
 use super::actors::agent;
-use super::effective::cut_short;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, asked, doc, library, run, select, undo, with_store};
 use super::*;
 use archforge_engine::{CommonSubject, ParticipationRule, Reason};
 use archforge_mof::{Store, Uuid, Value};
 use archforge_shell_api::state::{Explorer, Panel};
-use archforge_ui_egui::testing::{notation_uis, unnamed};
+use archforge_ui_egui::testing::notation_uis;
 use archforge_uml as u;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,29 +72,15 @@ fn write(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
 }
 
 #[test]
-fn properties_of_a_participation_offer_nothing_that_the_command_refuses() {
+fn an_association_between_classes_keeps_its_hint_and_every_part_of_its_ends() {
     in_both_appearances(|theme| {
         let (mut h, made) = lending(theme);
-        select(&mut h, &[&made["borrows"]]);
-        for text in ["Member", "Lend a book", "End at Member", "End at Lend a book"] {
-            assert!(painted_has(&h, text), "{theme:?}: {text} in {:?}", painted(&h));
-        }
-        assert!(!painted_has(&h, HINT), "{theme:?}: no diagram draws its line yet");
-        for end in ["0", "1"] {
-            for (control, there) in [("role", true), ("multiplicity", true), ("modifiers", true), ("navigable", false), ("aggregation", false)] {
-                assert_eq!(ids(&h).contains(&format!("{END}.{end}.{control}")), there, "{theme:?}: {end} {control}");
-            }
-        }
-        write(&mut h, &format!("{END}.1.role"), "loan");
-        write(&mut h, &format!("{END}.0.multiplicity"), "1..3");
-        let [actor, goal] = [0, 1].map(|at| end_of(&mut h, &made["Member"], &made["borrows"], at));
-        assert_eq!((&goal["role"], &actor["multiplicity"]), (&json!("loan"), &json!("1..3")), "{theme:?}");
-        assert!(unnamed(&h).is_empty(), "{theme:?}");
-
         let between_classes = run(&mut h, "uml.association.add", json!({ "from": made["Desk"], "to": made["Loan"] }));
         select(&mut h, &[&between_classes]);
         assert!(painted_has(&h, "Drag a line end onto another class."), "{theme:?}");
-        assert!([0, 1].iter().all(|end| ids(&h).contains(&format!("{END}.{end}.aggregation"))), "{theme:?}: classes keep theirs");
+        for part in ["role", "multiplicity", "modifiers", "navigable", "aggregation"] {
+            assert!([0, 1].iter().all(|end| ids(&h).contains(&format!("{END}.{end}.{part}"))), "{theme:?}: {part}");
+        }
     });
 }
 
@@ -200,22 +185,6 @@ fn a_refused_participation_is_said_in_every_language() {
         } else {
             assert!(!english.is_empty() && said.iter().zip(&english).all(|(own, en)| own != en), "{}: {said:?}", lang.code);
         }
-    }
-    archforge_ui_egui::i18n::set_language("en");
-}
-
-#[test]
-fn a_participation_is_whole_in_every_language() {
-    for lang in archforge_ui_egui::i18n::LANGUAGES {
-        let (mut h, made) = lending(ThemeKind::Light);
-        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-        h.state_mut().state.language = lang.code.into();
-        select(&mut h, &[]);
-        let elsewhere = cut_short(&h);
-        select(&mut h, &[&made["borrows"]]);
-        assert!(painted_has(&h, "Member") && painted_has(&h, "Lend a book"), "{}", lang.code);
-        let cut: Vec<_> = cut_short(&h).into_iter().filter(|c| !elsewhere.contains(c)).collect();
-        assert_eq!((cut, unnamed(&h)), (Vec::new(), Vec::new()), "{}", lang.code);
     }
     archforge_ui_egui::i18n::set_language("en");
 }

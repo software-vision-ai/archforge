@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 7] = [
+pub(super) const SCREENS: [Screen; 9] = [
     Screen::WorkspaceComponentProperties,
     Screen::WorkspaceUseCases,
     Screen::WorkspaceUseCaseNewInside,
@@ -12,8 +12,12 @@ pub(super) const SCREENS: [Screen; 7] = [
     Screen::WorkspaceUseCaseOwners,
     Screen::WorkspaceMoveUseCase,
     Screen::WorkspaceCannotMoveUseCase,
+    Screen::WorkspaceUseCaseAssociation,
+    Screen::WorkspaceUseCaseActors,
 ];
 const MOVED: [Screen; 3] = [Screen::WorkspaceUseCaseOwners, Screen::WorkspaceMoveUseCase, Screen::WorkspaceCannotMoveUseCase];
+
+const ASSOCIATED: [Screen; 2] = [Screen::WorkspaceUseCaseAssociation, Screen::WorkspaceUseCaseActors];
 
 const KINDS: &str = "Reminder kinds";
 
@@ -48,9 +52,11 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     if moved || screen == Screen::WorkspaceUseCaseFigures {
         figures(shell, &services, member, [&lend, &check])?;
     }
-    let selected = match screen {
-        Screen::WorkspaceComponentProperties => &kiosk,
-        Screen::WorkspaceUseCases => &scan,
+    let associated = if ASSOCIATED.contains(&screen) { Some(associations(shell, &services, member, [&lend, &scan])?) } else { None };
+    let selected = match (&associated, screen) {
+        (Some(association), Screen::WorkspaceUseCaseAssociation) => association,
+        (None, Screen::WorkspaceComponentProperties) => &kiosk,
+        (None, Screen::WorkspaceUseCases) => &scan,
         _ => &lend,
     };
     testing::run(shell, "view.select", json!({ "ids": [selected] }))?;
@@ -58,6 +64,14 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     shell.explorer.expanded.extend(opened.into_iter().flatten());
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+fn associations(shell: &mut Shell, services: &str, member: &Value, [lend, scan]: [&Value; 2]) -> Result<Value, String> {
+    let mut run = |command: &str, params: Value| testing::run(shell, command, params).map(|made| made["id"].clone());
+    let librarian = run("uml.actor.add", json!({ "package": services, "name": "Librarian at the desk" }))?;
+    run("uml.association.add", json!({ "from": librarian, "to": lend }))?;
+    run("uml.association.add", json!({ "from": member, "to": scan }))?;
+    run("uml.association.add", json!({ "from": member, "to": lend, "name": "borrows" }))
 }
 
 fn figures(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&Value; 2]) -> Result<(), String> {
