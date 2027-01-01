@@ -520,6 +520,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         let mut h = with_packages(theme, &["Sales"]);
         let sales = package(&h, "Sales").to_string();
         let order = run(&mut h, "uml.class.add", serde_json::json!({ "package": sales, "name": "Order" }));
+        let payable = run(&mut h, "uml.interface.add", serde_json::json!({ "package": sales, "name": "Payable" }));
         let first = run(&mut h, "uml.object.add", serde_json::json!({ "package": sales, "name": "first", "classifiers": [order] }));
         let unnamed = run(&mut h, "uml.object.add", serde_json::json!({ "package": sales, "classifiers": [order] }));
         let d = run(&mut h, "diagram.add", serde_json::json!({ "kind": USE_CASE_DIAGRAM, "element": sales, "name": "Goals" }));
@@ -577,7 +578,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         assert_eq!(node_bounds(&h, &note), at, "{theme:?}: the move undone");
         history(&mut h, true);
         assert_eq!(node_bounds(&h, &note), moved, "{theme:?}: and redone");
-        for (id, name) in [(&order, "Order"), (&sales, "Sales"), (&first, "first"), (&unnamed, ": Order")] {
+        for (id, name) in [(&payable, "Payable"), (&sales, "Sales"), (&first, "first"), (&unnamed, ": Order")] {
             let revision = h.state().session.as_ref().unwrap().revision();
             let empty = canvas.left_top() + egui::vec2(700.0, 500.0);
             h.state_mut().canvas.notice = None;

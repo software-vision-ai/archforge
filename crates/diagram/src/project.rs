@@ -8,7 +8,7 @@ use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid};
 use serde_json::{Value as Json, json};
 
 use crate::figure::{Card, Line};
-use crate::grid::{Outline, Rect};
+use crate::grid::{Depth, Outline, Rect};
 use crate::{DiagramView, LineRole};
 
 pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
@@ -116,8 +116,8 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (store, element, diagram);
         None
     }
-    fn nested_in(&self, store: &Store, element: Obj) -> Option<Obj> {
-        let _ = (store, element);
+    fn nested_in(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Obj> {
+        let _ = (store, element, diagram);
         None
     }
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
@@ -146,9 +146,9 @@ pub trait Notation: Send + Sync + 'static {
     fn drawn_as_card(&self, store: &Store, element: Obj) -> bool {
         store.class_of(element).is_ok_and(|class| self.kinds().iter().any(|k| self.shows(k, class)))
     }
-    fn drawn_behind(&self, store: &Store, element: Obj) -> bool {
-        let _ = (store, element);
-        false
+    fn depth(&self, store: &Store, element: Obj, diagram: Obj) -> Depth {
+        let _ = (store, element, diagram);
+        Depth::Front
     }
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
         let _ = (store, element, at);
@@ -391,8 +391,9 @@ impl ProjectView {
         self.of_element(store, element).is_some_and(|n| n.drawn_as_card(store, element))
     }
 
-    pub fn node_drawn_behind(&self, store: &Store, node: Obj) -> bool {
-        self.node_element(store, node).is_some_and(|(n, e)| n.drawn_behind(store, e))
+    pub fn node_depth(&self, store: &Store, node: Obj) -> Depth {
+        let of = self.node_element(store, node).zip(crate::diagram_of(store, node));
+        of.map(|((n, e), d)| n.depth(store, e, d)).unwrap_or_default()
     }
 
     pub fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<Outline> {

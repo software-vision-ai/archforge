@@ -18,6 +18,7 @@ mod actor_properties;
 mod actors;
 mod actors_at_random;
 mod beside_an_agent;
+mod boundary_figures;
 mod canvas;
 mod chat;
 mod components;

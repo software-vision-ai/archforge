@@ -9489,6 +9489,7 @@ impl crate::kinds::DiagramKind for SketchKind {
             id: label_id,
             shown: SKETCH_LABEL_SAYS.into(),
             whole: SKETCH_LABEL_SAYS.into(),
+            hovers: true,
         });
         true
     }
@@ -18028,7 +18029,8 @@ fn what_lies_on_top_at_a_point_is_what_was_drawn_last_there() {
     let r = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
     let cards = [(a, Some(r(0.0, 0.0, 200.0, 100.0))), (b, Some(r(100.0, 0.0, 200.0, 100.0)))];
     let parts = [CardPart { rect: r(10.0, 10.0, 180.0, 20.0), shape: Shape::Box, node: a, hover: Some("part".into()) }];
-    let label = |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into() };
+    let label =
+        |rect: egui::Rect, words: &str| CardLabel { rect, node: a, id: format!("a.{words}"), shown: words.into(), whole: words.into(), hovers: true };
     let labels = [label(r(10.0, 20.0, 180.0, 60.0), "label"), label(r(60.0, 60.0, 30.0, 15.0), "later")];
     let top = |x: f32, y: f32| on_top(egui::pos2(x, y), &cards, &parts, &labels);
     assert_eq!(top(5.0, 5.0), Some(OnTop::Card), "a alone");

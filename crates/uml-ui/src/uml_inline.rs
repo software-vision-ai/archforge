@@ -43,7 +43,7 @@ fn compartment(kind: MemberKind) -> usize {
 }
 
 fn card_node(cx: &Ctx, store: &Store, class: Obj) -> Option<Obj> {
-    let d = store.by_uuid(cx.canvas.active?)?;
+    let d = store.by_uuid(cx.canvas.active?).filter(|d| !archforge_uml::figures::is_boundary(store, class, *d))?;
     archforge_diagram::views_of(store, class).2.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))
 }
 

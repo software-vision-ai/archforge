@@ -7,7 +7,7 @@ use archforge_diagram::rules::MAX_SIZE;
 use archforge_mof::{Obj, Store, Value};
 
 use crate::{
-    ACTOR, ACTOR_SIZE, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION,
+    ACTOR, ACTOR_SIZE, ASSOCIATION, ASSOCIATION_CLASS, AggregationKind, CLASS, COMPONENT, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION,
     INSTANCE_SPECIFICATION, INTERFACE, INTERFACE_REALIZATION, OBJECT_MIN_WIDTH, OBJECT_SPARE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE,
     ParameterDirectionKind, TEMPLATE_BINDING, VisibilityKind, association, behavioral_feature, class, classifier, dependency, generalization,
     interface_realization, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, operation, package_import, package_merge,
@@ -274,7 +274,23 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
     card_on(store, c, diagram, true)
 }
 
+pub fn is_boundary(store: &Store, element: Obj, diagram: Obj) -> bool {
+    boundary_word(store, element, diagram).is_some()
+}
+
+fn boundary_word(store: &Store, element: Obj, diagram: Obj) -> Option<&'static str> {
+    let word = match store.class_of(element).ok()? {
+        c if c == CLASS => "«class»",
+        c if c == COMPONENT => "«component»",
+        _ => return None,
+    };
+    crate::contexts::is_use_case_diagram(store, diagram).then_some(word)
+}
+
 pub fn card_on(store: &Store, c: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
+    if let Some(word) = boundary_word(store, c, diagram) {
+        return Some(figure_card(store, c, word, Tone::Boundary));
+    }
     let (here, away, is_class) = match store.class_of(c).ok()? {
         k if k == crate::PACKAGE => return Some(package_card(store, c)),
         k if k == ACTOR => return Some(figure_card(store, c, "Actor", Tone::Stick)),

@@ -22,7 +22,7 @@ pub use generated::classes::*;
 pub use generated::meta::*;
 pub use generated::schema::{JUNCTIONS, TABLES};
 pub use generated::slabs::DiagramSlabs;
-pub use grid::{Grid, Hit, Rect};
+pub use grid::{Depth, Grid, Hit, Rect};
 pub use project::{
     KeptResult, Notation, OpenProblem, OpenStep, PreviewTokens, ProjectView, RESULTS_KEPT, Removed, SpentToken, Standing, TOKENS_KEPT, a_diagram,
     class_words, of_class_problem, with_article,

@@ -4,11 +4,12 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 7] = [
+pub(super) const SCREENS: [Screen; 8] = [
     Screen::WorkspaceComponentProperties,
     Screen::WorkspaceUseCases,
     Screen::WorkspaceUseCaseNewInside,
     Screen::WorkspaceUseCaseFigures,
+    Screen::WorkspaceSystemBoundaries,
     Screen::WorkspaceUseCaseOwners,
     Screen::WorkspaceMoveUseCase,
     Screen::WorkspaceCannotMoveUseCase,
@@ -48,7 +49,9 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     if moved || screen == Screen::WorkspaceUseCaseFigures {
         figures(shell, &services, member, [&lend, &check])?;
     }
+    let system = if screen == Screen::WorkspaceSystemBoundaries { boundaries(shell, &services, member, &desk)? } else { Value::Null };
     let selected = match screen {
+        Screen::WorkspaceSystemBoundaries => &system,
         Screen::WorkspaceComponentProperties => &kiosk,
         Screen::WorkspaceUseCases => &scan,
         _ => &lend,
@@ -72,6 +75,28 @@ fn figures(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&V
         }
     }
     Ok(())
+}
+
+fn boundaries(shell: &mut Shell, services: &str, member: &Value, desk: &Value) -> Result<Value, String> {
+    let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
+    let system = testing::run(shell, "uml.component.add", json!({ "package": services, "name": "Member services" }))?["id"].clone();
+    let note = testing::run(shell, "diagram.get", json!({ "diagram": diagram }))?["nodes"][0]["id"].clone();
+    testing::run(shell, "diagram.unplace", json!({ "nodes": [note] }))?;
+    let mut place = |element: &Value, [x, y]: [i32; 2], [width, height]: [i32; 2]| {
+        let params = json!({ "diagram": diagram, "element": element, "x": x, "y": y, "width": width, "height": height });
+        testing::run(shell, "diagram.place", params).map(|node| node["id"].clone())
+    };
+    place(&system, [230, 40], [0, 0])?;
+    place(member, [50, 180], [0, 0])?;
+    let filled = place(desk, [230, 470], [260, 130])?;
+    for (name, y) in [("Reserve a book", 140), ("Renew a loan", 290)] {
+        let goal = testing::run(shell, "uml.use-case.add", json!({ "owner": system, "name": name }))?["id"].clone();
+        let params = json!({ "diagram": diagram, "element": goal, "x": 350, "y": y });
+        testing::run(shell, "diagram.place", params)?;
+        testing::run(shell, "uml.use-case.subject.add", json!({ "use_case": goal, "subject": system }))?;
+    }
+    testing::run(shell, "diagram.style", json!({ "ids": [filled], "fill": "#EBF0FE" }))?;
+    Ok(system)
 }
 
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {

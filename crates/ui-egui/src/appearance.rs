@@ -1,4 +1,4 @@
-use archforge_diagram::figure::{ELLIPSE_LINE, STICK_LINE, Tone};
+use archforge_diagram::figure::{BOUNDARY_LINE, ELLIPSE_LINE, STICK_LINE, Tone};
 use archforge_diagram::{DIAGRAM, DiagramView, NODE, ProjectView, diagram, edge, node, style};
 use archforge_mof::{Obj, Store, Value};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -62,7 +62,8 @@ fn default_colour(view: &ProjectView, store: &Store, n: Obj, group: Group, p: &P
         (Group::Fill, _, Some(Tone::Tinted)) => p.card,
         (Group::Border, _, Some(Tone::Tinted)) => p.card_edge,
         (Group::Border, _, Some(Tone::Stick)) => p.text,
-        (Group::Border, _, Some(Tone::Ellipse)) => p.text_secondary,
+        (Group::Border, _, Some(Tone::Ellipse | Tone::Boundary)) => p.text_secondary,
+        (Group::Fill, _, Some(Tone::Boundary)) => p.canvas,
         (Group::Fill, None, _) => p.amber_tint,
         (Group::Border, None, _) => p.amber,
         (Group::Fill, ..) => p.surface,
@@ -101,6 +102,7 @@ fn shown_width(view: &ProjectView, store: &Store, targets: &[Obj]) -> Option<f32
         let width = match tone(view, store, n) {
             Some(Tone::Stick) => STICK_LINE,
             Some(Tone::Ellipse) => ELLIPSE_LINE,
+            Some(Tone::Boundary) => BOUNDARY_LINE,
             _ => 1.0,
         };
         of_class.push((class, width));

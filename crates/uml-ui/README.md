@@ -49,7 +49,10 @@ AR-993; its figures, `uml_figures`, each a `Figure`, the one table of the step t
 takes what is seen, dragged from Models,
 moved, resized, renamed on its name and selected like any card, AR-1073; a use case on it as an ellipse with its name
 inside, broken by `archforge_diagram::figure::inscribed` at the widths the font has at a zoom of 1, its `CardPart` in the shape
-of the curve, so that a press beside it is the canvas's, AR-973; its Actor and Use case tools, whose click opens one form,
+of the curve, so that a press beside it is the canvas's, AR-973; a class or a component on it as a system boundary, a
+rectangle with its keyword and its name on one line, cut at the rectangle's edge and whole on hover, without a `CardPart`, so that
+what stands in it and the lines over it are pressed first, and without any control of a class's card, as
+`uml_inline::card_node` finds none there, AR-974; its Actor and Use case tools, whose click opens one form,
 `uml_new_element`, New actor (AR-972) or New use case (AR-973), what differs between the two in one `Kind` each: the words,
 the ids, the command and who may own one, a package for an actor, any package or classifier for a use case. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and

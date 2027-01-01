@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use archforge_diagram::grid::{Shape, bounds_of, drawn_bounds};
-use archforge_diagram::{DiagramView, Grid, Hit, ProjectView, node};
+use archforge_diagram::{Depth, DiagramView, Grid, Hit, ProjectView, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -280,8 +280,9 @@ fn decide(
         let filled = grid.hit_keeping(x, y, |n| grid.fills(n) && !notations.node_is_label(store, n));
         on_top(shell, store, grid, node(hit(store, notations, grid, x, y)), node(filled), pos)
     };
+    let above_ground = |pos: Pos2| hit_node(pos).filter(|n| grid.depth(*n) != Depth::Ground);
     let label_at = |pos: Pos2| {
-        if hit_node(pos).is_some() {
+        if above_ground(pos).is_some() {
             return None;
         }
         shell.canvas.extra_labels.iter().rev().find(|l| l.rect.contains(pos)).cloned()
@@ -356,7 +357,7 @@ fn decide(
             Action::Nothing
         }
         Tool::Note => match (resp.clicked(), pos) {
-            (true, Some(pos)) => match hit_node(pos) {
+            (true, Some(pos)) => match above_ground(pos) {
                 Some(n) => Action::Select(uuid(store, node_target(store, notations, n)).into_iter().collect()),
                 None => {
                     let (x, y) = view.to_canvas(pos);
@@ -366,7 +367,7 @@ fn decide(
             _ => Action::Nothing,
         },
         Tool::Place(tool) => match (resp.clicked(), pos) {
-            (true, Some(pos)) => match hit_node(pos) {
+            (true, Some(pos)) => match above_ground(pos) {
                 Some(n) => Action::Select(uuid(store, node_target(store, notations, n)).into_iter().collect()),
                 None => {
                     let (x, y) = view.to_canvas(pos);
@@ -386,7 +387,7 @@ fn decide(
             if resp.drag_started_by(egui::PointerButton::Primary) && shell.canvas.gesture.is_none() {
                 let from = origin.filter(|o| o.is_finite()).unwrap_or(pos);
                 if handle_at(store, notations, d, selection, view, from).is_none()
-                    && hit_node(from).is_none()
+                    && above_ground(from).is_none()
                     && let Some(t) = shell.canvas.ends.iter().find(|t| t.rect.contains(from))
                 {
                     return Action::Start(Gesture::EndText { edge: t.edge, end: t.end, from, centre: t.rect.center(), anchor: t.anchor }, None);
@@ -441,7 +442,7 @@ fn decide(
             {
                 return Action::Menu(ElementMenu { node, element, at: pos });
             }
-            if resp.double_clicked() && hit_node(pos).is_none() {
+            if resp.double_clicked() && above_ground(pos).is_none() {
                 if let Some(t) = shell.canvas.ends.iter().find(|t| t.rect.contains(pos))
                     && let Some(e) = store.by_uuid(t.edge)
                     && end_label(store, e, t.end).is_some()
@@ -609,7 +610,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
     {
         let over_node = shell.session.as_ref().is_some_and(|s| {
             let (x, y) = view.to_canvas(at);
-            matches!(hit(s.doc(), s.view(), grid, x, y), Some(Hit::Node(_)))
+            matches!(hit(s.doc(), s.view(), grid, x, y), Some(Hit::Node(n)) if grid.depth(n) != Depth::Ground)
         });
         if !over_node && shell.canvas.ends.iter().any(|t| t.rect.contains(at)) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -768,14 +769,16 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
 }
 
 fn link_target(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
-    if let Some(n) = node_at(shell, view, d, at) {
-        return Some(n);
-    }
     let session = shell.session.as_ref()?;
     let store = session.doc();
+    let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
+    let under = node_at(shell, view, d, at);
+    if under.and_then(|n| store.by_uuid(n)).is_some_and(|n| grid.depth(n) != Depth::Ground) {
+        return under;
+    }
     let (x, y) = view.to_canvas(at);
     let shows_element = |e: Obj| store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()).is_some();
-    crate::canvas::grid(store, session.view(), d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
+    grid.hit_edge(x, y, shows_element).and_then(|e| uuid(store, e)).or(under)
 }
 
 fn selected_here(shell: &Shell, d: Obj) -> archforge_shell_api::editing::Here {
@@ -853,9 +856,11 @@ fn outermost(store: &Store, notations: &ProjectView, d: Obj, meets: impl Fn(Obj)
         if notations.node_is_label(store, n) {
             continue;
         }
-        if meets(n) {
+        let met = meets(n);
+        if met {
             out.push(n);
-        } else {
+        }
+        if !met || notations.node_depth(store, n) == Depth::Ground {
             let children = store.list(n, node::CHILD).unwrap_or_default();
             next.extend(children.iter().rev().filter_map(archforge_mof::Value::as_ref).filter(|c| store.is_alive(*c)));
         }
@@ -1544,10 +1549,12 @@ fn refusal_card(shell: &Shell, canvas: Rect, field: Rect, size: Vec2) -> Rect {
     free.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(below, |(_, card)| card)
 }
 
-fn name_in_a_curve(shell: &Shell, node: Uuid, at: Rect) -> bool {
+fn others_beside_the_name(shell: &Shell, node: Uuid, at: Rect) -> bool {
     let at = archforge_diagram::Rect::new(at.left().into(), at.top().into(), at.width().into(), at.height().into());
-    let outline = shell.session.as_ref().and_then(|s| s.view().node_outline(s.doc(), s.doc().by_uuid(node)?, &at));
-    outline.is_some_and(|outline| outline.shape == Shape::Ellipse)
+    let Some(session) = shell.session.as_ref() else { return false };
+    let (store, view) = (session.doc(), session.view());
+    let Some(n) = store.by_uuid(node) else { return false };
+    view.node_depth(store, n) == Depth::Ground || view.node_outline(store, n, &at).is_some_and(|outline| outline.shape == Shape::Ellipse)
 }
 
 fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect, rect: Rect, z: f32) {
@@ -1562,7 +1569,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect,
     paint.rect_filled(field, 2.0 * z, p.accent_tint);
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas.rename", "field", field);
     let Some((element, node)) = shell.canvas.rename.as_ref().map(|rn| (rn.element, rn.node)) else { return };
-    let in_a_curve = name_in_a_curve(shell, node, rect);
+    let own_ground = others_beside_the_name(shell, node, rect);
     let limit = crate::notation_ui::name_limit_of(shell, element);
     let Some(rn) = shell.canvas.rename.as_mut() else { return };
     let fresh = std::mem::take(&mut rn.opened);
@@ -1594,7 +1601,7 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect,
     }
     if let Some(refused) = rn.refused.clone() {
         let said = ux::galley_rows(&paint, &refused, types::CAPTION, p.amber, Some(field.width().max(REFUSAL_WIDTH)), REFUSAL_ROWS);
-        let at = if in_a_curve {
+        let at = if own_ground {
             let card = refusal_card(shell, canvas, field, said.size() + 2.0 * REFUSAL_PAD);
             paint.rect_filled(card, 6.0, p.amber_tint);
             paint.rect_stroke(card, 6.0, Stroke::new(1.0, p.amber), StrokeKind::Inside);

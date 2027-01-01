@@ -341,7 +341,7 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
 }
 
 #[test]
-fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
+fn a_use_case_diagram_shows_actors_use_cases_boundaries_and_notes_alone() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -354,7 +354,7 @@ fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
     let second = run(&mut s, "uml.object.add", json!({ "package": sales, "name": "second", "classifiers": [line] }));
     lines.push(run(&mut s, "uml.link.add", json!({ "association": lines[0], "ends": [first, second] })));
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
-    for (element, name) in [(&order, "Order"), (&orders, "Orders"), (&first, "first"), (&sales, "Sales")] {
+    for (element, name) in [(&orders, "Orders"), (&first, "first"), (&sales, "Sales")] {
         let reason = refused(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 }));
         assert_eq!(reason, Some(Reason::NotShown { name: name.into() }));
         assert!(!UmlNotation.may_show(s.doc(), at(&s, &d), at(&s, element)), "{name}");
@@ -366,7 +366,7 @@ fn a_use_case_diagram_shows_actors_use_cases_and_notes_alone() {
     }
     for class in s.doc().universe().classes() {
         assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class), "{class:?}");
-        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR || class == u::USE_CASE, "{class:?}");
+        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), [ACTOR, u::USE_CASE, u::CLASS, u::COMPONENT].contains(&class), "{class:?}");
     }
     s.undo().unwrap();
     run(&mut s, "diagram.move", json!({ "nodes": [note], "dx": 40, "dy": 0 }));

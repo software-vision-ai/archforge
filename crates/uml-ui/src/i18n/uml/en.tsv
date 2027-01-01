@@ -157,6 +157,8 @@ str		«enumeration»	«enumeration»
 str		«dataType»	«dataType»
 str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
+str		«class»	«class»
+str		«component»	«component»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	Type unresolved
 str	origin	Local	Local
@@ -608,6 +610,7 @@ str		Add object	Add object
 str		Place object	Place object
 str		Place actor	Place actor
 str		Place use case	Place use case
+str		Place system boundary	Place system boundary
 str		Add actor	Add actor
 str		New actor	New actor
 str		A role played by a person or an external system.	A role played by a person or an external system.

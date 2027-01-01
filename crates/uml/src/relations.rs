@@ -4,8 +4,8 @@ use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{
-    a_what, classifier_of, fail, id_of, name_of, packaged_visibility, refuse, refuse_for, refuse_unseen, set_name, set_packaged_visibility, text,
-    uuid_of, what,
+    a_what, classifier_of, element_of, fail, id_of, name_of, packaged_visibility, refuse, refuse_for, refuse_unseen, set_name,
+    set_packaged_visibility, text, uuid_of, what,
 };
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::package_relationships::Checks;
@@ -1234,11 +1234,21 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
     Ok(out)
 }
 
+fn with_relationships(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
+    let o = element_of(store, p, key)?;
+    let has_some = |c| crate::is_classifier(c) || c == crate::COMPONENT;
+    if participations::takes_part(store, o) || store.class_of(o).is_ok_and(has_some) {
+        return participations::end_of(store, p, key);
+    }
+    let taken = "a class, an interface, an enumeration, a data type, a primitive type, an association class, an actor, a use case or a component";
+    Err(refuse_unseen(key, format!("{} is {}, not {taken}", uuid_of(store, o).unwrap_or_default(), a_what(store, o))))
+}
+
 fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
     let at = ctx.revision();
     let store = &*ctx.doc;
     let listed = match (p.str("class"), p.str("package")) {
-        (Some(_), None) => relationships_of(store, participations::end_of(store, p, "class")?),
+        (Some(_), None) => relationships_of(store, with_relationships(store, p, "class")?),
         (None, Some(_)) => crate::package_relationships::relationships_of(store, id_of(store, p, "package", PACKAGE, "a package")?),
         (Some(_), Some(_)) => return Err(refuse_unseen("package", "give a class or a package, not both")),
         (None, None) => return Err(refuse_unseen("class", "give a class or a package whose relationships to list")),

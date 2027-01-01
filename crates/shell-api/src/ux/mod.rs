@@ -215,6 +215,7 @@ pub mod types {
     pub const SUBSECTION: Type = Type::semibold(18.0, 26.0);
     pub const CARD_TITLE: Type = Type::semibold(17.0, 25.0);
     pub const FIGURE_NAME: Type = Type::regular(15.0, 21.0);
+    pub const BOUNDARY_NAME: Type = Type::semibold(19.0, 26.0);
     pub const DIALOG_TITLE: Type = Type::semibold(15.0, 18.0);
     pub const LEAD: Type = Type::regular(16.0, 23.0);
     pub const LEAD_STRONG: Type = Type::semibold(16.0, 23.0);
