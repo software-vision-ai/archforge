@@ -205,7 +205,7 @@ fn diagram_add<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         (Some(e), ctx.view.binds_default(kind, class))
     };
     let home = ctx.view.home(ctx.doc).map_err(CommandError::new)?;
-    let d = crate::defaults::new_diagram_bound(ctx.doc, kind, name, element, home, binds).map_err(fail)?;
+    let d = crate::defaults::new_diagram_bound(ctx.doc, (kind, ctx.view.routing(kind)), name, element, home, binds).map_err(fail)?;
     crate::types::set(ctx.doc, d, typed).map_err(fail)?;
     ctx.view.set_open_diagram(Some(d));
     select(ctx, vec![d]);
@@ -234,7 +234,13 @@ fn diagram_set_type<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, d)?, "type": ty }))
 }
 
-pub fn new_diagram(store: &mut Store, kind: &str, name: &str, element: Option<Obj>, home: Option<(Obj, PropId)>) -> Result<Obj, Invalid> {
+pub fn new_diagram(
+    store: &mut Store,
+    (kind, routing): (&str, Routing),
+    name: &str,
+    element: Option<Obj>,
+    home: Option<(Obj, PropId)>,
+) -> Result<Obj, Invalid> {
     store.transaction(|st| {
         let d = st.create(DIAGRAM)?;
         st.set(d, diagram::KIND, Value::str(kind))?;
@@ -245,8 +251,8 @@ pub fn new_diagram(store: &mut Store, kind: &str, name: &str, element: Option<Ob
             st.set(d, diagram::ELEMENT, Value::Ref(e))?;
         }
         let look = st.create(STYLE)?;
-        st.set(look, style::ROUTING, Value::Enum(Routing::RightAngled.index()))?;
-        st.set(look, style::AVOID, Value::Bool(true))?;
+        st.set(look, style::ROUTING, Value::Enum(routing.index()))?;
+        st.set(look, style::AVOID, Value::Bool(routing == Routing::RightAngled))?;
         st.set(d, diagram::STYLE, Value::Ref(look))?;
         if let Some((owner, prop)) = home {
             st.push(owner, prop, Value::Ref(d))?;
@@ -315,6 +321,7 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         _ => None,
     };
     let (kind, element) = (kind_of(store, d), element_of(store, d, diagram::ELEMENT));
+    let routing = ctx.view.routing(&kind);
     let owner = replacement.as_ref().and(element);
     let mut extra = owner.map(|o| crate::defaults::bindings_of(store, o)).unwrap_or_default();
     extra.sort_by_key(|b| store.uuid(*b).ok());
@@ -327,7 +334,7 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         .transaction(|st| {
             let r = match replacement {
                 Some(Replacement::Existing(r)) => Some(r),
-                Some(Replacement::New(name)) => Some(new_diagram(st, &kind, name, element, home)?),
+                Some(Replacement::New(name)) => Some(new_diagram(st, (&kind, routing), name, element, home)?),
                 None => None,
             };
             if let (Some(b), Some(r)) = (kept, r) {
@@ -635,6 +642,9 @@ fn check_ends<V: DiagramView>(view: &V, store: &Store, kind: &str, e: Obj, sourc
         let said = format!("{} does not connect {}", a_diagram(kind), a_class(store, class));
         return Err(refuse("element", said).because(Reason::NotShown { name: name_or_id(store, e) }));
     }
+    if let Some(refused) = view.line_problem(store, kind, e) {
+        return Err(refused);
+    }
     let lacks = || refuse("element", "the relationship lacks an end").because(Reason::LacksEnd);
     let (from, to) = view.ends(store, e).ok_or_else(lacks)?;
     if element_of(store, source, node::ELEMENT) != Some(from) {
@@ -732,6 +742,7 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         let Some((from, to)) = ctx.view.ends(ctx.doc, o) else { continue };
         if let (Some(s), Some(t)) = (shown.get(&from), shown.get(&to))
             && edges_showing(ctx.doc, d, o).is_empty()
+            && ctx.view.line_problem(ctx.doc, &kind, o).is_none()
         {
             missing.push((o, *s, *t));
         }

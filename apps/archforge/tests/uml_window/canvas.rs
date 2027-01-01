@@ -10279,6 +10279,43 @@ fn a_leg_end_drags_onto_another_class_and_the_type_select_moves_it_back() {
 }
 
 #[test]
+fn the_relationship_tool_starts_a_line_at_a_class_where_the_selected_line_or_leg_ends() {
+    use archforge_shell_api::editing::Gesture;
+    let started = |h: &mut Harness<'static, Shell>, selected: &str, end: &str, node: &str| {
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [selected] })).unwrap();
+        h.run();
+        let from = rect_of(h, &format!("workspace.canvas.node.{node}")).shrink(1.0).clamp(rect_of(h, end).center());
+        let pressed = |h: &mut Harness<'static, Shell>| {
+            h.event(egui::Event::PointerMoved(from));
+            h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+            h.run();
+            h.event(egui::Event::PointerMoved(from + egui::vec2(0.0, 40.0)));
+            h.run();
+            let gesture = h.state().canvas.gesture.clone();
+            key(h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+            h.run();
+            (gesture, h.state_mut().canvas.notice.take())
+        };
+        h.state_mut().canvas.notice = Some("Said before".into());
+        let (moved, said) = pressed(h);
+        assert!(matches!(moved, Some(Gesture::Reconnect { .. })), "{end}: with Select the end moves, {moved:?}");
+        assert_eq!(said, None, "{end}");
+        let tool = rect_of(h, "workspace.tools.relationship").center();
+        click(h, tool);
+        h.state_mut().canvas.notice = Some("Said before".into());
+        let (drawn, said) = pressed(h);
+        let from_node = archforge_mof::Uuid::parse(node).unwrap();
+        assert!(matches!(drawn, Some(Gesture::Connect { from_node: n, .. }) if n == from_node), "{end}: with the tool a line starts, {drawn:?}");
+        assert_eq!(said, None, "{end}");
+    };
+    let (mut h, made, [uses, _]) = reconnect_sample(ThemeKind::Light);
+    started(&mut h, &uses, "workspace.canvas.line-end.source", &made["Order"].1);
+    let (mut h, ids) = nary_sample(ThemeKind::Light, true);
+    started(&mut h, &ids["recommends"], "workspace.canvas.leg-end.0", &ids["customer"]);
+}
+
+#[test]
 fn a_leg_end_dropped_after_the_model_changed_is_refused() {
     let (mut h, ids) = nary_sample(ThemeKind::Light, true);
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [ids["recommends"]] })).unwrap();

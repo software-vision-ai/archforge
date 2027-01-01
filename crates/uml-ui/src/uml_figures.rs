@@ -1,5 +1,5 @@
 use archforge_diagram::figure::{
-    BOUNDARY_LINE, ELLIPSE_LINE, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, Tone, inscribed, stick, stick_lines,
+    BOUNDARY_LINE, ELLIPSE_LINE, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, Tone, inscribed, limbs, stick, stick_lines,
 };
 use archforge_diagram::grid::{Shape, chord};
 use archforge_diagram::node;
@@ -132,15 +132,17 @@ impl Figure {
 fn draw_stick(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
     let design = at.height() / STICK_SIZE.1;
     let scale = design.min((at.height() - stroke.width) / 70.0).min((at.width() - stroke.width) / 38.0).max(0.0);
-    let q = |x: f32, y: f32| at.center() + (vec2(x, y) - vec2(STICK_SIZE.0, STICK_SIZE.1) / 2.0) * scale;
-    let (hip, hands, feet) = (q(22.0, 48.0), [q(3.0, 32.0), q(41.0, 32.0)], [q(6.0, 72.0), q(38.0, 72.0)]);
-    paint.line_segment([q(22.0, 21.0), hip], stroke);
+    let [left, top, wide, high] = [at.left(), at.top(), at.width(), at.height()].map(f64::from);
+    let drawn = limbs(&archforge_diagram::Rect::new(left, top, wide, high), f64::from(scale));
+    let on = |(x, y): (f64, f64)| pos2(x as f32, y as f32);
+    let (hip, hands, feet, head) = (on(drawn.hip), drawn.hands.map(on), drawn.feet.map(on), drawn.head);
+    paint.line_segment([on(drawn.neck), hip], stroke);
     paint.line_segment(hands, stroke);
     paint.add(egui::Shape::line(vec![feet[0], hip, feet[1]], stroke));
     for end in hands.into_iter().chain(feet) {
         paint.circle_filled(end, stroke.width / 2.0, stroke.color);
     }
-    paint.circle(q(22.0, 12.0), 9.0 * scale, fill, stroke);
+    paint.circle(on(head.center()), head.width as f32 / 2.0, fill, stroke);
 }
 
 fn draw_ellipse(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use archforge_diagram::figure::{Text, Tone};
 use archforge_diagram::{Depth, Grid, Hit, Notation, ProjectView, Rect};
-use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
+use archforge_engine::{CommandError, EngineError, Options, ParticipationRule, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::{self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, registry};
 use serde_json::{Value as Json, json};
@@ -267,13 +267,21 @@ fn no_relationship_of_a_class_is_drawn_or_joined_at_its_boundary() {
     .map(|(cmd, p)| run(&mut s, cmd, p));
     let [from, to, goal] = [(&f.desk, 0.0), (&loan, 600.0), (&f.lend, 1200.0)].map(|(e, x)| place(&mut s, &f.goals, e, (x, 0.0)));
     assert_eq!(read(&mut s, "diagram.connect-all", json!({ "diagram": f.goals }))["added"], 0);
-    for line in &lines {
+    for (i, line) in lines.iter().enumerate() {
         for target in [&to, &goal] {
             let refused = refusal(&mut s, "diagram.connect", json!({ "diagram": f.goals, "element": line, "source": from, "target": target }));
-            assert!(matches!(refused.reason, Some(Reason::NotShown { .. })), "{:?}", refused.reason);
+            let between = matches!(refused.reason, Some(Reason::Participation(ParticipationRule::DrawnBetweenBoth)));
+            assert!(if i == 0 { between } else { matches!(refused.reason, Some(Reason::NotShown { .. })) }, "{:?}", refused.reason);
         }
     }
+    let lends = run(&mut s, "uml.association.add", json!({ "from": f.member, "to": f.lend }));
+    let stick = place(&mut s, &f.goals, &f.member, (0.0, 600.0));
+    for (source, target) in [(&stick, &from), (&from, &goal), (&from, &to)] {
+        refusal(&mut s, "diagram.connect", json!({ "diagram": f.goals, "element": lends, "source": source, "target": target }));
+    }
     assert_eq!(edges(&mut s, &f.goals), 0);
+    run(&mut s, "diagram.connect", json!({ "diagram": f.goals, "element": lends, "source": stick, "target": goal }));
+    assert_eq!(edges(&mut s, &f.goals), 1);
 }
 
 #[test]

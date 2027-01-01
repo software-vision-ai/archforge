@@ -6,11 +6,14 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use archforge_mof::{Obj, Store, Value};
 
+use crate::figure::{limbs, stick_scale};
+use crate::grid::{Outline, Shape, exit_point};
 use crate::{Rect, Routing, diagram, edge, style};
 
 pub const MARGIN: f64 = 16.0;
 const BEND: f64 = 48.0;
 const REACH: f64 = 240.0;
+const SHARED: f64 = 8.0;
 const MAX_LINES: usize = 400;
 const CURVE_STEPS: usize = 24;
 const REMEMBERED: usize = 4096;
@@ -59,10 +62,51 @@ impl Side {
         }
     }
 
-    fn stub(self, r: &Rect, at: f64) -> P {
-        let (x, y) = self.mid(r, at);
+    fn flat(self) -> bool {
+        matches!(self, Side::Left | Side::Right)
+    }
+
+    fn along(self, r: &Rect) -> (f64, f64) {
+        if self.flat() { (r.y, r.height) } else { (r.x, r.width) }
+    }
+
+    fn span(self, o: &Outline) -> (f64, f64) {
+        let (start, long) = self.along(&o.body);
+        let limbs = match o.shape {
+            Shape::Box => return (start, long),
+            Shape::Ellipse => return (start + long / 6.0, long * 2.0 / 3.0),
+            Shape::Stick => limbs(&o.body, stick_scale(&o.body)),
+        };
+        match self {
+            Side::Left | Side::Right => (limbs.hands[0].1, 0.0),
+            Side::Top => (limbs.neck.0, 0.0),
+            Side::Bottom => {
+                let lowest = o.name.iter().max_by(|a, b| a.y.total_cmp(&b.y));
+                lowest.map_or((limbs.feet[0].0, limbs.feet[1].0 - limbs.feet[0].0), |line| self.along(line))
+            }
+        }
+    }
+
+    fn meets(self, o: &Outline, along: f64) -> P {
+        let reach = if self.flat() { o.across(along) } else { o.down(along) };
+        let Some((low, high)) = reach else { return self.mid(&o.body, 0.5) };
+        match self {
+            Side::Left => (low, along),
+            Side::Right => (high, along),
+            Side::Top => (along, low),
+            Side::Bottom => (along, high),
+        }
+    }
+
+    fn port(self, o: &Outline, at: f64) -> P {
+        let (from, long) = self.span(o);
+        self.meets(o, from + long * at)
+    }
+
+    fn stub(self, o: &Outline, at: f64) -> P {
+        let ((x, y), (ex, ey)) = (self.port(o, at), self.mid(&o.extent(), at));
         let (dx, dy) = self.out();
-        (x + dx * MARGIN, y + dy * MARGIN)
+        if self.flat() { (ex + dx * MARGIN, y) } else { (x, ey + dy * MARGIN) }
     }
 }
 
@@ -126,39 +170,51 @@ pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl F
 }
 
 pub fn route(way: Way, from: &Rect, to: &Rect, at: (f64, f64), via: &[P], boxes: &[Rect]) -> Vec<P> {
+    between(way, &Outline::whole(*from), &Outline::whole(*to), at, via, boxes)
+}
+
+pub fn between(way: Way, from: &Outline, to: &Outline, at: (f64, f64), via: &[P], boxes: &[Rect]) -> Vec<P> {
     let at = (if at.0.is_finite() { at.0.clamp(0.0, 1.0) } else { 0.5 }, if at.1.is_finite() { at.1.clamp(0.0, 1.0) } else { 0.5 });
-    let fine = |r: &Rect| [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite());
+    let fine = |o: &Outline| o.name.iter().chain([&o.body]).all(|r| [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite()));
     if !fine(from) || !fine(to) || via.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
         return Vec::new();
     }
-    match way {
+    let points = match way {
         Way::Straight => straight(from, to, via),
         _ if !via.is_empty() => through(from, to, via),
         Way::RightAngled => right_angled(from, to, at),
         Way::Avoiding => avoiding(from, to, at, boxes).unwrap_or_else(|| right_angled(from, to, at)),
         Way::Curved => curved(from, to, at),
-    }
+    };
+    let mut points = ended(points, to);
+    points.reverse();
+    let mut points = ended(points, from);
+    points.reverse();
+    points
 }
 
-pub fn exit(r: &Rect, toward: P) -> P {
-    let (cx, cy) = centre(r);
-    let (dx, dy) = (toward.0 - cx, toward.1 - cy);
-    if (dx == 0.0 && dy == 0.0) || !dx.is_finite() || !dy.is_finite() {
-        return (cx, cy);
+fn ended(mut points: Vec<P>, o: &Outline) -> Vec<P> {
+    let met = points.windows(2).enumerate().find_map(|(i, leg)| Some((i, o.cut(leg[0], leg[1])?)));
+    if let Some((i, at)) = met {
+        points.truncate(i + 1);
+        if !same(at, points[i]) {
+            points.push(at);
+        }
     }
-    let tx = if dx.abs() > f64::EPSILON { (r.width / 2.0) / dx.abs() } else { f64::INFINITY };
-    let ty = if dy.abs() > f64::EPSILON { (r.height / 2.0) / dy.abs() } else { f64::INFINITY };
-    let t = tx.min(ty);
-    if t.is_finite() { (cx + dx * t, cy + dy * t) } else { (cx, cy) }
+    points
 }
 
-fn straight(from: &Rect, to: &Rect, via: &[P]) -> Vec<P> {
-    let mut points = vec![centre(from)];
+fn straight(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
+    let free = |o: &Outline, q: &P| o.is_card() || !o.holds(*q);
+    let ends = via.iter().position(|q| free(from, q)).zip(via.iter().rposition(|q| free(to, q)));
+    let via = ends.and_then(|(first, last)| via.get(first..=last)).unwrap_or_default();
+    let aim = |o: &Outline, toward: P| if o.shape == Shape::Stick { o.exit(toward) } else { centre(&o.body) };
+    let mut points = vec![aim(from, via.first().copied().unwrap_or(centre(&to.body)))];
     points.extend_from_slice(via);
-    points.push(centre(to));
+    points.push(aim(to, via.last().copied().unwrap_or(centre(&from.body))));
     let n = points.len();
-    points[0] = exit(from, points[1]);
-    points[n - 1] = exit(to, points[n - 2]);
+    points[0] = from.exit(points[1]);
+    points[n - 1] = to.exit(points[n - 2]);
     points
 }
 
@@ -178,65 +234,180 @@ fn facing(from: &Rect, to: &Rect) -> Option<(Side, Side)> {
     })
 }
 
-fn right_angled(from: &Rect, to: &Rect, at: (f64, f64)) -> Vec<P> {
-    let Some((out, into)) = facing(from, to) else { return straight(from, to, &[]) };
-    let horizontal = matches!(out, Side::Left | Side::Right);
-    let (a, b) = (out.mid(from, at.0), into.mid(to, at.1));
-    let points = if horizontal {
-        let (top, bottom) = (from.y.max(to.y), (from.y + from.height).min(to.y + to.height));
-        if bottom - top >= 8.0 {
-            let y = (top + bottom) / 2.0;
-            vec![(a.0, y), (b.0, y)]
-        } else {
-            let mx = (a.0 + b.0) / 2.0;
-            vec![a, (mx, a.1), (mx, b.1), b]
-        }
+fn right_angled(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
+    let (room, far) = (from.extent(), to.extent());
+    let Some((out, into)) = facing(&room, &far) else { return straight(from, to, &[]) };
+    if let Some(line) = unbroken((out, from), (into, to)) {
+        return simplify(line.to_vec());
+    }
+    let (a, b) = (out.port(from, at.0), into.port(to, at.1));
+    let (edge, other) = (out.mid(&room, 0.5), into.mid(&far, 0.5));
+    simplify(if out.flat() {
+        let mx = (edge.0 + other.0) / 2.0;
+        vec![a, (mx, a.1), (mx, b.1), b]
     } else {
-        let (left, right) = (from.x.max(to.x), (from.x + from.width).min(to.x + to.width));
-        if right - left >= 8.0 {
-            let x = (left + right) / 2.0;
-            vec![(x, a.1), (x, b.1)]
-        } else {
-            let my = (a.1 + b.1) / 2.0;
-            vec![a, (a.0, my), (b.0, my), b]
-        }
-    };
-    simplify(points)
+        let my = (edge.1 + other.1) / 2.0;
+        vec![a, (a.0, my), (b.0, my), b]
+    })
 }
 
-fn through(from: &Rect, to: &Rect, via: &[P]) -> Vec<P> {
-    let mut points = vec![facing_point(from, via[0])];
-    for &q in via {
-        let last = points[points.len() - 1];
-        points.push((q.0, last.1));
-        points.push(q);
+fn unbroken((out, from): (Side, &Outline), (into, to): (Side, &Outline)) -> Option<[P; 2]> {
+    let ((a, long), (b, far)) = (out.span(from), into.span(to));
+    let (low, high) = (a.max(b), (a + long).min(b + far));
+    let along = (high - low >= SHARED.min(long).min(far)).then_some((low + high) / 2.0)?;
+    Some([out.meets(from, along), into.meets(to, along)])
+}
+
+fn through(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
+    let mut bends = vec![via[0]];
+    for &q in &via[1..] {
+        bends.push((q.0, bends[bends.len() - 1].1));
+        bends.push(q);
     }
-    let last = points[points.len() - 1];
-    let end = facing_point(to, last);
-    if (end.0 - last.0).abs() > 1e-9 && (end.1 - last.1).abs() > 1e-9 {
-        if (end.0 - to.x).abs() < 1e-9 || (end.0 - (to.x + to.width)).abs() < 1e-9 {
-            points.push((last.0, end.1));
-        } else {
-            points.push((end.0, last.1));
-        }
+    let (first, last) = (bends[0], bends[bends.len() - 1]);
+    let starts = if from.is_card() {
+        let start = facing_point(&from.body, first);
+        vec![Arrival { way: vec![(first.0, start.1), start], flaws: 0 }]
+    } else {
+        arrivals(from, first)
+    };
+    let ends = if to.is_card() { vec![Arrival { way: entering(&to.body, last), flaws: 0 }] } else { arrivals(to, last) };
+    let mut ways: Vec<Joined> = starts.iter().flat_map(|start| ends.iter().map(|end| joined(start, &bends, end))).collect();
+    ways.sort_by(|a, b| (a.back, a.turns).cmp(&(b.back, b.turns)).then(a.long.total_cmp(&b.long)));
+    let least = ways.first().map_or(0, |way| way.back);
+    let best = ways.iter().position(|way| way.back == least && way.reaches(from, to)).unwrap_or(0);
+    simplify(ways.into_iter().nth(best).map(|way| way.points).unwrap_or_default())
+}
+
+fn entering(r: &Rect, last: P) -> Vec<P> {
+    let end = facing_point(r, last);
+    if (end.0 - last.0).abs() <= 1e-9 || (end.1 - last.1).abs() <= 1e-9 {
+        return vec![end];
     }
-    points.push(end);
-    simplify(points)
+    let flank = (end.0 - r.x).abs() < 1e-9 || (end.0 - (r.x + r.width)).abs() < 1e-9;
+    vec![if flank { (last.0, end.1) } else { (end.0, last.1) }, end]
 }
 
 fn facing_point(r: &Rect, q: P) -> P {
     let inside_x = q.0 > r.x && q.0 < r.x + r.width;
     let inside_y = q.1 > r.y && q.1 < r.y + r.height;
     match (inside_x, inside_y) {
-        (true, false) => (q.0, if q.1 < r.y { r.y } else { r.y + r.height }),
-        (false, true) => (if q.0 < r.x { r.x } else { r.x + r.width }, q.1),
-        _ => exit(r, q),
+        (true, false) => (q.0, if q.1 <= r.y { r.y } else { r.y + r.height }),
+        (false, true) => (if q.0 <= r.x { r.x } else { r.x + r.width }, q.1),
+        _ => exit_point(r, q),
     }
 }
 
-fn curved(from: &Rect, to: &Rect, at: (f64, f64)) -> Vec<P> {
-    let Some((out, into)) = facing(from, to) else { return straight(from, to, &[]) };
-    let (a, b) = (out.mid(from, at.0), into.mid(to, at.1));
+struct Arrival {
+    way: Vec<P>,
+    flaws: usize,
+}
+
+struct Joined {
+    points: Vec<P>,
+    back: usize,
+    turns: usize,
+    long: f64,
+}
+
+impl Joined {
+    fn reaches(&self, from: &Outline, to: &Outline) -> bool {
+        let meets = |o: &Outline, points: &[P]| {
+            let met = points.windows(2).position(|leg| o.cut(leg[0], leg[1]).is_some());
+            met.is_none_or(|leg| leg + 2 == points.len())
+        };
+        let back: Vec<P> = self.points.iter().rev().copied().collect();
+        meets(to, &self.points) && meets(from, &back)
+    }
+}
+
+fn joined(start: &Arrival, bends: &[P], end: &Arrival) -> Joined {
+    let points: Vec<P> = start.way.iter().rev().chain(bends).chain(&end.way).copied().collect();
+    let legs: Vec<P> = points.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1)).filter(|leg| !same(*leg, (0.0, 0.0))).collect();
+    let (mut back, mut turns) = (0usize, 0usize);
+    for w in legs.windows(2) {
+        let along = w[0].0 * w[1].0 + w[0].1 * w[1].1;
+        back += usize::from(parallel(w[0], w[1]) && along < 0.0);
+        turns += usize::from(!parallel(w[0], w[1]));
+    }
+    let (first, last) = (bends[0], bends[bends.len() - 1]);
+    let unbent = usize::from(start.unbends(first, bends[1..].iter().chain(&end.way)))
+        + usize::from(end.unbends(last, bends[..bends.len() - 1].iter().rev().chain(&start.way)));
+    Joined { points, back, turns: turns + unbent + start.flaws + end.flaws, long: legs.iter().map(|leg| leg.0.abs() + leg.1.abs()).sum() }
+}
+
+impl Arrival {
+    fn unbends<'a>(&self, q: P, mut beyond: impl Iterator<Item = &'a P>) -> bool {
+        let (near, far) = (self.way.iter().find(|p| !same(**p, q)), beyond.find(|p| !same(**p, q)));
+        self.way.len() > 1 && near.zip(far).is_some_and(|(near, far)| parallel((near.0 - q.0, near.1 - q.1), (q.0 - far.0, q.1 - far.1)))
+    }
+}
+
+fn parallel(a: P, b: P) -> bool {
+    (a.0 * b.1 - a.1 * b.0).abs() <= 1e-9
+}
+
+fn arrivals(o: &Outline, q: P) -> Vec<Arrival> {
+    let mut ways = if o.covers(q) { leaving(o, q) } else { straight_on(o, q) };
+    ways.extend(turning(o, q));
+    if ways.is_empty() {
+        ways.push(Arrival { way: vec![o.exit(q)], flaws: 0 });
+    }
+    ways
+}
+
+fn leaving(o: &Outline, q: P) -> Vec<Arrival> {
+    let level = o.across(q.1).map(|(left, right)| [(left, q.1), (right, q.1)]);
+    let upright = o.down(q.0).map(|(top, bottom)| [(q.0, top), (q.0, bottom)]);
+    level.into_iter().chain(upright).flatten().map(|end| Arrival { way: vec![end], flaws: 0 }).collect()
+}
+
+fn straight_on(o: &Outline, q: P) -> Vec<Arrival> {
+    let (all, (cx, cy)) = (o.extent(), centre(&o.body));
+    let under = if o.shape == Shape::Stick { o.body.y + o.body.height } else { all.y + all.height };
+    let across = (if q.0 < cx { all.x + all.width } else { all.x }, q.1);
+    let down = (q.0, if q.1 < cy { under } else { all.y });
+    let named = name_of(o).is_some_and(|name| [name.y, name.y + name.height].iter().any(|edge| (edge - q.1).abs() < 1e-9));
+    let met = |end: P, by: P| {
+        let grazes =
+            o.shape == Shape::Ellipse && [-1.0, 1.0].iter().any(|side| o.first_met(shifted(q, by, *side), shifted(end, by, *side)).is_none());
+        Some(Arrival { way: vec![o.first_met(q, end)?], flaws: if grazes { 2 } else { 0 } })
+    };
+    let level = (!named).then(|| met(across, (0.0, SHARED / 2.0))).flatten();
+    level.into_iter().chain(met(down, (SHARED / 2.0, 0.0))).collect()
+}
+
+fn turning(o: &Outline, q: P) -> impl Iterator<Item = Arrival> {
+    let name = name_of(o).map(|name| [Side::Left, Side::Right].map(|side| (side, side.meets(o, centre(&name).1))));
+    let ports: Vec<(Side, P)> = SIDES.iter().map(|side| (*side, side.port(o, 0.5))).chain(name.into_iter().flatten()).collect();
+    let open = o.shape == Shape::Stick;
+    ports.into_iter().filter_map(move |(side, end)| {
+        let (corner, (dx, dy)) = (if side.flat() { (q.0, end.1) } else { (end.0, q.1) }, side.out());
+        let room = (corner.0 - end.0) * dx + (corner.1 - end.1) * dy;
+        let flaws = match () {
+            () if room <= 1e-6 => 2,
+            () if open && side.flat() => 0,
+            () => usize::from(room < MARGIN),
+        };
+        (room > -1e-6).then(|| Arrival { way: vec![corner, end], flaws })
+    })
+}
+
+fn name_of(o: &Outline) -> Option<Rect> {
+    o.name.iter().copied().reduce(|all, line| all.union(&line))
+}
+
+fn shifted(at: P, by: P, times: f64) -> P {
+    (at.0 + by.0 * times, at.1 + by.1 * times)
+}
+
+pub(crate) fn same(a: P, b: P) -> bool {
+    (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
+}
+
+fn curved(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
+    let Some((out, into)) = facing(&from.extent(), &to.extent()) else { return straight(from, to, &[]) };
+    let (a, b) = (out.port(from, at.0), into.port(to, at.1));
     let span = ((b.0 - a.0).abs() + (b.1 - a.1).abs()) * 0.4;
     let k = span.max(40.0);
     let (o, i) = (out.out(), into.out());
@@ -255,7 +426,7 @@ fn curved(from: &Rect, to: &Rect, at: (f64, f64)) -> Vec<P> {
 fn simplify(points: Vec<P>) -> Vec<P> {
     let mut out: Vec<P> = Vec::with_capacity(points.len());
     for q in points {
-        if out.last().is_some_and(|l| (l.0 - q.0).abs() < 1e-9 && (l.1 - q.1).abs() < 1e-9) {
+        if out.last().is_some_and(|l| same(*l, q)) {
             continue;
         }
         if out.len() >= 2 {
@@ -300,8 +471,9 @@ fn lines(mut at: Vec<f64>) -> Vec<f64> {
     out
 }
 
-fn avoiding(from: &Rect, to: &Rect, at: (f64, f64), boxes: &[Rect]) -> Option<Vec<P>> {
-    facing(from, to)?;
+fn avoiding(source: &Outline, target: &Outline, at: (f64, f64), boxes: &[Rect]) -> Option<Vec<P>> {
+    let (from, to) = (&source.extent(), &target.extent());
+    let (out, into) = facing(from, to)?;
     let far = |r: &Rect| [r.x, r.y, r.x + r.width, r.y + r.height].iter().any(|v| v.abs() > FAR);
     if far(from) || far(to) {
         return None;
@@ -312,8 +484,8 @@ fn avoiding(from: &Rect, to: &Rect, at: (f64, f64), boxes: &[Rect]) -> Option<Ve
     let bottom = (from.y + from.height).max(to.y + to.height) + REACH;
     let window = Rect::new(left, top, right - left, bottom - top);
     let near = |r: &Rect| r.x < window.x + window.width && r.x + r.width > window.x && r.y < window.y + window.height && r.y + r.height > window.y;
-    let starts: Vec<(Side, P)> = SIDES.iter().map(|s| (*s, s.stub(from, at.0))).collect();
-    let ends: Vec<(Side, P)> = SIDES.iter().map(|s| (*s, s.stub(to, at.1))).collect();
+    let starts: Vec<(Side, P)> = SIDES.iter().map(|s| (*s, s.stub(source, at.0))).collect();
+    let ends: Vec<(Side, P)> = SIDES.iter().map(|s| (*s, s.stub(target, at.1))).collect();
     let mut walls: Vec<Rect> = boxes
         .iter()
         .filter(|r| near(r) && !far(r))
@@ -330,11 +502,23 @@ fn avoiding(from: &Rect, to: &Rect, at: (f64, f64), boxes: &[Rect]) -> Option<Ve
         walls.sort_by(|p, q| distance(p).total_cmp(&distance(q)));
         walls.truncate(MAX_WALLS);
     }
+    let clear = |[a, b]: &[P; 2]| {
+        let run = Rect::new(a.0.min(b.0), a.1.min(b.1), (b.0 - a.0).abs(), (b.1 - a.1).abs());
+        !walls.iter().chain(boxes).any(|w| w.x < run.x + run.width && run.x < w.x + w.width && w.y < run.y + run.height && run.y < w.y + w.height)
+    };
+    if !(source.is_card() && target.is_card())
+        && let Some(line) = unbroken((out, source), (into, target)).filter(clear)
+    {
+        return Some(line.to_vec());
+    }
     let key = {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         at.0.to_bits().hash(&mut h);
         at.1.to_bits().hash(&mut h);
-        for r in [from, to].into_iter().chain(&walls) {
+        for o in [source, target] {
+            (o.shape as u8, o.name.len()).hash(&mut h);
+        }
+        for r in [&source.body, &target.body].into_iter().chain(&source.name).chain(&target.name).chain(&walls) {
             for v in [r.x, r.y, r.width, r.height] {
                 v.to_bits().hash(&mut h);
             }
@@ -345,7 +529,7 @@ fn avoiding(from: &Rect, to: &Rect, at: (f64, f64), boxes: &[Rect]) -> Option<Ve
     if let Some(known) = memory.lock().unwrap_or_else(PoisonError::into_inner).routes.get(&key).cloned() {
         return known;
     }
-    let found = search(from, to, at, &walls, &starts, &ends, window);
+    let found = search(source, target, at, &walls, &starts, &ends, window);
     let mut m = memory.lock().unwrap_or_else(PoisonError::into_inner);
     let points = found.as_ref().map_or(0, Vec::len);
     if m.routes.len() >= REMEMBERED || m.points + points > REMEMBERED_POINTS {
@@ -366,7 +550,16 @@ struct Memory {
 static MEMORY: OnceLock<Mutex<Memory>> = OnceLock::new();
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
-fn search(from: &Rect, to: &Rect, at: (f64, f64), walls: &[Rect], starts: &[(Side, P)], ends: &[(Side, P)], window: Rect) -> Option<Vec<P>> {
+fn search(
+    source: &Outline,
+    target: &Outline,
+    at: (f64, f64),
+    walls: &[Rect],
+    starts: &[(Side, P)],
+    ends: &[(Side, P)],
+    window: Rect,
+) -> Option<Vec<P>> {
+    let (from, to) = (&source.extent(), &target.extent());
     let (left, top, right, bottom) = (window.x, window.y, window.x + window.width, window.y + window.height);
     let mut xs = vec![left, right];
     let mut ys = vec![top, bottom];
@@ -445,7 +638,7 @@ fn search(from: &Rect, to: &Rect, at: (f64, f64), walls: &[Rect], starts: &[(Sid
         }
     }
     let (mut c, mut d, side) = found?;
-    let mut path = vec![side.mid(to, at.1)];
+    let mut path = vec![side.port(target, at.1)];
     loop {
         path.push((xs[c.0], ys[c.1]));
         match came.get(&(c, d)) {
@@ -454,7 +647,7 @@ fn search(from: &Rect, to: &Rect, at: (f64, f64), walls: &[Rect], starts: &[(Sid
         }
     }
     let start_side = starts.iter().find(|(_, q)| index(q.0, &xs) == Some(c.0) && index(q.1, &ys) == Some(c.1)).map(|(s, _)| *s)?;
-    path.push(start_side.mid(from, at.0));
+    path.push(start_side.port(source, at.0));
     path.reverse();
     Some(simplify(path))
 }
@@ -561,6 +754,27 @@ mod tests {
         assert_eq!(line.len(), CURVE_STEPS + 1);
         assert_eq!((line[0], line[CURVE_STEPS]), ((100.0, 25.0), (300.0, 225.0)));
         assert!(line[1].0 > line[0].0 && (line[1].1 - line[0].1).abs() < (line[1].0 - line[0].0), "leaves to the right");
+    }
+
+    #[test]
+    fn a_bend_stays_on_the_line_between_an_actor_and_a_use_case() {
+        let actor = Outline::stick(r(64.0, 0.0, 44.0, 74.0), vec![r(56.0, 87.5, 60.0, 18.0)]);
+        for (x, y) in [(-330.0, 130.0), (-330.0, -230.0), (280.0, 180.0), (260.0, -150.0)] {
+            let goal = Outline::ellipse(r(x, y, 240.0, 92.0));
+            for q in (0..130 * 90).map(|i| (f64::from(i % 130) * 7.0 - 390.0, f64::from(i / 130) * 7.0 - 300.0)) {
+                if actor.extent().contains(q.0, q.1) || goal.extent().contains(q.0, q.1) {
+                    continue;
+                }
+                for (from, to) in [(&actor, &goal), (&goal, &actor)] {
+                    let line = between(Way::RightAngled, from, to, (0.5, 0.5), &[q], &[]);
+                    let on = |w: &[P]| {
+                        let (low, high) = ((w[0].0.min(w[1].0), w[0].1.min(w[1].1)), (w[0].0.max(w[1].0), w[0].1.max(w[1].1)));
+                        q.0 > low.0 - 1e-6 && q.0 < high.0 + 1e-6 && q.1 > low.1 - 1e-6 && q.1 < high.1 + 1e-6
+                    };
+                    assert!(right_angles(&line) && line.windows(2).any(on), "{q:?} to ({x}, {y}): {line:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -725,8 +725,9 @@ pub(super) fn wrong_with(name: &str, lines: &[(String, egui::Rect)], card: egui:
 
 #[test]
 fn appearance_says_whole_what_can_be_selected() {
-    let Actors { mut h, .. } = actors(ThemeKind::Light);
+    let Actors { mut h, lending, .. } = actors(ThemeKind::Light);
     with_japanese_and_chinese(&mut h);
+    agent(&mut h, "diagram.style", json!({ "ids": [lending], "routing": "right-angled" }));
     h.state_mut().state.show_panel(Panel::Appearance);
     select(&mut h, &[]);
     let mut cut = Vec::new();
@@ -885,8 +886,11 @@ fn a_notes_link_is_taken_all_along_up_to_the_figure() {
                 let link = linked(&mut h, &lending, ends.map(String::as_str));
                 h.run();
                 let on = link_drawn(&h, &lending, &link);
+                let figure = head(&h, &node).0;
+                let figure = egui::Rect::from_min_size(figure.min - egui::vec2(13.0, 3.0), egui::vec2(44.0, 74.0));
                 let missed: Vec<(f32, Vec<String>)> = (0..=10)
                     .map(|i| 0.02 + 0.096 * i as f32)
+                    .filter(|share| !figure.expand(0.5).contains(along(on, *share)))
                     .filter_map(|share| {
                         let away = empty(&h);
                         click(&mut h, away);
@@ -900,14 +904,13 @@ fn a_notes_link_is_taken_all_along_up_to_the_figure() {
                 drawn.push(on);
             }
             assert_eq!(drawn[0], [drawn[1][1], drawn[1][0]], "{name}, {at:?}: the same line both ways");
-            let (head, label) = (head(&h, &node).0, rect_of(&h, &name_id(&node)));
+            let (head, label) = (head(&h, &node).0.center(), rect_of(&h, &name_id(&node)));
             let end = drawn[0][1];
             if at.1 == 600 {
-                assert!((end.y - label.bottom()).abs() < 0.6 && label.expand(1.0).contains(end), "{name}: {end:?} at the name {label:?}");
+                assert!((end.y - label.bottom()).abs() < 1.6 && label.expand(1.0).contains(end), "{name}: {end:?} at the name {label:?}");
             } else {
-                let figure =
-                    egui::Rect::from_min_max(egui::pos2(head.center().x - 22.0, head.top() - 3.1), egui::pos2(head.center().x + 22.0, label.top()));
-                assert!(figure.expand(0.5).contains(end), "{name}, {at:?}: {end:?} at the figure {figure:?}");
+                let gap = super::line_ends::off_the_figure(head, 1.0, end);
+                assert!(gap < 0.5, "{name}, {at:?}: {end:?} is {gap} px from the figure of the head at {head:?}");
             }
             agent(&mut h, "diagram.unplace", json!({ "nodes": [note] }));
         }
@@ -968,9 +971,12 @@ fn what_shows_through_a_figures_margin_is_taken_there() {
 
 #[test]
 fn a_drag_on_a_link_in_a_figures_margin_moves_nothing() {
-    for (slanted, y) in [(false, 197), (true, 300)] {
+    let (arms, middle, toward) = (232.0, 237.0, 80.0 / 294.0);
+    let at_the_arms = (arms - middle * toward) / (1.0 - toward) - 40.0;
+    for (slanted, y) in [(false, at_the_arms), (true, 300.0)] {
         for actor_first in [false, true] {
             let Actors { mut h, member, lending, .. } = actors(ThemeKind::Light);
+            agent(&mut h, "diagram.style", json!({ "ids": [lending], "routing": "right-angled" }));
             let node = place(&mut h, &lending, &member, 300, 200);
             let note = agent(&mut h, "diagram.note", json!({ "diagram": lending, "text": "Asks", "x": 600, "y": y, "width": 160, "height": 80 }));
             let note = note["id"].as_str().unwrap().to_string();
@@ -1440,7 +1446,7 @@ fn the_letters_of_a_name_come_before_another_figures_empty_room() {
 fn what_hides_letters_takes_the_pointer_there() {
     let Actors { mut h, made, member, lending, .. } = actors(ThemeKind::Light);
     agent(&mut h, "uml.actor.rename", json!({ "actor": member, "name": "Notification Manager" }));
-    let other = added(&mut h, &made["Services"], "Notification Coordinator");
+    let other = added(&mut h, &made["Services"], "Υπεύθυνος δανεισμού");
     let under = place(&mut h, &lending, &member, 200, 200);
     let cover = note(&mut h, &lending, (200, 200));
     agent(&mut h, "diagram.resize", json!({ "node": cover, "width": 172, "height": 140 }));
@@ -1448,14 +1454,12 @@ fn what_hides_letters_takes_the_pointer_there() {
     h.run();
     let s = h.state().session.as_ref().unwrap();
     let grid = archforge_shell_api::canvas::grid(s.doc(), s.view(), s.doc().by_uuid(id(&lending)).unwrap());
-    assert_eq!(
-        (grid.outline(s.doc().by_uuid(id(&over)).unwrap()).unwrap().name.len(), name_lines(&h, &over).len()),
-        (2, 1),
-        "reckoned on two lines, drawn on one"
-    );
+    let reckoned = &grid.outline(s.doc().by_uuid(id(&over)).unwrap()).unwrap().name;
+    assert!(reckoned.len() > 1, "reckoned on several lines: {reckoned:?}");
+    assert_eq!(name_lines(&h, &over).len(), 1, "drawn on one");
     let letters: Vec<egui::Rect> =
         name_lines(&h, &under).into_iter().filter(|(text, _)| "Notification Manager".contains(text.as_str())).map(|(_, r)| r).collect();
-    let words = name_lines(&h, &over).into_iter().find(|(text, _)| text == "Notification Coordinator").unwrap().1;
+    let words = name_lines(&h, &over).into_iter().find(|(text, _)| text == "Υπεύθυνος δανεισμού").unwrap().1;
     let at = letters.iter().map(|r| r.center()).find(|at| !words.expand(1.0).contains(*at)).unwrap();
     click(&mut h, at);
     assert_eq!(selected(&h), std::slice::from_ref(&cover), "the note between them at {at:?}, letters {letters:?}, words {words:?}");

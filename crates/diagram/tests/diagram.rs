@@ -641,8 +641,8 @@ fn the_replacements_offered_are_exactly_those_the_removal_takes() {
     let mut st = store();
     let m = model(&mut st);
     let other = st.create(PACKAGE).unwrap();
-    let default = defaults::new_diagram_bound(&mut st, "toy.class", "first", Some(m.package), None, true).unwrap();
-    let mut made = |kind: &str, name: &str, of: Option<Obj>| commands::new_diagram(&mut st, kind, name, of, None).unwrap();
+    let default = defaults::new_diagram_bound(&mut st, ("toy.class", Routing::RightAngled), "first", Some(m.package), None, true).unwrap();
+    let mut made = |kind: &str, name: &str, of: Option<Obj>| commands::new_diagram(&mut st, (kind, Routing::RightAngled), name, of, None).unwrap();
     let (second, third) = (made("toy.class", "second", Some(m.package)), made("toy.class", "third", Some(m.package)));
     let others =
         [made("toy.other", "of another kind", Some(m.package)), made("toy.class", "of another", Some(other)), made("toy.class", "of none", None)];

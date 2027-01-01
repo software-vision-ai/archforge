@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and classes and components, each a system boundary (`Tone::Boundary`, AR-974, see *System boundaries*), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and associations whose ends are all of these two (`participations::is_drawn_between_both`, AR-977), and classes and components, each a system boundary (`Tone::Boundary`, AR-974, see *System boundaries*), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
@@ -17,7 +17,7 @@ rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
 possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
-`participations::{of, between, takes_part, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -766,6 +766,14 @@ what it refuses says whether UML forbids it (`ParticipationRule::ActorPartner`, 
 (`OnlyActorWithGoal`, `Plain`). The associations that a file has beyond that stay, are read, renamed, described and deleted as any other, and
 an end of one moves onto an element of its own kind, a class and a component being one kind (`KeepsKind`).
 
+A use case diagram draws an association when each of its ends is an actor or a use case, so also one of two use cases that a file
+has: a plain solid line with no mark at either end, whatever the file says of navigability or aggregation. It draws no other
+relationship, and the lines of a new one run straight (`UmlNotation::routing`), where a structure diagram's are right-angled.
+`UmlNotation::line_problem` is the rule of the ends, which `diagram.connect` refuses by, naming the end
+(`ParticipationRule::DrawnBetweenBoth`), and by which `diagram.connect-all` leaves one out.
+`participations::joining` gives the associations of two elements, any kind of them, which the Relationship tool draws again in place
+of a second one.
+
 `uml.relationship.reconnect` moves both ends of an association in one edit when it gets `other` beside `class`. The check looks at
 the pair that results alone: Member and Reserve a book become Librarian and Lend a book though Librarian takes part in Reserve a
 book already, where the two moves one after the other would be refused halfway.
@@ -1108,7 +1116,8 @@ step; a duplicate name and the other wrong edits refused, changing nothing; a bu
 model's own; kept apart from attributes and roles and gone with their association; kept through
 renaming and reconnecting; the box on two diagrams; rows read back identical; the sweep. `tests/participations.rs` (AR-977): an
 actor and a use case associated from either side; every pair of kinds made or refused with its sort of reason; what a file has beyond
-that kept; either end moved; a common subject refused however it is written, and a file that has one repaired.
+that kept; either end moved; a common subject refused however it is written, and a file that has one repaired. What a use case
+diagram draws of them is in `tests/use_case_diagrams.rs`.
 `tests/nary_associations.rs` (AR-128):
 made with three and four ends, each one undo step, and drawn as one; too few ends and a data type refused; a class at two
 ends with different roles; no aggregation on an n-ary end; ends added, removed and reconnected with their legs on two

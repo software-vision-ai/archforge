@@ -49,7 +49,7 @@ const SQUARE: u16 = 1000;
 const WIDEST: u16 = 1400;
 const AFTER_UNDERSCORE: u16 = 34;
 const UNDERSCORE_TO_J: u16 = 97;
-const KERNING: f32 = 1.02;
+pub(crate) const KERNING: f32 = 1.02;
 
 fn advance(c: char, semibold: bool) -> u16 {
     let table = if semibold { &SEMIBOLD } else { &REGULAR };

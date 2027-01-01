@@ -60,11 +60,15 @@ its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read an
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
 actor's Owner, a component's Owner and an object's Package open too; Properties of an association of an actor and a use case,
-`uml_participation`, which no diagram draws yet: the two selects, opened by the same list, each with the button that
-goes to its element, what the two do in a sentence or why the pair is refused, and Cancel and Apply over a `Pick` that
-holds the ends picked and sends only those; the direction or the aggregation that a file gives it, in words with the
+`uml_participation`: the two selects, opened by the same list, each with the button that
+goes to its element, what the two do in a sentence or why the pair is refused, Cancel and Apply over a `Pick` that
+holds the ends picked and sends only those, and that an end of the line can be dragged too; the direction or the aggregation that a file gives it, in words with the
 button that removes it; and `uml_participation::section`, the one section Associations of an actor's and a use case's
-Properties, AR-977) and the UML structure diagram's kind
+Properties; its Relationship tool, which is the structure
+diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
+Association, drawn between an actor and a use case. One `Landing` says what letting a line or a moved end go would
+do there, so the preview, the words while dragging and the release agree: associate the two, draw or select the line
+of the association they have, or nothing and why, AR-977) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

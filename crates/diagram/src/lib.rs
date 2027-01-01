@@ -42,6 +42,10 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (kind, ty);
         arrange::Layout::Layers
     }
+    fn routing(&self, kind: &str) -> Routing {
+        let _ = kind;
+        Routing::RightAngled
+    }
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;
     fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String>;
     fn needs_element(&self, kind: &str) -> bool {
@@ -58,6 +62,10 @@ pub trait DiagramView: archforge_engine::View<Store> {
         true
     }
     fn connects(&self, kind: &str, class: ClassId) -> bool;
+    fn line_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<archforge_engine::CommandError> {
+        let _ = (store, kind, element);
+        None
+    }
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)>;
     fn text_slots(&self, class: ClassId) -> &'static [&'static str];
     fn default_size(&self, class: ClassId) -> (f64, f64);

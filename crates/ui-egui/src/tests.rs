@@ -9307,6 +9307,8 @@ static SKETCH_ROWS: &[&[crate::kinds::ModelRow]] = &[
     &[crate::kinds::ModelRow { key: "model.sketch-inherit", word: || "Inherit".into(), tool: crate::canvas::Tool::Connect("inherit"), choice: None }],
 ];
 
+const SAME_ROWS: &str = "test.same-rows";
+
 static SECOND_SKETCH_MENU: &[&[crate::kinds::ModelRow]] = &[&[crate::kinds::ModelRow {
     key: "model.second-sketch-class",
     word: || "Second class".into(),
@@ -9331,7 +9333,7 @@ impl crate::kinds::DiagramKind for SketchKind {
         SKETCH_TOOLS
     }
     fn menu_rows(&self) -> &'static [&'static [crate::kinds::ModelRow]] {
-        if self.0 == SKETCH { SKETCH_ROWS } else { SECOND_SKETCH_MENU }
+        if matches!(self.0, SKETCH | SAME_ROWS) { SKETCH_ROWS } else { SECOND_SKETCH_MENU }
     }
     fn word(&self) -> String {
         "Sketch".into()

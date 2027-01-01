@@ -71,13 +71,13 @@ fn boundaries(theme: ThemeKind) -> (Systems, [String; 2]) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Look {
+pub(super) struct Look {
     ink: Color32,
     fill: Option<Color32>,
     width: f32,
 }
 
-fn painted_in_order(h: &Window) -> Vec<egui::Shape> {
+pub(super) fn painted_in_order(h: &Window) -> Vec<egui::Shape> {
     fn flat(s: &egui::Shape, out: &mut Vec<egui::Shape>) {
         match s {
             egui::Shape::Vec(v) => v.iter().for_each(|s| flat(s, out)),
@@ -93,7 +93,7 @@ fn same(a: Rect, b: Rect) -> bool {
     a.min.distance(b.min) < 0.05 && a.max.distance(b.max) < 0.05
 }
 
-fn rectangle(h: &Window, node: &str) -> (usize, Look) {
+pub(super) fn rectangle(h: &Window, node: &str) -> (usize, Look) {
     let at = rect_of(h, &node_id(node));
     let all = painted_in_order(h);
     let mine: Vec<(usize, &egui::epaint::RectShape)> =
@@ -156,6 +156,9 @@ fn a_class_or_component_dragged_from_models_is_a_boundary_on_each_diagram() {
     in_both_appearances(|theme| {
         let Systems { mut h, made, desk, kiosk, lending, returns, classes, .. } = systems(theme);
         let of_class = use_cases(&mut h, &made["Loan"], "Of a class");
+        for other in ["Drawer", "Loan"] {
+            run(&mut h, "uml.association.add", json!({ "from": desk, "to": made[other] }));
+        }
         let p = palette(theme.is_dark());
         let (on_classes, count) = (read(&mut h, &classes), h.state().session.as_ref().unwrap().doc().alive().count());
         for (d, element, name, keyword) in [
@@ -192,6 +195,9 @@ fn a_class_or_component_dragged_from_models_is_a_boundary_on_each_diagram() {
             assert_eq!(read(&mut h, d), before, "{theme:?}: one undo step");
             redo(&mut h);
             assert_eq!(read(&mut h, d), now, "{theme:?}");
+        }
+        for d in [&lending, &returns, &of_class] {
+            assert_eq!(agent(&mut h, "diagram.connect-all", json!({ "diagram": d }))["added"], json!(0), "{theme:?}: nor when all lines are drawn");
         }
         assert_eq!(read(&mut h, &classes), on_classes, "{theme:?}: the card of the class stays");
         assert_eq!(h.state().session.as_ref().unwrap().doc().alive().count(), count + 6, "{theme:?}: six figures and nothing else");

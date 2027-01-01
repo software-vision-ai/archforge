@@ -86,7 +86,8 @@ owner, see [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-
 [Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). **Note** is always listed; the rest
 follow the open diagram: **Link note** and **Entity** and **Relationship** on an ER diagram; on a
 UML structure diagram **Link note**, the kinds of the classifier tool, **Package**, **Object**,
-**Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor**, **Use case** and
+**Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor**, **Use case**,
+**Association**, see [Connect an actor and a use case](05-uml-class-model.md#connect-an-actor-and-a-use-case), and
 **Link note**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
@@ -106,8 +107,9 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it shows actors, use cases, classes, components and notes). Choose a card, with
-   a click or the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
+   goals and system boundaries; for now it shows actors, use cases, the associations between them, classes,
+   components and notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
+   double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
 

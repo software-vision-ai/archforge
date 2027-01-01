@@ -281,6 +281,7 @@ pub enum ParticipationRule {
     TwoEnds,
     KeepsKind,
     Plain,
+    DrawnBetweenBoth,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

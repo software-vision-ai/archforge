@@ -169,22 +169,25 @@ fn listed<'a>(text: &'a str, before: &str, after: &str) -> std::collections::BTr
 fn every_text_names_just_what_a_use_case_diagram_shows() {
     use archforge_diagram::Notation as _;
     let universe = archforge_uml::universe().unwrap();
-    let shown: Vec<String> = universe
-        .classes()
-        .filter(|class| archforge_uml::UmlNotation.shows(archforge_uml::USE_CASE_DIAGRAM, *class))
-        .map(|class| words_of(&universe.class_name(class)))
-        .collect();
+    let worded = |of: &dyn Fn(archforge_mof::ClassId) -> bool| -> Vec<String> {
+        universe.classes().filter(|class| of(*class)).map(|class| words_of(&universe.class_name(class))).collect()
+    };
+    let shown = worded(&|class| archforge_uml::UmlNotation.shows(archforge_uml::USE_CASE_DIAGRAM, class));
+    let drawn = worded(&|class| archforge_uml::UmlNotation.connects(archforge_uml::USE_CASE_DIAGRAM, class));
+    let lines = format!("the {} between them", drawn.join(" and "));
     let elements: std::collections::BTreeSet<&str> = shown.iter().map(String::as_str).collect();
     assert!(elements.contains("use cases"), "{elements:?}");
     let all = infos().unwrap();
-    for (compact, place) in [(false, "diagram_place"), (true, "diagram.place")] {
+    for (compact, place, connect) in [(false, "diagram_place", "diagram_connect"), (true, "diagram.place", "diagram.connect")] {
         let none = Recorder(std::cell::RefCell::new(Vec::new()));
         let catalog = archforge_mcp::Catalog::new(&all, compact);
         let init = archforge_mcp::handle(br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, &none, &catalog).unwrap();
         let text = init["result"]["instructions"].as_str().unwrap();
         assert_eq!(listed(text, "and shows only ", &format!(", which {place} puts on it")), elements, "compact {compact}");
+        let associations = format!("the {} between its actors and use cases", drawn.join(" and "));
+        assert!(text.contains(&format!("puts on it, {associations}, which {connect} draws, and notes")), "compact {compact}: {associations}");
     }
-    let with_notes: std::collections::BTreeSet<&str> = elements.iter().copied().chain(["notes"]).collect();
+    let all_shown: std::collections::BTreeSet<&str> = elements.iter().copied().chain([lines.as_str(), "notes"]).collect();
     for (chapter, text, before, after) in [
         ("01", include_str!("../../../docs/manual/01-introduction.md"), "can have UML use case diagrams too, which show ", "."),
         ("03", include_str!("../../../docs/manual/03-workspace.md"), "goals and system boundaries; for now it shows ", ")"),
@@ -192,7 +195,7 @@ fn every_text_names_just_what_a_use_case_diagram_shows() {
         ("07", include_str!("../../../docs/manual/07-agents.md"), "saying what the element is. The diagram shows ", ":"),
     ] {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert_eq!(listed(&text, before, after), with_notes, "chapter {chapter}");
+        assert_eq!(listed(&text, before, after), all_shown, "chapter {chapter}");
     }
 }
 

@@ -575,6 +575,7 @@ fn relationship_said(reason: &Reason) -> Option<String> {
             ParticipationRule::TwoEnds => tr("An association with an actor or a use case has exactly two ends in UML"),
             ParticipationRule::KeepsKind => tr("This end moves only onto another element of its own kind"),
             ParticipationRule::Plain => tr("An association of an actor and a use case has no direction and no aggregation"),
+            ParticipationRule::DrawnBetweenBoth => tr("A use case diagram draws an association only between actors and use cases"),
         },
         Reason::CommonSubject(shared) => {
             #[rustfmt::skip]

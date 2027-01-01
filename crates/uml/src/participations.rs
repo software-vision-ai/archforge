@@ -24,7 +24,7 @@ pub enum Problem {
     CommonSubject { goal: Obj, other: Obj, subject: Obj },
 }
 
-pub fn takes_part(store: &Store, o: Obj) -> bool {
+pub fn takes_part<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> bool {
     store.class_of(o).is_ok_and(|c| c == ACTOR || c == USE_CASE)
 }
 
@@ -41,7 +41,14 @@ pub fn of(store: &Store, a: Obj) -> Option<Participation> {
 }
 
 pub fn between(store: &Store, one: Obj, other: Obj) -> Vec<Obj> {
-    let joins = |a: &Obj| of(store, *a).is_some_and(|p| [(p.actor, p.goal), (p.goal, p.actor)].contains(&(one, other)));
+    joining(store, one, other).into_iter().filter(|a| of(store, *a).is_some()).collect()
+}
+
+pub fn joining(store: &Store, one: Obj, other: Obj) -> Vec<Obj> {
+    let joins = |a: &Obj| {
+        let ends = is(store, *a, ASSOCIATION).then(|| crate::figures::ends(store, *a)).flatten();
+        ends.is_some_and(|ends| [(one, other), (other, one)].contains(&ends))
+    };
     let fewer = if store.referring(one).count() <= store.referring(other).count() { one } else { other };
     let mut out: Vec<Obj> = joined_ends(store, fewer).into_iter().map(|(_, a)| a).filter(joins).collect();
     out.sort();
@@ -177,6 +184,25 @@ pub(crate) fn nary_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandEr
         )
     };
     takes_part(store, o).then(|| refuse(key, why()).because(Reason::Participation(ParticipationRule::TwoEnds)))
+}
+
+pub fn is_drawn_between_both(store: &Store, a: Obj) -> bool {
+    is(store, a, ASSOCIATION) && undrawn_end(store, a).is_none()
+}
+
+fn undrawn_end(store: &Store, a: Obj) -> Option<Obj> {
+    nary::ends(store, a).into_iter().filter_map(|e| nary::end_type(store, e)).find(|o| !takes_part(store, *o))
+}
+
+pub(crate) fn drawn_refusal(store: &Store, a: Obj) -> Option<CommandError> {
+    let o = undrawn_end(store, a)?;
+    let why = format!(
+        "the association {} ends at {}, {}: a UML use case diagram draws an association only when each of its ends is an actor or a use case",
+        uuid_of(store, a).unwrap_or_default(),
+        name_or_id(store, o),
+        a_what(store, o)
+    );
+    Some(refuse("element", why).because(Reason::Participation(ParticipationRule::DrawnBetweenBoth)))
 }
 
 pub(crate) fn plain_refusal(key: &str) -> CommandError {

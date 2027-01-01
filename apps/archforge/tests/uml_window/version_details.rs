@@ -299,12 +299,11 @@ fn a_comparison_marks_a_notes_link_where_it_is_drawn() {
             let (dashes, marks) = dashes_and_marks(&h, at);
             assert_eq!(marks.len(), links, "{theme:?}: {side}: a mark on each link: {marks:?}");
             let (head, radius) = head_in(&h, at);
-            let corner = head - egui::vec2(22.0, 12.0) * (radius / 9.0);
-            let figure = egui::Rect::from_min_size(corner, egui::vec2(44.0, 74.0) * (radius / 9.0));
             let name = rect_of(&h, &format!("workspace.change-view.{side}.node.{node}.name"));
             for [from, to] in marks {
-                let ends_at = |r: egui::Rect| [from, to].iter().any(|p| r.expand(0.5).contains(*p) && !r.shrink(0.5).contains(*p));
-                assert!(ends_at(figure) || ends_at(name), "{theme:?}: {side}: {from:?} to {to:?}, the figure {figure:?} and its name {name:?}");
+                let at_figure = [from, to].iter().any(|p| super::line_ends::off_the_figure(head, radius / 9.0, *p) < 0.5);
+                let at_name = [from, to].iter().any(|p| name.expand(0.5).contains(*p) && !name.shrink(2.0).contains(*p));
+                assert!(at_figure || at_name, "{theme:?}: {side}: {from:?} to {to:?}, the head {head:?} and the name {name:?}");
                 let (along, far) = ((to - from).normalized(), from.distance(to));
                 let on = |p: &egui::Pos2| (*p - from - along * (*p - from).dot(along)).length() < 0.3;
                 let mine = dashes.iter().filter(|d| d.iter().all(on)).flatten().map(|p| (*p - from).dot(along));

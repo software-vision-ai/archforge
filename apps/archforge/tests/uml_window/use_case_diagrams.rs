@@ -534,11 +534,12 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
             h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.tools.").map(str::to_string)).collect()
         };
         let (offered, own) = (tools(&h), uml_tools());
-        assert_eq!(offered.iter().filter(|t| own.contains(t)).count(), 0, "{theme:?}: {offered:?}");
-        assert_eq!(offered, ["select", "pan", "note", "link", "actor", "use-case", "grid", "arrange"], "{theme:?}");
+        let both = ["relationship", "relationship-kinds"];
+        assert_eq!(offered.iter().filter(|t| own.contains(t)).collect::<Vec<_>>(), [both[0]], "{theme:?}: {offered:?}");
+        assert_eq!(offered, [&["select", "pan", "note", "link", "actor", "use-case"][..], &both, &["grid", "arrange"]].concat(), "{theme:?}");
         assert_eq!(
             archforge_ui_egui::model_menu::sections(h.state()),
-            [vec!["model.actor", "model.use-case"], vec!["model.note", "model.link"]],
+            [vec!["model.actor", "model.use-case"], vec!["model.relate.association"], vec!["model.note", "model.link"]],
             "{theme:?}"
         );
         let texts = |h: &mut Harness<'static, Shell>, panel| {
@@ -548,7 +549,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         };
         let shown = texts(&mut h, archforge_shell_api::state::Panel::Appearance);
         for (text, there) in
-            [("Select a note on the diagram", false), ("Select an element or a line on the diagram", true), ("Route around elements", true)]
+            [("Select a note on the diagram", false), ("Select an element or a line on the diagram", true), ("Route around elements", false)]
         {
             assert_eq!(shown.iter().any(|t| t == text), there, "{theme:?}: {text} in {shown:?}");
         }
