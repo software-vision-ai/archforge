@@ -63,6 +63,8 @@ str		The importing end is {what}, not a package of this model. A package import 
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	インポートされる側の端は{what}で、このモデルのパッケージではありません。パッケージインポートは2つのパッケージを結びます。何も変更されていません。
 str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	受け取る側の端は{what}で、このモデルのパッケージではありません。パッケージマージは2つのパッケージを結びます。何も変更されていません。
 str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	マージされる側の端は{what}で、このモデルのパッケージではありません。パッケージマージは2つのパッケージを結びます。何も変更されていません。
+str		The including end is {what}, not a use case. An include joins two use cases.	包含する側の端は{what}で、ユースケースではありません。包含は2つのユースケースを結びます。
+str		The included end is {what}, not a use case. An include joins two use cases.	包含される側の端は{what}で、ユースケースではありません。包含は2つのユースケースを結びます。
 str		This relationship is a dependency already. Choose a package import or a package merge.	この関係はすでに依存です。パッケージインポートかパッケージマージを選んでください。
 str		This relationship is a package import already. Choose a dependency or a package merge.	この関係はすでにパッケージインポートです。依存かパッケージマージを選んでください。
 str		This relationship is a package merge already. Choose a dependency or a package import.	この関係はすでにパッケージマージです。依存かパッケージインポートを選んでください。
@@ -131,6 +133,7 @@ str	refusal	a template parameter	テンプレートパラメーター
 str	refusal	a generalization set	汎化セット
 str	refusal	an association end	関連端
 str	refusal	a package import	パッケージインポート
+str	refusal	an include	包含
 str		Literals carry no skills	リテラルはスキルを持ちません
 str		Built-in types carry no skills	組み込み型はスキルを持ちません
 str		Types keeps the built-in types, so it stays while it holds them	Types は組み込み型を保持しているため、保持している間は残ります
@@ -702,6 +705,11 @@ str		Drop this end on another use case	この端は別のユースケースの�
 str		Drop this end on another actor	この端は別のアクターの上で離してください
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} と {other} は関連しているか、関連することになり、{subject} が両方のサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} はそれ自身と関連しているか、関連することになり、{subject} がそのサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
+str		A use case cannot include itself	ユースケースは自分自身を包含できません
+str		{including} includes {included} already	{including} はすでに {included} を包含しています
+str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} はすでに {including} を包含しています。ユースケースは、他のユースケースを経由しても、自分自身を包含できません。
+str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} は {goals} を経由して、すでに {including} を包含しています。ユースケースは、他のユースケースを経由しても、自分自身を包含できません。
+plural		{n} more use case	他 {n} 個のユースケース
 str		An interface specializes only an interface	インターフェースはインターフェースだけを特化します
 str		A class cannot specialize an interface	クラスはインターフェースを特化できません
 str		An enumeration specializes only an enumeration	列挙は列挙だけを特化します
@@ -965,6 +973,8 @@ str		General	一般
 str		Generalization	汎化
 str		Interface realization	インターフェース実現
 str		Generalization · model	汎化 · モデル
+str		Include	包含
+str		Include · model	包含 · モデル
 str		Implementing class	実装クラス
 str		Interface realization · model	インターフェース実現 · モデル
 str		A set groups generalizations of one class.	セットは 1 つのクラスへの汎化をまとめます。
@@ -1186,6 +1196,7 @@ str		On this package import · {n}	このパッケージインポートに · {n
 str		On this package access · {n}	このパッケージアクセスに · {n}
 str		On this package merge · {n}	このパッケージマージに · {n}
 str		On this generalization · {n}	この汎化に · {n}
+str		On this include · {n}	この包含に · {n}
 str		On this interface realization · {n}	このインターフェース実現に · {n}
 str		Only a class implements an interface	インターフェースを実装できるのはクラスだけです
 str		Or type a number or range	または数値か範囲を入力
@@ -1203,6 +1214,7 @@ str		This package import	このパッケージインポート
 str		This package access	このパッケージアクセス
 str		This package merge	このパッケージマージ
 str		This generalization	この汎化
+str		This include	この包含
 str		This interface realization	このインターフェース実現
 str		To	終点
 str		Type a whole number, a range such as 2..5, or *.	整数、2..5 のような範囲、または * を入力してください。

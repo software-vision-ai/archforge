@@ -1,4 +1,6 @@
-use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, MultiplicityFault, ParticipationRule, Reason, ResourceLimit};
+use archforge_engine::{
+    BindingFault, InclusionRule, InvalidStoredModel, MergeViolation, MultiplicityFault, Named, ParticipationRule, Reason, ResourceLimit,
+};
 use archforge_mof::Store;
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
@@ -30,6 +32,7 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
         "generalization set" => tr_ctx("refusal", "a generalization set"),
         "association end" => tr_ctx("refusal", "an association end"),
         "package import" => tr_ctx("refusal", "a package import"),
+        "include" => tr_ctx("refusal", "an include"),
         _ => return None,
     })
 }
@@ -144,6 +147,15 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
                 archforge_engine::End::Target => {
                     tr("The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.")
                 }
+                archforge_engine::End::Any => return None,
+            };
+            fmt(&text, &[("what", &what)])
+        }
+        Reason::WrongEnd { relationship: "include", end, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            let text = match end {
+                archforge_engine::End::Source => tr("The including end is {what}, not a use case. An include joins two use cases."),
+                archforge_engine::End::Target => tr("The included end is {what}, not a use case. An include joins two use cases."),
                 archforge_engine::End::Any => return None,
             };
             fmt(&text, &[("what", &what)])
@@ -586,10 +598,39 @@ fn relationship_said(reason: &Reason) -> Option<String> {
             let other = shared.other.as_deref().unwrap_or_default();
             fmt(&said, &[("goal", &shared.goal), ("other", other), ("subject", &shared.subject)])
         }
+        Reason::Itself { relationship: "include", .. } => tr("A use case cannot include itself"),
+        Reason::Inclusion(rule) => inclusion_said(rule),
         Reason::WrongEnd { relationship: "realization", end: archforge_engine::End::Source, .. } => tr("Only a class implements an interface"),
         Reason::WrongEnd { relationship: "realization", end: archforge_engine::End::Target, .. } => tr("A class realizes only an interface"),
         _ => return None,
     })
+}
+
+fn inclusion_said(rule: &InclusionRule) -> String {
+    let goal = |named: &Named| match named {
+        Named::Name(name) => name.clone(),
+        Named::Unnamed { .. } => tr("Use case"),
+    };
+    match rule {
+        InclusionRule::Again { including, included } => {
+            fmt(&tr("{including} includes {included} already"), &[("including", &goal(including)), ("included", &goal(included))])
+        }
+        InclusionRule::Circle { included, through, omitted, including } => {
+            let mut goals: Vec<String> = through.iter().map(goal).collect();
+            if *omitted > 0 {
+                let more = trn("{n} more use case", "{n} more use cases", u64::try_from(*omitted).unwrap_or(u64::MAX));
+                goals.insert(goals.len().saturating_sub(1), more);
+            }
+            let said = match goals.is_empty() {
+                true => tr("{included} already includes {including}. A use case cannot include itself, even through another use case."),
+                false => {
+                    tr("{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.")
+                }
+            };
+            let goals = crate::uml_sets::and_list(&goals);
+            fmt(&said, &[("included", &goal(included)), ("including", &goal(including)), ("goals", &goals)])
+        }
+    }
 }
 
 fn template_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String> {

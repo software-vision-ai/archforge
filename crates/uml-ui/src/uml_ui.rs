@@ -1197,7 +1197,7 @@ impl NotationUi for UmlUi {
         match class(store, o)? {
             c if c == archforge_uml::ENUMERATION_LITERAL => Some(tr("Literals carry no skills")),
             c if c == archforge_uml::ASSOCIATION_CLASS => None,
-            c if archforge_uml::is_relationship(c) => Some(tr("Relationships carry no skills")),
+            c if archforge_uml::is_relationship(c) || c == archforge_uml::INCLUDE => Some(tr("Relationships carry no skills")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(tr("Generalization sets carry no skills")),
             c if c == archforge_uml::ACTOR => Some(tr("Actors carry no skills")),
             c if c == archforge_uml::COMPONENT => Some(tr("Components carry no skills")),
@@ -1479,6 +1479,7 @@ impl NotationUi for UmlUi {
             "uml_association"
             | "uml_association_class"
             | "uml_generalization"
+            | "uml_include"
             | "uml_dependency"
             | "uml_realization"
             | "uml_abstraction"
@@ -1609,6 +1610,7 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::EXTENSION_END,
     archforge_uml::GENERALIZATION,
     archforge_uml::GENERALIZATION_SET,
+    archforge_uml::INCLUDE,
     archforge_uml::INSTANCE_SPECIFICATION,
     archforge_uml::INSTANCE_VALUE,
     archforge_uml::INTERFACE,
@@ -1693,6 +1695,7 @@ pub(crate) fn words_of(store: &Store, o: Obj) -> Option<Words> {
         c if c == archforge_uml::GENERALIZATION => {
             words(tr("Generalization · model"), tr("Generalization"), tr("This generalization"), tr("On this generalization · {n}"))
         }
+        c if c == archforge_uml::INCLUDE => words(tr("Include · model"), tr("Include"), tr("This include"), tr("On this include · {n}")),
         c if c == archforge_uml::DEPENDENCY => {
             words(tr("Dependency · model"), tr("Dependency"), tr("This dependency"), tr("On this dependency · {n}"))
         }
