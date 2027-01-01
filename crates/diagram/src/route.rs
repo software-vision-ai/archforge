@@ -366,7 +366,8 @@ fn straight_on(o: &Outline, q: P) -> Vec<Arrival> {
     let down = (q.0, if q.1 < cy { under } else { all.y });
     let named = name_of(o).is_some_and(|name| [name.y, name.y + name.height].iter().any(|edge| (edge - q.1).abs() < 1e-9));
     let met = |end: P, by: P| {
-        let grazes = o.shape == Shape::Ellipse && [-1.0, 1.0].iter().any(|side| o.first_met(shifted(q, by, *side), shifted(end, by, *side)).is_none());
+        let grazes =
+            o.shape == Shape::Ellipse && [-1.0, 1.0].iter().any(|side| o.first_met(shifted(q, by, *side), shifted(end, by, *side)).is_none());
         Some(Arrival { way: vec![o.first_met(q, end)?], flaws: if grazes { 2 } else { 0 } })
     };
     let level = (!named).then(|| met(across, (0.0, SHARED / 2.0))).flatten();

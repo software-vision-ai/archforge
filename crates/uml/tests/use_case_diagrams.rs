@@ -1015,7 +1015,10 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
                 beside += 1;
                 through += usize::from(outline.name.iter().any(|line| (to.1 - line.y - line.height).abs() < 1e-6));
             }
-            assert!(!clear || !runs_through(of_note, &[from, to]) && !runs_through(outline, &[from, to]), "{round}: {from:?} to {to:?} runs through {of_note:?} or {outline:?}");
+            assert!(
+                !clear || !runs_through(of_note, &[from, to]) && !runs_through(outline, &[from, to]),
+                "{round}: {from:?} to {to:?} runs through {of_note:?} or {outline:?}"
+            );
             for i in 1..40 {
                 let share = f64::from(i) / 40.0;
                 let p = (from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share);
@@ -1043,7 +1046,10 @@ fn an_actor_without_a_name_is_outlined_by_its_figure() {
     let below = Outline::whole(Rect::new(0.0, 400.0, 172.0, 80.0));
     let alone = outline(&st);
     let under = note_link(&below, &alone)[1];
-    assert!(alone.name.is_empty() && gap(&alone, under) < 0.05 && under.1 > alone.body.y + alone.body.height - 4.0, "{under:?} at a foot of {alone:?}");
+    assert!(
+        alone.name.is_empty() && gap(&alone, under) < 0.05 && under.1 > alone.body.y + alone.body.height - 4.0,
+        "{under:?} at a foot of {alone:?}"
+    );
     st.set(actor, u::named_element::NAME, Value::str("Member")).unwrap();
     let named = outline(&st);
     let [name] = named.name[..] else { panic!("one line: {named:?}") };

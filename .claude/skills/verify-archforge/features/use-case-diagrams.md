@@ -299,8 +299,8 @@ that own use cases and offer them, which no diagram shows yet.
   associated already gets no second association: its line is selected, or drawn where the diagram shows none. Let go
   on anything else, nothing is made and the canvas says why. An end moves onto another actor or another use case by its
   handle, the selected line's where several meet; elsewhere the line stays. It is selected, bent once it is
-  right-angled, given a look, named, linked to a note, taken off the diagram
-  and deleted as a line between two classes. A figure dragged in from Models brings its lines, `diagram.place` does not.
+  right-angled, drawn during that drag where letting go leaves it, given a look, named, linked to a note, taken off
+  the diagram and deleted as a line between two classes. A figure dragged in from Models brings its lines, `diagram.place` does not.
   `diagram.connect` refuses an association that ends at a class or a component and says why, and
   `diagram.connect-all` leaves it out; one of two use cases, which only a file made elsewhere has, is drawn.
 - UC-33: Properties of such an association (AR-977). Associations · n in Properties of an actor and of a use case

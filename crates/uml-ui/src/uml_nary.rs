@@ -600,12 +600,17 @@ pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below:
 pub(crate) fn draw_hint(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32, main: &str, keys: &str) {
     let paint = ui.painter().with_clip_rect(r);
     let room = (r.width() - 32.0 - 24.0).max(0.0);
-    let [main_g, keys_g] = [(main, p.surface), (keys, p.text_muted)].map(|(text, ink)| ux::galley_rows(&paint, text, types::SMALL, ink, Some(room), 3));
+    let [main_g, keys_g] =
+        [(main, p.surface), (keys, p.text_muted)].map(|(text, ink)| ux::galley_rows(&paint, text, types::SMALL, ink, Some(room), 3));
     let (first, then) = (main_g.size(), keys_g.size());
     let beside = first.x + 10.0 + then.x <= room;
-    let (size, after) =
-        if beside { (vec2(first.x + 10.0 + then.x, first.y), vec2(first.x + 10.0, 0.0)) } else { (vec2(first.x.max(then.x), first.y + then.y), vec2(0.0, first.y)) };
-    let bar = Rect::from_min_size(pos2(r.center().x - size.x / 2.0 - 12.0, r.top() + 12.0 + below), vec2(size.x + 24.0, size.y + 33.0 - types::SMALL.line));
+    let (size, after) = if beside {
+        (vec2(first.x + 10.0 + then.x, first.y), vec2(first.x + 10.0, 0.0))
+    } else {
+        (vec2(first.x.max(then.x), first.y + then.y), vec2(0.0, first.y))
+    };
+    let bar =
+        Rect::from_min_size(pos2(r.center().x - size.x / 2.0 - 12.0, r.top() + 12.0 + below), vec2(size.x + 24.0, size.y + 33.0 - types::SMALL.line));
     ux::shadow(&paint, bar, 8.0, p.shadow);
     paint.rect_filled(bar, 8.0, p.text);
     let at = bar.center() - size / 2.0;
