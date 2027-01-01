@@ -5,7 +5,9 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reaso
 use archforge_mof::{Obj, Store, Value, name_key};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, classifier_of, fail, id_of, name_of, no_element, refuse, refuse_unseen, set_name, short, text, uuid_of};
+use crate::commands::{
+    a_what, classifier_of, fail, id_of, live_element_of, name_of, no_element, refuse, refuse_unseen, set_name, short, text, uuid_of,
+};
 use crate::{ASSOCIATION, PROPERTY, association, package, property, typed_element};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -174,6 +176,9 @@ fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, Comm
     for v in items {
         let id = v.as_str().ok_or_else(|| refuse_unseen(key, "every id must be a string"))?;
         let c = archforge_mof::Uuid::parse(id).and_then(|u| store.by_uuid(u)).filter(|o| store.is_alive(*o)).ok_or_else(|| no_element(key, id))?;
+        if let Some(refused) = crate::participations::nary_refusal(store, key, c) {
+            return Err(refused);
+        }
         if !store.class_of(c).is_ok_and(crate::is_classifier) {
             return Err(refuse_unseen(key, format!("{} is {}; an association's ends are classes and interfaces", short(id), a_what(store, c))));
         }
@@ -183,6 +188,14 @@ fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, Comm
         out.push(c);
     }
     Ok(out)
+}
+
+fn nary_class(store: &Store, p: &Params) -> Result<Obj, CommandError> {
+    let taker = live_element_of(store, p, "class")?;
+    match crate::participations::nary_refusal(store, "class", taker) {
+        Some(refused) => Err(refused),
+        None => classifier_of(store, p, "class"),
+    }
 }
 
 fn nary_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
@@ -244,7 +257,7 @@ fn add_nary(ctx: &mut C<'_>, p: &Params) -> R {
 
 fn add_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = nary_of(ctx.doc, p, "association")?;
-    let c = classifier_of(ctx.doc, p, "class")?;
+    let c = nary_class(ctx.doc, p)?;
     if let Some(refused) = crate::relations::association_end_refusal(ctx.doc, "class", End::Any, c) {
         return Err(refused);
     }
@@ -345,7 +358,7 @@ fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision_if_given(ctx, p)?;
     let a = nary_of(ctx.doc, p, "association")?;
     let (_, end) = end_at(ctx.doc, a, p, "end")?;
-    let c = classifier_of(ctx.doc, p, "class")?;
+    let c = nary_class(ctx.doc, p)?;
     if let Some(refused) = crate::relations::association_end_refusal(ctx.doc, "class", End::Any, c) {
         return Err(refused);
     }
@@ -375,7 +388,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Association"],
             None,
             concat!(
-                "classes: array; the ids of the classes or interfaces at its ends, 3 to 32, in order; one given twice has two ends, told apart by their roles; never an enumeration, a data type or a primitive type; it goes in the first one's package\n",
+                "classes: array; the ids of the classes or interfaces at its ends, 3 to 32, in order; one given twice has two ends, told apart by their roles; never an enumeration, a data type, a primitive type, an actor or a use case; it goes in the first one's package\n",
                 "name: string = \"\"; the association's name, or nothing; each end's role is its class's name with a lower-case first letter (customer, customer2 for a second end there) and its multiplicity *, navigable from none and no aggregation, until set with uml.association.set-end"
             ),
             crate::members::has_classes,
@@ -388,7 +401,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "association: string; the id of an n-ary association, of three ends or more; a binary one takes no third end\n",
-                "class: string; the id of the class or interface at the new end; one at another end already is fine; never an enumeration, a data type or a primitive type\n",
+                "class: string; the id of the class or interface at the new end; one at another end already is fine; never an enumeration, a data type, a primitive type, an actor or a use case\n",
                 "role: string?; the new end's role, free among its ends' roles whatever the case; left out, its class's name with a lower-case first letter, numbered when taken"
             ),
             has_nary,
@@ -415,7 +428,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "association: string; the id of an n-ary association\n",
                 "end: integer, 0..31; which end, by its place among the ends from 0\n",
-                "class: string; the id of the class or interface the end moves to; one at another end already is fine; never an enumeration, a data type or a primitive type; the end's legs follow it on every diagram, and what the ends subset or redefine that the rules no longer allow is dropped, listed under dropped\n",
+                "class: string; the id of the class or interface the end moves to; one at another end already is fine; never an enumeration, a data type, a primitive type, an actor or a use case; the end's legs follow it on every diagram, and what the ends subset or redefine that the rules no longer allow is dropped, listed under dropped\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_nary,

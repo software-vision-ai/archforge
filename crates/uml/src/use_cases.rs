@@ -301,6 +301,9 @@ fn subject_add(ctx: &mut C<'_>, p: &Params) -> R {
         let said = format!("{} is a subject of {} already", name_or_id(ctx.doc, subject), name_of(ctx.doc, goal));
         return Err(refuse_unseen("subject", said));
     }
+    if let Some(problem) = crate::participations::subject_problem(ctx.doc, goal, subject) {
+        return Err(problem.refusal(ctx.doc, "subject", goal, subject));
+    }
     ctx.doc.push(goal, use_case::SUBJECT, Value::Ref(subject)).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
 }
@@ -374,7 +377,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add subject",
             &["Use case"],
             None,
-            "use_case: string; the use case's id; its owner stays\nsubject: string; the id of a class or a component that offers it, not a subject of it yet",
+            "use_case: string; the use case's id; its owner stays\nsubject: string; the id of a class or a component that offers it, not a subject of it yet; refused while the use case is associated with another one of that subject, which UML rules out",
             has_packages,
             subject_add
         ),

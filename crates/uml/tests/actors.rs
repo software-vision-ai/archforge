@@ -412,7 +412,6 @@ fn an_actor_is_refused_as_an_actor_where_something_else_is_asked() {
         ("uml.relationship.reconnect", json!({ "relationship": general, "end": "target", "class": actor, "expected_revision": at })),
         ("uml.relationship.reconnect", json!({ "relationship": uses, "end": "source", "class": actor, "expected_revision": at })),
         ("uml.relationship.reconnect", json!({ "relationship": realizes, "end": "source", "class": actor, "expected_revision": at })),
-        ("uml.relationship.list", json!({ "class": actor })),
         ("uml.generalization-set.list", json!({ "of": actor })),
         ("uml.generalization-set.add", json!({ "generalizations": [actor], "name": "by kind" })),
         ("uml.class.get", json!({ "class": actor })),
@@ -469,7 +468,6 @@ fn an_actor_is_refused_as_an_actor_before_there_is_a_class() {
     let at = revision(&s);
     let packaged = [
         ("uml.dependency.add", json!({ "client": student, "supplier": member })),
-        ("uml.relationship.list", json!({ "class": member })),
         ("uml.generalization-set.list", json!({ "of": member })),
         ("uml.object.add", json!({ "package": services, "name": "ada", "classifiers": [member] })),
         ("uml.constraint.add", json!({ "context": member, "expression": "x" })),

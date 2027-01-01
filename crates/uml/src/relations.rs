@@ -9,8 +9,9 @@ use crate::commands::{
 };
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::package_relationships::Checks;
+use crate::participations;
 use crate::{
-    ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
     PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, extend, generalization, include,
     interface_realization, package, property, substitution, typed_element, use_case,
 };
@@ -194,17 +195,19 @@ fn upper(store: &Store, end: Obj) -> Option<u64> {
     }
 }
 
+pub(crate) fn association_at(store: &Store, end: Obj) -> Option<Obj> {
+    let owner = || {
+        let held = store.container(end).ok().flatten();
+        held.filter(|(o, p)| *p == association::OWNED_END && store.class_of(*o).is_ok_and(crate::is_association)).map(|(o, _)| o)
+    };
+    one(store, end, property::ASSOCIATION).or_else(owner)
+}
+
 pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
     let mut out = Vec::new();
     for (src, prop) in store.referrers(c) {
         let r = if prop == typed_element::TYPE && store.class_of(src).ok() == Some(PROPERTY) {
-            let owner = store
-                .container(src)
-                .ok()
-                .flatten()
-                .filter(|(o, p)| *p == association::OWNED_END && store.class_of(*o).is_ok_and(crate::is_association))
-                .map(|(o, _)| o);
-            one(store, src, property::ASSOCIATION).or(owner)
+            association_at(store, src)
         } else if [
             generalization::GENERAL,
             dependency::CLIENT,
@@ -233,10 +236,22 @@ pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
     out
 }
 
-fn class_in_package(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
-    let c = classifier_of(store, p, key)?;
-    let pkg = crate::nesting::home_package(store, c).ok_or_else(|| refuse_unseen(key, format!("the {} is in no package", what(store, c))))?;
-    Ok((c, pkg))
+fn package_from(store: &Store, from: Obj) -> Result<Obj, CommandError> {
+    crate::nesting::home_package(store, from).ok_or_else(|| refuse_unseen("from", format!("the {} is in no package", what(store, from))))
+}
+
+fn association_types(store: &Store, p: &Params) -> Result<[Obj; 2], CommandError> {
+    let (from, to) = (participations::end_of(store, p, "from")?, participations::end_of(store, p, "to")?);
+    if let Some(problem) = participations::join_problem(store, from, to) {
+        return Err(problem.refusal(store, "to", from, to));
+    }
+    if ![from, to].iter().any(|o| participations::takes_part(store, *o)) {
+        for (key, end) in [("from", End::Source), ("to", End::Target)] {
+            let c = classifier_of(store, p, key)?;
+            association_end_refusal(store, key, end, c).map_or(Ok(()), Err)?;
+        }
+    }
+    Ok([from, to])
 }
 
 fn check_name(name: &str) -> Result<(), CommandError> {
@@ -283,25 +298,27 @@ pub(crate) fn association_end_refusal(store: &Store, key: &str, end: End, c: Obj
 }
 
 fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
-    let (from, pkg) = class_in_package(ctx.doc, p, "from")?;
-    let to = classifier_of(ctx.doc, p, "to")?;
-    for (key, end, c) in [("from", End::Source, from), ("to", End::Target, to)] {
-        if let Some(refused) = association_end_refusal(ctx.doc, key, end, c) {
-            return Err(refused);
-        }
-    }
+    let mut types = association_types(ctx.doc, p)?;
+    let pkg = package_from(ctx.doc, types[0])?;
+    let participation = participations::takes_part(ctx.doc, types[0]);
     let kind = match text(p, "kind") {
         "" => "association",
         k if ASSOCIATION_KINDS.contains(&k) => k,
         k => return Err(refuse_unseen("kind", format!("{k:?} is not one of {}", ASSOCIATION_KINDS.join(", ")))),
     };
+    if participation && kind != "association" {
+        return Err(participations::plain_refusal("kind"));
+    }
+    if participation && ctx.doc.class_of(types[1]).ok() == Some(ACTOR) {
+        types.reverse();
+    }
     let name = text(p, "name");
     check_name(name)?;
     let a = ctx.doc.create(ASSOCIATION).map_err(fail)?;
     set_name(ctx.doc, a, name)?;
     ctx.doc.push(pkg, package::PACKAGED_ELEMENT, Value::Ref(a)).map_err(fail)?;
     let mut ends = Vec::new();
-    for ty in [from, to] {
+    for ty in types {
         let end = ctx.doc.create(PROPERTY).map_err(fail)?;
         ctx.doc.set(end, typed_element::TYPE, Value::Ref(ty)).map_err(fail)?;
         ctx.doc.push(a, association::MEMBER_END, Value::Ref(end)).map_err(fail)?;
@@ -345,8 +362,9 @@ fn association_class_end_refusal(store: &Store, key: &str, end: End, c: Obj, ac:
 }
 
 fn association_class_add(ctx: &mut C<'_>, p: &Params) -> R {
-    let (from, pkg) = class_in_package(ctx.doc, p, "from")?;
-    let to = classifier_of(ctx.doc, p, "to")?;
+    let from = participations::end_of(ctx.doc, p, "from")?;
+    let pkg = package_from(ctx.doc, from)?;
+    let to = participations::end_of(ctx.doc, p, "to")?;
     for (key, end, c) in [("from", End::Source, from), ("to", End::Target, to)] {
         if let Some(refused) = association_class_end_refusal(ctx.doc, key, end, c, None) {
             return Err(refused);
@@ -841,6 +859,14 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
             .position(|w| *w == k)
             .ok_or_else(|| refuse_unseen("aggregation", format!("{k:?} is not one of {}", AGGREGATIONS.join(", "))))?,
     };
+    if participations::of(ctx.doc, a).is_some() {
+        if kind != 0 && kind != aggregation(ctx.doc, end) {
+            return Err(participations::plain_refusal("aggregation"));
+        }
+        if p.bool("navigable") == Some(true) && !crate::figures::navigable(ctx.doc, a, end) {
+            return Err(participations::plain_refusal("navigable"));
+        }
+    }
     if kind != 0 && aggregation(ctx.doc, other) != 0 {
         return Err(refuse("aggregation", "the other end aggregates already: only the part's end can").because(Reason::OtherEndAggregates));
     }
@@ -972,6 +998,17 @@ fn wrong_end(store: &Store, which: &str, end: Obj, needs: &str) -> String {
     format!("the realization's existing {which} end {id} is of kind {is}; it must be {needs}")
 }
 
+fn association_move_refusal(store: &Store, p: &Params, a: Obj, c: Obj, [end, other]: [Obj; 2], at: End) -> Option<CommandError> {
+    let [was, stays] = [end, other].map(|e| one(store, e, typed_element::TYPE));
+    if ![was, stays, Some(c)].into_iter().flatten().any(|o| participations::takes_part(store, o)) {
+        return match classifier_of(store, p, "class") {
+            Ok(c) => association_end_refusal(store, "class", at, c),
+            Err(refused) => Some(refused),
+        };
+    }
+    participations::move_problem(store, a, end, c).map(|problem| problem.refusal(store, "class", c, stays.unwrap_or(c)))
+}
+
 fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision_if_given(ctx, p)?;
     let key = "relationship";
@@ -996,22 +1033,24 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let c = if class == DEPENDENCY {
         dependency_end(ctx.doc, p, "class", if source { End::Source } else { End::Target })?
+    } else if crate::is_association(class) {
+        participations::end_of(ctx.doc, p, "class")?
     } else {
         classifier_of(ctx.doc, p, "class")?
     };
     let mut dropped: Vec<Json> = Vec::new();
     if crate::is_association(class) {
-        let end = if source { End::Source } else { End::Target };
-        let refused = if class == ASSOCIATION_CLASS {
-            association_class_end_refusal(ctx.doc, "class", end, c, Some(r))
-        } else {
-            association_end_refusal(ctx.doc, "class", end, c)
-        };
-        if let Some(refused) = refused {
+        let at = if source { End::Source } else { End::Target };
+        if class == ASSOCIATION_CLASS
+            && let Some(refused) = association_class_end_refusal(ctx.doc, "class", at, c, Some(r))
+        {
             return Err(refused);
         }
         let ends = ends_of(ctx.doc, r, key)?;
-        let end = ends[if source { 0 } else { 1 }];
+        let (end, other) = if source { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
+        if class == ASSOCIATION {
+            association_move_refusal(ctx.doc, p, r, c, [end, other], at).map_or(Ok(()), Err)?;
+        }
         if let Some(refused) = crate::objects::retype_refusal(ctx.doc, "class", end, Some(c)) {
             return Err(refused);
         }
@@ -1193,7 +1232,7 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
     let at = ctx.revision();
     let store = &*ctx.doc;
     let listed = match (p.str("class"), p.str("package")) {
-        (Some(_), None) => relationships_of(store, classifier_of(store, p, "class")?),
+        (Some(_), None) => relationships_of(store, participations::end_of(store, p, "class")?),
         (None, Some(_)) => crate::package_relationships::relationships_of(store, id_of(store, p, "package", PACKAGE, "a package")?),
         (Some(_), Some(_)) => return Err(refuse_unseen("package", "give a class or a package, not both")),
         (None, None) => return Err(refuse_unseen("class", "give a class or a package whose relationships to list")),
@@ -1215,11 +1254,11 @@ macro_rules! end_lines {
     () => {
         concat!(
             "association: string; the association's or association class's id\n",
-            "end: integer, 0..31; which end, 0 at the class or interface it was drawn from, 1 at the other; an n-ary association's end by its place among its ends from 0; every other field left out keeps what the end has, and clearing is said explicitly\n",
+            "end: integer, 0..31; which end, 0 at the class or interface it was drawn from, 1 at the other; between an actor and a use case 0 at the actor; an n-ary association's end by its place among its ends from 0; every other field left out keeps what the end has, and clearing is said explicitly\n",
             "role: string?; the end's role name, \"\" for none; never another end's role whatever the case; an association class's end never takes one of its attributes' names; left out, kept\n",
             "multiplicity: string?; 1, 0..1, *, 1..*, 2..5, \"\" for none; left out, kept\n",
-            "navigable: bool?; the association navigates to this end; never the whole's end of an aggregation or composition; left out, kept\n",
-            "aggregation: string?, none|shared|composite; this end is a part of the other end's class, shared or composed; an n-ary association's ends take none; left out, kept\n",
+            "navigable: bool?; the association navigates to this end; never the whole's end of an aggregation or composition, and never set between an actor and a use case; left out, kept\n",
+            "aggregation: string?, none|shared|composite; this end is a part of the other end's class, shared or composed; an n-ary association's ends and one between an actor and a use case take none; left out, kept\n",
             "static: bool?; belongs to the class, not its instances; left out, kept\n",
             kept_modifier_lines!()
         )
@@ -1234,9 +1273,9 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Association"],
             None,
             concat!(
-                "from: string; the id of the class or interface it is drawn from, the whole of an aggregation or composition; never an enumeration, a data type or a primitive type\n",
-                "to: string; the id of the class or interface it is drawn to, the part of an aggregation or composition; never an enumeration, a data type or a primitive type\n",
-                "kind: string = \"association\", association|directed|aggregation|composition; directed navigates only to the second class\n",
+                "from: string; the id of the class or interface it is drawn from, the whole of an aggregation or composition, or of an actor or a use case, whose package the association goes into; never an enumeration, a data type or a primitive type\n",
+                "to: string; the id of the class or interface it is drawn to, the part of an aggregation or composition; never an enumeration, a data type or a primitive type; an actor goes only with a use case and a use case only with an actor, either one as from, each pair once, and the answer's first end is always the actor's; any other pair with one of them is refused, saying whether UML allows it\n",
+                "kind: string = \"association\", association|directed|aggregation|composition; directed navigates only to the second class; an actor and a use case take only association\n",
                 "name: string = \"\"; the association's name, or nothing"
             ),
             crate::members::has_classes,
@@ -1257,8 +1296,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Association class"],
             None,
             concat!(
-                "from: string; the id of the class it is drawn from, in whose package it goes; a class or an association class, never an interface, an enumeration, a data type or a primitive type\n",
-                "to: string; the id of the class it is drawn to; a class or an association class, never an interface, an enumeration, a data type or a primitive type\n",
+                "from: string; the id of the class it is drawn from, in whose package it goes; a class or an association class, never an interface, an enumeration, a data type, a primitive type, an actor or a use case\n",
+                "to: string; the id of the class it is drawn to; a class or an association class, never an interface, an enumeration, a data type, a primitive type, an actor or a use case\n",
                 "name: string = \"\"; its name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and association classes), or nothing; its ends have no roles or multiplicities and navigate to neither class until set with uml.association.set-end, and its attributes and operations are added as a class's"
             ),
             crate::members::has_classes,
@@ -1337,7 +1376,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "relationship: string; the association's, generalization's, dependency's, interface realization's, association class's or template binding's id\n",
                 "end: string, source|target; the end to move: the classifier it was drawn from (the specific one, the client, the implementing class, the bound element) or to\n",
-                "class: string; the id of the class, interface, enumeration, data type or primitive type the end moves to; an association's end never moves to an enumeration, a data type or a primitive type; a generalization in a generalization set keeps its ends, refused naming its sets; a generalization's end keeps its rules: an interface specializes only an interface, a class never one, an enumeration only an enumeration, a data type only a data type, a primitive type only a primitive type, a built-in type nothing, and the general end never moves onto a final classifier; a realization's source is a class and its target an interface, the class realizing it once; an association class's ends move only onto a class or another association class; a template binding's source moves onto another class, interface or data type of the template's kind, keeping its arguments, and its target onto another template only when every parameter of that one has a default (else uml.template-binding.set gives the template with its arguments); a moved association's ends drop what they subset or redefine that the rules no longer allow, listed under dropped in the result; a dependency's end moves onto a package as well, of the model, never so that it joins one client to one supplier that another dependency of just those two ends joins already; dropped back on the end it has, with its expected_revision and its kept ends checked as for any move, it changes nothing in the model and is selected\n",
+                "class: string; the id of the class, interface, enumeration, data type or primitive type the end moves to; an association's end never moves to an enumeration, a data type or a primitive type; between an actor and a use case, the actor's end moves only to another actor and the use case's only to another use case, never to a pair associated already; an association that a file has between other kinds keeps the kind at each end, a class and a component being one; refused when it would join two use cases with a subject in common; a generalization in a generalization set keeps its ends, refused naming its sets; a generalization's end keeps its rules: an interface specializes only an interface, a class never one, an enumeration only an enumeration, a data type only a data type, a primitive type only a primitive type, a built-in type nothing, and the general end never moves onto a final classifier; a realization's source is a class and its target an interface, the class realizing it once; an association class's ends move only onto a class or another association class; a template binding's source moves onto another class, interface or data type of the template's kind, keeping its arguments, and its target onto another template only when every parameter of that one has a default (else uml.template-binding.set gives the template with its arguments); a moved association's ends drop what they subset or redefine that the rules no longer allow, listed under dropped in the result; a dependency's end moves onto a package as well, of the model, never so that it joins one client to one supplier that another dependency of just those two ends joins already; dropped back on the end it has, with its expected_revision and its kept ends checked as for any move, it changes nothing in the model and is selected\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed to move a dependency's end, refused when left out, null or not the revision the model is at; for any other relationship checked whenever given, and left out or null not checked"
             ),
             has_reconnect_ends,
@@ -1349,7 +1388,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding"],
             None,
             concat!(
-                "class: string?; the class's, interface's, enumeration's, data type's, primitive type's or association class's id; give it or package, not both\n",
+                "class: string?; the class's, interface's, enumeration's, data type's, primitive type's, association class's, actor's, use case's or component's id; give it or package, not both\n",
                 "package: string?; a package's id, to list its imports, those it holds and those that import it, its merges, those it holds and those that merge it, and its dependencies either way; give it or class, not both"
             ),
             has_related,

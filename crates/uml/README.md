@@ -14,9 +14,10 @@ object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core t
 with their attributes and operations; skills on packages, classes, attributes and operations,
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
-type and no classifier of an object, a relationship, a constraint or a nesting, so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
+type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `use_cases::{specs, all, owned, classifier_owner, subjects, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
-possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
+`participations::{of, between, takes_part, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -252,7 +253,8 @@ change against the merges it affects (those whose packages hold, at any depth, w
 that refers to what it changed, then every merge reaching their receiving packages through merges): it refuses, about no
 parameter, with nothing kept and no undo step, only a merge the change left breaking C1–C3 that the change broke
 (`package_relationships::merge_containment` for a package placed under another) and an affected receiving package whose
-rules can no longer be checked within their limits, as `Reason::ResourceLimit`; a model with no merges does no merge work,
+rules can no longer be checked within their limits, as `Reason::ResourceLimit`; before that it refuses a change that gives two associated
+use cases a subject in common (see *Participations*); a model with no merges does no merge work,
 and every other merge rule broken is answered in the status and findings; `uml.package-merge.findings` (AR-628), a query,
 lists a page of the merge `relationship`'s findings, checked as `.add` checks them, from the start or from a `cursor`
 (`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
@@ -720,13 +722,36 @@ removal refused, asked of the removal's own checks (`commands::removal_refusal`)
 or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
 owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
 UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other. It is no member
-of `CLASSIFIERS`, so it types nothing and joins no relationship, object, template, constraint or skill, and the
+of `CLASSIFIERS`, so it types nothing and joins no object, template, constraint or skill, and no relationship between classes, and the
 `uml.nested.*` and `uml.classifier.*` commands do not take it. What walks what a classifier holds reads
 `nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
 classifiers alone; `nesting::owners` gives all owners of an element from the root down, whichever way each holds the next.
 Removing a classifier removes the use cases inside it at any depth with the includes and extends at them; removing a
 package hands them up. A use case diagram shows one as an ellipse, `card` giving its name in `Tone::Ellipse` and `outline` the curve, and every
 other kind refuses it; a figure is a node like any other, so a move to another owner leaves it as it is.
+
+**Participations** (AR-977). An actor takes part in a use case through a plain UML `Association` of the two, which
+`uml.association.add` makes from either one: it goes into the home package of the element it was made from, and its first end is
+always the actor's, so that every reader gives the two in one order. `participations::of` reads one whichever end a file has first.
+One function answers each question before an edit, for the commands and for an interface alike, as a `Problem` that gives its
+English sentence (`why`) and its typed reason (`reason`): `join_problem` whether two elements may be associated, `move_problem`
+whether an end may go onto an element, `subject_problem` whether a subject would be one that two associated use cases have in
+common. None of them speaks about two elements of which neither is an actor or a use case: those keep the rules of an
+association between classes.
+
+UML lets an actor be associated with use cases, components and classes alone (18.2.1.4), and an actor and a use case join only
+associations of two ends. It lets a use case be associated with any other classifier, but never with a use case of the same subject
+(18.2.5.6). Archforge makes only associations of an actor and a use case, one for each pair, without a direction or an aggregation;
+what it refuses says whether UML forbids it (`ParticipationRule::ActorPartner`, `TwoEnds`) or Archforge does not make it
+(`OnlyActorWithGoal`, `Plain`). The associations that a file has beyond that stay, are read, renamed, described and deleted as any other, and
+an end of one moves onto an element of its own kind, a class and a component being one kind (`KeepsKind`).
+
+Two associated use cases never get a subject in common. `uml.use-case.subject.add`, `uml.association.add` and
+`uml.relationship.reconnect` refuse it about their own parameter, and `revalidation::commit_check` reads each finished change, a
+batch as a whole, so that no other way of writing a subject or an end passes. It looks only at the associations whose ends or whose
+use cases' subjects the change touched, and refuses only what was not so before, so a file that breaks the rule opens, takes every
+edit beside it and can be repaired. A merge of two branches is not an edit: it keeps what both branches wrote, also where
+that gives two associated use cases a common subject, which is then such a file.
 
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`
@@ -1057,7 +1082,10 @@ edited with undo and redo, and its ends reconnected; an argument's removal refus
 gone with its bound element or its template; rows read back identical; the sweep. `tests/profiles.rs` (AR-134): profiles and stereotypes made, extending and owning properties, one undo step each; unsupported metaclasses and property types refused; a profile applied and unapplied; unapplying, removing and moving refused while stereotype applications use them, the uses counted; the library out of types and reads; a profile's names a package's; rows read back identical; the profile's diagram; the sweep; and (AR-135) stereotypes applied and unapplied one step each, the picker's offers and refusals, every extended kind, values read by type and multiplicity, defaults apart from values set, cards, members and lines, each diagram's values choice, nothing lost unseen, rows read back through moves, and the sweep. `tests/qualifiers.rs` (AR-127): qualifiers added, edited, moved and removed, each one undo
 step; a duplicate name and the other wrong edits refused, changing nothing; a built-in type or the
 model's own; kept apart from attributes and roles and gone with their association; kept through
-renaming and reconnecting; the box on two diagrams; rows read back identical; the sweep. `tests/nary_associations.rs` (AR-128):
+renaming and reconnecting; the box on two diagrams; rows read back identical; the sweep. `tests/participations.rs` (AR-977): an
+actor and a use case associated from either side; every pair of kinds made or refused with its sort of reason; what a file has beyond
+that kept; either end moved; a common subject refused however it is written, and a file that has one repaired.
+`tests/nary_associations.rs` (AR-128):
 made with three and four ends, each one undo step, and drawn as one; too few ends and a data type refused; a class at two
 ends with different roles; no aggregation on an n-ary end; ends added, removed and reconnected with their legs on two
 diagrams; removing one of three ends kept or made binary; Remove from this diagram apart from Delete from the model; a
