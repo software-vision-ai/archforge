@@ -1,19 +1,19 @@
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use archforge_mof::{Obj, Store, Value};
 
-use crate::grid::{Outline, Shape};
+use crate::figure::{limbs, stick_scale};
+use crate::grid::{Outline, Shape, exit_point};
 use crate::{Rect, Routing, diagram, edge, style};
 
 pub const MARGIN: f64 = 16.0;
 const BEND: f64 = 48.0;
 const REACH: f64 = 240.0;
 const SHARED: f64 = 8.0;
-const SLIDE: f64 = 0.25;
 const MAX_LINES: usize = 400;
 const CURVE_STEPS: usize = 24;
 const REMEMBERED: usize = 4096;
@@ -66,19 +66,36 @@ impl Side {
         matches!(self, Side::Left | Side::Right)
     }
 
-    fn meets(self, o: &Outline, (x, y): P) -> P {
-        let reach = if self.flat() { o.across(y) } else { o.down(x) };
+    fn along(self, r: &Rect) -> (f64, f64) {
+        if self.flat() { (r.y, r.height) } else { (r.x, r.width) }
+    }
+
+    fn span(self, o: &Outline) -> (f64, f64) {
+        if o.shape != Shape::Stick {
+            return self.along(&o.body);
+        }
+        let limbs = limbs(&o.body, stick_scale(&o.body));
+        match self {
+            Side::Left | Side::Right => (limbs.hands[0].1, 0.0),
+            Side::Top => (limbs.neck.0, 0.0),
+            Side::Bottom => o.name.last().map_or((limbs.feet[0].0, limbs.feet[1].0 - limbs.feet[0].0), |line| self.along(line)),
+        }
+    }
+
+    fn meets(self, o: &Outline, along: f64) -> P {
+        let reach = if self.flat() { o.across(along) } else { o.down(along) };
         let Some((low, high)) = reach else { return self.mid(&o.body, 0.5) };
         match self {
-            Side::Left => (low, y),
-            Side::Right => (high, y),
-            Side::Top => (x, low),
-            Side::Bottom => (x, high),
+            Side::Left => (low, along),
+            Side::Right => (high, along),
+            Side::Top => (along, low),
+            Side::Bottom => (along, high),
         }
     }
 
     fn port(self, o: &Outline, at: f64) -> P {
-        self.meets(o, self.mid(&o.body, at))
+        let (from, long) = self.span(o);
+        self.meets(o, from + long * at)
     }
 
     fn stub(self, o: &Outline, at: f64) -> P {
@@ -111,60 +128,37 @@ pub fn way_of(store: &Store, e: Obj) -> Way {
     }
 }
 
-pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, outline: impl Fn(Obj) -> Outline) -> HashMap<Obj, (f64, f64)> {
+pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl Fn(Obj) -> Rect) -> HashMap<Obj, (f64, f64)> {
     let ends = |x: Obj| {
         let at = |p| store.get(x, p).ok().and_then(|v| v.as_ref());
         at(edge::SOURCE).zip(at(edge::TARGET)).filter(|(a, b)| a != b && at(edge::ELEMENT).is_some())
     };
     let mut groups: HashMap<(Obj, Side), Vec<(f64, Obj, usize)>> = HashMap::new();
-    let mut outlines: HashMap<Obj, Outline> = HashMap::new();
-    let mut shaped: Vec<(Obj, [Obj; 2], bool)> = Vec::new();
+    let mut rects: HashMap<Obj, Rect> = HashMap::new();
+    let mut rect_of = |n: Obj| *rects.entry(n).or_insert_with(|| rect(n));
     for e in store.list(d, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|e| !hidden(*e)) {
         let Some((s, t)) = ends(e) else { continue };
-        let [(rs, ws), (rt, wt)] = [s, t].map(|n| {
-            let o = outlines.entry(n).or_insert_with(|| outline(n));
-            (o.extent(), o.is_whole())
-        });
+        let (rs, rt) = (rect_of(s), rect_of(t));
         for (end, own, other) in [(0, (s, rs), rt), (1, (t, rt), rs)] {
             if let Some((side, _)) = facing(&own.1, &other) {
                 let (cx, cy) = centre(&other);
-                groups.entry((own.0, side)).or_default().push((if side.flat() { cy } else { cx }, e, end));
-                if end == 0 && !ws && !wt {
-                    shaped.push((e, [s, t], side.flat()));
-                }
+                let along = if matches!(side, Side::Top | Side::Bottom) { cx } else { cy };
+                groups.entry((own.0, side)).or_default().push((along, e, end));
             }
         }
     }
     let mut out: HashMap<Obj, (f64, f64)> = HashMap::new();
-    let mut alone: HashSet<(Obj, usize)> = HashSet::new();
-    for ((n, side), mut group) in groups {
+    for mut group in groups.into_values() {
         group.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)).then(p.2.cmp(&q.2)));
-        let middle = outlines.get(&n).filter(|_| side.flat()).map_or(0.5, |o| o.level);
         let n = group.len();
         for (k, (_, e, end)) in group.into_iter().enumerate() {
-            let at = if n > 1 { 0.2 + 0.6 * k as f64 / (n - 1) as f64 } else { middle };
-            if n == 1 {
-                alone.insert((e, end));
-            }
+            let at = if n > 1 { 0.2 + 0.6 * k as f64 / (n - 1) as f64 } else { 0.5 };
             let slot = out.entry(e).or_insert((0.5, 0.5));
             if end == 0 {
                 slot.0 = at;
             } else {
                 slot.1 = at;
             }
-        }
-    }
-    for (e, ends, flat) in shaped {
-        let Some(at) = out.get_mut(&e) else { continue };
-        let span = |n: Obj| outlines.get(&n).map_or((0.0, 0.0), |o| if flat { (o.body.y, o.body.height) } else { (o.body.x, o.body.width) });
-        let [(from, long), (to, far)] = ends.map(span);
-        let source = ((to + far * at.1 - from) / long, at.0, long, alone.contains(&(e, 0)));
-        let target = ((from + long * at.0 - to) / far, at.1, far, alone.contains(&(e, 1)));
-        let slides = |(there, here, _, alone): (f64, f64, f64, bool)| alone && (there - here).abs() <= SLIDE;
-        if slides(target) && (target.2 >= source.2 || !slides(source)) {
-            at.1 = target.0;
-        } else if slides(source) {
-            at.0 = source.0;
         }
     }
     out
@@ -180,19 +174,42 @@ pub fn between(way: Way, from: &Outline, to: &Outline, at: (f64, f64), via: &[P]
     if !fine(from) || !fine(to) || via.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
         return Vec::new();
     }
-    match way {
+    let points = match way {
         Way::Straight => straight(from, to, via),
         _ if !via.is_empty() => through(from, to, via),
         Way::RightAngled => right_angled(from, to, at),
         Way::Avoiding => avoiding(from, to, at, boxes).unwrap_or_else(|| right_angled(from, to, at)),
         Way::Curved => curved(from, to, at),
+    };
+    let mut points = ended(points, to);
+    points.reverse();
+    let mut points = ended(points, from);
+    points.reverse();
+    points
+}
+
+fn ended(mut points: Vec<P>, o: &Outline) -> Vec<P> {
+    if o.is_card() {
+        return points;
     }
+    let met = points.windows(2).enumerate().find_map(|(i, leg)| Some((i, o.first_met(leg[0], leg[1])?)));
+    if let Some((i, at)) = met.filter(|(_, at)| !same(*at, points[0])) {
+        points.truncate(i + 1);
+        if !same(at, points[i]) {
+            points.push(at);
+        }
+    }
+    points
 }
 
 fn straight(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
-    let mut points = vec![centre(&from.body)];
+    let free = |o: &Outline, q: &P| o.is_card() || !o.holds(*q);
+    let ends = via.iter().position(|q| free(from, q)).zip(via.iter().rposition(|q| free(to, q)));
+    let via = ends.and_then(|(first, last)| via.get(first..=last)).unwrap_or_default();
+    let aim = |o: &Outline, toward: P| if o.shape == Shape::Stick { o.exit(toward) } else { centre(&o.body) };
+    let mut points = vec![aim(from, via.first().copied().unwrap_or(centre(&to.body)))];
     points.extend_from_slice(via);
-    points.push(centre(&to.body));
+    points.push(aim(to, via.last().copied().unwrap_or(centre(&from.body))));
     let n = points.len();
     points[0] = from.exit(points[1]);
     points[n - 1] = to.exit(points[n - 2]);
@@ -220,65 +237,101 @@ fn right_angled(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
     let Some((out, into)) = facing(&room, &far) else { return straight(from, to, &[]) };
     let (a, b) = (out.port(from, at.0), into.port(to, at.1));
     let (edge, other) = (out.mid(&room, 0.5), into.mid(&far, 0.5));
-    let points = if out.flat() {
-        let (top, bottom) = (from.body.y.max(to.body.y), (from.body.y + from.body.height).min(to.body.y + to.body.height));
-        if bottom - top >= SHARED {
-            let y = (top + bottom) / 2.0;
-            vec![out.meets(from, (a.0, y)), into.meets(to, (b.0, y))]
-        } else {
-            let mx = (edge.0 + other.0) / 2.0;
-            vec![a, (mx, a.1), (mx, b.1), b]
-        }
+    let points = if let Some(along) = shared(out.span(from), into.span(to)) {
+        vec![out.meets(from, along), into.meets(to, along)]
+    } else if out.flat() {
+        let mx = (edge.0 + other.0) / 2.0;
+        vec![a, (mx, a.1), (mx, b.1), b]
     } else {
-        let (left, right) = (from.body.x.max(to.body.x), (from.body.x + from.body.width).min(to.body.x + to.body.width));
-        if right - left >= SHARED {
-            let x = (left + right) / 2.0;
-            vec![out.meets(from, (x, a.1)), into.meets(to, (x, b.1))]
-        } else {
-            let my = (edge.1 + other.1) / 2.0;
-            vec![a, (a.0, my), (b.0, my), b]
-        }
+        let my = (edge.1 + other.1) / 2.0;
+        vec![a, (a.0, my), (b.0, my), b]
     };
     simplify(points)
 }
 
+fn shared(a: (f64, f64), b: (f64, f64)) -> Option<f64> {
+    let wide = |(from, long): (f64, f64)| if long > 0.0 { (from, from + long) } else { (from - SHARED / 2.0, from + SHARED / 2.0) };
+    let (one, other) = (wide(a), wide(b));
+    let (low, high) = (one.0.max(other.0), one.1.min(other.1));
+    let least = if a.1.min(b.1) > 0.0 { SHARED } else { SHARED - 1e-6 };
+    (high - low >= least).then_some((low + high) / 2.0)
+}
+
 fn through(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
-    let mut points = vec![facing_point(from, via[0])];
-    for &q in via {
-        let last = points[points.len() - 1];
-        points.push((q.0, last.1));
-        points.push(q);
+    let mut bends = vec![via[0]];
+    for &q in &via[1..] {
+        bends.push((q.0, bends[bends.len() - 1].1));
+        bends.push(q);
     }
-    let last = points[points.len() - 1];
-    let end = facing_point(to, last);
-    if (end.0 - last.0).abs() > 1e-9 && (end.1 - last.1).abs() > 1e-9 {
-        points.push(if on_a_flank(to, end) { (last.0, end.1) } else { (end.0, last.1) });
-    }
-    points.push(end);
+    let last = bends[bends.len() - 1];
+    let mut points = if from.is_card() {
+        let start = facing_point(&from.body, via[0]);
+        vec![start, (via[0].0, start.1)]
+    } else {
+        arriving(from, via[0], bends.iter().copied().find(|q| !same(*q, via[0])))
+    };
+    let end = if to.is_card() {
+        entering(&to.body, last)
+    } else {
+        let mut way = arriving(to, last, bends.iter().rev().copied().find(|q| !same(*q, last)));
+        way.reverse();
+        way
+    };
+    points.extend(bends);
+    points.extend(end);
     simplify(points)
 }
 
-fn on_a_flank(o: &Outline, (x, y): P) -> bool {
-    let body = &o.body;
-    match o.shape {
-        Shape::Box => o.name.iter().chain([body]).any(|r| (x - r.x).abs() < 1e-9 || (x - (r.x + r.width)).abs() < 1e-9),
-        Shape::Ellipse => {
-            let (cx, cy) = centre(body);
-            (x - cx).abs() * body.height >= (y - cy).abs() * body.width
-        }
+fn entering(r: &Rect, last: P) -> Vec<P> {
+    let end = facing_point(r, last);
+    if (end.0 - last.0).abs() <= 1e-9 || (end.1 - last.1).abs() <= 1e-9 {
+        return vec![end];
     }
+    let flank = (end.0 - r.x).abs() < 1e-9 || (end.0 - (r.x + r.width)).abs() < 1e-9;
+    vec![if flank { (last.0, end.1) } else { (end.0, last.1) }, end]
 }
 
-fn facing_point(o: &Outline, q: P) -> P {
-    let r = o.extent();
+fn facing_point(r: &Rect, q: P) -> P {
     let inside_x = q.0 > r.x && q.0 < r.x + r.width;
     let inside_y = q.1 > r.y && q.1 < r.y + r.height;
     match (inside_x, inside_y) {
-        (true, false) => o.down(q.0).map(|(top, bottom)| (q.0, if q.1 < r.y { top } else { bottom })),
-        (false, true) => o.across(q.1).map(|(left, right)| (if q.0 < r.x { left } else { right }, q.1)),
-        _ => None,
+        (true, false) => (q.0, if q.1 <= r.y { r.y } else { r.y + r.height }),
+        (false, true) => (if q.0 <= r.x { r.x } else { r.x + r.width }, q.1),
+        _ => exit_point(r, q),
     }
-    .unwrap_or_else(|| o.exit(q))
+}
+
+fn arriving(o: &Outline, q: P, before: Option<P>) -> Vec<P> {
+    let beside = |reach: Option<(f64, f64)>, at: f64| reach.and_then(|(low, high)| if at <= low { Some(low) } else { (at >= high).then_some(high) });
+    let level = beside(o.across(q.1), q.0).map(|x| vec![q, (x, q.1)]);
+    let upright = beside(o.down(q.0), q.1).map(|y| vec![q, (q.0, y)]);
+    let to_side = |side: Side| {
+        let end = side.port(o, 0.5);
+        vec![q, if side.flat() { (q.0, end.1) } else { (end.0, q.1) }, end]
+    };
+    let ways = level.into_iter().chain(upright).chain(SIDES.map(to_side)).map(|way| ended(way, o));
+    let worth = |way: &Vec<P>| {
+        let all: Vec<P> = before.into_iter().chain(way.iter().copied()).collect();
+        let legs: Vec<P> = all.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1)).filter(|leg| !same(*leg, (0.0, 0.0))).collect();
+        let (mut back, mut turns) = (0usize, 0usize);
+        for w in legs.windows(2) {
+            let (along, across) = (w[0].0 * w[1].0 + w[0].1 * w[1].1, w[0].0 * w[1].1 - w[0].1 * w[1].0);
+            back += usize::from(across.abs() <= 1e-9 && along < 0.0);
+            turns += usize::from(across.abs() > 1e-9);
+        }
+        (back, turns, legs.iter().map(|leg| leg.0.abs() + leg.1.abs()).sum::<f64>())
+    };
+    let best = ways.min_by(|a, b| {
+        let (a, b) = (worth(a), worth(b));
+        (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))
+    });
+    let mut way = best.unwrap_or_default();
+    way.reverse();
+    way
+}
+
+fn same(a: P, b: P) -> bool {
+    (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
 }
 
 fn curved(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
@@ -302,7 +355,7 @@ fn curved(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
 fn simplify(points: Vec<P>) -> Vec<P> {
     let mut out: Vec<P> = Vec::with_capacity(points.len());
     for q in points {
-        if out.last().is_some_and(|l| (l.0 - q.0).abs() < 1e-9 && (l.1 - q.1).abs() < 1e-9) {
+        if out.last().is_some_and(|l| same(*l, q)) {
             continue;
         }
         if out.len() >= 2 {
@@ -383,7 +436,7 @@ fn avoiding(source: &Outline, target: &Outline, at: (f64, f64), boxes: &[Rect]) 
         at.0.to_bits().hash(&mut h);
         at.1.to_bits().hash(&mut h);
         for o in [source, target] {
-            (o.shape == Shape::Ellipse, o.name.len()).hash(&mut h);
+            (o.shape as u8, o.name.len()).hash(&mut h);
         }
         for r in [&source.body, &target.body].into_iter().chain(&source.name).chain(&target.name).chain(&walls) {
             for v in [r.x, r.y, r.width, r.height] {

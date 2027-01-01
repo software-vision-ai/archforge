@@ -186,7 +186,6 @@ pub enum Tone {
 }
 
 pub const STICK_SIZE: (f32, f32) = (44.0, 74.0);
-pub const STICK_ARMS: f32 = 32.0;
 pub const STICK_LINE: f32 = 2.0;
 pub const STICK_NAME_GAP: f32 = 12.0;
 pub const STICK_NAME_SIZE: f32 = 15.0;
@@ -199,6 +198,7 @@ const STICK_LEAST: f32 = 8.0;
 const STICK_NAME_SHARE: f32 = 0.72;
 const STICK_LINE_SHARE: f32 = 0.4;
 const STICK_NARROW: f32 = 30.0;
+const STICK_HEAD: f64 = 9.0;
 
 const STEPS: f64 = 64.0;
 
@@ -232,6 +232,32 @@ pub fn stick(name: &str, at: &Rect) -> Stick {
     let under = |i: usize| top + f64::from(fh + gap) + f64::from(line) * i as f64;
     let boxed = |(i, text): (usize, &String)| centred((reckoned(text) * small).min(wide), under(i), line);
     Stick { figure: centred(fw, top, fh), name: lines.iter().enumerate().map(boxed).collect(), scale: small, width: w }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limbs {
+    pub head: Rect,
+    pub neck: (f64, f64),
+    pub hip: (f64, f64),
+    pub hands: [(f64, f64); 2],
+    pub feet: [(f64, f64); 2],
+}
+
+pub fn stick_scale(figure: &Rect) -> f64 {
+    figure.height / f64::from(STICK_SIZE.1)
+}
+
+pub fn limbs(figure: &Rect, scale: f64) -> Limbs {
+    let ((x, y), (wide, high)) = (figure.center(), STICK_SIZE);
+    let at = |px: f64, py: f64| (x + (px - f64::from(wide) / 2.0) * scale, y + (py - f64::from(high) / 2.0) * scale);
+    let ((left, top), across) = (at(22.0 - STICK_HEAD, 12.0 - STICK_HEAD), 2.0 * STICK_HEAD * scale);
+    Limbs {
+        head: Rect::new(left, top, across, across),
+        neck: at(22.0, 21.0),
+        hip: at(22.0, 48.0),
+        hands: [at(3.0, 32.0), at(41.0, 32.0)],
+        feet: [at(6.0, 72.0), at(38.0, 72.0)],
+    }
 }
 
 pub fn stick_name_lines(name: &str, width: f32) -> usize {

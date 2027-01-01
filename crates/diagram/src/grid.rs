@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{Obj, Store, Value};
 
+use crate::figure::{Limbs, limbs, stick_scale};
+use crate::route::P;
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
 use crate::{DiagramView, LineRole, ProjectView, diagram, edge, node, node_tree, point};
 
@@ -10,6 +12,8 @@ pub const EDGE_TOLERANCE: f64 = 4.0;
 const MAX_STEPS: usize = 1024;
 const MAX_VIEW_CELLS: i64 = 4096;
 const LIMIT: f64 = 2.0 * MAX_COORD / CELL;
+const HAND: f64 = 3.0;
+const CLOSE: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
@@ -77,19 +81,20 @@ pub struct Visible {
 pub enum Shape {
     Box,
     Ellipse,
+    Stick,
 }
 
 impl Shape {
     pub fn contains(self, at: &Rect, px: f64, py: f64) -> bool {
         match self {
-            Shape::Box => at.contains(px, py),
+            Shape::Box | Shape::Stick => at.contains(px, py),
             Shape::Ellipse => chord(at, py).is_some_and(|wide| (px - at.center().0).abs() <= wide / 2.0),
         }
     }
 
     pub fn meets(self, at: &Rect, area: &Rect) -> bool {
         match self {
-            Shape::Box => at.intersects(area),
+            Shape::Box | Shape::Stick => at.intersects(area),
             Shape::Ellipse => {
                 let (x, y) = at.center();
                 self.contains(at, x.max(area.x).min(area.x + area.width), y.max(area.y).min(area.y + area.height))
@@ -100,6 +105,16 @@ impl Shape {
     pub fn exit(self, at: &Rect, toward: (f64, f64)) -> (f64, f64) {
         match self {
             Shape::Box => exit_point(at, toward),
+            Shape::Stick => {
+                let limbs = limbs(at, stick_scale(at));
+                let ((x, y), right) = (at.center(), usize::from(toward.0 >= at.center().0));
+                let (dx, dy) = ((toward.0 - x).abs(), toward.1 - y);
+                match () {
+                    () if dx * at.height >= dy.abs() * at.width => limbs.hands[right],
+                    () if dy < 0.0 => Shape::Ellipse.exit(&limbs.head, toward),
+                    () => limbs.feet[right],
+                }
+            }
             Shape::Ellipse => {
                 let (x, y) = at.center();
                 let (dx, dy) = (toward.0 - x, toward.1 - y);
@@ -120,15 +135,55 @@ pub struct Outline {
     pub body: Rect,
     pub shape: Shape,
     pub name: Vec<Rect>,
-    pub level: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Part {
+    Area(Rect),
+    Oval(Rect),
+    Stroke(P, P),
+}
+
+impl Part {
+    fn met(self, (x, y): P, (dx, dy): P) -> Option<(f64, f64)> {
+        let (enters, leaves) = match self {
+            Part::Area(r) => {
+                let (left, right) = crossed(x, dx, r.x, r.x + r.width)?;
+                let (top, bottom) = crossed(y, dy, r.y, r.y + r.height)?;
+                (left.max(top), right.min(bottom))
+            }
+            Part::Oval(r) => {
+                let ((cx, cy), (wide, high)) = (r.center(), (r.width / 2.0, r.height / 2.0));
+                let ((u, v), (du, dv)) = (((x - cx) / wide, (y - cy) / high), (dx / wide, dy / high));
+                let (long, along) = (du * du + dv * dv, u * du + v * dv);
+                let half = (along * along - long * (u * u + v * v - 1.0)).sqrt();
+                ((-along - half) / long, (-along + half) / long)
+            }
+            Part::Stroke(a, b) => {
+                let ((ax, ay), (bx, by)) = ((a.0 - x, a.1 - y), (b.0 - a.0, b.1 - a.1));
+                let (turn, off, long) = (dx * by - dy * bx, ax * dy - ay * dx, dx.hypot(dy));
+                if turn.abs() <= CLOSE * long * bx.hypot(by) {
+                    let share = |p: P| ((p.0 - x) * dx + (p.1 - y) * dy) / (long * long);
+                    (off.abs() <= CLOSE * long).then(|| (share(a).min(share(b)), share(a).max(share(b))))?
+                } else {
+                    (-CLOSE..=1.0 + CLOSE).contains(&(off / turn)).then_some(((ax * by - ay * bx) / turn, (ax * by - ay * bx) / turn))?
+                }
+            }
+        };
+        (enters <= leaves).then_some((enters, leaves))
+    }
 }
 
 impl Outline {
     pub fn whole(rect: Rect) -> Outline {
-        Outline { body: rect, shape: Shape::Box, name: Vec::new(), level: 0.5 }
+        Outline { body: rect, shape: Shape::Box, name: Vec::new() }
     }
 
-    pub fn is_whole(&self) -> bool {
+    pub fn stick(figure: Rect, name: Vec<Rect>) -> Outline {
+        Outline { shape: Shape::Stick, name, ..Outline::whole(figure) }
+    }
+
+    pub fn is_card(&self) -> bool {
         self.shape == Shape::Box && self.name.is_empty()
     }
 
@@ -140,23 +195,49 @@ impl Outline {
         self.shape.contains(&self.body, px, py) || self.name.iter().any(|line| line.contains(px, py))
     }
 
+    pub fn holds(&self, (px, py): P) -> bool {
+        let under = Rect { height: self.extent().y + self.extent().height - self.body.y, ..self.body };
+        self.contains(px, py) || (self.shape == Shape::Stick && under.contains(px, py))
+    }
+
     pub fn extent(&self) -> Rect {
         self.name.iter().fold(self.body, |all, line| all.union(line))
     }
 
     pub fn across(&self, y: f64) -> Option<(f64, f64)> {
-        let middle = self.body.center().0;
-        let body = match self.shape {
-            Shape::Box => (y >= self.body.y && y <= self.body.y + self.body.height).then_some((self.body.x, self.body.x + self.body.width)),
-            Shape::Ellipse => chord(&self.body, y).map(|wide| (middle - wide / 2.0, middle + wide / 2.0)),
-        };
-        let lines = self.name.iter().filter(|line| y >= line.y && y <= line.y + line.height).map(|line| (line.x, line.x + line.width));
-        lines.chain(body).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        self.along((0.0, y), (1.0, 0.0))
     }
 
     pub fn down(&self, x: f64) -> Option<(f64, f64)> {
-        let turned = |r: &Rect| Rect::new(r.y, r.x, r.height, r.width);
-        Outline { body: turned(&self.body), name: self.name.iter().map(turned).collect(), ..*self }.across(x)
+        self.along((x, 0.0), (0.0, 1.0))
+    }
+
+    fn along(&self, from: P, by: P) -> Option<(f64, f64)> {
+        self.parts().into_iter().filter_map(|part| part.met(from, by)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    pub fn first_met(&self, from: P, to: P) -> Option<P> {
+        let by = (to.0 - from.0, to.1 - from.1);
+        let ahead = |(enters, leaves): (f64, f64)| (leaves >= 0.0 && enters <= 1.0 + CLOSE).then_some(enters.clamp(0.0, 1.0));
+        let share = self.parts().into_iter().filter_map(|part| part.met(from, by).and_then(ahead)).reduce(f64::min)?;
+        Some((from.0 + by.0 * share, from.1 + by.1 * share))
+    }
+
+    fn parts(&self) -> Vec<Part> {
+        let mut parts: Vec<Part> = self.name.iter().map(|line| Part::Area(*line)).collect();
+        match self.shape {
+            Shape::Box => parts.push(Part::Area(self.body)),
+            Shape::Ellipse => parts.push(Part::Oval(self.body)),
+            Shape::Stick => {
+                let scale = stick_scale(&self.body);
+                let Limbs { head, neck, hip, hands, feet } = limbs(&self.body, scale);
+                let near = HAND * scale.min(1.0);
+                let hand = |(x, y): P| Part::Stroke((x, y - near), (x, y + near));
+                parts.extend([Part::Oval(head), Part::Stroke(neck, hip), Part::Stroke(hands[0], hands[1])]);
+                parts.extend(feet.map(|foot| Part::Stroke(hip, foot)).into_iter().chain(hands.map(hand)));
+            }
+        }
+        parts
     }
 
     pub fn exit(&self, toward: (f64, f64)) -> (f64, f64) {
@@ -203,7 +284,7 @@ struct NodeItem {
 impl NodeItem {
     fn room(&self) -> Rect {
         match self.outline.shape {
-            Shape::Box => self.rect,
+            Shape::Box | Shape::Stick => self.rect,
             Shape::Ellipse => self.outline.body,
         }
     }
@@ -252,7 +333,7 @@ pub fn outlined_loop(outline: &Outline) -> Vec<(f64, f64)> {
     let (right, cy) = (outline.body.x + outline.body.width, outline.body.center().1);
     let half = match outline.shape {
         Shape::Box => LOOP_HALF,
-        Shape::Ellipse => LOOP_HALF.min(outline.body.height / 4.0),
+        Shape::Ellipse | Shape::Stick => LOOP_HALF.min(outline.body.height / 4.0),
     };
     let from = |y: f64| outline.across(y).map_or(right, |(_, right)| right);
     let (above, below) = (cy - half, cy + half);
@@ -376,7 +457,7 @@ impl Grid {
             }
         }
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
-        let drawn = |n: Obj| index_of.get(&n).and_then(|i| nodes.get(*i)).map_or_else(|| Outline::whole(bounds(n)), |item| item.outline.clone());
+        let drawn = |n: Obj| index_of.get(&n).and_then(|i| nodes.get(*i)).map_or_else(|| bounds(n), |item| item.outline.extent());
         let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), drawn);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden.contains(e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
