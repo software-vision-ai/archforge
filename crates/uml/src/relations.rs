@@ -1219,6 +1219,12 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
             "merged": to,
             "status": crate::package_relationships::merge_status(store, checks, r)?,
         }),
+        Some(c) if c == crate::INCLUDE || c == crate::EXTEND => {
+            let (kind, prop) = if c == crate::INCLUDE { ("include", include::ADDITION) } else { ("extend", extend::EXTENDED_CASE) };
+            let end = |o: Option<Obj>| o.map_or(Json::Null, |o| json!(id(o)));
+            let from = store.container(r).map_err(fail)?.map(|(owner, _)| owner);
+            json!({ "id": id(r), "kind": kind, "name": name_of(store, r), "from": end(from), "to": end(one(store, r, prop)) })
+        }
         _ => json!({ "id": id(r), "kind": "dependency", "name": name_of(store, r), "client": from, "supplier": to }),
     };
     if let Some(fields) = out.as_object_mut() {
