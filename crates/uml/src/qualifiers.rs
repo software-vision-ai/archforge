@@ -207,7 +207,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "association: string; the association's or association class's id\n",
-                "end: integer, 0..1; the qualified end, 0 at the class it was drawn from, 1 at the other: the qualifier box is drawn beside that end's class, and the other end's multiplicity counts what one qualifier value picks\n",
+                "end: integer, 0..1; the qualified end, 0 at the class it was drawn from, 1 at the other, or for an association with an actor or a use case 0 at from and 1 at to as uml.relationship.list gives them: the qualifier box is drawn beside that end's class, and the other end's multiplicity counts what one qualifier value picks\n",
                 "name: string; the qualifier's name, free among the end's qualifiers whatever the case; an end holds at most 32\n",
                 "type: string = \"\"; a type's id, or Integer, String, Boolean, Real or UnlimitedNatural, the built-in types kept in the package Types (never a type of the model's own named alike), or nothing\n",
                 "multiplicity: string = \"\"; 1, 0..1, *, 1..*, 2..5, or nothing for one\n",

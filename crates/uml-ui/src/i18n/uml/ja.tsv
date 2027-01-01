@@ -682,6 +682,14 @@ str		An enumeration is a data type and joins no association	列挙はデータ�
 str		A data type joins no association	データ型は関連には加わりません
 str		A primitive type joins no association	プリミティブ型は関連には加わりません
 str		An association class joins only classes	関連クラスはクラスどうしだけを結びます
+str		UML associates an actor only with a use case, a component or a class	UML では、アクターはユースケース、コンポーネント、クラスとだけ関連します
+str		UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor	UML はこの関連を認めますが、Archforge はアクターをユースケースとだけ、ユースケースをアクターとだけ関連付けます
+str		An association with an actor or a use case has exactly two ends in UML	UML では、アクターまたはユースケースとの関連の端はちょうど 2 つです
+str		This end moves only onto another element of its own kind	この端は同じ種類の別の要素にだけ移せます
+str		An association of an actor and a use case has no direction and no aggregation	アクターとユースケースの関連には方向も集約もありません
+str		This actor and this use case are associated already	このアクターとこのユースケースはすでに関連しています
+str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} と {other} は関連しているか、関連することになり、{subject} が両方のサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
+str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} はそれ自身と関連しているか、関連することになり、{subject} がそのサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
 str		An interface specializes only an interface	インターフェースはインターフェースだけを特化します
 str		A class cannot specialize an interface	クラスはインターフェースを特化できません
 str		An enumeration specializes only an enumeration	列挙は列挙だけを特化します

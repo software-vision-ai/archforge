@@ -15,6 +15,7 @@ fn library(schema: &ModelSchema) -> (Session, Named) {
         ("Kiosk", "uml.component.add", "Services"),
         ("Scanner", "uml.component.add", "Services"),
         ("Till", "uml.class.add", "Shop"),
+        ("Member", "uml.actor.add", "Shop"),
     ] {
         made.insert(name, run(&mut s, command, json!({ "package": made[package], "name": name })));
     }
@@ -33,6 +34,17 @@ fn library(schema: &ModelSchema) -> (Session, Named) {
         st.push(kiosk, u::component::PACKAGED_ELEMENT, Value::Ref(goal)).unwrap();
         made.insert(name, st.uuid(goal).unwrap().to_string());
     }
+    let [shop, member] = ["Shop", "Member"].map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());
+    let line = st.create(u::ASSOCIATION).unwrap();
+    st.set(line, u::named_element::NAME, Value::str("stands at")).unwrap();
+    st.push(shop, u::package::PACKAGED_ELEMENT, Value::Ref(line)).unwrap();
+    for ty in [member, kiosk] {
+        let end = st.create(u::PROPERTY).unwrap();
+        st.set(end, u::typed_element::TYPE, Value::Ref(ty)).unwrap();
+        st.push(line, u::association::MEMBER_END, Value::Ref(end)).unwrap();
+        st.push(line, u::association::OWNED_END, Value::Ref(end)).unwrap();
+    }
+    made.insert("stands at", st.uuid(line).unwrap().to_string());
     (archforge_notations::NOTATIONS.session_from_rows(&rows_of(&st, schema), ids(1 << 31)).unwrap(), made)
 }
 
@@ -43,6 +55,10 @@ fn listed(s: &mut Session) -> Json {
 fn goals(s: &mut Session, owner: &str) -> Vec<String> {
     let all = s.execute("uml.use-case.list", &json!({ "owner": owner })).unwrap().value;
     all["use_cases"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap().to_string()).collect()
+}
+
+fn joined(s: &mut Session, component: &str) -> Json {
+    s.execute("uml.relationship.list", &json!({ "class": component })).unwrap().value["relationships"].clone()
 }
 
 #[test]
@@ -60,6 +76,9 @@ fn a_component_with_all_it_holds_is_saved_moved_and_opened_again() {
     assert_eq!([&before[0]["owned_use_cases"], &before[0]["offered_use_cases"]].map(named), [vec!["Pay", "Print", "Scan"], vec!["Lend", "Pay"]]);
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Components").expect("it opens");
     assert_eq!(listed(&mut back), before);
+    let line = joined(&mut back, kiosk);
+    let ends = [&line[0]["id"], &line[0]["from"], &line[0]["to"]];
+    assert_eq!(ends, [&made["stands at"], &made["Member"], kiosk].map(|id| json!(id)).each_ref(), "the association that a file has with it");
     run(&mut back, "uml.component.rename", json!({ "component": kiosk, "name": "Terminal" }));
     run(&mut back, "uml.component.move", json!({ "component": kiosk, "package": made["Shop"] }));
     run(&mut back, "uml.use-case.move", json!({ "use_case": made["Scan"], "owner": made["Scanner"] }));
@@ -68,12 +87,14 @@ fn a_component_with_all_it_holds_is_saved_moved_and_opened_again() {
     assert_eq!((&terminal["name"], &terminal["path"], &terminal["description"]), (&json!("Terminal"), &json!(["Library", "Shop"]), &json!(LINES)));
     let mut back = save_and_reopen(&env, &schema, &path, back.doc(), "Moved").expect("it opens moved");
     assert_eq!((listed(&mut back), goals(&mut back, kiosk)), (moved, vec!["Pay".to_string(), "Print".to_string()]));
+    assert_eq!(joined(&mut back, kiosk), line);
     let of = back.execute("diagram.list", &json!({ "element": kiosk })).unwrap().value;
     assert_eq!(of.as_array().unwrap().iter().map(|d| d["id"].clone()).collect::<Vec<_>>(), [json!(made["Goals"])], "{of}");
     back.execute("element.remove", &json!({ "ids": [kiosk] })).unwrap();
     let left = (listed(&mut back), back.execute("uml.use-case.list", &json!({})).unwrap().value);
     let mut back = save_and_reopen(&env, &schema, &path, back.doc(), "Without it").expect("it opens without it");
     assert_eq!((listed(&mut back), back.execute("uml.use-case.list", &json!({})).unwrap().value), left);
+    assert_eq!(joined(&mut back, &made["Member"]), json!([]), "it went with the component");
     assert_eq!((goals(&mut back, &made["Services"]), goals(&mut back, &made["Scanner"])), (vec!["Lend".to_string()], vec!["Scan".to_string()]));
 }
 
@@ -90,6 +111,8 @@ fn what_two_branches_change_of_components_is_all_there_or_refused() {
     let offer = |name: &str, system: &str| vec![("uml.use-case.subject.add", json!({ "use_case": e.id(name), "subject": e.id(system) }))];
     let described = vec![("element.describe", json!({ "element": e.id("Kiosk"), "text": "Lends at night." }))];
     let gone = vec![("element.remove", json!({ "ids": [e.id("Kiosk")] }))];
+    let takes_part = || vec![("uml.association.add", json!({ "from": e.id("Member"), "to": e.id("Pay") }))];
+    let line_named = vec![("uml.relationship.rename", json!({ "relationship": e.id("stands at"), "name": "uses" }))];
     let in_services = |names| reads(e.id("Services"), u::package::PACKAGED_ELEMENT, names);
     let owned = reads(e.id("Kiosk"), u::classifier::OWNED_USE_CASE, "Pay Renew Reserve");
     let kept = reads(e.id("Kiosk"), u::component::PACKAGED_ELEMENT, "Print");
@@ -125,6 +148,9 @@ fn what_two_branches_change_of_components_is_all_there_or_refused() {
         ("one use case twice", vec![], [goal("Renew"), goal("RENEW")], Want::Refused("model_claim")),
         ("one of its own contents out / described", vec![], [out("Scan"), described], kept),
         ("one of its own contents out / another out", vec![], [out("Scan"), out("Print")], Want::Refused("model_order")),
+        ("moved / an actor takes part in its use case", vec![], [moved("Kiosk", "Shop"), takes_part()], Want::Count(vec![(u::ASSOCIATION, 2)])),
+        ("deleted / an actor takes part in its use case", vec![], [gone.clone(), takes_part()], Want::Refused("uml_property")),
+        ("deleted / its association renamed", vec![], [gone.clone(), line_named], Want::Refused("uml_association")),
         ("deleted / a use case more", vec![], [gone, goal("Renew")], Want::Refused("model_part")),
     ];
     hold("merge-components", &all, &pairs);

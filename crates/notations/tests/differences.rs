@@ -2375,3 +2375,85 @@ fn a_list_that_names_a_moved_actor_is_its_owners_change() {
     let changed = |id: &String| (id.clone(), Area::Model, ChangeKind::Changed);
     assert_eq!(areas(&differences(&before, &after)), [changed(&member), changed(&rule)]);
 }
+
+#[test]
+fn an_association_of_an_actor_and_a_use_case_is_told_by_both_names() {
+    let (mut s, shop, _, _) = uml_project();
+    let [member, clerk] = ["Member", "Clerk"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": shop, "name": name })));
+    let [buy, pay] = ["Buy", "Pay"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": shop, "name": name })));
+    let empty = state(&s);
+    let line = run(&mut s, "uml.association.add", json!({ "from": buy, "to": member }));
+    let made = state(&s);
+    let mut steps = vec![(empty.clone(), made.clone(), ChangeKind::Added, "Member → Buy")];
+    for (end, onto, now) in [("source", &clerk, "Clerk → Buy"), ("target", &pay, "Clerk → Pay")] {
+        let before = state(&s);
+        run(&mut s, "uml.relationship.reconnect", json!({ "relationship": line, "end": end, "class": onto }));
+        steps.push((before, state(&s), ChangeKind::Changed, now));
+    }
+    let moved = state(&s);
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": line, "name": "settles" }));
+    let named = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [pay] }));
+    for (before, after, kind, name) in steps {
+        let found = differences(&before, &after);
+        let about_it: Vec<_> = found.iter().filter(|d| d.id == uuid(&line) || d.path.iter().any(|up| up == name)).collect();
+        assert!(!about_it.is_empty() && about_it.len() == found.len(), "{name}: {found:?}");
+        assert!(found.iter().all(|d| d.kind == kind), "{name}: {found:?}");
+    }
+    assert_eq!(about(&differences(&moved, &named), &line).name.as_deref(), Some("settles"));
+    assert_eq!(told(about(&differences(&named, &state(&s)), &line)).0, ChangeKind::Removed);
+    let joined = |of: &str| {
+        let sides = sides(&made, &moved, of);
+        [&sides.lists.before, &sides.lists.after].map(|side| {
+            let rows = side.iter().filter(|l| l.kind == ListKind::Relationships).flat_map(|l| &l.rows);
+            rows.map(|row| (row.to.clone().unwrap().1, row.change)).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(joined(&member), [vec![(said("Buy"), Some(ChangeKind::Removed))], vec![]]);
+    assert_eq!(joined(&pay), [vec![], vec![(said("Clerk"), Some(ChangeKind::Added))]]);
+}
+
+#[test]
+fn a_kept_association_of_an_actor_and_a_component_is_told_by_both_names() {
+    use archforge_uml::{association, package, typed_element};
+    let (mut s, shop, _, _) = uml_project();
+    let member = run(&mut s, "uml.actor.add", json!({ "package": shop, "name": "Member" }));
+    let [kiosk, scanner] = ["Kiosk", "Scanner"].map(|name| run(&mut s, "uml.component.add", json!({ "package": shop, "name": name })));
+    let without = state(&s);
+    let (line, ends) = (Uuid([7; 16]), [Uuid([8; 16]), Uuid([9; 16])]);
+    let made = edited(&without, |st| {
+        let of = |st: &Store, id: &str| st.by_uuid(uuid(id)).unwrap();
+        let (held_by, types) = (of(st, &shop), [&member, &kiosk].map(|id| of(st, id)));
+        let a = st.create_with_uuid(archforge_uml::ASSOCIATION, line).unwrap();
+        st.push(held_by, package::PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+        for (id, ty) in ends.into_iter().zip(types) {
+            let end = st.create_with_uuid(archforge_uml::PROPERTY, id).unwrap();
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            st.push(a, association::MEMBER_END, Value::Ref(end)).unwrap();
+            st.push(a, association::OWNED_END, Value::Ref(end)).unwrap();
+        }
+    });
+    let mut s = NOTATIONS.session_from_rows(&made, Box::new(other_ids())).unwrap();
+    assert_eq!(state(&s), made);
+    let all_about_it = |before: &Rows, after: &Rows, kind: ChangeKind, name: &str| {
+        let found = differences(before, after);
+        let about_it = |d: &&Difference| d.id == line || d.path.iter().any(|up| up == name);
+        assert!(!found.is_empty() && found.iter().all(|d| d.kind == kind && about_it(&d)), "{name}: {found:?}");
+    };
+    all_about_it(&without, &made, ChangeKind::Added, "Member → Kiosk");
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": line.to_string(), "end": "target", "class": scanner }));
+    let moved = state(&s);
+    all_about_it(&made, &moved, ChangeKind::Changed, "Member → Scanner");
+    let joined = |of: &str| joins(&sides(&made, &moved, of)).into_iter().filter_map(|(_, to, ..)| Some(to?.1)).collect::<Vec<_>>();
+    assert_eq!((joined(&kiosk), joined(&scanner)), (vec![], vec![said("Member")]));
+    run(&mut s, "uml.component.rename", json!({ "component": scanner, "name": "Reader" }));
+    let [renamed] = &differences(&moved, &state(&s))[..] else { panic!("the component alone") };
+    assert_eq!((renamed.class, renamed.name.as_deref()), (archforge_uml::COMPONENT, Some("Reader")));
+    let before = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [scanner] }));
+    let gone = differences(&before, &state(&s));
+    assert!(gone.iter().all(|d| d.kind == ChangeKind::Removed), "{gone:?}");
+    for id in [line, uuid(&scanner)] {
+        assert!(gone.iter().any(|d| d.id == id), "{gone:?}");
+    }
+}

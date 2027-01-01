@@ -279,6 +279,15 @@ that own use cases and offer them, which no diagram shows yet.
   classifiers, of constrained elements and of ends have none, and its row dropped on any canvas is refused there.
   Deleting it takes its own use cases, with their ellipses, and its diagrams, which the question names, and what it
   only offers stays; deleting a package hands its components up. The search finds one as `Component · ` and its path.
+  No relationship is made with one: an actor or a use case at the other end is refused as what UML allows and Archforge
+  does not make, anything else as a component. An association with an actor or a use case that a file has stays while
+  the component is renamed, described and moved, and goes with it, counted in the question (UC-31).
+- UC-31: an actor associated with a use case (AR-977). An agent makes the association with `uml.association.add` from
+  either of the two, once for each pair, and moves either end with `uml.relationship.reconnect`. No diagram draws it
+  and Models has no row for it yet. Once it is selected, Properties show its name, both ends with Role, Multiplicity
+  and Modifiers, and neither Navigable nor Aggregation nor the hint to drag a line. The question before an actor, a use
+  case or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back.
+  Two associated use cases, which only a file made elsewhere has, never get a subject in common.
 
 ## How to get to it (user POV)
 

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
+use archforge_engine::{CommandError, EngineError, Options, ParticipationRule, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
 use archforge_uml::{
     self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE, USE_CASE_DIAGRAM, applications, constraints, contexts, members, nesting, registry, use_cases,
@@ -689,7 +689,7 @@ fn one_of_each() -> (S, String, Vec<(&'static str, String)>) {
     (s, id, made)
 }
 
-const TAKE_A_COMPONENT: [(&str, &str); 12] = [
+const TAKE_A_COMPONENT: [(&str, &str); 13] = [
     ("view.select", "ids"),
     ("element.remove", "ids"),
     ("element.describe", "element"),
@@ -699,6 +699,7 @@ const TAKE_A_COMPONENT: [(&str, &str); 12] = [
     ("uml.use-case.move", "owner"),
     ("uml.use-case.list", "owner"),
     ("uml.use-case.subject.add", "subject"),
+    ("uml.relationship.list", "class"),
     ("uml.stereotype.applicable", "element"),
     ("uml.stereotype.list-applied", "element"),
     ("skill.effective", "element"),
@@ -785,4 +786,86 @@ fn every_command_takes_a_component_for_what_it_is() {
     wanted.sort();
     assert_eq!(taken, wanted);
     assert!(asked > 150, "{asked}");
+}
+
+#[test]
+fn no_relationship_is_made_with_a_component_and_each_refusal_gives_one_true_reason() {
+    let (mut s, id, made) = one_of_each();
+    let of = |key: &str| made.iter().find(|(k, _)| *k == key).unwrap().1.clone();
+    let [actor, goal, book, line, nary] = ["actor", "use_case", "class", "line", "association"].map(of);
+    let other = run(&mut s, "uml.component.add", json!({ "package": of("package"), "name": "Scanner" }));
+    let takes_part = run(&mut s, "uml.association.add", json!({ "from": actor, "to": goal }));
+    let moved = |relationship: &str, end: &str| json!({ "relationship": relationship, "end": end, "class": id });
+    let only_an_actor_with_a_goal = Some(Reason::Participation(ParticipationRule::OnlyActorWithGoal));
+    let mut asked = vec![("uml.relationship.reconnect", moved(&takes_part, "source")), ("uml.relationship.reconnect", moved(&takes_part, "target"))];
+    for end in [&actor, &goal] {
+        for kind in ["association", "directed", "composition"] {
+            asked.push(("uml.association.add", json!({ "from": end, "to": id, "kind": kind })));
+            asked.push(("uml.association.add", json!({ "from": id, "to": end, "kind": kind })));
+        }
+    }
+    for (cmd, p) in asked {
+        let refused = refusal(&mut s, cmd, p.clone());
+        assert_eq!(refused.reason, only_an_actor_with_a_goal, "{cmd} {p}");
+        assert!(refused.message.contains(&format!("{id} is a component")), "{}", refused.message);
+        assert!(
+            refused.message.contains("UML allows their association, but Archforge associates an actor only with a use case"),
+            "{}",
+            refused.message
+        );
+    }
+    for (cmd, p) in [
+        ("uml.association.add", json!({ "from": id, "to": book })),
+        ("uml.association.add", json!({ "from": book, "to": id })),
+        ("uml.association.add", json!({ "from": id, "to": other })),
+        ("uml.relationship.reconnect", moved(&line, "source")),
+        ("uml.relationship.reconnect", moved(&line, "target")),
+        ("uml.association.add-end", json!({ "association": nary, "class": id })),
+        ("uml.association.reconnect-end", json!({ "association": nary, "end": 0, "class": id })),
+    ] {
+        let refused = refusal(&mut s, cmd, p.clone());
+        assert!(refused.message.contains(&format!("{id} is a component, not a class")), "{cmd} {p}: {}", refused.message);
+    }
+    let booking = of("association_class");
+    for (cmd, p) in [
+        ("uml.association-class.add", json!({ "from": id, "to": book })),
+        ("uml.association-class.add", json!({ "from": actor, "to": id })),
+        ("uml.association-class.add", json!({ "from": id, "to": goal })),
+        ("uml.relationship.reconnect", moved(&booking, "source")),
+        ("uml.relationship.reconnect", moved(&booking, "target")),
+    ] {
+        let refused = refusal(&mut s, cmd, p.clone());
+        assert!(matches!(refused.reason, Some(Reason::WrongEnd { relationship: "association class", .. })), "{cmd} {p}: {:?}", refused.reason);
+    }
+}
+
+#[test]
+fn an_actor_takes_part_in_the_use_cases_of_a_component() {
+    let (mut s, f) = shown();
+    let member = run(&mut s, "uml.actor.add", json!({ "package": f.rooms, "name": "Member" }));
+    let lines = [&f.lend, &f.scan].map(|goal| one_step(&mut s, "uml.association.add", json!({ "from": goal, "to": member })));
+    let offered = one_step(&mut s, "uml.association.add", json!({ "from": member, "to": f.back }));
+    let home = |s: &S, line: &str| s.doc().container(obj(s.doc(), line)).unwrap().unwrap().0;
+    assert_eq!(lines.each_ref().map(|line| home(&s, line)), [obj(s.doc(), &f.services); 2], "the package around the component");
+    let whole = |s: &mut S| read(s, "uml.relationship.list", json!({ "class": member }))["relationships"].clone();
+    let before = whole(&mut s);
+    one_step(&mut s, "uml.component.move", json!({ "component": f.kiosk, "package": f.rooms }));
+    one_step(&mut s, "uml.component.rename", json!({ "component": f.kiosk, "name": "Terminal" }));
+    assert_eq!(whole(&mut s), before, "a component moved and renamed changes nothing about them");
+    one_step(&mut s, "element.remove", json!({ "ids": [f.kiosk] }));
+    let left: Vec<Json> = whole(&mut s).as_array().unwrap().iter().map(|r| r["id"].clone()).collect();
+    assert_eq!(left, [json!(offered)], "those of the use cases it owned go with it");
+}
+
+#[test]
+fn every_text_names_all_the_kinds_that_share_a_packages_names() {
+    let s = session();
+    let list = "(classes, interfaces, enumerations, data types, primitive types, association classes and components)";
+    let texts: Vec<(&str, String)> =
+        s.registry().infos(&s.facts()).into_iter().flat_map(|info| info.params.into_iter().map(move |d| (info.id, d.meaning))).collect();
+    let naming: Vec<_> = texts.iter().filter(|(_, text)| text.contains("classifiers (classes")).collect();
+    assert!(naming.len() > 18, "{}", naming.len());
+    for (cmd, text) in naming {
+        assert!(text.contains(&format!("classifiers {list}")), "{cmd}: {text}");
+    }
 }

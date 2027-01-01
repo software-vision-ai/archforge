@@ -2380,12 +2380,30 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
   **Subjects**. Pick another **Owner** to move it, see [Move a use case](#move-a-use-case).
 - **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
-  select it. An agent adds and removes subjects.
+  select it. An agent adds and removes subjects. Two associated use cases never have a subject in common, see
+  [Actors that take part in use cases](#actors-that-take-part-in-use-cases).
 - **Delete one** from its row in **Models**. The use cases inside it go along, and so do the UML use case
   diagrams of any of them, and the ellipses that show them on other diagrams.
 
-A use case is no type. It takes no part in a relationship, an object, a template, a constraint or a
-stereotype yet, and it carries no skills.
+A use case is no type. It takes no part in an object, a template, a constraint or a stereotype yet, and it
+carries no skills. The one relationship it takes part in is an association with an actor.
+
+### Actors that take part in use cases
+
+An *association* between an actor and a use case says that the actor takes part in reaching the goal: *Member*
+takes part in *Lend a book*. An agent makes one for now, see [Agents](07-agents.md), and no diagram draws it yet.
+An actor may take part in many use cases and a use case may have many actors, but each pair is associated once.
+The association has no direction and no aggregation. It may have a name, and its ends may have a role and a
+multiplicity, which **Properties** shows and changes while the association is selected.
+
+It stays with its two ends through new names, new packages and new owners. An agent can move either end, to
+another actor or to another use case. Deleting the actor or the use case deletes the association with it; the
+question before counts it among the relationships that go along, and undo brings all back.
+
+UML lets an actor be associated with a class or a component too, and two use cases with each other. Archforge
+makes none of these, but it keeps those that a project made elsewhere has. Two use cases that are associated so
+must have no subject in common. This is a rule of UML, and Archforge refuses every edit that would break it, an
+agent's as well.
 
 ### Components
 
@@ -2411,10 +2429,13 @@ A *component* is a system, or a part of one, that offers use cases: *Kiosk* offe
 - **Use case diagrams.** **New diagram** takes a component as the **Context** of a UML use case diagram, see
   [New diagram](03-workspace.md#new-diagram).
 - **Delete one** from its row in **Models**. The use cases it owns and its use case diagrams go along, and the
-  question names them. A use case it only offers stays, without that subject.
+  question names them. The associations of actors with those use cases go too, and the question counts them. A use
+  case it only offers stays, without that subject.
 
-A component is no type and no class here. It takes no part in a relationship, an object, a template, a constraint or a
-stereotype, has no attributes and no operations, and carries no skills.
+A component is no type and no class here. It takes no part in an object, a template, a constraint or a stereotype,
+has no attributes and no operations, and carries no skills. No relationship can be made with one either. UML allows
+an association of a component with an actor or a use case, and one that a project made elsewhere has is kept, see
+[Actors that take part in use cases](#actors-that-take-part-in-use-cases).
 
 ### Move a use case
 
@@ -3456,8 +3477,8 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
-| Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams; listed in **Models** and found by the search. No diagram shows one yet, and a component takes no part in a relationship. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in; no diagram draws that yet. |
+| Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams; listed in **Models** and found by the search. No diagram shows one yet, and no relationship can be made with one. |
 | Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |

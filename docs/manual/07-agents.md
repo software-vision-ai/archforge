@@ -1319,8 +1319,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   its name. `uml_actor_list` lists one package's own actors, or without a package those of the whole
   model, each with its id, name, description, package and `path`: the names of the packages that hold
   it, from the root package down. `uml_package_list` counts each package's `actors`. An actor is no
-  classifier here: given as a type, an object's classifier, an end of a relationship, an owner of a
-  classifier, a constrained element or an element for a stereotype, it is refused, saying it is an actor.
+  classifier here: given as a type, an object's classifier, an end of a relationship other than an
+  association with a use case, an owner of a classifier, a constrained element or an element for a
+  stereotype, it is refused, saying it is an actor.
   `diagram_place` shows it on a UML use case diagram as a stick figure with its name below, once on each
   diagram and on as many of them as needed; `diagram_get` gives its node with the actor's id as `element`
   and its name as `title`. `diagram_move`, `diagram_resize`, `diagram_style` and `diagram_arrange` change
@@ -1362,6 +1363,21 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `diagram_style` and `diagram_arrange` change that one diagram, `diagram_unplace` takes the ellipse off it and
   keeps the use case, and a batch of `uml_use_case_add` and `diagram_place` is one undo step. Every other kind of
   diagram refuses a use case.
+- **Actors that take part in use cases**: `uml_association_add` with an actor and a use case, either one as
+  `from`, says that the actor takes part in the goal. It goes into the nearest package around the element given as
+  `from`; its first end is always the actor's, whichever it was made from. One that a project has from elsewhere may
+  start with the use case: `uml_relationship_list` gives the ends of each in their order. Each pair is associated
+  once: a second time it is refused, with the id of the association there is. `name` names it, and `uml_association_set_end` gives an end
+  a role and a multiplicity; the kinds `directed`, `aggregation` and `composition` are refused, and so is setting
+  `navigable` or `aggregation` afterwards. `uml_relationship_reconnect` moves the actor's end to another actor and
+  the use case's to another use case, in one undo step, and keeps the id, the name, the roles and the package.
+  `uml_relationship_list` takes an actor's, a use case's or a component's id as `class`, and lists a use case's includes and
+  extends too. An actor with an actor, or with an interface, an enumeration, a data type or a primitive type, is
+  refused as UML rules it out. A class or a component with an actor, and a use case with anything but an actor, is
+  refused as Archforge makes none; those a project has from elsewhere are listed, renamed, moved and removed like
+  the others, each end only onto an element of its own kind. Two associated use cases never get a subject in
+  common: `uml_use_case_subject_add`, `uml_relationship_reconnect` and a batch as a whole are refused, naming both
+  use cases and the subject. No diagram draws an association of an actor and a use case yet.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

@@ -682,6 +682,14 @@ str		An enumeration is a data type and joins no association	Eine Aufzählung ist
 str		A data type joins no association	Ein Datentyp gehört zu keiner Assoziation
 str		A primitive type joins no association	Ein primitiver Typ gehört zu keiner Assoziation
 str		An association class joins only classes	Eine Assoziationsklasse verbindet nur Klassen
+str		UML associates an actor only with a use case, a component or a class	UML verbindet einen Akteur nur mit einem Anwendungsfall, einer Komponente oder einer Klasse
+str		UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor	UML erlaubt diese Assoziation, aber Archforge verbindet einen Akteur nur mit einem Anwendungsfall und einen Anwendungsfall nur mit einem Akteur
+str		An association with an actor or a use case has exactly two ends in UML	Eine Assoziation mit einem Akteur oder einem Anwendungsfall hat in UML genau zwei Enden
+str		This end moves only onto another element of its own kind	Dieses Ende lässt sich nur auf ein anderes Element seiner eigenen Art verschieben
+str		An association of an actor and a use case has no direction and no aggregation	Eine Assoziation zwischen einem Akteur und einem Anwendungsfall hat keine Richtung und keine Aggregation
+str		This actor and this use case are associated already	Dieser Akteur und dieser Anwendungsfall sind bereits assoziiert
+str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} und {other} sind assoziiert oder wären es, und {subject} wäre ein Subjekt von beiden. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
+str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} ist mit sich selbst assoziiert oder wäre es, und {subject} wäre sein Subjekt. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
 str		An interface specializes only an interface	Eine Schnittstelle spezialisiert nur eine Schnittstelle
 str		A class cannot specialize an interface	Eine Klasse kann keine Schnittstelle spezialisieren
 str		An enumeration specializes only an enumeration	Eine Aufzählung spezialisiert nur eine Aufzählung

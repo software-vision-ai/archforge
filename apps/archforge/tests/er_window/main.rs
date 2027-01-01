@@ -1172,9 +1172,9 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::commands::{ARRANGED, DIAGRAM_ELEMENT, NOTE, NOTE_LINK, STYLED};
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
-        Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, MultiplicityFault,
-        NoProperty, NotOneOf, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse,
-        Unextended, Used, ValueMisfit, Values, WordPlace,
+        Accepted, BindingFault, CommonSubject, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule,
+        MultiplicityFault, NoProperty, NotOneOf, ObjectsName, Parameter, ParticipationRule, Reason, Revision, SequenceRule, SizeRule, SlotNames,
+        SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     let named = [
         "class|association class|interface|enumeration|data type|primitive type|built-in type|package|profile|stereotype|applied stereotype",
@@ -1317,6 +1317,13 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::WholeAllowsOne,
         Reason::WholeNavigable,
         Reason::NaryAggregates,
+        Reason::Participation(ParticipationRule::ActorPartner),
+        Reason::Participation(ParticipationRule::OnlyActorWithGoal),
+        Reason::Participation(ParticipationRule::TwoEnds),
+        Reason::Participation(ParticipationRule::KeepsKind),
+        Reason::Participation(ParticipationRule::Plain),
+        Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: Some("Renew".into()), subject: "Desk".into() })),
+        Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: None, subject: "Desk".into() })),
         Reason::TypeInUse(Box::new(TypeInUse { name: "money".into(), columns: vec!["price".into()], count: 1 })),
         Reason::UmlOwn { metaclass: None },
         Reason::UmlOwn { metaclass: Some("Class".into()) },

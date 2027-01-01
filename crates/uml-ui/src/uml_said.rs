@@ -1,4 +1,4 @@
-use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, MultiplicityFault, Reason, ResourceLimit};
+use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, MultiplicityFault, ParticipationRule, Reason, ResourceLimit};
 use archforge_mof::Store;
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
@@ -566,6 +566,25 @@ fn relationship_said(reason: &Reason) -> Option<String> {
             _ => return None,
         },
         Reason::WrongEnd { relationship: "association class", .. } => tr("An association class joins only classes"),
+        Reason::Again { relationship: "association" } => tr("This actor and this use case are associated already"),
+        Reason::Participation(rule) => match rule {
+            ParticipationRule::ActorPartner => tr("UML associates an actor only with a use case, a component or a class"),
+            ParticipationRule::OnlyActorWithGoal => {
+                tr("UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor")
+            }
+            ParticipationRule::TwoEnds => tr("An association with an actor or a use case has exactly two ends in UML"),
+            ParticipationRule::KeepsKind => tr("This end moves only onto another element of its own kind"),
+            ParticipationRule::Plain => tr("An association of an actor and a use case has no direction and no aggregation"),
+        },
+        Reason::CommonSubject(shared) => {
+            #[rustfmt::skip]
+            let said = match shared.other {
+                Some(_) => tr("{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject."),
+                None => tr("{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject."),
+            };
+            let other = shared.other.as_deref().unwrap_or_default();
+            fmt(&said, &[("goal", &shared.goal), ("other", other), ("subject", &shared.subject)])
+        }
         Reason::WrongEnd { relationship: "realization", end: archforge_engine::End::Source, .. } => tr("Only a class implements an interface"),
         Reason::WrongEnd { relationship: "realization", end: archforge_engine::End::Target, .. } => tr("A class realizes only an interface"),
         _ => return None,

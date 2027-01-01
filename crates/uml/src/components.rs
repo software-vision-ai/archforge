@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add component",
             &["Component"],
             None,
-            "package: string; the package's id\nname: string; the component's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components) whatever the case; an actor, a use case or a package there may have it; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); a component owns use cases and offers them (uml.use-case.add, uml.use-case.subject.add) and nothing else: no attribute, operation or nested classifier, and it is no type and no end of a relationship",
+            "package: string; the package's id\nname: string; the component's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components) whatever the case; an actor, a use case or a package there may have it; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); a component owns use cases and offers them (uml.use-case.add, uml.use-case.subject.add) and nothing else: no attribute, operation or nested classifier, and it is no type and no relationship is made with it",
             has_packages,
             component_add
         ),
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename component",
             &["Component"],
             None,
-            "component: string; the component's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components) whatever the case; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "component: string; the component's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components) whatever the case; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             component_rename
         ),
@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move component",
             &["Component"],
             None,
-            "component: string; the component's id; only its package changes: it keeps its id, its name, its description, the use cases it owns and those it offers, and its diagrams\npackage: string; the id of the package it goes into, never a class or a profile, where its name is free among the classifiers (classes, interfaces, enumerations, data types, primitive types and components) whatever the case; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); deleting a component deletes the use cases it owns and its diagrams, while deleting a package that lies in another package moves its components up into that one",
+            "component: string; the component's id; only its package changes: it keeps its id, its name, its description, the use cases it owns and those it offers, and its diagrams\npackage: string; the id of the package it goes into, never a class or a profile, where its name is free among the classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components) whatever the case; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); deleting a component deletes the use cases it owns and its diagrams, while deleting a package that lies in another package moves its components up into that one",
             has_packages,
             component_move
         ),

@@ -339,6 +339,10 @@ An actor moved to another package is one row, the actor's, marked **C**, with it
 for a component moved to another package, for a use case moved to another owner, a package or a classifier, and for one whose subjects changed. A class or a
 package that moved is not listed itself: the package it left and the one it went to are, each marked **C**.
 
+An association without a name reads by both its ends, such as *Member → Lend a book* for an actor and a use
+case. When one end moved to another element, the row is the end's, marked **C**, and its place names both ends as
+they are now.
+
 An object diagram that shows the type of other values than before is one row under **Diagrams**,
 marked **C**, that names the value, such as *Family: type of don.age shown*. Several values read as
 their number, such as *Family: types of 3 values shown*. The model itself did not change.
@@ -725,7 +729,9 @@ What two branches added to the same list, such as two classes in one package, is
 Some lists mean something only as a whole: the parameters of an operation, the values of an ER enum
 type, or the columns of a key. The two branches may not change such a list in different ways. If both
 add the same value to an ER enum type at the same place in its list, that merges. If both add the same
-parameter to an operation, it doesn't, because Dolt takes it for two. Where they changed such a list, or
+parameter to an operation, it doesn't, because Dolt takes it for two. If both associate the same actor with the same
+use case, both associations are there. If one branch associates two use cases and the other gives them a subject in
+common, that merges too, though UML rules it out: remove the subject from one of them, or the association. Where they changed such a list, or
 anything else, in different ways, or where one removed what the other uses, Dolt says that there are
 conflicts or constraint violations and stops. Give the merge up, and both branches are as they were:
 

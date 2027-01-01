@@ -682,6 +682,14 @@ str		An enumeration is a data type and joins no association	枚举是数据类�
 str		A data type joins no association	数据类型不参与任何关联
 str		A primitive type joins no association	基本类型不参与任何关联
 str		An association class joins only classes	关联类只连接类
+str		UML associates an actor only with a use case, a component or a class	UML 中，参与者只能与用例、组件或类关联
+str		UML allows this association, but Archforge associates an actor only with a use case and a use case only with an actor	UML 允许此关联，但 Archforge 只将参与者与用例关联，也只将用例与参与者关联
+str		An association with an actor or a use case has exactly two ends in UML	在 UML 中，与参与者或用例的关联恰好有两端
+str		This end moves only onto another element of its own kind	此端只能移到另一个同类元素上
+str		An association of an actor and a use case has no direction and no aggregation	参与者与用例的关联没有方向，也没有聚合
+str		This actor and this use case are associated already	此参与者与此用例已有关联
+str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} 与 {other} 已关联或将会关联，而 {subject} 会同时是两者的主题。UML 不允许相互关联的用例有共同的主题。
+str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} 与自身已关联或将会关联，而 {subject} 会是它的主题。UML 不允许相互关联的用例有共同的主题。
 str		An interface specializes only an interface	接口只能特化接口
 str		A class cannot specialize an interface	类不能特化接口
 str		An enumeration specializes only an enumeration	枚举只能特化枚举

@@ -1153,6 +1153,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     let name = |c: Option<Obj>| c.map(|c| archforge_core::name_of(store, c)).unwrap_or_default();
     let ends = archforge_uml::figures::ends(store, o);
     let (from, to) = (name(ends.map(|e| e.0)), name(ends.map(|e| e.1)));
+    let undrawn = ends.is_some_and(|(a, b)| ![a, b].iter().all(|end| store.class_of(*end).is_ok_and(archforge_uml::is_classifier)));
     let association_class = class == Some(archforge_uml::ASSOCIATION_CLASS);
     let dependency = class == Some(archforge_uml::DEPENDENCY);
     let (rename, key) =
@@ -1185,15 +1186,17 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     }
     let hint = match class {
         Some(c) if c == archforge_uml::INTERFACE_REALIZATION => {
-            tr("Drag the class end onto another class, the interface end onto another interface.")
+            Some(tr("Drag the class end onto another class, the interface end onto another interface."))
         }
-        Some(c) if c == archforge_uml::DEPENDENCY => tr("Drag a line end onto another class or package."),
-        _ => tr("Drag a line end onto another class."),
+        Some(c) if c == archforge_uml::DEPENDENCY => Some(tr("Drag a line end onto another class or package.")),
+        _ => (!undrawn).then(|| tr("Drag a line end onto another class.")),
     };
-    let said = ux::galley_rows(&paint, &hint, types::CAPTION, p.text_muted, Some(width), 3);
-    let height = said.size().y;
-    paint.galley(pos2(r.left() + PAD, y), said, p.text_muted.into());
-    y += (height + 12.0).max(28.0);
+    if let Some(hint) = hint {
+        let said = ux::galley_rows(&paint, &hint, types::CAPTION, p.text_muted, Some(width), 3);
+        let height = said.size().y;
+        paint.galley(pos2(r.left() + PAD, y), said, p.text_muted.into());
+        y += (height + 12.0).max(28.0);
+    }
     y = crate::uml_stereotypes::section_for(cx, ui, p, r, y, o);
     if class.is_some_and(archforge_uml::is_association) {
         y = ends_sections(cx, ui, p, r, y, o, id);
@@ -1256,6 +1259,7 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
     let classes = ends.map(|e| {
         store.get(e, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).map(|t| archforge_core::name_of(store, t)).unwrap_or_default()
     });
+    let participation = archforge_uml::participations::of(store, a).is_some();
     let navigable = ends.map(|e| archforge_uml::figures::navigable(store, a, e));
     let aggregations = ends.map(|e| aggregation(store, e));
     let roles = ends.map(|e| archforge_core::name_of(store, e));
@@ -1377,27 +1381,29 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         }
         let whole = aggregations[1 - i] != 0;
         let mut nav = navigable[i] && !whole;
-        if !whole {
+        if !whole && !participation {
             check_cx(cx, ui, p, pos2(r.left() + PAD, y + 6.0), &format!("{key}.navigable"), &tr("Navigable"), &mut nav);
             y += 32.0;
         }
-        let field = select_field_cx(
-            cx,
-            ui,
-            p,
-            pos2(r.left() + PAD, y),
-            width,
-            &format!("{key}.aggregation"),
-            &tr("Aggregation"),
-            &words[aggregations[i]],
-            menus::END_AGGREGATION.at(i),
-        );
-        y += 17.0 + FIELD + 16.0;
         let mut agg = aggregations[i];
-        if cx.panels.menu == Some(menus::END_AGGREGATION.at(i))
-            && let Some(k) = menu_cx(cx, ui, p, field, &format!("{key}.aggregation"), &words)
-        {
-            agg = k;
+        if !participation {
+            let field = select_field_cx(
+                cx,
+                ui,
+                p,
+                pos2(r.left() + PAD, y),
+                width,
+                &format!("{key}.aggregation"),
+                &tr("Aggregation"),
+                &words[agg],
+                menus::END_AGGREGATION.at(i),
+            );
+            y += 17.0 + FIELD + 16.0;
+            if cx.panels.menu == Some(menus::END_AGGREGATION.at(i))
+                && let Some(k) = menu_cx(cx, ui, p, field, &format!("{key}.aggregation"), &words)
+            {
+                agg = k;
+            }
         }
         edit.modifiers_open[i] |= unwritten == Some(i) && cx.panels.reveal.iter().any(|(field, _)| *field == ENDS);
         let open = edit.modifiers_open[i];

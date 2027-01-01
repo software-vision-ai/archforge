@@ -214,9 +214,10 @@ the system plays towards it, such as *Member* or *Librarian*. **New ▸ Actor** 
 with something of the package selected, adds *Actor 1*, or the next free number, its name ready to
 type; Escape keeps that name. F2 renames it and Delete deletes it, each one undo step. Two actors of
 one package need different names, whatever the capitals; an actor may be named like a class beside it
-or like an actor of another package. An actor is no class: nothing is typed by it, and it joins no
-relationship. Drag an actor's row onto a package to move it there, or onto a class to move it into that
-class's package. Drag it onto a UML use case diagram to show the actor there, or make a new one there, see
+or like an actor of another package. An actor is no class: nothing is typed by it, and the one
+relationship it joins is an association with a use case, see
+[Actors that take part in use cases](05-uml-class-model.md#actors-that-take-part-in-use-cases). Drag an
+actor's row onto a package to move it there, or onto a class to move it into that class's package. Drag it onto a UML use case diagram to show the actor there, or make a new one there, see
 [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram). See also
 [Names, types and packages](05-uml-class-model.md#names-types-and-packages).
 
