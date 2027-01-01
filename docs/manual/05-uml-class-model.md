@@ -2413,8 +2413,8 @@ use case lists it with the others.
 ### Properties of an association of an actor and a use case
 
 Select the actor or the use case and click a row under **Associations**. Each row names the element at the other end.
-Where two have the same name, the row also says which package or owner each is in. New associations appear in the
-list at once, an agent's as well.
+Where two have the same name, the row also says which package or owner each is in, or, for two associations with the
+same element, the name of the association. New associations appear in the list at once, an agent's as well.
 
 **Properties** then show the association:
 
