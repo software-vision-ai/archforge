@@ -160,10 +160,7 @@ fn told_apart(store: &Store, one: Obj, other: Obj) -> [Box<str>; 2] {
 
 pub(crate) fn end_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = element_of(store, p, key)?;
-    if !takes_part(store, o) && !is(store, o, COMPONENT) {
-        return classifier_of(store, p, key);
-    }
-    crate::profiles::library_refusal(store, key, o).map_or(Ok(o), Err)
+    if takes_part(store, o) || is(store, o, COMPONENT) { Ok(o) } else { classifier_of(store, p, key) }
 }
 
 pub(crate) fn nary_refusal(store: &Store, key: &str, o: Obj) -> Option<CommandError> {

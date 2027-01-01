@@ -770,6 +770,13 @@ fn two_associated_use_cases_never_get_a_subject_in_common() {
     run(&mut s, "uml.use-case.subject.remove", subject(&lend, &kiosk));
     one_step(&mut s, "uml.relationship.reconnect", asked);
     one_step(&mut s, "uml.use-case.subject.add", subject(&lend, &desk));
+
+    let Offered { s, goals: [_, lend, _], kiosk, .. } = offered(|st, [_, lend, _], _| {
+        let root = st.container(lend).unwrap().unwrap().0;
+        join(st, root, "", &[lend, lend]);
+    });
+    let itself = participations::subject_problem(s.doc(), obj(s.doc(), &lend), obj(s.doc(), &kiosk)).map(|p| p.reason(s.doc()));
+    assert_eq!(itself, in_common("Lend a book", "Lend a book", "Kiosk"), "a file associates it with itself");
 }
 
 #[test]
@@ -893,6 +900,11 @@ fn the_check_of_a_finished_edit_finds_a_common_subject_however_it_was_written() 
         st.push(fine, u::use_case::SUBJECT, Value::Ref(desk)).unwrap();
     });
     assert_eq!(retyped, Err(in_common("Reserve a book", "Pay a fine", "Desk")));
+    let (mut st, ([_, _, fine], desk, _, line)) = world(false);
+    assert_eq!(checked(&mut st, |st| _ = st.push(fine, u::use_case::SUBJECT, Value::Ref(desk)).unwrap()), Ok(()));
+    let end = u::figures::member_ends(&st, line).unwrap()[1];
+    let retyped = checked(&mut st, |st| st.set(end, u::typed_element::TYPE, Value::Ref(fine)).unwrap());
+    assert_eq!(retyped, Err(in_common("Reserve a book", "Pay a fine", "Desk")), "by another type at the end alone");
     let (mut st, ([reserve_too, _, fine], desk, _, _)) = world(false);
     assert_eq!(checked(&mut st, |st| _ = st.push(fine, u::use_case::SUBJECT, Value::Ref(desk)).unwrap()), Ok(()));
     let root = st.container(reserve_too).unwrap().unwrap().0;

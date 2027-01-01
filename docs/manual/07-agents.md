@@ -1351,8 +1351,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram refuses a use case.
 - **Actors that take part in use cases**: `uml_association_add` with an actor and a use case, either one as
   `from`, says that the actor takes part in the goal. It goes into the nearest package around the element given as
-  `from`; its first end is always the actor's, whichever it was made from. Each pair is associated once: a second
-  time it is refused, with the id of the association there is. `name` names it, and `uml_association_set_end` gives an end
+  `from`; its first end is always the actor's, whichever it was made from. One that a project has from elsewhere may
+  start with the use case: `uml_relationship_list` gives the ends of each in their order. Each pair is associated
+  once: a second time it is refused, with the id of the association there is. `name` names it, and `uml_association_set_end` gives an end
   a role and a multiplicity; the kinds `directed`, `aggregation` and `composition` are refused, and so is setting
   `navigable` or `aggregation` afterwards. `uml_relationship_reconnect` moves the actor's end to another actor and
   the use case's to another use case, in one undo step, and keeps the id, the name, the roles and the package.
