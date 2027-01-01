@@ -515,7 +515,7 @@ fn expected(owner: &str, goal: &str, above: &str, root: bool, after: &After) -> 
 
 #[test]
 fn what_is_said_of_deleting_an_owner_is_what_then_happens() {
-    let owners = ["root", "Services", "Rooms", "Shop", "Desk", "Drawer", "Booking", "Catalogue", "Kiosk", "Member", "Lend", "Loans", "Kinds"];
+    let owners = ["root", "Services", "Rooms", "Shop", "Desk", "Drawer", "Booking", "Catalogue", "Kiosk", "Member", "Lend", "Loans", "Kinds", "Till"];
     let mut seen = BTreeSet::new();
     for (goal, shown) in [("Reserve", 0), ("Reserve", 1), ("Reserve", 2), ("Scan", 1), ("Shelf", 0), ("Lend", 2)] {
         for owner in owners.into_iter().filter(|owner| *owner != goal) {
@@ -523,6 +523,7 @@ fn what_is_said_of_deleting_an_owner_is_what_then_happens() {
             let mut made = with_root(&h, made);
             made.insert("Kinds", run(&mut h, "uml.enumeration.add", json!({ "package": made["Shop"], "name": "Kinds" })));
             made.insert("Loans", run(&mut h, "uml.package.add", json!({ "parent": made["Services"], "name": "Loans" })));
+            made.insert("Till", run(&mut h, "uml.component.add", json!({ "package": made["Shop"], "name": "Till" })));
             let more = if goal == "Lend" { 4 } else { shown };
             for subject in ["Loan", "Drawer", "Rooms.Services", "Shop.Desk"].into_iter().take(more) {
                 run(&mut h, "uml.use-case.subject.add", json!({ "use_case": made[goal], "subject": made[subject] }));

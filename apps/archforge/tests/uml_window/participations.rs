@@ -30,6 +30,8 @@ fn lending(theme: ThemeKind) -> (Harness<'static, Shell>, Made) {
     for (name, owner) in [("Lend a book", "Services"), ("Scan the book", "Desk")] {
         made.insert(name, run(&mut h, "uml.use-case.add", json!({ "owner": made[owner], "name": name })));
     }
+    made.insert("Kiosk", run(&mut h, "uml.component.add", json!({ "package": made["Services"], "name": "Kiosk" })));
+    made.insert("Pay a fine", run(&mut h, "uml.use-case.add", json!({ "owner": made["Kiosk"], "name": "Pay a fine" })));
     for (line, actor, goal) in [("borrows", "Member", "Lend a book"), ("returns", "Member", "Scan the book"), ("lends", "Librarian", "Lend a book")] {
         made.insert(line, run(&mut h, "uml.association.add", json!({ "from": made[actor], "to": made[goal] })));
     }
@@ -86,7 +88,14 @@ fn an_association_between_classes_keeps_its_hint_and_every_part_of_its_ends() {
 fn properties_of_an_association_that_only_a_file_has_read_true() {
     in_both_appearances(|theme| {
         let (h, made) = lending(theme);
-        for ends in [["Member", "Desk"], ["Lend a book", "Desk"], ["Lend a book", "Scan the book"]] {
+        for ends in [
+            ["Member", "Desk"],
+            ["Lend a book", "Desk"],
+            ["Lend a book", "Scan the book"],
+            ["Member", "Kiosk"],
+            ["Kiosk", "Lend a book"],
+            ["Desk", "Kiosk"],
+        ] {
             let (mut h, line) = kept(&h, theme, &made, ends);
             select(&mut h, &[&line]);
             for end in ends {
@@ -123,6 +132,27 @@ fn the_question_before_an_end_goes_counts_its_participations() {
             undo(&mut h);
             assert_eq!(rows_now(&h), before, "{theme:?} {name}: all back");
         }
+    });
+}
+
+#[test]
+fn the_question_before_a_component_goes_counts_the_associations_that_a_file_has_with_it() {
+    in_both_appearances(|theme| {
+        let (mut h, made) = lending(theme);
+        let plain = asked(&mut h, &made["Kiosk"], None).unwrap_or_default();
+        assert!(!plain.concat().contains("relationship"), "{theme:?}: {plain:?}");
+        press(&mut h, "workspace.explorer.delete.cancel");
+        run(&mut h, "uml.association.add", json!({ "from": made["Pay a fine"], "to": made["Member"] }));
+        let (mut h, line) = kept(&h, theme, &made, ["Member", "Kiosk"]);
+        let before = rows_now(&h);
+        let said = asked(&mut h, &made["Kiosk"], None).unwrap_or_default();
+        for wanted in ["2 relationships go with it.", "1 use case goes with it: Kiosk::Pay a fine."] {
+            assert!(said.iter().any(|s| s == wanted), "{theme:?}: {said:?}");
+        }
+        press(&mut h, "workspace.explorer.delete.confirm");
+        assert!(doc(&h).by_uuid(Uuid::parse(&line).unwrap()).is_none(), "{theme:?}");
+        undo(&mut h);
+        assert_eq!(rows_now(&h), before, "{theme:?}: all back");
     });
 }
 

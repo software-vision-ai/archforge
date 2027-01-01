@@ -320,7 +320,7 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         let arg = if value.trim().is_empty() { None } else { Some(arg_of(store, "arguments", value)?) };
         if let Some(Arg::BuiltIn(b)) = arg
             && let Some(pkg) = crate::members::types_package(store)
-            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), b))
+            && let Some(c) = crate::names::clash(store, pkg, PRIMITIVE_TYPE, b, None)
         {
             return Err(refuse(
                 "arguments",

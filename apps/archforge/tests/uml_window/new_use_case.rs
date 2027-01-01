@@ -255,6 +255,7 @@ fn the_owners_are_what_may_own_a_goal_each_with_its_path_and_kind() {
         "Services › Booking · Association class",
         "Services › Catalogue · Interface",
         "Services › Kiosk · Component",
+        "Services › Kiosk › Lend a book · Use case",
         "Services › Sort returns · Activity",
         "Services › Kinds · Enumeration",
         "Services › Period · Data type",

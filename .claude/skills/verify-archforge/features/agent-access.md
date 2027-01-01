@@ -34,6 +34,8 @@ Manual: `docs/manual/07-agents.md`.
   one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
   `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
   to UC-27 there).
+- AA-11: the component tools make, rename, move and list components in a package: `uml_component_add`,
+  `uml_component_rename`, `uml_component_move` and `uml_component_list` (UC-30 there).
 - AA-12: an actor and a use case are associated with `uml_association_add`, and either end is moved with
   `uml_relationship_reconnect`; what UML rules out and what Archforge does not make are refused, each with its own
   reason, and no edit gives two associated use cases a subject in common (UC-31 there).
@@ -114,12 +116,24 @@ Preconditions: a run with a project open.
   `uml.use-case` diagram answers a node, which `diagram.get` gives with `title` "Lend", 240 wide and 92 high; a second
   time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". With `--read-only`, `tools/list` has
   `uml_use_case_list` and `uml_use_case_owners` and none of the others.
+- AA-11, components, through `$V exec` with a project open: in a package Library with a class Desk and a use case Lend,
+  `uml.component.add {"package": <Library>, "name": "Kiosk"}` answers its id, one undo step `Add component`.
+  `uml.use-case.add {"owner": <Kiosk>, "name": "Scan"}` and `uml.use-case.subject.add` with Lend and Kiosk:
+  `uml.component.list {"package": <Library>}` gives Kiosk with `owned_use_cases` Scan, `offered_use_cases` Lend and
+  `path` `["<project>", "Library"]`. Refused, changing nothing: a second `desk`, as Library has a class of the name; no
+  `package`; a class as the package; Kiosk as an attribute's `type`, an object's classifier, an end of
+  `uml.association.add`, the owner of `uml.nested.add` and the `element` of `uml.stereotype.apply`, each saying it is a
+  component; `diagram.place` of it on a `uml.use-case` and on a `uml.structure` diagram. `uml.component.move` to
+  another package keeps its id, its use cases and its diagrams. `element.remove` takes Scan along and leaves Lend
+  without a subject, and undo brings all back. With `--read-only`, `tools/list` has `uml_component_list` and none of
+  the others.
 - AA-12, an actor and a use case associated, through `$V exec` with a project open: in a package Library with the actors
   Member and Clerk, the use cases Lend and Scan and a class Desk, `uml.association.add {"from": <Lend>, "to": <Member>}`
   answers its id, one undo step `Add association`. `uml.relationship.list {"class": <Member>}` gives it with `from`
   Member and `to` Lend, and with Lend's id the same. Refused, changing nothing: the same pair again from either side,
   "are associated already"; `kind` `directed`; `uml.association.set-end` with `navigable` true; Member with Clerk, "UML
-  associates an actor only with"; Member with Desk and Lend with Scan, "UML allows". `uml.relationship.reconnect` with
+  associates an actor only with"; Member with Desk, Lend with Scan, and Member or Lend with a
+  component Kiosk from either side, "UML allows". `uml.relationship.reconnect` with
   `end` `source` moves it to Clerk and keeps its id; `class` Desk is refused. With `class` Member and `other` Scan it
   moves both ends in one undo step. `element.remove {"ids": [<Clerk>]}`
   takes it along, and undo brings it back. In the project `kept` of the prepared files, with Renew and Return

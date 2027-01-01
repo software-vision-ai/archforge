@@ -1133,6 +1133,7 @@ const ADD: &str = "workspace.explorer.add";
 const ADD_WIDTH: f32 = 200.0;
 const CONTEXT_WIDTH: f32 = 232.0;
 const CONTEXT_ROW: f32 = 30.0;
+const CONTEXT_LOW_ROW: f32 = 24.0;
 const CONTEXT_LINE: f32 = 9.0;
 
 struct Placed<'a> {
@@ -1148,11 +1149,13 @@ impl<'a> Placed<'a> {
     fn new(ui: &egui::Ui, layer: &str, at: egui::Pos2, width: f32, head: f32, split: Option<usize>, rows: &'a [MenuRow]) -> Self {
         let window = ui.ctx().content_rect();
         let line = if split.is_some() { CONTEXT_LINE } else { 0.0 };
-        let around = 8.0 + head + line;
-        let high = ((window.height() - 16.0 - around) / rows.len().max(1) as f32).floor().clamp(1.0, CONTEXT_ROW);
-        let size = vec2(width, around + rows.len() as f32 * high);
+        let fits =
+            |edge: f32, head: f32| ((window.height() - 2.0 * edge - 8.0 - head - line) / rows.len().max(1) as f32).floor().clamp(1.0, CONTEXT_ROW);
+        let (edge, head) = if fits(8.0, head) < CONTEXT_LOW_ROW { (4.0, 0.0) } else { (8.0, head) };
+        let high = fits(edge, head);
+        let size = vec2(width, 8.0 + head + line + rows.len() as f32 * high);
         let x = at.x.min(window.right() - size.x - 8.0).max(window.left() + 8.0);
-        let y = at.y.min(window.bottom() - size.y - 8.0).max(window.top() + 8.0);
+        let y = at.y.min(window.bottom() - size.y - edge).max(window.top() + edge);
         Self { layer: widgets::egui_id(layer), m: Rect::from_min_size(pos2(x, y), size), head, split, high, rows }
     }
 
@@ -1423,7 +1426,9 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (target, at): (Uuid, 
             ux::shadow(&paint, sub.m, 8.0, p2.shadow);
             paint.rect_filled(sub.m, 8.0, p2.surface);
             paint.rect_stroke(sub.m, 8.0, Stroke::new(1.0, p2.border), StrokeKind::Inside);
-            ux::text(&paint, sub.m.min + vec2(12.0, 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
+            if sub.head > 0.0 {
+                ux::text(&paint, sub.m.min + vec2(12.0, 12.0), &heading, types::EYEBROW, p2.text_muted, Some(CONTEXT_WIDTH - 24.0));
+            }
             menu_rows(shell, ui, &p2, &sub, &menu)
         });
         does = clicked.and_then(|i| sub_rows.get(i)).map(|row| row.id.clone()).or(does);

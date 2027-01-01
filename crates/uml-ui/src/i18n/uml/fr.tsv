@@ -136,6 +136,7 @@ str		Built-in types carry no skills	Les types intégrés ne portent pas de comp�
 str		Types keeps the built-in types, so it stays while it holds them	Types garde les types intégrés, il reste donc tant qu’il les contient
 str		Generalization sets carry no skills	Les ensembles de généralisations ne portent pas de compétences
 str		Actors carry no skills	Les acteurs ne portent pas de compétences
+str		Components carry no skills	Les composants ne portent pas de compétences
 str		Use cases carry no skills	Les cas d’utilisation ne portent pas de compétences
 str		every class	chaque classe
 str		every interface	chaque interface
@@ -195,6 +196,7 @@ str		Class · model, in every diagram	Classe · modèle, dans chaque diagramme
 str		Interface · model, in every diagram	Interface · modèle, dans chaque diagramme
 str		Enumeration · model, in every diagram	Énumération · modèle, dans chaque diagramme
 str		Actor · model	Acteur · modèle
+str		Component · model	Composant · modèle
 str		Use case · model	Cas d’utilisation · modèle
 str		Data type · model, in every diagram	Type de données · modèle, dans chaque diagramme
 str		Primitive type · model, in every diagram	Type primitif · modèle, dans chaque diagramme
@@ -204,6 +206,7 @@ str		On this class · {n}	Sur cette classe · {n}
 str		On this interface · {n}	Sur cette interface · {n}
 str		On this enumeration · {n}	Sur cette énumération · {n}
 str		On this actor · {n}	Sur cet acteur · {n}
+str		On this component · {n}	Sur ce composant · {n}
 str		On this use case · {n}	Sur ce cas d’utilisation · {n}
 str		On this data type · {n}	Sur ce type de données · {n}
 str		On this primitive type · {n}	Sur ce type primitif · {n}
@@ -214,6 +217,7 @@ str		This class	Cette classe
 str		This interface	Cette interface
 str		This enumeration	Cette énumération
 str		This actor	Cet acteur
+str		This component	Ce composant
 str		This use case	Ce cas d’utilisation
 str		This data type	Ce type de données
 str		This primitive type	Ce type primitif
@@ -477,6 +481,7 @@ plural		{name} holds [{bounds}] values; {n} is given.	{name} contient [{bounds}]
 str		nested	imbriqué
 str		package	paquetage
 str		class	classe
+str		component	composant
 str		interface	interface
 str		enumeration	énumération
 str		data type	type de données
@@ -1066,6 +1071,10 @@ str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’i
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Sujets · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Aucun système n’offre encore ce cas d’utilisation. Ses sujets sont les classes et les composants qui l’offrent.
+str		Owned use cases	Cas d’utilisation possédés
+str		No owned use cases	Aucun cas d’utilisation possédé
+str		Use cases offered	Cas d’utilisation offerts
+str		No use cases offered	Aucun cas d’utilisation offert
 str		name taken	nom déjà pris
 str		associated already	déjà associé
 str		{actor} participates in {goal}.	{actor} participe à {goal}.
@@ -1144,6 +1153,7 @@ plural		{n} class	{n} classe|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} énumération|{n} énumérations
 plural		{n} actor	{n} acteur|{n} acteurs
+plural		{n} component	{n} composant|{n} composants
 plural		{n} use case	{n} cas d’utilisation|{n} cas d’utilisation
 plural		{n} data type	{n} type de données|{n} types de données
 plural		{n} package	{n} paquetage|{n} paquetages

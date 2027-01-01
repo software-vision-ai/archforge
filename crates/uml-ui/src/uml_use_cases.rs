@@ -11,7 +11,7 @@ use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, name_field_cx, path
 use archforge_shell_api::widgets::row_name;
 use archforge_uml::nesting;
 use archforge_uml::use_cases::{self, OwnerProblem};
-use egui::{Rect, pos2, vec2};
+use egui::{Align, Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_panel::{OwnerList, OwnerRow, owner_select};
@@ -96,7 +96,7 @@ pub(crate) fn owners(cx: &mut Ctx, goal: Uuid) -> Option<Owners> {
 
 pub(crate) fn inside(store: &Store, o: Obj) -> Option<Inside> {
     let class = store.class_of(o).ok()?;
-    if class != archforge_uml::ACTOR && class != archforge_uml::USE_CASE {
+    if ![archforge_uml::ACTOR, archforge_uml::COMPONENT, archforge_uml::USE_CASE].contains(&class) {
         return None;
     }
     let word = fmt(&tr("New inside {name}"), &[("name", &name(store, o))]);
@@ -198,7 +198,7 @@ fn subjects_section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, s
     for s in subjects {
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, ROW));
         let said = row_name([s.name.as_str(), &s.kind, &s.path.join(PATH_SEP)]);
-        let resp = crate::uml_objects::placed_row(cx, ui, p, row, &format!("{SUBJECT_ID}.{}", s.id), s.icon, &s.name, &s.path, &said);
+        let resp = crate::uml_objects::placed_row(cx, ui, p, row, &format!("{SUBJECT_ID}.{}", s.id), s.icon, &s.name, (&s.path, Align::Min), &said);
         if resp.on_hover_text(&said).clicked() {
             select_element_cx(cx, s.id);
         }

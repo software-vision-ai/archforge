@@ -697,8 +697,7 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
         cx.canvas.notice = Some(tr("A relationship joins two classes or interfaces"));
         return;
     };
-    let mut taken: Vec<String> =
-        archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c)).collect();
+    let mut taken: Vec<String> = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c)).collect();
     taken.extend(new.as_ref().map(|(n, _)| n.clone()));
     let Some(name) = archforge_shell_api::explorer::fresh_name(crate::uml_classifier::Classifier::AssociationClass.stem(), taken.into_iter(), false)
     else {
@@ -788,7 +787,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         return;
     }
     if kind == Relate::AssociationClass {
-        let names = archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
+        let names = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
         let Some(name) = archforge_shell_api::explorer::fresh_name(crate::uml_classifier::Classifier::Class.stem(), names, false) else {
             cx.canvas.notice = Some(tr("No free name is left"));
             return;
@@ -812,7 +811,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         Some(crate::uml_classifier::Classifier::PrimitiveType) if kind == Relate::Generalization => crate::uml_classifier::Classifier::PrimitiveType,
         _ => crate::uml_classifier::Classifier::Class,
     };
-    let names = archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
+    let names = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
     let Some(name) = archforge_shell_api::explorer::fresh_name(made.stem(), names, false) else {
         cx.canvas.notice = Some(tr("No free name is left"));
         return;
@@ -1154,7 +1153,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     let name = |c: Option<Obj>| c.map(|c| archforge_core::name_of(store, c)).unwrap_or_default();
     let ends = archforge_uml::figures::ends(store, o);
     let (from, to) = (name(ends.map(|e| e.0)), name(ends.map(|e| e.1)));
-    let undrawn = ends.is_some_and(|(a, b)| [a, b].iter().any(|end| archforge_uml::participations::takes_part(store, *end)));
+    let undrawn = ends.is_some_and(|(a, b)| ![a, b].iter().all(|end| store.class_of(*end).is_ok_and(archforge_uml::is_classifier)));
     let association_class = class == Some(archforge_uml::ASSOCIATION_CLASS);
     let dependency = class == Some(archforge_uml::DEPENDENCY);
     let (rename, key) =

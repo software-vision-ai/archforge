@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 8] = [
+pub(super) const SCREENS: [Screen; 9] = [
+    Screen::WorkspaceComponentProperties,
     Screen::WorkspaceUseCases,
     Screen::WorkspaceUseCaseNewInside,
     Screen::WorkspaceUseCaseFigures,
@@ -21,21 +22,26 @@ const ASSOCIATED: [Screen; 2] = [Screen::WorkspaceUseCaseAssociation, Screen::Wo
 const KINDS: &str = "Reminder kinds";
 
 pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &Value, screen: Screen) -> Result<(), String> {
-    let (services, moved) = (services.to_string(), MOVED.contains(&screen));
+    let (services, moved, component) = (services.to_string(), MOVED.contains(&screen), screen == Screen::WorkspaceComponentProperties);
     let mut run = |command: &str, params: Value| testing::run(shell, command, params).map(|made| made["id"].clone());
     let listed = |classes: Value, name: &str| {
         let classes = classes["classes"].as_array().cloned().unwrap_or_default();
         classes.into_iter().find(|c| c["name"] == name).map(|c| c["id"].clone()).ok_or_else(|| format!("the class {name}"))
     };
-    let kiosk = run("uml.class.add", json!({ "package": services, "name": "Kiosk" }))?;
+    let kiosk = run(if component { "uml.component.add" } else { "uml.class.add" }, json!({ "package": services, "name": "Kiosk" }))?;
     run("uml.enumeration.add", json!({ "package": services, "name": KINDS }))?;
     let lend = run("uml.use-case.add", json!({ "owner": services, "name": "Lend a book" }))?;
     run("uml.use-case.add", json!({ "owner": member, "name": "Renew my card" }))?;
     let check = run("uml.use-case.add", json!({ "owner": kiosk, "name": "Check a book out" }))?;
     let scan = run("uml.use-case.add", json!({ "owner": check, "name": "Scan the book" }))?;
     run("element.describe", json!({ "element": scan, "text": "The reader holds the book's code under the scanner." }))?;
+    if component {
+        run("uml.use-case.add", json!({ "owner": kiosk, "name": "Pay a fine" }))?;
+        run("element.describe", json!({ "element": kiosk, "text": "Stands at the door, for members who come after closing time." }))?;
+    }
     let desk = listed(testing::run(shell, "uml.class.list", json!({ "package": services }))?, "Desk")?;
-    for (goal, subject) in [(&scan, &desk), (&scan, &kiosk), (&lend, &desk), (&lend, &kiosk)].into_iter().take(if moved { 4 } else { 2 }) {
+    for (goal, subject) in [(&scan, &desk), (&scan, &kiosk), (&lend, &desk), (&lend, &kiosk)].into_iter().take(if moved || component { 4 } else { 2 })
+    {
         testing::run(shell, "uml.use-case.subject.add", json!({ "use_case": goal, "subject": subject }))?;
     }
     if moved {
@@ -49,6 +55,7 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     let associated = if ASSOCIATED.contains(&screen) { Some(associations(shell, &services, member, [&lend, &scan])?) } else { None };
     let selected = match (&associated, screen) {
         (Some(association), Screen::WorkspaceUseCaseAssociation) => association,
+        (None, Screen::WorkspaceComponentProperties) => &kiosk,
         (None, Screen::WorkspaceUseCases) => &scan,
         _ => &lend,
     };

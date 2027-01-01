@@ -8,9 +8,9 @@ use serde_json::{Value as Json, json};
 
 use crate::commands::{check_name, fail, name_of, refuse, set_name, short, text, uuid_of};
 use crate::{
-    ASSOCIATION, CLASS, DATA_TYPE, ENUMERATION, EXTENSION, EXTENSION_END, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE, OPERATION, PACKAGE,
-    PROFILE, PROFILE_APPLICATION, PROPERTY, STEREOTYPE, class, extension, extension_end, instance_specification, package, profile_application,
-    property, slot, typed_element,
+    ASSOCIATION, CLASS, COMPONENT, DATA_TYPE, ENUMERATION, EXTENSION, EXTENSION_END, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE, OPERATION,
+    PACKAGE, PROFILE, PROFILE_APPLICATION, PROPERTY, STEREOTYPE, class, extension, extension_end, instance_specification, package,
+    profile_application, property, slot, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -372,11 +372,15 @@ pub fn is_kind<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj, kind: C
 }
 
 pub fn extends_kind(store: &Store, metaclass: Obj, element: Obj) -> bool {
-    metaclass_kind(&name_of(store, metaclass)).is_some_and(|kind| is_kind(store, element, kind))
+    metaclass_kind(&name_of(store, metaclass)).is_some_and(|kind| extendable_as(store, element, kind))
 }
 
 pub fn metaclass_name(store: &Store, element: Obj) -> &'static str {
-    METACLASSES.iter().find(|(_, k)| is_kind(store, element, *k)).map_or("", |(n, _)| n)
+    METACLASSES.iter().find(|(_, k)| extendable_as(store, element, *k)).map_or("", |(n, _)| n)
+}
+
+fn extendable_as(store: &Store, element: Obj, kind: ClassId) -> bool {
+    store.class_of(element).ok() != Some(COMPONENT) && is_kind(store, element, kind)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

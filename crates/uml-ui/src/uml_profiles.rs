@@ -209,6 +209,7 @@ pub(crate) fn inside(store: &Store, o: Obj) -> Option<archforge_shell_api::notat
     let mut kinds: Vec<(&'static str, String, &'static ux::Icon)> =
         vec![(PACKAGE_KINDS[0], tr("Package"), &icons::PACKAGE), (PACKAGE_KINDS[1], tr_ctx("uml", "Profile"), &icons::PROFILE)];
     kinds.extend(Classifier::ALL.iter().map(|k| (k.key(), k.word(), k.icon())));
+    kinds.push(crate::uml_components::offer());
     kinds.push((ACTOR_KIND, tr("Actor"), &icons::ACTOR));
     kinds.push(crate::uml_use_cases::offer());
     kinds.push((OBJECT_KIND, tr("Object"), &icons::OBJECT));
@@ -244,6 +245,10 @@ pub fn add_inside(cx: &mut Ctx, key: &str, o: Obj) -> Option<Result<Uuid, String
             "profile" => {
                 let fresh = fresh_name("Profile", taken(archforge_uml::PROFILE).into_iter(), false);
                 (fresh.unwrap_or_default(), "uml.profile.add", Box::new(move |n| json!({ "package": id, "name": n })))
+            }
+            crate::uml_components::KIND => {
+                let fresh = crate::uml_components::free_name(store, o);
+                (fresh.unwrap_or_default(), "uml.component.add", Box::new(move |n| json!({ "package": id, "name": n })))
             }
             ACTOR_KIND => {
                 let fresh = fresh_name("Actor", taken(archforge_uml::ACTOR).into_iter(), false);

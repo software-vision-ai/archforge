@@ -897,7 +897,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     y = crate::uml_stereotypes::section_for(cx, ui, p, r, y, a);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = nary::ends(store, a);
-    let undrawn = ends.iter().filter_map(|e| nary::end_type(store, *e)).any(|end| archforge_uml::participations::takes_part(store, end));
+    let undrawn = ends.iter().filter_map(|e| nary::end_type(store, *e)).any(|end| !store.class_of(end).is_ok_and(archforge_uml::is_classifier));
     let rows: Vec<String> = ends.iter().map(|e| row_text(store, *e)).collect();
     let title = fmt(&tr("Ends · {n}"), &[("n", &rows.len().to_string())]);
     let Some(next) = section_cx(cx, ui, p, r, y, &title, Some(("workspace.properties.association.ends.add", "Add end"))) else {

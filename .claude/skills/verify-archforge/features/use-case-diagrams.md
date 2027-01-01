@@ -4,7 +4,8 @@ A person makes a UML use case diagram of a package, a class, an interface or ano
 lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
 group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, use cases, each
 as an ellipse with its name inside, and notes; the same actor and the same use case stand on any number of them.
-Use cases are in the model, with rows in Models and Properties of their own.
+Use cases are in the model, with rows in Models and Properties of their own, and so are components, the systems
+that own use cases and offer them, which no diagram shows yet.
 
 ## Sub-features
 
@@ -34,10 +35,10 @@ Use cases are in the model, with rows in Models and Properties of their own.
 - UC-8: a package with use case diagrams alone "has no UML structure diagram yet": its card,
   Properties and the refusal to delete a package inside it say so.
 - UC-9: Context lists what a use case diagram may be of, in the order of Models with "New package"
-  last: packages, use cases, classes, association classes and interfaces, those inside another right
-  after it, and the UML models, components, activities, interactions and state machines a project made
+  last: packages, use cases, classes, association classes, interfaces and components, those inside another
+  right after it, and the UML models, activities, interactions and state machines a project made
   elsewhere holds. In each package its packages come first, then the use cases inside its actors, then its own
-  use cases, then its classes, whichever was made first.
+  use cases, then its classes and components, whichever was made first.
   Each row has the element's icon, its path from the project's root and the word for its kind; a path
   too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
   types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and
@@ -209,7 +210,7 @@ Use cases are in the model, with rows in Models and Properties of their own.
   asks for another package when the one chosen is not there, and closes with the same words when its diagram is not.
   Another project and Home show without it, and its own project has it again. An older version is shown without it,
   and current work has it again.
-- UC-25: use cases in Models (AR-973). A use case has one row, under the package, classifier, actor or use case that
+- UC-25: use cases in Models (AR-973). A use case has one row, under the package, classifier, component, actor or use case that
   owns it, at any depth, with the ellipse as its icon: after a package's actors, and before a class's nested
   classifiers and members. New on a package and New inside on every other element that may own one offer Use case,
   also where nothing nests: an enumeration, a data type and a primitive type list the four nested kinds greyed with
@@ -219,7 +220,8 @@ Use cases are in the model, with rows in Models and Properties of their own.
   finds one by its name, with `Use case · ` and the path of every owner. The question before an owner goes names the
   use cases that go along; a package hands its own up. A dragged row goes onto a use case diagram (UC-27) or onto
   the row of an owner (UC-29). In a low window the rows of the
-  menus of Models get lower, so that all of them show.
+  menus of Models get lower, down to 24, and before they would get lower still New inside leaves its heading out and the
+  menu stands nearer to the window's edges, so that all of them show.
 - UC-26: a use case in Properties, and what an agent does with it (AR-973). The panel shows the name, the
   description, the owner with its kind and path, which another is picked for there (UC-29), and the subjects, each a
   row that selects it. An agent moves it to another owner and sets its subjects, and the panel, the row and a use case diagram of it
@@ -243,17 +245,17 @@ Use cases are in the model, with rows in Models and Properties of their own.
   and Use case in the Model menu are one tool. A click opens New use case, the form of UC-24 with Owner in place of
   Package: whatever UC-24 says of the tool, the name, the refusals, the keys, the list, an agent beside it and a model
   that takes another's place holds here too. Owner lists the packages and every classifier that may own a use case, a
-  class, an interface, an enumeration, a data type, a primitive type, an association class, an actor and a use case,
-  each with its icon, its whole path and its kind; two of one path and kind say what their holders are, "Rooms
+  class, an interface, an enumeration, a data type, a primitive type, an association class, a component, an actor and a
+  use case, each with its icon, its whole path and its kind; two of one path and kind say what their holders are, "Rooms
   (Class)" beside "Rooms (Package)". Typing looks in the path and in the kind. It starts as the nearest package, never
   as a class, also on a diagram of a class. Create puts the use case under its owner in Models and its ellipse of 240
   by 92 in the middle of the click, in one undo step, and selects it. The form has no field for a subject.
 - UC-29: a use case moved by hand (AR-973). Owner in Properties opens the list of UC-28. Here it starts at the owner
   the use case has, and those that cannot own this one stand last, each with its reason in a word or two, and can be
-  picked all the same. A row dropped in Models on a package, a classifier, an actor or another use case proposes that
-  owner, its frame amber where it is refused; a drop on its own owner does nothing. Either way the dialog Move opens
+  picked all the same. A row dropped in Models on a package, a classifier, a component, an actor or another use case
+  proposes that owner, its frame amber where it is refused; a drop on its own owner does nothing. Either way the dialog Move opens
   and nothing has moved. It names the use case, the owner it has and the new one, and says which subjects stay and
-  what deleting the new owner would do to the use case: a classifier takes it along, from as many diagrams as show it
+  what deleting the new owner would do to the use case: a classifier or a component takes it along, from as many diagrams as show it
   and with the use cases inside it, a package hands it up, or cannot be deleted while a use case above has its name,
   and the root is never deleted; anything else that would have the deletion refused adds "For now, something else
   keeps … from being deleted." The sentences on the deletion are drawn to their last word in every language and
@@ -265,6 +267,21 @@ Use cases are in the model, with rows in Models and Properties of their own.
   Escape and Cancel leave the model, the undo list, the selection and Models as they were; a click beside it does
   nothing. An agent's change shows at once; when it removes the use case the dialog closes with a notice, and another
   branch or project closes it.
+- UC-30: components in Models and in Properties (AR-974). A component has a row among the classifiers of its package,
+  in the order made, with an icon of its own, and opens onto the use cases it owns. New on a package and **+** offer
+  Component: `Component 1` or the next free number, its name open. It shares the names of the package's classifiers,
+  whatever the case, in both directions: a class cannot take a component's name either. Properties show `Component · `
+  with its package's path, Name, Owner, Description, the use cases it owns and those it offers, each a row that
+  selects it. Owner lists the packages alone, as an actor's does, and a row dragged onto a package, or onto a class
+  for that class's package, moves it in one undo step; what it owns and offers, its description and its diagrams stay.
+  A taken name refuses the move with the reason. Use cases are made in it and moved into it and out of it (UC-29), it
+  is a subject of others and the context of use case diagrams. It nests nothing else. Lists of types, of an object's
+  classifiers, of constrained elements and of ends have none, and its row dropped on any canvas is refused there.
+  Deleting it takes its own use cases, with their ellipses, and its diagrams, which the question names, and what it
+  only offers stays; deleting a package hands its components up. The search finds one as `Component · ` and its path.
+  No relationship is made with one: an actor or a use case at the other end is refused as what UML allows and Archforge
+  does not make, anything else as a component. An association with an actor or a use case that a file has stays while
+  the component is renamed, described and moved, and goes with it, counted in the question (UC-31).
 - UC-31: an actor associated with a use case (AR-977). An agent makes the association with `uml.association.add` from
   either of the two, once for each pair, and moves either end or both with `uml.relationship.reconnect`. No diagram
   draws it and Models has no row for it yet. The question before an actor, a use case or an owner of one is deleted
@@ -288,11 +305,14 @@ Use cases are in the model, with rows in Models and Properties of their own.
 - Diagrams explorer (left rail, first icon) → **+** beside "UML use case diagrams".
 - An actor on it: drag its row from Models onto the canvas, or choose the Actor tool, or Model → Actor, and click
   the canvas for a new one.
-- A use case: right click a package in Models → New ▸ Use case, or a classifier, an actor or a use case → New inside
+- A use case: right click a package in Models → New ▸ Use case, or a classifier, a component, an actor or a use case → New inside
   … ▸ Use case. On a diagram: drag its row from Models onto the canvas, or choose the Use case tool, or Model → Use
   case, and click the canvas for a new one. To another owner: Owner in Properties, or drag its row onto that owner's
   row in Models.
-- Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` tools.
+- A component: right click a package in Models → New ▸ Component, or **+** in Models with something of the package
+  selected.
+- Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` and
+  `uml_component` tools.
 
 ## Driving it with verify-archforge
 
@@ -417,8 +437,8 @@ package.
   every row of Models, open Diagrams and press `workspace.properties.context.show`: Models opens with
   `Drawer` selected and in sight. The same by the keyboard, Enter held down for a second: no name opens,
   and Up and Down move the selection. Undo, then select the diagram again in Diagrams: its context has the
-  old path. A diagram of Kiosk in the prepared project says "Component" and has no Show in Models, as Models
-  has no row for it.
+  old path. A diagram of Kiosk in the prepared project says "Component", and one of Shift, a state machine, has no
+  Show in Models, as Models has no row for it.
 - A name left open in Models (UC-18): press F2 on `Desk`, change nothing, open Diagrams and rename `Desk` to
   `Counter` with `$V exec uml.class.rename`. Show in Models from a diagram of it, and any other way back to
   Models, leaves it `Counter`, with no new undo step.
@@ -767,6 +787,23 @@ package.
     sentence on its aggregation with `.aggregation.remove`, each one undo step. `stands at` shows From, To and both ends
     with every control, and `helps with` its three ends by name.
   - The offscreen screens `workspace-use-case-association` and `workspace-use-case-actors` show both panels.
+- Components (UC-30): packages `Services` and `Shop`, the class `Desk` in both, the actor `Member` and the use case
+  `Lend a book` in `Services`.
+  - Right click `Services` (`workspace.explorer.row.<Services>`), `workspace.explorer.contextMenu.newInside` →
+    `.newInside.component`: `Component 1` with its name open. Type `desk` and Enter: the field stays with the reason
+    under it. `Kiosk` in its place is taken, and the row stands after `Desk`. A new class of the name `KIOSK` is refused
+    in the same way.
+  - On `Kiosk`, New inside ▸ Use case, `Scan the book`: its row is under `Kiosk`. The menu has Use case alone.
+  - Select `Kiosk`: `Component · … › Services`, Name, `workspace.properties.component.owner`, Description, and
+    `Scan the book` under Owned use cases. `$V exec uml.use-case.subject.add` with `Lend a book` and `Kiosk`: the row
+    is under Use cases offered at once, and a click on it selects it.
+  - Move: pick `Shop` in Owner, then drag the row back onto `Services`; a second `Kiosk`, a class, in `Shop` has the
+    move refused with its name. `uml.component.list` gives the same id, description and use cases each time.
+  - Drag the row onto a use case diagram and onto a structure diagram: "A diagram of this kind does not show Kiosk."
+  - `$V exec diagram.add '{"kind":"uml.use-case","element":"<Kiosk>","name":"Kiosk goals"}'`, then Delete on the row:
+    the question names `Scan the book` and the diagram; take it, and `Lend a book` is there without the subject. Undo
+    brings all back under the same ids. Save, close and reopen: `uml.component.list` is the same.
+  - The offscreen screen `workspace-component-properties` shows the rows and Properties, in light and `dark`.
 
 ## Gotchas
 

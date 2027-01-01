@@ -294,7 +294,7 @@ impl DiagramKind for UmlKind {
             return;
         };
         let kind = uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default();
-        let Some(name) = fresh_name(kind.stem(), classifiers(store, package).into_iter().map(|c| name(store, c)), false) else {
+        let Some(name) = fresh_name(kind.stem(), archforge_uml::names::classifiers(store, package).into_iter().map(|c| name(store, c)), false) else {
             cx.canvas.notice = Some(tr("No free name is left"));
             return;
         };
@@ -817,6 +817,7 @@ impl NotationUi for UmlUi {
             Some(_) => {
                 let literal = selection.and_then(|o| enumeration_at(store, o)).map(|_| offer("literal", tr("Literal")));
                 let mut out: Vec<Offer> = literal.into_iter().chain(Classifier::ALL.iter().map(|k| offer(k.key(), k.word()))).collect();
+                out.push(offer(crate::uml_components::KIND, tr("Component")));
                 out.push(offer(crate::uml_profiles::ACTOR_KIND, tr("Actor")));
                 out.push(offer(crate::uml_use_cases::KIND, tr("Use case")));
                 out.push(offer("object", tr("Object")));
@@ -854,6 +855,13 @@ impl NotationUi for UmlUi {
                 let parent = home.and_then(|h| store.uuid(h).ok()).map(|u| u.to_string()).unwrap_or_default();
                 archforge_shell_api::panels::run_cx(cx, "uml.package.add", json!({ "name": name, "parent": parent }))
             }
+            crate::uml_components::KIND => {
+                let package = home?;
+                let Some(name) = crate::uml_components::free_name(store, package) else { return no_name() };
+                let package_id = store.uuid(package).ok()?;
+                parents.push(package_id);
+                archforge_shell_api::panels::run_cx(cx, "uml.component.add", json!({ "package": package_id.to_string(), "name": name }))
+            }
             crate::uml_profiles::ACTOR_KIND => {
                 let package = home?;
                 let Some(name) = crate::uml_actors::free_name(store, package) else { return no_name() };
@@ -876,7 +884,9 @@ impl NotationUi for UmlUi {
             key => {
                 let kind = Classifier::ALL.into_iter().find(|k| k.key() == key)?;
                 let package = home?;
-                let Some(name) = fresh_name(kind.stem(), classifiers(store, package).into_iter().map(|c| name(store, c)), false) else {
+                let Some(name) =
+                    fresh_name(kind.stem(), archforge_uml::names::classifiers(store, package).into_iter().map(|c| name(store, c)), false)
+                else {
                     return no_name();
                 };
                 let package_id = store.uuid(package).ok()?;
@@ -894,6 +904,7 @@ impl NotationUi for UmlUi {
         match class(store, obj)? {
             c if c == archforge_uml::PACKAGE => Some(("uml.package.rename", "package")),
             c if c == archforge_uml::ACTOR => Some(("uml.actor.rename", "actor")),
+            c if c == archforge_uml::COMPONENT => Some(("uml.component.rename", "component")),
             c if c == archforge_uml::USE_CASE => Some(("uml.use-case.rename", "use_case")),
             c if c == archforge_uml::ENUMERATION_LITERAL => Some(("uml.literal.rename", "literal")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(("uml.generalization-set.set", "set")),
@@ -954,6 +965,7 @@ impl NotationUi for UmlUi {
                     || !archforge_uml::commands::subpackages(store, obj).is_empty()
                     || !archforge_uml::profiles::profiles(store, obj).is_empty()
                     || !archforge_uml::actors::actors(store, obj).is_empty()
+                    || !archforge_uml::components::components(store, obj).is_empty()
                     || !archforge_uml::use_cases::owned(store, obj).is_empty()
                     || !archforge_uml::objects::objects(store, obj).is_empty()
                     || !archforge_uml::links::links(store, obj).is_empty()
@@ -970,7 +982,12 @@ impl NotationUi for UmlUi {
 
     fn foldable(&self, store: &Store, package: Obj) -> Vec<Obj> {
         let mut out = vec![package];
-        let holders = [archforge_uml::actors::actors(store, package), archforge_uml::use_cases::owned(store, package), classifiers(store, package)];
+        let holders = [
+            archforge_uml::actors::actors(store, package),
+            archforge_uml::components::components(store, package),
+            archforge_uml::use_cases::owned(store, package),
+            classifiers(store, package),
+        ];
         for c in holders.into_iter().flatten() {
             out.extend(std::iter::once(c).chain(archforge_uml::nesting::held_within(store, c)).filter(|c| has_members(store, *c)));
         }
@@ -1045,6 +1062,9 @@ impl NotationUi for UmlUi {
             c if c == archforge_uml::ACTOR && package_of(store, dragged) != Some(to) => {
                 Some(("uml.actor.move", json!({ "actor": id(dragged)?, "package": id(to)? })))
             }
+            c if c == archforge_uml::COMPONENT && package_of(store, dragged) != Some(to) => {
+                Some(("uml.component.move", json!({ "component": id(dragged)?, "package": id(to)? })))
+            }
             _ if crate::uml_objects::is_object(store, dragged) && package_of(store, dragged) != Some(to) => {
                 Some(("uml.object.move", json!({ "object": id(dragged)?, "package": id(to)? })))
             }
@@ -1106,6 +1126,9 @@ impl NotationUi for UmlUi {
             }
             c if c == archforge_uml::ACTOR => {
                 Some(Entry { icon: &icons::ACTOR, order: 2, label: name(store, o), detail: crate::uml_actors::detail(store, o) })
+            }
+            c if c == archforge_uml::COMPONENT => {
+                Some(Entry { icon: &icons::COMPONENT, order: 2, label: name(store, o), detail: crate::uml_components::detail(store, o) })
             }
             c if c == archforge_uml::USE_CASE => {
                 Some(Entry { icon: &icons::USE_CASE_DIAGRAM, order: 2, label: name(store, o), detail: crate::uml_use_cases::detail(store, o) })
@@ -1191,6 +1214,7 @@ impl NotationUi for UmlUi {
             c if archforge_uml::is_relationship(c) => Some(tr("Relationships carry no skills")),
             c if c == archforge_uml::GENERALIZATION_SET => Some(tr("Generalization sets carry no skills")),
             c if c == archforge_uml::ACTOR => Some(tr("Actors carry no skills")),
+            c if c == archforge_uml::COMPONENT => Some(tr("Components carry no skills")),
             c if c == archforge_uml::USE_CASE => Some(tr("Use cases carry no skills")),
             _ => None,
         }
@@ -1275,6 +1299,7 @@ impl NotationUi for UmlUi {
     fn place_line(&self, store: &Store, o: Obj) -> Option<Detail> {
         match class(store, o)? {
             c if c == archforge_uml::ACTOR => Some(crate::uml_actors::detail(store, o)),
+            c if c == archforge_uml::COMPONENT => Some(crate::uml_components::detail(store, o)),
             c if c == archforge_uml::USE_CASE => Some(crate::uml_use_cases::detail(store, o)),
             _ => crate::uml_participation::detail(store, o),
         }
@@ -1352,6 +1377,7 @@ impl NotationUi for UmlUi {
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::ACTOR => return crate::uml_actors::body(cx, ui, p, r, y, subject),
+            Some(c) if c == archforge_uml::COMPONENT => return crate::uml_components::body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::USE_CASE => return crate::uml_use_cases::body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 return crate::uml_objects::body(cx, ui, p, r, y, subject);
@@ -1479,6 +1505,7 @@ impl NotationUi for UmlUi {
             "uml_interface" => ChatKind::Own("uml_interface"),
             "uml_enumeration" => ChatKind::Own("uml_enumeration"),
             "uml_actor" => ChatKind::Own("uml_actor"),
+            "uml_component" => ChatKind::Own("uml_component"),
             "uml_use_case" => ChatKind::Own("uml_use_case"),
             "uml_package" => ChatKind::Own("uml_package"),
             "uml_property" => ChatKind::Own("uml_property"),
@@ -1496,6 +1523,7 @@ impl NotationUi for UmlUi {
             "uml_enumeration" => trn("{n} enumeration", "{n} enumerations", n),
             "uml_data_type" => trn("{n} data type", "{n} data types", n),
             "uml_actor" => trn("{n} actor", "{n} actors", n),
+            "uml_component" => trn("{n} component", "{n} components", n),
             "uml_use_case" => trn("{n} use case", "{n} use cases", n),
             "uml_package" => trn("{n} package", "{n} packages", n),
             "uml_property" => trn("{n} attribute", "{n} attributes", n),
@@ -1585,6 +1613,7 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::CLASS,
     archforge_uml::CLASSIFIER_TEMPLATE_PARAMETER,
     archforge_uml::COMMENT,
+    archforge_uml::COMPONENT,
     archforge_uml::CONSTRAINT,
     archforge_uml::DATA_TYPE,
     archforge_uml::DEPENDENCY,
@@ -1651,6 +1680,7 @@ pub(crate) fn words_of(store: &Store, o: Obj) -> Option<Words> {
     Some(match class(store, o)? {
         c if c == archforge_uml::PACKAGE => words(tr("Package · model"), tr("Package"), tr("This package"), tr("On this package · {n}")),
         c if c == archforge_uml::ACTOR => words(tr("Actor · model"), tr("Actor"), tr("This actor"), tr("On this actor · {n}")),
+        c if c == archforge_uml::COMPONENT => words(tr("Component · model"), tr("Component"), tr("This component"), tr("On this component · {n}")),
         c if c == archforge_uml::USE_CASE => words(tr("Use case · model"), tr("Use case"), tr("This use case"), tr("On this use case · {n}")),
         c if c == archforge_uml::CLASS => words(tr("Class · model, in every diagram"), tr("Class"), tr("This class"), tr("On this class · {n}")),
         c if c == archforge_uml::INTERFACE => {
@@ -1772,6 +1802,9 @@ fn element_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
         Some(c) if c == archforge_uml::PACKAGE => package_rows(store, o, depth, t),
         Some(c) if c == archforge_uml::PROFILE => crate::uml_profiles::profile_rows(store, o, depth, t),
         Some(c) if c == archforge_uml::ACTOR => crate::uml_use_cases::holder_rows(store, o, depth, t, ("actor", &icons::ACTOR)),
+        Some(c) if c == archforge_uml::COMPONENT => {
+            crate::uml_use_cases::holder_rows(store, o, depth, t, (crate::uml_components::KIND, &icons::COMPONENT))
+        }
         Some(c) if c == archforge_uml::USE_CASE => crate::uml_use_cases::goal_rows(store, o, depth, t),
         Some(c) if c == archforge_uml::GENERALIZATION_SET => set_row(store, o, depth, t).into_iter().collect(),
         Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {

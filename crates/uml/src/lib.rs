@@ -53,6 +53,7 @@ pub mod applications;
 pub mod bindings;
 pub mod claims;
 pub mod commands;
+pub mod components;
 pub mod constraints;
 pub mod contexts;
 pub mod convert;
@@ -390,6 +391,9 @@ impl Notation for UmlNotation {
         if qualifiers::is_qualifier(store, element) {
             return Some("a qualifier carries no skill; its association's classes do");
         }
+        if store.class_of(element).ok() == Some(COMPONENT) {
+            return Some("a component carries no skill; its package does");
+        }
         let end = store.class_of(element).ok() == Some(PROPERTY) && store.get(element, property::ASSOCIATION).ok().and_then(|v| v.as_ref()).is_some();
         end.then_some("an association's end carries no skill; its association's classes do")
     }
@@ -470,6 +474,7 @@ pub fn specs() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
     let modules = [
         commands::specs,
         actors::specs,
+        components::specs,
         use_cases::specs,
         members::specs,
         relations::specs,

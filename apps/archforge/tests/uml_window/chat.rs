@@ -535,6 +535,7 @@ fn the_app_notations_count_their_kinds_in_their_words() {
         ("uml_enumeration", "2 enumerations"),
         ("uml_data_type", "2 data types"),
         ("uml_use_case", "2 use cases"),
+        ("uml_component", "2 components"),
         ("uml_primitive_type", "2 data types"),
         ("uml_package", "2 packages"),
         ("uml_property", "2 attributes"),

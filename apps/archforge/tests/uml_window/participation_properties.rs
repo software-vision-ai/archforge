@@ -573,16 +573,21 @@ fn two_hundred_associations_are_all_listed_and_reached() {
 #[test]
 fn associations_that_only_a_file_has_are_listed_and_read_true() {
     in_both_appearances(|theme| {
-        let (h, made) = lending(theme);
-        let mut three = String::new();
+        let (mut h, mut made) = lending(theme);
+        made.insert("Kiosk", run(&mut h, "uml.component.add", json!({ "package": made["Services"], "name": "Kiosk" })));
+        let mut three = Vec::new();
         let (mut h, stands) = from_a_file(&h, theme, &made, |st, at| {
             let [kept, member, desk, lend, scan] = ["Services", "Member", "Desk", "Lend a book", "Scan the book"].map(|name| at(st, name));
-            let (helps, _) = joined(st, kept, [member, lend], "helps with");
-            let third = st.create(u::PROPERTY).unwrap();
-            st.set(third, u::typed_element::TYPE, Value::Ref(at(st, "Librarian"))).unwrap();
-            st.push(helps, u::association::MEMBER_END, Value::Ref(third)).unwrap();
-            st.push(helps, u::association::OWNED_END, Value::Ref(third)).unwrap();
-            three = st.uuid(helps).unwrap().to_string();
+            let [kiosk, librarian] = ["Kiosk", "Librarian"].map(|name| at(st, name));
+            for (ends, name, onto) in [([member, lend], "helps with", librarian), ([kiosk, desk], "stand together", desk)] {
+                let (line, _) = joined(st, kept, ends, name);
+                let third = st.create(u::PROPERTY).unwrap();
+                st.set(third, u::typed_element::TYPE, Value::Ref(onto)).unwrap();
+                st.push(line, u::association::MEMBER_END, Value::Ref(third)).unwrap();
+                st.push(line, u::association::OWNED_END, Value::Ref(third)).unwrap();
+                three.push((st.uuid(line).unwrap().to_string(), name));
+            }
+            joined(st, kept, [kiosk, member], "serves");
             joined(st, kept, [lend, scan], "comes before");
             joined(st, kept, [member, lend], "borrows again");
             joined(st, kept, [member, desk], "stands at").0
@@ -590,11 +595,14 @@ fn associations_that_only_a_file_has_are_listed_and_read_true() {
         let services = "Commerce platform › Services";
         select(&mut h, &[&made["Member"]]);
         let rows = listed_at(&h);
-        for row in [format!("Desk · Association · stands at · {services}"), format!("Lend a book, Librarian · Association · helps with · {services}")]
-        {
+        for row in [
+            format!("Desk · Association · stands at · {services}"),
+            format!("Kiosk · Association · serves · {services}"),
+            format!("Lend a book, Librarian · Association · helps with · {services}"),
+        ] {
             assert!(rows.contains(&row), "{theme:?}: {row} in {rows:?}");
         }
-        assert!(painted_has(&h, "Associations · 5"), "{theme:?}");
+        assert!(painted_has(&h, "Associations · 6"), "{theme:?}");
         for told in ["borrows", "borrows again"] {
             assert!(painted(&h).iter().any(|t| t == told), "{theme:?}: two of one pair: {told} in {:?}", painted(&h));
         }
@@ -602,12 +610,15 @@ fn associations_that_only_a_file_has_are_listed_and_read_true() {
         let rows = listed_at(&h);
         assert!(rows.contains(&format!("Scan the book · Association · comes before · {services} › Desk")), "{theme:?}: {rows:?}");
 
-        press(&mut h, &format!("{LISTED}.{three}"));
-        assert_eq!(selected(&h), [three.clone()], "{theme:?}");
-        assert!(!painted_has(&h, "Selecting the diamond"), "{theme:?}: no diagram draws it");
-        press(&mut h, "workspace.properties.end.0.edit");
-        assert_eq!(called(&h, "workspace.properties.end.0.type"), "Type: Member", "{theme:?}");
-        press(&mut h, "workspace.properties.end.0.cancel");
+        press(&mut h, &format!("{LISTED}.{}", three[0].0));
+        assert_eq!(selected(&h), [three[0].0.clone()], "{theme:?}");
+        for ((id, name), first) in three.iter().zip(["Member", "Kiosk"]) {
+            select(&mut h, &[id]);
+            assert!(!painted_has(&h, "Selecting the diamond"), "{theme:?} {name}: no diagram draws it");
+            press(&mut h, "workspace.properties.end.0.edit");
+            assert_eq!(called(&h, "workspace.properties.end.0.type"), format!("Type: {first}"), "{theme:?} {name}");
+            press(&mut h, "workspace.properties.end.0.cancel");
+        }
 
         select(&mut h, &[&stands]);
         assert!(!there(&h, APPLY) && there(&h, "workspace.properties.end.0.navigable"), "{theme:?}");

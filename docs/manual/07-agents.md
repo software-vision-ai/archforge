@@ -633,8 +633,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram of a package, `uml.use-case`, a UML use case diagram, or `er`, an ER diagram of a schema. A
   UML use case diagram is of a package, a model, a class, an association class, an interface, a
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
-  Components, activities, interactions and state machines come from projects another tool made, as
-  Archforge does not make them yet. `diagram_add` refuses anything else, saying what the element is. The
+  Activities, interactions and state machines come from projects another tool made, as Archforge does not make
+  them yet. `diagram_add` refuses anything else, saying what the element is. The
   diagram shows actors, use cases and notes: `diagram_place` puts an actor of any package and a use case of
   any owner on it and refuses any other element, and `diagram_note` adds a note. It is never its package's
   default diagram. Any other kind, the `uml.class` of
@@ -1327,6 +1327,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   and its name as `title`. `diagram_move`, `diagram_resize`, `diagram_style` and `diagram_arrange` change
   that one diagram, `diagram_unplace` takes the figure off it and keeps the actor, and a batch of
   `uml_actor_add` and `diagram_place` is one undo step. Every other kind of diagram refuses an actor.
+- **Components**: `uml_component_add` makes a component, a system or a part of one that offers use cases, in a
+  package, which it always needs. It shares the names of the package's classifiers: no class, interface,
+  enumeration, data type, primitive type, association class or component there has its name, whatever the case.
+  `uml_component_rename` renames it, `uml_component_move` puts it in another package with its id, its
+  description, its use cases and its diagrams, `element_describe` describes it, and `element_remove` removes it
+  with the use cases it owns and its diagrams; a use case it only offers stays. Only a package holds a component,
+  and a component holds nothing but use cases. `uml_component_list` lists one package's own components, or without
+  a package those of the whole model, each with its id, name, description, package, `path` from the root package
+  down, `owned_use_cases` and `offered_use_cases`. `uml_package_list` counts each package's `components`.
+  `uml_use_case_add` and `uml_use_case_move` take a component as the `owner`, `uml_use_case_subject_add` says that
+  it offers a use case, and `diagram_add` makes a UML use case diagram of it. A component is no class here: given
+  as a type, an object's classifier, an end of a relationship, an owner of a classifier, a template or an argument,
+  a constrained element or an element for a stereotype or a skill, it is refused, saying it is a component. No
+  diagram shows a component yet, so `diagram_place` refuses one.
 - **Use cases**: `uml_use_case_add` makes a use case, a goal that the system lets its actors reach, in the
   `owner` it always needs: a package, a class, an interface, an enumeration, a data type, a primitive type,
   an association class, a component, an actor or another use case. A built-in type, a stereotype, an
@@ -1359,7 +1373,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the use case's to another use case, in one undo step, and keeps the id, the name, the roles and the package.
   With the other end's new element as `other` it moves both in one edit: only the pair that results counts, so
   it works too where one of the two moves alone would make a pair that is associated already.
-  `uml_relationship_list` takes an actor's or a use case's id as `class`, and lists a use case's includes and
+  `uml_relationship_list` takes an actor's, a use case's or a component's id as `class`, and lists a use case's includes and
   extends too. An actor with an actor, or with an interface, an enumeration, a data type or a primitive type, is
   refused as UML rules it out. A class or a component with an actor, and a use case with anything but an actor, is
   refused as Archforge makes none; those a project has from elsewhere are listed, renamed, moved and removed like

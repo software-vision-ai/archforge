@@ -48,6 +48,7 @@ pub mod menus {
     pub const CLASS_OWNER: MenuId = uml("class-owner");
     pub const NESTED_KIND: MenuId = uml("nested-kind");
     pub const ACTOR_OWNER: MenuId = uml("actor-owner");
+    pub const COMPONENT_OWNER: MenuId = uml("component-owner");
     pub const NEW_ELEMENT_OWNER: MenuId = uml("new-element-owner");
     pub const USE_CASE_OWNER: MenuId = uml("use-case-owner");
     pub const MOVE_USE_CASE_OWNER: MenuId = uml("move-use-case-owner");
@@ -242,6 +243,7 @@ impl NotationState for UmlState {
                 menus::BINDING_ARGUMENT,
                 menus::LINK_END,
                 menus::ACTOR_OWNER,
+                menus::COMPONENT_OWNER,
                 menus::USE_CASE_OWNER,
                 menus::ASSOCIATION_ACTOR,
                 menus::ASSOCIATION_USE_CASE,
@@ -287,6 +289,7 @@ impl NotationState for UmlState {
         [
             menus::STEREOTYPE_PICK,
             menus::ACTOR_OWNER,
+            menus::COMPONENT_OWNER,
             menus::USE_CASE_OWNER,
             menus::ASSOCIATION_ACTOR,
             menus::ASSOCIATION_USE_CASE,
