@@ -317,24 +317,25 @@ that own use cases and offer them.
   was written. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
   and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
   in the same lists and show the Properties of an association between classes.
-- UC-34: a class or a component as a system boundary on use case diagrams (AR-974). Its row in Models dragged onto a use
-  case diagram, or an agent's `diagram.place`, shows it there as a rectangle of 480 by 400 with square corners, «class»
-  or «component» at its upper left and its name under that, and nothing else of it; a class inside a class too, whatever
-  package holds it. An association class, an interface, a stereotype and every other kind are refused there, and a
-  component on a structure diagram, a person in a sentence and an agent with the reason. Once on each diagram: dropped a
-  second time it is selected and brought into view. It has no fill, so that the canvas shows through, until Appearance
-  gives it one. It lies behind the actors, the use cases, the notes and the lines, whichever was placed first: they stay
-  in sight and are clicked, dragged and renamed in it, and a click on its empty inside, or on its name, takes the
-  boundary. It is dragged alone: what stands in it stays. The Actor, Use case, Relationship and Note tools and a row
-  from Models do in it what they do beside it. A line between an actor and a use case runs over it, in front of its fill
-  and straight through it also where lines go around figures, and is clicked there; none starts or ends at it, it has no
-  handle that draws one, and a line dragged over its empty inside finds what it does over the empty canvas. Its name is
-  on one line and ends in "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename
-  the class or component, with the reason of a refusal on a card of its own. Its place, size and look are this diagram's
-  alone: what the class gains never changes its size, the card of the same class on a structure diagram stays as it is,
-  and the other way round. No owner and no subject changes, and no relationship of the class is drawn or offered. Delete
-  takes it off the diagram alone; Shift+Delete and "Delete from the model…" ask first. Each of these is one undo step.
-  An earlier version shows it to look at only, a comparison draws it on both sides, and the minimap draws its outline.
+- UC-34: a class or a component as a system boundary on use case diagrams (AR-974). Its row in Models dragged onto a
+  use case diagram, or an agent's `diagram.place`, shows it there as a rectangle of 480 by 400 with square corners,
+  «class» or «component» at its upper left and its name under that, and nothing else of it; a class inside a class too,
+  whatever package holds it. An association class, an interface, a stereotype and every other kind are refused there,
+  and a component on a structure diagram, a person in a sentence and an agent with the reason. Once on each diagram:
+  dropped a second time it is selected and brought into view. It has no fill, so that the canvas shows through, until
+  Appearance gives it one; an actor in it is then drawn dark on a light fill and light on a dark one. It lies behind
+  the actors, the use cases, the notes and the lines, whichever was placed first: they stay in sight and are clicked,
+  dragged and renamed in it, and a click on its empty inside, or on its name, takes the boundary. It is dragged alone:
+  what stands in it stays. The Actor, Use case, Relationship and Note tools and a row from Models do in it what they do
+  beside it. A line between an actor and a use case runs over it, in front of its fill and straight through it also
+  where lines go around figures, and is clicked there; none starts or ends at it, it has no handle that draws one, and
+  a line dragged over its empty inside finds what it does over the empty canvas. Its name is on one line and ends in
+  "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename the class or
+  component, with the reason of a refusal on a card of its own. Its place, size and look are this diagram's alone: what
+  the class gains never changes its size, the card of the same class on a structure diagram stays as it is, and the
+  other way round. No owner and no subject changes, and no relationship of the class is drawn or offered. Delete takes
+  it off the diagram alone; Shift+Delete and "Delete from the model…" ask first. Each of these is one undo step. An
+  earlier version shows it to look at only, a comparison draws it on both sides, and the minimap draws its outline.
   Arrange lays it out beside the other figures, and does not keep use cases in it yet.
 
 ## How to get to it (user POV)
@@ -892,7 +893,8 @@ package.
     and size with the new name, and the card on `Classes` grows.
   - Double click the boundary and F2: the name opens where it stands. An empty name and `member services` are refused
     under the field. A new one shows in Models, in Properties, on every diagram and under a use case's Subjects.
-  - In Appearance set fill, border, width and text: this boundary alone changes.
+  - In Appearance set fill, border, width and text: this boundary alone changes, and an actor in it is read on a light
+    and on a dark fill.
   - Delete takes it off `Lending` alone with everything in it left. Shift+Delete names the diagrams that show it; undo
     brings all back. Move `Desk` to another package: its boundaries stand. Save, close and reopen: the same pictures.
   - Right click it, press Tab and the arrows over it: no row, compartment, nested class or relationship is offered.

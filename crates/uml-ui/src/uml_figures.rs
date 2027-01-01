@@ -2,7 +2,7 @@ use archforge_diagram::figure::{
     BOUNDARY_LINE, ELLIPSE_LINE, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, Tone, inscribed, limbs, stick, stick_lines,
 };
 use archforge_diagram::grid::{Shape, chord};
-use archforge_diagram::node;
+use archforge_diagram::{Depth, node};
 use archforge_mof::{Obj, Store};
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -153,13 +153,19 @@ fn draw_ellipse(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
     paint.add(PathShape { points, closed: true, fill: fill.into(), stroke: PathStroke::from(stroke).inside() });
 }
 
+fn palette_on_ground<'a>(d: &Drawing<'a>, at: Pos2) -> &'a Palette {
+    let grounds = d.grid.nodes().map(|(n, _)| n).take_while(|n| d.grid.depth(*n) == Depth::Ground);
+    grounds.filter(|n| d.node_rect(*n).contains(at)).filter_map(|n| look_of(d.store, n, node::STYLE).fill).last().map(ink_for).unwrap_or(d.p)
+}
+
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {
     let Some(figure) = Figure::drawn_as(c.card.tone) else { return false };
     let (z, look) = (d.view.zoom, look_of(d.store, c.node, node::STYLE));
     let name = c.card.title.text();
-    let ink = figure.ink(&look, d.p);
+    let p = if figure == Figure::Actor { palette_on_ground(d, c.rect.center()) } else { d.p };
+    let ink = figure.ink(&look, p);
     let at = figure.place(paint, &name, ink, &look, &d.model_rect(c.node), c.rect, z);
-    figure.draw(paint, at.figure, &look, d.p, c.selected, z);
+    figure.draw(paint, at.figure, &look, p, c.selected, z);
     let inner = paint.with_clip_rect(c.rect.intersect(paint.clip_rect()));
     let paint = if figure == Figure::Boundary { &inner } else { paint };
     if figure == Figure::Boundary {

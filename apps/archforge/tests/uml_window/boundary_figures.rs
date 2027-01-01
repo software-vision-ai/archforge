@@ -1,6 +1,6 @@
 use super::actor_figures::{
-    ALREADY, RENAME, added_goal as goal, along, empty, hovered, id, in_sight, lines, link_drawn, linked, name_id, name_ink, node_id, note, notice,
-    open, place, read, redo, retype, revision, selected, shown, structure, undo_label, wheel, with_japanese_and_chinese,
+    ALREADY, RENAME, added_goal as goal, along, empty, head, hovered, id, in_sight, lines, link_drawn, linked, name_id, name_ink, node_id, note,
+    notice, open, place, read, redo, retype, revision, selected, shown, structure, undo_label, wheel, with_japanese_and_chinese,
 };
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
@@ -746,6 +746,45 @@ fn a_boundary_takes_colours_and_a_width_of_its_own() {
         let mut again = reopened(&h);
         open(&mut again, &lending);
         assert_eq!((read(&mut again, &lending), look(&again, &nodes[0])), (kept, looks[4].0), "{theme:?}: opened again");
+    });
+}
+
+#[test]
+fn an_actor_in_a_boundary_reads_on_the_fill_behind_it() {
+    in_both_appearances(|theme| {
+        let Full { s: Systems { mut h, lending, kiosk, .. }, frame, stick, .. } = full(theme);
+        let own = palette(theme.is_dark());
+        let drawn = |h: &Window| {
+            let (_, limbs, face, _) = head(h, &stick);
+            [limbs, face, name_ink(h, &stick)]
+        };
+        let inks = |p: &archforge_ui_egui::ux::Palette| [p.text, p.surface, p.text].map(Color32::from);
+        let fill = |h: &mut Window, node: &str, hex: &str| {
+            agent(h, "diagram.style", json!({ "ids": [node], "fill": hex }));
+            h.run();
+        };
+        assert_eq!(drawn(&h), inks(own), "{theme:?}: nothing behind it");
+        for (hex, dark) in [("#EBF0FE", false), ("#1B2430", true)] {
+            fill(&mut h, &frame, hex);
+            assert_eq!(drawn(&h), inks(palette(dark)), "{theme:?}: on {hex}");
+        }
+        let over = place(&mut h, &lending, &kiosk, 70, 200);
+        h.run();
+        assert_eq!(drawn(&h), inks(palette(true)), "{theme:?}: a boundary with no fill lets the one below through");
+        fill(&mut h, &over, "#EBF0FE");
+        assert_eq!(drawn(&h), inks(palette(false)), "{theme:?}: on the upper of two");
+        agent(&mut h, "diagram.style", json!({ "ids": [stick], "text": "#C25E0A", "fill": "#FDEBD3" }));
+        h.run();
+        let [limbs, ..] = inks(palette(false));
+        assert_eq!(
+            drawn(&h),
+            [limbs, Color32::from_hex("#FDEBD3").unwrap(), Color32::from_hex("#C25E0A").unwrap()],
+            "{theme:?}: its own colours win"
+        );
+        undo(&mut h);
+        agent(&mut h, "diagram.move", json!({ "nodes": [stick], "dx": 700, "dy": 200 }));
+        h.run();
+        assert_eq!(drawn(&h), inks(own), "{theme:?}: outside both");
     });
 }
 

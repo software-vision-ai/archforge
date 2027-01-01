@@ -2690,9 +2690,10 @@ it whole.
 
 Where a boundary stands, its size and its colours in **Appearance** belong to that one diagram. It keeps its size
 when the class gets more attributes or a longer name, and the card of the same class on a UML structure diagram stays
-as it is, whatever you do to the boundary. A boundary has no fill at first, so the canvas shows through. Drag a
-handle to make it wider, taller or both. **Link note** joins a note to it. **Arrange diagram** lays it out beside the
-other figures and does not keep use cases inside it yet.
+as it is, whatever you do to the boundary. A boundary has no fill at first, so the canvas shows through. Once it has
+one, an actor in it is drawn dark on a light fill and light on a dark one. Drag a handle to make it wider, taller or
+both. **Link note** joins a note to it. **Arrange diagram** lays it out beside the other figures and does not keep use
+cases inside it yet.
 
 Delete takes a boundary off the diagram and leaves the class or the component in the model, and what stood inside it
 on the diagram. Shift+Delete, or **Delete from the model…** in the boundary's menu, deletes the class or the component

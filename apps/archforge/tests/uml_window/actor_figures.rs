@@ -72,7 +72,7 @@ pub(super) fn name_id(node: &str) -> String {
     format!("workspace.canvas.node.{node}.name")
 }
 
-fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
+pub(super) fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
     fn walk(s: &egui::Shape, circles: &mut Vec<egui::epaint::CircleShape>, lines: &mut Vec<(Vec<egui::Pos2>, f32, Color32)>) {
         match s {
             egui::Shape::Circle(c) => circles.push(*c),
