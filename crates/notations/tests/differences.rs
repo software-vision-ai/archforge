@@ -2457,3 +2457,40 @@ fn a_kept_association_of_an_actor_and_a_component_is_told_by_both_names() {
         assert!(gone.iter().any(|d| d.id == id), "{gone:?}");
     }
 }
+
+#[test]
+fn an_include_is_told_by_both_names_and_listed_at_both_use_cases() {
+    let (mut s, shop, _, _) = uml_project();
+    let [reserve, renew, check, find] = ["Reserve a book", "Renew a loan", "Check availability", "Find a copy"]
+        .map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": shop, "name": name })));
+    let empty = state(&s);
+    let line = run(&mut s, "uml.include.add", json!({ "including": reserve, "included": check }));
+    let made = state(&s);
+    let mut steps = vec![(empty, made.clone(), ChangeKind::Added, "Reserve a book → Check availability")];
+    for (end, onto, now) in [("target", &find, "Reserve a book → Find a copy"), ("source", &renew, "Renew a loan → Find a copy")] {
+        let before = state(&s);
+        run(&mut s, "uml.relationship.reconnect", json!({ "relationship": line, "end": end, "class": onto }));
+        steps.push((before, state(&s), ChangeKind::Changed, now));
+    }
+    let moved = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [line] }));
+    steps.push((moved.clone(), state(&s), ChangeKind::Removed, "Renew a loan → Find a copy"));
+    for (before, after, kind, name) in steps {
+        let found = differences(&before, &after);
+        assert_eq!(
+            found.iter().map(|d| (&d.id, d.class, d.kind, d.name.as_deref())).collect::<Vec<_>>(),
+            [(&uuid(&line), archforge_uml::INCLUDE, kind, Some(name))]
+        );
+    }
+    let joined = |of: &str| {
+        let sides = sides(&made, &moved, of);
+        [&sides.lists.before, &sides.lists.after].map(|side| {
+            let rows = side.iter().filter(|l| l.kind == ListKind::Relationships).flat_map(|l| &l.rows);
+            rows.map(|row| (row.class, row.to.clone().unwrap().1, row.change)).collect::<Vec<_>>()
+        })
+    };
+    let row = |to: &str, change| vec![(archforge_uml::INCLUDE, said(to), Some(change))];
+    assert_eq!(joined(&reserve), [row("Check availability", ChangeKind::Removed), vec![]]);
+    assert_eq!(joined(&check), [row("Reserve a book", ChangeKind::Removed), vec![]]);
+    assert_eq!(joined(&find), [vec![], row("Renew a loan", ChangeKind::Added)]);
+}

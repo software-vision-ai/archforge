@@ -194,7 +194,7 @@ impl fmt::Display for ClassifyError {
 
 impl std::error::Error for ClassifyError {}
 
-const MOVED_ALONE: [ClassId; 3] = [archforge_uml::ACTOR, archforge_uml::COMPONENT, archforge_uml::USE_CASE];
+const MOVED_ALONE: [ClassId; 4] = [archforge_uml::ACTOR, archforge_uml::COMPONENT, archforge_uml::INCLUDE, archforge_uml::USE_CASE];
 
 fn kinds_between(
     (old, old_rows): (&Store, &Rows),
@@ -769,7 +769,7 @@ fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<(Option<
             let parts = uml::figures::member_ends(store, rel)?;
             (parts.map(|end| reference(store, end, uml::typed_element::TYPE)), parts.map(Some))
         }
-        c if uml::is_relationship(c) || uml::PACKAGE_RELATIONSHIPS.contains(&c) || c == uml::EXTENSION => {
+        c if uml::is_relationship(c) || uml::PACKAGE_RELATIONSHIPS.contains(&c) || [uml::EXTENSION, uml::INCLUDE].contains(&c) => {
             (uml::figures::ends(store, rel).map_or([None; 2], |(a, b)| [Some(a), Some(b)]), [None; 2])
         }
         _ => return None,
