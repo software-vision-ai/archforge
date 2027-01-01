@@ -248,6 +248,24 @@ fn whole(h: &Window, ink: egui::Color32) -> Vec<Pos2> {
 }
 
 #[test]
+fn a_line_is_drawn_during_a_drag_where_letting_go_leaves_it() {
+    let mut l = lending(ThemeKind::Light, SIZE);
+    let (_, edge) = lent(&mut l);
+    let Lending { mut h, made, nodes, d } = l;
+    associated(&mut h, &d, (&made["Clerk"], &made["Lend a book"]), [&nodes["Clerk"], &nodes["Lend a book"]]);
+    agent(&mut h, "diagram.style", json!({ "ids": [d], "routing": "right-angled" }));
+    agent(&mut h, "diagram.style", json!({ "ids": [edge], "stroke": "#C25E0A", "line": 3 }));
+    let look = egui::Color32::from_rgb(0xC2, 0x5E, 0x0A);
+    for by in [vec2(-10.0, 40.0), vec2(-10.0, 20.0), vec2(40.0, 60.0), vec2(-60.0, -90.0)] {
+        select(&mut h, &[]);
+        let start = on(&h, &nodes["Lend a book"]);
+        let mut dragged = Vec::new();
+        held(&mut h, start, &[start + by], |h| dragged = whole(h, look));
+        assert!(same(&dragged, &whole(&h, look)), "{by:?}: {dragged:?}, then {:?}", whole(&h, look));
+    }
+}
+
+#[test]
 fn a_line_ends_at_its_figures_while_they_are_dragged_and_sized() {
     for routing in ["straight", "right-angled"] {
         let mut l = lending(ThemeKind::Light, SIZE);

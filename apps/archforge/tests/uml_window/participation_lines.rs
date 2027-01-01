@@ -841,6 +841,7 @@ fn an_end_dropped_where_it_may_not_end_stays() {
             assert_eq!(notice(&h).is_some(), refused, "{theme:?} {end} on {what}: {:?}, {said:?}", notice(&h));
             let whole = |now: &String| now.split('\n').all(|part| said.iter().any(|t| t == part));
             assert!(notice(&h).as_ref().is_none_or(whole), "{theme:?} {end} on {what}: what the drag said: {:?}, {said:?}", notice(&h));
+            assert!(notice(&h).is_none_or(|all| all.ends_with(next)), "{theme:?} {end} on {what}: where it may end is said too");
             assert_ne!(notice(&h), earlier, "{theme:?} {end} on {what}");
             assert_eq!((rows_now(&h), revision(&h)), (rows.clone(), before), "{theme:?} {end} on {what}: nothing is changed");
             select(&mut h, &[]);

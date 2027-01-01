@@ -734,6 +734,34 @@ fn a_line_between_figures_side_by_side_takes_no_small_step() {
     assert!(level > 60 && upright > 120, "{level} level, {upright} upright");
 }
 
+fn slid(route: &[(f64, f64)], k: usize, by: f64) -> (bool, f64, Vec<(f64, f64)>) {
+    let mut moved = route.to_vec();
+    let flat = (moved[k].1 - moved[k + 1].1).abs() < 1e-6;
+    for p in &mut moved[k..=k + 1] {
+        if flat { p.1 += by } else { p.0 += by }
+    }
+    let put = if flat { moved[k].1 } else { moved[k].0 };
+    (flat, put, if moved.len() == 2 { moved } else { moved[1..moved.len() - 1].to_vec() })
+}
+
+fn keeps(from: &Outline, to: &Outline, bends: &[(f64, f64)], line: &[(f64, f64)], how: &str) {
+    let (first, last) = (line[0], line[line.len() - 1]);
+    for (o, end) in [(from, first), (to, last)] {
+        assert!(gap(o, end) <= 4.0 && !runs_through(o, line), "{how}");
+    }
+    assert!(line.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6) && !turns_back(line), "{how}");
+    let [room, far] = [from.extent(), to.extent()];
+    for bend in bends.iter().filter(|(x, y)| !room.contains(*x, *y) && !far.contains(*x, *y)) {
+        assert!(line.windows(2).any(|w| apart(*bend, [w[0], w[1]]) < 1e-3), "the bend {bend:?} is gone, {how}");
+    }
+    let (level, arms) = ((first.1 - line[1].1).abs() < 1e-6, from.body.y + 32.0);
+    if level && (first.1 - arms).abs() <= 3.0 {
+        assert!([19.0, -19.0].iter().any(|hand| (first.0 - from.body.center().0 - hand).abs() < 1e-3), "past the hand, {how}");
+    }
+    let edges = from.name.iter().flat_map(|name| [name.y, name.y + name.height]);
+    assert!(!level || edges.into_iter().all(|edge| (first.1 - edge).abs() > 1e-3), "along the edge of the name, {how}");
+}
+
 #[test]
 fn a_bent_line_stays_where_it_was_put_and_ends_on_the_near_side() {
     use archforge_diagram::{Grid, grid::bounds_of};
@@ -765,25 +793,37 @@ fn a_bent_line_stays_where_it_was_put_and_ends_on_the_near_side() {
             run(&mut s, "diagram.move", json!({ "nodes": [ellipse], "dx": f64::from(x) - was.x, "dy": f64::from(y) - was.y }));
             let plain = line(&s);
             for (k, by) in (0..plain.len() - 1).flat_map(|k| (-90..=90).map(move |by| (k, f64::from(by)))) {
-                let mut moved = plain.clone();
-                let flat = (moved[k].1 - moved[k + 1].1).abs() < 1e-6;
-                for p in &mut moved[k..=k + 1] {
-                    if flat { p.1 += by } else { p.0 += by }
-                }
-                let kept = if moved.len() == 2 { &moved[..] } else { &moved[1..moved.len() - 1] };
-                bent(&mut s, kept);
-                let (now, put) = (line(&s), if flat { moved[k].1 } else { moved[k].0 });
+                let (flat, put, kept) = slid(&plain, k, by);
+                bent(&mut s, &kept);
+                let now = line(&s);
                 let grid = Grid::build_drawn(s.doc(), &view, at(&s, &d));
-                let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap());
+                let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap().clone());
                 let (first, last) = (now[0], now[now.len() - 1]);
                 let how = format!("avoid {avoid}, {x}, {y}, leg {k} of {plain:?} by {by}: {now:?}");
-                for (o, end) in [(from, first), (to, last)] {
-                    assert!(gap(o, end) <= 4.0 && !runs_through(o, &now), "{how}");
+                keeps(&from, &to, &kept, &now, &how);
+                if by % 6.0 == 0.0 {
+                    let k = (k + 1).min(now.len() - 2);
+                    for again in [-34.0, -14.0, 10.0, 30.0] {
+                        let (_, _, kept) = slid(&now, k, again);
+                        bent(&mut s, &kept);
+                        let then = line(&s);
+                        keeps(&from, &to, &kept, &then, &format!("{how}, then leg {k} by {again}: {then:?}"));
+                    }
                 }
-                assert!(now.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6) && !turns_back(&now), "{how}");
                 if plain.len() > 2 {
                     continue;
                 }
+                let level_first = (first.1 - now[1].1).abs() < 1e-6;
+                assert!(flat || !level_first || first.1 > from.body.y + 4.0, "along the top of the head, {how}");
+                let (corner, at, (cx, cy)) = (now[now.len() - 2], to.body, to.body.center());
+                let leg = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).abs() + (p.1 - q.1).abs();
+                let put_there = kept.iter().any(|bend| leg(*bend, corner) < 1e-3);
+                assert!(now.len() == 2 || put_there || leg(corner, last) >= 11.0, "a hook at the curve, {how}");
+                let sideways = (last.1 - corner.1).abs() < 1e-6;
+                let [off, away] = if sideways { [last.1 - cy, corner.0 - cx] } else { [last.0 - cx, corner.1 - cy] }.map(f64::abs);
+                let [half, near] = if sideways { [at.height, at.width] } else { [at.width, at.height] }.map(|long| long / 2.0);
+                let dragged = ((if sideways { last.1 } else { last.0 }) - put).abs() < 1e-3;
+                assert!(dragged || away < near + 16.5 || off < half - 3.9, "a tangent of the curve, {how}");
                 let arms = from.body.y + 32.0;
                 if y < -100 {
                     assert!(first.1 <= arms + 1e-3, "through the actor, {how}");
