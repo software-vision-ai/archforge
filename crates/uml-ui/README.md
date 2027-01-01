@@ -14,7 +14,8 @@ classifier's nested classifiers and members, at any depth, made by `+` in a pack
 found by name with their whole path, with Properties for their name, description, Owner
 and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by the row of an owner, the owner
 picked or dropped on proposed in the dialog Move (`uml_move_use_case`: both say what stays, what deleting that owner would do or why
-it cannot own the use case, read from the model at every frame, and only its Move changes it), its objects, rows
+it cannot own the use case, read from the model at every frame, shorter where it would not fit, so that the sentences on the
+deletion are always drawn whole, and only its Move changes it), its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept

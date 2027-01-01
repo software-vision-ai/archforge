@@ -1077,7 +1077,9 @@ str		Deleting {owner} will also delete this use case.	删除 {owner} 时，此�
 plural		Deleting {owner} will also delete this use case from {n} diagram.	删除 {owner} 时，此用例也会从 {n} 个图中删除。
 plural		{n} use case inside this one will be deleted with it.	其中的 {n} 个用例会一并删除。
 str		Deleting {owner} will move this use case up to {package}.	删除 {owner} 时，此用例会上移到 {package}。
+str		Deleting {owner} will move this use case up to the package around it.	删除 {owner} 时，此用例会上移到它外层的包。
 str		{owner} cannot be deleted while {package} also has a use case named {name}.	只要 {package} 中也有名为 {name} 的用例，就无法删除 {owner}。
+str		{owner} cannot be deleted while the package around it also has a use case named {name}.	只要它外层的包中也有名为 {name} 的用例，就无法删除 {owner}。
 str		{owner} can never be deleted.	{owner} 永远无法删除。
 str		For now, something else keeps {owner} from being deleted.	目前，另有原因导致无法删除 {owner}。
 str		The use case was removed, so nothing was moved.	该用例已被移除，因此未移动任何内容。

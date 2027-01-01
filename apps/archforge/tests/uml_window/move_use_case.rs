@@ -119,7 +119,7 @@ pub(super) fn has_keyboard(h: &Window, id: &str) -> bool {
 pub(super) fn propose(h: &mut Window, from: &str, owner: &str) {
     let path = path_of(h, owner);
     press(h, from);
-    typed(h, &path);
+    typed(h, &path.split(" › ").map(|name| name.chars().take(12).collect::<String>()).collect::<Vec<_>>().join(" "));
     let rows = listed(h, from);
     let (row, _) = rows.iter().find(|(_, says)| says.starts_with(&format!("{path} · "))).unwrap_or_else(|| panic!("no {path}: {rows:?}"));
     press(h, &row.clone());
@@ -1010,16 +1010,142 @@ fn long_names_and_every_language_keep_to_the_dialog() {
                 assert!(parts.iter().all(|r| window.contains_rect(*r)), "{what}: {parts:?} in {window:?}");
                 let shown = said_in(&h, parts[3]);
                 let whole = words(&h, note).unwrap();
-                if named != long {
-                    assert_eq!(shown, whole, "{what}: said whole");
-                } else {
-                    assert!(!shown.is_empty() && shown.chars().count() < whole.chars().count(), "{what}: {shown}");
+                assert!(named == long || shown == whole, "{what}: said whole, not {shown}");
+                if shown != whole {
                     h.event(Event::PointerMoved(parts[3].center()));
                     rest(&mut h);
                     assert!(painted(&h).contains(&whole), "{what}: whole on hover");
                 }
                 tap(&mut h, Key::Escape);
                 assert!(!is_open(&h), "{what}");
+            }
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ja", "pt-PT", "zh-Hans"];
+const AROUND: [&str; 2] = [
+    "Deleting {owner} will move this use case up to the package around it.",
+    "{owner} cannot be deleted while the package around it also has a use case named {name}.",
+];
+
+fn ends_with_all_of(drawn: &str, sentences: &str, names: &[String]) -> bool {
+    let Some(name) = names.iter().filter(|name| sentences.contains(name.as_str())).max_by_key(|name| sentences.rfind(name.as_str())) else {
+        return drawn.ends_with(sentences);
+    };
+    let (before, after) = sentences.rsplit_once(name.as_str()).unwrap();
+    let Some(rest) = drawn.strip_suffix(after) else { return false };
+    let cut = |n: usize| format!("{}…", name.chars().take(n).collect::<String>().trim_end());
+    let ways = std::iter::once(name.clone()).chain((4..name.chars().count()).map(cut));
+    ways.filter_map(|way| rest.strip_suffix(way.as_str())).any(|rest| ends_with_all_of(rest, before, names))
+}
+
+#[test]
+fn the_subjects_give_way_first_and_then_the_package_above() {
+    let (mut h, made, _) = desk(ThemeKind::Light, SIZE);
+    for subject in ["Desk", "Kiosk"] {
+        run(&mut h, "uml.use-case.subject.remove", json!({ "use_case": made["Reserve"], "subject": made[subject] }));
+    }
+    let package = |h: &mut Window, parent: &str, name: &str| run(h, "uml.package.add", json!({ "parent": parent, "name": name }));
+    let branches = package(&mut h, &made["Services"], "Regional branches");
+    let long = "Reading rooms of the regional branches and of the main library";
+    let district = package(&mut h, &made["Services"], long);
+    let inner = package(&mut h, &district, long);
+    for name in ["North district", "South district", "East district"] {
+        let at = package(&mut h, &branches, name);
+        let at = package(&mut h, &at, "Self-service");
+        let kiosk = run(&mut h, "uml.class.add", json!({ "package": at, "name": "Kiosk" }));
+        run(&mut h, "uml.use-case.subject.add", json!({ "use_case": made["Reserve"], "subject": kiosk }));
+    }
+    let drawn = |h: &Window| said_in(h, place(h, NOTE));
+    select(&mut h, &[&made["Reserve"]]);
+    propose(&mut h, IN_PROPERTIES, &made["Kiosk"]);
+    let deletion = "Deleting Kiosk will also delete this use case from 2 diagrams. 2 use cases inside this one will be deleted with it.";
+    assert_eq!(drawn(&h), format!("Its 3 subjects will remain subjects. {deletion}"));
+    let whole = words(&h, NOTE).unwrap();
+    assert!(whole.contains("North district › Self-service › Kiosk · Class") && whole.ends_with(deletion), "said whole to who listens: {whole}");
+    propose(&mut h, OWNER, &made["Rooms"]);
+    assert_eq!(drawn(&h), "Its 3 subjects will remain subjects. Deleting Rooms will move this use case up to Services.");
+    propose(&mut h, OWNER, &inner);
+    assert!(words(&h, NOTE).unwrap().ends_with(&format!("up to Commerce platform › Services › {long}.")));
+    let around = format!("Its 3 subjects will remain subjects. Deleting {long} will move this use case up to the package around it.");
+    let both =
+        format!("Deleting Commerce platform › Services › {long} › {long} will move this use case up to Commerce platform › Services › {long}.");
+    assert_eq!(drawn(&h), format!("Its 3 subjects will remain subjects. {both}"));
+    h.set_size(vec2(360.0, 420.0));
+    h.run();
+    assert_eq!(drawn(&h), around);
+}
+
+#[test]
+fn what_deleting_the_owner_does_is_drawn_to_its_last_word() {
+    use archforge_shell_api::i18n::{fmt, tr};
+    let ways = [("words", "eading rooms of the library ", 127), ("one word", "W", 127), ("japanese", "館", 127), ("short", " desk", 5)];
+    for lang in LANGUAGES {
+        for (kind, of, long) in ways {
+            let (mut h, made, _) = desk(ThemeKind::Light, SIZE);
+            with_japanese_and_chinese(&mut h);
+            let named = |first: char| std::iter::once(first).chain(of.chars().cycle().take(long)).collect::<String>().trim_end().to_string();
+            let names = ['R', 'S', 'K', 'D', 'P', 'G', 'N', 'X'].map(named);
+            let [goal_name, services, kiosk, desk, paper, clash, inner, kiosks] = &names;
+            let package = |h: &mut Window, parent: &str, name: &str| run(h, "uml.package.add", json!({ "parent": parent, "name": name }));
+            let class = |h: &mut Window, package: &str, name: &str| run(h, "uml.class.add", json!({ "package": package, "name": name }));
+            for (cmd, key, id, to) in [
+                ("uml.use-case.rename", "use_case", &made["Reserve"], goal_name),
+                ("uml.package.rename", "package", &made["Services"], services),
+                ("uml.package.rename", "package", &made["Rooms"], services),
+                ("uml.class.rename", "class", &made["Kiosk"], kiosk),
+                ("uml.class.rename", "class", &made["Desk"], desk),
+            ] {
+                run(&mut h, cmd, json!({ key: id, "name": to }));
+            }
+            let outer = package(&mut h, &made["Shop"], clash);
+            goal(&mut h, &outer, goal_name);
+            let (alike, other) = (package(&mut h, &outer, clash), package(&mut h, &outer, inner));
+            let kept = package(&mut h, &made["Services"], paper);
+            class(&mut h, &kept, kiosk);
+            let bound = class(&mut h, &made["Shop"], "Bound");
+            let stock = class(&mut h, &made["Shop"], "Stock");
+            let argument = class(&mut h, &made["Shop"], paper);
+            run(&mut h, "uml.template-parameter.add", json!({ "classifier": stock, "name": "T" }));
+            run(&mut h, "uml.template-binding.add", json!({ "bound": bound, "template": stock, "arguments": { "T": argument } }));
+            let root = run(&mut h, "uml.model.root", json!({}));
+            let owners = [&made["Kiosk"], &argument, &made["Rooms"], &alike, &other, &kept, &made["Shop"], &root];
+            for subject in ["Desk", "Kiosk"] {
+                run(&mut h, "uml.use-case.subject.remove", json!({ "use_case": made["Reserve"], "subject": made[subject] }));
+            }
+            let mut at = made["Services"].clone();
+            let subjects = [(); 3].map(|()| {
+                at = package(&mut h, &at, inner);
+                class(&mut h, &at, kiosks)
+            });
+            h.state_mut().state.language = lang.to_string();
+            select(&mut h, &[&made["Reserve"]]);
+            for owner in owners {
+                let from = if is_open(&h) { OWNER } else { IN_PROPERTIES };
+                propose(&mut h, from, owner);
+                let note = |h: &Window| words(h, NOTE).unwrap_or_else(|| panic!("{lang}, {kind}: {:?}", words(h, REFUSED)));
+                let sentences = note(&h);
+                let up = if *owner == alike { Some(clash) } else { Some(services).filter(|_| *owner == made["Rooms"]) };
+                let around = up.map(|up| AROUND.map(|line| fmt(&tr(line), &[("owner", up), ("name", goal_name)])));
+                let mut known = BTreeSet::new();
+                for subject in &subjects {
+                    run(&mut h, "uml.use-case.subject.add", json!({ "use_case": made["Reserve"], "subject": subject }));
+                    for size in [vec2(640.0, 400.0), vec2(480.0, 420.0), SIZE] {
+                        h.set_size(size);
+                        h.run();
+                        let (whole, drawn) = (note(&h), said_in(&h, place(&h, NOTE)));
+                        known.insert(whole.clone());
+                        assert!(whole.ends_with(&sentences), "{lang}, {kind}: {whole}");
+                        let ends = |said: &String| ends_with_all_of(&drawn, said, &names);
+                        assert!(ends(&sentences) || around.iter().flatten().any(ends), "{lang}, {kind}, {size:?}\ndrawn: {drawn}\nwhole: {whole}");
+                    }
+                }
+                assert_eq!(known.len(), subjects.len(), "each subject is told: {known:?}");
+                for subject in &subjects {
+                    run(&mut h, "uml.use-case.subject.remove", json!({ "use_case": made["Reserve"], "subject": subject }));
+                }
             }
         }
     }

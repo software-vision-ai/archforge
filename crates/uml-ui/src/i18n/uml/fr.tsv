@@ -1077,7 +1077,9 @@ str		Deleting {owner} will also delete this use case.	Supprimer {owner} supprime
 plural		Deleting {owner} will also delete this use case from {n} diagram.	Supprimer {owner} supprimera aussi ce cas d’utilisation de {n} diagramme.|Supprimer {owner} supprimera aussi ce cas d’utilisation de {n} diagrammes.
 plural		{n} use case inside this one will be deleted with it.	{n} cas d’utilisation à l’intérieur de celui-ci sera supprimé avec lui.|{n} cas d’utilisation à l’intérieur de celui-ci seront supprimés avec lui.
 str		Deleting {owner} will move this use case up to {package}.	Supprimer {owner} fera remonter ce cas d’utilisation dans {package}.
+str		Deleting {owner} will move this use case up to the package around it.	Supprimer {owner} fera remonter ce cas d’utilisation dans le paquetage qui le contient.
 str		{owner} cannot be deleted while {package} also has a use case named {name}.	Impossible de supprimer {owner} tant que {package} a aussi un cas d’utilisation nommé {name}.
+str		{owner} cannot be deleted while the package around it also has a use case named {name}.	Impossible de supprimer {owner} tant que le paquetage qui le contient a aussi un cas d’utilisation nommé {name}.
 str		{owner} can never be deleted.	{owner} ne peut jamais être supprimé.
 str		For now, something else keeps {owner} from being deleted.	Pour l’instant, autre chose empêche de supprimer {owner}.
 str		The use case was removed, so nothing was moved.	Le cas d’utilisation a été supprimé, donc rien n’a été déplacé.

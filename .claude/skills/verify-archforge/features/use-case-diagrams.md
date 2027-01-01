@@ -247,13 +247,15 @@ Use cases are in the model, with rows in Models and Properties of their own.
   and the new one, and says which subjects stay and what deleting the new owner would do to the use case: a classifier
   takes it along, from as many diagrams as show it and with the use cases inside it, a package hands it up, or cannot
   be deleted while a use case above has its name, and the root is never deleted; anything else that would have the
-  deletion refused adds "For now, something else keeps … from being deleted." Another owner is picked there, and the
-  words follow. Move is one undo step: the row stays selected and in sight under its new owner, and the keyboard is
-  back where it was. For the use case itself, one inside it, a name taken, a stereotype inside it that would lose its
-  profile and an owner removed the dialog is "Cannot move", with the reason and Choose owner, which opens the list.
-  Escape and Cancel leave the model, the undo list, the selection and Models as they were; a click beside it does
-  nothing. An agent's change shows at once; when it removes the use case the dialog closes with a notice, and another
-  branch or project closes it.
+  deletion refused adds "For now, something else keeps … from being deleted." The sentences on the deletion are drawn
+  to their last word in every language and window: when the words do not fit, the subjects give way to their number,
+  then a package above of the same name to "the package around it", then the names are cut; the hover has all. Another
+  owner is picked there, and the words follow. Move is one undo step: the row stays selected and in sight under its new
+  owner, and the keyboard is back where it was. For the use case itself, one inside it, a name taken, a stereotype
+  inside it that would lose its profile and an owner removed the dialog is "Cannot move", with the reason and Choose
+  owner, which opens the list. Escape and Cancel leave the model, the undo list, the selection and Models as they were;
+  a click beside it does nothing. An agent's change shows at once; when it removes the use case the dialog closes with
+  a notice, and another branch or project closes it.
 
 ## How to get to it (user POV)
 
@@ -681,6 +683,9 @@ package.
     `uml.use-case.list` has the new owner, the row is selected and in sight, `diagram.get` of both diagrams is as
     before, and one `$V app engine.undo '{}'` brings it back. Delete that owner and undo: what happened is what the
     note said.
+  - Long names: three classes `Kiosk` in nested packages as its subjects, and a class with a name of 128 letters as the
+    owner. At 640x400 the note gives "Its 3 subjects" and the whole sentences on the deletion; `ui.inspect` and the
+    hover have every path.
   - Models: hold the row over `Shop`: an amber frame; let go: `.refused` says that `Shop` has a use case of that name, and
     `.choose` opens the list. Over `Rooms` the frame is the usual one. On `Services`, its owner: nothing.
   - Escape, `.cancel` and a click beside it: `document.inspect` gives the same revision, and the selection and the rows

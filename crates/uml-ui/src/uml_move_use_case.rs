@@ -36,8 +36,20 @@ const NOTE_ROWS: f32 = 5.0;
 const NOTE_LEAST: f32 = 3.0;
 const NOTE_IN: egui::Vec2 = vec2(14.0, 10.0);
 const BUTTON: f32 = 28.0;
-const NAMED: usize = 3;
-const NAME_SHOWN: usize = 40;
+
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    name: usize,
+    subjects: bool,
+    above: bool,
+}
+
+const AMPLE: Room = Room { name: usize::MAX, subjects: true, above: true };
+const TIGHTER: [Room; 8] = [Room { subjects: false, ..AMPLE }, tight(usize::MAX), tight(60), tight(40), tight(28), tight(20), tight(12), tight(6)];
+
+const fn tight(name: usize) -> Room {
+    Room { name, subjects: false, above: false }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Proposed {
@@ -100,24 +112,30 @@ pub(crate) fn open(cx: &mut Ctx, goal: Uuid, owner: Uuid) {
 }
 
 struct Words {
-    shown: String,
     whole: String,
+    shorter: Vec<String>,
 }
 
 impl Words {
-    fn plain(words: String) -> Words {
-        Words { shown: words.clone(), whole: words }
+    fn plain(whole: String) -> Words {
+        Words { whole, shorter: Vec::new() }
     }
 
-    fn with(say: impl Fn(&dyn Fn(&str) -> String) -> String) -> Words {
-        Words { shown: say(&cut), whole: say(&str::to_string) }
+    fn with(say: impl Fn(Room) -> String) -> Words {
+        Words { whole: say(AMPLE), shorter: TIGHTER.into_iter().map(say).collect() }
     }
 }
 
-fn cut(name: &str) -> String {
-    match name.char_indices().nth(NAME_SHOWN) {
-        Some((at, _)) => format!("{}…", name.get(..at).unwrap_or_default().trim_end()),
-        None => name.to_string(),
+impl Room {
+    fn called(self, name: &str) -> String {
+        match name.char_indices().nth(self.name) {
+            Some((at, _)) => format!("{}…", name.get(..at).unwrap_or_default().trim_end()),
+            None => name.to_string(),
+        }
+    }
+
+    fn path(self, parts: &[String]) -> String {
+        parts.iter().map(|part| self.called(part)).collect::<Vec<_>>().join(PATH_SEP)
     }
 }
 
@@ -143,7 +161,7 @@ impl MoveUseCase {
         let (to, id, row) = match to {
             Ok(there) => there,
             Err(called) => {
-                let said = Words::with(|name| fmt(&tr("{name} was removed. Choose another owner."), &[("name", &name(&called))]));
+                let said = Words::with(|room| fmt(&tr("{name} was removed. Choose another owner."), &[("name", &room.called(&called))]));
                 self.to = Proposed::Gone { called };
                 return Some(Shown { name, path: vec![tr("Choose an owner")], kind: String::new(), owner, said: Err(said) });
             }
@@ -152,12 +170,13 @@ impl MoveUseCase {
         self.to = Proposed::Chosen { id, called: called.clone() };
         self.refused = self.refused.take().filter(|refused| refused.owner == id && refused.at == at);
         let said = if now == Some(to) {
-            Err(Words::with(|name| fmt(&tr("{owner} owns this use case already. Choose another owner."), &[("owner", &name(&called))])))
+            let words = tr("{owner} owns this use case already. Choose another owner.");
+            Err(Words::with(|room| fmt(&words, &[("owner", &room.called(&called))])))
         } else if let Some(problem) = use_cases::owner_problem(store, Some(goal), &name, to) {
             let stranded = || EngineError::Failed { id: COMMAND.to_string(), error: use_cases::stranding(store, goal, to) };
             Err(match problem {
                 OwnerProblem::Strands => Words::plain(refusal(uis, &stranded())),
-                _ => Words::with(|name| in_full(store, &called, problem, name)),
+                _ => Words::with(|room| in_full(store, &called, problem, room)),
             })
         } else if let Some(refused) = &self.refused {
             Err(Words::plain(refusal(uis, &refused.why)))
@@ -165,14 +184,14 @@ impl MoveUseCase {
             let kept = self.kept.filter(|kept| (kept.owner, kept.at) == (id, at.0));
             let kept = kept.unwrap_or_else(|| Kept { owner: id, at: at.0, by_others: use_cases::owner_kept_by_others(store, goal, to) });
             self.kept = Some(kept);
-            Ok(Words::with(|name| explained(uis, store, (goal, to), &row, kept.by_others, name)))
+            Ok(explained(uis, store, (goal, to), &row, kept.by_others))
         };
         Some(Shown { name, kind: row.kind().to_string(), path: row.path, owner, said })
     }
 }
 
-fn in_full(store: &Store, owner: &str, problem: OwnerProblem, called: &dyn Fn(&str) -> String) -> String {
-    let owner = called(owner);
+fn in_full(store: &Store, owner: &str, problem: OwnerProblem, room: Room) -> String {
+    let owner = room.called(owner);
     let of = [("owner", owner.as_str())];
     match problem {
         OwnerProblem::Itself => tr("A use case cannot own itself. Choose a package or another classifier outside this use case."),
@@ -180,7 +199,7 @@ fn in_full(store: &Store, owner: &str, problem: OwnerProblem, called: &dyn Fn(&s
             fmt(&tr("{owner} is inside this use case, so it cannot own it. Choose a package or another classifier outside this use case."), &of)
         }
         OwnerProblem::NameTaken(taken) => {
-            let name = called(&archforge_core::name_of(store, taken));
+            let name = room.called(&archforge_core::name_of(store, taken));
             fmt(&tr("{owner} already has a use case named {name}. Choose another owner."), &[("owner", &owner), ("name", &name)])
         }
         OwnerProblem::BuiltIn => fmt(&tr("{owner} is a built-in type and cannot own a use case. Choose another owner."), &of),
@@ -190,74 +209,81 @@ fn in_full(store: &Store, owner: &str, problem: OwnerProblem, called: &dyn Fn(&s
     }
 }
 
-fn explained(
-    uis: &[&'static dyn NotationUi],
-    store: &Store,
-    (goal, to): (Obj, Obj),
-    row: &OwnerRow,
-    kept: bool,
-    called: &dyn Fn(&str) -> String,
-) -> String {
-    let owner = row.path.last().map(|name| called(name)).unwrap_or_default();
-    let kept = kept.then(|| fmt(&tr("For now, something else keeps {owner} from being deleted."), &[("owner", &owner)]));
-    [subjects_stay(uis, store, goal, called), Some(on_deletion(store, goal, to, row, called)), inside_go(store, goal, to), kept]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<String>>()
-        .join(" ")
+fn explained(uis: &[&'static dyn NotationUi], store: &Store, (goal, to): (Obj, Obj), row: &OwnerRow, kept: bool) -> Words {
+    let subjects = owner_rows(uis, store, use_cases::subjects(store, goal));
+    let deletion = Deletion::read(store, goal, to, &row.path);
+    let inside = inside_go(store, goal, to);
+    let kept = kept.then(|| tr("For now, something else keeps {owner} from being deleted."));
+    Words::with(|room| {
+        let kept = kept.as_ref().map(|words| fmt(words, &[("owner", &room.called(last(&row.path)))]));
+        [subjects_stay(&subjects, room), Some(deletion.said(room)), inside.clone(), kept].into_iter().flatten().collect::<Vec<String>>().join(" ")
+    })
 }
 
-fn subjects_stay(uis: &[&'static dyn NotationUi], store: &Store, goal: Obj, called: &dyn Fn(&str) -> String) -> Option<String> {
-    let rows = owner_rows(uis, store, use_cases::subjects(store, goal));
-    let last = |row: &OwnerRow| row.path.last().cloned().unwrap_or_default();
-    let keys: Vec<String> = rows.iter().map(|row| name_key(&last(row))).collect();
-    let name = |row: &OwnerRow| {
-        let alike = keys.iter().filter(|key| **key == name_key(&last(row))).count() > 1;
-        if alike {
-            row_name([row.path.iter().map(|part| called(part)).collect::<Vec<_>>().join(PATH_SEP).as_str(), row.kind()])
-        } else {
-            called(&last(row))
-        }
+fn last(path: &[String]) -> &str {
+    path.last().map(String::as_str).unwrap_or_default()
+}
+
+fn subjects_stay(rows: &[OwnerRow], room: Room) -> Option<String> {
+    let keys: Vec<String> = rows.iter().map(|row| name_key(last(&row.path))).collect();
+    let name = |row: &OwnerRow| match keys.iter().filter(|key| **key == name_key(last(&row.path))).count() {
+        0 | 1 => room.called(last(&row.path)),
+        _ => row_name([room.path(&row.path).as_str(), row.kind()]),
     };
-    let names: Vec<String> = rows.iter().take(NAMED).map(name).collect();
-    let names = match (names.as_slice(), rows.len()) {
-        ([], _) => return None,
-        ([one], _) => return Some(fmt(&tr("{name} will remain a subject."), &[("name", one)])),
-        (_, n) if n > NAMED => return Some(fmt(&tr("Its {n} subjects will remain subjects."), &[("n", &n.to_string())])),
-        ([first, second], _) => fmt(&tr("{first} and {second}"), &[("first", first), ("second", second)]),
-        ([first, second, third, ..], _) => fmt(&tr("{first}, {second} and {third}"), &[("first", first), ("second", second), ("third", third)]),
+    let names = match rows {
+        [] => return None,
+        [one] => return Some(fmt(&tr("{name} will remain a subject."), &[("name", &name(one))])),
+        [first, second] if room.subjects => fmt(&tr("{first} and {second}"), &[("first", &name(first)), ("second", &name(second))]),
+        [first, second, third] if room.subjects => {
+            let names = [("first", name(first)), ("second", name(second)), ("third", name(third))];
+            fmt(&tr("{first}, {second} and {third}"), &names.each_ref().map(|(at, name)| (*at, name.as_str())))
+        }
+        _ => return Some(fmt(&tr("Its {n} subjects will remain subjects."), &[("n", &rows.len().to_string())])),
     };
     Some(fmt(&tr("{names} will remain subjects."), &[("names", &names)]))
 }
 
-fn on_deletion(store: &Store, goal: Obj, to: Obj, row: &OwnerRow, called: &dyn Fn(&str) -> String) -> String {
-    let path = |parts: &[String]| parts.iter().map(|part| called(part)).collect::<Vec<_>>().join(PATH_SEP);
-    let last = |parts: &[String]| parts.last().map(|name| called(name)).unwrap_or_default();
-    let owner = last(&row.path);
-    let and_above = |up: Obj| {
-        let above = crate::uml_panel::package_parts(store, up);
-        let alike = above.last().map(|name| name_key(name)) == row.path.last().map(|name| name_key(name));
-        if alike { (path(&row.path), path(&above)) } else { (owner.clone(), last(&above)) }
-    };
-    match use_cases::owner_removal(store, goal, to) {
-        OwnerRemoval::Never => fmt(&tr("{owner} can never be deleted."), &[("owner", &owner)]),
-        OwnerRemoval::MovesItUp(up) => {
-            let (owner, package) = and_above(up);
-            fmt(&tr("Deleting {owner} will move this use case up to {package}."), &[("owner", &owner), ("package", &package)])
-        }
-        OwnerRemoval::NameTakenAbove(up) => {
-            let ((owner, package), name) = (and_above(up), called(&archforge_core::name_of(store, goal)));
-            let words = [("owner", owner.as_str()), ("package", &package), ("name", &name)];
-            fmt(&tr("{owner} cannot be deleted while {package} also has a use case named {name}."), &words)
-        }
-        OwnerRemoval::TakesItAlong => {
-            let many = "Deleting {owner} will also delete this use case from {n} diagrams.";
-            let line = match shown_on(store, goal) {
-                0 => tr("Deleting {owner} will also delete this use case."),
-                n => trn("Deleting {owner} will also delete this use case from {n} diagram.", many, n),
-            };
-            fmt(&line, &[("owner", &owner)])
-        }
+struct Deletion {
+    removal: OwnerRemoval,
+    owner: Vec<String>,
+    above: Vec<String>,
+    goal: String,
+    shown_on: u64,
+}
+
+impl Deletion {
+    fn read(store: &Store, goal: Obj, to: Obj, owner: &[String]) -> Deletion {
+        let removal = use_cases::owner_removal(store, goal, to);
+        let above = match removal {
+            OwnerRemoval::MovesItUp(up) | OwnerRemoval::NameTakenAbove(up) => crate::uml_panel::package_parts(store, up),
+            OwnerRemoval::Never | OwnerRemoval::TakesItAlong => Vec::new(),
+        };
+        Deletion { removal, owner: owner.to_vec(), above, goal: archforge_core::name_of(store, goal), shown_on: shown_on(store, goal) }
+    }
+
+    fn said(&self, room: Room) -> String {
+        let alike = name_key(last(&self.owner)) == name_key(last(&self.above));
+        let (owner, package) = match alike && room.above {
+            true => (room.path(&self.owner), room.path(&self.above)),
+            false => (room.called(last(&self.owner)), room.called(last(&self.above))),
+        };
+        let around = alike && !room.above;
+        let name = room.called(&self.goal);
+        let words = match self.removal {
+            OwnerRemoval::Never => tr("{owner} can never be deleted."),
+            OwnerRemoval::MovesItUp(_) if around => tr("Deleting {owner} will move this use case up to the package around it."),
+            OwnerRemoval::MovesItUp(_) => tr("Deleting {owner} will move this use case up to {package}."),
+            OwnerRemoval::NameTakenAbove(_) if around => {
+                tr("{owner} cannot be deleted while the package around it also has a use case named {name}.")
+            }
+            OwnerRemoval::NameTakenAbove(_) => tr("{owner} cannot be deleted while {package} also has a use case named {name}."),
+            OwnerRemoval::TakesItAlong if self.shown_on == 0 => tr("Deleting {owner} will also delete this use case."),
+            OwnerRemoval::TakesItAlong => {
+                let many = "Deleting {owner} will also delete this use case from {n} diagrams.";
+                trn("Deleting {owner} will also delete this use case from {n} diagram.", many, self.shown_on)
+            }
+        };
+        fmt(&words, &[("owner", &owner), ("package", &package), ("name", &name)])
     }
 }
 
@@ -356,12 +382,20 @@ fn said(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, said: &Result<Words, 
         Err(words) => (REFUSED, words, p.danger, r),
     };
     let row = ux::galley(ui.painter(), "", types::UI, ink, None).size().y.max(1.0);
-    let set = ux::galley_rows(ui.painter(), &words.shown, types::UI, ink, Some(within.width()), (within.height() / row).floor().max(1.0) as usize);
+    let rows = (within.height() / row).floor().max(1.0) as usize;
+    let lay = |words: &String| ux::galley_rows(ui.painter(), words, types::UI, ink, Some(within.width()), rows);
+    let mut set = lay(&words.whole);
+    for shorter in &words.shorter {
+        if !set.elided {
+            break;
+        }
+        set = lay(shorter);
+    }
     if said.is_ok() {
         let tall = set.size().y.max(NOTE_LEAST * row) + 2.0 * NOTE_IN.y;
         ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), tall.min(r.height()))), 8.0, p.amber_tint);
     }
-    if set.elided || words.shown != words.whole {
+    if set.elided || set.text() != words.whole {
         ui.interact(r, egui_id(id), Sense::hover()).on_hover_text(&words.whole);
     }
     ui.painter().galley(within.min, set, ink.into());

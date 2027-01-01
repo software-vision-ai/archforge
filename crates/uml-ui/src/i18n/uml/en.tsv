@@ -1076,7 +1076,9 @@ str		Deleting {owner} will also delete this use case.	Deleting {owner} will also
 plural		Deleting {owner} will also delete this use case from {n} diagram.	Deleting {owner} will also delete this use case from {n} diagram.|Deleting {owner} will also delete this use case from {n} diagrams.
 plural		{n} use case inside this one will be deleted with it.	{n} use case inside this one will be deleted with it.|{n} use cases inside this one will be deleted with it.
 str		Deleting {owner} will move this use case up to {package}.	Deleting {owner} will move this use case up to {package}.
+str		Deleting {owner} will move this use case up to the package around it.	Deleting {owner} will move this use case up to the package around it.
 str		{owner} cannot be deleted while {package} also has a use case named {name}.	{owner} cannot be deleted while {package} also has a use case named {name}.
+str		{owner} cannot be deleted while the package around it also has a use case named {name}.	{owner} cannot be deleted while the package around it also has a use case named {name}.
 str		{owner} can never be deleted.	{owner} can never be deleted.
 str		For now, something else keeps {owner} from being deleted.	For now, something else keeps {owner} from being deleted.
 str		The use case was removed, so nothing was moved.	The use case was removed, so nothing was moved.
