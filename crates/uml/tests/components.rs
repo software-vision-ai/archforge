@@ -590,6 +590,21 @@ fn a_component_types_nothing_and_is_no_class_to_any_reader() {
 }
 
 #[test]
+fn a_command_for_a_class_names_the_component_also_where_there_is_no_class() {
+    let mut s = session();
+    let services = package(&mut s, "Services", "");
+    let id = kiosk(&mut s, &services);
+    for (cmd, p) in [
+        ("uml.attribute.add", json!({ "class": id, "name": "at" })),
+        ("uml.nested.add", json!({ "owner": id, "kind": "class", "name": "Slot" })),
+        ("uml.template-parameter.add", json!({ "classifier": id, "name": "T" })),
+    ] {
+        let refused = refusal(&mut s, cmd, p);
+        assert!(refused.message.contains("is a component, not a class"), "{cmd}: {}", refused.message);
+    }
+}
+
+#[test]
 fn a_skill_for_every_class_aims_at_no_component() {
     let mut s = session();
     let services = package(&mut s, "Services", "");

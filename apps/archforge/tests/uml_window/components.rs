@@ -135,6 +135,21 @@ fn a_component_an_agent_adds_shows_among_the_classes_in_the_order_made() {
 }
 
 #[test]
+fn a_package_that_holds_a_component_alone_opens_onto_it() {
+    use egui_kittest::kittest::Queryable as _;
+    let (mut h, made) = models_in(ThemeKind::Light, SIZE);
+    let counter = run(&mut h, "uml.package.add", json!({ "parent": made["Services"], "name": "Counter" }));
+    let fold = |h: &Window| h.query_by_label("Expand Counter").map(|n| n.rect().center());
+    assert_eq!(fold(&h), None, "nothing to open yet");
+    let lamp = component(&mut h, &counter, "Lamp");
+    h.state_mut().explorer.expanded.remove(&Uuid::parse(&counter).unwrap());
+    h.run();
+    let at = fold(&h).expect("it opens");
+    click(&mut h, at);
+    assert!(ids(&h).contains(&row(&lamp)), "{:?}", ids(&h));
+}
+
+#[test]
 fn a_component_made_in_models_has_its_name_open_for_typing() {
     in_both_appearances(|theme| {
         let (mut h, made) = models_in(theme, SIZE);
@@ -190,6 +205,46 @@ fn a_new_element_takes_no_name_a_component_has() {
         assert_eq!(open_name(&h).expect("its name is open").1, wanted, "{how}: {:?}", h.state().explorer.notice);
         tap(&mut h, Key::Escape);
     }
+}
+
+#[test]
+fn a_class_made_on_the_canvas_takes_no_name_a_component_has() {
+    let (mut h, made) = models_in(ThemeKind::Light, SIZE);
+    let (services, desk) = (made["Services"].clone(), made["Desk"].clone());
+    for name in ["Class 1", "Class 3", "Class 5", "Class 7", "AssociationClass 1"] {
+        component(&mut h, &services, name);
+    }
+    let d = run(&mut h, "diagram.add", json!({ "kind": u::STRUCTURE_DIAGRAM, "element": services, "name": "Desks" }));
+    let card = run(&mut h, "diagram.place", json!({ "diagram": d, "element": desk, "x": 80, "y": 60 }));
+    archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
+    h.run();
+    let place = |h: &Window, x: f32, y: f32| rect_of(h, "workspace.canvas").min + egui::vec2(x, y);
+    press(&mut h, "workspace.tools.classifier");
+    let empty = place(&h, 560.0, 120.0);
+    click(&mut h, empty);
+    let named = |h: &mut Window| {
+        let text = h.state().canvas.rename.as_ref().map(|r| r.text.clone());
+        h.state_mut().canvas.rename = None;
+        h.run();
+        text.unwrap_or_else(|| panic!("its name is open: {:?}", h.state().canvas.notice))
+    };
+    assert_eq!(named(&mut h), "Class 2", "the Class tool");
+    let card = format!("workspace.canvas.node.{card}");
+    for (kind, (x, y), wanted) in [
+        (uml_relate::Relate::Association, (560.0, 300.0), "Class 4"),
+        (uml_relate::Relate::AssociationClass, (560.0, 480.0), "Class 6"),
+        (uml_relate::Relate::Dependency, (200.0, 480.0), "Class 8"),
+    ] {
+        let (from, to) = (rect_of(&h, &card).center(), place(&h, x, y));
+        relate_from(&mut h, kind, from, to);
+        if kind == uml_relate::Relate::Dependency {
+            press(&mut h, "workspace.canvas.dependency.create.class");
+        }
+        assert_eq!(named(&mut h), wanted, "{kind:?}");
+    }
+    let st = doc(&h);
+    let classes = st.alive().filter(|o| st.class_of(*o).ok() == Some(u::ASSOCIATION_CLASS));
+    assert!(classes.map(|o| archforge_core::name_of(st, o)).any(|name| name == "AssociationClass 2"));
 }
 
 #[test]
@@ -405,6 +460,10 @@ fn a_component_stays_where_its_name_is_taken() {
         drag(&mut h, from, to);
         assert_eq!(h.state().explorer.notice.clone(), Some(taken("a component", "Kiosk")), "{theme:?}: a class to a component's name");
         assert_eq!(rows_now(&h), before, "{theme:?}");
+        let (st, shop) = (doc(&h), &made["Shop"]);
+        let rows = uml_nesting::owner_rows(st, at(st, &till));
+        let why = rows.iter().find(|r| r.id.to_string() == *shop).and_then(|r| r.why.as_ref());
+        assert_eq!(why.map(|(short, _)| short.as_str()), Some("component Kiosk already holds that name"), "{theme:?}: in the list of owners");
     });
 }
 
@@ -639,6 +698,20 @@ fn no_list_of_types_classifiers_or_ends_offers_a_component() {
     tap(&mut h, Key::Enter);
     assert!(uml_of(h.state()).inline.as_ref().is_some_and(|line| line.refused.is_some()), "no type of that name");
     assert_eq!(revision(&h), before);
+}
+
+#[test]
+fn the_skills_panel_says_that_a_component_carries_none() {
+    let (mut h, _, kiosk) = kiosk(ThemeKind::Light);
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Skills);
+    h.run();
+    for text in ["Kiosk", "On this component · 0", "Components carry no skills"] {
+        assert!(painted_has(&h, text), "{text} in {:?}", painted(&h));
+    }
+    assert!(!ids(&h).iter().any(|id| id == "workspace.skills.add"));
+    let added = h.state_mut().session.as_mut().unwrap().execute("skill.add", &json!({ "subject": kiosk, "name": "Probe", "body": "x" }));
+    let why = added.map(|_| ()).map_err(|e| e.to_string());
+    assert!(why.as_ref().is_err_and(|e| e.contains("a skill cannot sit on Component")), "{why:?}");
 }
 
 #[test]
