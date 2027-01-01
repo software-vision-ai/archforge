@@ -374,7 +374,9 @@ fn the_chip_s_list_switches_branch() {
         chip_list(&mut h, &host, false);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         h.run_steps(2);
-        let other = |h: &Harness<'static, Shell>| format!("Try cancellations, {}", when(h, "2026-11-09T15:30:00Z"));
+        let other = |h: &Harness<'static, Shell>| {
+            format!("Try cancellations, {}", crate::version_chip::when("2026-11-09T15:30:00Z", crate::chat_panel::clock(h.state())))
+        };
         assert!(h.query_by_label("main, Current").is_some() && h.query_by_label(&other(&h)).is_some(), "{theme:?}: the branches");
         assert!(painted_has(&h, "Filter branches…") && !has_id(&h, "workspace.header.version.row.2"), "{theme:?}: and no version");
         h.state_mut().session.as_mut().unwrap().begin_interaction("sketch.package.add").unwrap();
