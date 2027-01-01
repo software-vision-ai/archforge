@@ -1259,7 +1259,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "from: string; the id of the class it is drawn from, in whose package it goes; a class or an association class, never an interface, an enumeration, a data type or a primitive type\n",
                 "to: string; the id of the class it is drawn to; a class or an association class, never an interface, an enumeration, a data type or a primitive type\n",
-                "name: string = \"\"; its name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and association classes), or nothing; its ends have no roles or multiplicities and navigate to neither class until set with uml.association.set-end, and its attributes and operations are added as a class's"
+                "name: string = \"\"; its name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components), or nothing; its ends have no roles or multiplicities and navigate to neither class until set with uml.association.set-end, and its attributes and operations are added as a class's"
             ),
             crate::members::has_classes,
             association_class_add

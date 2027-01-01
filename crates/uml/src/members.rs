@@ -45,7 +45,7 @@ fn holds_built_ins(store: &Store, package: Obj) -> bool {
 }
 
 fn reserved_held(store: &Store, package: Obj, going: &BTreeSet<Obj>) -> Option<Obj> {
-    crate::commands::classifiers(store, package)
+    crate::names::classifiers(store, package)
         .into_iter()
         .filter(|c| !going.contains(c))
         .find(|c| BUILT_IN.iter().any(|b| archforge_mof::same_name(b, name_of(store, *c).trim())))
@@ -297,6 +297,7 @@ fn types_nothing(class: ClassId) -> Option<&'static str> {
         c if c == crate::STEREOTYPE || c == crate::EXTENSION => Some("it is applied to elements"),
         c if c == crate::ACTOR => Some("it is a role outside the system"),
         c if c == crate::USE_CASE => Some("it is a goal, not a kind of value"),
+        c if c == crate::COMPONENT => Some("it is a system or a part of one, not a kind of value"),
         _ => None,
     }
 }
@@ -321,7 +322,7 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
         if let Some(t) = held {
             return Ok(Some(t));
         }
-        if let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), builtin)) {
+        if let Some(c) = crate::names::clash(store, pkg, PRIMITIVE_TYPE, builtin, None) {
             return Err(refuse(
                 key,
                 format!(

@@ -157,7 +157,7 @@ fn element_why(store: &Store, element: Obj) -> Option<Why> {
     if store.class_of(element).is_err() {
         return Some(("it has no metaclass".into(), Some(Reason::TakesNoStereotype { name: name_or_id(store, element) })));
     }
-    if METACLASSES.iter().any(|(_, kind)| profiles::is_kind(store, element, *kind)) {
+    if !profiles::metaclass_name(store, element).is_empty() {
         return None;
     }
     let offered: Vec<&str> = METACLASSES.iter().map(|(n, _)| *n).collect();
@@ -738,7 +738,7 @@ fn list_applied(ctx: &mut C<'_>, p: &Params) -> R {
         .collect();
     let mut out = json!({ "element": uuid_of(store, element)?, "keywords": keywords(store, element), "applied": items });
     if !text(p, "diagram").is_empty() {
-        let d = element_param(store, p, "diagram", "UML structure diagram")?;
+        let d = structure_diagram_param(store, p, "diagram")?;
         out["values_shown"] = json!(values_shown(store, d));
     }
     Ok(out)

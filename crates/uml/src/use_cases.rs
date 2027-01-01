@@ -9,31 +9,35 @@ use crate::commands::{
     package_of, packages, refuse, refuse_for, refuse_unseen, root_package, set_name, text, uuid_of, what, with_article,
 };
 use crate::nesting::{entry, owner_of};
-use crate::{ASSOCIATION, CLASS, CLASSIFIER, COMPONENT, PACKAGE, STEREOTYPE, USE_CASE, classifier, package, use_case};
+use crate::{ASSOCIATION, CLASS, CLASSIFIER, COMPONENT, PACKAGE, STEREOTYPE, USE_CASE, classifier, component, package, use_case};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
 
-const OWNERS: &str = "a package, a classifier of the model's own, an actor or another use case does";
+const OWNERS: &str = "a package, a classifier of the model's own, an actor, a component or another use case does";
 
 pub fn is_owning_classifier(store: &Store, class: ClassId) -> bool {
     let is = |of| store.universe().conforms(class, TypeRef::Class(of));
     is(CLASSIFIER) && !is(STEREOTYPE) && (is(CLASS) || !is(ASSOCIATION))
 }
 
-fn list_of(store: &Store, owner: Obj) -> Option<PropId> {
-    match store.class_of(owner).ok()? {
-        PACKAGE => Some(package::PACKAGED_ELEMENT),
-        c => is_owning_classifier(store, c).then_some(classifier::OWNED_USE_CASE),
+fn lists_of(store: &Store, owner: Obj) -> &'static [PropId] {
+    match store.class_of(owner) {
+        Ok(PACKAGE) => &[package::PACKAGED_ELEMENT],
+        Ok(COMPONENT) => &[classifier::OWNED_USE_CASE, component::PACKAGED_ELEMENT],
+        Ok(c) if is_owning_classifier(store, c) => &[classifier::OWNED_USE_CASE],
+        _ => &[],
     }
 }
 
 pub fn owned(store: &Store, owner: Obj) -> Vec<Obj> {
-    list_of(store, owner).map(|list| members(store, owner, list, USE_CASE)).unwrap_or_default()
+    lists_of(store, owner).iter().flat_map(|list| members(store, owner, *list, USE_CASE)).collect()
 }
 
 pub fn classifier_owner(store: &Store, o: Obj) -> Option<Obj> {
-    store.container(o).ok().flatten().filter(|(_, list)| *list == classifier::OWNED_USE_CASE).map(|(owner, _)| owner)
+    let (owner, list) = store.container(o).ok().flatten()?;
+    let goal = store.class_of(o).ok() == Some(USE_CASE) && store.class_of(owner).ok() != Some(PACKAGE);
+    (goal && lists_of(store, owner).contains(&list)).then_some(owner)
 }
 
 pub fn all(store: &Store) -> Vec<Obj> {
@@ -54,13 +58,20 @@ pub fn can_be_subject(class: ClassId) -> bool {
 }
 
 pub fn subjects(store: &Store, goal: Obj) -> Vec<Obj> {
-    let mut out = named(store, goal, use_case::SUBJECT);
-    out.sort_by_key(|s| (name_key(&name_of(store, *s)), store.uuid(*s).ok()));
-    out
+    by_name(store, named(store, goal, use_case::SUBJECT))
 }
 
-fn named(store: &Store, goal: Obj, list: PropId) -> Vec<Obj> {
-    store.list(goal, list).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|o| store.is_alive(*o)).collect()
+pub fn offered(store: &Store, system: Obj) -> Vec<Obj> {
+    by_name(store, named(store, system, classifier::USE_CASE))
+}
+
+fn by_name(store: &Store, mut found: Vec<Obj>) -> Vec<Obj> {
+    found.sort_by_cached_key(|o| (name_key(&name_of(store, *o)), store.uuid(*o).ok()));
+    found
+}
+
+fn named(store: &Store, o: Obj, list: PropId) -> Vec<Obj> {
+    store.list(o, list).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|o| store.is_alive(*o)).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +104,7 @@ fn place_problem(store: &Store, goal: Option<Obj>, name: &str, owner: Obj) -> Op
     if crate::members::is_built_in(store, owner) {
         return Some(OwnerProblem::BuiltIn);
     }
-    if list_of(store, owner).is_none() {
+    if lists_of(store, owner).is_empty() {
         return Some(OwnerProblem::OwnsNone);
     }
     if goal.is_some_and(|g| store.contains(g, owner)) {
@@ -146,7 +157,7 @@ pub fn candidates(store: &Store, goal: Obj) -> Vec<(Obj, Option<OwnerProblem>)> 
 
 pub fn owners_called_as(store: &Store, owner: Obj) -> Vec<Obj> {
     let called = store.by_name(crate::named_element::NAME, &name_of(store, owner)).into_iter();
-    let alike: std::collections::BTreeSet<Obj> = called.filter(|o| list_of(store, *o).is_some()).collect();
+    let alike: std::collections::BTreeSet<Obj> = called.filter(|o| !lists_of(store, *o).is_empty()).collect();
     if alike.len() < 2 {
         return vec![owner];
     }
@@ -191,7 +202,7 @@ fn goal_of(store: &Store, p: &Params) -> Result<Obj, CommandError> {
 }
 
 fn place(store: &mut Store, goal: Obj, owner: Obj) -> Result<(), CommandError> {
-    let list = list_of(store, owner).ok_or_else(|| owner_refusal(store, None, "", owner, OwnerProblem::OwnsNone, "owner"))?;
+    let list = *lists_of(store, owner).first().ok_or_else(|| owner_refusal(store, None, "", owner, OwnerProblem::OwnsNone, "owner"))?;
     store.push(owner, list, Value::Ref(goal)).map_err(fail).map(|_| ())
 }
 
@@ -324,7 +335,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Use case"],
             None,
             concat!(
-                "owner: string; the id of the one element that owns it: a package, or a class, an interface, an enumeration, a data type, a primitive type, an association class, an actor or another use case of the model's own; never a built-in type, a template parameter, a stereotype, a profile, an association or an object\n",
+                "owner: string; the id of the one element that owns it: a package, or a class, an interface, an enumeration, a data type, a primitive type, an association class, a component, an actor or another use case of the model's own; never a built-in type, a template parameter, a stereotype, a profile, an association or an object\n",
                 "name: string; the goal it names, such as Reserve a book, free among the owner's use cases whatever the case; an element of another kind there may have it"
             ),
             has_packages,
@@ -346,7 +357,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "use_case: string; the use case's id; only its owner changes: it keeps its id, its name, its description, its subjects, its extension points, its relationships, the use cases inside it and its place on every diagram\n",
-                "owner: string; the id of its new owner, any owner uml.use-case.add takes, where its name is free among the use cases whatever the case; never itself nor one inside it; deleting a classifier, an actor or a use case that owns it deletes it too, while deleting a package that lies in another package moves it up into that one"
+                "owner: string; the id of its new owner, any owner uml.use-case.add takes, where its name is free among the use cases whatever the case; never itself nor one inside it; deleting a classifier, a component, an actor or a use case that owns it deletes it too, while deleting a package that lies in another package moves it up into that one"
             ),
             has_packages,
             use_case_move
@@ -356,7 +367,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List use cases",
             &["Use case"],
             None,
-            "owner: string = \"\"; the id of a package, a classifier, an actor or a use case, for those it owns itself, not those further inside; nothing for every use case of the model; each with its id, its name, its description, its owner, the names of its owners from the root down (path), its subjects, which are the classes and components that offer it, and its extension points, includes and extends",
+            "owner: string = \"\"; the id of a package, a classifier, a component, an actor or a use case, for those it owns itself, not those further inside; nothing for every use case of the model; each with its id, its name, its description, its owner, the names of its owners from the root down (path), its subjects, which are the classes and components that offer it, and its extension points, includes and extends",
             always,
             use_case_list
         ),
@@ -365,7 +376,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List a use case's possible owners",
             &["Use case"],
             None,
-            "use_case: string; the use case's id; its owner, the names of its owners from the root down (path) and every package, classifier, actor and use case it may be moved to, each allowed or with the reason it may not, those inside it left out",
+            "use_case: string; the use case's id; its owner, the names of its owners from the root down (path) and every package, classifier, component, actor and use case it may be moved to, each allowed or with the reason it may not, those inside it left out",
             has_packages,
             owners_list
         ),

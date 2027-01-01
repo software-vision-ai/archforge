@@ -61,7 +61,7 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
 }
 
 pub(crate) fn has_classifier(f: &Facts<'_, Store, ProjectView>, asked: impl Fn(ClassId) -> bool, why: &'static str) -> Result<(), &'static str> {
-    let named = |c| c == crate::ACTOR || c == crate::USE_CASE || asked(c);
+    let named = |c| [crate::ACTOR, crate::USE_CASE, crate::COMPONENT].contains(&c) || asked(c);
     if f.doc.alive().any(|o| f.doc.class_of(o).is_ok_and(named)) { Ok(()) } else { Err(why) }
 }
 
@@ -425,7 +425,7 @@ fn package_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, pkg)? }))
 }
 
-fn classifier_move(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: &str) -> R {
+pub(crate) fn classifier_move(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: &str) -> R {
     let c = id_of(ctx.doc, p, key, kind, what)?;
     let to = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
     if package_of(ctx.doc, c) == Some(to) {
@@ -452,7 +452,7 @@ fn classifier_move(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: 
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-fn classifier_add(ctx: &mut C<'_>, p: &Params, kind: ClassId) -> R {
+pub(crate) fn classifier_add(ctx: &mut C<'_>, p: &Params, kind: ClassId) -> R {
     let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
     let name = text(p, "name");
     if let Some(why) = crate::members::reserved_problem(ctx.doc, pkg, name) {
@@ -466,7 +466,7 @@ fn classifier_add(ctx: &mut C<'_>, p: &Params, kind: ClassId) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, c)? }))
 }
 
-fn classifier_rename(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: &str) -> R {
+pub(crate) fn classifier_rename(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: &str) -> R {
     let c = id_of(ctx.doc, p, key, kind, what)?;
     if let Some(why) = crate::members::built_in_problem(ctx.doc, c, "renamed") {
         return Err(refuse_for(key, why));
@@ -569,6 +569,7 @@ fn package_list(ctx: &mut C<'_>, _: &Params) -> R {
                 "enumerations": enumerations(store, pkg).len(), "data_types": data_types(store, pkg).len(),
                 "primitive_types": primitive_types(store, pkg).len(), "association_classes": association_classes(store, pkg).len(),
                 "actors": crate::actors::actors(store, pkg).len(), "use_cases": crate::use_cases::owned(store, pkg).len(),
+                "components": crate::components::components(store, pkg).len(),
                 "findings": store.uuid(pkg).map_or(Json::Array(Vec::new()), |u| crate::findings::about(&found, u)),
             })
         })
@@ -721,7 +722,7 @@ impl HandUp {
         for o in held(store, pkg).into_iter().filter(|o| !self.going.contains(o)) {
             let n = name_of(store, o);
             let Ok(class) = store.class_of(o) else { continue };
-            if crate::is_classifier(class)
+            if crate::names::kind(class) == Some(crate::names::CLASSIFIER)
                 && let Some((why, reason)) = crate::members::reserved_in(self.types, home, &n)
             {
                 return Err(up(why, reason));
@@ -935,6 +936,7 @@ fn removal_of(store: &Store, objs: &[Obj]) -> Result<Removal, CommandError> {
         INSTANCE_SPECIFICATION,
         crate::ACTOR,
         crate::USE_CASE,
+        crate::COMPONENT,
     ];
     let incident = at_packages_going(store, objs);
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);
@@ -1253,7 +1255,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move class",
             &["Class"],
             None,
-            "class: string; the class's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "class: string; the class's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             class_move
         ),
@@ -1284,7 +1286,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add class",
             &["Class"],
             None,
-            "package: string; the package's id\nname: string; the class's name, free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "package: string; the package's id\nname: string; the class's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             class_add
         ),
@@ -1293,7 +1295,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename class",
             &["Class"],
             None,
-            "class: string; the class's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "class: string; the class's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             class_rename
         ),
@@ -1302,7 +1304,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add interface",
             &["Interface"],
             None,
-            "package: string; the package's id\nname: string; the interface's name, free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "package: string; the package's id\nname: string; the interface's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             interface_add
         ),
@@ -1311,7 +1313,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename interface",
             &["Interface"],
             None,
-            "interface: string; the interface's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "interface: string; the interface's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             interface_rename
         ),
@@ -1320,7 +1322,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move interface",
             &["Interface"],
             None,
-            "interface: string; the interface's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "interface: string; the interface's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             interface_move
         ),
@@ -1329,7 +1331,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add enumeration",
             &["Enumeration"],
             None,
-            "package: string; the package's id\nname: string; the enumeration's name, free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "package: string; the package's id\nname: string; the enumeration's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             enumeration_add
         ),
@@ -1338,7 +1340,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename enumeration",
             &["Enumeration"],
             None,
-            "enumeration: string; the enumeration's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "enumeration: string; the enumeration's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             enumeration_rename
         ),
@@ -1347,7 +1349,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move enumeration",
             &["Enumeration"],
             None,
-            "enumeration: string; the enumeration's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "enumeration: string; the enumeration's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             enumeration_move
         ),
@@ -1356,7 +1358,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add data type",
             &["Data type"],
             None,
-            "package: string; the package's id\nname: string; the data type's name, free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "package: string; the package's id\nname: string; the data type's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             data_type_add
         ),
@@ -1365,7 +1367,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename data type",
             &["Data type"],
             None,
-            "data_type: string; the data type's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "data_type: string; the data type's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             data_type_rename
         ),
@@ -1374,7 +1376,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move data type",
             &["Data type"],
             None,
-            "data_type: string; the data type's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "data_type: string; the data type's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             data_type_move
         ),
@@ -1383,7 +1385,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add primitive type",
             &["Primitive type"],
             None,
-            "package: string; the package's id\nname: string; the primitive type's name, free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "package: string; the package's id\nname: string; the primitive type's name, free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             primitive_type_add
         ),
@@ -1392,7 +1394,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename primitive type",
             &["Primitive type"],
             None,
-            "primitive_type: string; the primitive type's id, one of the model's own: a built-in type keeps its name\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "primitive_type: string; the primitive type's id, one of the model's own: a built-in type keeps its name\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             primitive_type_rename
         ),
@@ -1401,7 +1403,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move primitive type",
             &["Primitive type"],
             None,
-            "primitive_type: string; the primitive type's id, one of the model's own: a built-in type stays in Types\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types and primitive types); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "primitive_type: string; the primitive type's id, one of the model's own: a built-in type stays in Types\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             primitive_type_move
         ),
@@ -1410,7 +1412,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Rename association class",
             &["Association class"],
             None,
-            "association_class: string; the association class's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types and association classes), or nothing for none; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
+            "association_class: string; the association class's id\nname: string; the new name, free among its package's classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components), or nothing for none; in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural)",
             has_packages,
             association_class_rename
         ),
@@ -1419,7 +1421,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Move association class",
             &["Association class"],
             None,
-            "association_class: string; the association class's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types and association classes); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); its ends stay at their classes",
+            "association_class: string; the association class's id\npackage: string; the id of the package it goes into, where its name is free among the package's classifiers (classes, interfaces, enumerations, data types, primitive types, association classes and components); in the package Types (directly under the root package) never a built-in type's name (Integer, String, Boolean, Real, UnlimitedNatural); its ends stay at their classes",
             has_packages,
             association_class_move
         ),

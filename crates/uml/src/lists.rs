@@ -5,9 +5,9 @@ use crate::{
     ABSTRACTION, ASSOCIATION, CLASSIFIER_TEMPLATE_PARAMETER, COMMENT, CONSTRAINT, DATA_TYPE, DEPENDENCY, ENUMERATION, ENUMERATION_LITERAL, EXTENSION,
     EXTENSION_END, GENERALIZATION, GENERALIZATION_SET, INSTANCE_SPECIFICATION, INTERFACE_REALIZATION, OPERATION, PACKAGE_IMPORT, PACKAGE_MERGE,
     PARAMETER, PRIMITIVE_TYPE, PROFILE_APPLICATION, PROPERTY, REALIZATION, SLOT, SUBSTITUTION, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION,
-    USAGE, association, behaviored_classifier, class, classifier, classifier_template_parameter, comment, constraint, data_type, dependency, element,
-    enumeration, expression, extend, generalization, generalization_set, instance_specification, instance_value, interface, namespace,
-    opaque_expression, operation, package, property, redefinable_template_signature, slot, template_binding, template_signature,
+    USAGE, association, behaviored_classifier, class, classifier, classifier_template_parameter, comment, component, constraint, data_type,
+    dependency, element, enumeration, expression, extend, generalization, generalization_set, instance_specification, instance_value, interface,
+    namespace, opaque_expression, operation, package, property, redefinable_template_signature, slot, template_binding, template_signature,
     templateable_element, use_case,
 };
 
@@ -41,6 +41,7 @@ pub const LISTS: &[(PropId, ListRule)] = &[
     (association::NAVIGABLE_OWNED_END, ListRule::Whole),
     (classifier_template_parameter::CONSTRAINING_CLASSIFIER, ListRule::Whole),
     (comment::ANNOTATED_ELEMENT, ListRule::Whole),
+    (component::PACKAGED_ELEMENT, ListRule::Whole),
     (constraint::CONSTRAINED_ELEMENT, ListRule::Whole),
     (dependency::CLIENT, ListRule::Whole),
     (dependency::SUPPLIER, ListRule::Whole),
