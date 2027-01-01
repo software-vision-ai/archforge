@@ -1014,10 +1014,14 @@ fn association_move_refusal(store: &Store, p: &Params, a: Obj, ends: [Obj; 2], m
         });
     }
     let now = |end: Obj| moves.iter().find(|m| m.end == end).map(|m| m.onto).or_else(|| one(store, end, typed_element::TYPE));
+    let keeps_kind = |m: &Move| one(store, m.end, typed_element::TYPE).is_some_and(|was| participations::same_kind(store, was, m.onto));
     let [Some(one), Some(other)] = ends.map(now) else { return None };
     let problem = participations::ends_problem(store, a, [(ends[0], one), (ends[1], other)])?;
-    let about = |m: &&Move| matches!(problem, participations::Problem::KeepsKind(onto) if onto == m.onto);
-    let key = moves.iter().find(about).or(moves.first()).map_or("class", |m| m.key);
+    let at_fault = |m: &&Move| match problem {
+        participations::Problem::KeepsKind(onto) => onto == m.onto,
+        _ => !keeps_kind(m),
+    };
+    let key = moves.iter().find(at_fault).or(moves.first()).map_or("class", |m| m.key);
     Some(problem.refusal(store, key, one, other))
 }
 
