@@ -1096,6 +1096,8 @@ str		associated already	associated already
 str		{actor} participates in {goal}.	{actor} participates in {goal}.
 str		After Apply, {actor} participates in {goal}.	After Apply, {actor} participates in {goal}.
 str		Pick another actor or use case first	Pick another actor or use case first
+str		The actor you picked was removed in the meantime.	The actor you picked was removed in the meantime.
+str		The use case you picked was removed in the meantime.	The use case you picked was removed in the meantime.
 str		It has a direction, to {name}.	It has a direction, to {name}.
 str		It has a direction to both ends.	It has a direction to both ends.
 str		It is an aggregation: {whole} is the whole, {part} its part.	It is an aggregation: {whole} is the whole, {part} its part.

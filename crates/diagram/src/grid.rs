@@ -241,7 +241,10 @@ impl Outline {
     }
 
     pub fn cut(&self, from: P, to: P) -> Option<P> {
-        self.first_met(from, to).filter(|at| !self.is_card() && !same(*at, from))
+        if self.is_card() {
+            return None;
+        }
+        self.first_met(from, to).filter(|at| !same(*at, from))
     }
 
     fn parts(&self) -> Vec<Part> {
@@ -730,6 +733,17 @@ mod tests {
         assert_eq!(Shape::Box.exit(&at, (240.0, 92.0)), (240.0, 92.0));
         assert_eq!(chord(&at, 46.0), Some(240.0));
         assert_eq!((chord(&at, 0.0), chord(&at, -0.1), chord(&at, 92.1)), (Some(0.0), None, None));
+    }
+
+    #[test]
+    fn a_line_of_a_low_ellipse_to_itself_ends_on_its_curve() {
+        for height in [20.0, 30.0, 92.0] {
+            let outline = Outline::ellipse(Rect::new(100.0, 50.0, 240.0, height));
+            let line = outlined_loop(&outline);
+            for (x, y) in [line[0], line[3]] {
+                assert!(outline.across(y).is_some_and(|(_, right)| (right - x).abs() < 1e-9), "{height} high: {line:?}");
+            }
+        }
     }
 
     #[test]

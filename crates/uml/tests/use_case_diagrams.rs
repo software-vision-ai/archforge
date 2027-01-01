@@ -729,6 +729,29 @@ fn a_line_between_figures_side_by_side_takes_no_small_step() {
     assert!(level > 60 && upright > 120, "{level} level, {upright} upright");
 }
 
+#[test]
+fn two_lines_end_apart_at_a_use_case_near_the_wide_node_of_an_actor() {
+    use archforge_diagram::Grid;
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let goal = run(&mut s, "uml.use-case.add", json!({ "owner": sales, "name": "Lend" }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": goal, "x": 160, "y": 127 }));
+    let lines = [("Ann", 0, 0), ("Clerk", -200, 300)].map(|(name, x, y)| {
+        let actor = run(&mut s, "uml.actor.add", json!({ "package": sales, "name": name }));
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": actor, "x": x, "y": y }));
+        run(&mut s, "uml.association.add", json!({ "from": actor, "to": goal }))
+    });
+    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    run(&mut s, "diagram.style", json!({ "ids": [d], "routing": "right-angled", "avoid": false }));
+    let grid = Grid::build_drawn(s.doc(), &ProjectView::new(ALONE), at(&s, &d));
+    let [ann, clerk] = lines.map(|a| {
+        let edge = archforge_diagram::commands::edges_showing(s.doc(), at(&s, &d), at(&s, &a))[0];
+        *grid.line(edge).unwrap().last().unwrap()
+    });
+    assert!(ann.0 < 280.0 && clerk.0 < 280.0 && clerk.1 - ann.1 > 30.0, "both at its left side, apart: {ann:?}, {clerk:?}");
+}
+
 fn slid(route: &[(f64, f64)], k: usize, by: f64) -> (bool, f64, Vec<(f64, f64)>) {
     let mut moved = route.to_vec();
     let flat = (moved[k].1 - moved[k + 1].1).abs() < 1e-6;

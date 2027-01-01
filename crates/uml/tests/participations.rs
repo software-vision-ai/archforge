@@ -117,6 +117,13 @@ fn refused(s: &mut S, cmd: &str, p: Json) -> (Option<Reason>, String) {
     why
 }
 
+fn at_fault(s: &mut S, cmd: &str, p: Json) -> String {
+    match s.execute(cmd, &p) {
+        Err(EngineError::Failed { error, .. }) => error.key.unwrap_or_default(),
+        other => panic!("{cmd} {p} is not refused: {other:?}"),
+    }
+}
+
 fn obj(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
@@ -783,16 +790,19 @@ fn a_refused_move_of_both_ends_leaves_both_where_they_were() {
     let stale = at(&s);
     run(&mut s, "element.remove", json!({ "ids": [gone] }));
     let no = [
-        (&l.librarian, &l.lend, AGAIN),
-        (&l.reserve, &l.member, rule(ParticipationRule::KeepsKind)),
-        (&l.book, &l.book, rule(ParticipationRule::KeepsKind)),
-        (&l.librarian, &l.member, rule(ParticipationRule::ActorPartner)),
-        (&l.librarian, &l.book, rule(ParticipationRule::OnlyActorWithGoal)),
-        (&l.lend, &l.scan, rule(ParticipationRule::OnlyActorWithGoal)),
-        (&l.librarian, &gone, Some(Reason::NoElement { id: gone.clone() })),
+        (&l.librarian, &l.lend, AGAIN, "class"),
+        (&l.reserve, &l.member, rule(ParticipationRule::KeepsKind), "class"),
+        (&l.book, &l.book, rule(ParticipationRule::KeepsKind), "class"),
+        (&l.book, &l.lend, rule(ParticipationRule::OnlyActorWithGoal), "class"),
+        (&l.lend, &l.scan, rule(ParticipationRule::OnlyActorWithGoal), "class"),
+        (&l.librarian, &l.member, rule(ParticipationRule::ActorPartner), "other"),
+        (&l.librarian, &l.book, rule(ParticipationRule::OnlyActorWithGoal), "other"),
+        (&l.librarian, &gone, Some(Reason::NoElement { id: gone.clone() }), "other"),
     ];
-    for (actor, goal, why) in no {
-        assert_eq!(refused(&mut s, "uml.relationship.reconnect", both(&line, "source", actor, goal)).0, why, "{actor} {goal}");
+    for (actor, goal, why, key) in no {
+        let asked = both(&line, "source", actor, goal);
+        assert_eq!(refused(&mut s, "uml.relationship.reconnect", asked.clone()).0, why, "{actor} {goal}");
+        assert_eq!(at_fault(&mut s, "uml.relationship.reconnect", asked), key, "{actor} {goal}");
     }
     assert!(refused(&mut s, "uml.relationship.reconnect", both(&line, "source", &l.librarian, &l.services)).1.contains("is a package"));
     let mut asked = both(&line, "source", &l.librarian, &l.scan);
@@ -810,6 +820,9 @@ fn both_ends_of_an_association_between_other_kinds_move_by_the_same_rules() {
     one_step(&mut s, "uml.relationship.reconnect", both(&line("goal", "other goal"), "source", &ids["other goal"], &ids["third goal"]));
     let (reason, _) = refused(&mut s, "uml.relationship.reconnect", both(&line("goal", "other goal"), "source", &ids["goal"], &desk_goal));
     assert_eq!(reason, in_common("goal", "At the desk", "desk"));
+    let asked = both(&line("actor", "class"), "source", &ids["other actor"], &ids["goal"]);
+    assert_eq!(refused(&mut s, "uml.relationship.reconnect", asked.clone()).0, rule(ParticipationRule::KeepsKind));
+    assert_eq!(at_fault(&mut s, "uml.relationship.reconnect", asked), "other", "the class became a use case");
     one_step(&mut s, "uml.relationship.reconnect", both(&line("actor", "class"), "target", &ids["component"], &ids["other actor"]));
     let classes = run(&mut s, "uml.association.add", pair(&ids["class"], &ids["other class"]));
     one_step(&mut s, "uml.relationship.reconnect", both(&classes, "source", &ids["interface"], &ids["desk"]));
@@ -822,6 +835,36 @@ fn both_ends_of_an_association_between_other_kinds_move_by_the_same_rules() {
         let (_, said) = refused(&mut s, "uml.relationship.reconnect", both(&other_kind, "source", &ids["desk"], &ids["kiosk"]));
         assert!(said.contains("only an association"), "{said}");
     }
+}
+
+#[test]
+fn an_end_without_a_type_is_filled_to_an_actor_and_a_use_case_only() {
+    let (s, l) = library();
+    let mut st = reopened(s.doc());
+    let [member, services] = [&l.member, &l.services].map(|o| obj(&st, o));
+    let line = join(&mut st, services, "", &[member, member]);
+    let open = u::figures::member_ends(&st, line).unwrap()[1];
+    st.set(open, u::typed_element::TYPE, Value::Null).unwrap();
+    let line = id(&st, line);
+    let mut s = over(reopened(&st));
+    let asked = both(&line, "source", &l.librarian, &l.book);
+    assert_eq!(refused(&mut s, "uml.relationship.reconnect", asked.clone()).0, rule(ParticipationRule::OnlyActorWithGoal));
+    assert_eq!(at_fault(&mut s, "uml.relationship.reconnect", asked), "other");
+    one_step(&mut s, "uml.relationship.reconnect", both(&line, "source", &l.librarian, &l.lend));
+    assert_eq!(ends(&mut s, &l.lend, &line), (json!(l.librarian), json!(l.lend)));
+}
+
+#[test]
+fn the_other_end_stays_while_a_link_gives_it_an_object() {
+    let (mut s, l) = library();
+    let [desk, kiosk] = ["Desk", "Kiosk"].map(|name| run(&mut s, "uml.class.add", json!({ "package": l.services, "name": name })));
+    let line = run(&mut s, "uml.association.add", pair(&l.book, &desk));
+    let [hamlet, front] = [("hamlet", &l.book), ("front", &desk)]
+        .map(|(name, class)| run(&mut s, "uml.object.add", json!({ "package": l.services, "name": name, "classifiers": [class] })));
+    run(&mut s, "uml.link.add", json!({ "association": line, "ends": [hamlet, front] }));
+    let asked = both(&line, "source", &l.book, &kiosk);
+    assert!(matches!(refused(&mut s, "uml.relationship.reconnect", asked.clone()).0, Some(Reason::ObjectsSet { .. })));
+    assert_eq!(at_fault(&mut s, "uml.relationship.reconnect", asked), "other");
 }
 
 struct Offered {
