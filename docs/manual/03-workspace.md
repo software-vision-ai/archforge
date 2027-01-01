@@ -127,7 +127,7 @@ counts them.
    structure or use case diagram in a project without packages, the project's root package). Its
    title names the type, such as **New class diagram**, or the kind where that has no types, such as
    **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package, a
-   use case, a class, an association class or an interface. Enumerations, data types and primitive types have
+   use case, a class, an association class, an interface or a component. Enumerations, data types and primitive types have
    none. Its list shows each with its path and its kind, and it starts with what is selected in
    **Models**, or with the nearest one that holds that. The diagram takes the name of its context
    until you type one. If an agent removes the context you chose, the dialog keeps the name, says what
@@ -226,7 +226,8 @@ A *use case* is a goal that the system lets somebody reach, such as *Lend a book
 package or the element that owns it, with the icon of an ellipse: in a package after the actors, in a
 class before its nested classifiers and its members. **New ▸ Use case** on a package adds *Use case 1*, or
 the next free number, its name ready to type. **New inside Desk ▸ Use case** does the same on a class
-*Desk*, and on any interface, enumeration, data type, primitive type, association class, actor or use case.
+*Desk*, and on any interface, enumeration, data type, primitive type, association class, component, actor or
+use case.
 **+** adds one to the package of what is selected. Two use cases of one owner need different names, whatever
 the capitals. F2 renames a use case and Delete deletes it, with the use cases inside it. Drag its row onto a
 UML use case diagram to show the use case there, or make a new one there, see
@@ -234,6 +235,16 @@ UML use case diagram to show the use case there, or make a new one there, see
 a class or another owner to move it there; Archforge asks first, see
 [Move a use case](05-uml-class-model.md#move-a-use-case). See also
 [Use cases in the model](05-uml-class-model.md#use-cases-in-the-model).
+
+A *component* is a system or a part of one that offers use cases, such as *Kiosk*. It is a row of its package
+among the classes, with an icon of its own, and opens onto the use cases it owns. **New ▸ Component** on a
+package, or **+** with something of the package selected, adds *Component 1*, or the next free number, its name
+ready to type. A component shares the names of the package's classes, so it needs another name than each of them
+and than the other components there. F2 renames it, and Delete deletes it with the use cases it owns. Drag its
+row onto a package to move it there, or onto a class to move it into that class's package. No diagram shows a
+component yet. See [Components](05-uml-class-model.md#components).
+
+<!-- picture: workspace-component-properties light | Models with the package Services open, in it the component Kiosk with the use case it owns; Kiosk selected, its Properties on the right: Description, Name, Owner, Owned use cases and Use cases offered -->
 
 <!-- picture: workspace-use-cases light | Models with use cases under the package Services, the actor Member, the class Kiosk and the use case Check a book out; Scan the book selected, with its owner and its two subjects in Properties -->
 
@@ -396,8 +407,8 @@ where they live. A diagram says beside its name what it is, such as *Class diagr
 It finds an object by its header and a link by its ends, as their rows in Models read:
 *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*. An actor says
 beside its name what it is and its path, *Actor · Commerce platform › Services*, so two actors of
-one name are told apart, and a use case says the same with every element that owns it, *Use case · Commerce
-platform › Services › Kiosk*. The list grows as wide as its longest path needs. Only a path that the window
+one name are told apart. A component does the same, *Component · Commerce platform › Services*, and so does a
+use case, with every element that owns it, *Use case · Commerce platform › Services › Kiosk*. The list grows as wide as its longest path needs. Only a path that the window
 has no room for loses its front, *Actor · … › East branch*: rest the pointer on the row to read it whole.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and

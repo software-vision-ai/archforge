@@ -34,6 +34,8 @@ Manual: `docs/manual/07-agents.md`.
   one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
   `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
   to UC-27 there).
+- AA-11: the component tools make, rename, move and list components in a package: `uml_component_add`,
+  `uml_component_rename`, `uml_component_move` and `uml_component_list` (UC-30 there).
 
 ## How to get to it (user POV)
 
@@ -111,6 +113,17 @@ Preconditions: a run with a project open.
   `uml.use-case` diagram answers a node, which `diagram.get` gives with `title` "Lend", 240 wide and 92 high; a second
   time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". With `--read-only`, `tools/list` has
   `uml_use_case_list` and `uml_use_case_owners` and none of the others.
+- AA-11, components, through `$V exec` with a project open: in a package Library with a class Desk and a use case Lend,
+  `uml.component.add {"package": <Library>, "name": "Kiosk"}` answers its id, one undo step `Add component`.
+  `uml.use-case.add {"owner": <Kiosk>, "name": "Scan"}` and `uml.use-case.subject.add` with Lend and Kiosk:
+  `uml.component.list {"package": <Library>}` gives Kiosk with `owned_use_cases` Scan, `offered_use_cases` Lend and
+  `path` `["<project>", "Library"]`. Refused, changing nothing: a second `desk`, as Library has a class of the name; no
+  `package`; a class as the package; Kiosk as an attribute's `type`, an object's classifier, an end of
+  `uml.association.add`, the owner of `uml.nested.add` and the `element` of `uml.stereotype.apply`, each saying it is a
+  component; `diagram.place` of it on a `uml.use-case` and on a `uml.structure` diagram. `uml.component.move` to
+  another package keeps its id, its use cases and its diagrams. `element.remove` takes Scan along and leaves Lend
+  without a subject, and undo brings all back. With `--read-only`, `tools/list` has `uml_component_list` and none of
+  the others.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and
