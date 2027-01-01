@@ -245,19 +245,17 @@ fn use_case_move(ctx: &mut C<'_>, p: &Params) -> R {
 }
 
 fn use_case_json(store: &Store, goal: Obj) -> Json {
-    let short = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
+    let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
+    let short = |o: Obj| json!({ "id": id(o), "name": name_of(store, o) });
     let listed = |list| named(store, goal, list).into_iter().map(short).collect::<Vec<Json>>();
-    let included = crate::inclusions::included(store, goal).into_iter().map(|(i, goal)| {
-        let mut included = short(goal);
-        included["include"] = json!(uuid_of(store, i).unwrap_or_default());
-        included
-    });
+    let included = |(i, goal): (Obj, Obj)| json!({ "id": id(goal), "name": name_of(store, goal), "include": id(i) });
+    let includes: Vec<Json> = crate::inclusions::included(store, goal).into_iter().map(included).collect();
     json!({
-        "id": uuid_of(store, goal).unwrap_or_default(), "name": name_of(store, goal),
+        "id": id(goal), "name": name_of(store, goal),
         "description": crate::descriptions::description_of(store, goal),
         "owner": owner_of(store, goal).map(|o| entry(store, o)), "path": crate::figures::owner_path(store, goal),
         "subjects": subjects(store, goal).into_iter().map(|s| entry(store, s)).collect::<Vec<Json>>(),
-        "extension_points": listed(use_case::EXTENSION_POINT), "includes": included.collect::<Vec<Json>>(), "extends": listed(use_case::EXTEND),
+        "extension_points": listed(use_case::EXTENSION_POINT), "includes": includes, "extends": listed(use_case::EXTEND),
     })
 }
 

@@ -8,6 +8,7 @@ use super::*;
 
 mod components;
 mod goals;
+mod inclusions;
 mod participations;
 mod resting;
 pub(super) mod same_step;
