@@ -210,12 +210,13 @@ fn only_a_context_with_a_row_in_models_is_shown_there() {
     ] {
         diagram_of(&mut h, &made[of], "Goals");
         assert_eq!(context(&h), format!("Commerce platform › {said}"));
-        assert_eq!(ids(&h).contains(&SHOW.to_string()), of == "Desk", "{of}");
+        let listed = ["Kiosk", "Lend a book", "Desk"].contains(&of);
+        assert_eq!(ids(&h).contains(&SHOW.to_string()), listed, "{of}");
         if h.state().explorer.expanded.is_empty() {
             press(&mut h, "workspace.explorer.fold-all");
         }
         let row = format!("workspace.explorer.row.{}", made[of]);
-        assert_eq!(ids(&h).contains(&row), of == "Desk", "{of}");
+        assert_eq!(ids(&h).contains(&row), listed, "{of}");
     }
 }
 

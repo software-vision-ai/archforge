@@ -1012,9 +1012,10 @@ fn the_plus_and_new_inside_show_all_they_offer_in_a_low_window() {
                 plus_by_pointer(&mut h, on);
                 assert_eq!(shows(&h), "add -", "{case}: the click that opens it picks nothing");
                 let rows = rows_in(&h, &plus);
-                let high = ((window.height() - 24.0) / rows.len() as f32).floor().min(30.0);
+                let high = |beside: f32| ((window.height() - beside) / rows.len() as f32).floor().min(30.0);
+                let high = if high(24.0) < 24.0 { high(16.0) } else { high(24.0) };
                 assert_eq!(rows.last().map(|(id, _)| id.as_str()), Some("folder"), "{case}: every row is there");
-                assert!(high >= 25.0 && rows.iter().all(|(_, row)| row.height() == high && window.contains_rect(*row)), "{case}: {high} {rows:?}");
+                assert!(high >= 24.0 && rows.iter().all(|(_, row)| row.height() == high && window.contains_rect(*row)), "{case}: {high} {rows:?}");
                 assert!(rows.iter().all(|(_, row)| !row.intersects(button)), "{case}: over its button");
                 click(&mut h, button.center());
                 assert_eq!((shows(&h).as_str(), revision(&h)), ("closed", before), "{case}: a second click");

@@ -97,7 +97,7 @@ pub(crate) fn create(cx: &mut Ctx, open: &Pending, kind: archforge_mof::ClassId)
     let (command, owner, (stem, taken), (w, h)) = if kind == archforge_uml::PACKAGE {
         ("uml.package.add", "parent", ("Package", named(archforge_uml::commands::subpackages(store, package))), archforge_uml::PACKAGE_SIZE)
     } else {
-        (class.add_command(), "package", (class.stem(), named(archforge_uml::commands::classifiers(store, package))), class.size())
+        (class.add_command(), "package", (class.stem(), named(archforge_uml::names::classifiers(store, package))), class.size())
     };
     let Some(name) = archforge_shell_api::explorer::fresh_name(stem, taken, false) else {
         cx.canvas.notice = Some(tr("No free name is left"));

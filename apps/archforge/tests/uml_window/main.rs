@@ -20,6 +20,7 @@ mod actors_at_random;
 mod beside_an_agent;
 mod canvas;
 mod chat;
+mod components;
 mod context_removed;
 mod diagrams_list;
 mod edit_menu;

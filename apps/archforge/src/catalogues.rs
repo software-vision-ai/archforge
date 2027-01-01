@@ -584,6 +584,7 @@ fn model_words_are_the_catalogues_rows_in_the_language_shown() {
     assert_eq!(kind_label(uis, &universe, archforge_diagram::DEFAULT_DIAGRAM_BINDING), german("Default diagram"));
     assert_eq!(kind_label(uis, &universe, archforge_uml::ACTOR), german("Actor"));
     assert_eq!(kind_label(uis, &universe, archforge_uml::USE_CASE), german("Use case"));
+    assert_eq!(kind_label(uis, &universe, archforge_uml::COMPONENT), german("Component"));
     assert_eq!(kind_label(uis, &universe, archforge_uml::ARTIFACT), german("Element"));
     assert_eq!(kind_label(uis, &universe, archforge_diagram::NODE), german("Element"));
     assert_eq!(literal_label(uis, &universe, visibility, u32::MAX), None);

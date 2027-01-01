@@ -8,9 +8,10 @@ use archforge_uml::figures::member_text;
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
-    ACTOR, ASSOCIATION, CLASS, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE, PACKAGE_MERGE,
-    PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, USE_CASE, VisibilityKind, association, class, classifier, dependency, feature, literal_integer,
-    literal_unlimited_natural, multiplicity_element, named_element, package, package_merge, packageable_element, signal, typed_element, use_case,
+    ACTOR, ASSOCIATION, CLASS, COMPONENT, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE,
+    PACKAGE_MERGE, PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, USE_CASE, VisibilityKind, association, class, classifier, component, dependency,
+    feature, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, package, package_merge, packageable_element, signal,
+    typed_element, use_case,
 };
 
 fn id(n: u8) -> Uuid {
@@ -178,6 +179,37 @@ fn a_use_case_inside_a_classifier_is_a_generic_card_merged_with_its_like() {
             assert_eq!(goal.compartments, vec![vec![row(path, false)]], "P{package}: {name}");
         }
     }
+}
+
+#[test]
+fn components_are_generic_cards_merged_with_their_like_and_never_with_a_class() {
+    let mut st = store();
+    let [p1, p2] = [(1, "P1"), (2, "P2")].map(|(n, name)| element(&mut st, PACKAGE, n, name, None));
+    for (package, n) in [(p1, 10), (p2, 20)] {
+        let kiosk = element(&mut st, COMPONENT, n, "Kiosk", Some((package, package::PACKAGED_ELEMENT)));
+        let lend = element(&mut st, USE_CASE, n + 1, "Lend", Some((kiosk, classifier::OWNED_USE_CASE)));
+        element(&mut st, USE_CASE, n + 2, "Scan", Some((kiosk, component::PACKAGED_ELEMENT)));
+        st.push(lend, use_case::SUBJECT, Value::Ref(kiosk)).unwrap();
+    }
+    element(&mut st, CLASS, 13, "Till", Some((p1, package::PACKAGED_ELEMENT)));
+    element(&mut st, COMPONENT, 23, "Till", Some((p2, package::PACKAGED_ELEMENT)));
+    merge(&mut st, 30, p2, p1);
+    for (package, cards) in [
+        (1, [(&[10][..], "Component", "Kiosk"), (&[11], "UseCase", "Lend"), (&[12], "UseCase", "Scan")]),
+        (2, [(&[10, 20], "Component", "Kiosk"), (&[11, 21], "UseCase", "Lend"), (&[12, 22], "UseCase", "Scan")]),
+    ] {
+        let rendered = render(&st, &of(&st, package), &mut Budget::new(), &said).unwrap();
+        for (sources, metatype, name) in cards {
+            let shown = card(&rendered, sources).1;
+            let path = if metatype == "Component" { format!("P{package}") } else { format!("P{package} › Kiosk") };
+            assert_eq!((&shown.eyebrow, &*shown.title.text()), (&Text::Plain(metatype.into()), name), "P{package}");
+            assert_eq!(shown.compartments, vec![vec![row(path, false)]], "P{package}: {name}");
+        }
+        assert_eq!(card(&rendered, &[13]).1.eyebrow, Text::said("Class"), "P{package}: the class Till is no component's like");
+        assert_eq!(rendered.cards.len(), if package == 1 { 4 } else { 5 }, "P{package}");
+    }
+    let rendered = render(&st, &of(&st, 2), &mut Budget::new(), &said).unwrap();
+    assert_eq!(card(&rendered, &[23]).1.eyebrow, Text::Plain("Component".into()), "the component Till stands beside it");
 }
 
 #[test]

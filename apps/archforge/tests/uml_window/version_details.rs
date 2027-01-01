@@ -154,6 +154,46 @@ fn a_comparison_calls_every_change_of_a_use_case_a_use_case() {
 }
 
 #[test]
+fn a_comparison_calls_every_change_of_a_component_a_component() {
+    use serde_json::json;
+    for (language, word) in [("en", "Component"), ("de", "Komponente")] {
+        in_both_appearances(|theme| {
+            let (mut h, host) = versions_panel(theme);
+            h.state_mut().state.language = language.into();
+            let [library, shop] = ["Library", "Shop"].map(|name| edit(&mut h, "uml.package.add", json!({ "name": name })));
+            let system = |h: &mut _, name: &str| edit(h, "uml.component.add", json!({ "package": library, "name": name }));
+            let [renamed, moved, owns, removed] = ["Kiosk", "Till", "Gate", "Scanner"].map(|name| system(&mut h, name));
+            versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+            h.run_steps(2);
+            let rows = rows_now(&h);
+            answer_read(&mut h, &host, Ok(rows));
+            super::compared(&mut h);
+            let added = system(&mut h, "App");
+            edit(&mut h, "uml.component.rename", json!({ "component": renamed, "name": "Terminal" }));
+            edit(&mut h, "uml.component.move", json!({ "component": moved, "package": shop }));
+            let goal = edit(&mut h, "uml.use-case.add", json!({ "owner": owns, "name": "Open at night" }));
+            edit(&mut h, "element.remove", json!({ "ids": [removed] }));
+            list_still(&mut h);
+            let all = archforge_ui_egui::testing::changes(h.state()).to_vec();
+            let listed: Vec<String> = all.iter().map(|r| r.id.to_string()).collect();
+            assert!(listed.contains(&goal) && ![&owns, &library, &shop].iter().any(|id| listed.contains(id)), "{theme:?}: {all:?}");
+            for (id, side, name) in
+                [(&added, "after", "App"), (&renamed, "after", "Terminal"), (&moved, "after", "Till"), (&removed, "before", "Scanner")]
+            {
+                let rows: Vec<_> = all.iter().filter(|r| r.id.to_string() == *id).cloned().collect();
+                let [row] = &rows[..] else { panic!("{language} {theme:?}: {name} once: {rows:?}") };
+                archforge_ui_egui::testing::open_change(h.state_mut(), row.clone());
+                h.run_steps(2);
+                let shown = format!("workspace.change-view.{side}.name");
+                frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, &shown));
+                assert!(h.query_all_by_label_contains(&format!("{word}, {name}")).count() > 0, "{language} {theme:?}: {name}");
+            }
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+#[test]
 fn a_comparison_lists_an_actors_move_and_description_under_the_actor() {
     use serde_json::json;
     in_both_appearances(|theme| {

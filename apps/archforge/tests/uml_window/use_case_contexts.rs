@@ -505,7 +505,7 @@ pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {
 }
 
 #[test]
-fn elements_archforge_cannot_create_yet_can_have_one() {
+fn elements_that_a_projects_file_holds_can_have_one() {
     let (mut h, made) = prepared(ThemeKind::Light, SIZE);
     let before = owned(doc(&h));
     assert_eq!(before.iter().filter(|(.., subjects)| !subjects.is_empty()).count(), 1, "one use case has a subject");

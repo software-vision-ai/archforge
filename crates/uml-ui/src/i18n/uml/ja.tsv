@@ -136,6 +136,7 @@ str		Built-in types carry no skills	組み込み型はスキルを持ちませ�
 str		Types keeps the built-in types, so it stays while it holds them	Types は組み込み型を保持しているため、保持している間は残ります
 str		Generalization sets carry no skills	汎化セットはスキルを持ちません
 str		Actors carry no skills	アクターはスキルを持ちません
+str		Components carry no skills	コンポーネントはスキルを持ちません
 str		Use cases carry no skills	ユースケースはスキルを持ちません
 str		every class	すべてのクラス
 str		every interface	すべてのインターフェース
@@ -195,6 +196,7 @@ str		Class · model, in every diagram	クラス · モデル、すべての図�
 str		Interface · model, in every diagram	インターフェース · モデル、すべての図に
 str		Enumeration · model, in every diagram	列挙 · モデル、すべての図に
 str		Actor · model	アクター · モデル
+str		Component · model	コンポーネント · モデル
 str		Use case · model	ユースケース · モデル
 str		Data type · model, in every diagram	データ型 · モデル、すべての図に
 str		Primitive type · model, in every diagram	プリミティブ型 · モデル、すべての図に
@@ -204,6 +206,7 @@ str		On this class · {n}	このクラスに · {n}
 str		On this interface · {n}	このインターフェースに · {n}
 str		On this enumeration · {n}	この列挙に · {n}
 str		On this actor · {n}	このアクターに · {n}
+str		On this component · {n}	このコンポーネントに · {n}
 str		On this use case · {n}	このユースケースに · {n}
 str		On this data type · {n}	このデータ型に · {n}
 str		On this primitive type · {n}	このプリミティブ型に · {n}
@@ -214,6 +217,7 @@ str		This class	このクラス
 str		This interface	このインターフェース
 str		This enumeration	この列挙
 str		This actor	このアクター
+str		This component	このコンポーネント
 str		This use case	このユースケース
 str		This data type	このデータ型
 str		This primitive type	このプリミティブ型
@@ -477,6 +481,7 @@ plural		{name} holds [{bounds}] values; {n} is given.	{name} が持つ値は [{b
 str		nested	入れ子
 str		package	パッケージ
 str		class	クラス
+str		component	コンポーネント
 str		interface	インターフェース
 str		enumeration	列挙
 str		data type	データ型
@@ -1066,6 +1071,10 @@ str		None yet. Add the classifiers it is an instance of with +.	まだありま�
 str		Instances · {n}	インスタンス · {n}
 str		Subjects · {n}	サブジェクト · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	このユースケースを提供するシステムはまだありません。サブジェクトは、これを提供するクラスとコンポーネントです。
+str		Owned use cases	所有するユースケース
+str		No owned use cases	所有するユースケースはありません
+str		Use cases offered	提供するユースケース
+str		No use cases offered	提供するユースケースはありません
 str		name taken	名前は使用済み
 str		profile not applied	プロファイル未適用
 str		Move	移動
@@ -1130,6 +1139,7 @@ plural		{n} class	{n} 個のクラス
 plural		{n} interface	{n} 個のインターフェース
 plural		{n} enumeration	{n} 個の列挙
 plural		{n} actor	{n} 個のアクター
+plural		{n} component	{n} 個のコンポーネント
 plural		{n} use case	{n} 個のユースケース
 plural		{n} data type	{n} 個のデータ型
 plural		{n} package	{n} 個のパッケージ
