@@ -4,7 +4,7 @@ use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::dialog;
-use archforge_shell_api::i18n::{fmt, language, tr};
+use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::{NotationUi, diagram_called};
 use archforge_shell_api::panels::{FIELD, FieldOut, Look, MenuKept, PATH_SEP, button_in, edit_field_cx, refusal};
 use archforge_shell_api::widgets::{self, egui_id};
@@ -179,7 +179,6 @@ pub struct NewElement {
     name: Name,
     owner: Owner,
     owners: OwnerList,
-    read_for: (Revision, &'static str),
     refused: Option<Refused>,
     menu: MenuKept,
     was_aside: bool,
@@ -191,16 +190,7 @@ impl NewElement {
     }
 
     fn follow(&mut self, uis: &[&'static dyn NotationUi], store: &Store, token: Revision, ctx: &egui::Context) {
-        let read_for = (token, language());
-        if self.read_for != read_for {
-            let rows = (self.kind.owners)(uis, store);
-            if self.read_for.1 == read_for.1 {
-                self.owners.reread(rows);
-            } else {
-                self.owners = OwnerList::of(rows);
-            }
-            self.read_for = read_for;
-        }
+        self.owners.follow(token, || (self.kind.owners)(uis, store));
         let Owner::Chosen(chosen) = &mut self.owner else { return };
         let Some((owner, row)) = store.by_uuid(chosen.id).zip(self.owners.row(chosen.id)) else {
             self.owner = Owner::Gone { called: chosen.path.join(PATH_SEP) };
@@ -258,7 +248,8 @@ pub(crate) fn open(cx: &mut Ctx, tool: &str, d: Obj, at: (f64, f64)) {
         cx.canvas.notice = Some(tr("The diagram is of no package"));
         return;
     };
-    let owners = OwnerList::of((kind.owners)(cx.notation_uis, store));
+    let mut owners = OwnerList::default();
+    owners.follow(session.token(), || (kind.owners)(cx.notation_uis, store));
     let (Ok(diagram), Some(owner)) = (store.uuid(d), store.uuid(package).ok().and_then(|id| owners.row(id)).cloned()) else { return };
     let form = NewElement {
         kind,
@@ -267,7 +258,6 @@ pub(crate) fn open(cx: &mut Ctx, tool: &str, d: Obj, at: (f64, f64)) {
         name: Name::Suggested((kind.free_name)(store, package).unwrap_or_default()),
         owner: Owner::Chosen(owner),
         owners,
-        read_for: (session.token(), language()),
         refused: None,
         menu: MenuKept::default(),
         was_aside: false,
@@ -466,7 +456,7 @@ fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, head: (&str,
 
     if cx.panels.menu == Some(menus::NEW_ELEMENT_OWNER) {
         keyboard = egui_id(ids.owner);
-        if let Some(id) = form.owners.menu(cx, ui, p, field, ids.owner)
+        if let Some(id) = form.owners.menu(cx, ui, p, field, ids.owner, None)
             && let Some(store) = cx.session.as_ref().map(|s| s.doc())
         {
             form.choose(store, id, ui.ctx());

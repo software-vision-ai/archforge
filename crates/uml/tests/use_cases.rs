@@ -3,7 +3,7 @@
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
-use archforge_uml::use_cases::{self, OwnerProblem};
+use archforge_uml::use_cases::{self, OwnerProblem, OwnerRemoval};
 use archforge_uml::{
     self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE, USE_CASE_DIAGRAM, applications, constraints, contexts, members, nesting, registry,
 };
@@ -744,6 +744,9 @@ fn a_move_that_strands_a_stereotype_inside_the_use_case_is_refused() {
     let refused = refusal(&mut s, "uml.use-case.move", json!({ "use_case": f.lend, "owner": f.beside }));
     assert_eq!(refused.key.as_deref(), Some("owner"));
     assert!(refused.message.contains("Special"), "{}", refused.message);
+    let offered = read(&mut s, "uml.use-case.owners", json!({ "use_case": f.lend }));
+    let beside = offered["owners"].as_array().unwrap().iter().find(|row| row["id"] == json!(f.beside)).unwrap();
+    assert_eq!((&beside["allowed"], beside["reason"].as_str()), (&json!(false), Some(refused.message.as_str())), "the list says so too");
     run(&mut s, "uml.use-case.move", json!({ "use_case": f.lend, "owner": f.kiosk }));
     assert_eq!(u::profiles::applications_on(s.doc(), &[obj(s.doc(), &general)]).len(), 1, "the profile reaches Kiosk as well");
 }
@@ -781,6 +784,9 @@ fn the_owners_of_a_use_case_are_listed_with_what_stands_against_them() {
     assert_eq!(current, [&json!(f.services)]);
     let found = use_cases::owner_problem(st, Some(obj(st, &f.lend)), "Lend a book", obj(st, &f.kiosk));
     assert_eq!(found, Some(OwnerProblem::NameTaken(obj(st, &theirs))));
+    let beside_them: Vec<(Obj, Option<OwnerProblem>)> = use_cases::candidates(st, obj(st, &f.lend));
+    let further: Vec<Obj> = beside_them.iter().filter(|(_, p)| *p == Some(OwnerProblem::Inside)).map(|(o, _)| *o).collect();
+    assert_eq!((beside_them.len(), further.iter().all(|o| inside.contains(o))), (rows.len() + inside.len(), true), "a person sees those inside it");
     let ids: Vec<String> = given.into_iter().collect();
     for id in ids {
         let allowed = !wanted.iter().any(|(refused, _)| *refused == id);
@@ -863,6 +869,141 @@ fn a_package_removed_hands_its_use_cases_up() {
     assert_eq!(said(&goal(&mut s, &theirs)), "Library/Services/Kiosk/Lend a book");
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "undo brings the package and its use case back");
+}
+
+#[test]
+fn what_deleting_an_owner_does_to_its_use_case_is_known_before() {
+    let mut s = session();
+    let services = run(&mut s, "uml.package.add", json!({ "name": "Services" }));
+    let desk = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": services }));
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Desk", "parent": desk }));
+    let kiosk = run(&mut s, "uml.class.add", json!({ "package": desk, "name": "Kiosk" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": kiosk, "name": "slots", "type": "Integer" }));
+    let drawer = run(&mut s, "uml.nested.add", json!({ "owner": kiosk, "kind": "class", "name": "Kiosk" }));
+    let made = classifiers(&mut s, &inner);
+    let root = u::commands::root_package(s.doc()).unwrap();
+    let types = members::types_package(s.doc()).unwrap();
+    let [root, types] = [root, types].map(|p| id_of(s.doc(), p));
+    let outer = add(&mut s, &services, "Run the desk");
+    let lend = add(&mut s, &outer, "Lend a book");
+    let scan = add(&mut s, &lend, "Scan a card");
+    let clash = add(&mut s, &desk, "lend a book");
+    let mut owners: Vec<(&str, Option<&str>)> = vec![(&kiosk, None), (&drawer, None), (&outer, None), (&root, None), (&types, None)];
+    owners.extend(made.iter().map(|(_, id)| (id.as_str(), None)));
+    owners.extend([(services.as_str(), Some(root.as_str())), (&inner, Some(&desk))]);
+    for (owner, up) in owners {
+        let [goal, place] = [&lend, owner].map(|id| obj(s.doc(), id));
+        let expected = use_cases::owner_removal(s.doc(), goal, place);
+        let start = picture(s.doc());
+        run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": owner }));
+        assert_eq!(use_cases::owner_removal(s.doc(), goal, place), expected, "the move changes nothing about it");
+        let deleted = s.execute("element.remove", &json!({ "ids": [owner] }));
+        let now = |s: &S, id: &str| s.doc().by_uuid(Uuid::parse(id).unwrap()).filter(|o| s.doc().is_alive(*o));
+        let held = |s: &S| now(s, &lend).and_then(|g| nesting::owner_of(s.doc(), g)).map(|o| id_of(s.doc(), o));
+        match expected {
+            OwnerRemoval::Never => {
+                let Err(EngineError::Failed { error, .. }) = deleted else { panic!("{owner} stays") };
+                assert!(matches!(error.reason, Some(Reason::RootPackageKept | Reason::TypesPackageKept)), "{error:?}");
+                assert!([&root, &types].contains(&&owner.to_string()));
+            }
+            OwnerRemoval::TakesItAlong => {
+                deleted.unwrap();
+                assert_eq!((now(&s, &lend), now(&s, &scan), up), (None, None, None), "{owner} takes it and what is inside it along");
+            }
+            OwnerRemoval::MovesItUp(to) => {
+                deleted.unwrap();
+                assert_eq!((held(&s), Some(id_of(s.doc(), to)).as_deref()), (up.map(String::from), up), "{owner} hands it up");
+            }
+            OwnerRemoval::NameTakenAbove(to) => {
+                let Err(EngineError::Failed { error, .. }) = deleted else { panic!("{owner} stays") };
+                assert_eq!((error.reason, up), (taken("lend a book"), Some(id_of(s.doc(), to).as_str())));
+                assert!(now(&s, &clash).is_some() && owner == inner);
+            }
+        }
+        while picture(s.doc()) != start {
+            s.undo().unwrap();
+        }
+    }
+    let found = |s: &S, owner: &str| use_cases::owner_removal(s.doc(), obj(s.doc(), &lend), obj(s.doc(), owner));
+    assert_eq!(found(&s, &inner), OwnerRemoval::NameTakenAbove(obj(s.doc(), &desk)));
+    run(&mut s, "element.remove", json!({ "ids": [clash] }));
+    assert_eq!(found(&s, &inner), OwnerRemoval::MovesItUp(obj(s.doc(), &desk)));
+    run(&mut s, "uml.use-case.move", json!({ "use_case": lend, "owner": desk }));
+    assert_eq!(found(&s, &inner), OwnerRemoval::MovesItUp(obj(s.doc(), &desk)), "its own name above is no other's");
+}
+
+#[test]
+fn whatever_keeps_an_owner_is_known_before_the_use_case_moves_there() {
+    let (mut s, f) = full();
+    let package = |s: &mut S, parent: &str, name: &str| run(s, "uml.package.add", json!({ "parent": parent, "name": name }));
+    let class = |s: &mut S, package: &str, name: &str| run(s, "uml.class.add", json!({ "package": package, "name": name }));
+    let [rooms, labs, halls, _, shop, yard] = ["Rooms", "Labs", "Halls", "Plain", "Shop", "Yard"].map(|name| package(&mut s, &f.services, name));
+    for (within, name) in [(&f.services, "Desk"), (&rooms, "desk")] {
+        class(&mut s, within, name);
+    }
+    let (probe, stock, paper) = (class(&mut s, &labs, "Probe"), class(&mut s, &f.services, "Stock"), class(&mut s, &f.services, "Paper"));
+    let copy = class(&mut s, &f.services, "Copy");
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": stock, "name": "T" }));
+    run(&mut s, "uml.template-binding.add", json!({ "bound": copy, "template": stock, "arguments": { "T": paper } }));
+    run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": halls, "name": "Halls" }));
+    let plain = add(&mut s, &f.services, "Ask");
+    run(&mut s, "uml.use-case.move", json!({ "use_case": f.lend, "owner": shop }));
+    let general = s.doc().list(obj(s.doc(), &f.lend), u::classifier::GENERALIZATION).unwrap()[0].as_ref().unwrap();
+    let general = id_of(s.doc(), general);
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Access" }));
+    let kind = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Public", "extends": ["Class", "Generalization"] }));
+    for package in [&labs, &shop, &yard] {
+        run(&mut s, "uml.profile.apply", json!({ "package": package, "profile": profile }));
+    }
+    for element in [&probe, &general] {
+        run(&mut s, "uml.stereotype.apply", json!({ "element": element, "stereotype": kind }));
+    }
+    let start = picture(s.doc());
+    let (mut kept, mut stranded, mut free) = (Vec::new(), 0, 0);
+    for goal in [&plain, &f.lend] {
+        for (owner, problem) in use_cases::candidates(s.doc(), obj(s.doc(), goal)) {
+            let (st, g) = (s.doc(), obj(s.doc(), goal));
+            let (called, id) = (archforge_core::name_of(st, owner), id_of(st, owner));
+            assert_eq!(use_cases::owner_problem(st, Some(g), &archforge_core::name_of(st, g), owner), problem, "{called}");
+            let (removal, others) = (use_cases::owner_removal(st, g, owner), use_cases::owner_kept_by_others(st, g, owner));
+            let moved = s.execute("uml.use-case.move", &json!({ "use_case": goal, "owner": id }));
+            assert_eq!(moved.is_ok(), problem.is_none(), "{goal} to {called}: {moved:?}");
+            if problem.is_none() {
+                let gone = s.execute("element.remove", &json!({ "ids": [id] }));
+                let stays = others || matches!(removal, OwnerRemoval::Never | OwnerRemoval::NameTakenAbove(_));
+                assert_eq!(gone.is_err(), stays, "{goal} to {called}: {gone:?}");
+                free += usize::from(gone.is_ok());
+                if others {
+                    kept.push(called);
+                }
+            }
+            stranded += usize::from(problem == Some(OwnerProblem::Strands));
+            while picture(s.doc()) != start {
+                s.undo().unwrap();
+            }
+        }
+    }
+    kept.sort();
+    assert_eq!(kept, ["Halls", "Labs", "Labs", "Paper", "Rooms", "Shop", "Shop", "Yard"]);
+    assert!(free > 4 && stranded > 4, "{free} free, {stranded} stranded");
+}
+
+#[test]
+fn an_owner_is_kept_too_by_what_keeps_the_use_case_itself() {
+    let (mut s, f) = full();
+    let [stock, paper, copy] = ["Stock", "Paper", "Copy"].map(|name| run(&mut s, "uml.class.add", json!({ "package": f.services, "name": name })));
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": stock, "name": "T" }));
+    run(&mut s, "uml.template-binding.add", json!({ "bound": copy, "template": stock, "arguments": { "T": paper } }));
+    let (tables, junctions) = schema();
+    let mut st = store(1 << 40);
+    rows::restore(&mut st, &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let goal = obj(&st, &f.lend);
+    let given = st.alive().find(|o| st.class_of(*o) == Ok(u::TEMPLATE_PARAMETER_SUBSTITUTION)).unwrap();
+    st.set(given, u::template_parameter_substitution::ACTUAL, Value::Ref(goal)).unwrap();
+    let mut s = over(st);
+    assert!(use_cases::owner_kept_by_others(s.doc(), goal, obj(s.doc(), &f.kiosk)));
+    run(&mut s, "uml.use-case.move", json!({ "use_case": f.lend, "owner": f.kiosk }));
+    refusal(&mut s, "element.remove", json!({ "ids": [f.kiosk] }));
 }
 
 #[test]

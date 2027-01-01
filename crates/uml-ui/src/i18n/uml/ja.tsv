@@ -1058,6 +1058,34 @@ str		None yet. Add the classifiers it is an instance of with +.	まだありま�
 str		Instances · {n}	インスタンス · {n}
 str		Subjects · {n}	サブジェクト · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	このユースケースを提供するシステムはまだありません。サブジェクトは、これを提供するクラスとコンポーネントです。
+str		name taken	名前は使用済み
+str		profile not applied	プロファイル未適用
+str		Move	移動
+str		Move {name}	{name} を移動
+str		Cannot move {name}	{name} を移動できません
+str		Current owner	現在の所有者
+str		New owner	新しい所有者
+str		Proposed owner	候補の所有者
+str		Choose owner	所有者を選ぶ
+str		A use case cannot own itself. Choose a package or another classifier outside this use case.	ユースケースは自分自身を所有できません。このユースケースの外にあるパッケージまたは別の分類子を選んでください。
+str		{owner} is inside this use case, so it cannot own it. Choose a package or another classifier outside this use case.	{owner} はこのユースケースの中にあるため、これを所有できません。このユースケースの外にあるパッケージまたは別の分類子を選んでください。
+str		{owner} already has a use case named {name}. Choose another owner.	{owner} には {name} という名前のユースケースがすでにあります。別の所有者を選んでください。
+str		{owner} is a built-in type and cannot own a use case. Choose another owner.	{owner} は組み込み型なので、ユースケースを所有できません。別の所有者を選んでください。
+str		{owner} cannot own a use case. Choose another owner.	{owner} はユースケースを所有できません。別の所有者を選んでください。
+str		{owner} owns this use case already. Choose another owner.	{owner} はすでにこのユースケースを所有しています。別の所有者を選んでください。
+str		{name} will remain a subject.	{name} はサブジェクトのままです。
+str		{names} will remain subjects.	{names} はサブジェクトのままです。
+str		Its {n} subjects will remain subjects.	その {n} 個のサブジェクトはサブジェクトのままです。
+str		Deleting {owner} will also delete this use case.	{owner} を削除すると、このユースケースも削除されます。
+plural		Deleting {owner} will also delete this use case from {n} diagram.	{owner} を削除すると、このユースケースも {n} 個の図から削除されます。
+plural		{n} use case inside this one will be deleted with it.	この中の {n} 個のユースケースも一緒に削除されます。
+str		Deleting {owner} will move this use case up to {package}.	{owner} を削除すると、このユースケースは {package} に移ります。
+str		Deleting {owner} will move this use case up to the package around it.	{owner} を削除すると、このユースケースは 1 つ上のパッケージに移ります。
+str		{owner} cannot be deleted while {package} also has a use case named {name}.	{package} にも {name} という名前のユースケースがある間は、{owner} を削除できません。
+str		{owner} cannot be deleted while the package around it also has a use case named {name}.	1 つ上のパッケージにも {name} という名前のユースケースがある間は、{owner} を削除できません。
+str		{owner} can never be deleted.	{owner} は削除できません。
+str		For now, something else keeps {owner} from being deleted.	現在、ほかの理由で {owner} は削除できません。
+str		The use case was removed, so nothing was moved.	ユースケースが削除されたため、何も移動されませんでした。
 str		No object is an instance of {name}.	{name} のインスタンスであるオブジェクトはありません。
 str		Overlapping	重複
 str		Remove from set	セットから外す

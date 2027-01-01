@@ -11,8 +11,11 @@ there, which the search finds by name with their whole path (AR-1071), dragged o
 they go to, with Properties for their name, description and Owner (AR-1072), its use cases
 (`uml_use_cases`, AR-973), rows of the package or classifier that owns them, after a package's actors and before a
 classifier's nested classifiers and members, at any depth, made by `+` in a package and by New inside in every element that may own one,
-found by name with their whole path, with Properties for their name, description, Owner, which is read and not picked,
-and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by no other row yet, its objects, rows
+found by name with their whole path, with Properties for their name, description, Owner
+and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by the row of an owner, the owner
+picked or dropped on proposed in the dialog Move (`uml_move_use_case`: both say what stays, what deleting that owner would do or why
+it cannot own the use case, read from the model at every frame, shorter where it would not fit, so that the sentences on the
+deletion are always drawn whole, and only its Move changes it), its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
@@ -47,9 +50,10 @@ of the curve, so that a press beside it is the canvas's, AR-973; its Actor and U
 `uml_new_element`, New actor (AR-972) or New use case (AR-973), what differs between the two in one `Kind` each: the words,
 the ids, the command and who may own one, a package for an actor, any package or classifier for a use case. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
-its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, takes its rows, each a path with a kind and an icon
-where the elements offered are of several kinds, folds each name once for what is typed, and is
-the list an actor's Owner and an object's Package open in Properties too) and the UML structure diagram's kind
+its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
+changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
+cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
+actor's Owner and an object's Package open too) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

@@ -891,7 +891,21 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
     with.into_iter().filter(|r| !held.contains_key(r) || crossing.contains(r)).collect()
 }
 
-pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
+struct Removal {
+    objs: Vec<Obj>,
+    incident: Vec<Obj>,
+    receivers: std::collections::BTreeMap<Obj, Obj>,
+    links: Vec<Obj>,
+    doomed: std::collections::BTreeSet<Obj>,
+    empty: std::collections::BTreeSet<Obj>,
+    plan: std::collections::BTreeSet<Obj>,
+}
+
+pub fn removal_refusal(store: &Store, objs: &[Obj]) -> Option<CommandError> {
+    removal_of(store, objs).err()
+}
+
+fn removal_of(store: &Store, objs: &[Obj]) -> Result<Removal, CommandError> {
     let kept = outermost(store, objs);
     let objs = kept.as_slice();
     let mut receivers = std::collections::BTreeMap::new();
@@ -1004,6 +1018,11 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     if let Some(refused) = crate::objects::named_refusal(store, &doomed) {
         return Err(refused);
     }
+    Ok(Removal { objs: kept, incident, receivers, links, doomed, empty, plan })
+}
+
+pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, CommandError> {
+    let Removal { objs, incident, receivers, links, mut doomed, empty, plan } = removal_of(store, objs)?;
     let first: std::collections::BTreeSet<Obj> = incident.iter().copied().collect();
     let mut objs: Vec<Obj> = incident.into_iter().chain(objs.iter().copied().filter(|o| !first.contains(o))).collect();
     let nested: Vec<Obj> = objs

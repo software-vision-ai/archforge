@@ -89,6 +89,9 @@ screens! {
     "workspace-use-cases" => WorkspaceUseCases,
     "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
     "workspace-use-case-figures" => WorkspaceUseCaseFigures,
+    "workspace-use-case-owners" => WorkspaceUseCaseOwners,
+    "workspace-move-use-case" => WorkspaceMoveUseCase,
+    "workspace-cannot-move-use-case" => WorkspaceCannotMoveUseCase,
     "workspace-packages" => WorkspacePackages,
     "workspace-inside-package" => WorkspaceInsidePackage,
     "workspace-effective" => WorkspaceEffective,
@@ -347,8 +350,8 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if new_element::ACTOR_SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen) {
         new_element::reach(&mut harness, screen)?;
     }
-    if screen == Screen::WorkspaceUseCaseNewInside {
-        use_cases::reach(&mut harness)?;
+    if use_cases::SCREENS.contains(&screen) {
+        use_cases::reach(&mut harness, screen)?;
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;

@@ -14,6 +14,7 @@ mod uml_inline;
 mod uml_link_draw;
 mod uml_links;
 mod uml_merges;
+mod uml_move_use_case;
 mod uml_nary;
 mod uml_nav_route;
 mod uml_nesting;

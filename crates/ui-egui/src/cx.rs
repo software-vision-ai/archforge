@@ -40,6 +40,7 @@ impl Shell {
         for request in requests {
             match request {
                 Request::ExpandRows(rows) => self.explorer.expanded.extend(rows),
+                Request::ShowSelected => crate::explorer::reveal_again(self),
                 Request::HideVersionDetails => (self.versions.details, self.versions.element) = (None, None),
                 Request::ShowPanel(panel) => self.state.show_panel(panel),
                 Request::ShowExplorer(explorer) => self.state.show_explorer(explorer),

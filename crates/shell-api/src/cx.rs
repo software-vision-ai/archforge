@@ -37,6 +37,7 @@ pub struct CtxRef<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     ExpandRows(Vec<Uuid>),
+    ShowSelected,
     HideVersionDetails,
     ShowPanel(Panel),
     ShowExplorer(Explorer),

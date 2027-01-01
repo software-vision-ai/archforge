@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use archforge_engine::Revision;
 use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value, same_name};
 use archforge_uml::members::{BUILT_IN, attributes, operations, parameters};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -10,7 +11,7 @@ use crate::uml_state::menus;
 use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::{fmt, tr, trn};
+use archforge_shell_api::i18n::{fmt, language, tr, trn};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
@@ -780,6 +781,7 @@ pub(crate) struct OwnerRow {
     pub id: Uuid,
     pub path: Vec<String>,
     pub face: Option<OwnerFace>,
+    pub why: Option<String>,
 }
 
 impl OwnerRow {
@@ -787,8 +789,12 @@ impl OwnerRow {
         self.face.as_ref().map_or("", |face| face.word.as_str())
     }
 
+    fn notes(&self) -> [&str; 2] {
+        [self.kind(), self.why.as_deref().unwrap_or_default()]
+    }
+
     fn said(&self) -> String {
-        widgets::row_name([self.path.join(PATH_SEP).as_str(), self.kind()])
+        widgets::row_name([self.path.join(PATH_SEP).as_str()].into_iter().chain(self.notes()))
     }
 
     fn texts(&self) -> impl Iterator<Item = &str> {
@@ -802,13 +808,15 @@ struct Left {
     ids: Vec<String>,
     paths: Vec<Vec<String>>,
     items: Vec<String>,
-    kinds: Vec<String>,
+    notes: Vec<String>,
+    refused: Vec<bool>,
     icons: Vec<&'static ux::Icon>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct OwnerList {
     rows: Vec<OwnerRow>,
+    read_for: Option<(Revision, &'static str)>,
     folded: HashMap<String, Folded>,
     narrowed: Option<(String, Left)>,
 }
@@ -818,9 +826,17 @@ impl OwnerList {
         OwnerList { rows, ..OwnerList::default() }
     }
 
-    pub(crate) fn reread(&mut self, rows: Vec<OwnerRow>) {
-        self.rows = rows;
+    pub(crate) fn follow(&mut self, token: Revision, rows: impl FnOnce() -> Vec<OwnerRow>) {
+        let now = (token, language());
+        if self.read_for == Some(now) {
+            return;
+        }
+        if self.read_for.is_some_and(|(_, spoken)| spoken != now.1) {
+            self.folded.clear();
+        }
+        self.rows = rows();
         self.narrowed = None;
+        self.read_for = Some(now);
     }
 
     pub(crate) fn row(&self, id: Uuid) -> Option<&OwnerRow> {
@@ -841,13 +857,14 @@ impl OwnerList {
             left.ids.push(row.id.to_string());
             left.items.push(row.path.join(PATH_SEP));
             left.paths.push(row.path.clone());
-            left.kinds.push(row.kind().to_string());
+            left.notes.push(widgets::row_name(row.notes()));
+            left.refused.push(row.why.is_some());
             left.icons.extend(row.face.as_ref().map(|face| face.icon));
         }
         left
     }
 
-    pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
+    pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, current: Option<Uuid>) -> Option<Uuid> {
         let (filter, changed) = crate::uml_object_pick::narrowed_by(cx)?;
         let kept = self.narrowed.take().filter(|(by, _)| *by == filter);
         let (_, left) = &*match kept {
@@ -857,8 +874,9 @@ impl OwnerList {
                 self.narrowed.insert((filter.clone(), left))
             }
         };
+        let current = current.and_then(|id| left.of.iter().position(|of| *of == id));
         if changed {
-            panels::menu_reach(cx.panels, id, (!filter.is_empty() && !left.of.is_empty()).then_some(0));
+            panels::menu_reach(cx.panels, id, if filter.is_empty() { current } else { (!left.of.is_empty()).then_some(0) });
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         }
         let line = if filter.is_empty() { tr("Type to filter") } else { fmt(&tr("Filter: {text}"), &[("text", &filter)]) };
@@ -868,8 +886,10 @@ impl OwnerList {
             items: &left.items,
             ids: &left.ids,
             item_parts: &left.paths,
-            notes: &left.kinds,
+            notes: &left.notes,
             notes_kept: true,
+            refused: &left.refused,
+            current,
             icons: &left.icons,
             widest: panels::widest(ui, p, self.rows.iter().map(OwnerRow::said)),
             none: &tr("No matches"),
@@ -883,13 +903,13 @@ impl OwnerList {
 }
 
 pub(crate) fn package_rows(store: &Store) -> Vec<OwnerRow> {
-    let row = |package| Some(OwnerRow { id: store.uuid(package).ok()?, path: package_parts(store, package), face: None });
+    let row = |package| Some(OwnerRow { id: store.uuid(package).ok()?, path: package_parts(store, package), face: None, why: None });
     archforge_uml::commands::all_packages(store).into_iter().filter_map(row).collect()
 }
 
 pub(crate) fn package_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Option<Uuid> {
     let rows = package_rows(cx.session.as_ref()?.doc());
-    OwnerList::of(rows).menu(cx, ui, p, field, id)
+    OwnerList::of(rows).menu(cx, ui, p, field, id, None)
 }
 
 pub fn path_parts<T: Copy + Eq + std::hash::Hash>(start: T, parent: impl Fn(T) -> Option<T>, name: impl Fn(T) -> String) -> Vec<String> {

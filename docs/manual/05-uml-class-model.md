@@ -2377,8 +2377,7 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
 - **Name.** Two use cases of one owner need different names, whatever the capitals. A use case may be
   named like a class beside it, or like a use case of another owner.
 - **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, and its
-  **Subjects**. **Owner** only shows where the use case is. To move it, ask an agent, see
-  [Working with an agent](07-agents.md).
+  **Subjects**. Pick another **Owner** to move it, see [Move a use case](#move-a-use-case).
 - **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
   select it. An agent adds and removes subjects.
@@ -2387,6 +2386,41 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
 
 A use case is no type. It takes no part in a relationship, an object, a template, a constraint or a
 stereotype yet, and it carries no skills.
+
+### Move a use case
+
+A use case moves to another owner in one of two ways, and both ask before anything moves:
+
+- **In Properties**, choose **Owner** and pick the new one. The list is the one of **New use case**, see
+  [Use cases on a use case diagram](#use-cases-on-a-use-case-diagram). Here those that cannot own this one come last
+  and say why in a word or two, such as *name taken*.
+- **In Models**, drag its row onto the row of a package, a class or another owner. The frame around that row is
+  amber when the use case cannot go there.
+
+<!-- picture: workspace-use-case-owners light | The Owner list in Properties of a use case: packages, classes, an actor and use cases with their whole paths and kinds, then those that cannot own it, each with its reason -->
+
+**Move** opens, with the owner it has now, the **New owner** you picked, and what the move means: which classes stay
+its subjects, and what happens to the use case when the new owner is deleted one day. A class, an actor or another
+use case takes it along, and it goes from every diagram that shows it; a package hands it up to the package around it.
+When something else in the model keeps that owner from being deleted for now, the dialog adds that. What a later
+deletion does always stands there in full. Where names and paths are too long for that, the dialog gives the number of
+subjects instead of their names, and cuts long names; rest the mouse on the words to read all of them.
+Pick another **New owner** there to compare. Then choose **Move**. The use case stays selected, its row in **Models**
+is under its new owner, and its description, its subjects and the use cases inside it are as they were.
+A move is one undo step. **Cancel** or Escape leaves everything as it was, and a click beside the dialog does
+nothing.
+
+<!-- picture: workspace-move-use-case light | Move over the workspace: the use case's name in the title, its current owner, New owner with a class and its path, the sentences on its subjects and on deleting that class, Cancel and Move -->
+
+When the use case cannot go to the owner you picked, the dialog is called **Cannot move** and says why: a use case
+cannot own itself, nor go into one that is inside it, nor to an owner that has another use case of its name, nor
+where a stereotype on something inside it would lose its profile. **Choose owner** opens the list again.
+
+<!-- picture: workspace-cannot-move-use-case dark | Cannot move: the use case's path, Proposed owner with a use case that is inside it, the reason in red, Cancel and Choose owner -->
+
+An agent may go on working while the dialog is open, and the dialog follows: it shows names, paths and reasons as they
+are now. When the agent removes the owner you picked, the dialog asks for another one. When it removes the use case, the
+dialog closes and the canvas says so.
 
 ### Actors on a use case diagram
 
@@ -2477,8 +2511,8 @@ canvas: a click there selects the diagram, or what else shows there, and not the
 
 Delete takes an ellipse off the diagram and leaves the use case in the model and on the other diagrams.
 Shift+Delete, or **Delete from the model…** in the ellipse's menu, deletes the use case with the use cases inside
-it; the question before it says how many diagrams show it. Undo brings all of it back. A use case that an agent
-moves to another owner keeps its ellipses on every diagram as they are.
+it; the question before it says how many diagrams show it. Undo brings all of it back. A move to another
+owner, by hand or through an agent, leaves its ellipses as they are, see [Move a use case](#move-a-use-case).
 
 ### Forbidding subclasses: final
 
@@ -3394,7 +3428,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
-| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. An agent moves them and sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

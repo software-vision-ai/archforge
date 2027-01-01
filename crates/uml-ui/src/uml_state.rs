@@ -48,6 +48,8 @@ pub mod menus {
     pub const NESTED_KIND: MenuId = uml("nested-kind");
     pub const ACTOR_OWNER: MenuId = uml("actor-owner");
     pub const NEW_ELEMENT_OWNER: MenuId = uml("new-element-owner");
+    pub const USE_CASE_OWNER: MenuId = uml("use-case-owner");
+    pub const MOVE_USE_CASE_OWNER: MenuId = uml("move-use-case-owner");
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
     pub const OBJECT_PACKAGE: MenuId = uml("object-package");
     pub const OBJECT_CLASSIFIER: MenuId = uml("object-classifier");
@@ -114,6 +116,9 @@ pub struct UmlState {
     pub supplier: Option<crate::uml_supplier::Pending>,
     pub convert: Option<crate::uml_convert::Review>,
     pub new_element: Option<crate::uml_new_element::NewElement>,
+    pub move_use_case: Option<crate::uml_move_use_case::MoveUseCase>,
+    pub keyboard_back: Option<egui::Id>,
+    pub goal_owners: Option<crate::uml_use_cases::Owners>,
     pub relation: crate::uml_relate::Relate,
     pub classifier: crate::uml_classifier::Classifier,
     pub nav: crate::uml_package_nav::Nav,
@@ -229,6 +234,7 @@ impl NotationState for UmlState {
                 menus::BINDING_ARGUMENT,
                 menus::LINK_END,
                 menus::ACTOR_OWNER,
+                menus::USE_CASE_OWNER,
                 menus::OBJECT_PACKAGE,
                 menus::PACKAGE_PARENT,
                 menus::CLASS_OWNER,
@@ -255,6 +261,7 @@ impl NotationState for UmlState {
             self.supplier.is_some(),
             self.convert.is_some(),
             self.new_element.is_some(),
+            self.move_use_case.is_some(),
         ]
         .into_iter()
         .filter(|open| *open)
@@ -262,11 +269,11 @@ impl NotationState for UmlState {
     }
 
     fn dialog_open(&self) -> bool {
-        self.convert.is_some() || self.new_element.is_some()
+        self.convert.is_some() || self.new_element.is_some() || self.move_use_case.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
-        [menus::STEREOTYPE_PICK, menus::ACTOR_OWNER, menus::OBJECT_PACKAGE].contains(&menu)
+        [menus::STEREOTYPE_PICK, menus::ACTOR_OWNER, menus::USE_CASE_OWNER, menus::OBJECT_PACKAGE].contains(&menu)
             || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
     }
 
@@ -274,6 +281,7 @@ impl NotationState for UmlState {
         self.nary = None;
         self.nary_menu = None;
         self.link = None;
+        self.move_use_case = None;
         if let Some(form) = &mut self.new_element {
             form.set_aside();
         }

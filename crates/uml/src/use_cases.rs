@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, always};
 use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value, name_key};
@@ -7,10 +5,10 @@ use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
 use crate::commands::{
-    a_what, all_packages, check_name, classifiers_within, detach, element_of, fail, has_packages, id_of, live_element_of, members, name_of, packages,
-    refuse, refuse_for, refuse_unseen, set_name, text, uuid_of, what, with_article,
+    a_what, all_packages, check_name, classifiers_within, detach, element_of, fail, has_packages, id_of, live_element_of, members, name_of,
+    package_of, packages, refuse, refuse_for, refuse_unseen, root_package, set_name, text, uuid_of, what, with_article,
 };
-use crate::nesting::{entry, held_within, owner_of};
+use crate::nesting::{entry, owner_of};
 use crate::{ASSOCIATION, CLASS, CLASSIFIER, COMPONENT, PACKAGE, STEREOTYPE, USE_CASE, classifier, package, use_case};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -74,9 +72,15 @@ pub enum OwnerProblem {
     Parameter,
     BuiltIn,
     NameTaken(Obj),
+    Strands,
 }
 
 pub fn owner_problem(store: &Store, goal: Option<Obj>, name: &str, owner: Obj) -> Option<OwnerProblem> {
+    let strands = || goal.is_some_and(|g| !crate::profiles::moving_uses(store, g, owner).is_empty());
+    place_problem(store, goal, name, owner).or_else(|| strands().then_some(OwnerProblem::Strands))
+}
+
+fn place_problem(store: &Store, goal: Option<Obj>, name: &str, owner: Obj) -> Option<OwnerProblem> {
     if goal == Some(owner) {
         return Some(OwnerProblem::Itself);
     }
@@ -98,7 +102,7 @@ pub fn owner_problem(store: &Store, goal: Option<Obj>, name: &str, owner: Obj) -
     crate::names::clash(store, owner, USE_CASE, name, goal).map(OwnerProblem::NameTaken)
 }
 
-pub fn problem_text(store: &Store, name: &str, owner: Obj, problem: OwnerProblem) -> String {
+pub fn problem_text(store: &Store, goal: Option<Obj>, name: &str, owner: Obj, problem: OwnerProblem) -> String {
     let on = name_or_id(store, owner);
     match problem {
         OwnerProblem::Itself => format!("{name} cannot own itself"),
@@ -110,11 +114,16 @@ pub fn problem_text(store: &Store, name: &str, owner: Obj, problem: OwnerProblem
         OwnerProblem::Parameter => crate::templates::parameter_element_problem(store, owner).unwrap_or_default(),
         OwnerProblem::BuiltIn => format!("{on} is a built-in type, which never changes and owns no use cases; {OWNERS}"),
         OwnerProblem::NameTaken(s) => format!("{on} has {} named {} already", a_what(store, s), name_of(store, s)),
+        OwnerProblem::Strands => goal.map(|g| stranding(store, g, owner).message).unwrap_or_default(),
     }
 }
 
-fn owner_refusal(store: &Store, name: &str, owner: Obj, problem: OwnerProblem, taken_key: &str) -> CommandError {
-    let said = problem_text(store, name, owner, problem);
+pub fn stranding(store: &Store, goal: Obj, owner: Obj) -> CommandError {
+    crate::profiles::stranding(store, "owner", goal, &crate::profiles::moving_uses(store, goal, owner))
+}
+
+fn owner_refusal(store: &Store, goal: Option<Obj>, name: &str, owner: Obj, problem: OwnerProblem, taken_key: &str) -> CommandError {
+    let said = problem_text(store, goal, name, owner, problem);
     match problem {
         OwnerProblem::Itself | OwnerProblem::Inside | OwnerProblem::OwnsNone => refuse_unseen("owner", said),
         OwnerProblem::UmlOwn => crate::profiles::library_refusal(store, "owner", owner).unwrap_or_else(|| refuse_unseen("owner", said)),
@@ -124,14 +133,57 @@ fn owner_refusal(store: &Store, name: &str, owner: Obj, problem: OwnerProblem, t
         },
         OwnerProblem::BuiltIn => refuse("owner", said).because(Reason::BuiltInKept { name: name_of(store, owner) }),
         OwnerProblem::NameTaken(s) => refuse(taken_key, said).because(Reason::NameTaken { kind: what(store, s), name: name_of(store, s) }),
+        OwnerProblem::Strands => goal.map_or_else(|| refuse_unseen("owner", said), |g| stranding(store, g, owner)),
     }
 }
 
 pub fn candidates(store: &Store, goal: Obj) -> Vec<(Obj, Option<OwnerProblem>)> {
-    let name = name_of(store, goal);
-    let inside: BTreeSet<Obj> = held_within(store, goal).into_iter().collect();
-    let offered = owners(store).into_iter().filter(|o| !inside.contains(o) && !crate::members::is_built_in(store, *o));
-    offered.map(|o| (o, owner_problem(store, Some(goal), &name, o))).collect()
+    let (name, profiles) = (name_of(store, goal), crate::profiles::leans_on(store, goal));
+    let strands = |o: Obj| (!crate::profiles::reaches(store, o, &profiles)).then_some(OwnerProblem::Strands);
+    let offered = owners(store).into_iter().filter(|o| !crate::members::is_built_in(store, *o));
+    offered.map(|o| (o, place_problem(store, Some(goal), &name, o).or_else(|| strands(o)))).collect()
+}
+
+pub fn owners_called_as(store: &Store, owner: Obj) -> Vec<Obj> {
+    let called = store.by_name(crate::named_element::NAME, &name_of(store, owner)).into_iter();
+    let alike: std::collections::BTreeSet<Obj> = called.filter(|o| list_of(store, *o).is_some()).collect();
+    if alike.len() < 2 {
+        return vec![owner];
+    }
+    let mut among: Vec<Obj> = owners(store).into_iter().filter(|o| alike.contains(o)).collect();
+    if !among.contains(&owner) {
+        among.push(owner);
+    }
+    among
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerRemoval {
+    Never,
+    TakesItAlong,
+    MovesItUp(Obj),
+    NameTakenAbove(Obj),
+}
+
+pub fn owner_removal(store: &Store, goal: Obj, owner: Obj) -> OwnerRemoval {
+    if Some(owner) == root_package(store) || crate::members::removal_problem(store, owner).is_some() {
+        return OwnerRemoval::Never;
+    }
+    match package_of(store, owner).filter(|_| store.class_of(owner).ok() == Some(PACKAGE)) {
+        Some(up) if crate::names::clash(store, up, USE_CASE, &name_of(store, goal), Some(goal)).is_some() => OwnerRemoval::NameTakenAbove(up),
+        Some(up) => OwnerRemoval::MovesItUp(up),
+        None => OwnerRemoval::TakesItAlong,
+    }
+}
+
+pub fn owner_kept_by_others(store: &Store, goal: Obj, owner: Obj) -> bool {
+    match owner_removal(store, goal, owner) {
+        OwnerRemoval::Never | OwnerRemoval::NameTakenAbove(_) => false,
+        OwnerRemoval::TakesItAlong => crate::commands::removal_refusal(store, &[owner, goal]).is_some(),
+        OwnerRemoval::MovesItUp(up) => {
+            crate::commands::removal_refusal(store, &[owner]).is_some() || !crate::profiles::moving_uses(store, goal, up).is_empty()
+        }
+    }
 }
 
 fn goal_of(store: &Store, p: &Params) -> Result<Obj, CommandError> {
@@ -139,7 +191,7 @@ fn goal_of(store: &Store, p: &Params) -> Result<Obj, CommandError> {
 }
 
 fn place(store: &mut Store, goal: Obj, owner: Obj) -> Result<(), CommandError> {
-    let list = list_of(store, owner).ok_or_else(|| owner_refusal(store, "", owner, OwnerProblem::OwnsNone, "owner"))?;
+    let list = list_of(store, owner).ok_or_else(|| owner_refusal(store, None, "", owner, OwnerProblem::OwnsNone, "owner"))?;
     store.push(owner, list, Value::Ref(goal)).map_err(fail).map(|_| ())
 }
 
@@ -148,7 +200,7 @@ fn use_case_add(ctx: &mut C<'_>, p: &Params) -> R {
     let name = text(p, "name");
     check_name(ctx.doc, None, USE_CASE, name, None)?;
     if let Some(problem) = owner_problem(ctx.doc, None, name, owner) {
-        return Err(owner_refusal(ctx.doc, name, owner, problem, "name"));
+        return Err(owner_refusal(ctx.doc, None, name, owner, problem, "name"));
     }
     let goal = ctx.doc.create(USE_CASE).map_err(fail)?;
     set_name(ctx.doc, goal, name)?;
@@ -173,11 +225,7 @@ fn use_case_move(ctx: &mut C<'_>, p: &Params) -> R {
     }
     let name = name_of(ctx.doc, goal);
     if let Some(problem) = owner_problem(ctx.doc, Some(goal), &name, to) {
-        return Err(owner_refusal(ctx.doc, &name, to, problem, "owner"));
-    }
-    let uses = crate::profiles::moving_uses(ctx.doc, goal, to);
-    if !uses.is_empty() {
-        return Err(crate::profiles::stranding(ctx.doc, "owner", goal, &uses));
+        return Err(owner_refusal(ctx.doc, Some(goal), &name, to, problem, "owner"));
     }
     detach(ctx.doc, goal)?;
     place(ctx.doc, goal, to)?;
@@ -204,7 +252,7 @@ fn use_case_list(ctx: &mut C<'_>, p: &Params) -> R {
     } else {
         let owner = live_element_of(store, p, "owner")?;
         if let Some(problem) = owner_problem(store, None, "", owner) {
-            return Err(owner_refusal(store, "", owner, problem, "owner"));
+            return Err(owner_refusal(store, None, "", owner, problem, "owner"));
         }
         owned(store, owner)
     };
@@ -221,12 +269,13 @@ fn owners_list(ctx: &mut C<'_>, p: &Params) -> R {
             fields.insert("current".into(), Json::Bool(Some(o) == current));
             fields.insert("allowed".into(), Json::Bool(problem.is_none()));
             if let Some(problem) = problem {
-                fields.insert("reason".into(), Json::String(problem_text(store, &name, o, problem)));
+                fields.insert("reason".into(), Json::String(problem_text(store, Some(goal), &name, o, problem)));
             }
         }
         row
     };
-    let owners: Vec<Json> = candidates(store, goal).into_iter().map(row).collect();
+    let outside = candidates(store, goal).into_iter().filter(|(_, problem)| *problem != Some(OwnerProblem::Inside));
+    let owners: Vec<Json> = outside.map(row).collect();
     Ok(json!({
         "use_case": uuid_of(store, goal)?, "owner": current.map(|o| entry(store, o)),
         "path": crate::figures::owner_path(store, goal), "owners": owners,

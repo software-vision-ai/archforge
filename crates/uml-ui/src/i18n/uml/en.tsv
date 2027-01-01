@@ -1057,6 +1057,34 @@ str		None yet. Add the classifiers it is an instance of with +.	None yet. Add th
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Subjects · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	No system offers this use case yet. Its subjects are the classes and components that offer it.
+str		name taken	name taken
+str		profile not applied	profile not applied
+str		Move	Move
+str		Move {name}	Move {name}
+str		Cannot move {name}	Cannot move {name}
+str		Current owner	Current owner
+str		New owner	New owner
+str		Proposed owner	Proposed owner
+str		Choose owner	Choose owner
+str		A use case cannot own itself. Choose a package or another classifier outside this use case.	A use case cannot own itself. Choose a package or another classifier outside this use case.
+str		{owner} is inside this use case, so it cannot own it. Choose a package or another classifier outside this use case.	{owner} is inside this use case, so it cannot own it. Choose a package or another classifier outside this use case.
+str		{owner} already has a use case named {name}. Choose another owner.	{owner} already has a use case named {name}. Choose another owner.
+str		{owner} is a built-in type and cannot own a use case. Choose another owner.	{owner} is a built-in type and cannot own a use case. Choose another owner.
+str		{owner} cannot own a use case. Choose another owner.	{owner} cannot own a use case. Choose another owner.
+str		{owner} owns this use case already. Choose another owner.	{owner} owns this use case already. Choose another owner.
+str		{name} will remain a subject.	{name} will remain a subject.
+str		{names} will remain subjects.	{names} will remain subjects.
+str		Its {n} subjects will remain subjects.	Its {n} subjects will remain subjects.
+str		Deleting {owner} will also delete this use case.	Deleting {owner} will also delete this use case.
+plural		Deleting {owner} will also delete this use case from {n} diagram.	Deleting {owner} will also delete this use case from {n} diagram.|Deleting {owner} will also delete this use case from {n} diagrams.
+plural		{n} use case inside this one will be deleted with it.	{n} use case inside this one will be deleted with it.|{n} use cases inside this one will be deleted with it.
+str		Deleting {owner} will move this use case up to {package}.	Deleting {owner} will move this use case up to {package}.
+str		Deleting {owner} will move this use case up to the package around it.	Deleting {owner} will move this use case up to the package around it.
+str		{owner} cannot be deleted while {package} also has a use case named {name}.	{owner} cannot be deleted while {package} also has a use case named {name}.
+str		{owner} cannot be deleted while the package around it also has a use case named {name}.	{owner} cannot be deleted while the package around it also has a use case named {name}.
+str		{owner} can never be deleted.	{owner} can never be deleted.
+str		For now, something else keeps {owner} from being deleted.	For now, something else keeps {owner} from being deleted.
+str		The use case was removed, so nothing was moved.	The use case was removed, so nothing was moved.
 str		No object is an instance of {name}.	No object is an instance of {name}.
 str		Overlapping	Overlapping
 str		Remove from set	Remove from set

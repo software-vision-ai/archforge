@@ -1333,7 +1333,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   share a name, whatever the case. `uml_use_case_rename` renames one, `element_describe` describes it, and
   `element_remove` removes it with the use cases inside it. `uml_use_case_move` gives it another owner in one
   undo step and changes nothing else about it: its id, its description, its subjects and the use cases inside
-  it stay. A move into itself, into a use case inside it or to an owner that has one of its name is refused.
+  it stay. A move into itself, into a use case inside it, to an owner that has one of its name or to one where a
+  stereotype inside it would lose its profile is refused.
   `uml_use_case_owners` lists every element that could own it, each `allowed` or with the `reason` why not.
   `uml_use_case_subject_add` and `uml_use_case_subject_remove` say which classes and components offer it, its
   subjects; they never change its owner, and a move never changes them. `uml_use_case_list` lists the use

@@ -778,6 +778,7 @@ pub struct Filtered<'a> {
     pub icons: &'a [&'static ux::Icon],
     pub item_parts: &'a [Vec<String>],
     pub notes_kept: bool,
+    pub refused: &'a [bool],
     pub current: Option<usize>,
     pub widest: f32,
     pub none: &'a str,
@@ -820,6 +821,7 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         note_parts: menu.note_parts,
         keys: menu.keys,
         ids: menu.ids,
+        refused: menu.refused,
         current: menu.current,
         unseen,
         ..MenuRows::default()
@@ -865,6 +867,7 @@ struct MenuRows<'a> {
     marks: &'a [Option<String>],
     keys: &'a [&'a str],
     ids: &'a [String],
+    refused: &'a [bool],
     current: Option<usize>,
     off: bool,
     unseen: bool,
@@ -1065,7 +1068,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 }
 
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, ids, current, off, unseen } = rows_of;
+    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, ids, refused, current, off, unseen } = rows_of;
     let paint = ui.painter();
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
     let mut offset = menu_offset(cx.panels, ui, id, r);
@@ -1218,7 +1221,8 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             }
             None => item.clone(),
         };
-        let drawn = ux::text(&paint, pos2(text_at, row.top() + 7.5), &shown, types::SMALL, if off { p.text_muted } else { p.text }, Some(room));
+        let muted = off || refused.get(i).copied().unwrap_or_default();
+        let drawn = ux::text(&paint, pos2(text_at, row.top() + 7.5), &shown, types::SMALL, if muted { p.text_muted } else { p.text }, Some(room));
         if let Some(g) = kept {
             paint.galley(pos2(text_at + whole - g.size().x, row.top() + 7.5), g, p.text_muted.into());
         } else if let Some(n) = note {
