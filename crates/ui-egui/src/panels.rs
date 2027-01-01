@@ -609,7 +609,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     match &effective {
         Some(shown) => crate::effective_sources::heading(ui, p, r, y, shown),
         None => {
-            ux::text(&paint, r.min + vec2(PAD, y), &s.name, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
+            let title = if s.name.is_empty() { &s.word } else { &s.name };
+            ux::text(&paint, r.min + vec2(PAD, y), title, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
             let own = || crate::effective_open::caption(shell, &s.word).or_else(|| crate::diagram_context::kind_word(shell, s.obj?));
             let kind = if panel == Panel::Properties { own() } else { None };
             let line = kind.map(|kind| Detail::new(kind, String::new())).or_else(|| place_line(shell, s.obj?));

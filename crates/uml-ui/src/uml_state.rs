@@ -15,6 +15,7 @@ pub(crate) const OBJECT_VALUE: Editor = Editor { notation: archforge_uml::INDEX,
 pub(crate) const STEREOTYPE_VALUE: Editor = Editor { notation: archforge_uml::INDEX, card: "stereotype-value" };
 pub(crate) const ENDS: Editor = Editor { notation: archforge_uml::INDEX, card: "ends" };
 pub(crate) const BINDING: Editor = Editor { notation: archforge_uml::INDEX, card: "binding" };
+pub(crate) const PARTICIPATION: Editor = Editor { notation: archforge_uml::INDEX, card: "participation" };
 
 pub mod menus {
     use archforge_shell_api::notation_ui::MenuId;
@@ -50,6 +51,8 @@ pub mod menus {
     pub const NEW_ELEMENT_OWNER: MenuId = uml("new-element-owner");
     pub const USE_CASE_OWNER: MenuId = uml("use-case-owner");
     pub const MOVE_USE_CASE_OWNER: MenuId = uml("move-use-case-owner");
+    pub const ASSOCIATION_ACTOR: MenuId = uml("association-actor");
+    pub const ASSOCIATION_USE_CASE: MenuId = uml("association-use-case");
     pub const PACKAGE_PARENT: MenuId = uml("package-parent");
     pub const OBJECT_PACKAGE: MenuId = uml("object-package");
     pub const OBJECT_CLASSIFIER: MenuId = uml("object-classifier");
@@ -108,6 +111,8 @@ pub struct UmlState {
     pub binding: Option<crate::uml_bindings::BindingDraft>,
     pub nary_end: Option<crate::uml_nary::EndEdit>,
     pub nary_remove: Option<crate::uml_nary::RemoveAsk>,
+    pub participation: Option<crate::uml_participation::Pick>,
+    pub participants: Option<crate::uml_participation::Offered>,
     pub inline: Option<crate::uml_inline::InlineMember>,
     pub line_menu: Option<Pos2>,
     pub nary: Option<crate::uml_nary::Nary>,
@@ -145,6 +150,7 @@ impl NotationState for UmlState {
         }
         crate::uml_bindings::retain_valid(&mut self.binding, store);
         crate::uml_nary::retain_valid(self, store);
+        crate::uml_participation::retain_valid(&mut self.participation, store);
         crate::uml_stereotypes::retain_valid(&mut self.stereotypes, store);
         if self.object_value.as_ref().is_some_and(|v| store.by_uuid(v.object).is_none()) {
             self.object_value = None;
@@ -183,6 +189,7 @@ impl NotationState for UmlState {
             (QUALIFIER, self.qualifier.as_ref().map(|e| ((e.target, e.end), e.refused.clone()))),
             (TEMPLATE, self.template.as_ref().map(|e| ((e.target, 0), e.refused.clone()))),
             (PROFILE, self.profile_edit.as_ref().map(|e| ((e.target.as_deref().and_then(Uuid::parse), 0), None))),
+            (PARTICIPATION, self.participation.as_ref().and_then(|pick| pick.open()).map(|a| ((Some(a), 0), None))),
             (NARY_END, self.nary_end.as_ref().map(|e| ((Some(e.association), e.end), e.refused.as_ref().map(|(_, why)| why.clone())))),
         ]
     }
@@ -235,6 +242,8 @@ impl NotationState for UmlState {
                 menus::LINK_END,
                 menus::ACTOR_OWNER,
                 menus::USE_CASE_OWNER,
+                menus::ASSOCIATION_ACTOR,
+                menus::ASSOCIATION_USE_CASE,
                 menus::OBJECT_PACKAGE,
                 menus::PACKAGE_PARENT,
                 menus::CLASS_OWNER,
@@ -247,6 +256,7 @@ impl NotationState for UmlState {
             self.nary_end = None;
         }
         self.nary_remove = None;
+        self.participation = None;
         if self.convert.take().is_some() && menu.is_some_and(|m| menus::CONVERT.contains(&m)) {
             *menu = None;
         }
@@ -273,7 +283,15 @@ impl NotationState for UmlState {
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
-        [menus::STEREOTYPE_PICK, menus::ACTOR_OWNER, menus::USE_CASE_OWNER, menus::OBJECT_PACKAGE].contains(&menu)
+        [
+            menus::STEREOTYPE_PICK,
+            menus::ACTOR_OWNER,
+            menus::USE_CASE_OWNER,
+            menus::ASSOCIATION_ACTOR,
+            menus::ASSOCIATION_USE_CASE,
+            menus::OBJECT_PACKAGE,
+        ]
+        .contains(&menu)
             || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
     }
 

@@ -1067,6 +1067,20 @@ str		Instances · {n}	Instancias · {n}
 str		Subjects · {n}	Sujetos · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Ningún sistema ofrece aún este caso de uso. Sus sujetos son las clases y los componentes que lo ofrecen.
 str		name taken	nombre ya usado
+str		associated already	ya asociado
+str		{actor} participates in {goal}.	{actor} participa en {goal}.
+str		After Apply, {actor} participates in {goal}.	Tras Aplicar, {actor} participa en {goal}.
+str		Pick another actor or use case first	Elija primero otro actor u otro caso de uso
+str		It has a direction, to {name}.	Tiene una dirección, hacia {name}.
+str		It has a direction to both ends.	Tiene una dirección hacia ambos extremos.
+str		It is an aggregation: {whole} is the whole, {part} its part.	Es una agregación: {whole} es el todo y {part} su parte.
+str		It is a composition: {whole} is the whole, {part} its part.	Es una composición: {whole} es el todo y {part} su parte.
+str		Remove direction	Quitar dirección
+str		Remove aggregation	Quitar agregación
+str		Remove composition	Quitar composición
+str		Associations · {n}	Asociaciones · {n}
+str		This actor takes part in no use case yet.	Este actor aún no participa en ningún caso de uso.
+str		No actor takes part in this use case yet.	Aún no participa ningún actor en este caso de uso.
 str		profile not applied	perfil no aplicado
 str		Move	Mover
 str		Move {name}	Mover {name}

@@ -24,6 +24,7 @@ mod uml_objects;
 mod uml_package;
 mod uml_package_nav;
 mod uml_panel;
+mod uml_participation;
 mod uml_profiles;
 mod uml_qualifiers;
 mod uml_relate;

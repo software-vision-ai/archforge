@@ -1372,9 +1372,25 @@ pub fn button_in(
     live: bool,
     hover: Option<&str>,
 ) -> (Rect, Response) {
+    button_least(registry, ui, p, id, at, label, look, live, hover, 0.0)
+}
+
+#[allow(clippy::too_many_arguments, reason = "a button is drawn at its place, under its id, with its label, its look and its least width")]
+pub fn button_least(
+    registry: &mut widgets::Registry,
+    ui: &egui::Ui,
+    p: &Palette,
+    id: &str,
+    at: Pos2,
+    label: &str,
+    look: Look,
+    live: bool,
+    hover: Option<&str>,
+    least: f32,
+) -> (Rect, Response) {
     let paint = ui.painter().clone();
     let g = ux::galley(&paint, label, types::UI, p.text, None);
-    let r = Rect::from_min_size(at, vec2((g.size().x + 20.0).ceil(), 28.0));
+    let r = Rect::from_min_size(at, vec2((g.size().x + 20.0).ceil().max(least), 28.0));
     let mut resp = control_in(registry, ui, id, "button", r, live);
     if let Some(h) = hover {
         resp = resp.on_hover_text(h);
@@ -1393,7 +1409,8 @@ pub fn button_in(
         paint.rect_stroke(r, 6.0, Stroke::new(1.0, edge), StrokeKind::Inside);
     }
     let g = ux::galley(&paint, label, types::UI, ink, None);
-    paint.galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, ink.into());
+    let inset = ((r.width() - g.size().x) / 2.0).floor();
+    paint.galley(pos2(r.left() + inset, r.center().y - g.size().y / 2.0), g, ink.into());
     focus_ring(&paint, p, r, 6.0, &resp);
     (r, resp)
 }
@@ -1551,6 +1568,16 @@ pub fn refused_on_cx(cx: &CtxRef, target: Uuid, why: String) -> String {
 pub fn selected_id_cx(cx: &CtxRef) -> Option<Uuid> {
     let s = cx.session.as_ref()?;
     s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok())
+}
+
+pub fn going(cx: &Ctx, ui: &egui::Ui, id: &str) -> Option<egui::Ui> {
+    if !cx.looking_only || ui.is_enabled() {
+        return None;
+    }
+    let own = egui::UiBuilder::new().layer_id(ui.layer_id()).max_rect(ui.max_rect()).accessibility_parent(ui.unique_id());
+    let mut live = egui::Ui::new(ui.ctx().clone(), widgets::egui_id(&format!("{id}.going")), own);
+    live.set_clip_rect(ui.clip_rect());
+    Some(live)
 }
 
 pub fn select_element_cx(cx: &mut Ctx, id: Uuid) {
