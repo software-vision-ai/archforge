@@ -479,7 +479,7 @@ fn a_boundary_goes_behind_another_as_it_is_made_the_larger_one() {
 }
 
 #[test]
-fn a_goal_an_agent_nests_in_a_boundary_is_taken_like_any_other() {
+fn a_goal_an_agent_nests_in_a_boundary_is_taken_like_any_other_and_goes_along() {
     in_both_appearances(|theme| {
         let (Systems { mut h, desk, lend, lending, .. }, [frame, _]) = boundaries(theme);
         let nested = json!({ "diagram": lending, "element": lend, "parent": frame, "x": 200, "y": 160 });
@@ -492,6 +492,13 @@ fn a_goal_an_agent_nests_in_a_boundary_is_taken_like_any_other() {
         let outside = vec2(rect_of(&h, &node_id(&frame)).right() + 20.0, oval.center().y).to_pos2();
         drag(&mut h, outside, oval.center());
         assert_eq!(selected(&h), [desk.clone(), lend.clone()], "{theme:?}: a marquee over both takes both");
+        select(&mut h, &[&desk]);
+        let before = node_bounds(&h, &goal);
+        let at = on(&h, &frame, vec2(420.0, 60.0));
+        drag(&mut h, at, at + vec2(30.0, 20.0));
+        assert_eq!(node_bounds(&h, &goal).x, before.x + 30.0, "{theme:?}: nested in it, it goes along");
+        tap(&mut h, Key::Delete);
+        assert!(read(&mut h, &lending).is_empty() && alive(&h, &lend), "{theme:?}: and goes off the diagram with it");
     });
 }
 

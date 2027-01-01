@@ -2676,7 +2676,7 @@ A boundary lies behind the actors, the use cases, the notes and the lines of its
 first. Of two boundaries, the larger one lies behind the smaller one, so a boundary inside another stays in sight and
 can be clicked. Two of the same size lie in the order they were placed. Click a boundary's empty inside to select it,
 and a use case or a line inside it to select that one. Drag it by its empty inside or by its name: it moves alone, and
-what stands in it stays where it is. The
+what stands in it stays where it is, except a figure that an agent nested in it with `parent`, which goes along. The
 **Actor**, **Use case**, **Relationship** and **Note** tools work inside a boundary as beside it, and so does a row
 dragged from **Models**.
 
@@ -2699,7 +2699,7 @@ both. **Link note** joins a note to it. **Arrange diagram** lays it out beside t
 cases inside it yet.
 
 Delete takes a boundary off the diagram and leaves the class or the component in the model, and what stood inside it
-on the diagram. Shift+Delete, or **Delete
+on the diagram, except a figure that an agent nested in it with `parent`, which goes too. Shift+Delete, or **Delete
 from the model…** in the boundary's menu, deletes the class or the component with the use cases it owns; the question
 before it says what goes along. Undo brings all of it back.
 

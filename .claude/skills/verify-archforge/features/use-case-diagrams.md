@@ -903,7 +903,7 @@ package.
     under the field. A new one shows in Models, in Properties, on every diagram and under a use case's Subjects.
   - In Appearance set fill, border, width and text: this boundary alone changes, and an actor in it is read on a light
     and on a dark fill.
-  - Delete takes it off `Lending` alone with everything in it left. Shift+Delete names the diagrams that show it; undo
+  - Delete takes it off `Lending` alone with everything in it left. Shift+Delete says how many diagrams show it; undo
     brings all back. Move `Desk` to another package: its boundaries stand. Save, close and reopen: the same pictures.
   - Right click it, press Tab and the arrows over it: no row, compartment, nested class or relationship is offered.
   - The offscreen screen `workspace-system-boundaries` shows two boundaries, one with a fill and one under two lines.

@@ -1350,7 +1350,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   whichever was placed first, and a larger boundary lies behind a smaller one. Placing one changes neither the owner
   nor the subjects of a use case drawn inside it, and no relationship of a class is drawn to it. `diagram_move`,
   `diagram_resize`, `diagram_style` and `diagram_arrange` change that one diagram; a move takes nothing along that
-  stands inside it, and its size stays whatever the class gets.
+  stands inside it but what was placed with the boundary as its `parent`, and its size stays whatever the class gets.
   `diagram_unplace` takes the boundary off and keeps the element. The card of the same class on a UML structure
   diagram is a node of its own, with a place, a size and a look of its own.
 - **Use cases**: `uml_use_case_add` makes a use case, a goal that the system lets its actors reach, in the
