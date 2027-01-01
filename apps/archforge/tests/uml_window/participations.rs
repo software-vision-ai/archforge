@@ -118,8 +118,8 @@ fn properties_of_an_association_that_only_a_file_has_read_true() {
                 assert!(painted_has(&h, &format!("End at {end}")), "{theme:?}: {end}");
             }
             let hints: Vec<String> = painted(&h).into_iter().filter(|t| t.starts_with(HINT)).collect();
-            let drawn = !ends.contains(&"Desk");
-            assert_eq!(hints, vec![MOVES; usize::from(drawn)], "{theme:?} {ends:?}: a class's line is drawn on no diagram");
+            let drawn = !ends.iter().any(|end| ["Desk", "Kiosk"].contains(end));
+            assert_eq!(hints, vec![MOVES; usize::from(drawn)], "{theme:?} {ends:?}: the line of a class or a component is drawn on no diagram");
             write(&mut h, &format!("{END}.1.role"), "one");
             assert_eq!(end_of(&mut h, &made[ends[0]], &line, 1)["role"], json!("one"), "{theme:?} {ends:?}");
             archforge_ui_egui::explorer::remove_selection(h.state_mut());
