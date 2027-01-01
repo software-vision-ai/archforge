@@ -247,12 +247,17 @@ fn use_case_move(ctx: &mut C<'_>, p: &Params) -> R {
 fn use_case_json(store: &Store, goal: Obj) -> Json {
     let short = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
     let listed = |list| named(store, goal, list).into_iter().map(short).collect::<Vec<Json>>();
+    let included = crate::inclusions::included(store, goal).into_iter().map(|(i, goal)| {
+        let mut included = short(goal);
+        included["include"] = json!(uuid_of(store, i).unwrap_or_default());
+        included
+    });
     json!({
         "id": uuid_of(store, goal).unwrap_or_default(), "name": name_of(store, goal),
         "description": crate::descriptions::description_of(store, goal),
         "owner": owner_of(store, goal).map(|o| entry(store, o)), "path": crate::figures::owner_path(store, goal),
         "subjects": subjects(store, goal).into_iter().map(|s| entry(store, s)).collect::<Vec<Json>>(),
-        "extension_points": listed(use_case::EXTENSION_POINT), "includes": listed(use_case::INCLUDE), "extends": listed(use_case::EXTEND),
+        "extension_points": listed(use_case::EXTENSION_POINT), "includes": included.collect::<Vec<Json>>(), "extends": listed(use_case::EXTEND),
     })
 }
 
@@ -370,7 +375,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List use cases",
             &["Use case"],
             None,
-            "owner: string = \"\"; the id of a package, a classifier, a component, an actor or a use case, for those it owns itself, not those further inside; nothing for every use case of the model; each with its id, its name, its description, its owner, the names of its owners from the root down (path), its subjects, which are the classes and components that offer it, and its extension points, includes and extends",
+            "owner: string = \"\"; the id of a package, a classifier, a component, an actor or a use case, for those it owns itself, not those further inside; nothing for every use case of the model; each with its id, its name, its description, its owner, the names of its owners from the root down (path), its subjects, which are the classes and components that offer it, its extension points and extends, and the use cases it includes, each with the id of the include that says so",
             always,
             use_case_list
         ),

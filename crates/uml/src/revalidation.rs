@@ -102,7 +102,7 @@ fn new_problem(store: &Store, edit: &Edit) -> Option<CommandError> {
 }
 
 pub fn commit_check(store: &Store, delta: &Delta) -> Result<(), CommandError> {
-    if let Some(refused) = crate::participations::commit_problem(store, delta) {
+    if let Some(refused) = crate::participations::commit_problem(store, delta).or_else(|| crate::inclusions::commit_problem(store, delta)) {
         return Err(refused);
     }
     let edit = Edit::of(store, delta);
