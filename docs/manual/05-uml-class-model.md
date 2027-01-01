@@ -2402,10 +2402,10 @@ A use case moves to another owner in one of two ways, and both ask before anythi
 **Move** opens, with the owner it has now, the **New owner** you picked, and what the move means: which classes stay
 its subjects, and what happens to the use case when the new owner is deleted one day. A class, an actor or another
 use case takes it along, and it goes from every diagram that shows it; a package hands it up to the package around it.
-When something else in the model keeps that owner from being deleted for now, the dialog adds that. What a later
-deletion does always stands there in full. Where names and paths are too long for that, the dialog gives the number of
-subjects instead of their names, and cuts long names; rest the mouse on the words to read all of them.
-Pick another **New owner** there to compare. Then choose **Move**. The use case stays selected, its row in **Models**
+When something else in the model keeps that owner from being deleted for now, the dialog adds that. Up to three
+subjects are named there. With more of them, or where names and paths are too long, the dialog gives their number, and
+**Properties** lists them all. Long names are cut so that what a later deletion does always stands there; rest the
+mouse on the words to read the names whole. Pick another **New owner** there to compare. Then choose **Move**. The use case stays selected, its row in **Models**
 is under its new owner, and its description, its subjects and the use cases inside it are as they were.
 A move is one undo step. **Cancel** or Escape leaves everything as it was, and a click beside the dialog does
 nothing.
