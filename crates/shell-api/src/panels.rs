@@ -539,7 +539,7 @@ pub fn path_field_cx(
     let paint = ui.painter();
     let width = width.max(0.0);
     let path = parts.join(PATH_SEP);
-    let what = |name: &str| fmt(&tr("{kind} · {name}"), &[("kind", kind), ("name", name)]);
+    let what = |name: &str| if kind.is_empty() { name.to_string() } else { fmt(&tr("{kind} · {name}"), &[("kind", kind), ("name", name)]) };
     ux::text(paint, at, label, types::CAPTION, p.text_secondary, Some(width));
     let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width, 2.0 * PATH_LINE));
     let name = parts.last().map(String::as_str).unwrap_or_default();

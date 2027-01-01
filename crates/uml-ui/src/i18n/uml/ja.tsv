@@ -1094,6 +1094,8 @@ str		associated already	関連付け済み
 str		{actor} participates in {goal}.	{actor} は {goal} に参加します。
 str		After Apply, {actor} participates in {goal}.	適用すると、{actor} は {goal} に参加します。
 str		Pick another actor or use case first	先に別のアクターかユースケースを選んでください
+str		The actor you picked was removed in the meantime.	選んだアクターはその間に削除されました。
+str		The use case you picked was removed in the meantime.	選んだユースケースはその間に削除されました。
 str		It has a direction, to {name}.	{name} への方向があります。
 str		It has a direction to both ends.	両端への方向があります。
 str		It is an aggregation: {whole} is the whole, {part} its part.	集約です。{whole} が全体、{part} がその部分です。

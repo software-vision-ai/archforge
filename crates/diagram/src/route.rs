@@ -724,6 +724,68 @@ mod tests {
     }
 
     #[test]
+    fn an_avoiding_line_is_level_between_figures_and_keeps_its_places_between_cards() {
+        let (a, b) = (r(0.0, 0.0, 200.0, 100.0), r(500.0, 40.0, 200.0, 100.0));
+        let figures = between(Way::Avoiding, &Outline::ellipse(a), &Outline::ellipse(b), (0.5, 0.5), &[], &[]);
+        assert!(figures.len() == 2 && figures[0].1 == figures[1].1, "{figures:?}");
+        let cards = route(Way::Avoiding, &a, &b, (0.5, 0.5), &[], &[]);
+        assert!(right_angles(&cards) && cards.len() == 4, "{cards:?}");
+        assert_eq!((cards[0], cards[3]), ((200.0, 50.0), (500.0, 90.0)), "each end at its own card's middle");
+        let wall = r(330.0, 0.0, 40.0, 140.0);
+        let around = between(Way::Avoiding, &Outline::ellipse(a), &Outline::ellipse(b), (0.5, 0.5), &[], &[wall]);
+        assert!(right_angles(&around) && !crosses(&around, &wall), "{around:?}");
+    }
+
+    #[test]
+    fn a_bend_right_on_a_cards_border_ends_the_line_there() {
+        let card = r(300.0, 0.0, 100.0, 50.0);
+        for (q, other) in
+            [((350.0, 0.0), (300.0, -300.0)), ((350.0, 50.0), (300.0, 300.0)), ((300.0, 25.0), (0.0, 0.0)), ((400.0, 25.0), (600.0, 0.0))]
+        {
+            let other = r(other.0, other.1, 100.0, 50.0);
+            for way in [Way::RightAngled, Way::Avoiding, Way::Curved] {
+                let (to, from) = (route(way, &other, &card, (0.5, 0.5), &[q], &[]), route(way, &card, &other, (0.5, 0.5), &[q], &[]));
+                assert_eq!((to.last(), from.first()), (Some(&q), Some(&q)), "{way:?}: {to:?}, {from:?}");
+                assert!(!crosses(&to, &card) && !crosses(&from, &card), "{way:?} {q:?} behind the card: {to:?}, {from:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_lines_along_a_use_cases_side_end_within_two_thirds_of_it() {
+        let (at, other) = (r(500.0, 0.0, 240.0, 90.0), r(0.0, 300.0, 100.0, 50.0));
+        let goal = Outline::ellipse(at);
+        for way in [Way::RightAngled, Way::Curved] {
+            for share in [0.0, 0.1, 0.5, 0.9, 1.0] {
+                let line = between(way, &Outline::whole(other), &goal, (0.5, share), &[], &[]);
+                let (x, y) = line[line.len() - 1];
+                assert!((15.0 - 1e-6..=75.0 + 1e-6).contains(&y), "{way:?} at {share}: {line:?}");
+                assert!((x - goal.across(y).unwrap().0).abs() < 1e-6, "{way:?} at {share} ends on the curve: {line:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_way_found_for_a_card_is_not_taken_for_an_ellipse_of_its_size() {
+        let (a, b) = (r(3.0, 7.0, 200.0, 90.0), r(503.0, 307.0, 240.0, 90.0));
+        let line = |from: &Outline, to: &Outline| between(Way::Avoiding, from, to, (0.2, 0.2), &[], &[]);
+        let (card, goal) = (line(&Outline::whole(a), &Outline::whole(b)), line(&Outline::whole(a), &Outline::ellipse(b)));
+        assert_eq!(card[card.len() - 1].1, b.y, "on the card's border: {card:?}");
+        let ((x, y), (cx, cy)) = (goal[goal.len() - 1], b.center());
+        assert!((((x - cx) / 120.0).hypot((y - cy) / 45.0) - 1.0).abs() < 1e-9, "on the curve: {goal:?}");
+    }
+
+    #[test]
+    fn a_bend_under_a_figure_turns_no_straight_line() {
+        let (actor, goal) = (Outline::stick(r(0.0, 0.0, 44.0, 74.0), Vec::new()), Outline::ellipse(r(300.0, 100.0, 240.0, 92.0)));
+        let line = |via: &[P]| between(Way::Straight, &actor, &goal, (0.5, 0.5), via, &[]);
+        for under in [(30.0, 60.0), (360.0, 130.0)] {
+            assert_eq!(line(&[under]), line(&[]), "{under:?}");
+        }
+        assert_eq!(line(&[(30.0, 60.0), (200.0, 0.0), (360.0, 130.0)]), line(&[(200.0, 0.0)]));
+    }
+
+    #[test]
     fn a_box_with_no_way_around_leaves_the_plain_route() {
         let (a, b) = (r(0.0, 0.0, 100.0, 60.0), r(500.0, 0.0, 100.0, 60.0));
         let walls = [

@@ -70,14 +70,16 @@ pub fn ends_problem(store: &Store, a: Obj, moves: [(Obj, Obj); 2]) -> Option<Pro
     if was == now.map(Some) || !was.into_iter().flatten().chain(now).any(|o| takes_part(store, o)) {
         return None;
     }
-    let same_kind =
-        |o: Obj, onto: Obj| store.class_of(o).ok() == store.class_of(onto).ok() || (is_plain_class(store, o) && is_plain_class(store, onto));
-    let of_another_kind = was.into_iter().zip(now).find_map(|(was, onto)| (!same_kind(was?, onto)).then_some(onto));
+    let of_another_kind = was.into_iter().zip(now).find_map(|(was, onto)| (!same_kind(store, was?, onto)).then_some(onto));
     match pair_problem(store, now[0], now[1]) {
         Some(Problem::OnlyActorWithGoal) if of_another_kind.is_none() && !was.contains(&None) => None,
         None => of_another_kind.map(Problem::KeepsKind).or_else(|| between(store, now[0], now[1]).into_iter().find(|b| *b != a).map(Problem::Again)),
         refused => refused,
     }
+}
+
+pub(crate) fn same_kind(store: &Store, was: Obj, onto: Obj) -> bool {
+    store.class_of(was).ok() == store.class_of(onto).ok() || (is_plain_class(store, was) && is_plain_class(store, onto))
 }
 
 pub fn subject_problem(store: &Store, goal: Obj, subject: Obj) -> Option<Problem> {

@@ -766,7 +766,8 @@ of a second one.
 
 `uml.relationship.reconnect` moves both ends of an association in one edit when it gets `other` beside `class`. The check looks at
 the pair that results alone: Member and Reserve a book become Librarian and Lend a book though Librarian takes part in Reserve a
-book already, where the two moves one after the other would be refused halfway.
+book already, where the two moves one after the other would be refused halfway. A refusal is about the parameter of the end that
+does not fit, and about `class` when each end alone would.
 
 Two associated use cases never get a subject in common. `uml.use-case.subject.add`, `uml.association.add` and
 `uml.relationship.reconnect` refuse it about their own parameter, and `revalidation::commit_check` reads each finished change, a

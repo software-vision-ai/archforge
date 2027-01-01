@@ -59,7 +59,7 @@ cannot own it, folds each name once for what is typed, and is the one list that 
 actor's Owner, a component's Owner and an object's Package open too; Properties of an association of an actor and a use case,
 `uml_participation`: the two selects, opened by the same list, each with the button that
 goes to its element, what the two do in a sentence or why the pair is refused, Cancel and Apply over a `Pick` that
-holds the ends picked and sends only those, and that an end of the line can be dragged too; the direction or the aggregation that a file gives it, in words with the
+holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too; the direction or the aggregation that a file gives it, in words with the
 button that removes it; and `uml_participation::section`, the one section Associations of an actor's and a use case's
 Properties; its Relationship tool, which is the structure
 diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
