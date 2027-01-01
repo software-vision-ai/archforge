@@ -758,8 +758,9 @@ an end of one moves onto an element of its own kind, a class and a component bei
 
 A use case diagram draws an association when each of its ends is an actor or a use case, so also one of two use cases that a file
 has: a plain solid line with no mark at either end, whatever the file says of navigability or aggregation. It draws no other
-relationship. `UmlNotation::line_problem` is that one rule, which `diagram.connect` refuses by, naming the end
-(`ParticipationRule::DrawnBetweenBoth`), and by which `diagram.connect-all` and a figure dragged in from Models leave one out.
+relationship, and the lines of a new one run straight (`UmlNotation::routing`), where a structure diagram's are right-angled.
+`UmlNotation::line_problem` is the rule of the ends, which `diagram.connect` refuses by, naming the end
+(`ParticipationRule::DrawnBetweenBoth`), and by which `diagram.connect-all` leaves one out.
 `participations::joining` gives the associations of two elements, any kind of them, which the Relationship tool draws again in place
 of a second one.
 

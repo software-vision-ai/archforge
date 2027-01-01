@@ -576,17 +576,21 @@ fn the_hint_is_whole_in_a_small_window() {
 #[test]
 fn a_press_with_the_tool_starts_a_new_line_where_another_ends() {
     for (zoom, pan) in [(1.0, vec2(30.0, 30.0)), (0.3, vec2(200.0, 200.0)), (1.6, vec2(0.0, 0.0))] {
-        for (shown, from, onto) in [("the line", "Member", "Reserve"), ("the line", "Lend a book", "Clerk"), ("a figure", "Member", "Reserve")] {
+        for (shown, from, onto) in
+            [("the line", "Member", "Reserve"), ("the line", "Lend a book", "Clerk"), ("a figure", "Member", "Reserve"), ("a note", "Member", "Reserve")]
+        {
             let mut l = lending(ThemeKind::Light, egui::vec2(1900.0, 1200.0));
             (l.h.state_mut().canvas.zoom, l.h.state_mut().canvas.pan) = (zoom, pan);
             let (line, edge) = lent(&mut l);
             let Lending { mut h, made, nodes, d } = l;
             let what = format!("from {from} at {zoom}, {shown} selected");
-            select(&mut h, &[if shown == "the line" { &line } else { &made["Clerk"] }]);
+            let note = text(&agent(&mut h, "diagram.note", json!({ "diagram": d, "text": "Asks", "x": 60, "y": 470 }))["id"]);
+            select(&mut h, &[if shown == "the line" { &line } else if shown == "a note" { &note } else { &made["Clerk"] }]);
             let ends = drawn_ends(&h, &d, &edge);
+            let handles = |h: &Window| ids(h).into_iter().filter(|i| ["line-end.", "adorn.connect", "adorn.link"].iter().any(|of| i.contains(of))).count();
+            assert!(handles(&h) > 0, "{what}: with Select");
             arm(&mut h);
-            let handles: Vec<String> = ids(&h).into_iter().filter(|i| i.contains("line-end.") || i.ends_with("adorn.connect")).collect();
-            assert_eq!(handles, Vec::<String>::new(), "{what}");
+            assert_eq!(handles(&h), 0, "{what}");
             let (at, end) = (ends[usize::from(from != "Member")], on(&h, &nodes[onto]));
             let start = at + (rect_of(&h, &node_id(&nodes[from])).center() - at).normalized() * 2.0;
             drag(&mut h, start, end);

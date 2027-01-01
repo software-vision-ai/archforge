@@ -7487,8 +7487,6 @@ workspace-realization	edge	workspace.canvas.edge.019a2bc3-2280-7000-8000-0000000
 workspace-realization	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001d
 workspace-realization	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001e
 workspace-realization	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001f
-workspace-realization	button	workspace.canvas.line-end.source
-workspace-realization	button	workspace.canvas.line-end.target
 workspace-realization	toolbar	workspace.canvas.path
 workspace-realization	button	workspace.canvas.path.0
 workspace-realization	text	workspace.canvas.path.1
@@ -7552,12 +7550,9 @@ workspace-association-class	edge	workspace.canvas.edge.019a2bc3-2280-7000-8000-0
 workspace-association-class	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000019
 workspace-association-class	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001a
 workspace-association-class	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001b
-workspace-association-class	button	workspace.canvas.adorn.connect
 workspace-association-class	button	workspace.canvas.adorn.add-attribute
 workspace-association-class	button	workspace.canvas.class.add-attribute
 workspace-association-class	button	workspace.canvas.class.add-operation
-workspace-association-class	button	workspace.canvas.line-end.source
-workspace-association-class	button	workspace.canvas.line-end.target
 workspace-association-class	toolbar	workspace.canvas.path
 workspace-association-class	button	workspace.canvas.path.0
 workspace-association-class	text	workspace.canvas.path.1
@@ -16920,7 +16915,6 @@ workspace-cardinality	canvas	workspace.canvas
 workspace-cardinality	edge	workspace.canvas.edge.019a2bc3-2280-7000-8000-000000000016
 workspace-cardinality	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000014
 workspace-cardinality	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000015
-workspace-cardinality	button	workspace.canvas.adorn.connect
 workspace-cardinality	button	workspace.canvas.adorn.add-column
 workspace-cardinality	panel	workspace.minimap
 workspace-cardinality	button	workspace.minimap.toggle

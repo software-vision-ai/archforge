@@ -27,6 +27,13 @@ fn off((a, b): (Pos2, Pos2), p: Pos2) -> f32 {
     p.distance(a + along * share)
 }
 
+pub(super) fn off_the_figure(head: Pos2, scale: f32, p: Pos2) -> f32 {
+    let [neck, hip, left, right, one, other] =
+        [(0.0, 9.0), (0.0, 36.0), (-19.0, 20.0), (19.0, 20.0), (-16.0, 60.0), (16.0, 60.0)].map(|(x, y)| head + vec2(x, y) * scale);
+    let strokes = [(neck, hip), (left, right), (hip, one), (hip, other)].map(|stroke| off(stroke, p));
+    strokes.into_iter().fold((head.distance(p) - 9.0 * scale).abs(), f32::min)
+}
+
 fn legs(points: &[Pos2]) -> impl Iterator<Item = (Pos2, Pos2)> + '_ {
     points.windows(2).map(|w| (w[0], w[1]))
 }
