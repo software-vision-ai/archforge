@@ -2398,6 +2398,8 @@ workspace-component-properties	button	workspace.tools.note
 workspace-component-properties	button	workspace.tools.link
 workspace-component-properties	button	workspace.tools.actor
 workspace-component-properties	button	workspace.tools.use-case
+workspace-component-properties	button	workspace.tools.relationship
+workspace-component-properties	button	workspace.tools.relationship-kinds
 workspace-component-properties	toggle	workspace.tools.grid
 workspace-component-properties	button	workspace.tools.arrange
 workspace-component-properties	button	workspace.panel.collapse
